@@ -1,6 +1,8 @@
 import { cn } from "@maple/ui/lib/utils"
 import { pageTitleStyles } from "./page-layout.styles"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
+import { INLINE_RENAME_BASE } from "./inline-rename-input.helpers"
+export { INLINE_RENAME_BASE } from "./inline-rename-input.helpers"
 
 /** `InlineRenameInput`: the text input that stands in for a title while it is renamed, an underline with no box. */
 export type InlineRenameInputOptions<M> = Readonly<{
@@ -9,9 +11,6 @@ export type InlineRenameInputOptions<M> = Readonly<{
 	className?: string
 	attributes?: ReadonlyArray<Attribute<M>>
 }>
-
-export const INLINE_RENAME_BASE =
-	"min-w-0 border-b border-border-strong bg-transparent outline-none placeholder:text-foreground-subtle focus-visible:border-ring"
 
 export const inlineRenameInput = <M>(h: HtmlBuilder<M>, options: InlineRenameInputOptions<M>): Html =>
 	h.input([

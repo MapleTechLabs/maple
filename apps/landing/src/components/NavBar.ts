@@ -17,7 +17,7 @@ import {
 } from "@maple/views/kit/NavigationMenu"
 import { styleText } from "@maple/views/kit/style-text"
 import { MapleMark } from "@maple/views/ui/control-icons"
-import type { IconNode } from "@maple/views/ui/icon-node"
+import type { IconNode } from "@maple/views/ui/icon-node.helpers"
 import type { IconName } from "@maple/views/ui/icons.generated"
 import { sheetTitleStyles } from "@maple/views/ui/sheet.styles"
 import { Effect, Queue, Schema, Stream, Array as Arr } from "effect"

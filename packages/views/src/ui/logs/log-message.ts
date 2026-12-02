@@ -1,54 +1,17 @@
-import { stripAnsi } from "@maple/ui/lib/strip-ansi"
 import { cn } from "@maple/ui/lib/utils"
-import { Option, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import {
-	capForDisplay,
-	headLines,
-	memoizeByText,
-	PREVIEW_MAX_CHARS,
-	prettyJson,
-} from "../../lib/display-text"
+import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../../lib/display-text"
 import { highlightCode } from "../../lib/highlight"
-
-// The log detail hero's message, shared by the dashboard and Maple Local. Collapsed it builds only
-// the preview lines; expanded it scrolls inside a capped box, so a huge body never takes the sheet.
-
-const LONG_CHARS = 280
+import { truncationNoteText, type LogMessage, TRUNCATION_NOTE_CLASS } from "./log-message.helpers"
+export {
+	truncationNoteText,
+	logMessageOf,
+	type LogMessage,
+	TRUNCATION_NOTE_CLASS,
+} from "./log-message.helpers"
 /** Match `line-clamp-6` / `line-clamp-4`; one more line is built so the clamp draws its ellipsis. */
 const JSON_PREVIEW_LINES = 6
 const TEXT_PREVIEW_LINES = 4
-
-export type LogMessage = Readonly<{
-	/** ANSI stripped, JSON re-indented. */
-	formatted: string
-	isJson: boolean
-	/** Long enough to collapse behind "Show full message". */
-	isLong: boolean
-	/** What a copy carries: pretty JSON only when it is the original bytes reformatted. */
-	copyValue: string
-}>
-
-export const logMessageOf: (rawBody: string) => LogMessage = memoizeByText((rawBody) => {
-	const body = stripAnsi(rawBody)
-	const pretty = prettyJson(body)
-	const formatted = Option.getOrElse(pretty, () => body)
-	return {
-		formatted,
-		isJson: Option.isSome(pretty),
-		isLong: formatted.length > LONG_CHARS || Str.includes("\n")(formatted),
-		copyValue: Option.isSome(pretty) && body === rawBody ? formatted : rawBody,
-	}
-})
-
-const CHARS = new Intl.NumberFormat("en-US")
-
-/** The truncation note's classes, shared with the Effect UI port. */
-export const TRUNCATION_NOTE_CLASS = "my-2 text-3xs text-muted-foreground"
-
-/** The truncation note's sentence, shared with the Effect UI port. */
-export const truncationNoteText = (shown: number, total: number): string =>
-	`Showing the first ${CHARS.format(shown)} of ${CHARS.format(total)} characters. Copy it to get all of it.`
 
 /** Says how much of a capped value a view left out. */
 export const truncationNote = <Message>(h: HtmlBuilder<Message>, shown: number, total: number): Html =>

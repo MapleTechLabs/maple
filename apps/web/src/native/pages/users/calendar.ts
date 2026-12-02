@@ -1,7 +1,7 @@
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import type { ContributionLevel } from "@maple/views/ui/contribution-calendar"
-import type { TooltipRow } from "@maple/views/ui/tooltip-host"
+import type { TooltipRow } from "@maple/views/ui/tooltip-host.helpers"
 import { formatExactCount } from "@maple/views/lib/locale"
 import type { Tone } from "@maple/ui/lib/tone"
 import { Array as Arr, Order, String as Str } from "effect"

@@ -23,7 +23,7 @@ import {
 	topFunctions,
 } from "../../profiles/profile-tree"
 import { XmarkIcon } from "../../ui/control-icons"
-import { stripClass } from "../../ui/rule"
+import { stripClass } from "../../ui/rule.helpers"
 import { Button } from "../Button"
 import { CompactSearchInput } from "../CompactSearchInput"
 import { Kbd } from "../Display"

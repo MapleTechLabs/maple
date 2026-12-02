@@ -9,7 +9,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/k
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { VStack } from "@maple/views/kit/Stack"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as TimeRangePickerFoldkit from "../../../../page/kit/time-range-picker"

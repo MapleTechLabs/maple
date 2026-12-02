@@ -19,11 +19,11 @@ import {
 	navigationMenuTriggerStyle,
 	navigationMenuViewportStyles,
 } from "../ui/navigation-menu.styles"
-import { popupId, portalId } from "../ui/overlay/popup-state"
+import { popupId, portalId } from "../ui/overlay/popup-state.helpers"
 import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
-import { SR_ONLY_STYLE } from "../ui/overlay/transition"
+import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"
 import { IconTree } from "./IconTree"
 import { type Content, FocusGuard } from "./MenuView"
 import {

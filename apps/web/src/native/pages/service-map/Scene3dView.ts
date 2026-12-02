@@ -40,7 +40,7 @@ import {
 } from "../../../page/service-map/scene-layout"
 import { optimisticEntities } from "../../../page/service-map/factory/edits"
 import { CustomizeControls, EditPanel } from "./Customize"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Button } from "@maple/views/kit/Button"

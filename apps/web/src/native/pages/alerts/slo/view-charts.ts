@@ -16,7 +16,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { PanelChartBody } from "@maple/views/kit/Panel"
 import { Typography } from "@maple/views/kit/Typography"
-import { chartFrameClass } from "@maple/views/ui/chart-frame"
+import { chartFrameClass } from "@maple/views/ui/chart-frame.helpers"
 import { Array as Arr } from "effect"
 import {
 	budgetToneOf,

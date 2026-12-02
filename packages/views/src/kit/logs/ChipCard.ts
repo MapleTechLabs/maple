@@ -7,7 +7,7 @@ import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "eff
 import { hoverCardContentStyles } from "../../ui/hover-card.styles"
 import { place } from "../../ui/logs/chip-card-place"
 import type { LogChip } from "../../ui/logs/log-row-view"
-import { CHIP_FILTER_ACTION_CLASS } from "../../ui/logs/styles"
+import { CHIP_FILTER_ACTION_CLASS } from "../../ui/logs/styles.helpers"
 import { CopyButtonView } from "../CopyButton"
 import { Eyebrow } from "../Eyebrow"
 import { Icon } from "../Icon"

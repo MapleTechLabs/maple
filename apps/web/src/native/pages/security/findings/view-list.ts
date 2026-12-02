@@ -21,7 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select"
+import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"

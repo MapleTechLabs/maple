@@ -1,5 +1,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
+import { BARE_INPUT_BASE } from "./bare-input.helpers"
+export { BARE_INPUT_BASE } from "./bare-input.helpers"
 
 /** `BareInput`: a text input with no box of its own, for a field whose box is drawn around it (a tag editor's draft beside its chips). */
 export type BareInputOptions<M> = Readonly<{
@@ -7,8 +9,6 @@ export type BareInputOptions<M> = Readonly<{
 	className?: string
 	attributes?: ReadonlyArray<Attribute<M>>
 }>
-
-export const BARE_INPUT_BASE = "min-w-0 bg-transparent outline-none placeholder:text-foreground-subtle"
 
 export const bareInput = <M>(h: HtmlBuilder<M>, options: BareInputOptions<M>): Html =>
 	h.input([

@@ -8,7 +8,7 @@ import {
 import { EMPTY_VALUE, formatDuration, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { AppRoute, hrefOf } from "../../../route"
-import { clickableRowClass } from "@maple/views/ui/table"
+import { clickableRowClass } from "@maple/views/ui/table.helpers"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../../page/kit/docs"
 import { typographyClass } from "@maple/views/ui/typography"

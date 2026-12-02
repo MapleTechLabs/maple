@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import { NATIVE_FILTER_RAIL_ATTRIBUTE, NATIVE_RIGHT_RAIL_ATTRIBUTE } from "@maple/views/ui/page-rails"
+import { NATIVE_FILTER_RAIL_ATTRIBUTE, NATIVE_RIGHT_RAIL_ATTRIBUTE } from "@maple/views/ui/page-rails.helpers"
 import { Menu } from "./menu"
 import { initShell as init, type ShellState as Model, type ShellClerk } from "../root/shell/state"
 import { clerkUser } from "./menus-fixtures"

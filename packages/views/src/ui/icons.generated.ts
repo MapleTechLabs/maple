@@ -26,11 +26,11 @@ import {
 	StackPerspectiveIcon,
 	RedisIcon,
 } from "./flow-icons"
-import type { IconNode } from "./icon-node"
+import type { IconNode } from "./icon-node.helpers"
 
 // The marks and the tree type live with the registry-free renderer (./icon-node).
-export { ICON_CLASS_MARK, ICON_ID_MARK, ICON_SIZE_MARK } from "./icon-node"
-export type { IconNode, IconTag } from "./icon-node"
+export { ICON_CLASS_MARK, ICON_ID_MARK, ICON_SIZE_MARK } from "./icon-node.helpers"
+export type { IconNode, IconTag } from "./icon-node.helpers"
 
 export const ICON_TREES = {
 	// alchemy.run's mark (its logo's strokes outlined), in its favicon colours.

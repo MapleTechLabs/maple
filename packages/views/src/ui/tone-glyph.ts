@@ -1,22 +1,9 @@
-import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
+import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { icon, type IconName } from "./icon"
-
-// `ToneGlyph`: a glyph on a small tile tinted in one tone, naming a row's kind at a glance.
-
-export type ToneGlyphOptions = Readonly<{
-	iconName: IconName
-	tone: Tone
-	/** `sm` is a 20px tile for dense rows, `default` 24px. */
-	size?: "sm" | "default"
-	className?: string
-}>
-
-export const TONE_GLYPH_SIZE = {
-	sm: { box: "size-5", glyph: 12 },
-	default: { box: "size-6", glyph: 14 },
-} as const
+import { icon } from "./icon"
+import { type ToneGlyphOptions, TONE_GLYPH_SIZE } from "./tone-glyph.helpers"
+export { type ToneGlyphOptions, TONE_GLYPH_SIZE } from "./tone-glyph.helpers"
 
 /** A glyph on a small tile tinted in one tone, naming a row's kind at a glance (a timeline's sessions, events, errors). */
 export const toneGlyph = <M>(h: HtmlBuilder<M>, options: ToneGlyphOptions): Html => {

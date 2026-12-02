@@ -27,7 +27,7 @@ import {
 	ribbon,
 	toGraph,
 } from "../../charts/paths-layout"
-import { chartFrameClass } from "../../ui/chart-frame"
+import { chartFrameClass } from "../../ui/chart-frame.helpers"
 import { typographyClass } from "../../ui/typography"
 import { ChartNoData } from "../ChartFrame"
 import { styleText } from "../style-text"

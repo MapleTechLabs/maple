@@ -8,7 +8,7 @@ import type {
 } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { ROW_LINK_LIFT } from "@maple/views/ui/table"
+import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
 import { WIDE_COLUMN } from "../sources"
 import type { AdvisorySeverity } from "@maple/domain/package-advisories"
 import {

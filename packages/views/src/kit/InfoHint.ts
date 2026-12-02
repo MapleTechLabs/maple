@@ -3,14 +3,14 @@
 import type { Html } from "@effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import type { InfoHintOptions } from "../ui/info-hint"
+import type { InfoHintOptions } from "../ui/info-hint.helpers"
 import { Icon } from "./Icon"
 import { tooltipTrigger } from "./TooltipTrigger"
 
 // `InfoHint` (Effect UI): a small question mark beside a label that explains it in the app's
 // tooltip, on hover or keyboard focus, as `../ui/info-hint` draws it.
 
-export type { InfoHintOptions } from "../ui/info-hint"
+export type { InfoHintOptions } from "../ui/info-hint.helpers"
 
 export const InfoHint = <M>(h: Html.H<M>, text: string, options: InfoHintOptions = {}) => {
 	const warning = options.variant === "warning"

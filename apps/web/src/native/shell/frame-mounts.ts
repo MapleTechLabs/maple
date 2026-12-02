@@ -5,7 +5,7 @@ import { Align, measurePosition, PopupPosition, Side } from "@maple/views/ui/anc
 import { unclaimedEscapes } from "@maple/views/ui/overlay/anchored"
 import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "@maple/views/ui/overlay/portal"
 import { liftToTopLayer } from "@maple/views/ui/overlay/top-layer"
-import { applyScrollOverflow } from "@maple/views/ui/scroll-area"
+import { applyScrollOverflow } from "@maple/views/ui/scroll-area.helpers"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 
 // The frame's DOM work (Effect UI): the nav's overflow fade and active-row reveal, the mobile sheet's

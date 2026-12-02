@@ -1,15 +1,8 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder, KeyboardModifiers, TextareaAttribute } from "foldkit/html"
 import { Array as Arr, Option, String as Str } from "effect"
-
-// `CodeEditor`: a textarea with syntax colouring drawn under it and an optional suggestion list
-// (the where-clause and query editors).
-
-/** A coloured run of an editor's text: `start` is its offset, `className` its colour (none is plain). */
-export type CodeToken = Readonly<{ text: string; start: number; className?: string }>
-
-/** One completion: what the list shows, its kind tag, and an optional signature and one-line doc. */
-export type CodeSuggestion = Readonly<{ label: string; kind: string; detail?: string; doc?: string }>
+import { markedTokens, type CodeToken, type CodeSuggestion } from "./code-editor.helpers"
+export { markedTokens, type CodeToken, type CodeSuggestion } from "./code-editor.helpers"
 
 /** The open completion list: the caret it hangs under, its items and the highlighted one. */
 export type CodeCompletion<M> = Readonly<{
@@ -49,39 +42,6 @@ const ERROR_MARK = "underline decoration-wavy decoration-destructive underline-o
 
 const suggestionListId = (id: string): string => `${id}-suggestions`
 const suggestionId = (id: string, index: number): string => `${id}-suggestion-${index}`
-
-/** The tokens cut at the error's edges, so the marked span is its own runs. */
-export const markedTokens = (
-	tokens: ReadonlyArray<CodeToken>,
-	error: Readonly<{ from: number; to: number }> | null,
-): ReadonlyArray<CodeToken & { isError: boolean }> =>
-	Arr.flatMap(tokens, (token) => {
-		const end = token.start + token.text.length
-		if (error === null || end <= error.from || token.start >= error.to)
-			return [{ ...token, isError: false }]
-		const cuts = Arr.dedupe([
-			token.start,
-			Math.max(token.start, error.from),
-			Math.min(end, error.to),
-			end,
-		])
-		const spans = Arr.makeBy(cuts.length - 1, (index): readonly [number, number] => [
-			cuts[index] ?? 0,
-			cuts[index + 1] ?? 0,
-		])
-		return Arr.flatMap(spans, ([from, to]) =>
-			from === to
-				? []
-				: [
-						{
-							...token,
-							text: Str.slice(from - token.start, to - token.start)(token.text),
-							start: from,
-							isError: from >= error.from && to <= error.to,
-						},
-					],
-		)
-	})
 
 const highlighted = <M>(h: HtmlBuilder<M>, options: CodeEditorOptions<M>): Html =>
 	h.pre(

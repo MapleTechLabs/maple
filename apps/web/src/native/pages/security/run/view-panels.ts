@@ -20,7 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"

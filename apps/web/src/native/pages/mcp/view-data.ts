@@ -1,7 +1,7 @@
 /** The MCP views' data, framework free: chart rows, client colours and marks, the scope text. */
 import { KNOWN_MCP_CLIENTS } from "@maple/domain/mcp-clients"
 import { formatWarehouseDateTime } from "@maple/query-engine"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { errorRate } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
 import type { ToolPlotInputs } from "../../kit/tools/plot"

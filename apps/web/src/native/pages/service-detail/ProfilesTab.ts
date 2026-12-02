@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { vstackClass } from "@maple/views/ui/stack"
 import * as AsyncData from "@maple/views/data/async-data"
 import { CodeBlock } from "../../kit/CodeBlock"

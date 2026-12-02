@@ -1,7 +1,7 @@
 import { baselineDifference } from "../parity/baseline"
 import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { type TimelineRow } from "../ui/shift-timeline"
+import { type TimelineRow } from "../ui/shift-timeline.helpers"
 import { ContributionCalendar } from "./ContributionCalendar"
 import { DragGrip } from "./DragGrip"
 import { ShiftTimeline } from "./ShiftTimeline"

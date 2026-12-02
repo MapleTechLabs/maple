@@ -10,7 +10,7 @@ import {
 	SKELETON_METER_WIDTHS,
 	skeletonMeterClass,
 	skeletonSwitchClass,
-} from "../ui/skeleton"
+} from "../ui/skeleton.helpers"
 import {
 	skeletonListGapStyles,
 	skeletonListRowDefaultStyles,

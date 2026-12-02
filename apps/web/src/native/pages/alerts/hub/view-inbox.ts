@@ -14,14 +14,14 @@ import {
 	incidentTitle,
 	incidentValues,
 } from "@maple/web-data/alerts/overview-derive"
-import { ROW_LINK_LIFT } from "@maple/views/ui/table"
+import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
 import { incidentHref } from "../../../../page/kit/alert-links"
 import { inboxOrder } from "./derive"
 import { msIso } from "../../../../page/kit/alert-time"
 import { GridListRow } from "../../../kit/GridListRow"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { typographyClass } from "@maple/views/ui/typography"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { Array as Arr } from "effect"
 import type { Html } from "@effect/ui/html"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"

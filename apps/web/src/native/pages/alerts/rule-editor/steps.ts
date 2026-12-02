@@ -17,7 +17,7 @@ import {
 	defaultDestinationForm,
 	isRulePreviewReady,
 } from "@maple/web-data/alerts/form-utils"
-import { triggerId } from "@maple/views/ui/overlay/popup-state"
+import { triggerId } from "@maple/views/ui/overlay/popup-state.helpers"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { isProtectedDefault, previewIdentityKey, saveIssues, suggestedName } from "./derive"
 import type { RuleForm, Tier } from "./form"

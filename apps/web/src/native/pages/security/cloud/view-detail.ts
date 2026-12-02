@@ -4,7 +4,7 @@
 import type { CloudFindingDetail, CloudFindingDetailResponse } from "@maple/domain/http"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { AppRoute, hrefOf } from "../../../../route"
 import { JsonBlock, prettyJson } from "../../../kit/AuditMarks"

@@ -30,7 +30,7 @@ import {
 	pickTimeSearch,
 	type TimeSearch,
 } from "../../page/kit/view-tabs"
-import { borderedBoxClass } from "@maple/views/ui/bordered-box"
+import { borderedBoxClass } from "@maple/views/ui/bordered-box.helpers"
 import { LinkTabStrip } from "./LinkTabStrip"
 import { ListToolbar, ToolbarCount } from "./ListToolbar"
 import { PageDocsLink } from "./SignalEmptyState"

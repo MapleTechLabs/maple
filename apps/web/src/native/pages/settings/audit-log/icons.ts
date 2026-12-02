@@ -1,6 +1,6 @@
 import type { AuditResources, AuditResourceType } from "@maple/domain/audit-actions"
 import type { AuditActorType, AuditLogSource, AuditOutcome } from "@maple/domain/http"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 
 // The audit log's glyphs: one per actor type, surface, outcome and kind of action, so a filter and

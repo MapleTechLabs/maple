@@ -5,9 +5,14 @@ import { JSON_TOKEN_COLOR, splitErrorText, tokenizeJson } from "@maple/ui/lib/er
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, String as Str } from "effect"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../lib/display-text"
-import type { CopyStatus } from "../ui/copy-button"
-import { COLLAPSED_LINES, LINE_HEIGHT, parsedErrorBody, TOKENIZE_MAX_CHARS } from "../ui/error-section"
-import { TRUNCATION_NOTE_CLASS, truncationNoteText } from "../ui/logs/log-message"
+import type { CopyStatus } from "../ui/copy-button.helpers"
+import {
+	COLLAPSED_LINES,
+	LINE_HEIGHT,
+	parsedErrorBody,
+	TOKENIZE_MAX_CHARS,
+} from "../ui/error-section.helpers"
+import { TRUNCATION_NOTE_CLASS, truncationNoteText } from "../ui/logs/log-message.helpers"
 import { Alert } from "./Alert"
 import { CopyButtonView } from "./CopyButton"
 import { Eyebrow } from "./Eyebrow"

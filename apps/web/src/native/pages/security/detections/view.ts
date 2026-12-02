@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { typographyClass } from "@maple/views/ui/typography"
 import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"

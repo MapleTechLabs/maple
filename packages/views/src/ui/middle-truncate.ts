@@ -7,16 +7,8 @@ import {
 } from "./middle-truncate.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
-
-// Keeps the last `tail` characters visible and ellipsizes the middle. Pure CSS; the full
-// value is always in `title`.
-
-export interface MiddleTruncateOptions {
-	readonly text: string
-	readonly tail?: number | undefined
-	readonly mono?: boolean | undefined
-	readonly className?: string | undefined
-}
+import { type MiddleTruncateOptions } from "./middle-truncate.helpers"
+export { type MiddleTruncateOptions } from "./middle-truncate.helpers"
 
 export const middleTruncate = <M>(h: HtmlBuilder<M>, options: MiddleTruncateOptions): Html => {
 	const tail = options.tail ?? 12

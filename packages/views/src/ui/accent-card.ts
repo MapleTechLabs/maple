@@ -1,20 +1,8 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { Tone } from "@maple/ui/lib/tone"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-
-// A card-filled box with a 2px leading rule in a tone: a quoted message, or a post as it will read.
-
-export const ACCENT_CARD_RULE = {
-	crit: "border-l-severity-error",
-	warn: "border-l-severity-warn",
-	ok: "border-l-severity-info",
-	info: "border-l-severity-info",
-	done: "border-l-severity-debug",
-	live: "border-l-primary",
-	neutral: "border-l-border",
-} as const satisfies Record<Tone, string>
-
-export const ACCENT_CARD_PADDING = { default: "p-4", sm: "px-3 py-2.5" } as const
+import { ACCENT_CARD_RULE, ACCENT_CARD_PADDING } from "./accent-card.helpers"
+export { ACCENT_CARD_RULE, ACCENT_CARD_PADDING } from "./accent-card.helpers"
 
 /** `AccentCard`: a card-filled box led by a 2px rule in a tone, for a quoted or previewed message. */
 export const accentCard = <M>(

@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import {

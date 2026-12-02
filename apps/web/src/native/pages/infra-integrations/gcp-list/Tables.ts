@@ -20,7 +20,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/ui/column"
 import { hstackClass } from "@maple/views/ui/stack"
-import { textLinkClass } from "@maple/views/ui/text-link"
+import { textLinkClass } from "@maple/views/ui/text-link.helpers"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
 import {

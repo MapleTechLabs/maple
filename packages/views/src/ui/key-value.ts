@@ -6,10 +6,6 @@ import {
 	keyValueLabelOverlineStyles,
 	keyValueLabelStyles,
 	keyValueListDividedStyles,
-	keyValueListGridStyles,
-	keyValueListInlineStyles,
-	keyValueListSplitStyles,
-	keyValueListStackedStyles,
 	keyValueListStyles,
 	keyValueSplitStyles,
 	keyValueStackedStyles,
@@ -22,18 +18,12 @@ import {
 } from "./key-value.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { type CopyStatus, copyButton } from "./copy-button"
+import { type KeyValueLayout, KEY_VALUE_LIST_LAYOUT_STYLES } from "./key-value.helpers"
+export { type KeyValueLayout, KEY_VALUE_LIST_LAYOUT_STYLES } from "./key-value.helpers"
 
 // A list of label and value pairs in one of four layouts. The copy state lives in the caller's Model.
 
 type Children = ReadonlyArray<Html | string>
-export type KeyValueLayout = "split" | "grid" | "stacked" | "inline"
-
-export const KEY_VALUE_LIST_LAYOUT_STYLES = {
-	split: keyValueListSplitStyles,
-	grid: keyValueListGridStyles,
-	stacked: keyValueListStackedStyles,
-	inline: keyValueListInlineStyles,
-} as const satisfies Record<KeyValueLayout, string>
 
 export const keyValueList = <M>(
 	h: HtmlBuilder<M>,

@@ -7,7 +7,7 @@ import type {
 } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import {
 	dependenciesHref,
 	type Digest,

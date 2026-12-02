@@ -46,7 +46,7 @@ import { ApiSparkline, type ChartContext, SPARK_TOKENS, STATUS_COLORS, StatusCha
 import { headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
 import { typographyClass } from "@maple/views/ui/typography"
 import { vstackClass } from "@maple/views/ui/stack"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { commitMarkers, markerLayout } from "../../../page/kit/service-metrics/markers"
 import { MarkersOverlay } from "../../kit/ServiceMetricsGrid"
 import { markerCardOf } from "./Overview"

@@ -3,7 +3,7 @@
 import { styleText } from "@maple/views/kit/style-text"
 import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../kit/DataTable"
 import { ExpandTableFooter } from "../../kit/ExpandTableFooter"
 import { sortRowsByField } from "../../../page/kit/table-sort"

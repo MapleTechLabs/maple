@@ -16,8 +16,8 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import type { IconName } from "@maple/views/ui/icon"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import type { IconName } from "@maple/views/ui/icon.helpers"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { AppRoute, hrefOf } from "../../../../route"
 import { Placeholder } from "../Parts"
 

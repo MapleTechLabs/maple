@@ -13,7 +13,7 @@ import {
 	popupId,
 	portalId,
 	triggerId,
-} from "../ui/overlay/popup-state"
+} from "../ui/overlay/popup-state.helpers"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { OPEN_DELAY } from "../ui/tooltip"
 import { tooltipPopupStyles, tooltipPositionerStyles, tooltipViewportStyles } from "../ui/tooltip.styles"

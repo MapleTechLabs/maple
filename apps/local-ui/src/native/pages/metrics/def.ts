@@ -10,7 +10,7 @@ import { LoadChartRuntime, ReadThemeColors } from "@maple/views/kit/charts/Chart
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing"
 import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
-import { METRIC_TYPE_COLORS } from "@maple/views/ui/metric-type"
+import { METRIC_TYPE_COLORS } from "@maple/views/ui/metric-type.helpers"
 import { Array as Arr, Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"

@@ -30,7 +30,7 @@ import { HoverCard, type HoverCardParts, HoverCardPortal } from "@maple/views/ki
 import { Meter } from "@maple/views/kit/Meter"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { RollingNumber } from "@maple/views/kit/RollingNumber"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { ServiceLabel } from "@maple/views/kit/ServiceLabel"

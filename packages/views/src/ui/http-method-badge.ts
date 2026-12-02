@@ -1,11 +1,8 @@
 import { HTTP_METHOD_COLORS } from "@maple/ui/lib/http"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
-
-// An HTTP method (GET, POST, ...) as a small solid chip in that method's `--color-http-*` token.
-
-export const HTTP_METHOD_BADGE =
-	"inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 py-0.5 text-3xs font-semibold leading-none text-on-fill"
+import { HTTP_METHOD_BADGE } from "./http-method-badge.helpers"
+export { HTTP_METHOD_BADGE } from "./http-method-badge.helpers"
 
 /** An HTTP method chip, solid in the method's colour; `leading` goes before the name (a direction glyph). */
 export const httpMethodBadge = <M>(

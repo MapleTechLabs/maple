@@ -6,7 +6,7 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr } from "effect"
-import { ROW_LINK_LIFT } from "@maple/views/ui/table"
+import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
 import { monitorHref } from "../../../../page/kit/uptime/commands"
 import {
 	displayStatus,

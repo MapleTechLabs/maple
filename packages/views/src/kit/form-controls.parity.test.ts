@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { nativeOptGroup, nativeOption } from "../ui/native-select"
+import { nativeOptGroup, nativeOption } from "../ui/native-select.helpers"
 import { BareInput } from "./BareInput"
 import { ChoiceCard } from "./ChoiceCard"
 import { CompactSearchInput } from "./CompactSearchInput"

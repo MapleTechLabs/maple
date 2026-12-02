@@ -2,6 +2,8 @@ import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage
 import { Effect, Option, Record, Schema } from "effect"
 import { Command, type Update } from "foldkit"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
+import { sectionOf, SectionState, Model, Remembered } from "./filter-sections.helpers"
+export { sectionOf, SectionState, Model, init } from "./filter-sections.helpers"
 
 // The UI state of a filter rail's `FilterSection`s: open/closed (remembered across pages like
 // `useSectionCollapse`), "Show N more" and the search text. What is selected lives in the page's URL
@@ -9,33 +11,8 @@ import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 /** `useSectionCollapse`'s storage: section key to open, shared by every sidebar. */
 const STORAGE_KEY = "maple-filter-sections"
-const Remembered = Schema.Record(Schema.String, Schema.Boolean)
 const decodeRemembered = Schema.decodeUnknownOption(Schema.fromJsonString(Remembered))
 const encodeRemembered = Schema.encodeSync(Schema.fromJsonString(Remembered))
-
-export const SectionState = Schema.Struct({
-	isOpen: Schema.Boolean,
-	isShowingAll: Schema.Boolean,
-	search: Schema.String,
-})
-export type SectionState = typeof SectionState.Type
-
-export const Model = Schema.Struct({
-	/** Remembered open state by section key; a key never toggled falls back to its default. */
-	remembered: Remembered,
-	sections: Schema.Record(Schema.String, SectionState),
-})
-export type Model = typeof Model.Type
-
-export const init = (): Model => ({ remembered: {}, sections: {} })
-
-/** A section's state; `defaultOpen` applies until the user toggles it on any page. */
-export const sectionOf = (model: Model, key: string, defaultOpen = true): SectionState =>
-	Option.getOrElse(Record.get(model.sections, key), () => ({
-		isOpen: model.remembered[key] ?? defaultOpen,
-		isShowingAll: false,
-		search: "",
-	}))
 
 export const Message = /* @__PURE__ */ defineMessageUnion({
 	CompletedReadRemembered: { remembered: Remembered },

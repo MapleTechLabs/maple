@@ -16,6 +16,7 @@ import {
 	emptyTitleStyles,
 } from "./empty.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
+export { emptyFrameClass } from "./empty.helpers"
 
 // The Empty state: a centred media, title, description and content stack.
 
@@ -96,8 +97,3 @@ export const emptyMessage = <M>(
 		],
 		children,
 	)
-
-/** The frame a page body's empty or filtered-empty state sits in: a dashed placeholder box, or a solid one
- * for a first-run explainer. Pass it as `empty`'s or `filteredEmpty`'s className. */
-export const emptyFrameClass = (variant: "dashed" | "solid", className?: string): string =>
-	cn("rounded-md border", variant === "dashed" ? "border-dashed md:py-14" : "md:py-16", className)

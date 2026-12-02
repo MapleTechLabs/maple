@@ -30,7 +30,7 @@ import {
 	filterRailTitle,
 	RIGHT_RAIL_DESCRIPTION,
 	RIGHT_RAIL_TITLE,
-} from "@maple/views/ui/page-rails"
+} from "@maple/views/ui/page-rails.helpers"
 import {
 	PAGE_GAP,
 	PAGE_WIDTH,

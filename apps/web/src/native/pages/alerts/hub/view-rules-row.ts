@@ -15,7 +15,7 @@ import {
 } from "@maple/web-data/alerts/overview-derive"
 import { type DerivedRuleStatus } from "@maple/web-data/alerts/rule-status"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
-import { ROW_LINK_LIFT } from "@maple/views/ui/table"
+import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
 import { HEADROOM_FILL } from "../../../../page/alerts/shared/headroom-tone"
 import { ruleHref } from "../../../../page/kit/alert-links"
 import type { Html } from "@effect/ui/html"

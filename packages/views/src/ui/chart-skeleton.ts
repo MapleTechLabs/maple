@@ -11,23 +11,8 @@ import {
 	statGhost,
 } from "./chart-skeleton-shapes"
 import { Array as Arr } from "effect"
-
-// The chart loading skeleton, in every ghost shape. `chartLoading` is in `chart-state.ts`; the
-// newer ghosts are in `chart-skeleton-shapes.ts`.
-
-export type ChartSkeletonVariant =
-	| "line"
-	| "area"
-	| "bar"
-	| "histogram"
-	| "heatmap"
-	| "hbar"
-	| "funnel"
-	| "funnel-dropoff"
-	| "paths"
-	| "pie"
-	| "gauge"
-	| "stat"
+import { type ChartSkeletonVariant } from "./chart-skeleton.helpers"
+export { type ChartSkeletonVariant } from "./chart-skeleton.helpers"
 
 const STROKE = "var(--muted-foreground)"
 const TREND = "M 2 72 L 20 52 L 38 64 L 56 30 L 74 46 L 98 16"

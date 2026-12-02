@@ -1,5 +1,5 @@
 /** The Security frame as data: its sources, the rail's sections, the code audit's tabs and the crumbs. */
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { Array as Arr, Option } from "effect"
 import type { NavShellSection } from "../../kit/NavShell"
 import { AppRoute, hrefOf } from "../../../route"

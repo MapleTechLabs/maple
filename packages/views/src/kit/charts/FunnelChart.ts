@@ -17,7 +17,7 @@ import {
 	PERCENT_FLOOR,
 } from "../../charts/funnel-chart"
 import { funnelStages, type Stage } from "../../charts/funnel-stages"
-import { barFillClass } from "../../ui/meter"
+import { barFillClass } from "../../ui/meter.helpers"
 import { typographyClass } from "../../ui/typography"
 import { ChartNoData } from "../ChartFrame"
 import { Pressable } from "../Pressable"

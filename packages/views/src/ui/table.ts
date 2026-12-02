@@ -8,7 +8,6 @@ import {
 	tableHeadStyles,
 	tableHeaderStickyStyles,
 	tableHeaderStyles,
-	tableRowLinkLiftStyles,
 	tableGroupCellStyles,
 	tableRowLinkStyles,
 	tableRowNameLinkStyles,
@@ -25,13 +24,19 @@ import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { withHint } from "./eyebrow"
 import { icon } from "./icon"
 import { Array as Arr } from "effect"
+import { type TableVariant, type TableSize, type SortDirection } from "./table.helpers"
+export {
+	clickableRowClass,
+	type TableVariant,
+	type TableSize,
+	type SortDirection,
+	ROW_LINK_LIFT,
+} from "./table.helpers"
 
 // The row table: table, head, body, rows, sortable heads and the truncating, wrapping and numeric
 // cells, plus `divTableHead` for flex-cell tables. Rows and cells set one class attribute (S4).
 
 type Children = ReadonlyArray<Html | string>
-export type TableVariant = "default" | "card" | "bare"
-export type TableSize = "default" | "sm" | "xs"
 
 export const table = <M>(
 	h: HtmlBuilder<M>,
@@ -126,10 +131,6 @@ export const tableGroupRow = <M>(
 		[h.Key(options.key)],
 	)
 
-/** A `tableRow` whose whole row opens something: the pointer and the sunken hover, strong while selected. */
-export const clickableRowClass = (isSelected = false): string =>
-	cn("cursor-pointer hover:bg-surface-sunken active:bg-surface-sunken", isSelected && "bg-surface-strong")
-
 export const tableHead = <M>(
 	h: HtmlBuilder<M>,
 	children: Children,
@@ -201,9 +202,6 @@ export const laneTableCell = <M>(
 	attributes: ReadonlyArray<Attribute<M>> = [],
 ): Html => tableCell(h, children, cn(rowSelectedClass(isSelected), className), attributes)
 
-/** Lift for a control inside a `rowLink` row: it stays clickable above the overlay. */
-export const ROW_LINK_LIFT = tableRowLinkLiftStyles
-
 /** Row navigation: a real link stretched over its row (any positioned ancestor), never a row
  *  onClick. Without children it is an empty overlay and `label` is its accessible name. */
 export const rowLink = <M>(
@@ -248,8 +246,6 @@ export const rowNameLink = <M>(
 		},
 		[options.name],
 	)
-
-export type SortDirection = "asc" | "desc"
 
 /** `aria-sort` for a sortable head; only the active column carries it. */
 export const ariaSort = <M>(h: HtmlBuilder<M>, isActive: boolean, direction: SortDirection) =>

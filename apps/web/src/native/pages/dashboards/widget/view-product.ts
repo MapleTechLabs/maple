@@ -12,7 +12,7 @@ import { Input } from "@maple/views/kit/Input"
 import type { SelectOption } from "@maple/views/kit/Select"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
 import {

@@ -5,7 +5,7 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Option } from "effect"
 import type { Align, PopupPosition, Side } from "../ui/anchor"
-import { backdropStyle, positionerStyle } from "../ui/dropdown-menu"
+import { backdropStyle, positionerStyle } from "../ui/dropdown-menu.helpers"
 import {
 	dropdownMenuCheckboxItemIndicatorStyles,
 	dropdownMenuCheckboxItemStyles,

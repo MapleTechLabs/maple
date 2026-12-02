@@ -13,7 +13,7 @@ import { PersonAvatar } from "@maple/views/kit/PersonAvatar"
 import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { Array as Arr, Option, Schema } from "effect"
 import { memberName, memberOf, type OrgMember } from "../../../../page/alerts/shared/org-members"
 import {

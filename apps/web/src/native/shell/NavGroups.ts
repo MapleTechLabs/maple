@@ -15,7 +15,7 @@ import {
 	SidebarMenuSubButton,
 } from "@maple/views/kit/Sidebar"
 import { Typography } from "@maple/views/kit/Typography"
-import { iconColor } from "@maple/views/ui/icon"
+import { iconColor } from "@maple/views/ui/icon.helpers"
 import { Array as Arr } from "effect"
 import { Menu, triggerIdOf } from "./menu"
 import {

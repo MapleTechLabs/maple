@@ -6,40 +6,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineView } from "foldkit/submodel"
 import { type CalendarDate, DayKey, gridWeeks, isoDay, Message, type Model, tabbableDay } from "./calendar"
 import { icon } from "./icon"
-
-// The single-date calendar's month grid. It keeps react-day-picker's rdp-* classes and ARIA
-// labels; day cells set one `class` attribute (S4).
-
-export const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-export const MONTH_NAMES = [
-	"January",
-	"February",
-	"March",
-	"April",
-	"May",
-	"June",
-	"July",
-	"August",
-	"September",
-	"October",
-	"November",
-	"December",
-]
-
-const ordinal = (day: number): string => {
-	if (day % 100 >= 11 && day % 100 <= 13) return `${day}th`
-	return `${day}${["th", "st", "nd", "rd"][day % 10] ?? "th"}`
-}
-
-const monthName = (date: CalendarDate): string => MONTH_NAMES[date.month - 1] ?? ""
-
-/** date-fns `PPPP` ("Wednesday, October 14th, 2026"), the `labelDayButton` base. */
-const longDate = (date: CalendarDate): string => {
-	return `${Calendar.dayOfWeek(date)}, ${monthName(date)} ${ordinal(date.day)}, ${date.year}`
-}
-
-export const dayLabel = (date: CalendarDate, isToday: boolean, isSelected: boolean): string =>
-	`${isToday ? "Today, " : ""}${longDate(date)}${isSelected ? ", selected" : ""}`
+import { dayLabel, MONTH_NAMES, dayCellClass, type DayFlags, DAY_NAMES } from "./calendar-view.helpers"
+export { dayLabel, MONTH_NAMES, dayCellClass, type DayFlags, DAY_NAMES } from "./calendar-view.helpers"
 
 export interface CalendarViewInputs {
 	readonly className?: string
@@ -67,25 +35,6 @@ const navButton = (h: HtmlBuilder<Message>, direction: "Previous" | "Next"): Htm
 const toDayKey = (date: CalendarDate) => (key: string, modifiers: { readonly shiftKey: boolean }) =>
 	Option.map(Option.liftPredicate(key, Schema.is(DayKey)), (dayKey) =>
 		Message.PressedDayKey({ date, key: dayKey, isShift: modifiers.shiftKey }),
-	)
-
-export interface DayFlags {
-	readonly isOutside: boolean
-	readonly isToday: boolean
-	readonly isSelected: boolean
-	readonly isTabbable: boolean
-}
-
-/** react-day-picker joins the day class with each active modifier's class, in modifier order. */
-export const dayCellClass = (flags: DayFlags): string =>
-	Arr.join(
-		[
-			calendarClassNames.day,
-			...(flags.isOutside ? [calendarClassNames.outside] : []),
-			...(flags.isToday ? [calendarClassNames.today] : []),
-			...(flags.isSelected ? ["rdp-selected"] : []),
-		],
-		" ",
 	)
 
 const dayCell = (h: HtmlBuilder<Message>, date: CalendarDate, flags: DayFlags): Html =>

@@ -4,7 +4,7 @@ import type { View } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option } from "effect"
-import { segmentItemHeight } from "../ui/toggle"
+import { segmentItemHeight } from "../ui/toggle.helpers"
 import { arrowTarget } from "../ui/toggle-group"
 import {
 	toggleGroupConnectedStyles,

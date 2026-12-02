@@ -19,7 +19,7 @@ import {
 	commandShortcutStyles,
 } from "../ui/command.styles"
 import { kbdGroupStyles } from "../ui/kbd.styles"
-import { applyScrollOverflow, trackScrollbar } from "../ui/scroll-area"
+import { applyScrollOverflow, trackScrollbar } from "../ui/scroll-area.helpers"
 import { AutocompleteField } from "./Autocomplete"
 import type { ComboboxViewParts } from "./Combobox"
 import { ComboboxHiddenInput } from "./ComboboxView"

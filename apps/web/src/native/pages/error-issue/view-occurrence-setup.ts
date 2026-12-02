@@ -8,7 +8,7 @@ import { CopyButton } from "@maple/views/kit/CopyButton"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { HoverCard, HoverCardPortal } from "@maple/views/kit/HoverCard"
 import type { IconName } from "@maple/views/kit/Icon"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { docsUrl } from "../../../page/kit/docs"
 import {
 	type ContextItem,

@@ -1,7 +1,8 @@
 import { cn } from "@maple/ui/lib/utils"
 import { alertActionStyles, alertDescriptionStyles, alertTitleStyles, alertVariants } from "./alert.styles"
-import type { VariantProps } from "@maple/ui/lib/variants"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
+import { type AlertOptions } from "./alert.helpers"
+export { type AlertOptions } from "./alert.helpers"
 
 // The Alert callout: a toned box with an icon, title, description and an action.
 
@@ -13,12 +14,6 @@ const roleOfVariant = (variant: AlertOptions["variant"]): string | null =>
 
 const roleOf = (options: AlertOptions): string | null =>
 	options.role === undefined ? roleOfVariant(options.variant) : options.role
-
-export type AlertOptions = VariantProps<typeof alertVariants> & {
-	readonly className?: string | undefined
-	/** Defaults: crit `"alert"`, warn `"status"`, others none; `null` for no role. */
-	readonly role?: string | null | undefined
-}
 
 export const alert = <M>(h: HtmlBuilder<M>, options: AlertOptions, children: Children): Html => {
 	const role = roleOf(options)

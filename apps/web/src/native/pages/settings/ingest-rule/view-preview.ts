@@ -3,7 +3,7 @@
 import type { View } from "@effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { nativeOption } from "@maple/views/ui/native-select"
+import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { type ActionType, draftProblems, specOf } from "./form"
 import { estimateBlock } from "./view-estimate"
 import { IngestRuleMessage as Message, matchRead, previewSignalOf } from "./model"

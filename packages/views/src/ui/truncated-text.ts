@@ -2,16 +2,8 @@ import { cn } from "@maple/ui/lib/utils"
 import { truncatedTextMonoStyles, truncatedTextStyles } from "./truncated-text.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { tooltipTrigger } from "./tooltip-host"
-
-// One line of text cut with an ellipsis, the full text as its tooltip.
-
-export interface TruncatedTextOptions {
-	readonly text: string
-	readonly mono?: boolean
-	/** `"overflow"`: the full value in a tooltip, only while it is cut off. */
-	readonly tooltip?: "title" | "overflow" | "none"
-	readonly className?: string
-}
+import { type TruncatedTextOptions } from "./truncated-text.helpers"
+export { type TruncatedTextOptions } from "./truncated-text.helpers"
 
 /** Single-line text that ellipsizes, with the full value as the native tooltip. */
 export const truncatedText = <M>(

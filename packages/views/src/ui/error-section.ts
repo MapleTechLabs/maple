@@ -1,6 +1,6 @@
-import { JSON_TOKEN_COLOR, parseErrorBody, splitErrorText, tokenizeJson } from "@maple/ui/lib/error-body"
+import { JSON_TOKEN_COLOR, splitErrorText, tokenizeJson } from "@maple/ui/lib/error-body"
 import { cn } from "@maple/ui/lib/utils"
-import { capForDisplay, headLines, memoizeByText, PREVIEW_MAX_CHARS } from "../lib/display-text"
+import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../lib/display-text"
 import type { ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { alert } from "./alert"
 import { copyButton, type CopyStatus } from "./copy-button"
@@ -8,16 +8,8 @@ import { eyebrow } from "./eyebrow"
 import { icon } from "./icon"
 import { truncationNote } from "./logs/log-message"
 import { Array as Arr, String as Str } from "effect"
-
-// `ErrorSection`: the error banner, its highlighted body that copies itself, the "Copy as
-// prompt" control and the Show more toggle.
-
-export const COLLAPSED_LINES = 3
-export const LINE_HEIGHT = 1.625
-/** Past this the body is one text node: tokenizing builds a VNode per token. */
-export const TOKENIZE_MAX_CHARS = 50_000
-
-export const parsedErrorBody = memoizeByText(parseErrorBody)
+import { parsedErrorBody, TOKENIZE_MAX_CHARS, LINE_HEIGHT, COLLAPSED_LINES } from "./error-section.helpers"
+export { parsedErrorBody, TOKENIZE_MAX_CHARS, LINE_HEIGHT, COLLAPSED_LINES } from "./error-section.helpers"
 
 export type ErrorSectionOptions<M> = Readonly<{
 	message: string

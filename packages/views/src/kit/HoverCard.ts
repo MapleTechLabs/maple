@@ -7,7 +7,7 @@ import { Duration, Effect, Option, Schema, Stream } from "effect"
 import { OPEN_DELAY } from "../ui/hover-card"
 import { hoverCardContentStyles, hoverCardPositionerStyles } from "../ui/hover-card.styles"
 import { anchoredPopup } from "../ui/overlay/anchored"
-import { containTriggerEscape, popupId, portalId, triggerId } from "../ui/overlay/popup-state"
+import { containTriggerEscape, popupId, portalId, triggerId } from "../ui/overlay/popup-state.helpers"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
 import {

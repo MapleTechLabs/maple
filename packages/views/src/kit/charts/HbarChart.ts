@@ -15,8 +15,8 @@ import {
 	hbarLayout,
 	hbarValueLabel,
 } from "../../charts/hbar-chart"
-import { chartFrameClass } from "../../ui/chart-frame"
-import { barFillClass } from "../../ui/meter"
+import { chartFrameClass } from "../../ui/chart-frame.helpers"
+import { barFillClass } from "../../ui/meter.helpers"
 import { typographyClass } from "../../ui/typography"
 import { ChartNoData } from "../ChartFrame"
 import { HStack } from "../Stack"

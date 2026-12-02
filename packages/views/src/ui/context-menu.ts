@@ -6,15 +6,8 @@ import { anchoredPopup } from "./overlay/anchored"
 import { initPopup, makeTransition, PopupState, popupId } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { isRovingKey, nextIndex } from "./overlay/roving"
-
-/**
- * Base UI `ContextMenu` (`@maple/ui/context-menu`): a right-click on the trigger opens a menu at
- * the pointer (fixed, side right, align start, offset 4); arrows move the highlight, Enter or a
- * click picks an item, Escape and a press outside close it. `context-menu-view.ts` renders it.
- */
-
-export const Point = Schema.Struct({ x: Schema.Number, y: Schema.Number })
-export type Point = typeof Point.Type
+import { subPopupId, itemId, Point } from "./context-menu.helpers"
+export { subPopupId, subItemId, itemId, Point } from "./context-menu.helpers"
 
 export const Model = Schema.Struct({
 	...PopupState.fields,
@@ -25,10 +18,6 @@ export const Model = Schema.Struct({
 	subHighlighted: Schema.NullOr(Schema.Number),
 })
 export type Model = typeof Model.Type
-
-export const itemId = (id: string, index: number): string => `${id}-item-${index}`
-export const subItemId = (id: string, index: number): string => `${id}-sub-item-${index}`
-export const subPopupId = (id: string): string => `${id}-sub-popup`
 
 /** Closed; `isOpen` starts it open at `point` (a restored menu, or a test). */
 export const init = (id: string, options: Readonly<{ isOpen?: boolean; point?: Point }> = {}): Model => ({

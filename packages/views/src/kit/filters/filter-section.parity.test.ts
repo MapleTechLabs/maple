@@ -2,7 +2,7 @@
 import { baselineDifference } from "../../parity/baseline"
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import type { Model } from "../../ui/filters/filter-sections"
+import type { Model } from "../../ui/filters/filter-sections.helpers"
 import { FilterDescriptionMark, FilterSection, SingleCheckboxFilter } from "./FilterSection"
 
 const idle: Model = { remembered: {}, sections: {} }

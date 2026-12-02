@@ -2,12 +2,22 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeight } from "../ui/text-link"
+import {
+	textLinkClass,
+	type TextLinkSize,
+	type TextLinkTone,
+	type TextLinkWeight,
+} from "../ui/text-link.helpers"
 
 // `TextLink` (Effect UI): an inline action that reads as a link, as `../ui/text-link`. With
 // `href` it is an anchor; `TextLinkButton` is the button form, chain `.on("click", message)`.
 
-export { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeight } from "../ui/text-link"
+export {
+	textLinkClass,
+	type TextLinkSize,
+	type TextLinkTone,
+	type TextLinkWeight,
+} from "../ui/text-link.helpers"
 
 export type TextLinkLook = Readonly<{
 	tone?: TextLinkTone | undefined

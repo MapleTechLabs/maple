@@ -5,7 +5,7 @@ import { ErrorIssueId, IssueSeverity, WorkflowState } from "@maple/domain/http"
 import { UiSchema } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { CopyStatus } from "@maple/views/ui/copy-button"
+import { CopyStatus } from "@maple/views/ui/copy-button.helpers"
 import { Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 

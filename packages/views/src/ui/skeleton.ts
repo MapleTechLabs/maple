@@ -7,6 +7,20 @@ import {
 	skeletonStyles,
 } from "./skeleton.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
+import {
+	skeletonSwitchClass,
+	skeletonMeterClass,
+	SKELETON_METER_WIDTHS,
+	SKELETON_LINE_WIDTHS,
+	SKELETON_BLOCK_HEIGHTS,
+} from "./skeleton.helpers"
+export {
+	skeletonSwitchClass,
+	skeletonMeterClass,
+	SKELETON_METER_WIDTHS,
+	SKELETON_LINE_WIDTHS,
+	SKELETON_BLOCK_HEIGHTS,
+} from "./skeleton.helpers"
 
 // Loading placeholders: a pulse block, its list, meter and switch shapes, and the slow-load note.
 
@@ -64,26 +78,11 @@ export const skeletonList = <M>(h: HtmlBuilder<M>, options: SkeletonListOptions 
 		),
 	)
 
-export const SKELETON_BLOCK_HEIGHTS = {
-	"16": "h-16",
-	"24": "h-24",
-	"32": "h-32",
-	"40": "h-40",
-	"44": "h-44",
-	"48": "h-48",
-} as const
-
 /** A full-width rounded block of a fixed height: a card, chart or panel body while it loads. */
 export const skeletonBlock = <M>(
 	h: HtmlBuilder<M>,
 	options: { readonly height: keyof typeof SKELETON_BLOCK_HEIGHTS; readonly className?: string },
 ): Html => skeleton(h, cn(SKELETON_BLOCK_HEIGHTS[options.height], "w-full rounded-md", options.className))
-
-export const SKELETON_METER_WIDTHS = { full: "w-full", half: "w-1/2" } as const
-
-/** The classes of a meter track's ghost, for a bar the kit doesn't render. */
-export const skeletonMeterClass = (width: keyof typeof SKELETON_METER_WIDTHS = "full"): string =>
-	cn("h-1.5 rounded-full", SKELETON_METER_WIDTHS[width])
 
 /** A thin rounded track while a meter or health bar loads. */
 export const skeletonMeter = <M>(
@@ -91,21 +90,8 @@ export const skeletonMeter = <M>(
 	width: keyof typeof SKELETON_METER_WIDTHS = "full",
 ): Html => skeleton(h, skeletonMeterClass(width))
 
-/** The classes of a switch's ghost, for a bar the kit doesn't render. */
-export const skeletonSwitchClass = (): string => "h-5 w-9 rounded-full"
-
 /** A switch-shaped pill while a toggle's state loads. */
 export const skeletonSwitch = <M>(h: HtmlBuilder<M>): Html => skeleton(h, skeletonSwitchClass())
-
-export const SKELETON_LINE_WIDTHS = {
-	"20": "w-20",
-	"24": "w-24",
-	"28": "w-28",
-	"32": "w-32",
-	"40": "w-40",
-	"44": "w-44",
-	"48": "w-48",
-} as const
 
 /** A short line of small text (`h-3`) while it loads; `visibleFrom` hides it below a breakpoint, as its column is. */
 export const skeletonLine = <M>(

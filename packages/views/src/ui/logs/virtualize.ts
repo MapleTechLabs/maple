@@ -14,14 +14,8 @@ import {
 import { bindFindable } from "../../lib/findable"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Message, type VirtualRow } from "./logs-stream-message"
-
-/**
- * The stream's scroller carries its virtualizer inputs as attributes, so the Mount sees every
- * change the view makes (row count, wrap, density) without being re-mounted.
- */
-export const STREAM_ATTRIBUTE = "log-stream"
-export const COUNT_ATTRIBUTE = "log-stream-count"
-export const LAYOUT_ATTRIBUTE = "log-stream-layout"
+import { STREAM_ATTRIBUTE, LAYOUT_ATTRIBUTE, COUNT_ATTRIBUTE } from "./virtualize.helpers"
+export { STREAM_ATTRIBUTE, LAYOUT_ATTRIBUTE, COUNT_ATTRIBUTE } from "./virtualize.helpers"
 const SCROLL_EVENT = "maple:log-stream-scroll"
 
 const ROW_HEIGHT = 30

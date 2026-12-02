@@ -3,6 +3,8 @@ import { inputGroupAddonVariants, inputGroupStyles, inputGroupTextStyles } from 
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button, type ButtonOptions } from "./button"
 import { input, type InputOptions } from "./input"
+import { type InputGroupAlign } from "./input-group.helpers"
+export { type InputGroupAlign } from "./input-group.helpers"
 
 /** One bordered control holding addons and an unstyled input. */
 export const inputGroup = <Message>(
@@ -18,8 +20,6 @@ export const inputGroup = <Message>(
 		],
 		children,
 	)
-
-export type InputGroupAlign = "inline-start" | "inline-end" | "block-start" | "block-end"
 
 /**
  * An addon. A mousedown on the addon does not focus the input: the addon is decorative

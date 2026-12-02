@@ -15,7 +15,7 @@ import { findingsSection, notRunningLabel, productionScanStates, readEverything 
 import { paneTabs, scopeSwitcher } from "./view-pane"
 import { lockfileIssue, scanButton, scanState, scanSummary, severityTally } from "./view-repositories"
 import { typographyClass } from "@maple/views/ui/typography"
-import { stripClass } from "@maple/views/ui/rule"
+import { stripClass } from "@maple/views/ui/rule.helpers"
 import { Array as Arr } from "effect"
 import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "@effect/ui"

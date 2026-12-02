@@ -5,39 +5,13 @@ import { icon, type IconName } from "./icon"
 import { skeleton } from "./skeleton"
 import { timestamp } from "./timestamp"
 import type { PresenceState, TelemetrySignalKind } from "../data/signal-presence"
+import { SIGNAL_COPY } from "./signal-empty-state.helpers"
+export { SIGNAL_COPY } from "./signal-empty-state.helpers"
 
 // A signal page's empty states: no data yet, or nothing matching the filters. Presence comes from
 // the page's Model; what the never-sent state offers (a setup link, an endpoint to copy) is the app's.
 
 type Children = ReadonlyArray<Html | string>
-
-export const SIGNAL_COPY = {
-	traces: {
-		noun: "traces",
-		icon: "NetworkNodesIcon",
-		purpose: "Follow every request through your services, with timing for each step.",
-	},
-	logs: {
-		noun: "logs",
-		icon: "FileIcon",
-		purpose: "Search every log line and jump to the trace that wrote it.",
-	},
-	metrics: {
-		noun: "metrics",
-		icon: "ChartLineIcon",
-		purpose: "Chart the counters, gauges and histograms your services and hosts report.",
-	},
-	sessions: {
-		noun: "sessions",
-		icon: "EyeIcon",
-		purpose: "Watch what a user saw and did, next to the requests their browser made.",
-	},
-	product_events: {
-		noun: "events",
-		icon: "ConnectionIcon",
-		purpose: "Record what users do in your app, for funnels and web analytics.",
-	},
-} satisfies Record<TelemetrySignalKind, Readonly<{ noun: string; icon: IconName; purpose: string }>>
 
 /** An empty state's row of buttons and links. */
 export const emptyActions = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html>): Html =>

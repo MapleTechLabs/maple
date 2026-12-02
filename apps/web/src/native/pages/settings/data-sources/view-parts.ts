@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { DataSourceEnvironment, DataSourceKind, DataSourceStatus } from "@maple/domain/data-sources"
 import type { V2DataSource } from "@maple/domain/http/v2"
-import { type IconName } from "@maple/views/ui/icon"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 import { DATA_SOURCE_KIND_ENTRY } from "../../../../page/kit/providers"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { denialReason, denialTooltip } from "../../../../page/kit/session-grants"

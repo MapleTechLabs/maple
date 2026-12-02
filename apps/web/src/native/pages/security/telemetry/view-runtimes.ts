@@ -8,7 +8,7 @@ import {
 } from "@maple/domain/runtime-advisories"
 import { RUNTIME_PRODUCTS } from "@maple/domain/runtime-posture"
 import { cn } from "@maple/ui/lib/utils"
-import { emptyFrameClass } from "@maple/views/ui/empty"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { NARROW_TWO_COLUMNS, ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
 import { AdvisorySeverityBadge } from "../Parts"

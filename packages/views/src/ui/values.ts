@@ -12,18 +12,24 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { rollingNumber } from "./rolling-number"
 import { Array as Arr, String as Str } from "effect"
-
-// Small value components: latency, error rate and the service dot.
-
-/** A zero, a missing value and the `—` placeholder all read in this one quiet grey. */
-export const NIL_VALUE = "text-foreground-subtle"
+import {
+	UNIT_AFTER_DIGIT,
+	type ServiceDotSize,
+	SERVICE_DOT_SIZE,
+	NIL_VALUE,
+	LATENCY_UNIT,
+} from "./values.helpers"
+export {
+	UNIT_AFTER_DIGIT,
+	type ServiceDotSize,
+	SERVICE_DOT_SIZE,
+	NIL_VALUE,
+	LATENCY_UNIT,
+} from "./values.helpers"
 
 /** The `—` placeholder for a missing value, in the nil grey. */
 export const emptyValue = <M>(h: HtmlBuilder<M>, className?: string): Html =>
 	h.span([h.Class(cn(NIL_VALUE, className))], [EMPTY_VALUE])
-
-/** A unit straight after a digit (any letter, so the Greek mu of `397μs` too): the `ms` of `29ms`, the ` KB` of `9.2 KB`, the `h` and `m` of `1h 5m`. */
-export const UNIT_AFTER_DIGIT = /(?<=\d)(\s?[\p{L}%]+)/u
 
 /** A formatted value whose units sit a grey step under the number, so a column scans by magnitude.
  *  `unitClassName` names that step; toned values pass `null` to keep the unit in the tone. */
@@ -38,15 +44,6 @@ export const measure = <M>(
 				if (part === "") return []
 				return index % 2 === 1 ? [h.span([h.Class(unitClassName)], [part])] : [part]
 			})
-
-// A unit under a neutral latency drops one grey step; under a warn or error tone it keeps the tone.
-export const LATENCY_UNIT = {
-	quiet: "text-foreground-subtle",
-	nominal: "text-muted-foreground",
-	elevated: "text-muted-foreground",
-	slow: null,
-	critical: null,
-} satisfies Record<keyof typeof LATENCY_TEXT_TONE, string | null>
 
 /** Formatted and toned by magnitude against a percentile budget. */
 export const latencyValue = <M>(
@@ -76,15 +73,6 @@ export const errorRateValue = <M>(
 				: formatErrorRate(options.rate),
 		],
 	)
-
-export type ServiceDotSize = "sm" | "default" | "md" | "lg"
-
-export const SERVICE_DOT_SIZE = {
-	sm: "size-1.5",
-	default: "size-2",
-	md: "size-2.5",
-	lg: "size-3",
-} as const satisfies Record<ServiceDotSize, string>
 
 /** The service's deterministic colour blob; `serviceLabel` pairs it with the name. */
 export const serviceDot = <M>(

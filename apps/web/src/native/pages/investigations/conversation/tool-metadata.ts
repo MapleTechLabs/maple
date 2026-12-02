@@ -1,5 +1,5 @@
 import { humanize } from "../humanize"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { Array as Arr, String as Str } from "effect"
 
 /** Strips the `mcp__<server>__` prefix MCP tools arrive with. */

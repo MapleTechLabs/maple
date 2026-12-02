@@ -4,23 +4,8 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "./button"
 import { icon } from "./icon"
 import { tooltipTrigger } from "./tooltip-host"
-
-// `RefreshButton`: a refresh button whose icon spins and which disables while the reload is pending.
-
-export type RefreshButtonOptions<Message> = Readonly<{
-	onRefresh: Message
-	isPending?: boolean
-	isIconOnly?: boolean
-	label?: string
-	size?: "xs" | "sm" | "default"
-	variant?: "default" | "secondary" | "outline" | "ghost"
-	isDisabled?: boolean
-	/** Keeps the slot but hides the button, e.g. while a failure card offers its own retry. */
-	isHidden?: boolean
-	className?: string
-	/** Base UI's `useId` for the tooltip trigger of the icon-only form. */
-	triggerId?: string
-}>
+import { type RefreshButtonOptions } from "./refresh-button.helpers"
+export { type RefreshButtonOptions } from "./refresh-button.helpers"
 
 /** A refresh button: the icon spins while pending and the button disables. */
 export const refreshButton = <Message>(

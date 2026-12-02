@@ -23,7 +23,7 @@ import { typographyClass } from "../ui/typography"
 // The flat bordered section frame (Effect UI), as `../ui/panel` draws it. `Panel`, `PanelTitle`,
 // `PanelBody` and `PanelChartBody` return their builder: the caller adds the children.
 
-export type { PanelTone } from "../ui/panel"
+export type { PanelTone } from "../ui/panel.helpers"
 
 export type PanelOptions = Readonly<{
 	padded?: boolean | "sm" | undefined

@@ -26,8 +26,8 @@ import {
 	TableRow,
 } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
-import { emptyFrameClass } from "@maple/views/ui/empty"
-import { clickableRowClass } from "@maple/views/ui/table"
+import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
+import { clickableRowClass } from "@maple/views/ui/table.helpers"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
 import { ListToolbar } from "../../../kit/ListToolbar"

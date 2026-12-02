@@ -18,7 +18,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
-import { METRIC_TYPE_COLORS, metricTypeLabel } from "@maple/views/ui/metric-type"
+import { METRIC_TYPE_COLORS, metricTypeLabel } from "@maple/views/ui/metric-type.helpers"
 import { Array as Arr, Option, Order, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../../lib/time"

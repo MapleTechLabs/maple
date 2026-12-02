@@ -27,7 +27,7 @@ import {
 	toastViewportAnchoredStyles,
 	toastViewportStyles,
 } from "../ui/toast.styles"
-import { ICONS, type Placement, placements, POSITION, rootStyle } from "../ui/toast-view"
+import { ICONS, type Placement, placements, POSITION, rootStyle } from "../ui/toast-view.helpers"
 import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 import { MeasureToast, PortalToasts } from "./Toast"
