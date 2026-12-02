@@ -68,7 +68,7 @@ const SPAN_OPTIONS = [
 ]
 
 /** A query's letter chip (A, B, ...), solid in the query's series colour, as `page/kit/query-badge`. */
-const QueryBadge = (h: H, index: number, name: string) =>
+export const QueryBadge = <M>(h: Html.H<M>, index: number, name: string) =>
 	h.span
 		.attrs({
 			class: badgeVariants({

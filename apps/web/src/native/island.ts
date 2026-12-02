@@ -199,7 +199,7 @@ export interface NativeTopbar {
  * A page's top bar actions: `component` draws them from the props the page reports with
  * `reportTopbar(propsSchema, props)`, and its events reach the page as `topbar` events.
  *
- * @public Used by page ports; no native page has top bar controls yet.
+ * The widget editor (`native/pages/dashboards/widget`) draws its Cancel and Apply this way.
  */
 export const nativeTopbar = <Name extends string, Props, Model, Msg, Events>(
 	component: NativeTopbarComponent<Name, Props, Model, Msg, Events>,
