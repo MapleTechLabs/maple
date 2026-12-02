@@ -712,6 +712,25 @@ baselines from the Foldkit shell (`__parity__/`) with its scene tests ported. No
   at 2026-12-02 (`1ff36dbc1c`) three Foldkit routes remain in `page/registry.ts`: Cloudflare zone, GCP list
   and GCP workload, so step 4 waits.
 
+**Z1 status (2026-12-02, `eui/z1c-root`):** the frame and the native root are built; step 4 is not.
+
+- Frame: `native/shell/Frame.ts` (`ShellFrame`, `MobileNavSheet`, `OpenMenuLayer`, `AppUpdatePill`), held to 11
+  frame baselines (`__parity__/frame-*`). The collapsed rail hangs the real kit `Tooltip` on its rows: `RailTip` now
+  decorates a row's builder (`tip(builder, title)`), so the rail's trigger parts carry their events.
+- Root (`native/root/`, behind `VITE_MAPLE_NATIVE_ROOT=1`, loaded by `entry.ts` only with the flag): one component
+  holding the session, route, shell, toasts and the open page. Pages are keyed children through a per-page host whose
+  `Component.provide` gives each instance its `Outbox`/`Inbox` over the root's `PageChannels`, so every page shares
+  one query cache; `defineNativePage` attaches this `native` entry beside the Foldkit page. Routing is the root's own
+  history router over `urlToAppRoute` (popstate, link clicks), not `BrowserRouter`, so undeclared search params parse
+  as before. The app tooltip is the shared kit `AppTooltip`.
+- Reused through a command bridge (`native/root/bridge.ts`, parked Effects run by one `RunBridged` Command): the
+  Foldkit shell's `update` (its Model is the root's `shell` field) and the toast stack. Porting those two is Z3 work.
+- Onboarding and auth screens mount by key per the table above; their app requests report under the `onboarding` key.
+  `/quick-start`'s `account` slot is empty (no native account cluster yet).
+- `nativeShellLab` runs the native root in lab mode (signed in to the lab's org on its route, no gates or link routing).
+- Not done: the signed-in browser comparison against a running stack, link-intent preloads, page revive
+  (`h.keepAlive`), the Effect UI telemetry adapter has no replay or web vitals, and step 4 (switch and deletions).
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
