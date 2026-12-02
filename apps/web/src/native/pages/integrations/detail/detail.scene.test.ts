@@ -3,6 +3,7 @@
 // The detail view's shared behaviour: the OAuth return on entry, the header's Connect and the popup
 // it opens, and the shared disconnect, on the page in an HtmlScene.
 import { Component } from "@effect/ui"
+import { HtmlLocator } from "@effect/ui/html/testing"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
@@ -11,6 +12,7 @@ import { ABSENT, LINEAR_CONNECTED } from "../fixture-data"
 import { IntegrationsHubMessage as Msg, RetryStatuses } from "../hub-messages"
 import { button, givenHub, givenHubStory, run } from "../hub-scene"
 import { ALL_ABSENT } from "../hub-states"
+import { VERCEL_CONNECTED } from "../providers/vercel-states"
 import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail-commands"
 
 const MEMBER = Policy.grantsOf(["org:member"])
@@ -113,6 +115,23 @@ describe("integration detail", () => {
 					s.resolve(ShowToast, Component.noop)
 					s.resolve(TrackIntegration, Component.noop)
 					s.resolve(RetryStatuses, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a provider's own header actions survive the shared header actions (Vercel keeps its dashboard link)", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* givenHub({
+						statuses: { ...ALL_ABSENT, vercel: { ok: VERCEL_CONNECTED } },
+						integration: "vercel",
+					})
+					s.expect(HtmlLocator.role("link", { name: /Open Vercel dashboard/ })).toHaveAttribute(
+						"href",
+						"/infra/vercel",
+					)
 				}),
 			),
 		).resolves.toBeUndefined()
