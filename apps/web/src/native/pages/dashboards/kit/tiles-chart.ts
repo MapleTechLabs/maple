@@ -160,47 +160,43 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, render.category)
 			return AreaChart(h, {
 				...common,
-				...{
-					chartId: widget.id,
-					data: primitiveRows(data),
-					theme,
-					unit: display.unit,
-					rateBasis: rateBasisOf(widget.dataSource),
-					timeZone: ctx.timeZone,
-					nowMs: ctx.nowMs,
-					className,
-					showTooltip: tooltip !== "hidden",
-					legend: render.legend ?? "hidden",
-					mark: render.category,
-					...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
-					curveType: display.curveType === "monotone" ? "monotone" : "linear",
-					...(presentation?.showPoints === undefined
-						? undefined
-						: { showPoints: presentation.showPoints }),
-					seriesStats: presentation?.seriesStats === true,
-					axis: axisSpecOf(widget, theme),
-				},
+				chartId: widget.id,
+				data: primitiveRows(data),
+				theme,
+				unit: display.unit,
+				rateBasis: rateBasisOf(widget.dataSource),
+				timeZone: ctx.timeZone,
+				nowMs: ctx.nowMs,
+				className,
+				showTooltip: tooltip !== "hidden",
+				legend: render.legend ?? "hidden",
+				mark: render.category,
+				...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
+				curveType: display.curveType === "monotone" ? "monotone" : "linear",
+				...(presentation?.showPoints === undefined
+					? undefined
+					: { showPoints: presentation.showPoints }),
+				seriesStats: presentation?.seriesStats === true,
+				axis: axisSpecOf(widget, theme),
 			})
 		}
 		case "bar": {
 			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, "bar")
 			return BarChart(h, {
 				...common,
-				...{
-					chartId: widget.id,
-					data: primitiveRows(data),
-					theme,
-					unit: display.unit,
-					rateBasis: rateBasisOf(widget.dataSource),
-					timeZone: ctx.timeZone,
-					nowMs: ctx.nowMs,
-					stacked: display.stacked === true,
-					className,
-					showTooltip: tooltip !== "hidden",
-					legend: render.legend ?? "hidden",
-					seriesStats: presentation?.seriesStats === true,
-					axis: axisSpecOf(widget, theme),
-				},
+				chartId: widget.id,
+				data: primitiveRows(data),
+				theme,
+				unit: display.unit,
+				rateBasis: rateBasisOf(widget.dataSource),
+				timeZone: ctx.timeZone,
+				nowMs: ctx.nowMs,
+				stacked: display.stacked === true,
+				className,
+				showTooltip: tooltip !== "hidden",
+				legend: render.legend ?? "hidden",
+				seriesStats: presentation?.seriesStats === true,
+				axis: axisSpecOf(widget, theme),
 			})
 		}
 		case "pie":
@@ -208,25 +204,23 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 				? ChartSkeleton(h, "pie")
 				: PieChart(h, {
 						...common,
-						...{
-							chartId: widget.id,
-							data,
-							theme,
-							className,
-							...(render.legend === undefined ? undefined : { legend: render.legend }),
-							...(tooltip === undefined ? undefined : { tooltip }),
-							...(display.unit === undefined ? undefined : { unit: display.unit }),
-							...(display.pie?.donut === undefined ? undefined : { donut: display.pie.donut }),
-							...(display.pie?.innerRadius === undefined
-								? undefined
-								: { innerRadius: display.pie.innerRadius }),
-							...(display.pie?.showLabels === undefined
-								? undefined
-								: { showLabels: display.pie.showLabels }),
-							...(display.pie?.showPercent === undefined
-								? undefined
-								: { showPercent: display.pie.showPercent }),
-						},
+						chartId: widget.id,
+						data,
+						theme,
+						className,
+						...(render.legend === undefined ? undefined : { legend: render.legend }),
+						...(tooltip === undefined ? undefined : { tooltip }),
+						...(display.unit === undefined ? undefined : { unit: display.unit }),
+						...(display.pie?.donut === undefined ? undefined : { donut: display.pie.donut }),
+						...(display.pie?.innerRadius === undefined
+							? undefined
+							: { innerRadius: display.pie.innerRadius }),
+						...(display.pie?.showLabels === undefined
+							? undefined
+							: { showLabels: display.pie.showLabels }),
+						...(display.pie?.showPercent === undefined
+							? undefined
+							: { showPercent: display.pie.showPercent }),
 					})
 
 		case "histogram":
@@ -234,26 +228,24 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 				? ChartSkeleton(h, "histogram")
 				: HistogramChart(h, {
 						...common,
-						...{
-							chartId: widget.id,
-							data,
-							theme,
-							className,
-							...(tooltip === undefined ? undefined : { tooltip }),
-							...(display.unit === undefined ? undefined : { unit: display.unit }),
-							...(display.yAxis?.logScale === undefined
-								? undefined
-								: { logScale: display.yAxis.logScale }),
-							...(display.histogram?.bucketCount === undefined
-								? undefined
-								: { bucketCount: display.histogram.bucketCount }),
-							...(display.histogram?.bucketWidth === undefined
-								? undefined
-								: { bucketWidth: display.histogram.bucketWidth }),
-							...(display.histogram?.logScaleY === undefined
-								? undefined
-								: { logScaleY: display.histogram.logScaleY }),
-						},
+						chartId: widget.id,
+						data,
+						theme,
+						className,
+						...(tooltip === undefined ? undefined : { tooltip }),
+						...(display.unit === undefined ? undefined : { unit: display.unit }),
+						...(display.yAxis?.logScale === undefined
+							? undefined
+							: { logScale: display.yAxis.logScale }),
+						...(display.histogram?.bucketCount === undefined
+							? undefined
+							: { bucketCount: display.histogram.bucketCount }),
+						...(display.histogram?.bucketWidth === undefined
+							? undefined
+							: { bucketWidth: display.histogram.bucketWidth }),
+						...(display.histogram?.logScaleY === undefined
+							? undefined
+							: { logScaleY: display.histogram.logScaleY }),
 					})
 
 		case "heatmap":
@@ -261,16 +253,14 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 				? ChartSkeleton(h, "heatmap")
 				: HeatmapChart(h, {
 						...common,
-						...{
-							chartId: widget.id,
-							data,
-							theme,
-							className,
-							tooltip,
-							unit: display.unit,
-							colorScale: display.heatmap?.colorScale,
-							scaleType: display.heatmap?.scaleType,
-						},
+						chartId: widget.id,
+						data,
+						theme,
+						className,
+						tooltip,
+						unit: display.unit,
+						colorScale: display.heatmap?.colorScale,
+						scaleType: display.heatmap?.scaleType,
 					})
 
 		case "funnel": {
@@ -286,10 +276,10 @@ const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render:
 				: FunnelChart(h, { ...common, ...inputs })
 		}
 		case "paths":
-			return PathsChart(h, { ...common, ...{ data, className, direction: display.paths?.direction } })
+			return PathsChart(h, { ...common, data, className, direction: display.paths?.direction })
 
 		case "hbar":
-			return HbarChart(h, { ...common, ...{ data, className, unit: display.unit } })
+			return HbarChart(h, { ...common, data, className, unit: display.unit })
 	}
 }
 

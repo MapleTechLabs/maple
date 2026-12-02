@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The gauge dial (Effect UI), as `page/dashboards/kit/gauge-view` draws it. */
 import type { Html } from "@effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr } from "effect"
 import {
 	GAUGE_CENTER,
@@ -49,7 +50,7 @@ export const gaugeDial = <M>(h: Html.H<M>, glowId: string, value: unknown, optio
 			}),
 			h.g
 				.attrs({ opacity: "0.7" })
-				.style({ filter: "blur(3px)" })
+				.attr("style", styleText({ filter: "blur(3px)" }))
 				.children(
 					Arr.flatMap(g.segments, (segment) =>
 						segment.filled
@@ -92,13 +93,20 @@ export const gaugeDial = <M>(h: Html.H<M>, glowId: string, value: unknown, optio
 			Arr.map(g.labels, (label) =>
 				h.svgText
 					.class("fill-muted-foreground")
-					.style({ fontSize: `${LABEL_FONT_SIZE}px` })
+					.attr("style", styleText({ fontSize: `${LABEL_FONT_SIZE}px` }))
 					.attrs({ x: String(label.x), y: String(label.y), ...centered })
 					.children(label.text),
 			),
 			h.svgText
 				.class("fill-foreground")
-				.style({ fontSize: `${g.valueFontSize}px`, fontWeight: "600", letterSpacing: "-0.02em" })
+				.attr(
+					"style",
+					styleText({
+						fontSize: `${g.valueFontSize}px`,
+						fontWeight: "600",
+						letterSpacing: "-0.02em",
+					}),
+				)
 				.attrs({ x: String(cx), y: String(VALUE_Y), ...centered })
 				.children(g.formattedValue),
 		)

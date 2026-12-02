@@ -22,6 +22,7 @@ import { statTile, thresholdColor } from "./tiles-stat"
 import { isNumericString, SortState, sortRowsByField } from "../../../../page/kit/table-sort"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import {
@@ -204,7 +205,7 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 											: "descending"
 										: "none",
 								)
-								.style(cellStyle(column)),
+								.attr("style", styleText(cellStyle(column))),
 						),
 					),
 				),
@@ -215,10 +216,13 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 								const value = row[column.field]
 								const color = thresholdColor(value, column.thresholds)
 								return TableCell(h, cn("text-xs", columnVisibilityClass(index)))
-									.style(
-										cellStyle(
-											column,
-											color === undefined ? {} : { color, fontWeight: "500" },
+									.attr(
+										"style",
+										styleText(
+											cellStyle(
+												column,
+												color === undefined ? {} : { color, fontWeight: "500" },
+											),
 										),
 									)
 									.children(formatCell(value, column.unit))
@@ -298,7 +302,9 @@ const listCell = <M>(h: Html.H<M>, column: Column, index: number, row: Row) => {
 						.attr("target", "_blank")
 						.children(display)
 				: display
-	return TableCell(h, className).style(cellStyle(column)).children(content)
+	return TableCell(h, className)
+		.attr("style", styleText(cellStyle(column)))
+		.children(content)
 }
 
 /** Raw rows, trace ids and span names as links. TODO(list): truncated cell bodies. */
@@ -321,8 +327,9 @@ const listTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 				TableHeader(h).children(
 					TableRow(h).children(
 						Arr.map(columns, (column, index) =>
-							TableHead(h, [column.header], cn("text-xs", columnVisibilityClass(index))).style(
-								cellStyle(column),
+							TableHead(h, [column.header], cn("text-xs", columnVisibilityClass(index))).attr(
+								"style",
+								styleText(cellStyle(column)),
 							),
 						),
 					),

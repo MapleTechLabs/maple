@@ -17,6 +17,7 @@ import { frame } from "./tiles-frame"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, Record as Rec, Option, Order } from "effect"
 import type { Html } from "@effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { RollingNumber } from "@maple/views/kit/RollingNumber"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -119,7 +120,7 @@ const valueText = <M>(h: Html.H<M>, formatted: string, color: string | undefined
 			"min-w-0 max-w-full truncate text-base font-semibold tabular-nums @min-[150px]/widget:text-2xl @min-[280px]/widget:text-3xl",
 		)
 		.attr("title", formatted)
-		.style(!(color === undefined) ? { color } : {})
+		.attrs({ style: color === undefined ? undefined : styleText({ color }) })
 		.children(RollingNumber(h, { text: formatted }))
 
 export const statTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
