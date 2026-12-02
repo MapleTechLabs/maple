@@ -430,6 +430,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/mcp",
+		title: "MCP",
+		description:
+			"The MCP page (Effect UI) beside the settings nav, one state at a time (`?item=`): loaded, loading, failed, empty, the revoke confirm, the create-key dialog and a created key in the snippets.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/recommendation",
 		title: "Recommendation",
 		description:
