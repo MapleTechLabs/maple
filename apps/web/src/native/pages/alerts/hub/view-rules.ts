@@ -35,6 +35,7 @@ import { GatedMenuEntries } from "../../../kit/GatedControl"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
@@ -406,13 +407,13 @@ const headroomMeter = (
 		h.div.class("relative h-1.5 rounded-full bg-muted").children(
 			h.span
 				.class(cn("absolute inset-y-0 left-0 rounded-full", HEADROOM_FILL[tone]))
-				.style({ width: `${meter.fill * 100}%` }),
+				.attr("style", styleText({ width: `${meter.fill * 100}%` })),
 			Arr.map(meter.ticks, (tick) =>
 				h.span
 					.class("absolute -top-0.5 h-2.5 w-px bg-foreground/70")
 					.attr("aria-hidden", "true")
 					.key(String(tick))
-					.style({ left: `${tick * 100}%` }),
+					.attr("style", styleText({ left: `${tick * 100}%` })),
 			),
 		),
 		h.p

@@ -9,7 +9,10 @@ import { pollTicks } from "../../../../data/poll"
 import { listKeys } from "../../../../page/kit/list-keys"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
-import { AlertDestinationRows } from "../../../queries/alerts"
+import { destinationDataLayers } from "../../../kit/destination-dialog/data"
+import { destinationWriteLayers } from "../../../kit/destination-dialog/messages"
+import { AlertDestinationRows, SupportedTimeZones } from "../../../queries/alerts"
+import { SaveMaintenanceWindow } from "../maintenance-dialog/messages"
 import { ListMonitors } from "../../../queries/alerts-core"
 import {
 	ListEscalationChains,
@@ -100,6 +103,11 @@ export const hubDataLayers = [
 	ListMaintenanceWindows.layer,
 	RefreshHubReads.layer,
 	SaveSilence.layer,
+	// The dialogs' own reads and writes: they mount without their providers, so a lab can fake them.
+	...destinationDataLayers,
+	...destinationWriteLayers,
+	SupportedTimeZones.layer,
+	SaveMaintenanceWindow.layer,
 	...hubWriteLayers,
 ] as const
 

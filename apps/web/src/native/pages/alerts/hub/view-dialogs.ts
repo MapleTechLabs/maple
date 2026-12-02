@@ -5,8 +5,8 @@ import type { Html } from "@effect/ui/html"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Array as Arr, Option } from "effect"
 import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
-import { DestinationDialog } from "../../../kit/destination-dialog/DestinationDialog"
-import { MaintenanceDialog } from "../maintenance-dialog/MaintenanceDialog"
+import { DestinationDialogNoDeps } from "../../../kit/destination-dialog/DestinationDialog"
+import { MaintenanceDialogNoDeps } from "../maintenance-dialog/MaintenanceDialog"
 import { NO_CHIPS } from "../silence-dialog/form"
 import { SilenceDialogNoDeps } from "../silence-dialog/SilenceDialog"
 import {
@@ -103,7 +103,7 @@ export const HubDialogs = (h: H, s: HubState) => {
 		deleteScheduleDialog(h, s),
 		deleteWindowDialog(h, s),
 		destination !== null &&
-			DestinationDialog(h, {
+			DestinationDialogNoDeps(h, {
 				key: `${DESTINATION_DIALOG_ID}-${s.model.openings}`,
 				props: {
 					id: DESTINATION_DIALOG_ID,
@@ -154,7 +154,7 @@ export const HubDialogs = (h: H, s: HubState) => {
 			}),
 		windowDialog !== null &&
 			nowMs !== null &&
-			MaintenanceDialog(h, {
+			MaintenanceDialogNoDeps(h, {
 				key: `${WINDOW_DIALOG_ID}-${s.model.openings}`,
 				props: {
 					id: WINDOW_DIALOG_ID,

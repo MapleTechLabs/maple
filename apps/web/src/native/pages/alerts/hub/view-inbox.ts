@@ -35,6 +35,7 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr } from "effect"
 import type { Html } from "@effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
@@ -367,7 +368,7 @@ const fireLaneRow = <M>(h: Html.H<M>, lane: FireLane) =>
 							),
 						)
 						.key(bar.id)
-						.style({ left: `${bar.start * 100}%`, width: `${(bar.end - bar.start) * 100}%` }),
+						.attr("style", styleText({ left: `${bar.start * 100}%`, width: `${(bar.end - bar.start) * 100}%` })),
 				),
 			),
 		)
@@ -514,7 +515,7 @@ const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number) => {
 						? [
 								h.span
 									.class(barFillClass(HEADROOM_FILL[tone]))
-									.style({ width: `${Math.max(closeness * 100, 1.5)}%` }),
+									.attr("style", styleText({ width: `${Math.max(closeness * 100, 1.5)}%` })),
 							]
 						: [],
 					h.span

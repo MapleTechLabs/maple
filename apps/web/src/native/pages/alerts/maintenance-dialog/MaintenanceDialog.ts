@@ -120,7 +120,7 @@ export const maintenanceDialogImpl: Parameters<typeof MaintenanceDialogDef.make>
 			rules: props.rules,
 		}
 		return FormDialog(h, {
-			id: `${props.id}-dialog`,
+			id: props.id,
 			open: props.open,
 			onClose: Msg.RequestedClose(),
 			className: "sm:max-w-xl",
