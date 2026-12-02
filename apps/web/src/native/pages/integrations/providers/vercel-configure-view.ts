@@ -20,8 +20,7 @@ import {
 	DialogPortal,
 	DialogTitle,
 } from "@maple/views/kit/DialogView"
-import { Icon } from "@maple/views/kit/Icon"
-import { HStack, VStack } from "@maple/views/kit/Stack"
+import { VStack } from "@maple/views/kit/Stack"
 import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr, Option } from "effect"
 import { draftProblem } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
@@ -36,6 +35,7 @@ import {
 	TokenFields,
 } from "./vercel-configure-parts"
 import { SettingsFields, TeamList } from "./vercel-configure-settings"
+import { DialogTitleMark } from "../../../kit/ConfigureDialog"
 import { VercelCardMessage as Msg, type VercelConfigure, settingsChange } from "./vercel-model"
 
 type H = Html.H<Msg>
@@ -49,11 +49,7 @@ const isBusy = (configure: VercelConfigure) => configure.isLookingUp || configur
 const Header = (h: H, title: string) =>
 	DialogHeader(h, "dialog").children(
 		DialogTitle(h, "dialog", ID, "flex items-center gap-3 pr-8 text-lg").children(
-			HStack(h, {
-				as: "span",
-				justify: "center",
-				className: "size-8 shrink-0 rounded-md border bg-surface-strong",
-			}).children(Icon(h, "VercelIcon", { size: 16, className: "text-foreground" })),
+			DialogTitleMark(h, "VercelIcon"),
 			h.span.class("min-w-0").children(title),
 		),
 	)

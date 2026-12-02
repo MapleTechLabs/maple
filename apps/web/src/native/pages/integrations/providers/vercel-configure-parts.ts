@@ -17,13 +17,14 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { GCP_LINK, SMALL } from "../../../../page/infra-integrations/gcp/integration/view-gcp-parts"
 import { VERCEL_TOKENS_URL } from "../../../../page/infra-integrations/vercel/integration/vercel"
+import { DIALOG_GROUP_TITLE_CLASS } from "../../../kit/ConfigureDialog"
 import { VercelCardMessage as Msg, type VercelConfigure } from "./vercel-model"
 
 type H = Html.H<Msg>
 type Children = ReadonlyArray<View.Content<Msg> | string>
 
 export { SMALL }
-export const TITLE = "text-sm/5 font-medium"
+export const TITLE = DIALOG_GROUP_TITLE_CLASS
 
 const decodeToken = Schema.decodeUnknownOption(VercelDiscoverRequest)
 

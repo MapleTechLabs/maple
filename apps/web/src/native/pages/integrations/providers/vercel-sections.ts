@@ -24,7 +24,7 @@ import {
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
 import { GatedControl } from "../../../kit/GatedControl"
-import { RelativeTime } from "../../../kit/RelativeTime"
+import { MutedRelativeTime, RelativeTime } from "../../../kit/RelativeTime"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import type { ProviderCardProps } from "../detail/provider-card"
 import { VercelCardMessage as Msg } from "./vercel-model"
@@ -215,13 +215,12 @@ const ProjectRow = (h: H, props: Props, project: VercelProjectStatus, nowMs: num
 					? Typography(h, { size: "xs", tone: "muted" })
 							.attr("title", "No production deploy")
 							.children("—")
-					: RelativeTime(h, {
+					: MutedRelativeTime(h, {
 							value: deployment.createdAt,
 							nowMs,
 							timeZone: props.timeZone,
 							variant: "short",
 							prefix: "deployed",
-							className: "text-xs text-muted-foreground",
 						}),
 			),
 		)
