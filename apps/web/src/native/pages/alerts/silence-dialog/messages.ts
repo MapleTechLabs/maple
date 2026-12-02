@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The silence dialog's props, messages, events and the write that saves a silence. */
+import { SelectionCause } from "@maple/views/kit/Combobox"
 import { V2AlertSilence, V2AlertSilenceMatchers } from "@maple/domain/http/v2"
 import { Command, UiSchema } from "@effect/ui"
 import { Clock, DateTime, Effect, Schema } from "effect"
@@ -33,7 +34,8 @@ export const SilenceDialogMessage = UiSchema.TaggedEnum({
 	ChangedReason: { value: Schema.String },
 	ChangedDuration: { duration: SilenceDuration },
 	ChangedUntil: { value: Schema.String },
-	ChangedChips: { field: ScopeField, selected: Schema.Array(Schema.String) },
+	/** A chips field's new selection, and what changed it (only Enter or a pick enters typed text). */
+	ChangedChips: { field: ScopeField, selected: Schema.Array(Schema.String), cause: SelectionCause },
 	TypedChip: { field: ScopeField, value: Schema.String },
 	ClickedSave: {},
 	SucceededSave: { silence: V2AlertSilence },

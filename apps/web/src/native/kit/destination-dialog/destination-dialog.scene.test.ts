@@ -418,7 +418,7 @@ describe("destination dialog", () => {
 					s.childEmit(
 						Combobox,
 						MEMBER_COMBOBOX_ID,
-						ComboboxEvents.ChangedSelection({ selected: [ada?.userId ?? ""] }),
+						ComboboxEvents.ChangedSelection({ selected: [ada?.userId ?? ""], cause: "Picked" }),
 					)
 					s.expect(button(`Remove ${ada?.name ?? ""}`)).toExist()
 					s.click(button("Add Email destination")).expectExact(CreateDestination)

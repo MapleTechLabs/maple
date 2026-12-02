@@ -128,7 +128,12 @@ describe("combobox scene (chips)", () => {
 					.toHaveAttribute("data-highlighted", "")
 					.keydown(input("Services"), "ArrowDown")
 					.keydown(input("Services"), "Enter")
-					.emitted(ComboboxEvents.ChangedSelection({ selected: ["checkout-svc", "payment-svc"] }))
+					.emitted(
+						ComboboxEvents.ChangedSelection({
+							selected: ["checkout-svc", "payment-svc"],
+							cause: "Entered",
+						}),
+					)
 					// The caller keeps the new selection and hands it back; the list stays open.
 					.props(services(["checkout-svc", "payment-svc"]))
 					.expect(option("payment-svc"))
@@ -142,7 +147,7 @@ describe("combobox scene (chips)", () => {
 			Effect.gen(function* () {
 				const s = yield* chips(services(["checkout-svc", "payment-svc"]))
 				s.click(HtmlLocator.role("button", { name: "Remove checkout-svc" })).emitted(
-					ComboboxEvents.ChangedSelection({ selected: ["payment-svc"] }),
+					ComboboxEvents.ChangedSelection({ selected: ["payment-svc"], cause: "RemovedChip" }),
 				)
 				expect(s.all(removeButtons)).toHaveLength(2)
 			}),

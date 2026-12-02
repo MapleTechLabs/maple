@@ -146,7 +146,7 @@ describe("query panel", () => {
 					s.childEmit(
 						Combobox,
 						`${conditionPickerId("q", "c1", "values")}-many`,
-						ComboboxEvents.ChangedSelection({ selected: ["GET /cart"] }),
+						ComboboxEvents.ChangedSelection({ selected: ["GET /cart"], cause: "Picked" }),
 					)
 					s.emitted(
 						Events.ChangedQuery({

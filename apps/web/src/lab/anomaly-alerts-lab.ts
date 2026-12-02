@@ -1,20 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
-import { Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import { AlertDestinationId } from "@maple/domain/http"
-import * as Menu from "@maple/views/ui/menu"
-import * as DestinationDialog from "../page/alerts/destination/dialog"
-import { menuIdOf } from "../page/alerts/editor/dest-steps"
-import * as EditorMessage from "../page/alerts/editor/message"
-import * as EditorModel from "../page/alerts/editor/model"
-import { init as initEditor } from "../page/alerts/editor/init"
-import { update as updateEditor } from "../page/alerts/editor/update"
-import { breadcrumbsOf as editorCrumbs, view as editorView } from "../page/alerts/editor/view"
 import * as HubMessage from "../page/alerts/hub/message"
 import * as HubModel from "../page/alerts/hub/model"
 import * as HubUpdate from "../page/alerts/hub/update"
@@ -38,7 +28,6 @@ import {
 	incidentRow,
 	NOW,
 	ORG,
-	ruleId,
 	ruleRow,
 	stateRow,
 } from "../page/kit/alert-test-rows"
@@ -47,17 +36,12 @@ import type { Resources } from "../platform/resources"
 import { labGrants, LabRole, readLabRole } from "./viewer-role"
 
 // `/lab/anomaly-alerts`: anomalies paging through alert rules, over fixtures. `?state=` picks one:
-// editor-new, editor-blank, editor-scoped, editor-default, editor-critical-destination,
 // hub-anomalies, hub-anomalies-resolved, hub-anomalies-empty, hub-rules, overview-banner.
 // `?role=member|analyst` reads the hub as that viewer. An anomaly rule's incident is in `/lab/incident`,
-// its rule page in `/lab/alert-rule?item=anomaly`.
+// its rule page in `/lab/alert-rule?item=anomaly`, anomaly rules in the editor in
+// `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`.
 
 export const LabState = Schema.Literals([
-	"editor-new",
-	"editor-blank",
-	"editor-scoped",
-	"editor-default",
-	"editor-critical-destination",
 	"hub-anomalies",
 	"hub-anomalies-resolved",
 	"hub-anomalies-empty",
@@ -80,13 +64,11 @@ export const flags: Effect.Effect<Flags> = Effect.map(readLabRole, (role) => ({
 export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
-	editor: EditorModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
-	GotEditorMessage: { message: EditorMessage.Message },
 })
 export type Message = typeof Message.Type
 
@@ -178,76 +160,10 @@ const hubFor = (state: LabState, role: LabRole) => {
 	)
 }
 
-const editorSearch = (state: LabState): EditorModel.Model["search"] =>
-	state === "editor-scoped"
-		? { ruleId: ruleId(8) }
-		: state === "editor-default"
-			? { ruleId: ruleId(7) }
-			: { template: "anomaly" }
-
-const editorFor = (state: LabState) =>
-	fold(
-		initEditor({ _tag: "AlertsCreate", search: editorSearch(state) }, CONTEXT).model,
-		[
-			EditorMessage.Message.GeneratedDraftId({ id: "6f1c2e3a-0000-4000-8000-000000000001" }),
-			EditorMessage.Message.CompletedReadClock({ nowMs: NOW }),
-			EditorMessage.Message.CompletedReadGrants({ grants: Policy.allPermissions }),
-			EditorMessage.Message.UpdatedDestinations({ orgId: ORG, rows: [destinationRow()] }),
-			EditorMessage.Message.UpdatedRules({ orgId: ORG, rows: RULES }),
-			...(state === "editor-critical-destination"
-				? [
-						EditorMessage.Message.ChangedField({ field: "name", value: "Search anomalies" }),
-						EditorMessage.Message.ToggledAnomalySignal({ signal: "latency_p95" }),
-						EditorMessage.Message.GotMenuMessage({
-							id: menuIdOf("critical"),
-							message: Menu.Message.ClickedItem({
-								index: 0,
-								item: { kind: "Item", value: "type:webhook" },
-							}),
-						}),
-						EditorMessage.Message.GotDestinationDialogMessage({
-							message: DestinationDialog.Message.CompletedSave({
-								openCount: 1,
-								isCreate: true,
-								result: Result.succeed(PAGER_ID),
-							}),
-						}),
-						EditorMessage.Message.UpdatedDestinations({
-							orgId: ORG,
-							rows: [
-								destinationRow(),
-								destinationRow({
-									id: PAGER_ID,
-									name: "Search pager",
-									config_json: {
-										summary: "https://pager.acme.test/search",
-										channelLabel: null,
-									},
-								}),
-							],
-						}),
-					]
-				: []),
-			...(state === "editor-new"
-				? [
-						EditorMessage.Message.ChangedField({ field: "name", value: "Search anomalies" }),
-						EditorMessage.Message.ToggledAnomalySignal({ signal: "latency_p95" }),
-						EditorMessage.Message.ToggledAnomalySignal({ signal: "throughput" }),
-					]
-				: []),
-		],
-		(model, message) => updateEditor(model, message, CONTEXT),
-	)
-
-const PAGER_ID = Schema.decodeSync(AlertDestinationId)("0199a001-0000-7000-8000-000000000009")
-
-const isEditor = Str.startsWith("editor")
-
 export const init = (flags: Flags): Return => ({
 	model: {
 		state: flags.state,
 		hub: hubFor(flags.state, flags.role),
-		editor: editorFor(flags.state),
 	},
 	commands: [],
 })
@@ -263,19 +179,9 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotEditorMessage: ({ message: child }) => {
-			const next = updateEditor(model.editor, child, CONTEXT)
-			return {
-				model: { ...model, editor: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotEditorMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
-export const breadcrumbs = (model: Model) =>
-	isEditor(model.state) ? editorCrumbs(model.editor) : hubBreadcrumbs(model.hub)
+export const breadcrumbs = (model: Model) => hubBreadcrumbs(model.hub)
 
 // Rule ids are real UUIDs so each name links to its rule page.
 const RULE_IDS = {
@@ -354,19 +260,10 @@ const overviewBanners = nativeLabPage("overview-banners", OverviewBanners, {})
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 	model.state === "overview-banner"
 		? overviewBanners(h)
-		: isEditor(model.state)
-			? h.submodel({
-					slotId: "lab-anomaly-editor",
-					model: model.editor,
-					view: editorView,
-					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: EditorMessage.Message) =>
-						Message.GotEditorMessage({ message }),
-				})
-			: h.submodel({
-					slotId: "lab-anomaly-hub",
-					model: model.hub,
-					view: hubView,
-					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
-				})
+		: h.submodel({
+				slotId: "lab-anomaly-hub",
+				model: model.hub,
+				view: hubView,
+				viewInputs: { context: CONTEXT },
+				toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
+			})

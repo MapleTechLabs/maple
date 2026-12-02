@@ -216,7 +216,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/escalation",
 		title: "Escalation chains",
 		description:
-			"The Routing tab's escalation chains empty and populated, a rule tier's chain picker, and the incident rail escalating, paused or finished (`?state=`).",
+			"The Routing tab's escalation chains empty and populated (`?state=`); a rule tier's chain picker is `/lab/rule-editor?item=edit-open`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -272,7 +272,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/anomaly-alerts",
 		title: "Anomaly alerts",
 		description:
-			"Anomaly rules in the rule editor (scoped and the protected default), an anomaly rule's incident with the detector's evidence (the rule page is `/lab/alert-rule?item=anomaly`), the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
+			"Anomaly rules in the rule editor are `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`; an anomaly rule's incident with the detector's evidence (the rule page is `/lab/alert-rule?item=anomaly`), the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -974,7 +974,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/rule-editor",
 		title: "Rule editor",
 		description:
-			"The alert rule editor over fixture rows: a saved error rate rule (?variant=populated), a blank new rule (new) and a scoped anomaly rule (anomaly). ?theme=light|dark.",
+			"The alert rule editor (Effect UI) inside the real shell: a saved two-tier rule (closed and every card open, its chain picker), changed with its before and after, a new rule (templates, blank, a template, a service, a chart prefill), anomaly rules (new, scoped, the protected default), raw SQL timed too slow, a blocked save, saving, a dry run, a failed or loading preview, failed chains, an analyst, and a sync that failed or a rule this build cannot read (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
