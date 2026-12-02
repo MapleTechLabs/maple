@@ -8,6 +8,8 @@ import { Effect } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import {
 	flowSpecOf,
+	gcpFlowCard,
+	isGcpCase,
 	isPlanetscaleCase,
 	isScrapeCase,
 	planetscaleFlowCard,
@@ -21,6 +23,10 @@ beforeAll(() => Effect.runPromise(awaitHighlighter))
 const htmlOf = (c: (typeof FLOW_STATES)[number][1]): Promise<string> | null => {
 	if (isScrapeCase(c)) {
 		const card = scrapeFlowCard(c)
+		return componentHtml(card.component, card.props, card.layer)
+	}
+	if (isGcpCase(c)) {
+		const card = gcpFlowCard(c)
 		return componentHtml(card.component, card.props, card.layer)
 	}
 	if (isPlanetscaleCase(c)) {

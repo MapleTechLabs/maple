@@ -12,7 +12,15 @@ import { prometheusLayer, prometheusProps } from "../../integrations/providers/p
 import { PrometheusCardDef, prometheusCardImpl } from "../../integrations/providers/prometheus"
 import { prometheusFlowSpec } from "../../integrations/providers/prometheus-flow"
 import { initPrometheusCard, type PrometheusCardModel } from "../../integrations/providers/prometheus-model"
-import type { FlowCase, PlanetscaleSeed, ScrapeSeed } from "./flow-states"
+import type { FlowCase, GcpSeed, PlanetscaleSeed, ScrapeSeed } from "./flow-states"
+import { resolveWindow } from "../../../../data/time-range"
+import { gcpCardImpl } from "../../integrations/providers/gcp"
+import { GcpCardDef } from "../../integrations/providers/gcp-def"
+import { GCP_SCRIPTS } from "../../integrations/providers/gcp-data"
+import { gcpLayer, gcpProps } from "../../integrations/providers/gcp-fixtures"
+import { gcpFlowSpec } from "../../integrations/providers/gcp-flow"
+import { setupOpened } from "../../integrations/providers/gcp-flow-update"
+import { type GcpCardModel, initFlowConfigure, initGcpDraft } from "../../integrations/providers/gcp-model"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
 import { planetscaleLayer, planetscaleProps } from "../../integrations/providers/planetscale-fixtures"
 import { PlanetscaleCardDef, planetscaleCardImpl } from "../../integrations/providers/planetscale"
@@ -128,22 +136,75 @@ export const planetscaleFlowCard = (c: PlanetscaleCase) => {
 	}
 }
 
+type GcpCase = FlowCase & Readonly<{ integration: "gcp"; gcp: GcpSeed }>
+
+export const isGcpCase = (c: FlowCase): c is GcpCase => c.integration === "gcp" && c.gcp !== undefined
+
+const gcpConnectorsOf = (c: FlowCase) => okOf(c.statuses.gcp)?.connectors ?? []
+
+/** The card's wizard as the seed left it: typed, picked, created, its setup opened. */
+const gcpModelFor = (c: GcpCase): GcpCardModel => {
+	const created = c.gcp.created === true ? (gcpConnectorsOf(c)[0] ?? null) : null
+	const configure = { ...initFlowConfigure(), method: c.gcp.method ?? "script" }
+	return {
+		window: resolveWindow({ preset: "24h", snap: true, timeZone: "UTC" }, INTEGRATIONS_NOW),
+		workloadFilter: "all",
+		disconnect: null,
+		removed: [],
+		dismissingId: null,
+		configure:
+			created === null
+				? configure
+				: c.gcp.openedAgoMs === undefined
+					? { ...configure, id: created.id }
+					: setupOpened(configure, created, INTEGRATIONS_NOW - c.gcp.openedAgoMs),
+		configureOpens: 0,
+		isWriting: false,
+		clockMs: null,
+		draft: {
+			...initGcpDraft(),
+			scopeType: c.gcp.scopeType ?? "project",
+			scopeId: Field.init(c.gcp.scopeId ?? ""),
+			hostProjectId: Field.init(c.gcp.hostProjectId ?? ""),
+			isCreating: c.gcp.isCreating === true,
+			createError: c.gcp.createError ?? null,
+			created,
+		},
+	}
+}
+
+export const gcpFlowCard = (c: GcpCase) => ({
+	component: GcpCardDef.make({ ...gcpCardImpl, init: ($) => $.set(gcpModelFor(c)) }),
+	props: { ...gcpProps(), flow: flowOf(c) },
+	layer: gcpLayer({
+		...(c.statuses.gcp !== undefined && { status: c.statuses.gcp }),
+		disconnect: { scripts: { ok: GCP_SCRIPTS } },
+	}),
+})
+
 /** The spec the card reports in the case's state. */
 export const flowSpecOf = (c: FlowCase): FlowSpec | null =>
-	isPlanetscaleCase(c)
-		? planetscaleFlowSpec({
-				model: psPickedOf(c),
-				status: okOf(c.statuses.planetscale),
-				databases: okOf(c.statuses.planetscaleDatabases),
-				isStarting: c.planetscale.isStarting === true,
+	isGcpCase(c)
+		? gcpFlowSpec({
+				draft: gcpModelFor(c).draft,
+				configure: gcpModelFor(c).configure,
+				connectors: gcpConnectorsOf(c),
 				nowMs: INTEGRATIONS_NOW,
 			})
-		: isScrapeCase(c)
-			? prometheusFlowSpec({
-					integration: c.integration,
-					model: scrapeModelOf(c.scrape),
-					targets: targetsOf(c),
-					latest: c.scrape.checks?.[0] ?? null,
-					hasAddedTarget: c.hasAddedTarget === true,
+		: isPlanetscaleCase(c)
+			? planetscaleFlowSpec({
+					model: psPickedOf(c),
+					status: okOf(c.statuses.planetscale),
+					databases: okOf(c.statuses.planetscaleDatabases),
+					isStarting: c.planetscale.isStarting === true,
+					nowMs: INTEGRATIONS_NOW,
 				})
-			: null
+			: isScrapeCase(c)
+				? prometheusFlowSpec({
+						integration: c.integration,
+						model: scrapeModelOf(c.scrape),
+						targets: targetsOf(c),
+						latest: c.scrape.checks?.[0] ?? null,
+						hasAddedTarget: c.hasAddedTarget === true,
+					})
+				: null

@@ -24,6 +24,7 @@ import {
 	ReadGcpRemoved,
 	RetryGcpScripts,
 	UpdateGcpConnector,
+	CreateGcpConnector,
 	WriteGcpRemoved,
 } from "./gcp-queries"
 import type { GcpAnswer, GcpCase, GcpConfigureCase } from "./gcp-states"
@@ -57,6 +58,7 @@ export const gcpLayer = (c: GcpCase) =>
 		RetryGcpScripts.toLayer(() => Effect.void),
 		DeleteGcpConnector.toLayer(() => Effect.never),
 		UpdateGcpConnector.toLayer(() => Effect.never),
+		CreateGcpConnector.toLayer(() => Effect.never),
 		ConfirmGcpRemoval.toLayer(() => Effect.never),
 		ReadGcpRemoved.toLayer(() => Effect.succeed(c.removed ?? [])),
 		WriteGcpRemoved.toLayer(() => Effect.void),
@@ -120,6 +122,7 @@ export const gcpModelOf = (c: GcpCase): GcpCardModel => {
 		configureOpens: configure === null ? 0 : 1,
 		isWriting: c.configure?.isSaving === true,
 		clockMs: null,
+		draft: null,
 	}
 }
 

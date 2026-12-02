@@ -25,6 +25,17 @@ import {
 	PlanetscaleOrganizations,
 	SetPlanetscaleMetricsToken,
 } from "../../integrations/providers/planetscale-model"
+import { gcpFlowSpec } from "../../integrations/providers/gcp-flow"
+import { initFlowConfigure, initGcpDraft } from "../../integrations/providers/gcp-model"
+import {
+	CreateGcpConnector,
+	GcpFleet,
+	GcpInventory,
+	GcpLogVolume,
+	GcpSetupScripts,
+	ReadGcpRemoved,
+	WriteGcpRemoved,
+} from "../../integrations/providers/gcp-queries"
 import { prometheusFlowSpec } from "../../integrations/providers/prometheus-flow"
 import { initPrometheusCard } from "../../integrations/providers/prometheus-model"
 import { vercelLayer } from "../../integrations/providers/vercel-fixtures"
@@ -65,6 +76,13 @@ export const connectFixtureData = (c: ConnectCase) => {
 		railwayLayer(statuses.railway === undefined ? {} : { status: statuses.railway }),
 		supabaseLayer(statuses.supabase === undefined ? {} : { status: statuses.supabase }),
 		PlanetscaleOrganizations.toLayer(() => Effect.never),
+		CreateGcpConnector.toLayer(() => Effect.never),
+		GcpLogVolume.toLayer(() => Effect.never),
+		GcpFleet.toLayer(() => Effect.never),
+		GcpInventory.toLayer(() => Effect.never),
+		GcpSetupScripts.toLayer(() => Effect.never),
+		ReadGcpRemoved.toLayer(() => Effect.succeed([])),
+		WriteGcpRemoved.toLayer(() => Effect.void),
 		SetPlanetscaleMetricsToken.toLayer(() => Effect.never),
 		ReadSessionGrants.toLayer(() => grantsOf(c)),
 		ListSources.toLayer(() =>
@@ -180,6 +198,13 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 			status: ok(statuses.planetscale),
 			databases: ok(statuses.planetscaleDatabases),
 			isStarting: false,
+			nowMs: INTEGRATIONS_NOW,
+		})
+	if (c.integration === "gcp")
+		return gcpFlowSpec({
+			draft: initGcpDraft(),
+			configure: initFlowConfigure(),
+			connectors: ok(statuses.gcp)?.connectors ?? [],
 			nowMs: INTEGRATIONS_NOW,
 		})
 	if (c.integration === "cloudflare")

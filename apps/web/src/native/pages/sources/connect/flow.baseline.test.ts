@@ -17,6 +17,7 @@ import { foldkitModelOf } from "../../integrations/detail/foldkit-model"
 import { PS_ORGANIZATIONS } from "../../integrations/providers/planetscale-states"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import { initConfigure } from "../../../../page/infra-integrations/gcp/integration/gcp-configure"
+import { SCOPE_TYPES } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
 import { gcpConnectors } from "../../../../page/infra-integrations/gcp/integration/update-gcp"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
 import { GCP_SCRIPTS } from "../../integrations/providers/gcp-data"
@@ -102,7 +103,11 @@ const seededGcp = (model: Model, seed: GcpSeed): Model => {
 			configure: {
 				...base,
 				scopeType,
-				scopeGroup: ToggleGroup.init({ label: "What should Maple watch?", values: [scopeType] }),
+				// Highlighted where the click that picked it left the focus.
+				scopeGroup: {
+					...ToggleGroup.init({ label: "What should Maple watch?", values: [scopeType] }),
+					highlightedIndex: Math.max(0, SCOPE_TYPES.indexOf(scopeType)),
+				},
 				scopeId: Field.init(seed.scopeId ?? ""),
 				hostProjectId: Field.init(seed.hostProjectId ?? ""),
 				method: seed.method ?? "script",
