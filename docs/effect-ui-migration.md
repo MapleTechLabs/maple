@@ -886,8 +886,8 @@ code. Repo files importing Foldkit: 686 on `eui/phase4` to 647; the lane is +3.0
 
 **Z3b status (2026-12-02, `eui/z3b-labs`):** no lab entry runs a Foldkit program except the five chart benches;
 `src/shell` and the Foldkit lab frames are gone. `bun scripts/foldkit-survey.ts [--list] [--group dead|labs|parity|live]
-[--json]` is the survey (the Z3a groups, roots and test rule); after this lane and the Z3c merge: 542 Foldkit files,
-dead 53 (9.7k lines), labs 10 (1.8k), parity 12 (1.7k), live 467 (88k).
+[--json]` is the survey (the Z3a groups, roots and test rule); after this lane and the Z3c and Z3d merges: 496
+Foldkit files, dead 61 (9.3k lines), labs 11 (1.8k, the chart benches), parity 12 (1.7k), live 412 (74.5k).
 
 - Mounts: `lab/native-lab.ts` (`nativeLab`: one component on the page, the boot splash removed, a failed mount
   logged; `labShellPage`: a component as a page of `nativeShellLab` on the lab's `NotFound` route).
@@ -908,7 +908,7 @@ dead 53 (9.7k lines), labs 10 (1.8k), parity 12 (1.7k), live 467 (88k).
   (`?data=worst` on every native lab), `kit/navigation` (the sidebar in every native shell lab, resizable panels in
   `/lab/trace`, the navigation menu in the landing nav), `kit/overlays` (dialogs, sheets, menus, palette and toasts in
   the page labs). Dropped with no native twin: `data-probe` (the S6 spike), `crash` (the Foldkit runtime's crash
-  page), `bench/service-map` (a Foldkit map bench; a native map bench is a follow-up), and a native overlay gallery.
+  page), and a native overlay gallery. `bench/service-map` stays as Z3d's Effect UI port.
 - Frames gone: `shell-lab`, `static-shell-lab`, `app-shell`, `shell-frame`, `shell-states-lab` (+ scene test),
   `native/lab.ts`; `define.ts` is the `LabEntry` type. The chart benches (`bench/infra`, `overview`, `service-detail`,
   `service-detail-markers`, `tanstack`) keep their Foldkit runtime in `lab/bench/chart-bench.ts` and go with the
@@ -918,8 +918,9 @@ dead 53 (9.7k lines), labs 10 (1.8k), parity 12 (1.7k), live 467 (88k).
   `org-switcher` (values, switch and create writes), `dashboards-shape`, `favorites`, `alerts-inbox`, the sheet ids in
   `state`; the nav, source-link and stale-build tests moved with them. The native shell parity tests already read
   frozen baselines; their fixtures now come from the native `ShellState` and its readers.
-- Newly dead for other lanes (survey `--group dead`): the Foldkit trace views (`views/traces/{span-panel,timeline,
-  waterfall}`), `views/service-map/{map,trace-flow,xyflow}`, 16 `views/ui` pieces, `page/kit/query-builder/view`.
+- After merging Z3d: `views/service-map/foldkit` (8 files) lost its last importers with the flow labs and is deleted.
+  `views/traces/foldkit` waits on `kit/traces/timeline.parity.test.ts` (Foldkit timeline `update` for fixtures);
+  `views/charts/foldkit` on the chart benches and the live infra correlation and Cloudflare boards.
 
 ## Risks
 
