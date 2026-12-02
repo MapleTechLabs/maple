@@ -42,16 +42,14 @@ const PanelSelect = (
 		props: { id, value, entries: entries(labels) },
 		onEmit: { ChangedValue: ({ value: picked }) => onPick(picked) },
 		view: (select) =>
-			h.div
-				.class("contents")
-				.children(
-					SelectView(h, select, {
-						entries: entries(labels),
-						size: "sm",
-						ariaLabel,
-						className: "w-36",
-					}),
-				),
+			h.div.class("contents").children(
+				SelectView(h, select, {
+					entries: entries(labels),
+					size: "sm",
+					ariaLabel,
+					className: "w-36",
+				}),
+			),
 	})
 
 type Rows = ReadonlyArray<Readonly<Record<string, string | number>>>

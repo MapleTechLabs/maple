@@ -8,7 +8,7 @@ import { Select, type SelectEntry, type SelectOption, SelectView } from "@maple/
 import { Array as Arr } from "effect"
 import type { PresetValue } from "../../../../page/kit/time-controls"
 import { TimeControls } from "../../../kit/TimeControls"
-import { TimeRangePicker, TimeRangePickerEvents, type TimeSearchPatch } from "../../../kit/TimeRangePicker"
+import { TimeRangePicker, type TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { AuthorLabel, type WindowSearch } from "./links"
 
 export const ALL = "all"
@@ -134,11 +134,10 @@ export const CodeReviewFilters = <M>(h: Html.H<M>, options: FiltersOptions<M>) =
 						startTime: options.window?.startTime,
 						endTime: options.window?.endTime,
 					},
-					onEmit: (event) =>
-						TimeRangePickerEvents.match(event, {
-							PickedRange: ({ patch }) => options.onPickWindow(patch),
-							RejectedRange: ({ maxRangeSeconds }) => options.onRejectWindow(maxRangeSeconds),
-						}),
+					onEmit: {
+						PickedRange: ({ patch }) => options.onPickWindow(patch),
+						RejectedRange: ({ maxRangeSeconds }) => options.onRejectWindow(maxRangeSeconds),
+					},
 				}),
 		}),
 	}

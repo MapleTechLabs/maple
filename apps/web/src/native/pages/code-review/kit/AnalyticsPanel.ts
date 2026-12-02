@@ -8,14 +8,14 @@ import { BAR_CHART_TOKENS } from "@maple/views/charts/bar-chart"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 
-export const AnalyticsPanel = <M, R>(
+export const AnalyticsPanel = <M>(
 	h: Html.H<M>,
 	options: Readonly<{
 		title: string
-		control?: View.Content<M, R> | undefined
-		footer?: View.Content<M, R> | undefined
+		control?: View.Content<M> | undefined
+		footer?: View.Content<M> | undefined
 	}>,
-	children: ReadonlyArray<View.Content<M, R>>,
+	children: ReadonlyArray<View.Content<M>>,
 ) =>
 	Panel(h).children(
 		PanelHeader(h, { title: options.title, action: options.control }),
@@ -26,7 +26,7 @@ export const AnalyticsPanel = <M, R>(
 	)
 
 /** A chart's box, or "Nothing in this window" in its place. */
-export const ChartFrame = <M, R>(h: Html.H<M>, isEmpty: boolean, chart: () => View.Content<M, R>) =>
+export const ChartFrame = <M>(h: Html.H<M>, isEmpty: boolean, chart: () => View.Content<M>) =>
 	isEmpty
 		? EmptyMessage(h, { dashed: true, className: "flex h-56 items-center justify-center" }).children(
 				"Nothing in this window",
