@@ -1,7 +1,5 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
-import { HostSortKey } from "../../page/infra/hosts/list/message"
-import { SortState } from "../../page/kit/table-sort"
 import * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
 import * as LogsStream from "@maple/views/ui/logs/logs-stream"
 import * as Toast from "@maple/views/ui/toast"
@@ -29,8 +27,6 @@ export const Model = Schema.Struct({
 	/** The two `TraceBox`es, rebuilt on a mode change. */
 	waterfallBox: Schema.NullOr(TraceBox.Model),
 	timelineBox: Schema.NullOr(TraceBox.Model),
-	/** The host table's sort: `cpuPct` descending until a head is clicked. */
-	hostSort: SortState,
 	/** The legend section's hidden series, shared by its three legends and kept across modes. */
 	hiddenSeries: Schema.Array(Schema.String),
 	logs: LogsStream.Model,
@@ -49,7 +45,6 @@ export const Message = defineMessageUnion({
 	GotWaterfallBoxMessage: { message: TraceBox.Message },
 	GotTimelineBoxMessage: { message: TraceBox.Message },
 	ToggledLegendSeries: { key: Schema.String },
-	ClickedHostSort: { key: HostSortKey },
 	GotLogsMessage: { message: LogsStream.Message },
 	GotAttributesMessage: { message: AttributesPanel.Message },
 	ToggledTool: { id: Schema.String },

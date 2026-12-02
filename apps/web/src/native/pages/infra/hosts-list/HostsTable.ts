@@ -22,7 +22,7 @@ import {
 } from "../../../kit/DataTable"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { HostRow } from "../../../queries/infra"
-import { HostStatusBadge, MetaLine, MeterRows, PlatformLabel } from "../kit/RowParts"
+import { HostStatusBadge, MetaLine, MeterRows, PlatformLabel } from "../../../kit/InfraRowParts"
 
 type OnSort<M> = (key: HostSortKey) => M
 

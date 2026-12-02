@@ -48,7 +48,7 @@ import {
 	HostsViewTabs,
 	SearchToolbar,
 	SetupEmpty,
-} from "../kit/ListParts"
+} from "../../../kit/InfraListParts"
 import { HostSummaryBand } from "./HostSummaryBand"
 import { HostsTable, HostsTableLoading } from "./HostsTable"
 
@@ -81,7 +81,7 @@ const HostsListModel = Schema.Struct({
 })
 type Model = typeof HostsListModel.Type
 
-const CompleteHostsReloadSpin = reloadSpin("infra-hosts/CompleteReloadSpin", (version) =>
+export const CompleteHostsReloadSpin = reloadSpin("infra-hosts/CompleteReloadSpin", (version) =>
 	HostsListMessage.CompletedReloadSpin({ version }),
 )
 

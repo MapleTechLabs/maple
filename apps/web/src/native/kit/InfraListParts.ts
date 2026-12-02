@@ -22,15 +22,15 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
-import { AppRoute, hrefOf } from "../../../../route"
-import type { DocsPage } from "../../../../page/kit/docs"
-import { type HostsView, pickTimeSearch, type TimeSearch } from "../../../../page/kit/view-tabs"
-import { LinkTabStrip } from "../../../kit/LinkTabStrip"
-import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
-import { PageDocsLink } from "../../../kit/SignalEmptyState"
-import { StatRailItem } from "../../../kit/StatRail"
+import { AppRoute, hrefOf } from "../../route"
+import type { DocsPage } from "../../page/kit/docs"
+import { type HostsView, pickTimeSearch, type TimeSearch } from "../../page/kit/view-tabs"
+import { LinkTabStrip } from "./LinkTabStrip"
+import { ListToolbar, ToolbarCount } from "./ListToolbar"
+import { PageDocsLink } from "./SignalEmptyState"
+import { StatRailItem } from "./StatRail"
 
-export { FLEET_BAND_BOXED } from "../../../../page/infra/kit/fleet-band"
+export { FLEET_BAND_BOXED } from "../../page/infra/kit/fleet-band"
 
 export type FleetBandSegment = Readonly<{ key: string; count: number; className: string }>
 

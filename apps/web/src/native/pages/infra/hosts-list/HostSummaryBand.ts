@@ -8,7 +8,7 @@ import type { Html } from "@effect/ui/html"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { countHostScopes, type HostScope } from "./derive"
 import type { HostRow } from "../../../queries/infra"
-import { FleetBand } from "../kit/ListParts"
+import { FleetBand } from "../../../kit/InfraListParts"
 
 export type HostSummaryBandOptions<M> = Readonly<{
 	hosts: ReadonlyArray<HostRow>
