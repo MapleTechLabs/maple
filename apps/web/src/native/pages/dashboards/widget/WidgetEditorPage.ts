@@ -26,6 +26,7 @@ import {
 } from "./def"
 import { editorView, viewOf } from "./editor"
 import {
+	FetchPromqlDiscovery,
 	GenerateEditorId,
 	GenerateListQueryId,
 	ReadWidgetEditorClock,
@@ -120,6 +121,7 @@ export const widgetEditorPageLayers = [
 	SaveDashboardWidget.layer,
 	GenerateListQueryId.layer,
 	GenerateEditorId.layer,
+	FetchPromqlDiscovery.layer,
 ] as const
 
 export const WidgetEditorPage = WidgetEditorPageNoDeps.pipe(

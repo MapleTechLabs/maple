@@ -17,6 +17,7 @@ import {
 import { widgetOf, WidgetEditorDef, type WidgetEditorModel } from "./def"
 import { GenerateListQueryId, SaveDashboardWidget } from "./messages"
 import { editUpdate } from "./update-edits"
+import { sourceUpdate } from "./update-source"
 import { withDefaultMetric } from "../../../../page/dashboards/widget/metric-options"
 
 type Impl = Parameters<typeof WidgetEditorDef.make>[0]
@@ -114,6 +115,7 @@ export const shellUpdate = {
 export const update: Impl["update"] = {
 	...shellUpdate,
 	...editUpdate,
+	...sourceUpdate,
 	ReceivedMetricOptions: ($, { options }) =>
 		$.model.state === null ? $.model : $.evolve({ state: withDefaultMetric($.model.state, options) }),
 }

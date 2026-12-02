@@ -14,7 +14,7 @@ import { ReadSessionGrants } from "../../../queries/session-grants"
 import { EDITOR, EDITOR_BOARD, PREVIEW_RESPONSE, WIDGET_NOW, type WidgetCase } from "../widget-states"
 import { seededFrom } from "./data"
 import { ENTRY_MODEL, type WidgetEditorModel, type WidgetEditorProps } from "./def"
-import { GenerateListQueryId, SaveDashboardWidget } from "./messages"
+import { FetchPromqlDiscovery, GenerateEditorId, GenerateListQueryId, SaveDashboardWidget } from "./messages"
 import { seededWidgetEditorPage } from "./WidgetEditorPage"
 
 const PREVIEW_FAILURE = { title: null, message: "The warehouse timed out", kind: "runtime" } as const
@@ -36,6 +36,8 @@ const fixtureData = (c: WidgetCase) =>
 		ReadSessionGrants.toLayer(() => Effect.succeed<ReadonlyArray<Policy.Permission>>(c.grants ?? EDITOR)),
 		SaveDashboardWidget.toLayer(() => Effect.never),
 		GenerateListQueryId.toLayer(() => Effect.never),
+		GenerateEditorId.toLayer(() => Effect.never),
+		FetchPromqlDiscovery.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */

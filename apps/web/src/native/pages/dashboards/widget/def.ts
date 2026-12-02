@@ -57,6 +57,8 @@ export const WidgetEditorModel = Schema.Struct({
 	metricSearch: Schema.String,
 	/** The where editor's lookups start once the query editor takes focus. */
 	isAutocompleteActive: Schema.Boolean,
+	/** The preview's failure when the server refused the PromQL itself, shown under the query. */
+	previewParseError: Schema.NullOr(Schema.String),
 	isSaving: Schema.Boolean,
 	/** The unsaved-changes confirmation, and where the held navigation was going. */
 	isLeaveOpen: Schema.Boolean,
@@ -78,6 +80,7 @@ export const ENTRY_MODEL: WidgetEditorModel = {
 	variables: [],
 	metricSearch: "",
 	isAutocompleteActive: false,
+	previewParseError: null,
 	isSaving: false,
 	isLeaveOpen: false,
 	pendingLeaveUrl: null,

@@ -1,9 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The widget editor's messages, and the Commands that answer with them. */
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
+import { discoverPromql } from "@maple/web-data/warehouse/promql-chart"
+import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { DashboardDocument, DashboardWidgetSchema, HEATMAP_SCALE_TYPES } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
-import { Array as Arr, Clock, Effect, Schema } from "effect"
+import { Command, Component, UiSchema } from "@effect/ui"
+import { Array as Arr, Clock, Duration, Effect, Schema, String as Str } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { OrgCollections } from "../../../../data/collections/org-collections"
 import { errorMessageOf, mutateDashboard } from "../../../../page/dashboards/kit/store"
@@ -73,6 +77,29 @@ export const WidgetEditorMessage = UiSchema.TaggedEnum({
 	ChangedTableLimit: { value: Schema.String },
 	ChangedStatValueField: { value: Schema.String },
 	ChangedHeatmapScaleType: { scaleType: Schema.Literals(HEATMAP_SCALE_TYPES) },
+	ChangedSql: { value: Schema.String },
+	ChangedSqlBucket: { value: Schema.String },
+	ClickedSqlToken: { token: Schema.String },
+	CompletedInsertSqlToken: { sql: Schema.String, caret: Schema.Number },
+	ToggledSqlCollapsed: {},
+	ChangedPromql: { value: Schema.String },
+	ChangedPromqlLegend: { value: Schema.String },
+	ChangedPromqlMinStep: { value: Schema.String },
+	/** The debounce after a keystroke ran out: the query is parsed if `seq` is still the latest edit. */
+	ElapsedPromqlParseDelay: { seq: Schema.Number },
+	/** The caret, read after an edit or a move; `opens` asks for the list (typing, Ctrl+Space). */
+	GotPromqlCaret: { caret: Schema.Number, opens: Schema.Boolean },
+	PressedPromqlKey: { key: Schema.String },
+	ReleasedPromqlKey: { key: Schema.String },
+	ClickedPromqlEditor: {},
+	BlurredPromqlEditor: {},
+	PickedPromqlSuggestion: { index: Schema.Number },
+	CompletedFetchPromqlDiscovery: {
+		key: Schema.String,
+		result: Schema.Result(Schema.Array(Schema.String), LoadFailure),
+	},
+	/** The preview's request failed (its message) or answered (`null`). */
+	ChangedPreviewFailure: { message: Schema.NullOr(Schema.String) },
 	ClickedApply: {},
 	/** An engine list's lowered query takes a fresh id on Apply. */
 	GeneratedListQueryId: { id: Schema.String },
@@ -145,6 +172,102 @@ export class SaveDashboardWidget extends Command.Service<SaveDashboardWidget>()(
 							onFailure: (error) => Msg.CompletedSave({ error: errorMessageOf(error) }),
 							onSuccess: () => Msg.CompletedSave({ error: null }),
 						}),
+					),
+		),
+	)
+}
+
+export const SQL_TEXTAREA_ID = "widget-editor-sql"
+export const PROMQL_TEXTAREA_ID = "widget-editor-promql"
+
+/** The macro or variable chip inserted at the caret, replacing any selection. */
+export const InsertSqlToken = Command.make(
+	"widgetEditor/InsertSqlToken",
+	{ args: { id: Schema.String, sql: Schema.String, token: Schema.String } },
+	({ id, sql, token }) =>
+		Effect.sync(() => {
+			const element = document.getElementById(id)
+			const textarea = element instanceof HTMLTextAreaElement ? element : null
+			const start = textarea?.selectionStart ?? sql.length
+			const end = textarea?.selectionEnd ?? start
+			return Msg.CompletedInsertSqlToken({
+				sql: Str.slice(0, start)(sql) + token + Str.slice(end)(sql),
+				caret: start + token.length,
+			})
+		}),
+)
+
+/** Editing continues after a chip or a pick: the caret lands after the inserted text. */
+export const FocusCaret = Command.make(
+	"widgetEditor/FocusCaret",
+	{ args: { id: Schema.String, caret: Schema.Number } },
+	({ id, caret }) =>
+		Effect.sync(() => {
+			const element = document.getElementById(id)
+			if (element instanceof HTMLTextAreaElement) {
+				element.focus()
+				element.setSelectionRange(caret, caret)
+			}
+			return Component.noop
+		}),
+)
+
+/** How long typing must pause before the query is parsed. */
+const PARSE_DELAY = Duration.millis(250)
+
+export const DelayPromqlParse = Command.make(
+	"widgetEditor/DelayPromqlParse",
+	{ args: { seq: Schema.Number } },
+	({ seq }) => Effect.as(Effect.sleep(PARSE_DELAY), Msg.ElapsedPromqlParseDelay({ seq })),
+)
+
+/** The textarea's caret, read after the browser applied an edit or a move. */
+export const ReadPromqlCaret = Command.make(
+	"widgetEditor/ReadPromqlCaret",
+	{ args: { id: Schema.String, opens: Schema.Boolean } },
+	({ id, opens }) =>
+		Effect.sync(() => {
+			const element = document.getElementById(id)
+			const caret = element instanceof HTMLTextAreaElement ? element.selectionStart : 0
+			return Msg.GotPromqlCaret({ caret, opens })
+		}),
+)
+
+/** The window names and values are discovered over. */
+const DISCOVERY_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/** Label names or one label's values over the last 24 h, for the autocomplete. */
+export class FetchPromqlDiscovery extends Command.Service<FetchPromqlDiscovery>()(
+	"widgetEditor/FetchPromqlDiscovery",
+	{
+		args: {
+			key: Schema.String,
+			label: Schema.optionalKey(Schema.String),
+			match: Schema.optionalKey(Schema.String),
+			limit: Schema.Number,
+		},
+		success: WidgetEditorMessage,
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.context<WarehouseServices>(),
+			(context) =>
+				({ key, label, match, limit }) =>
+					Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis
+						return yield* discoverPromql({
+							startTime: formatWarehouseDateTime(now - DISCOVERY_WINDOW_MS),
+							endTime: formatWarehouseDateTime(now),
+							...(label === undefined ? undefined : { label }),
+							...(match === undefined ? undefined : { match }),
+							limit,
+						})
+					}).pipe(
+						Effect.mapError(toLoadFailure),
+						Effect.result,
+						Effect.map((result) => Msg.CompletedFetchPromqlDiscovery({ key, result })),
+						Effect.provideContext(context),
 					),
 		),
 	)

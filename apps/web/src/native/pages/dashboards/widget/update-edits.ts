@@ -23,7 +23,8 @@ import { reseedForType } from "../../../../page/dashboards/widget/raw-sql"
 import { applyQueryChange, type QueryChange } from "../../../../page/kit/query-builder/change"
 import { pickedMetric } from "../../../../page/kit/query-builder/metric-options"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
-import { timeRangeOfPatch } from "./data"
+import { isPromqlSource, isSqlSource, timeRangeOfPatch } from "./data"
+import { runSourcePreview } from "./update-source"
 import { GenerateEditorId } from "./messages"
 import type { $ } from "./update"
 
@@ -154,9 +155,13 @@ export const editUpdate = {
 		editState($, (state) => removeFormula(state, formulaId)),
 	// Run preview stages the editing state, unless the query set is invalid.
 	ClickedRunPreview: ($: $) =>
-		$.model.state === null || validationErrorOf($.model.state) !== null
-			? $.model
-			: $.evolve({ staged: $.model.state }),
+		isPromqlSource($.model)
+			? runSourcePreview($, "promql")
+			: isSqlSource($.model)
+				? runSourcePreview($, "rawSql")
+				: $.model.state === null || validationErrorOf($.model.state) !== null
+					? $.model
+					: $.evolve({ staged: $.model.state }),
 	// The where editor's lookups start once the query editor takes focus.
 	FocusedQueryEditor: ($: $) =>
 		$.model.isAutocompleteActive ? $.model : $.evolve({ isAutocompleteActive: true }),

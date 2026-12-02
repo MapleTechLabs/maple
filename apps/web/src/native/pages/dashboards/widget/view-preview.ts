@@ -73,6 +73,7 @@ export const previewHero = (h: EditorH, v: EditorView) => {
 				widget !== null &&
 					WidgetPreview(h, {
 						key: "widget-editor-preview",
+						onEmit: ({ message }) => Msg.ChangedPreviewFailure({ message }),
 						props: {
 							widget,
 							gate: v.gate,

@@ -34,12 +34,20 @@ export type WidgetPreviewProps = typeof WidgetPreviewProps.Type
 
 const PreviewModel = Schema.Struct({ chart: Chart.Model, sparklineChart: Chart.Model, tableSort: TableSort })
 
+export const WidgetPreviewEvents = UiSchema.TaggedEnum({
+	/** The request failed (its message) or answered (`null`). */
+	ChangedFailure: { message: Schema.NullOr(Schema.String) },
+})
+
 const PreviewMessage = UiSchema.TaggedEnum({
+	ChangedData: { message: Schema.NullOr(Schema.String) },
 	GotChartMessage: { message: Chart.Message },
 	GotSparklineChartMessage: { message: Chart.Message },
 	ClickedSortColumn: { field: Schema.String, isText: Schema.Boolean },
 })
 type Msg = typeof PreviewMessage.Type
+
+const DEFECT: WidgetFailure = { title: null, message: "The widget's data could not be read", kind: "runtime" }
 
 type Args = { readonly props: WidgetPreviewProps }
 const requestOf = (gate: WidgetPreviewProps["gate"]) => (gate?._tag === "Request" ? gate.request : undefined)
@@ -49,13 +57,28 @@ const PreviewDef = Html.component({
 	props: WidgetPreviewProps,
 	model: PreviewModel,
 	message: PreviewMessage,
+	events: WidgetPreviewEvents,
 	queries: {
-		data: { query: ReadWidgetPreview, args: ({ props }: Args) => requestOf(props.gate) },
+		data: {
+			query: ReadWidgetPreview,
+			args: ({ props }: Args) => requestOf(props.gate),
+			onChange: (result) =>
+				AsyncResult.isFailure(result)
+					? PreviewMessage.ChangedData({
+							message: AsyncResult.matchWithError(result, {
+								onInitial: () => null,
+								onError: (error) => error.message,
+								onDefect: () => DEFECT.message,
+								onSuccess: () => null,
+							}),
+						})
+					: AsyncResult.isSuccess(result)
+						? PreviewMessage.ChangedData({ message: null })
+						: undefined,
+		},
 		spark: { query: ReadWidgetPreview, args: ({ props }: Args) => requestOf(props.sparkGate) },
 	},
 })
-
-const DEFECT: WidgetFailure = { title: null, message: "The widget's data could not be read", kind: "runtime" }
 
 /** An answer as the request slot the shared `dataStateOf` reads. */
 const slotsOf = (
@@ -89,6 +112,7 @@ export const WidgetPreview = PreviewDef.make({
 	init: ($) =>
 		$.set({ chart: Chart.init(), sparklineChart: Chart.init(), tableSort: { key: null, dir: "desc" } }),
 	update: {
+		ChangedData: ($, { message }) => $.emit(WidgetPreviewEvents.ChangedFailure({ message })),
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
 		GotSparklineChartMessage: ($, { message }) =>
 			$.evolve({ sparklineChart: Chart.update($.model.sparklineChart, message).model }),
