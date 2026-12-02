@@ -58,7 +58,9 @@ const linked = <M>(h: Html.H<M>, text: string): ReadonlyArray<View.Content<M> | 
 export const GcpMessage = <M>(h: Html.H<M>, text: string) => {
 	const { headline, body, answer } = gcpMessageParts(text)
 	return VStack(h, { gap: "1", className: "[overflow-wrap:anywhere]" }).children(
-		h.p.class("font-medium text-pretty text-foreground").children(...linked(h, headline)),
+		Typography(h, { tone: "foreground", weight: "medium", as: "p", className: "text-pretty" }).children(
+			...linked(h, headline),
+		),
 		...(body.length === 0
 			? []
 			: body.length === 1

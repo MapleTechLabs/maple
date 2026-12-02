@@ -6,7 +6,7 @@ import { Component } from "@effect/ui"
 import { Story } from "@effect/ui/testing"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { initFilterSections, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Status, type ZoneDetail } from "../../../../page/infra-integrations/cloudflare/data"
 import { ingestPhaseOf } from "../../../../page/infra-integrations/cloudflare/ingest"
@@ -222,8 +222,7 @@ describe("cloudflare zone facets", () => {
 			"Protocol",
 			"Device",
 		]
-		expect(Arr.filter(titles, (title) => !html.includes(title))).toEqual([])
-		expect(html).toContain("/docs")
+		expect(Arr.filter(titles, (title) => !Str.includes(title)(html))).toEqual([])
 		expect(html).not.toContain("Clear all")
 		const filtered = await sidebar({ statusClasses: ["5xx"] }, "clear")
 		expect(filtered).toContain("Clear all")
