@@ -4,7 +4,8 @@ import {
 	type SearchConsoleIntegrationStatus,
 } from "@maple/domain/http"
 import { Effect, Option, Schema, Array as Arr } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { Command } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { defineMessageUnion } from "foldkit/message"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure, toLoadFailure, settleTo } from "@maple/views/data/load-failure"

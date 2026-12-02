@@ -1,4 +1,4 @@
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
 import { errorState } from "@maple/views/ui/error-state"

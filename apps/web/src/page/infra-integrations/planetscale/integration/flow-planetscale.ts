@@ -1,6 +1,6 @@
 import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { derivePlanetScaleSetup, type InventoryCounts } from "../setup-steps"
 import { isExcluded } from "../branch-selection"
 import { fold } from "../../../integrations/derive"

@@ -1,7 +1,7 @@
 import type { VercelIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { Option } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import {
 	type CardStatus,
 	CONNECT,

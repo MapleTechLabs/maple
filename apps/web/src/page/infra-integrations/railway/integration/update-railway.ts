@@ -1,6 +1,7 @@
 import { RailwayConnectRequest, type RailwayIntegrationStatus } from "@maple/domain/http"
 import { Option, Schema, String as Str } from "effect"
-import { AsyncData, Command as FoldkitCommand } from "foldkit"
+import { Command as FoldkitCommand } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import * as Field from "@maple/views/ui/field"
 import { HubRequest, type ProviderEnv, type ProviderReturn } from "../../../integrations/provider"
 import { ConnectRailwayToken, type RailwayCardModel, RailwayMessage, SyncRailway } from "./railway"

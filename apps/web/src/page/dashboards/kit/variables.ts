@@ -13,7 +13,7 @@ import {
 	getTracesFacetValues,
 } from "@maple/web-data/warehouse/traces"
 import { Effect, Option, Array as Arr, Record as Rec } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
 import type { WidgetFailure } from "./widget-data"

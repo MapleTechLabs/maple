@@ -6,7 +6,8 @@ import {
 	CloudflareZoneWatchSetting,
 } from "@maple/domain/http"
 import { Effect, Schema, Array as Arr } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { Command } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { defineMessageUnion } from "foldkit/message"
 import { ChartRuntimeMessages } from "@maple/views/charts/chart-env"
 import * as Chart from "@maple/views/charts/chart"

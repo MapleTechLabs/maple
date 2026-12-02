@@ -2,7 +2,7 @@ import type { V2ChatConnectorList } from "@maple/domain/http/v2"
 import type { ChatWorkspaceId } from "@maple/primitives"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { chatConnectorOf, chatManifestOf } from "./catalog"
 import {
 	type ChatCardModel,

@@ -1,6 +1,6 @@
 import type { V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
 import { Option, String as Str, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { FlowContext, FlowSpec, LiveHealth } from "./flow"
 import type { Model } from "./model"
 import { hostnameOf } from "./prometheus"

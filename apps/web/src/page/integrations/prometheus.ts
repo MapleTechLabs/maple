@@ -5,7 +5,8 @@ import {
 	V2ScrapeTargetUpdateParams,
 } from "@maple/domain/http/v2"
 import { Effect, Schema } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { Command } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { defineMessageUnion } from "foldkit/message"
 import { collectV2Pages } from "@maple/web-data/lib/v2-pagination"
 import { KeyedSchema } from "@maple/views/data/keyed"

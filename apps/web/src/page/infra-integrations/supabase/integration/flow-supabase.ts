@@ -1,6 +1,6 @@
 import type { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { fold } from "../../../integrations/overview"
 import type { SupabaseProjectRow } from "../model"
 import type { FlowSpec, LiveHealth } from "../../../integrations/flow"

@@ -1,5 +1,5 @@
 import type { DashboardDocument } from "@maple/domain/http"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Keyed } from "@maple/views/data/keyed"
 import {
 	dataSourceTransform,

@@ -1,6 +1,6 @@
 import { cn } from "@maple/ui/lib/utils"
 import { isExcluded } from "../branch-selection"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { choiceCard, choiceCheckClass } from "@maple/views/ui/choice-card"
 import { button } from "@maple/views/ui/button"
