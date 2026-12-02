@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Model } from "../../../../page/settings/model"
 import type * as AiModel from "../../../../page/settings/ai/model"
+import type { Permission } from "@maple/domain/policy"
 
 // The Foldkit page reads the auth mode once, when its module loads: set Clerk mode, then load it.
 vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
@@ -34,11 +35,8 @@ const inUse = loadedAs(true, true)
 const entitled = loadedAs(true, false)
 
 /** Only the key's permission, or only auto-triage's: the tab opens with either. */
-const KEYS_ONLY: ReadonlyArray<Policy.Permission> = [...Policy.grantsOf(["org:analyst"]), "llm_keys:manage"]
-const TRIAGE_ONLY: ReadonlyArray<Policy.Permission> = [
-	...Policy.grantsOf(["org:analyst"]),
-	"ai_triage:configure",
-]
+const KEYS_ONLY: ReadonlyArray<Permission> = [...Policy.grantsOf(["org:analyst"]), "llm_keys:manage"]
+const TRIAGE_ONLY: ReadonlyArray<Permission> = [...Policy.grantsOf(["org:analyst"]), "ai_triage:configure"]
 
 const STATES: ReadonlyArray<readonly [string, Model]> = [
 	["loading", at()],

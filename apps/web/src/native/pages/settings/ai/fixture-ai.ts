@@ -11,10 +11,10 @@ export const keyDocument = (entitled: boolean, configured: boolean) =>
 		updatedBy: null,
 	})
 
-export const triageDocument = (enabled = true) =>
+export const triageDocument = (enabled = true, maxRunsPerDay = 50) =>
 	Schema.decodeSync(AiTriageSettingsDocument)({
 		enabled,
-		maxRunsPerDay: 50,
+		maxRunsPerDay,
 		maxPassesPerDay: 300,
 		usage: { runs: 6, passes: 31 },
 		ordinaryPaused: false,

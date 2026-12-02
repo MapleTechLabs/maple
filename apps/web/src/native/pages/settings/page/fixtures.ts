@@ -115,6 +115,19 @@ import { seededBillingTab } from "../billing/BillingTab"
 import { RefreshAuditLog, ScrollToAuditEntry, seededAuditLogTab } from "../audit-log/AuditLogTab"
 import type { AuditLogTabModel } from "../audit-log/model"
 import {
+	AttachOpenRouterAddOn,
+	OpenAddOnCheckout,
+	RefreshOpenRouterKey,
+	RemoveOpenRouterKey,
+	RetryAiReads,
+	SaveOpenRouterKey,
+	seededAiTab,
+	UpdateAiTriage,
+} from "../ai/AiTab"
+import type { AiTabModel } from "../ai/model"
+import { ReadAiTriageSettings, ReadOpenRouterKey } from "../../../queries/settings-ai"
+import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"
+import {
 	type AuditPage,
 	ListAuditEntries,
 	ListAuditMembers,
@@ -147,6 +160,9 @@ export type SettingsAnswers = Readonly<{
 	/** The audit log's pages, in order; never answers unless given. */
 	auditPages?: Answer<ReadonlyArray<AuditPage>> | undefined
 	auditMembers?: ReadonlyArray<PersonOption> | undefined
+	/** The AI tab's reads; each never answers unless given. */
+	openRouterKey?: Answer<OpenRouterKeyDocument> | undefined
+	aiTriage?: Answer<AiTriageSettingsDocument> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -268,6 +284,15 @@ const fixtureData = (answers: SettingsAnswers) =>
 		ListAuditMembers.toLayer(() => Effect.succeed(answers.auditMembers ?? [])),
 		RefreshAuditLog.toLayer(() => Effect.void),
 		ScrollToAuditEntry.toLayer(() => Effect.void),
+		ReadOpenRouterKey.toLayer(() => answers.openRouterKey ?? Effect.never),
+		ReadAiTriageSettings.toLayer(() => answers.aiTriage ?? Effect.never),
+		RetryAiReads.toLayer(() => Effect.void),
+		SaveOpenRouterKey.toLayer(() => Effect.never),
+		RemoveOpenRouterKey.toLayer(() => Effect.never),
+		AttachOpenRouterAddOn.toLayer(() => Effect.never),
+		RefreshOpenRouterKey.toLayer(() => Effect.void),
+		OpenAddOnCheckout.toLayer(() => Effect.void),
+		UpdateAiTriage.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -301,6 +326,7 @@ export type SettingsSeeds = Readonly<{
 	domains?: Partial<DomainsTabModel> | undefined
 	billing?: Partial<BillingTabModel> | undefined
 	auditLog?: Partial<AuditLogTabModel> | undefined
+	ai?: Partial<AiTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -315,6 +341,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			mcp: McpTab,
 			billing: seededBillingTab(seeds.billing ?? {}),
 			auditLog: seededAuditLogTab(seeds.auditLog ?? {}),
+			ai: seededAiTab(seeds.ai ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

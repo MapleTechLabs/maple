@@ -30,6 +30,7 @@ import { canCreateApiKey } from "../keys/model"
 import { McpTab, mcpTabLayers } from "../mcp/McpTab"
 import { BillingTab, billingTabLayers } from "../billing/BillingTab"
 import { AuditLogTab, auditLogTabLayers } from "../audit-log/AuditLogTab"
+import { AiTab, aiTabLayers } from "../ai/AiTab"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -296,6 +297,21 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "ai":
+						return h.keepAlive((s) =>
+							tabs.ai(s, {
+								key: "ai",
+								props: {
+									orgId,
+									grants,
+									// An org in the `aiAutoTriage` rollout (self-hosted has every rollout).
+									isTriageAvailable:
+										!h.props.context.requiresSession ||
+										(AsyncResult.isSuccess(reads.session) &&
+											reads.session.value.hasAiAutoTriage),
+								},
+							}),
+						)
 					case "audit-log":
 						return h.keepAlive((s) =>
 							tabs.auditLog(s, {
@@ -391,6 +407,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	mcp: McpTab,
 	billing: BillingTab,
 	auditLog: AuditLogTab,
+	ai: AiTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -408,6 +425,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...mcpTabLayers,
 		...billingTabLayers,
 		...auditLogTabLayers,
+		...aiTabLayers,
 		...appRequestsLayer,
 	]),
 )

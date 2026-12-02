@@ -16,6 +16,7 @@ import { KEYS_DESCRIPTION } from "../keys/view"
 import type { McpTab } from "../mcp/McpTab"
 import type { BillingTab } from "../billing/BillingTab"
 import type { AuditLogTab } from "../audit-log/AuditLogTab"
+import type { AiTab } from "../ai/AiTab"
 import { AUDIT_LOG_DESCRIPTION } from "../audit-log/view"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
@@ -30,6 +31,7 @@ export type SettingsTabs = Readonly<{
 	mcp: typeof McpTab
 	billing: typeof BillingTab
 	auditLog: typeof AuditLogTab
+	ai: typeof AiTab
 }>
 
 export type TabContext = Readonly<{
