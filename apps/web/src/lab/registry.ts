@@ -49,7 +49,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/uptime",
 		title: "Uptime monitor",
 		description:
-			"An HTTP monitor's response time, phase breakdown and every-check charts over a fixture shaped like production checks.",
+			"The uptime monitor page (Effect UI) inside the real shell over checks shaped like production: HTTP over 1h, 24h and 7d, down with its incident, paused, TCP, a heartbeat, a certificate near expiry, the failed checks, failed stats and charts, no checks, a member without the right, loading and an unknown monitor (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -57,7 +57,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/heartbeat",
 		title: "Heartbeat monitor",
 		description:
-			"A heartbeat monitor's page with its Ping URL panel; its form is `/lab/uptime-form?item=heartbeat`.",
+			"A nightly job's heartbeat monitor page (Effect UI) with its Ping URL panel; its form is `/lab/uptime-form?item=heartbeat`.",
 		kind: "lab",
 		session: "none",
 	},

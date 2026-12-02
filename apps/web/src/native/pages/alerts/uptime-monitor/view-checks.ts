@@ -32,7 +32,7 @@ import {
 import { UptimePanelBody } from "../../../kit/UptimeParts"
 import { UptimeMonitorMessage as Msg } from "./messages"
 import type { CheckStats } from "./stats"
-import { Fact, type H, timeLabel, type UptimeView, WINDOW_LABEL } from "./view-shared"
+import { Fact, FactNote, type H, timeLabel, type UptimeView, WINDOW_LABEL } from "./view-shared"
 
 const CHECK_ROWS = 15
 
@@ -249,10 +249,7 @@ export const LastCheckPanel = (h: H, v: UptimeView) => {
 						? "1 failure"
 						: `${monitor.failures_to_down} failures in a row`,
 				),
-		last !== null &&
-			!last.ok &&
-			last.error !== null &&
-			h.p.class(cn("px-4 py-2.5 text-sm", TONE_TEXT.crit)).children(last.error),
+		last !== null && !last.ok && last.error !== null && FactNote(h, last.error, TONE_TEXT.crit),
 	)
 }
 

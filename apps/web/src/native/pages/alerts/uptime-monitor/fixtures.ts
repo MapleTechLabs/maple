@@ -34,7 +34,7 @@ const fixtureData = (answers: UptimeAnswers) => {
 				? Effect.never
 				: typeof stats !== "string" && "failed" in stats
 					? Effect.fail(stats.failed)
-					: Effect.succeed({ ...statsOf(stats, window), window }),
+					: Effect.succeed({ ...statsOf(stats, window, answers.checkEveryMs), window }),
 		),
 		AlertDestinationRows.toLayer(() =>
 			answers.destinations === undefined ? Stream.never : Stream.make(answers.destinations),

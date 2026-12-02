@@ -64,6 +64,10 @@ export const Fact = (h: H, label: string, value: View.Content<Msg> | string, val
 		h.span.class(cn("min-w-0 break-words text-right tabular-nums", valueClass)).children(value),
 	)
 
+/** A line of prose under a facts panel's rows, in the rows' inset (the last check's error). */
+export const FactNote = (h: H, text: string, toneClass: string) =>
+	h.p.class(cn("px-4 py-2.5 text-sm", toneClass)).children(text)
+
 /** One part of the stats read failed; the rest of the read landed. */
 const PART_FAILURE: LoadFailure = {
 	_tag: "@maple/web/uptime/StatsPartFailed",

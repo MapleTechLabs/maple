@@ -35,6 +35,8 @@ export type UptimeAnswers = Readonly<{
 	window?: UptimeWindow | undefined
 	checksFilter?: ChecksFilter | undefined
 	edits?: ReadonlyArray<UptimeEdit> | undefined
+	/** How far apart the fixture's checks are; the baselines' 10 minutes by default, the lab's 100 s. */
+	checkEveryMs?: number | undefined
 }>
 
 export const ENGINEER = Policy.grantsOf(["org:engineer"])
@@ -53,8 +55,11 @@ export const publicMonitorId = (monitor: UptimeMonitor): string =>
 export const STATE_CHECK_EVERY_MS = 600_000
 
 /** The stats an answer gives for `window` at the page's clock. */
-export const statsOf = (stats: "ok" | CheckStats, window: UptimeWindow): CheckStats =>
-	stats === "ok" ? checkStatsFixture(window, NOW, STATE_CHECK_EVERY_MS) : stats
+export const statsOf = (
+	stats: "ok" | CheckStats,
+	window: UptimeWindow,
+	checkEveryMs: number = STATE_CHECK_EVERY_MS,
+): CheckStats => (stats === "ok" ? checkStatsFixture(window, NOW, checkEveryMs) : stats)
 
 export const TCP = httpMonitor({
 	kind: "tcp",
