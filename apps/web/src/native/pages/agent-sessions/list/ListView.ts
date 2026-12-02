@@ -17,15 +17,9 @@ import { Array as Arr, Option } from "effect"
 import { AsyncData } from "foldkit"
 import { AsyncResult } from "effect/reactivity"
 import { type DetectedModel, detectLookup } from "../../../../page/agent-sessions/kit/detected-models"
-import type { SessionRow } from "../../../../page/agent-sessions/list/model"
-import {
-	type DisplayRow,
-	effectiveSearch,
-	hasFilters,
-	MAX_RETAINED_SESSIONS,
-	sortOf,
-} from "../../../../page/agent-sessions/list/derive"
-import type { Distributions, Facets, SessionsPage } from "../../../../page/agent-sessions/list/model"
+import type { SessionRow } from "./schemas"
+import { type DisplayRow, effectiveSearch, hasFilters, MAX_RETAINED_SESSIONS, sortOf } from "./derive"
+import type { Distributions, Facets, SessionsPage } from "./schemas"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
 import { SignalEmptyState } from "../../../kit/SignalEmptyState"

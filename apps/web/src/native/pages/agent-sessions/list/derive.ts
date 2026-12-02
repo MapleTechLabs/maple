@@ -1,13 +1,13 @@
+/** The sessions list's search: its filters, sort, warehouse inputs and evaluation options. */
 import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { AiSessionSortDir, AiSessionSortKey } from "@maple/domain/http"
 import type { ListAiSessionsInput } from "@maple/web-data/warehouse/ai-sessions"
 import type { Types } from "effect"
-import { AsyncData } from "foldkit"
-import type { TimeWindow } from "../../../data/time-range"
-import type { AgentSessionsSearch } from "../../../route/search"
-import type { Model, RangeKey, SessionRow } from "./model"
-import { urlSortPatch } from "../../kit/table-sort"
+import type { TimeWindow } from "../../../../data/time-range"
+import type { AgentSessionsSearch } from "../../../../route/search"
+import type { RangeKey, SessionRow } from "./schemas"
+import { urlSortPatch } from "../../../../page/kit/table-sort"
 
 export type Search = typeof AgentSessionsSearch.Type
 
@@ -188,42 +188,4 @@ export const countedFilters = (inputs: FilterInputs) => ({
 export const filterKeyOf = (inputs: FilterInputs): string => encodeJson(inputs)
 export const detailsKeyOf = (inputs: FilterInputs): string => encodeJson(countedFilters(inputs))
 
-/** The rows as the pages returned them, before their details. */
-export const pageRows = (model: Model, filterKey: string): ReadonlyArray<SessionRow> => {
-	const first = AsyncData.getOrElse(model.firstPage.data, () => ({ data: [], ranked: 0 }))
-	const more = model.morePages.filterKey === filterKey ? model.morePages.pages : []
-	return [...first.data, ...Arr.flatMap(more, (page) => page.data)].slice(0, MAX_RETAINED_SESSIONS)
-}
-
 export type DisplayRow = SessionRow & { readonly hasDetails: boolean }
-
-/** Rows with their details merged in; the ranked measures stay the index's. */
-export const displayedRows = (model: Model, filterKey: string): ReadonlyArray<DisplayRow> =>
-	Arr.map(pageRows(model, filterKey), (row) => {
-		const detailed = model.details.bySession[row.sessionId]
-		return detailed === undefined
-			? { ...row, hasDetails: false }
-			: {
-					...row,
-					...detailed,
-					durationMs: row.durationMs,
-					errorSpanCount: row.errorSpanCount,
-					hasDetails: true,
-				}
-	})
-
-export const hasNextPage = (model: Model, filterKey: string): boolean => {
-	const first = AsyncData.getData(model.firstPage.data)
-	if (first._tag === "None" || model.isPaginationStopped) return false
-	if (pageRows(model, filterKey).length >= MAX_RETAINED_SESSIONS) return false
-	const more = model.morePages.filterKey === filterKey ? model.morePages.pages : []
-	const last = more.at(-1)
-	return (last === undefined ? first.value.ranked : last.ranked) === PAGE_SIZE
-}
-
-/** The next offset: what the server ranked so far. */
-export const rankedCount = (model: Model, filterKey: string): number => {
-	const first = AsyncData.getOrElse(model.firstPage.data, () => ({ data: [], ranked: 0 })).ranked
-	const more = model.morePages.filterKey === filterKey ? model.morePages.pages : []
-	return Arr.reduce(more, first, (sum, page) => sum + page.ranked)
-}

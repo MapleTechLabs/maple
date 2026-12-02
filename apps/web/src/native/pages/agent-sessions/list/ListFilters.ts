@@ -46,10 +46,10 @@ import {
 	parseEvaluationOptionKey,
 	RANGE_PARAMS,
 	type Search,
-} from "../../../../page/agent-sessions/list/derive"
-import type { ListFacet } from "../../../../page/agent-sessions/list/message"
-import type { Distributions, Facets, RangeKey } from "../../../../page/agent-sessions/list/model"
-import { RANGE_UNITS } from "../../../../page/agent-sessions/list/update"
+} from "./derive"
+import type { ListFacet } from "./schemas"
+import type { Distributions, Facets, RangeKey } from "./schemas"
+import { RANGE_UNITS } from "./schemas"
 import { ListMessage as Msg } from "./messages"
 
 type H = Html.H<Msg>

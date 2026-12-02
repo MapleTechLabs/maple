@@ -664,7 +664,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/agent-sessions",
 		title: "Agent sessions list",
 		description:
-			"The `/agent-sessions` list over rows that break its lanes: a nameless session, an unidentified vendor, ms next to hours, a total with no buckets, no usage at all, both kinds of failure.",
+			"The `/agent-sessions` list (Effect UI) in the real shell over rows that break its lanes: a nameless session, an unidentified vendor, ms next to hours, no usage at all, both kinds of failure; a full page, empty, no traces, failed and loading. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},

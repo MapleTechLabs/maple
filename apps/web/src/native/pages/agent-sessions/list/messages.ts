@@ -12,8 +12,8 @@ import {
 import { RangeHistogramEvent } from "@maple/views/kit/filters/RangeHistogram"
 import { Duration, Effect, Schema } from "effect"
 import { VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
-import { ListFacet } from "../../../../page/agent-sessions/list/message"
-import { RangeKey } from "../../../../page/agent-sessions/list/model"
+import { ListFacet } from "./schemas"
+import { RangeKey } from "./schemas"
 import { AgentSessionsSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 

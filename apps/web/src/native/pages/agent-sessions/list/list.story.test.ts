@@ -37,7 +37,7 @@ const NO_DISTRIBUTIONS = { durationMs: NONE, cost: NONE, totalTokens: NONE, llmC
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const WINDOW = { window: LIST_WINDOW, tabWindow: LIST_TAB_WINDOW, nowMs: LIST_NOW }
-const ROW = LIST_ROWS[0] ?? FULL_PAGE[0]
+const ROW = Option.getOrThrow(Arr.head(LIST_ROWS))
 const page = (rows: typeof LIST_ROWS) => ({ data: rows, ranked: rows.length })
 
 const props = (search: Search, isOutsideEvals = false) =>

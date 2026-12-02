@@ -24,8 +24,7 @@ import { styleText } from "@maple/views/kit/style-text"
 import { clickableRowClass } from "@maple/views/ui/table"
 import { Array as Arr, Effect, Option, Queue, Stream } from "effect"
 import { virtualize, type VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
-import { openedRowUrl } from "../../../../page/agent-sessions/list/command"
-import type { DisplayRow, Sort } from "../../../../page/agent-sessions/list/derive"
+import type { DisplayRow, Sort } from "./derive"
 import { cellsOf, type RowContext, sessionHref, trigger } from "./ListCells"
 
 /** The virtualizer's estimate before a row is measured. */
@@ -223,6 +222,27 @@ const WindowRows = <M>(
 		Spacer(h, "bottom", totalSize - (last.end - scrollMargin)),
 	]
 }
+
+export type RowClick = Readonly<{
+	button: number
+	metaKey: boolean
+	ctrlKey: boolean
+	shiftKey: boolean
+	altKey: boolean
+	isInsideLink: boolean
+	rowUrl: string | null
+}>
+
+/** A plain primary click on a row, outside a link, opens the row's session. */
+export const openedRowUrl = (click: RowClick): Option.Option<string> =>
+	click.button === 0 &&
+	!click.metaKey &&
+	!click.ctrlKey &&
+	!click.shiftKey &&
+	!click.altKey &&
+	!click.isInsideLink
+		? Option.fromNullishOr(click.rowUrl)
+		: Option.none()
 
 const afterPaint = Effect.callback<void>((resume) => {
 	const handle = requestAnimationFrame(() => requestAnimationFrame(() => resume(Effect.void)))

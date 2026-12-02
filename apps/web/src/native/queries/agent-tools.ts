@@ -16,7 +16,7 @@ import {
 } from "@maple/web-data/warehouse/ai-session-tools"
 import { Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
-import { Facets } from "../../page/agent-sessions/list/model"
+import { Facets } from "../pages/agent-sessions/list/schemas"
 import { loadSignalPresences } from "../../page/kit/signal-presence"
 import { ToolBreakdownRow, ToolSeries, TotalsResult } from "../../page/kit/tools/model"
 import { Selection, toInput } from "../../page/kit/tools/reads"

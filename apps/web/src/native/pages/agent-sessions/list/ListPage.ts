@@ -13,12 +13,8 @@ import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectionKey } from "../../../../page/agent-sessions/kit/detected-models"
 import { emptyWindow } from "../../../../page/agent-sessions/kit/virtualize"
-import {
-	effectiveSearch,
-	MAX_RETAINED_SESSIONS,
-	sortPatch,
-} from "../../../../page/agent-sessions/list/derive"
-import type { SessionsPage } from "../../../../page/agent-sessions/list/model"
+import { effectiveSearch, MAX_RETAINED_SESSIONS, sortPatch } from "./derive"
+import type { SessionsPage } from "./schemas"
 import { toolSelection } from "../../../../page/kit/tools/model"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"

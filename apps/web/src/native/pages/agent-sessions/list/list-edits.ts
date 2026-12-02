@@ -7,10 +7,10 @@ import {
 	FILTER_KEYS,
 	parseEvaluationOptionKey,
 	RANGE_PARAMS,
-} from "../../../../page/agent-sessions/list/derive"
-import type { ListFacet } from "../../../../page/agent-sessions/list/message"
-import type { RangeKey } from "../../../../page/agent-sessions/list/model"
-import { RANGE_UNITS } from "../../../../page/agent-sessions/list/update"
+} from "./derive"
+import type { ListFacet } from "./schemas"
+import type { RangeKey } from "./schemas"
+import { RANGE_UNITS } from "./schemas"
 import type { Search } from "./messages"
 
 export type Draft = Readonly<{ min: string; max: string }>

@@ -49,7 +49,7 @@ import {
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { resolveWindow } from "../../../data/time-range"
 import type { DetectedModel } from "../../../page/agent-sessions/kit/detected-models"
-import type { SessionsPage } from "../../../page/agent-sessions/list/model"
+import type { SessionsPage } from "./list/schemas"
 import {
 	type DetailsArgs,
 	DetectAgentModels,
@@ -60,7 +60,7 @@ import {
 	ResolveAgentSessionsWindow,
 	type SessionsListArgs,
 } from "../../queries/agent-sessions-list"
-import type { Distributions } from "../../../page/agent-sessions/list/model"
+import type { Distributions } from "./list/schemas"
 import type { AiSessionDetailsItem } from "@maple/domain/http"
 import { RefreshAgentSessions } from "./Parts"
 

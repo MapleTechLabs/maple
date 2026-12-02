@@ -15,6 +15,10 @@ import { ToolProps } from "./tool/messages"
 import { selectionOf, ToolPage } from "./tool/ToolPage"
 import { rangeOf } from "./tool/ToolView"
 import { ToolsPage } from "./tools/ToolsPage"
+import { ListPage } from "./list/ListPage"
+import { ListProps } from "./list/messages"
+import { firstSessionsPageRead } from "../../queries/agent-sessions-list"
+import { effectiveSearch } from "./list/derive"
 import { AGENT_SESSIONS_CRUMB, DEFAULT_AGENT_PRESET, EVALS_CRUMB, type TimeSearch } from "./Parts"
 
 /** The window a link's search resolves to, as the page resolves it on entry. */
@@ -107,3 +111,24 @@ export const agentToolPageSpec: NativePageSpec<"AgentSessionTool", ToolProps> = 
 
 /** `/agent-sessions/tools/$tool`: one instance across tools; route changes arrive as props. */
 export const toolPage = defineNativePage("AgentSessionTool", ToolPage, agentToolPageSpec)
+
+export const agentSessionsPageSpec: NativePageSpec<"AgentSessions", ListProps> = {
+	routes: ["AgentSessions"],
+	propsSchema: ListProps,
+	props: (route, envelope) => ({ search: route.search, ...envelope }),
+	breadcrumbs: [{ label: "Agent sessions", isPageHeading: true }],
+	// A link warms the first page, the read the page waits on first.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone, hasLlmEvals } = envelope.context
+		return [
+			firstSessionsPageRead.preload({
+				orgId,
+				search: effectiveSearch(route.search, hasLlmEvals === true),
+				window: resolveWindow({ preset: "7d", snap: false, timeZone }, nowMs),
+			}),
+		]
+	},
+}
+
+/** `/agent-sessions`: one instance per org; search changes arrive as props. */
+export const agentSessionsPage = defineNativePage("AgentSessionsList", ListPage, agentSessionsPageSpec)

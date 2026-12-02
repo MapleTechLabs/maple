@@ -23,8 +23,8 @@ import {
 	PAGE_SIZE,
 	presentInputs,
 	rankedOf,
-} from "../../page/agent-sessions/list/derive"
-import { Distributions, SessionsPage } from "../../page/agent-sessions/list/model"
+} from "../pages/agent-sessions/list/derive"
+import { Distributions, SessionsPage } from "../pages/agent-sessions/list/schemas"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { AgentSessionsSearch } from "../../route/search"
 import { AgentSessionsTag } from "./agent-evals"
