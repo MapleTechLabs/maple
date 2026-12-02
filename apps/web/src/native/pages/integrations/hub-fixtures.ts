@@ -98,7 +98,7 @@ export const hubFixtureProps = (orgId: string, answers: HubAnswers) => ({
 export const seededHubPage = (answers: HubAnswers) =>
 	IntegrationsHubDef.make({
 		...integrationsHubImpl,
-		init: ($) => $.set({ filter: answers.filter ?? "all", ...initDetail() }),
+		init: ($) => $.set({ filter: answers.filter ?? "all", hasReadSearch: false, ...initDetail() }),
 	})
 
 /** The hub on fixture data with the real app requests, for the shell lab, which mounts it as an island. */

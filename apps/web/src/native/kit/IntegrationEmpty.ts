@@ -84,21 +84,25 @@ export const IntegrationEmptyFeatures = <M>(h: Html.H<M>, features: ReadonlyArra
 const BACKER =
 	"absolute bottom-0.5 flex size-11 items-center justify-center rounded-xl-inset border border-border-subtle bg-muted text-foreground-subtle opacity-80"
 
-/** Two dim backer plates fanned behind the brand plate. */
-export const IntegrationEmptyMedia = <M>(h: Html.H<M>, brand: IntegrationBrand) => {
+/** A mark outside the generated icon set, drawn at a size: the plate's and the backers' twin. */
+export type BrandGlyphs<M> = Readonly<{
+	glyph: (size: number) => View.Content<M>
+	backer: (size: number) => View.Content<M>
+}>
+
+/** Two dim backer plates fanned behind the brand plate; `glyphs` stand in for the brand's icons. */
+export const IntegrationEmptyMedia = <M>(h: Html.H<M>, brand: IntegrationBrand, glyphs?: BrandGlyphs<M>) => {
 	const backerIcon = brand.backerIcon ?? brand.icon
+	const backer = () => (glyphs === undefined ? Icon(h, backerIcon, { size: 20 }) : glyphs.backer(20))
 	return HStack(h, { align: "end", justify: "center", className: "relative mb-1 h-16 shrink-0" })
 		.attr("aria-hidden", "true")
 		.children(
-			h.span
-				.class(cn(BACKER, "origin-bottom -translate-x-8 -rotate-10"))
-				.children(Icon(h, backerIcon, { size: 20 })),
-			h.span
-				.class(cn(BACKER, "origin-bottom translate-x-8 rotate-10"))
-				.children(Icon(h, backerIcon, { size: 20 })),
+			h.span.class(cn(BACKER, "origin-bottom -translate-x-8 -rotate-10")).children(backer()),
+			h.span.class(cn(BACKER, "origin-bottom translate-x-8 rotate-10")).children(backer()),
 			IntegrationIconPlate(h, brand, {
 				size: 28,
 				plateClassName: "relative size-14 rounded-xl shadow-popup",
+				...(glyphs !== undefined && { glyph: glyphs.glyph(28) }),
 			}),
 		)
 }

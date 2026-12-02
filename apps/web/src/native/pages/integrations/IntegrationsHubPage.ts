@@ -7,12 +7,14 @@
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
-import { Schema } from "effect"
+import { Schema, Stream } from "effect"
+import { Subscription } from "@effect/ui"
 import { AppRoute, hrefOf } from "../../../route"
 import { IntegrationsSearch } from "../../../route/search"
 import { entryOfSearch, HubFilter, integrationOfSearch } from "../../../page/integrations/catalog"
 import { settingsNavVisibility } from "../../../page/integrations/derive"
 import type { HubState } from "../../../page/integrations/hub-rows"
+import { chatCallbackOf } from "../../../page/integrations/chat-callback"
 import { hrefOfSearch } from "../../../page/integrations/update"
 import { visibleSections } from "../../../page/settings/nav"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
@@ -70,7 +72,12 @@ const SETTINGS_RAIL: PageRails = { filters: { label: "Settings" }, right: false 
 export const IntegrationsHubDef = Html.component({
 	name: "IntegrationsHubPage",
 	props: IntegrationsHubProps,
-	model: Schema.Struct({ filter: HubFilter, ...Flow.DetailState.fields }),
+	model: Schema.Struct({
+		filter: HubFilter,
+		/** The first search read: a chat return the page loads with strips without a toast. */
+		hasReadSearch: Schema.Boolean,
+		...Flow.DetailState.fields,
+	}),
 	message: Msg,
 	queries: {
 		clock: { query: ReadIntegrationsClock, args: org },
@@ -124,7 +131,8 @@ const navigate = (url: string) => Navigate.make({ url, isReplace: false })
 
 /** The page's init, update and view; tests make it again over a seeded Model. */
 export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] = {
-	init: ($) => $.set({ filter: "all", ...Flow.initDetail() }).run(completeOAuthReturn),
+	init: ($) =>
+		$.set({ filter: "all", hasReadSearch: false, ...Flow.initDetail() }).run(completeOAuthReturn),
 	update: {
 		SelectedFilter: ($, { filter }) => $.evolve({ filter }),
 		ClickedIntegration: ($, { integration }) => $.run(navigate(hrefOfSearch({ integration }))),
@@ -204,9 +212,27 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 		},
 		ClickedRetryStatus: ($, { name }) => $.run(RetryStatuses.make({ names: [name] })),
 		RequestedToast: ($, toast) => $.run(ShowToast.make(toast)),
+		// On entry (the callback's full-page load) only the strip runs; a later return toasts first.
+		ReadChatCallback: ($) => {
+			const callback = chatCallbackOf($.props.search)
+			const read = $.evolve({ hasReadSearch: true })
+			if (callback === null) return read
+			const strip = Navigate.make({ url: hrefOfSearch(callback.next), isReplace: true })
+			return $.model.hasReadSearch
+				? read.run(
+						ShowToast.make({ type: callback.type, title: callback.title, description: "" }),
+						strip,
+					)
+				: read.run(strip)
+		},
 	},
 	subscriptions: ($) => [
 		reportRails(SETTINGS_RAIL),
+		Subscription.make(
+			"chat-callback",
+			chatCallbackOf($.props.search) === null ? "" : hrefOfSearch($.props.search),
+			(href) => Stream.make(Msg.ReadChatCallback({ href })),
+		),
 		...connectSubscriptions($.model, integrationOfSearch($.props.search.integration)),
 	],
 	view: (h, model) => {
