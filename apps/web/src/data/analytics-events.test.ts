@@ -1,5 +1,4 @@
 import { OrgId, UserId } from "@maple/domain"
-import { V2ApiKey, V2ApiKeyWithSecret } from "@maple/domain/http/v2"
 import { Array as Arr, Option, Result, Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -10,9 +9,6 @@ import * as PricingCards from "../page/onboarding/pricing-cards"
 import * as QuickStart from "../page/onboarding/quick-start"
 import { DEFAULT_QUICK_START_STATE } from "../page/onboarding/quick-start-state"
 import { loadingTeam, TeamMessage, updateTeam } from "../page/onboarding/quick-start-team"
-import * as CreateDialog from "../page/settings/keys/create-dialog"
-import { Message as MembersMessage } from "../page/settings/members/model"
-import * as Members from "../page/settings/members/update"
 import { Message as BuilderMessage } from "../page/status-pages/builder/message"
 import * as Builder from "../page/status-pages/builder/update"
 import { statusPage } from "../page/status-pages/shared/test-pages"
@@ -53,39 +49,6 @@ describe("product events", () => {
 			context,
 		)
 		expect(tracked(failed, "TrackIntegrationConnected")).toBeUndefined()
-	})
-
-	test("a created API key is api_key_created with its kind and access", () => {
-		const key = Schema.decodeSync(V2ApiKey)({
-			id: "key_aXwpxqBkqtYwtBtmsGbR41",
-			object: "api_key",
-			name: "CI deploy",
-			description: null,
-			key_prefix: "maple_ak_0003",
-			kind: "standard",
-			scopes: [],
-			revoked: false,
-			revoked_at: null,
-			last_used_at: null,
-			expires_at: null,
-			created_at: "2026-10-01T12:00:00.000Z",
-			created_by: "user_2Nk8mXqPfR3yZ1aB4cD5eF6g",
-			created_by_email: "ada@acme.test",
-		})
-		const secret = Schema.decodeSync(V2ApiKeyWithSecret)({
-			...Schema.encodeSync(V2ApiKey)(key),
-			secret: "s",
-		})
-		const done = (kind: "standard" | "mcp") =>
-			CreateDialog.update(
-				{ ...CreateDialog.init("keys"), accessMode: "restricted" },
-				CreateDialog.Message.CompletedCreate({ kind, result: Result.succeed(secret) }),
-			)
-		expect(tracked(done("standard"), "TrackApiKeyCreated")).toEqual({
-			kind: "standard",
-			access: "restricted",
-		})
-		expect(tracked(done("mcp"), "TrackApiKeyCreated")).toEqual({ kind: "mcp", access: "full" })
 	})
 
 	test("a completed quick-start step is onboarding_step_completed", () => {
@@ -131,21 +94,6 @@ describe("product events", () => {
 		})
 		expect(
 			tracked(disconnected(toLoadFailure(new Error("denied"))), "TrackIntegrationDisconnected"),
-		).toBeUndefined()
-	})
-
-	test("a sent invitation is member_invited with the invited role", () => {
-		const model = { ...Members.init([]).model, isInviting: true }
-		const invited = (result: Result.Result<void, string>) =>
-			Members.update(
-				model,
-				MembersMessage.CompletedInvite({ email: "grace@acme.test", role: "org:admin", result }),
-			)
-		expect(tracked(invited(Result.succeed(undefined)), "TrackMemberInvited")).toEqual({
-			role: "org:admin",
-		})
-		expect(
-			tracked(invited(Result.fail("Couldn't send invitation")), "TrackMemberInvited"),
 		).toBeUndefined()
 	})
 

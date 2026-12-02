@@ -89,15 +89,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/ingest-rules",
 		title: "Ingest rules",
 		description:
-			"The ingestion tab's rule list with each rule's last 24 hours and suggested rules, a saved rule's Impact panel (drop, sampling, redact, idle) and a new rule's 24 hour estimate (`?state=`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/audit-log",
-		title: "Audit log",
-		description:
-			"The settings audit log over fixtures: changes, data access, filters, an expanded entry, an unknown lookup, empty, failing and loading (`?state=`).",
+			"The ingest rule editor: a saved rule's Impact panel (drop, sampling, redact, idle, a week) and a new rule's 24 hour estimate (`?state=`). The Ingestion tab's rule list is in /lab/settings-native-ingestion.",
 		kind: "lab",
 		session: "none",
 	},
@@ -114,54 +106,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Trace",
 		description:
 			"One trace's page (Effect UI) inside the real shell: the Timeline, Waterfall and Flow tabs, a selected span's panel, loading, failed, not found and an invalid id (`?item=`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/grouping-rules",
-		title: "Error grouping rules",
-		description:
-			"Settings > Automation's error grouping rules editor: merge and frame rules, none yet, loading, a failed read, a refused save with a problem under each rule it names, and a member who cannot edit (`?state=populated|empty|loading|error|invalid|member`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/retention",
-		title: "Retention",
-		description:
-			"Settings > Retention: periods as stored, a shorter or longer period picked with what saving does, a member who cannot edit, no source overrides, an org on its own ClickHouse, loading and a failed read (`?state=stored|shorter|longer|member|no-sources|own-warehouse|loading|error`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/domains",
-		title: "Verified domains",
-		description:
-			"The settings domains tab as an admin: verified and unverified domains, none yet, and the add and verify dialogs (`?state=`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/sso",
-		title: "SSO & SCIM",
-		description:
-			"The settings SSO & SCIM tab: no add-on, empty, a pending domain, connected over SAML or OIDC, SSO without the SCIM add-on, fully configured, the one-time token, the enforce confirm and a read-only member (`?state=`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/members",
-		title: "Members",
-		description:
-			"The settings members tab as an admin, with a change to admin on its inline confirm strip and saving, and the role picker open on the custom roles (`?state=`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/roles",
-		title: "Roles",
-		description:
-			"The settings Roles tab as an admin and as a member, loading, failed, the create dialog and the delete dialog moving three members (`?state=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -281,14 +225,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "AI credits",
 		description:
 			"The AI credits page under Settings › Billing: spend by feature and model, and code review by repository and pull request (`?item=` code-review, chat, empty, loading, error).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/billing-orgs",
-		title: "Billing orgs",
-		description:
-			"The Billing tab for a member org, a billing org with members, a standalone org linking to another, and an org on the no-card trial (`?state=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -838,7 +774,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/settings-native",
 		title: "Settings (Effect UI), General",
 		description:
-			"The Effect UI /settings page on its General tab inside the real shell (`?item=`): an admin, a member, an unsaved name and the delete confirm. Not registered for /settings until every tab is ported.",
+			"The Effect UI /settings page on its General tab inside the real shell (`?item=`): an admin, a member, an unsaved name and the delete confirm.",
 		kind: "lab",
 		session: "none",
 	},
@@ -867,18 +803,58 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/settings-native-domains",
-		title: "Settings (Effect UI), Domains",
+		path: "/lab/settings-native-audit-log",
+		title: "Settings (Effect UI), Audit log",
 		description:
-			"The Effect UI /settings page on its Verified domains tab inside the real shell (`?item=`): domains in each enrollment mode, none yet, and the verify dialog's code step.",
+			"The Effect UI /settings page on its Audit log tab inside the real shell (`?item=`): entries, one expanded, none yet, loading and failing.",
 		kind: "lab",
 		session: "none",
 	},
 	{
-		path: "/lab/settings-dialogs",
-		title: "Settings dialogs",
+		path: "/lab/settings-native-billing",
+		title: "Settings (Effect UI), Billing",
 		description:
-			"The integration disconnect, dashboard delete, key create and alert destination dialogs, open, and the settings danger zones and save bars (General, Profile, a source's Settings) over fixtures. Pick one with ?item=.",
+			"The Effect UI /settings page on its Billing tab inside the real shell (`?item=`): a standalone org, a billing org paying for others, a member org and a trial.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-automation",
+		title: "Settings (Effect UI), Automation",
+		description:
+			"The Effect UI /settings page on its Automation tab inside the real shell (`?item=`): the escalation policy and grouping rules as an admin, as a member, with no rules, and loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-retention",
+		title: "Settings (Effect UI), Retention",
+		description:
+			"The Effect UI /settings page on its Retention tab inside the real shell (`?item=`): the stored periods, a longer one picked and unsaved, a member, and the org's own warehouse.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-sso",
+		title: "Settings (Effect UI), SSO & SCIM",
+		description:
+			"The Effect UI /settings page on its SSO & SCIM tab inside the real shell (`?item=`): fully set up, no add-on, empty, a pending domain, OIDC, a member, the enforce confirm and the one-time SCIM token.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-ingestion",
+		title: "Settings (Effect UI), Ingestion",
+		description:
+			"The Effect UI /settings page on its Ingestion tab inside the real shell (`?item=`): keys, recommendations, mappings and rules as an admin, as a member, with no rules, and loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-domains",
+		title: "Settings (Effect UI), Domains",
+		description:
+			"The Effect UI /settings page on its Verified domains tab inside the real shell (`?item=`): domains in each enrollment mode, none yet, and the verify dialog's code step.",
 		kind: "lab",
 		session: "none",
 	},

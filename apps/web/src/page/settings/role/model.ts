@@ -4,7 +4,7 @@ import * as Combobox from "@maple/views/ui/combobox"
 import * as Select from "@maple/views/ui/select"
 import * as Tabs from "@maple/views/ui/tabs"
 import * as CreateDialog from "../roles/create-dialog"
-import { RoleListData, RoleMembersData } from "../roles/model"
+import { RoleListData, RoleMembersData } from "./roles-data"
 
 // `/settings/roles/:roleId`: one role's name, description, permissions and holders. A custom role
 // is edited in drafts until Save; a built-in role opens read-only.

@@ -4,7 +4,7 @@ import { Component } from "@effect/ui"
 import { HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
-import { Effect, type Scope } from "effect"
+import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { InviteMember, ResendInvitation, SetMemberRole, TrackMemberInvited } from "./commands"
@@ -122,6 +122,8 @@ describe("Members tab", () => {
 				).emitted(MembersTabEvents.ClosedInvite())
 				expect(s.model.inviteEmail).toBe("")
 				expect(s.model.inviteRole).toBe("org:member")
+				// The product event names the invited role.
+				expect(Arr.map(s.pending, (p) => p.command.args)).toContainEqual({ role: "org:engineer" })
 				s.resolve(ShowToast, Component.noop)
 				s.resolve(TrackMemberInvited, Component.noop)
 			}),
