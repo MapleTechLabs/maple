@@ -67,8 +67,13 @@ const frame = <M>(h: Html.H<M>, options: FieldFrame<M>, control: View.Content<M>
 export const LabelledField = <M>(h: Html.H<M>, options: FieldFrame<M>, control: View.Content<M>) =>
 	frame(h, options, control)
 
-const invalidAttrs = (id: string, error: string | null | undefined) =>
-	(error ?? null) === null ? {} : { "aria-invalid": "true", "aria-describedby": `${id}-error` }
+const invalidAttrs = (id: string, error: string | null | undefined) => {
+	const isInvalid = (error ?? null) !== null
+	return {
+		"aria-invalid": isInvalid ? "true" : undefined,
+		"aria-describedby": isInvalid ? `${id}-error` : undefined,
+	}
+}
 
 export const TextField = <M>(
 	h: Html.H<M>,
@@ -93,7 +98,7 @@ export const TextField = <M>(
 		className: options.trailing === undefined ? undefined : "min-w-0 flex-1",
 	})
 		.attrs({
-			...(options.placeholder === undefined ? {} : { placeholder: options.placeholder }),
+			placeholder: options.placeholder,
 			...invalidAttrs(options.id, options.error),
 		})
 		.value(options.value)
@@ -126,7 +131,7 @@ export const TextareaField = <M>(
 			isDisabled: options.isDisabled,
 			controlClassName: options.controlClassName,
 		})
-			.attrs(options.placeholder === undefined ? {} : { placeholder: options.placeholder })
+			.attrs({ placeholder: options.placeholder })
 			.value(options.value)
 			.on("input", ({ value }) => options.onInput(value)),
 	)
