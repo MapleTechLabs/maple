@@ -1,28 +1,20 @@
-// Baselines: the Foldkit Local trace detail page's HTML per state, written while it still renders.
-// The span panel's reads stay in flight (the panel's own states are the kit's baselines).
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each Local `/traces/<id>` state's HTML is held to the baseline the Foldkit page drew before it
+// was removed (`__parity__/<state>.html`). The span panel's reads stay in flight.
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { FIXTURE_TRACE_ID, RICH_TRACE, SMALL_TRACE, spanIdOf } from "@maple/views/fixtures/trace-fixture"
-import type { TraceData } from "@maple/views/traces/trace-data"
-import { Array as Arr, Option } from "effect"
+import { RICH_TRACE, SMALL_TRACE, spanIdOf } from "@maple/views/fixtures/trace-fixture"
+import { componentHtml } from "@maple/views/parity/render"
+import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { Message } from "../../../page/trace-detail/message"
-import type { Model } from "../../../page/trace-detail/model"
-import { init, update } from "../../../page/trace-detail/update"
-import { view } from "../../../page/trace-detail/view"
-import { foldkitPageHtml, pageContext, TEST_NOW_MS, testContext } from "../../testing/context"
+import { detailProps, localTraceDetailFixtureLayer, type TraceAnswer } from "./fixtures"
+import { LocalTraceDetailPageNoDeps } from "./LocalTraceDetailPage"
 
-const FAILURE = toLoadFailure(new Error("chDB is not running"))
-
-type State = Readonly<{
-	name: string
-	search?: string
-	canGoBack?: boolean
-	trace: "pending" | "failed" | Readonly<{ value: Option.Option<TraceData> }>
-}>
+type State = Readonly<{ name: string; search?: string; canGoBack?: boolean; trace: TraceAnswer }>
 
 const STATES: ReadonlyArray<State> = [
-	{ name: "loading", trace: "pending" },
-	{ name: "failed", trace: "failed" },
+	{ name: "loading", trace: "never" },
+	{ name: "failed", trace: { fail: toLoadFailure(new Error("chDB is not running")) } },
 	{ name: "not-found", trace: { value: Option.none() } },
 	{ name: "timeline", trace: { value: Option.some(RICH_TRACE) }, canGoBack: true },
 	{ name: "waterfall", search: "view=waterfall", trace: { value: Option.some(SMALL_TRACE) } },
@@ -34,31 +26,13 @@ const STATES: ReadonlyArray<State> = [
 	},
 ]
 
-const settled = (state: State) => {
-	const context = testContext(`/traces/${FIXTURE_TRACE_ID}`, state.search ?? "", {
-		canGoBack: state.canGoBack ?? false,
-	})
-	const page = pageContext(context)
-	const step = (model: Model, message: Message) => update(model, message, page).model
-	const opened = init(page, FIXTURE_TRACE_ID).model
-	const key = opened.trace.key ?? ""
-	const loaded = Arr.reduce(
-		state.trace === "pending"
-			? []
-			: state.trace === "failed"
-				? [Message.FailedFetchTrace({ key, failure: FAILURE })]
-				: [Message.SucceededFetchTrace({ key, trace: state.trace.value, fetchedAtMs: TEST_NOW_MS })],
-		opened,
-		step,
-	)
-	return { model: loaded, context }
-}
-
-describe("local trace detail baselines", () => {
+describe("local trace detail parity", () => {
 	it.each(STATES)("$name", async (state) => {
-		const { model, context } = settled(state)
-		await expect(await foldkitPageHtml(view, model, context)).toMatchFileSnapshot(
-			`__parity__/${state.name}.html`,
+		const html = await componentHtml(
+			LocalTraceDetailPageNoDeps,
+			detailProps(state.search ?? "", { canGoBack: state.canGoBack ?? false }),
+			localTraceDetailFixtureLayer(state.trace),
 		)
+		await expect(html).toMatchFileSnapshot(`__parity__/${state.name}.html`)
 	})
 })
