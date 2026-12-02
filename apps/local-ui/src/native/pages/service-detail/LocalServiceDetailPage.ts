@@ -20,7 +20,13 @@ import { hasNewDataSince, type NativePageProps, rangeOf } from "../../context"
 import type { ResolvedWindow } from "../../data/window"
 import { EmptyNotice } from "../../kit/Placeholders"
 import { SeriesChart } from "../../kit/SeriesChart"
-import { GoBack, localRequestsLayer, onRefreshRequested, RefetchedInPlace, RememberRange } from "../../outbox"
+import {
+	GoBack,
+	localRequestsLayer,
+	onRefreshRequested,
+	RefetchedInPlace,
+	RememberRange,
+} from "../../requests"
 import {
 	backFallbackHash,
 	chartOf,

@@ -7,7 +7,7 @@ import { LoadChartRuntime, ReadThemeColors } from "@maple/views/kit/charts/Chart
 import { Effect, Layer, Stream } from "effect"
 import type { NativePageProps } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
-import { Inbox, Navigate, Outbox, RefetchedInPlace, RememberRange, RequestPresence } from "../../outbox"
+import { RootRequests, Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../requests"
 import { TEST_NOW_MS, testContext } from "../../testing/context"
 import { ReadMetricsList, ReadMetricsSparklines, ReadMetricsSummary, RefreshMetrics } from "./def"
 import {
@@ -61,6 +61,5 @@ export const localMetricsFixtureLayer = (answers: MetricsFixtureAnswers = {}) =>
 		RememberRange.toLayer(() => Effect.void),
 		RefetchedInPlace.toLayer(() => Effect.void),
 		RequestPresence.toLayer(() => Effect.void),
-		Outbox.silent,
-		Inbox.empty,
+		RootRequests.silent,
 	)

@@ -21,7 +21,7 @@ import { formatElapsed } from "../../../lib/query-console"
 import { PageShell } from "../../kit/PageShell"
 import { EmptyNotice } from "../../kit/Placeholders"
 import { Toolbar, ToolbarStat, ToolbarStats } from "../../kit/Toolbar"
-import { localRequestsLayer, Navigate } from "../../outbox"
+import { localRequestsLayer, Navigate } from "../../requests"
 import type { NativePageProps } from "../../context"
 import {
 	DownloadRows,

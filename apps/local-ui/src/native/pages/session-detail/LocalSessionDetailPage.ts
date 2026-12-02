@@ -23,7 +23,7 @@ import { AsyncResult } from "effect/reactivity"
 import { hrefFor, queryOf } from "../../../route"
 import { hasNewDataSince, type NativePageProps } from "../../context"
 import { RefreshButton } from "../../kit/Toolbar"
-import { GoBack, localRequestsLayer, onRefreshRequested, RefetchedInPlace } from "../../outbox"
+import { GoBack, localRequestsLayer, onRefreshRequested, RefetchedInPlace } from "../../requests"
 import {
 	CompleteSessionDetailReloadSpin,
 	initialLocalSessionDetailModel,

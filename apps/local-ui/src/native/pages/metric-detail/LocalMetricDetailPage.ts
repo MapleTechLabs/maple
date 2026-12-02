@@ -17,7 +17,13 @@ import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../../lib/time"
 import { hasNewDataSince, type NativePageProps, rangeOf } from "../../context"
 import { EmptyNotice } from "../../kit/Placeholders"
-import { GoBack, localRequestsLayer, onRefreshRequested, RefetchedInPlace, RememberRange } from "../../outbox"
+import {
+	GoBack,
+	localRequestsLayer,
+	onRefreshRequested,
+	RefetchedInPlace,
+	RememberRange,
+} from "../../requests"
 import {
 	backFallbackHash,
 	CompleteMetricDetailReloadSpin,

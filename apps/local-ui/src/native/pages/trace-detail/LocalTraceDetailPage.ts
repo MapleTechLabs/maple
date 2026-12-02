@@ -20,7 +20,7 @@ import { AsyncResult } from "effect/reactivity"
 import { queryOf } from "../../../route"
 import { hasNewDataSince, type NativePageProps } from "../../context"
 import { RefreshButton } from "../../kit/Toolbar"
-import { GoBack, localRequestsLayer, Navigate, onRefreshRequested, RefetchedInPlace } from "../../outbox"
+import { GoBack, localRequestsLayer, Navigate, onRefreshRequested, RefetchedInPlace } from "../../requests"
 import {
 	CompleteTraceDetailReloadSpin,
 	loadedTrace,

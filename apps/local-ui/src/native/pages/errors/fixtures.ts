@@ -6,7 +6,7 @@ import type { PresenceState } from "@maple/views/data/signal-presence"
 import { Effect, Layer } from "effect"
 import type { NativePageProps } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
-import { Inbox, Navigate, Outbox, RefetchedInPlace, RememberRange, RequestPresence } from "../../outbox"
+import { RootRequests, Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../requests"
 import { TEST_NOW_MS, testContext } from "../../testing/context"
 import { ReadErrorsByType, ReadErrorsFacets, ReadErrorsSummary, ReadErrorTraces, RefreshErrors } from "./def"
 import {
@@ -62,6 +62,5 @@ export const localErrorsFixtureLayer = (answers: ErrorsFixtureAnswers = {}) =>
 		RememberRange.toLayer(() => Effect.void),
 		RefetchedInPlace.toLayer(() => Effect.void),
 		RequestPresence.toLayer(() => Effect.void),
-		Outbox.silent,
-		Inbox.empty,
+		RootRequests.silent,
 	)

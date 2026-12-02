@@ -6,7 +6,7 @@ import { LoadChartRuntime, ReadThemeColors } from "@maple/views/kit/charts/Chart
 import { Effect, Layer, Stream } from "effect"
 import type { NativeContext, NativePageProps } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
-import { GoBack, Inbox, Outbox, RefetchedInPlace, RememberRange } from "../../outbox"
+import { GoBack, RootRequests, RefetchedInPlace, RememberRange } from "../../requests"
 import { TEST_NOW_MS, testContext } from "../../testing/context"
 import {
 	ReadServiceGolden,
@@ -70,6 +70,5 @@ export const localServiceDetailFixtureLayer = (answers: DetailFixtureAnswers = {
 		GoBack.toLayer(() => Effect.void),
 		RememberRange.toLayer(() => Effect.void),
 		RefetchedInPlace.toLayer(() => Effect.void),
-		Outbox.silent,
-		Inbox.empty,
+		RootRequests.silent,
 	)

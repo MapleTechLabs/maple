@@ -41,7 +41,7 @@ import {
 	RefetchedInPlace,
 	RememberRange,
 	RequestPresence,
-} from "../../outbox"
+} from "../../requests"
 import {
 	CompleteMetricsReloadSpin,
 	hashSearchOf,

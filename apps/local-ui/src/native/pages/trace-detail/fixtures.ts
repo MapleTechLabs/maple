@@ -8,7 +8,7 @@ import { SpanDetailQuery, SpanLogsQuery, SpanProfileQuery } from "@maple/views/k
 import type { TraceData } from "@maple/views/traces/trace-data"
 import { Effect, Layer, type Option, Stream } from "effect"
 import type { NativeContext, NativePageProps } from "../../context"
-import { GoBack, Inbox, Navigate, Outbox, RefetchedInPlace } from "../../outbox"
+import { GoBack, RootRequests, Navigate, RefetchedInPlace } from "../../requests"
 import { testContext } from "../../testing/context"
 import { ReadLocalTrace, ReadSpanLog, RefreshTraceDetail } from "./def"
 
@@ -42,6 +42,5 @@ export const localTraceDetailFixtureLayer = (trace: TraceAnswer) =>
 		RefetchedInPlace.toLayer(() => Effect.void),
 		// The log sheet's own reads.
 		logFixtureLayer(),
-		Outbox.silent,
-		Inbox.empty,
+		RootRequests.silent,
 	)

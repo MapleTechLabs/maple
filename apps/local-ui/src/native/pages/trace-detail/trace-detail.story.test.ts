@@ -10,7 +10,7 @@ import { FIXTURE_TRACE_ID, SMALL_TRACE, spanIdOf } from "@maple/views/fixtures/t
 import type { LogRecord } from "@maple/views/ui/logs/log-row-view"
 import { Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
-import { Navigate } from "../../outbox"
+import { Navigate } from "../../requests"
 import { hashOf, LocalTraceDetailMessage, ReadSpanLog } from "./def"
 import { detailProps } from "./fixtures"
 import { LocalTraceDetailPageNoDeps } from "./LocalTraceDetailPage"

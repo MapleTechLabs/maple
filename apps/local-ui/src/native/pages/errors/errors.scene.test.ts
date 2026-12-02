@@ -10,7 +10,7 @@ import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSec
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../../lib/time"
-import { Navigate, RefetchedInPlace, RequestPresence } from "../../outbox"
+import { Navigate, RefetchedInPlace, RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
 import { CompleteErrorsReloadSpin, LocalErrorsMessage, RefreshErrors } from "./def"
 import { ErrorTypeCard } from "./ErrorTypeCard"

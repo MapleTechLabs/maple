@@ -3,11 +3,11 @@ import { configDefaults, defineConfig } from "vitest/config"
 export default defineConfig({
 	resolve: { tsconfigPaths: true },
 	test: {
-		// Scene runs on VNodes: no DOM environment is needed.
+		// Scene and Story run on VNodes: no DOM environment is needed.
 		environment: "node",
 		include: ["src/**/*.test.ts"],
 		exclude: [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "**/worktrees/**"],
-		setupFiles: ["./src/vitest-setup.ts"],
+		// The views kit still holds Foldkit modules that the parity helpers render.
 		server: { deps: { inline: ["foldkit", "@foldkit/ui"] } },
 	},
 })

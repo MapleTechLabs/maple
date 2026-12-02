@@ -8,7 +8,7 @@ import { Story } from "@effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../../lib/time"
-import { Navigate, RefetchedInPlace, RequestPresence } from "../../outbox"
+import { Navigate, RefetchedInPlace, RequestPresence } from "../../requests"
 import { TEST_NOW_MS } from "../../testing/context"
 import { CompleteSessionsReloadSpin, LocalSessionsMessage, RefreshSessions, WaitSessionsSearch } from "./def"
 import { LocalSessionsPageNoDeps } from "./LocalSessionsPage"
@@ -138,8 +138,8 @@ describe("local sessions", () => {
 			Effect.gen(function* () {
 				const s = yield* entered()
 				windowed(s).keepPending("list").keepPending("facets")
-				assert.include(s.subscriptions, "island-refresh")
-				s.subscription("island-refresh", LocalSessionsMessage.ClickedRefresh()).expectExact(
+				assert.include(s.subscriptions, "root-refresh")
+				s.subscription("root-refresh", LocalSessionsMessage.ClickedRefresh()).expectExact(
 					RefreshSessions,
 					RefetchedInPlace,
 					CompleteSessionsReloadSpin,
