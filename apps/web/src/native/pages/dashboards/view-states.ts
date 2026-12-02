@@ -1,19 +1,23 @@
 /** The dashboard view's states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
 import type { DashboardSearch } from "../../../route/search"
 
-export const VIEW_NOW = Date.parse("2026-10-01T12:00:00Z")
+export const VIEW_NOW = toEpochMs("2026-10-01T12:00:00Z")
 export const VIEW_ORG = "org_parity"
 
 export const EDITOR = Policy.grantsOf(["org:engineer"])
 /** A custom role that reads telemetry but may not edit dashboards. */
 export const READER: ReadonlyArray<Policy.Permission> = ["telemetry:read"]
 
+/** Where a fixture widget sits: a group tab, if any. */
+type WidgetPlacement = Readonly<{ sectionId?: string; tabId?: string }>
+
 const at = (x: number, y: number, w: number, h: number) => ({ layout: { x, y, w, h } })
 
-const statWidget = (id: string, title: string, field: string, x: number, extra?: object) => ({
+const statWidget = (id: string, title: string, field: string, x: number, extra?: WidgetPlacement) => ({
 	id,
 	visualization: "stat",
 	dataSource: {
@@ -26,7 +30,7 @@ const statWidget = (id: string, title: string, field: string, x: number, extra?:
 	...extra,
 })
 
-const markdownWidget = (id: string, x: number, y: number, extra?: object) => ({
+const markdownWidget = (id: string, x: number, y: number, extra?: WidgetPlacement) => ({
 	id,
 	visualization: "markdown",
 	dataSource: { kind: "static" },
@@ -35,7 +39,7 @@ const markdownWidget = (id: string, x: number, y: number, extra?: object) => ({
 	...extra,
 })
 
-const tableWidget = (id: string, x: number, y: number, extra?: object) => ({
+const tableWidget = (id: string, x: number, y: number, extra?: WidgetPlacement) => ({
 	id,
 	visualization: "table",
 	dataSource: { kind: "route", endpoint: "service_overview" },
@@ -126,7 +130,7 @@ export const IMPORTED = decode({
 })
 
 /** What each widget's request answers, by widget id. */
-export const RESPONSES: Readonly<Record<string, unknown>> = {
+export const RESPONSES = {
 	"total-errors": { data: [{ totalErrors: 1284, errorRate: 0.042 }] },
 	"error-rate": { data: [{ totalErrors: 1284, errorRate: 0.042 }] },
 	root: { data: [{ totalErrors: 7 }] },
@@ -137,7 +141,7 @@ export const RESPONSES: Readonly<Record<string, unknown>> = {
 			{ serviceName: "search", throughput: 48 },
 		],
 	},
-}
+} satisfies Readonly<Record<string, unknown>>
 
 type Search = typeof DashboardSearch.Type
 

@@ -1,4 +1,5 @@
 /** The widget editor's states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import {
@@ -16,7 +17,7 @@ import {
 } from "@maple/web-data/dashboards/widget-presets"
 import { Array as Arr, Schema } from "effect"
 
-export const WIDGET_NOW = Date.parse("2026-10-01T12:00:00Z")
+export const WIDGET_NOW = toEpochMs("2026-10-01T12:00:00Z")
 export const WIDGET_ORG = "org_parity"
 export const EDITOR = Policy.grantsOf(["org:engineer"])
 export const READER: ReadonlyArray<Policy.Permission> = ["telemetry:read"]
@@ -83,13 +84,15 @@ const preset = (presets: ReadonlyArray<WidgetPresetDefinition>, id: string, widg
 	const { visualization, dataSource, display } = found.value
 	// Preset query ids are random per module load: pin them so the baselines are stable.
 	const pinned =
-		"queries" in dataSource && Arr.isArray(dataSource.queries)
+		typeof dataSource === "object" &&
+		dataSource !== null &&
+		"queries" in dataSource &&
+		Arr.isArray(dataSource.queries)
 			? {
 					...dataSource,
-					queries: Arr.map(dataSource.queries, (query, index) => ({
-						...query,
-						id: `q-${widgetId}-${index}`,
-					})),
+					queries: Arr.map(dataSource.queries, (query: unknown, index) =>
+						Object.assign({}, query, { id: `q-${widgetId}-${index}` }),
+					),
 				}
 			: dataSource
 	return [{ id: widgetId, visualization, dataSource: pinned, display, layout }]

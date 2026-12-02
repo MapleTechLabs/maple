@@ -29,32 +29,30 @@ const context: PageContext = {
 const steps = (model: Model, messages: ReadonlyArray<Message>) =>
 	Arr.reduce(messages, model, (current, message) => update(current, message, "UTC").model)
 
-export const sharedOf = (c: ShareCase): SharedDashboard =>
-	Schema.decodeUnknownSync(SharedDashboard)({
+export const sharedOf = (c: ShareCase): SharedDashboard => {
+	const dashboard = {
+		id: "dash_platform",
+		name: "Platform overview",
+		timeRange: { type: "relative", value: "6h" },
+		widgets:
+			c.scope === "widget" ? [SHARE_WIDGETS[1]] : c.grouped === true ? GROUPED_WIDGETS : SHARE_WIDGETS,
+		sections: c.grouped === true ? SECTIONS : [],
+	}
+	return Schema.decodeSync(SharedDashboard)({
 		mode: c.mode ?? "public",
 		scope: c.scope ?? "dashboard",
 		embeddable: c.embeddable === true,
-		dashboard: {
-			id: "dash_platform",
-			name: "Platform overview",
-			timeRange: { type: "relative", value: "6h" },
-			widgets:
-				c.scope === "widget"
-					? [SHARE_WIDGETS[1]]
-					: c.grouped === true
-						? GROUPED_WIDGETS
-						: SHARE_WIDGETS,
-			sections: c.grouped === true ? SECTIONS : [],
-			...(c.refreshIntervalSeconds === undefined
-				? {}
-				: { refreshIntervalSeconds: c.refreshIntervalSeconds }),
-		},
+		dashboard:
+			c.refreshIntervalSeconds === undefined
+				? dashboard
+				: { ...dashboard, refreshIntervalSeconds: c.refreshIntervalSeconds },
 	})
+}
 
 const stateOf = (c: ShareCase, id: string): WidgetState | undefined =>
 	c.failedWidget === id
 		? { _tag: "Error", message: "The warehouse timed out", kind: "runtime" }
-		: Option.getOrUndefined(Rec.get(SHARE_STATES_BY_WIDGET, id))
+		: Option.getOrUndefined(Rec.get<string, WidgetState>(SHARE_STATES_BY_WIDGET, id))
 
 const modelOf = (c: ShareCase): Model => {
 	const start = init({ token: SHARE_TOKEN, search: c.search ?? {} }).model

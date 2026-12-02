@@ -48,7 +48,11 @@ const answer = (model: Model, c: ViewCase): Model => {
 											message: "The warehouse timed out",
 											kind: "runtime",
 										})
-									: Result.succeed(RESPONSES[id] ?? { data: [] }),
+									: Result.succeed(
+											Option.getOrElse(Rec.get<string, unknown>(RESPONSES, id), () => ({
+												data: [],
+											})),
+										),
 						}),
 					]
 				: [],
@@ -91,9 +95,8 @@ const modelOf = (c: ViewCase): Model => {
 		...loaded,
 		persistenceError: c.persistenceError ?? null,
 		// An answered board has read its share links too: widget menus gain "Embed chart".
-		...(c.answered === true
-			? { shares: "Loaded", sharing: { ...loaded.sharing, shares: AsyncData.succeed([]) } }
-			: {}),
+		shares: c.answered === true ? "Loaded" : loaded.shares,
+		sharing: c.answered === true ? { ...loaded.sharing, shares: AsyncData.succeed([]) } : loaded.sharing,
 		isImportReportOpen: c.isImportReportOpen === true,
 		titleDraft: c.titleDraft ?? null,
 		widgetMenuId: c.widgetMenu ?? null,

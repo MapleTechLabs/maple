@@ -1,7 +1,8 @@
 /** The share page's states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { ShareSearch } from "../../../route/search"
 
-export const SHARE_NOW = Date.parse("2026-10-01T12:00:00Z")
+export const SHARE_NOW = toEpochMs("2026-10-01T12:00:00Z")
 export const SHARE_TOKEN = "tok_parity"
 
 type ShareError =

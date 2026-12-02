@@ -67,14 +67,10 @@ const modelOf = (c: WidgetCase): Model => {
 		...titled,
 		isSaving: c.isSaving === true,
 		// The leave confirmation drawn settled open.
-		...(c.isLeaveOpen === true
-			? {
-					leaveDialog: FoldkitDialog.init("widget-editor-leave-dialog", "alert-dialog", {
-						isOpen: true,
-					}),
-					pendingLeaveUrl: "/dashboards",
-				}
-			: {}),
+		leaveDialog: FoldkitDialog.init("widget-editor-leave-dialog", "alert-dialog", {
+			isOpen: c.isLeaveOpen === true,
+		}),
+		pendingLeaveUrl: c.isLeaveOpen === true ? "/dashboards" : null,
 	}
 }
 
@@ -83,7 +79,7 @@ beforeEach(() => {
 	let next = 0
 	vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
 		next += 1
-		return `00000000-0000-4000-8000-${String(next).padStart(12, "0")}`
+		return `00000000-0000-4000-8000-${Str.padStart(12, "0")(String(next))}`
 	})
 })
 
