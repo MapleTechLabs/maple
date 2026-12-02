@@ -10,6 +10,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "@maple/views/kit/RowFocus"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
+import { FillRule } from "@maple/views/kit/Rule"
 import { Skeleton, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -44,7 +45,7 @@ export const ListSectionHeader = <M>(
 					),
 				)
 				.children(String(options.count)),
-			h.span.attrs({ "aria-hidden": "true", class: "h-px grow bg-border" }),
+			FillRule(h),
 			options.note !== undefined &&
 				Typography(h, { size: "2xs", tone: "muted" }).children(options.note),
 		)
@@ -158,11 +159,11 @@ export const DashboardRow = (h: H, context: RowContext, dashboard: ListDashboard
 				{
 					size: "icon-xs",
 					label: isFavorite ? `Unstar ${name}` : `Star ${name}`,
-					className: isFavorite ? "text-primary" : "text-foreground-faint",
+					tone: isFavorite ? "primary" : "faint",
 				},
 				[Icon(h, isFavorite ? "StarFilledIcon" : "StarIcon")],
 			)
-				.attrs({ "aria-pressed": String(isFavorite) })
+				.attrs({ "aria-pressed": isFavorite ? "true" : "false" })
 				.on("click", ListMessage.ToggledFavorite({ id: dashboard.id })),
 			RowActionsMenu(h, {
 				key: `row-menu-${dashboard.id}`,

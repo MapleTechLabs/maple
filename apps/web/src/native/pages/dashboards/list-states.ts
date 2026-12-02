@@ -2,7 +2,7 @@
 import * as Policy from "@maple/domain/policy"
 import { NOW } from "../../../page/kit/alert-test-rows"
 import type { DashboardsSearch } from "../../../route/search"
-import type { ListDashboard } from "../../../page/dashboards/list/model"
+import type { ListDashboard } from "./list/data"
 
 export const LIST_NOW = NOW
 

@@ -33,6 +33,8 @@ export const ListModel = Schema.Struct({
 	syncAttempt: Schema.Number,
 	/** The live list never answered in time: the HTTP snapshot is read. */
 	isSnapshotRequested: Schema.Boolean,
+	/** The live read has answered once: later answers are a healthy sync that clears a write failure. */
+	hasLiveAnswered: Schema.Boolean,
 	/** A failed write turns the list read-only with this reason. */
 	persistenceError: Schema.NullOr(Schema.String),
 	isCreating: Schema.Boolean,
@@ -66,6 +68,7 @@ export const entryModel = (search: Search): ListModel => ({
 	searchGeneration: 0,
 	syncAttempt: 0,
 	isSnapshotRequested: false,
+	hasLiveAnswered: false,
 	persistenceError: null,
 	isCreating: false,
 	pendingDelete: null,

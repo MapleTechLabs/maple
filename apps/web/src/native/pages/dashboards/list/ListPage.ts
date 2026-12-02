@@ -88,26 +88,30 @@ const ListBody = (h: H, model: ListModel, dashboards: ReadonlyArray<ListDashboar
 				: sections.scoped === 0
 					? [NothingStarred(h)]
 					: [
-							sections.favorited.length > 0 && [
-								ListSectionHeader(h, {
-									title: "Favorites",
-									count: sections.favorited.length,
-									note: "on this device only",
-								}),
-								Arr.map(sections.favorited, (dashboard) =>
-									DashboardRow(h, context, dashboard, true),
-								),
-							],
-							sections.others.length > 0 && [
-								ListSectionHeader(h, {
-									title: "All dashboards",
-									count: sections.others.length,
-									className: othersHeaderClass(sections.favorited.length > 0),
-								}),
-								Arr.map(sections.others, (dashboard) =>
-									DashboardRow(h, context, dashboard, false),
-								),
-							],
+							...(sections.favorited.length === 0
+								? []
+								: [
+										ListSectionHeader(h, {
+											title: "Favorites",
+											count: sections.favorited.length,
+											note: "on this device only",
+										}),
+										...Arr.map(sections.favorited, (dashboard) =>
+											DashboardRow(h, context, dashboard, true),
+										),
+									]),
+							...(sections.others.length === 0
+								? []
+								: [
+										ListSectionHeader(h, {
+											title: "All dashboards",
+											count: sections.others.length,
+											className: othersHeaderClass(sections.favorited.length > 0),
+										}),
+										...Arr.map(sections.others, (dashboard) =>
+											DashboardRow(h, context, dashboard, false),
+										),
+									]),
 						]
 	const pendingTags = model.pendingTags
 	return VStack(h, { className: "shrink-0 pb-6" }).children(

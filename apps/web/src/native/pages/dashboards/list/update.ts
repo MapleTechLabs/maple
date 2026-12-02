@@ -39,7 +39,7 @@ import {
 import { ListMessage } from "./messages"
 
 type Impl = Parameters<typeof ListDef.make>[0]
-type Update = Impl["update"]
+type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
 type $ = Parameters<Update["ReadClock"]>[0]
 
 const navigateSearch = ($: $, patch: Partial<Search>) =>
@@ -53,12 +53,10 @@ const dashboardHref = (id: string, mode?: "edit") =>
 		}),
 	)
 
-const open = (url: string, toast?: string) =>
-	Navigate.make({
-		url,
-		isReplace: false,
-		...(toast === undefined ? {} : { toast: { type: "success", title: toast, description: "" } }),
-	})
+const open = (url: string) => Navigate.make({ url, isReplace: false })
+
+const openWithToast = (url: string, title: string) =>
+	Navigate.make({ url, isReplace: false, toast: { type: "success", title, description: "" } })
 
 const errorToast = (title: string) => ShowToast.make({ type: "error", title, description: "" })
 
@@ -88,14 +86,17 @@ const importSucceeded = ($: $, created: CreatedDashboard) => {
 		created.importedFrom === null
 			? `Dashboard "${created.name}" imported`
 			: `Dashboard "${created.name}" imported from ${IMPORT_SOURCE_LABEL[created.importedFrom]}`
-	return $.run(
-		Navigate.make({
-			url: dashboardHref(created.id),
-			isReplace: false,
-			toast: { type: "success", title, description: "" },
-			...(created.warnings.length === 0 ? {} : { followUpToast: warningsToast(created.warnings) }),
-		}),
-	)
+	const url = dashboardHref(created.id)
+	return created.warnings.length === 0
+		? $.run(openWithToast(url, title))
+		: $.run(
+				Navigate.make({
+					url,
+					isReplace: false,
+					toast: { type: "success", title, description: "" },
+					followUpToast: warningsToast(created.warnings),
+				}),
+			)
 }
 
 /**
@@ -178,7 +179,10 @@ export const update: Update = {
 	// A live answer is a healthy sync: writes come back on. None in time reads the snapshot and reconnects.
 	ChangedLive: ($, { isUnavailable }) =>
 		!isUnavailable
-			? $.evolve({ persistenceError: null })
+			? $.evolve({
+					hasLiveAnswered: true,
+					persistenceError: $.model.hasLiveAnswered ? null : $.model.persistenceError,
+				})
 			: $.model.isSnapshotRequested
 				? $.model
 				: $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
@@ -186,10 +190,14 @@ export const update: Update = {
 	ClickedRetrySync: ($) => {
 		const isFailed =
 			$.model.isSnapshotRequested && liveOf($.queries) === null && $.queries.snapshot._tag === "Failure"
-		return $.evolve({
-			persistenceError: null,
-			...(isFailed ? { isSnapshotRequested: false, syncAttempt: $.model.syncAttempt + 1 } : {}),
-		}).run(ReconnectOrgCollections.make({}))
+		const reconnect = ReconnectOrgCollections.make({})
+		return isFailed
+			? $.evolve({
+					persistenceError: null,
+					isSnapshotRequested: false,
+					syncAttempt: $.model.syncAttempt + 1,
+				}).run(reconnect)
+			: $.evolve({ persistenceError: null }).run(reconnect)
 	},
 	PressedListKey: ($, { key }) => pressedListKey($, key),
 	CompletedScrollFocusedRow: ($) => $.model,
@@ -252,7 +260,7 @@ export const update: Update = {
 	ExportedDashboard: ($) => $.model,
 	FailedExport: ($, { message }) => $.run(errorToast(message)),
 	SucceededDuplicate: ($, { created }) =>
-		$.run(open(dashboardHref(created.id), `Duplicated as "${created.name}"`)),
+		$.run(openWithToast(dashboardHref(created.id), `Duplicated as "${created.name}"`)),
 	RequestedCloseDeleteDialog: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false })),
 	ClickedConfirmDelete: ($) => {
 		const pending = $.model.pendingDelete

@@ -204,7 +204,8 @@ const importFile = (orgId: string, file: File) =>
 			}
 			return answer
 		}
-		return yield* createFromPortable(orgId, yield* parsePortable(parsed))
+		const portable = yield* parsePortable(parsed)
+		return yield* createFromPortable(orgId, portable)
 	})
 
 export class ImportDashboard extends Command.Service<ImportDashboard>()("dashboards/ImportDashboard", {

@@ -164,14 +164,14 @@ export const HeaderSummary = (
 	h: H,
 	dashboards: ReadonlyArray<ListDashboard>,
 	options: Readonly<{ nowMs: number; timeZone: string; locale: string }>,
-): ReadonlyArray<View.Content<ListMessage>> => {
+) => {
 	if (dashboards.length === 0) return ["No dashboards yet"]
 	const widgets = Arr.reduce(dashboards, 0, (total, dashboard) => total + dashboard.widgetCount)
 	const latest = Arr.reduce<ListDashboard, string | null>(dashboards, null, (newest, dashboard) =>
 		newest === null || toEpochMs(dashboard.updatedAt) > toEpochMs(newest) ? dashboard.updatedAt : newest,
 	)
 	const empty = Arr.filter(dashboards, (dashboard) => dashboard.widgetCount === 0).length
-	const parts: ReadonlyArray<View.Content<ListMessage>> = [
+	const parts = [
 		countLabel(dashboards.length, "dashboard", undefined, options.locale),
 		countLabel(widgets, "widget", undefined, options.locale),
 		...(latest === null

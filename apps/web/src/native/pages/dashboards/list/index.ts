@@ -5,7 +5,7 @@ import { ListProps } from "./def"
 import { ListPage } from "./ListPage"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
-export const dashboardsListSpec: NativePageSpec<"Dashboards", typeof ListProps.Type> = {
+export const dashboardsListSpec: NativePageSpec<"Dashboards", ListProps> = {
 	routes: ["Dashboards"],
 	propsSchema: ListProps,
 	props: (route, envelope) => ({ ...envelope, search: route.search }),
