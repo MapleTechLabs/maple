@@ -51,32 +51,10 @@ const removingDomain = (model: Model): Model =>
 		: model
 
 const FULL = fx.fullSsoDocument()
-const LAPSED = fx.ssoDocument({
-	ssoEntitled: false,
-	scimEntitled: false,
-	domains: [fx.VERIFIED_DOMAIN],
-	connection: { ...fx.SSO_CONNECTION, enforced: true },
-	directory: fx.SCIM_DIRECTORY,
-})
-const STRIPPED = fx.ssoDocument({
-	domains: [fx.VERIFIED_DOMAIN],
-	connection: {
-		...fx.SSO_CONNECTION,
-		enforced: true,
-		acsUrl: null,
-		spEntityId: null,
-		spMetadataUrl: null,
-		idpMetadataUrl: null,
-	},
-	directory: { enabled: true, paused: false, createdAt: fx.SCIM_DIRECTORY.createdAt },
-})
-const CONNECTED = fx.ssoDocument({ domains: [fx.VERIFIED_DOMAIN], connection: fx.SSO_CONNECTION })
-const MAPPABLE = fx.ssoDocument({
-	domains: [fx.VERIFIED_DOMAIN],
-	connection: fx.SSO_CONNECTION,
-	directory: fx.SCIM_DIRECTORY,
-	groups: fx.SSO_GROUPS,
-})
+const LAPSED = fx.lapsedSsoDocument()
+const STRIPPED = fx.strippedSsoDocument()
+const CONNECTED = fx.connectedSsoDocument()
+const MAPPABLE = fx.mappableSsoDocument()
 const issued = new ScimTokenIssued({ document: FULL, token: "scim_secret_token" })
 const unknownRole = steps(entered({ tab: "sso" }), [
 	Message.ReadClock({ nowMs: BASELINE_NOW }),

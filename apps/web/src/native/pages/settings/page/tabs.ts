@@ -23,6 +23,8 @@ import type { AutomationTab } from "../automation/AutomationTab"
 import type { DataSourcesTab } from "../data-sources/DataSourcesTab"
 import type { IngestionTab } from "../ingestion/IngestionTab"
 import type { DataPlatformTab } from "../data-platform/DataPlatformTab"
+import type { SsoTab } from "../sso/SsoTab"
+import { SSO_DESCRIPTION } from "../sso/view"
 import { AUDIT_LOG_DESCRIPTION } from "../audit-log/view"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
@@ -44,6 +46,7 @@ export type SettingsTabs = Readonly<{
 	dataSources: typeof DataSourcesTab
 	ingestion: typeof IngestionTab
 	dataPlatform: typeof DataPlatformTab
+	sso: typeof SsoTab
 }>
 
 export type TabContext = Readonly<{
@@ -73,6 +76,8 @@ export const tabDescription = <M>(
 			return AUDIT_LOG_DESCRIPTION
 		case "setup-health":
 			return SETUP_HEALTH_DESCRIPTION
+		case "sso":
+			return SSO_DESCRIPTION
 		default:
 			return undefined
 	}

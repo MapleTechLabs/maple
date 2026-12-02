@@ -240,6 +240,11 @@ import type {
 	V2Recommendation,
 } from "@maple/domain/http/v2"
 import { AddBillingTaxId, RemoveBillingTaxId, SaveBillingDetails } from "../billing/DetailsDialog"
+import type { EnterpriseSsoDocument } from "@maple/domain/http"
+import { ListSsoMembers, ReadEnterpriseSso, type SsoMemberOption } from "../../../queries/settings-sso"
+import { AttachSsoAddOn, IssueScimToken, OpenSsoAddOnCheckout, RefreshSso, WriteSso } from "../sso/commands"
+import type { SsoTabModel } from "../sso/model"
+import { seededSsoTab } from "../sso/SsoTab"
 
 export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
 
@@ -296,6 +301,9 @@ export type SettingsAnswers = Readonly<{
 	clickHouseDiff?: Answer<OrgClickHouseSchemaDiffResponse> | undefined
 	clickHouseApplyStatus?: Answer<OrgClickHouseApplySchemaStatus> | undefined
 	warehouseTotals?: Answer<WarehouseTotals> | undefined
+	/** The SSO & SCIM tab's reads; each never answers unless given. */
+	sso?: Answer<EnterpriseSsoDocument> | undefined
+	ssoMembers?: Answer<ReadonlyArray<SsoMemberOption>> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -481,6 +489,13 @@ const fixtureData = (answers: SettingsAnswers) =>
 		SaveClickHouseConnection.toLayer(() => Effect.never),
 		DisconnectClickHouse.toLayer(() => Effect.never),
 		ApplyClickHouseSchema.toLayer(() => Effect.never),
+		ReadEnterpriseSso.toLayer(() => answers.sso ?? Effect.never),
+		ListSsoMembers.toLayer(() => answers.ssoMembers ?? Effect.never),
+		WriteSso.toLayer(() => Effect.never),
+		IssueScimToken.toLayer(() => Effect.never),
+		AttachSsoAddOn.toLayer(() => Effect.never),
+		OpenSsoAddOnCheckout.toLayer(() => Effect.void),
+		RefreshSso.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -522,6 +537,7 @@ export type SettingsSeeds = Readonly<{
 	dataSources?: Partial<DataSourcesTabModel> | undefined
 	ingestion?: Partial<IngestionTabModel> | undefined
 	dataPlatform?: Partial<DataPlatformTabModel> | undefined
+	sso?: Partial<SsoTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -543,6 +559,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			dataSources: seededDataSourcesTab(seeds.dataSources ?? {}),
 			ingestion: seededIngestionTab(seeds.ingestion ?? {}),
 			dataPlatform: seededDataPlatformTab(seeds.dataPlatform ?? {}),
+			sso: seededSsoTab(seeds.sso ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

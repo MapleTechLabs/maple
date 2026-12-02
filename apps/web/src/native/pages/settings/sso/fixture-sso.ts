@@ -96,3 +96,40 @@ export const fullSsoDocument = (overrides: Partial<typeof EnterpriseSsoDocument.
 		bypassUsers: [{ userId: "user_ada", identifier: "ada@acme.com" }],
 		...overrides,
 	})
+
+/** An org that left Enterprise: SSO still required, SCIM still running, no add-ons. */
+export const lapsedSsoDocument = () =>
+	ssoDocument({
+		ssoEntitled: false,
+		scimEntitled: false,
+		domains: [VERIFIED_DOMAIN],
+		connection: { ...SSO_CONNECTION, enforced: true },
+		directory: SCIM_DIRECTORY,
+	})
+
+/** What a reader without `sso:manage` gets: no IdP or SP values, no endpoint, groups or bypass list. */
+export const strippedSsoDocument = () =>
+	ssoDocument({
+		domains: [VERIFIED_DOMAIN],
+		connection: {
+			...SSO_CONNECTION,
+			enforced: true,
+			acsUrl: null,
+			spEntityId: null,
+			spMetadataUrl: null,
+			idpMetadataUrl: null,
+		},
+		directory: { enabled: true, paused: false, createdAt: SCIM_DIRECTORY.createdAt },
+	})
+
+export const connectedSsoDocument = () =>
+	ssoDocument({ domains: [VERIFIED_DOMAIN], connection: SSO_CONNECTION })
+
+/** Connected with a directory whose IdP pushed two groups, none mapped yet. */
+export const mappableSsoDocument = () =>
+	ssoDocument({
+		domains: [VERIFIED_DOMAIN],
+		connection: SSO_CONNECTION,
+		directory: SCIM_DIRECTORY,
+		groups: SSO_GROUPS,
+	})

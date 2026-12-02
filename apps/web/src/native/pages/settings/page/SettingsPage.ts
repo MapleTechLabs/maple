@@ -40,6 +40,7 @@ import { connectButton as DataSourcesConnect } from "../data-sources/view-list"
 import { ListDataSources } from "../../../queries/settings-data-sources"
 import { IngestionTab, ingestionTabLayers } from "../ingestion/IngestionTab"
 import { DataPlatformTab, dataPlatformTabLayers } from "../data-platform/DataPlatformTab"
+import { SsoTab, ssoTabLayers } from "../sso/SsoTab"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -326,6 +327,13 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "sso":
+						return h.keepAlive((s) =>
+							tabs.sso(s, {
+								key: "sso",
+								props: { orgId, grants, isKnownMember: isKnownMember(reads) },
+							}),
+						)
 					case "data-platform":
 						return h.keepAlive((s) =>
 							tabs.dataPlatform(s, {
@@ -445,8 +453,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							}),
 						)
 					default:
-						// Not yet on Effect UI: the page is registered only once every tab is.
-						return undefined
+						return active satisfies never
 				}
 			})()
 			/** A tab's "+ Label" button behind `permission`. */
@@ -526,6 +533,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	dataSources: DataSourcesTab,
 	ingestion: IngestionTab,
 	dataPlatform: DataPlatformTab,
+	sso: SsoTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -550,6 +558,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...setupHealthTabLayers,
 		...automationTabLayers,
 		...dataSourcesTabLayers,
+		...ssoTabLayers,
 		...appRequestsLayer,
 	]),
 )
