@@ -20,7 +20,7 @@ export type HostsSearch = typeof InfraHostsSearch.Type
 
 export const orgId = Schema.decodeSync(OrgId)("org_acme")
 export const WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:00:00" }
-export const NOW = Date.parse("2026-10-01T12:00:00Z")
+export const NOW = Date.UTC(2026, 9, 1, 12)
 export const INGEST_KEY = "maple_sk_0123456789abcdef"
 
 export const host = (hostName: string, cpuPct: number, overrides: Partial<HostRow> = {}): HostRow => ({
