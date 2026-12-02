@@ -207,7 +207,7 @@ export const CorrelationStrips = <M>(h: Html.H<M>, options: CorrelationStripsOpt
 								overlay:
 									deploys === null
 										? undefined
-										: DeployDashes(h, deploys, plotOf(chartId), chartId),
+										: (DeployDashes(h, deploys, plotOf(chartId), chartId) ?? undefined),
 							}),
 						),
 					)

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest"
 import { correlationStrips, type StripSeries as FoldkitStrip } from "../../page/infra/kit/correlation-strips"
 import { buildCommitMarkers } from "../../page/kit/service-metrics/marker-layout"
 import { markerLayout } from "../../page/kit/service-metrics/markers"
-import { CorrelationStrips, type StripSeries, stripChartId } from "./CorrelationStrips"
+import { CorrelationStrips, stripChartId } from "./CorrelationStrips"
 
 const START = Date.parse("2026-10-24T14:00:00Z")
 const bucket = (minute: number) => new Date(START + minute * 60_000).toISOString()
@@ -29,7 +29,7 @@ const PLOT: FoldkitChart.PlotGeometry = {
 	rangeEnd: 648,
 }
 
-type Base = Omit<StripSeries<unknown>, "summary">
+type Base = Omit<FoldkitStrip, "summary">
 
 const STRIPS: ReadonlyArray<Base> = [
 	{
@@ -94,14 +94,15 @@ const foldkitView = (h: HtmlBuilder<unknown>, c: Case) => {
 	return correlationStrips(h, {
 		strips,
 		xDomain: BUCKETS,
-		isWaiting: c.isWaiting,
+		isWaiting: c.isWaiting === true,
 		theme: {},
 		timeZone: "UTC",
 		mountCursor: h.OnMount(MountLinkedCursor()),
-		deploys:
-			c.deploys === true
-				? { markers: DEPLOYS, plotOf: (id) => charts[id]?.plot ?? Option.none() }
-				: undefined,
+		// No markers draws as no deploys at all.
+		deploys: {
+			markers: c.deploys === true ? DEPLOYS : [],
+			plotOf: (id) => charts[id]?.plot ?? Option.none(),
+		},
 		chart: (chartId, inputs) =>
 			h.submodel({
 				slotId: chartId,
