@@ -1,21 +1,24 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The Analytics tab's headline and secondary stat rails (Effect UI). */
 import type { CodeReviewTotals } from "@maple/domain/http"
-import { formatSpan } from "../kit/code-review-format"
+import type { Html } from "@effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
+import { Delta, relativeChange } from "@maple/views/kit/Delta"
 import { formatExactCount } from "@maple/views/lib/locale"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { delta, relativeChange } from "@maple/views/ui/delta"
-import { statRail, statRailItem } from "../../kit/stat-rail"
 import { Array as Arr } from "effect"
+import { formatSpan } from "../../../../page/code-review/kit/code-review-format"
+import { StatRail, StatRailItem } from "../../../kit/StatRail"
 
 /** Change against the previous window; nothing when there is no baseline to compare with. */
 export const changeOf = <M>(
-	h: HtmlBuilder<M>,
+	h: Html.H<M>,
 	current: number | null,
 	previous: number | null,
 	invert = false,
-): Html | undefined => {
+) => {
 	const ratio = current === null || previous === null ? null : relativeChange(current, previous)
-	return ratio === null ? undefined : delta(h, { ratio, invert })
+	return ratio === null ? undefined : Delta(h, { ratio, invert })
 }
 
 /** The headline tiles' labels, in order; the loading skeleton shows them too. */
@@ -37,41 +40,38 @@ export const SECONDARY_LABELS = {
 	tokens: "Tokens",
 } as const
 
-export const headlineStrip = <M>(
-	h: HtmlBuilder<M>,
+export const HeadlineStrip = <M>(
+	h: Html.H<M>,
 	current: CodeReviewTotals,
 	previous: CodeReviewTotals,
 	windowLabel: string,
-): Html => {
+) => {
 	const versus = `vs previous ${windowLabel}`
-	return statRail(h, {}, [
-		statRailItem(h, {
+	return StatRail(h).children(
+		StatRailItem(h, {
 			compact: true,
 			eyebrow: HEADLINE_LABELS.reviewed,
 			value: formatNumber(current.pullRequests),
 			delta: changeOf(h, current.pullRequests, previous.pullRequests),
 			subline: versus,
 		}),
-		statRailItem(h, {
+		StatRailItem(h, {
 			compact: true,
 			eyebrow: HEADLINE_LABELS.reviews,
 			value: formatNumber(current.reviews),
 			delta: changeOf(h, current.reviews, previous.reviews),
 			subline: versus,
 		}),
-		h.div(
-			[h.Title("From a pull request's first review to its merge")],
-			[
-				statRailItem(h, {
-					compact: true,
-					eyebrow: HEADLINE_LABELS.mergeTime,
-					value: formatSpan(current.avgMergeSeconds),
-					delta: changeOf(h, current.avgMergeSeconds, previous.avgMergeSeconds, true),
-					subline: versus,
-				}),
-			],
+		h.div.attr("title", "From a pull request's first review to its merge").children(
+			StatRailItem(h, {
+				compact: true,
+				eyebrow: HEADLINE_LABELS.mergeTime,
+				value: formatSpan(current.avgMergeSeconds),
+				delta: changeOf(h, current.avgMergeSeconds, previous.avgMergeSeconds, true),
+				subline: versus,
+			}),
 		),
-		statRailItem(h, {
+		StatRailItem(h, {
 			compact: true,
 			eyebrow: HEADLINE_LABELS.issues,
 			value: formatNumber(current.findings),
@@ -80,7 +80,7 @@ export const headlineStrip = <M>(
 					? `in ${countLabel(current.repositoriesWithFindings, "repo")}`
 					: undefined,
 		}),
-	])
+	)
 }
 
 type Stat = Readonly<{ label: string; value: string; hint?: string }>
@@ -125,22 +125,20 @@ const secondaryStatList = (current: CodeReviewTotals): ReadonlyArray<Stat> => {
 	]
 }
 
-export const secondaryStats = <M>(h: HtmlBuilder<M>, current: CodeReviewTotals): Html =>
-	statRail(
-		h,
-		{ columns: 4, className: "xl:grid-cols-7" },
+export const SecondaryStats = <M>(h: Html.H<M>, current: CodeReviewTotals) =>
+	StatRail(h, { columns: 4, className: "xl:grid-cols-7" }).children(
 		Arr.map(secondaryStatList(current), (stat) =>
-			h.div(
-				[h.Key(stat.label), ...(stat.hint === undefined ? [] : [h.Title(stat.hint)])],
-				[
-					statRailItem(h, {
+			h.div
+				.key(stat.label)
+				.attr("title", stat.hint)
+				.children(
+					StatRailItem(h, {
 						compact: true,
 						eyebrow: stat.label,
 						value: stat.value,
 						className: "px-4 py-3",
 						valueClassName: "text-lg",
 					}),
-				],
-			),
+				),
 		),
 	)

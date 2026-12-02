@@ -270,6 +270,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/code-review-analytics",
+		title: "Code Review analytics",
+		description:
+			"The Review & CI Analytics tab (Effect UI) inside the real shell over fixture reviews: loaded, filtered by repository and author, a custom range, empty, filtered empty, loading, failing, and the GitHub status failing (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/cost-budgets",
 		title: "Cloud cost budgets",
 		description:
