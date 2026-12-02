@@ -637,6 +637,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/integrations",
+		title: "Integration detail",
+		description:
+			"One `/integrations?integration=` page (Effect UI) inside the real shell: every provider connected (Cloudflare, Prometheus, WarpStream, PlanetScale, Google Cloud, AWS, Railway, Supabase, Vercel, Linear, GitHub, Search Console, Fleet, chat), then failures: a failed AWS read, failing Google Cloud pushes, revoked Cloudflare access, failing PlanetScale webhooks, Fleet auth failing and GitHub discovery failing (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/agent-tools",
 		title: "Agent tools",
 		description:
