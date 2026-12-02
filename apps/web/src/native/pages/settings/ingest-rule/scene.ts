@@ -16,8 +16,7 @@ import type { LogSample, Samples } from "./preview"
 /** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
 export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
-export const text = (value: string | RegExp, exact = false) =>
-	typeof value === "string" ? Locator.text(value, { exact }) : Locator.text(value)
+export const text = (value: string, exact = false) => Locator.text(value, { exact })
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const textbox = (name: string | RegExp) => HtmlLocator.role("textbox", { name })
 export const combobox = (name: string | RegExp) => HtmlLocator.role("combobox", { name })
