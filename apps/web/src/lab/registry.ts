@@ -94,6 +94,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-k8s-services",
+		title: "Infra Kubernetes services",
+		description:
+			"The Kubernetes service lens (Effect UI) inside the real shell: a picked service with its verdict, strips, pods and node spread; nothing picked, no linked services, no workload, the service series, pods or CPU failing, no pods, the top of many, one node, the rail failing, a custom range and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-containers",
 		title: "Infra containers",
 		description:

@@ -37,7 +37,10 @@ const argsOf = (s: Steps, name: string): Record<string, unknown> | undefined => 
 }
 
 /** Leaves these reads unanswered: the story is about what they ask for. */
-const keep = (s: Steps, ...names: ReadonlyArray<string>) => Arr.forEach(names, (name) => s.keepPending(name))
+const keep = (
+	s: Steps,
+	...names: ReadonlyArray<"names" | "workloads" | "linked" | "overview" | "pods" | "cpu">
+) => Arr.forEach(names, (name) => s.keepPending(name))
 
 const navigatedTo = (s: Steps): string => {
 	const args = Option.getOrUndefined(
@@ -155,7 +158,11 @@ describe("service lens", () => {
 				Effect.gen(function* () {
 					const s = yield* entered(SERVICE_NAME)
 					keep(s, "names", "linked", "overview", "pods")
-					s.send(Msg.PickedTimeRange({ patch: { timePreset: "1h" } })).expectExact(Navigate)
+					s.send(
+						Msg.PickedTimeRange({
+							patch: { startTime: undefined, endTime: undefined, timePreset: "1h" },
+						}),
+					).expectExact(Navigate)
 					assert.strictEqual(
 						navigatedTo(s),
 						`/infra/kubernetes/services/${SERVICE_NAME}?timePreset=1h`,

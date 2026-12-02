@@ -1,8 +1,7 @@
-import { containerImage, finding, formatterCases, pods } from "../worst-case-fixture"
-import { Option, Array as Arr } from "effect"
+import { containerImage, finding, formatterCases } from "../worst-case-fixture"
+import { Array as Arr } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { heroChip } from "../../page/infra/kit/hero-chip"
-import { podTable } from "../../page/infra/kubernetes/pod-table"
 import { FINDINGS_LIST_CLASS, findingRow } from "../../page/infra/overview/view-findings"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { Message, type Model } from "./model"
@@ -97,20 +96,9 @@ export const formattersSection = (h: H, model: Model): Html =>
 		),
 	])
 
-/** The pod table, one finding and the image chips. */
+/** One finding and the image chips; the pod table's worst case is `/lab/infra-k8s-pods?data=worst`. */
 export const infraSection = (h: H, model: Model): Html =>
-	wcSection(h, "wc-infra", "Infra: pods, findings, image chip", [
-		podTable(h, pods(model.mode), {
-			sortBy: "saturation",
-			sortDir: "desc",
-			timeSearch: {},
-			isWaiting: false,
-			// No reference time is passed, so it is the boot clock.
-			referenceTime: new Date(model.nowMs).toISOString(),
-			nowMs: model.nowMs,
-			timeZone: model.timeZone,
-			restarts: Option.none(),
-		}),
+	wcSection(h, "wc-infra", "Infra: findings, image chip", [
 		h.div([h.Class(FINDINGS_LIST_CLASS)], [findingRow(h, finding(model.mode), {})]),
 		narrow(h, [
 			h.div(

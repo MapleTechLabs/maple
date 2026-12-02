@@ -7,9 +7,9 @@
 // present and the infra one moves first. Everything below that degrades to a
 // weaker, still-true sentence rather than to silence.
 
-// Framework-free and relative-imported: the Foldkit app imports it too.
+// Framework-free.
 import type { ListPodsResponse } from "@maple/domain/http"
-import { formatWholePercent } from "../../kit/format"
+import { formatWholePercent } from "../../../../page/infra/kit/format"
 import { Array as Arr, Order } from "effect"
 
 type PodRow = ListPodsResponse["data"][number]
