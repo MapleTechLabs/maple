@@ -1,6 +1,6 @@
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Command, type Update } from "foldkit"
-import * as Calendar from "foldkit/calendar"
+import * as Calendar from "@maple/views/data/calendar-date"
 import * as Dom from "foldkit/dom"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 

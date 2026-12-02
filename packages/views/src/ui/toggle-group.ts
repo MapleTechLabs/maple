@@ -11,7 +11,7 @@ import { Effect, Option, Schema, Array as Arr } from "effect"
 import { Command, Dom, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
-import { modifyFields } from "foldkit/struct"
+import { modifyFields } from "@maple/views/data/struct"
 import { segmentItemHeight, togglePrimitive } from "./toggle"
 
 /**

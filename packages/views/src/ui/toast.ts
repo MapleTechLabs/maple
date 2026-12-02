@@ -1,7 +1,7 @@
 import { Array, Clock, Duration, Effect, Number, Option, Queue, Schema, Stream } from "effect"
 import { Command, Dom, Mount, Render, type Update } from "foldkit"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
-import { modifyFields } from "foldkit/struct"
+import { modifyFields } from "@maple/views/data/struct"
 import { portalToBody } from "./overlay/portal"
 import { pinAboveOverlays } from "./overlay/top-layer"
 

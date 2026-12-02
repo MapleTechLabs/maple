@@ -4,7 +4,7 @@ import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Command, Dom, type Update } from "foldkit"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
-import { modifyFields } from "foldkit/struct"
+import { modifyFields } from "@maple/views/data/struct"
 import { VISUALLY_HIDDEN_STYLE } from "./choice"
 import { separator } from "./display"
 

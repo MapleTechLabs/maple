@@ -1,7 +1,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import { calendarChevronStyles, calendarClassNames, calendarStyles } from "./calendar.styles"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
-import * as Calendar from "foldkit/calendar"
+import * as Calendar from "@maple/views/data/calendar-date"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineView } from "foldkit/submodel"
 import { type CalendarDate, DayKey, gridWeeks, isoDay, Message, type Model, tabbableDay } from "./calendar"
