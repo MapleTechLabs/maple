@@ -14,6 +14,8 @@ import { ConnectFleet, mountFleetCard } from "../providers/fleet"
 import { mountRailwayCard, railwayCardLayers } from "../providers/railway"
 import { mountSupabaseCard, supabaseCardLayers } from "../providers/supabase"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
+import { mountPlanetscaleCard } from "../providers/planetscale"
+import { planetscaleCardLayers } from "../providers/planetscale-model"
 import { mountPrometheusCard } from "../providers/prometheus"
 import { prometheusCardLayers } from "../providers/prometheus-model"
 import {
@@ -34,6 +36,7 @@ export const PROVIDER_CARDS = {
 	supabase: mountSupabaseCard,
 	prometheus: mountPrometheusCard,
 	warpstream: mountPrometheusCard,
+	planetscale: mountPlanetscaleCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -48,6 +51,7 @@ export const providerCardLayers = [
 	...railwayCardLayers,
 	...supabaseCardLayers,
 	...prometheusCardLayers,
+	...planetscaleCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
