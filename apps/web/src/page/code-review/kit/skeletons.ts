@@ -10,7 +10,6 @@ import { analyticsPanel } from "./analytics-panel"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { grid } from "@maple/views/ui/grid"
 import { Array as Arr } from "effect"
-import { dividedList } from "@maple/views/ui/rule"
 
 // Loading states for code review, drawn in the real panels, headers and row geometry: labels and
 // titles that don't depend on the data render for real, so only the values swap in.
@@ -292,36 +291,3 @@ export const ciSkeleton = <M>(h: HtmlBuilder<M>, headline: ReadonlyArray<string>
 			panel(h, {}, [tableSkeleton(h, RUN_COLUMNS, { count: 4 })]),
 		]),
 	])
-
-/** `repositoryList`: the access line, then one row per repository with Configure and its switch. */
-/** Only the rows are busy: the header's `access` link works while they load. `isNested` drops the slow-load note. */
-export const repositoryListSkeleton = <M>(h: HtmlBuilder<M>, access: Html, isNested = false): Html => {
-	const list = panel(h, {}, [
-		panelHeader(h, {
-			className: "px-5 py-3 text-xs text-muted-foreground",
-			action: access,
-			children: [line(h, "h-4", "h-2.5 w-40")],
-		}),
-		dividedList(
-			h,
-			{
-				as: "ul",
-				bordered: false,
-				attributes: [h.AriaBusy(true), h.AriaLabel("Loading repositories")],
-			},
-			rows(5, (index) =>
-				hstack(h, { gap: "3", align: "center", as: "li", className: "px-5 py-2.5" }, [
-					bar(h, "size-4 shrink-0 rounded-full"),
-					h.span([h.Class("min-w-0 flex-1")], [bar(h, cn("h-3", pick(META_WIDTHS, index)))]),
-					bar(h, "h-7 w-20 shrink-0 rounded-md"),
-					bar(h, "h-5 w-9 shrink-0 rounded-full"),
-				]),
-			),
-		),
-	])
-	return isNested ? list : h.div([h.Class("relative")], [list, slowNote(h)])
-}
-
-/** A loading block with the slow-load note in the gap under it. */
-export const withSlowNote = <M>(h: HtmlBuilder<M>, label: string, block: Html): Html =>
-	h.div([h.Class("relative"), h.AriaBusy(true), h.AriaLabel(label)], [block, slowNote(h)])

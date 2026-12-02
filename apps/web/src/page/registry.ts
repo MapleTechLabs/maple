@@ -45,6 +45,8 @@ import * as CodeReview from "./code-review"
 import * as CodeReviewAnalytics from "../native/pages/code-review/analytics"
 import * as CodeReviewIssues from "../native/pages/code-review/issues"
 import * as CodeReviewPullRequests from "../native/pages/code-review/pull-requests"
+import * as CodeReviewTeam from "../native/pages/code-review/team"
+import * as CodeReviewSettings from "../native/pages/code-review/settings"
 import * as SecurityAuditLog from "./security/audit-log"
 import * as SecurityDetectionNew from "./security/detection-form"
 import * as SecurityDetections from "./security/detections"
@@ -186,6 +188,8 @@ export const pages = [
 	CodeReviewAnalytics.page,
 	CodeReviewIssues.page,
 	CodeReviewPullRequests.page,
+	CodeReviewTeam.page,
+	CodeReviewSettings.page,
 	CodeReview.page,
 	SecurityTabs.page,
 	SecurityTelemetry.page,

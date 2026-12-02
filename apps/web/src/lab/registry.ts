@@ -751,7 +751,8 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	{
 		path: "/lab/code-review-repos",
 		title: "Code review repositories",
-		description: "The code review repository picker over 246 fixture repositories.",
+		description:
+			"The Review & CI Settings tab (Effect UI) inside the real shell over 246 fixture repositories: all of them, the reviewed ones, a search with no match (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -759,7 +760,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/code-review-rules",
 		title: "Code review rules",
 		description:
-			"The default review rules as an engineer (`?as=engineer`, automatic approval locked while off) and an admin (`?as=admin`) see them; `&approval=on` starts with it on; `&repo=private` or `&repo=public` shows a repository's rules over them.",
+			"The Review & CI Settings tab's review rules (Effect UI) inside the real shell as an engineer (automatic approval locked while off) and an admin see them, an engineer with approval saved on, and a private or public repository's rules over them (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -767,7 +768,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/code-review-team",
 		title: "Code review team",
 		description:
-			"The Code Review Team tab over a month of a seven-person fixture team: KPIs, highlights, the scorecard against the team median and the Ranked view.",
+			"The Code Review Team tab (Effect UI) inside the real shell over a month of a seven-person fixture team: KPIs, highlights, the activity calendar, the scorecard against the team median and the Ranked view, the on-ramp, loading and failing (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

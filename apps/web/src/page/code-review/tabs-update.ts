@@ -2,149 +2,42 @@ import { Command, Update } from "foldkit"
 import type { AppRoute } from "../../route"
 import type { PageContext, PageReturn } from "../contract"
 import type * as CiTab from "./ci/model"
-import type * as SettingsTab from "./settings/model"
-import type * as TeamTab from "./team/model"
 import * as Ci from "./ci/update"
 import type { Carried } from "./kit/frame-update"
 import { breadcrumbsOf } from "./kit/layout"
-import { emptyRetained, mergeRetained, type Retained } from "./kit/retained"
-import * as Settings from "./settings/update"
-import * as Team from "./team/update"
+import { emptyRetained } from "./kit/retained"
 import { Message, type Model, type Tab } from "./tabs"
 
 type Return = PageReturn<Model, Message>
 
-export type CodeReviewRoute = Extract<
-	AppRoute,
-	{
-		readonly _tag: "CodeReviewCi" | "CodeReviewTeam" | "CodeReviewSettings"
-	}
->
+export type CodeReviewRoute = Extract<AppRoute, { readonly _tag: "CodeReviewCi" }>
 
-/** Puts a tab's step back into the page: its Model in `tab`, its Messages wrapped. */
-const lift = <M, Inner>(
-	model: Omit<Model, "tab">,
-	result: PageReturn<M, Inner>,
-	toTab: (inner: M) => Tab,
-	wrap: (message: Inner) => Message,
-): Return =>
+/** Puts the CI tab's step back into the page: its Model in `tab`, its Messages wrapped. */
+const lift = (model: Omit<Model, "tab">, result: PageReturn<CiTab.Model, CiTab.Message>): Return =>
 	Update.withOutMessage(
 		{
-			model: { ...model, tab: toTab(result.model) },
-			commands: Command.mapMessages(result.commands ?? [], wrap),
+			model: { ...model, tab: { _tag: "Ci", model: result.model } satisfies Tab },
+			commands: Command.mapMessages(result.commands ?? [], (message) =>
+				Message.GotCiMessage({ message }),
+			),
 		},
 		result.outMessage,
 	)
 
-const toCi = (model: CiTab.Model): Tab => ({ _tag: "Ci", model })
-const toTeam = (model: TeamTab.Model): Tab => ({ _tag: "Team", model })
-const toSettings = (model: SettingsTab.Model): Tab => ({ _tag: "Settings", model })
-
-const wrapCi = (message: CiTab.Message) => Message.GotCiMessage({ message })
-const wrapTeam = (message: TeamTab.Message) => Message.GotTeamMessage({ message })
-const wrapSettings = (message: SettingsTab.Message) => Message.GotSettingsMessage({ message })
-
-/** The tab a route shows. */
-const tabTagOf = (route: CodeReviewRoute): Tab["_tag"] => {
-	switch (route._tag) {
-		case "CodeReviewCi":
-			return "Ci"
-		case "CodeReviewTeam":
-			return "Team"
-		case "CodeReviewSettings":
-			return "Settings"
-	}
+export const init = (route: CodeReviewRoute, context: PageContext): Return => {
+	const carried: Carried = { retained: emptyRetained, nowMs: 0 }
+	return lift({ retained: emptyRetained, nowMs: 0 }, Ci.init(route, context, carried))
 }
 
-/** Builds the route's tab with what the page carries. */
-const enter = (base: Omit<Model, "tab">, route: CodeReviewRoute, context: PageContext): Return => {
-	const carried: Carried = { retained: base.retained, nowMs: base.nowMs }
-	switch (route._tag) {
-		case "CodeReviewCi":
-			return lift(base, Ci.init(route, context, carried), toCi, wrapCi)
-		case "CodeReviewTeam":
-			return lift(base, Team.init(route, context, carried), toTeam, wrapTeam)
-		case "CodeReviewSettings":
-			return lift(base, Settings.init(route, context, carried), toSettings, wrapSettings)
-	}
-}
+export const routeChanged = (model: Model, route: CodeReviewRoute, context: PageContext): Return =>
+	lift(model, Ci.routeChanged(model.tab.model, route, context))
 
-/** What the active tab hands on, and the last clock it read. */
-const leaving = (model: Model): Readonly<{ retained: Retained; nowMs: number }> => {
-	const { tab } = model
-	switch (tab._tag) {
-		case "Ci":
-			return {
-				retained: mergeRetained(model.retained, Ci.retainedOf(tab.model)),
-				nowMs: tab.model.frame.nowMs,
-			}
-		case "Team":
-			return {
-				retained: mergeRetained(model.retained, Team.retainedOf(tab.model)),
-				nowMs: tab.model.frame.nowMs,
-			}
-		case "Settings":
-			return {
-				retained: mergeRetained(model.retained, Settings.retainedOf(tab.model, model.nowMs)),
-				nowMs: model.nowMs,
-			}
-	}
-}
+export const contextChanged = (model: Model, context: PageContext): Return =>
+	lift(model, Ci.contextChanged(model.tab.model, context))
 
-export const init = (route: CodeReviewRoute, context: PageContext): Return =>
-	enter({ retained: emptyRetained, nowMs: 0 }, route, context)
-
-/** Same tab: its own `routeChanged`. Another tab: the one left hands on what it read. */
-export const routeChanged = (model: Model, route: CodeReviewRoute, context: PageContext): Return => {
-	const { tab } = model
-	if (tabTagOf(route) !== tab._tag) return enter(leaving(model), route, context)
-	switch (route._tag) {
-		case "CodeReviewCi":
-			return tab._tag === "Ci"
-				? lift(model, Ci.routeChanged(tab.model, route, context), toCi, wrapCi)
-				: { model }
-		case "CodeReviewTeam":
-			return tab._tag === "Team"
-				? lift(model, Team.routeChanged(tab.model, route, context), toTeam, wrapTeam)
-				: { model }
-		case "CodeReviewSettings":
-			return { model }
-	}
-}
-
-export const contextChanged = (model: Model, context: PageContext): Return => {
-	const { tab } = model
-	switch (tab._tag) {
-		case "Ci":
-			return lift(model, Ci.contextChanged(tab.model, context), toCi, wrapCi)
-		case "Team":
-			return lift(model, Team.contextChanged(tab.model, context), toTeam, wrapTeam)
-		case "Settings":
-			return { model }
-	}
-}
-
-/** A Message for the active tab; one for a tab already left is dropped. */
-export const update = (model: Model, message: Message, context: PageContext): Return => {
-	const { tab } = model
-	return Message.match<Return>(message, {
-		GotCiMessage: ({ message: inner }) =>
-			tab._tag === "Ci" ? lift(model, Ci.update(tab.model, inner, context), toCi, wrapCi) : { model },
-		GotTeamMessage: ({ message: inner }) =>
-			tab._tag === "Team"
-				? lift(model, Team.update(tab.model, inner, context), toTeam, wrapTeam)
-				: { model },
-		GotSettingsMessage: ({ message: inner }) =>
-			tab._tag === "Settings"
-				? lift(model, Settings.update(tab.model, inner, context), toSettings, wrapSettings)
-				: { model },
+export const update = (model: Model, message: Message, context: PageContext): Return =>
+	Message.match<Return>(message, {
+		GotCiMessage: ({ message: inner }) => lift(model, Ci.update(model.tab.model, inner, context)),
 	})
-}
 
-const BREADCRUMB_TAB = {
-	Ci: "ci",
-	Team: "team",
-	Settings: "settings",
-} as const
-
-export const breadcrumbs = (model: Model) => breadcrumbsOf(BREADCRUMB_TAB[model.tab._tag])
+export const breadcrumbs = (_model: Model) => breadcrumbsOf("ci")
