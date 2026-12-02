@@ -90,7 +90,7 @@ export interface PreviewState {
 }
 
 /** A raw query that cannot chart the range still answers, with its timing and no series. */
-const seriesFailureMessage = (preview: AlertRulePreviewResponse): string | null =>
+export const seriesFailureMessage = (preview: AlertRulePreviewResponse): string | null =>
 	preview.seriesFailure === undefined
 		? null
 		: preview.seriesFailure === "not_time_grouped"
