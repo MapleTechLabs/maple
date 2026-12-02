@@ -113,12 +113,14 @@ const StoredBody = <M>(h: Html.H<M>, inputs: BreakdownInputs<M>, data: ZoneBreak
 					align: "start",
 					className: "justify-start gap-x-3 gap-y-1 px-3 py-2 font-mono text-3xs",
 					children: [
-						collectedFrom === null ? null : h.span.children("collected from ", collectedFrom),
-						canSearchLive
-							? TextLinkButton(h, { tone: "muted", isMono: true, size: "3xs", className: "ml-auto" })
-									.on("click", inputs.messages.onSearchLive)
-									.children("Search all ", dimension.noun, " in Cloudflare")
-							: null,
+						...(collectedFrom === null ? [] : [h.span.children("collected from ", collectedFrom)]),
+						...(canSearchLive
+							? [
+									TextLinkButton(h, { tone: "muted", isMono: true, size: "3xs", className: "ml-auto" })
+										.on("click", inputs.messages.onSearchLive)
+										.children("Search all ", dimension.noun, " in Cloudflare"),
+								]
+							: []),
 					],
 				})
 	return Busy(h, isWaiting).children(
