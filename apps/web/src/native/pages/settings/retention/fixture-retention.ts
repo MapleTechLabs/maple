@@ -1,5 +1,6 @@
 /** The Retention tab's fixtures: a managed policy with one source that keeps logs longer. */
 import { encodePublicId, PublicIdPrefixes, V2RetentionPolicy } from "@maple/domain/http/v2"
+import type { RetentionDays } from "@maple/domain/retention"
 import { Schema } from "effect"
 
 const DEFAULTS = { traces: 30, logs: 30, metrics: 90, sessions: 30, events: 365, profiles: 14 }
@@ -9,7 +10,7 @@ export const RETENTION_SOURCE_ID = encodePublicId(PublicIdPrefixes.source, RETEN
 
 export const retentionPolicy = (
 	options: Readonly<{
-		logs?: number | null
+		logs?: RetentionDays | null
 		storage?: "managed" | "own_warehouse"
 		hasSource?: boolean
 	}> = {},

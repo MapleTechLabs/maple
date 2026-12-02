@@ -125,6 +125,16 @@ import {
 	UpdateAiTriage,
 } from "../ai/AiTab"
 import type { AiTabModel } from "../ai/model"
+import {
+	ListRetentionSources,
+	ReadRetentionPolicy,
+	type RetentionTabModel,
+	RetryRetention,
+	SaveRetention,
+	seededRetentionTab,
+	type SourceName,
+} from "../retention/RetentionTab"
+import type { V2RetentionPolicy } from "@maple/domain/http/v2"
 import { ReadAiTriageSettings, ReadOpenRouterKey } from "../../../queries/settings-ai"
 import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"
 import {
@@ -163,6 +173,9 @@ export type SettingsAnswers = Readonly<{
 	/** The AI tab's reads; each never answers unless given. */
 	openRouterKey?: Answer<OpenRouterKeyDocument> | undefined
 	aiTriage?: Answer<AiTriageSettingsDocument> | undefined
+	/** The Retention tab's reads; each never answers unless given. */
+	retention?: Answer<V2RetentionPolicy> | undefined
+	retentionSources?: Answer<ReadonlyArray<SourceName>> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -293,6 +306,10 @@ const fixtureData = (answers: SettingsAnswers) =>
 		RefreshOpenRouterKey.toLayer(() => Effect.void),
 		OpenAddOnCheckout.toLayer(() => Effect.void),
 		UpdateAiTriage.toLayer(() => Effect.never),
+		ReadRetentionPolicy.toLayer(() => answers.retention ?? Effect.never),
+		ListRetentionSources.toLayer(() => answers.retentionSources ?? Effect.never),
+		SaveRetention.toLayer(() => Effect.never),
+		RetryRetention.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -327,6 +344,7 @@ export type SettingsSeeds = Readonly<{
 	billing?: Partial<BillingTabModel> | undefined
 	auditLog?: Partial<AuditLogTabModel> | undefined
 	ai?: Partial<AiTabModel> | undefined
+	retention?: Partial<RetentionTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -342,6 +360,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			billing: seededBillingTab(seeds.billing ?? {}),
 			auditLog: seededAuditLogTab(seeds.auditLog ?? {}),
 			ai: seededAiTab(seeds.ai ?? {}),
+			retention: seededRetentionTab(seeds.retention ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

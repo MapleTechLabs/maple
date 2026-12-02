@@ -31,6 +31,7 @@ import { McpTab, mcpTabLayers } from "../mcp/McpTab"
 import { BillingTab, billingTabLayers } from "../billing/BillingTab"
 import { AuditLogTab, auditLogTabLayers } from "../audit-log/AuditLogTab"
 import { AiTab, aiTabLayers } from "../ai/AiTab"
+import { RetentionTab, retentionTabLayers } from "../retention/RetentionTab"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -297,6 +298,18 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "retention":
+						return h.keepAlive((s) =>
+							tabs.retention(s, {
+								key: "retention",
+								props: {
+									orgId,
+									grants,
+									timeZone,
+									canOpenDataPlatform: visibility.canAccessDataPlatform,
+								},
+							}),
+						)
 					case "ai":
 						return h.keepAlive((s) =>
 							tabs.ai(s, {
@@ -408,6 +421,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	billing: BillingTab,
 	auditLog: AuditLogTab,
 	ai: AiTab,
+	retention: RetentionTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -426,6 +440,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...billingTabLayers,
 		...auditLogTabLayers,
 		...aiTabLayers,
+		...retentionTabLayers,
 		...appRequestsLayer,
 	]),
 )
