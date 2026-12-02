@@ -2,10 +2,16 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The share page's batched tile fetch, as the Foldkit `share/share.scene.test.ts` drove its update.
 import { Story } from "@effect/ui/testing"
-import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { ShareMessage, type SharedDashboard, type ShareProps, type ShareWidget } from "./def"
+import {
+	ShareMessage,
+	type SharedDashboard,
+	type ShareProps,
+	type ShareWidget,
+	type WidgetState,
+} from "./def"
 import { resolveShareWindow } from "./logic"
 import { FetchBatch, ReadFrame, ReadReloadClock, ReadShareClock, WaitFlushFrame } from "./messages"
 import { SharePageNoDeps } from "./SharePage"
@@ -49,6 +55,7 @@ type S = Effect.Success<ReturnType<typeof Story.make<typeof SharePageNoDeps>>>
 /** The FetchBatch runs pending, oldest first. */
 const fetches = (s: S) => Arr.filter(s.pending, (run) => run.command.name === FetchBatch.key)
 const windowOf = (s: S, board: SharedDashboard) => resolveShareWindow(s.model, {}, board, "UTC")
+const READY: WidgetState = { _tag: "Ready", data: { _tag: "Value", value: 1 } }
 const answer = (batchId: number) => ShareMessage.CompletedFetchBatch({ batchId, keys: {}, states: {} })
 
 /** Entered at `NOW`, outside a frame, the token resolved to `board`. */
@@ -84,16 +91,15 @@ const reloadAt = (s: S, nowMs: number) =>
 const tickAt = (s: S, nowMs: number) => reloadAt(s.send(ShareMessage.TickedAutoRefresh()), nowMs)
 
 /** The one batch in flight answered with every tile ready. */
-const answerAll = (s: S) => {
-	const run = fetches(s)[0]
-	const batchId = s.model.sentBatchId
-	s.resolve(FetchBatch, ShareMessage.CompletedFetchBatch({
-		batchId,
-		keys: s.model.requested,
-		states: Object.fromEntries(Object.keys(s.model.requested).map((id) => [id, { _tag: "Loading" } as const])),
-	}))
-	return run
-}
+const answerAll = (s: S) =>
+	s.resolve(
+		FetchBatch,
+		ShareMessage.CompletedFetchBatch({
+			batchId: s.model.sentBatchId,
+			keys: s.model.requested,
+			states: Rec.map(s.model.requested, () => READY),
+		}),
+	)
 
 describe("share page", () => {
 	it("entry reads the frame and the clock, and resolves the board's window", () =>

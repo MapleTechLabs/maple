@@ -9,7 +9,7 @@ import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
-import { Effect, Layer, type Scope } from "effect"
+import { Effect, Layer, type Scope, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { describe, expect, it } from "vitest"
@@ -43,7 +43,10 @@ const widget = (id: string, extra: Partial<ShareWidget> = {}): ShareWidget => ({
 	...extra,
 })
 
-const share = (widgets: ReadonlyArray<ShareWidget>, extra: Partial<SharedDashboard> = {}): SharedDashboard => ({
+const share = (
+	widgets: ReadonlyArray<ShareWidget>,
+	extra: Partial<SharedDashboard> = {},
+): SharedDashboard => ({
 	mode: "public",
 	scope: "dashboard",
 	embeddable: false,
@@ -81,15 +84,20 @@ const draw = (
 		propsOf(search),
 		board === null
 			? layer
-			: Layer.merge(layer, ResolveShareLink.toLayer(() => Effect.succeed({ _tag: "Ready" as const, share: board }))),
+			: Layer.merge(
+					layer,
+					ResolveShareLink.toLayer(() => Effect.succeed({ _tag: "Ready" as const, share: board })),
+				),
 	)
 
-const has = (html: string, value: string) => html.includes(value)
+const has = (html: string, value: string) => Str.includes(value)(html)
 
 describe("share page view", () => {
 	it("an unknown link renders the unavailable card", async () => {
 		const html = await draw(null, RESOLVED, {}, shareFixtureLayer({ error: { _tag: "NotFound" } }))
-		expect(has(html, "This link isn&#39;t available") || has(html, "This link isn't available")).toBe(true)
+		expect(has(html, "This link isn&#39;t available") || has(html, "This link isn't available")).toBe(
+			true,
+		)
 	})
 
 	it("a resolved board with no widgets shows its name and the empty card", async () => {
@@ -111,17 +119,24 @@ describe("share page view", () => {
 				),
 			),
 		)
-		const client = Layer.effect(MapleApiV2Client, HttpApiClient.make(MapleApiV2, { baseUrl: "https://api.test" })).pipe(
-			Layer.provide(Layer.succeed(HttpClient.HttpClient, http)),
-		)
+		const client = Layer.effect(
+			MapleApiV2Client,
+			HttpApiClient.make(MapleApiV2, { baseUrl: "https://api.test" }),
+		).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)))
 		const html = await componentHtml(
 			seededSharePage(RESOLVED),
 			propsOf({}, "tok_org_only"),
-			Layer.merge(shareFixtureLayer({ isPending: true }), ResolveShareLink.layer.pipe(Layer.provide(client))),
+			Layer.merge(
+				shareFixtureLayer({ isPending: true }),
+				ResolveShareLink.layer.pipe(Layer.provide(client)),
+			),
 		)
 		expect(has(html, "role can")).toBe(true)
-		expect(has(html, "Your role can&#39;t view this dashboard") || has(html, "Your role can't view this dashboard")).toBe(true)
-		expect(has(html, denial.replaceAll("'", "&#39;")) || has(html, denial)).toBe(true)
+		expect(
+			has(html, "Your role can&#39;t view this dashboard") ||
+				has(html, "Your role can't view this dashboard"),
+		).toBe(true)
+		expect(has(html, Str.replaceAll("'", "&#39;")(denial)) || has(html, denial)).toBe(true)
 		expect(has(html, "This link isn")).toBe(false)
 	})
 
@@ -147,7 +162,9 @@ describe("share page view", () => {
 	})
 
 	it("titles read the variables the server resolved for a live batch", async () => {
-		const board = share([widget("root", { display: { title: "Throughput for $service", markdown: { content: "x" } } })])
+		const board = share([
+			widget("root", { display: { title: "Throughput for $service", markdown: { content: "x" } } }),
+		])
 		const base = { ...RESOLVED, states: {}, requested: {}, failedKeys: {} } as const
 		const stale = completeBatch({ ...entryModel, ...base }, "tok", {
 			batchId: 0,
@@ -172,7 +189,9 @@ describe("share page view", () => {
 
 	it("sections in a shape this build cannot read drop the grouping, not the board", () => {
 		expect(sectionsOf({ sections: [{ id: 1 }] })).toEqual([])
-		expect(sectionsOf({ sections: [{ id: "s", title: "S", tabs: [{ id: "t", title: "T" }] }] })).toHaveLength(1)
+		expect(
+			sectionsOf({ sections: [{ id: "s", title: "S", tabs: [{ id: "t", title: "T" }] }] }),
+		).toHaveLength(1)
 	})
 
 	it("only a theme override or an embed changes the page's appearance, and the mount carries it", () =>
@@ -181,7 +200,10 @@ describe("share page view", () => {
 				expect(appearanceOf({})).toBeNull()
 				expect(appearanceOf({ theme: "sepia" })).toBeNull()
 				expect(appearanceOf({ theme: "light" })).toEqual({ theme: "light", isEmbed: false })
-				const s = yield* HtmlScene.make(seededSharePage(RESOLVED), propsOf({ embed: true, theme: "dark" }))
+				const s = yield* HtmlScene.make(
+					seededSharePage(RESOLVED),
+					propsOf({ embed: true, theme: "dark" }),
+				)
 				s.loaded("share", { _tag: "Ready", share: share([]) })
 					.keepPending("themeColors")
 					.keepPending("chartRuntime")
@@ -197,7 +219,10 @@ describe("share page view", () => {
 					.keepPending("themeColors")
 					.keepPending("chartRuntime")
 				s.expect(text("Sign in to view this dashboard")).toExist()
-				s.click(role("button", { name: "Sign in" })).expectExact(GoToSignIn).resolve(GoToSignIn, undefined)
+				s.click(role("button", { name: "Sign in" }))
+					.expectExact(GoToSignIn)
+					.resolve(GoToSignIn, undefined)
+				expect(s.pending).toHaveLength(0)
 			}),
 		))
 })

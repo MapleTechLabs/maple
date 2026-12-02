@@ -12,7 +12,11 @@ import { Duration, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { WIDGET_CHART_TOKENS } from "../../../page/dashboards/kit/chart-tokens"
-import { localSectionView, withActiveTab, withSectionCollapsed } from "../../../page/dashboards/kit/section-view-state"
+import {
+	localSectionView,
+	withActiveTab,
+	withSectionCollapsed,
+} from "../../../page/dashboards/kit/section-view-state"
 import { AppRoute, hrefOf } from "../../../route"
 import { appRequestsLayer, Navigate } from "../../app-requests"
 import { reportBreadcrumbs } from "../../chrome"
@@ -27,8 +31,25 @@ import {
 	type ShareSearchValue,
 	type SharedDashboard,
 } from "./def"
-import { completeBatch, type FlushInputs, flush, refreshSecondsOf, reload, resolveShareWindow, shareTimeZoneOf, type Step } from "./logic"
-import { ApplyShareAppearance, FetchBatch, GoToSignIn, ReadFrame, ReadReloadClock, ReadShareClock, WaitFlushFrame } from "./messages"
+import {
+	completeBatch,
+	type FlushInputs,
+	flush,
+	refreshSecondsOf,
+	reload,
+	resolveShareWindow,
+	shareTimeZoneOf,
+	type Step,
+} from "./logic"
+import {
+	ApplyShareAppearance,
+	FetchBatch,
+	GoToSignIn,
+	ReadFrame,
+	ReadReloadClock,
+	ReadShareClock,
+	WaitFlushFrame,
+} from "./messages"
 import { EmbedShell, ErrorCard, NotEmbeddableCard, ShareBody, ShareSkeleton, Shell } from "./view"
 
 export const ShareDef = Html.component({
@@ -48,7 +69,9 @@ type Queries = Parameters<Impl["view"]>[0]["queries"]
 
 /** The resolved board, once the token answered with one. */
 export const shareOf = (queries: Pick<Queries, "share">): SharedDashboard | null =>
-	AsyncResult.isSuccess(queries.share) && queries.share.value._tag === "Ready" ? queries.share.value.share : null
+	AsyncResult.isSuccess(queries.share) && queries.share.value._tag === "Ready"
+		? queries.share.value.share
+		: null
 
 const chartRuntimeOf = (queries: Queries): ChartRuntime =>
 	AsyncResult.isSuccess(queries.chartRuntime)
@@ -93,7 +116,8 @@ const impl = {
 				: $.evolve({ options, isFlushScheduled: true }).run(WaitFlushFrame.make({}))
 		},
 		MeasuredGrid: ($, { width }) => $.evolve({ gridWidth: width }),
-		CompletedWaitFlushFrame: ($) => applied($, flush({ ...$.model, isFlushScheduled: false }, inputsOf($))),
+		CompletedWaitFlushFrame: ($) =>
+			applied($, flush({ ...$.model, isFlushScheduled: false }, inputsOf($))),
 		CompletedFetchBatch: ($, answer) => applied($, completeBatch($.model, $.props.token, answer)),
 		ClickedReload: ($) => $.evolve({ clockRead: "Reload" }).run(ReadReloadClock.make({})),
 		TickedAutoRefresh: ($) => $.evolve({ clockRead: "AutoRefresh" }).run(ReadReloadClock.make({})),
@@ -102,7 +126,10 @@ const impl = {
 			$.run(
 				Navigate.make({
 					url: hrefOf(
-						AppRoute.Share({ token: $.props.token, search: { ...$.props.search, refresh: seconds } }),
+						AppRoute.Share({
+							token: $.props.token,
+							search: { ...$.props.search, refresh: seconds },
+						}),
 					),
 					isReplace: true,
 				}),
@@ -118,7 +145,9 @@ const impl = {
 	subscriptions: ($) => {
 		const share = shareOf($.queries)
 		const window =
-			share === null ? null : resolveShareWindow($.model, $.props.search, share, $.props.context.timeZone)
+			share === null
+				? null
+				: resolveShareWindow($.model, $.props.search, share, $.props.context.timeZone)
 		const seconds = window === null ? 0 : refreshSecondsOf($.props.search, share)
 		return [
 			reportBreadcrumbs([]),
@@ -129,7 +158,9 @@ const impl = {
 			Subscription.make("share-auto-refresh", seconds, (every) =>
 				every <= 0
 					? Stream.empty
-					: pollTicks(Duration.seconds(every)).pipe(Stream.map(() => ShareMessage.TickedAutoRefresh())),
+					: pollTicks(Duration.seconds(every)).pipe(
+							Stream.map(() => ShareMessage.TickedAutoRefresh()),
+						),
 			),
 		]
 	},
@@ -143,7 +174,9 @@ const impl = {
 		const resolved = AsyncResult.isSuccess(queries.share) ? queries.share.value : null
 		const share = resolved?._tag === "Ready" ? resolved.share : null
 		const wrap = <C extends View.Children<ShareMessage>>(children: C, title?: string) =>
-			isEmbed ? EmbedShell(h, children, share === null ? "widget" : share.scope) : Shell(h, children, title)
+			isEmbed
+				? EmbedShell(h, children, share === null ? "widget" : share.scope)
+				: Shell(h, children, title)
 		// Checked after resolve: `embeddable` is the server's answer for this token.
 		const page =
 			resolved === null
@@ -155,16 +188,25 @@ const impl = {
 							? EmbedShell(h, [NotEmbeddableCard(h)], "widget")
 							: Shell(h, [NotEmbeddableCard(h)])
 						: wrap(
-								[ShareBody(h, {
-									model,
-									timeZone,
-									themeColors: AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null,
-									chartRuntime: chartRuntimeOf(queries),
-									share: resolved.share,
-									window: resolveShareWindow(model, search, resolved.share, props.context.timeZone),
-									isEmbed,
-									refreshSeconds: refreshSecondsOf(search, resolved.share),
-								})],
+								[
+									ShareBody(h, {
+										model,
+										timeZone,
+										themeColors: AsyncResult.isSuccess(queries.themeColors)
+											? queries.themeColors.value
+											: null,
+										chartRuntime: chartRuntimeOf(queries),
+										share: resolved.share,
+										window: resolveShareWindow(
+											model,
+											search,
+											resolved.share,
+											props.context.timeZone,
+										),
+										isEmbed,
+										refreshSeconds: refreshSecondsOf(search, resolved.share),
+									}),
+								],
 								resolved.share.dashboard.name,
 							)
 		return h.div
@@ -191,4 +233,3 @@ export const sharePageLayers = [
 ] as const
 
 export const SharePage = SharePageNoDeps.pipe(Component.provide([...sharePageLayers, ...appRequestsLayer]))
-

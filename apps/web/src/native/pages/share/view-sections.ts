@@ -37,9 +37,17 @@ const TabBar = (h: H, section: DashboardSection, activeTabId: string) =>
 					.children(
 						Pressable(h, { className: "min-w-0 max-w-48 font-medium outline-none" })
 							.attrs({ role: "tab", "aria-selected": isActive ? "true" : "false" })
-							.on("click", ShareMessage.ClickedSectionTab({ sectionId: section.id, tabId: tab.id }))
+							.on(
+								"click",
+								ShareMessage.ClickedSectionTab({ sectionId: section.id, tabId: tab.id }),
+							)
 							.children(
-								Typography(h, { size: "xs", weight: "medium", truncate: true, className: "block" })
+								Typography(h, {
+									size: "xs",
+									weight: "medium",
+									truncate: true,
+									className: "block",
+								})
 									.attr("title", tab.title)
 									.children(tab.title),
 							),
@@ -56,7 +64,10 @@ export type SharedSectionInputs<R> = Readonly<{
 }>
 
 /** One group of a shared board: a collapsed one draws its header only, so its tiles never fetch. */
-export const SharedSection = <R>(h: H, { section, activeTabId, isCollapsed, grid }: SharedSectionInputs<R>) => {
+export const SharedSection = <R>(
+	h: H,
+	{ section, activeTabId, isCollapsed, grid }: SharedSectionInputs<R>,
+) => {
 	const hasTabs = section.tabs.length >= 2
 	return h.section
 		.key(section.id)
@@ -72,7 +83,10 @@ export const SharedSection = <R>(h: H, { section, activeTabId, isCollapsed, grid
 							},
 							[
 								Icon(h, "ChevronDownIcon", {
-									className: cn("transition-transform duration-150", isCollapsed && "-rotate-90"),
+									className: cn(
+										"transition-transform duration-150",
+										isCollapsed && "-rotate-90",
+									),
 								}),
 							],
 						)
@@ -88,7 +102,9 @@ export const SharedSection = <R>(h: H, { section, activeTabId, isCollapsed, grid
 				Typography(h, { size: "sm", weight: "medium", truncate: true, className: "min-w-0" })
 					.attr("title", section.title)
 					.children(section.title),
-				hasTabs && !isCollapsed && h.div.class("ml-2 min-w-0 flex-1").children(TabBar(h, section, activeTabId)),
+				hasTabs &&
+					!isCollapsed &&
+					h.div.class("ml-2 min-w-0 flex-1").children(TabBar(h, section, activeTabId)),
 				h.div.class(cn(hstackClass({ gap: "1" }), !hasTabs && "ml-auto")),
 			),
 			!isCollapsed &&

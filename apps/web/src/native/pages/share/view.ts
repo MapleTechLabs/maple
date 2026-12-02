@@ -97,7 +97,11 @@ export const ErrorCard = (h: H, error: ShareError) => {
 		case "Unavailable":
 			return CenteredCard(h, "This link isn't available", error.message)
 		case "NotFound":
-			return CenteredCard(h, "This link isn't available", "The link may have been revoked, or it never existed.")
+			return CenteredCard(
+				h,
+				"This link isn't available",
+				"The link may have been revoked, or it never existed.",
+			)
 	}
 }
 
@@ -136,7 +140,8 @@ const SharedTile = (h: H, inputs: BoardInputs, widget: ShareWidget) =>
 			variables: inputs.model.variables,
 		},
 		onEmit: {
-			Measured: ({ maxDataPoints }) => ShareMessage.MeasuredTile({ widgetId: widget.id, maxDataPoints }),
+			Measured: ({ maxDataPoints }) =>
+				ShareMessage.MeasuredTile({ widgetId: widget.id, maxDataPoints }),
 		},
 	})
 
@@ -144,7 +149,11 @@ const GridOf = (h: H, inputs: BoardInputs, widgets: ReadonlyArray<ShareWidget>) 
 	const { gridWidth } = inputs.model
 	if (gridWidth <= 0 || widgets.length === 0) return null
 	const tier = tierForWidth(gridWidth)
-	const layout = normalizeLayout(projectLayout(widgets, tier), tier.cols, tier.canonical ? "vertical" : "none")
+	const layout = normalizeLayout(
+		projectLayout(widgets, tier),
+		tier.cols,
+		tier.canonical ? "vertical" : "none",
+	)
 	const byId = new Map(Arr.map(layout, (item) => [item.i, item]))
 	return h.div
 		.attrs({
@@ -178,7 +187,9 @@ const GridOf = (h: H, inputs: BoardInputs, widgets: ReadonlyArray<ShareWidget>) 
 										"grid-row": `${item.y + 1} / span ${item.h}`,
 									}),
 								})
-								.children(h.div.class("h-full w-full").children(SharedTile(h, inputs, widget))),
+								.children(
+									h.div.class("h-full w-full").children(SharedTile(h, inputs, widget)),
+								),
 						]
 			}),
 		)
@@ -200,7 +211,8 @@ const Board = (h: H, inputs: BoardInputs, share: SharedDashboard) => {
 					...(inputs.model.gridWidth <= 0
 						? []
 						: Arr.map(sections, (section) => {
-								const activeTabId = view.activeTabs.get(section.id) ?? section.tabs[0]?.id ?? section.id
+								const activeTabId =
+									view.activeTabs.get(section.id) ?? section.tabs[0]?.id ?? section.id
 								const key = containerKeyFor({ sectionId: section.id, tabId: activeTabId })
 								const inTab = Arr.filter(widgets, (widget) => containerKeyOf(widget) === key)
 								return SharedSection(h, {
@@ -244,7 +256,11 @@ export const ShareBody = (h: H, inputs: BodyInputs) => {
 		)
 	if (share.scope === "widget") return SingleWidget(h, inputs, share, inputs.isEmbed)
 	if (share.dashboard.widgets.length === 0)
-		return CenteredCard(h, "This dashboard has no charts yet", "Ask whoever shared it to add widgets, then reload.")
+		return CenteredCard(
+			h,
+			"This dashboard has no charts yet",
+			"Ask whoever shared it to add widgets, then reload.",
+		)
 	return VStack(h, { gap: "3" }).children(
 		!inputs.isEmbed &&
 			HStack(h, { gap: "2", justify: "between" }).children(

@@ -97,7 +97,8 @@ export type FlushInputs = Readonly<{
 /** Every reported widget whose request key moved, in batches of four. */
 export const flush = (model: ShareModel, inputs: FlushInputs): Step => {
 	const { share } = inputs
-	const window = share === null ? null : resolveShareWindow(model, inputs.search, share, inputs.pageTimeZone)
+	const window =
+		share === null ? null : resolveShareWindow(model, inputs.search, share, inputs.pageTimeZone)
 	if (share === null || window === null) return { model, fetch: null }
 	const variableValues = { ...variableValuesFromSearch(inputs.search) }
 	const variablesKey = encodeJson(variableValues)
@@ -183,7 +184,9 @@ export const completeBatch = (model: ShareModel, token: string, answer: BatchAns
 		([widgetId]) => model.requested[widgetId] === keys[widgetId],
 	)
 	const failedKeys = Arr.reduce(live, model.failedKeys, (failed, [widgetId, state]) =>
-		state._tag === "Error" ? { ...failed, [widgetId]: keys[widgetId] ?? "" } : Rec.remove(failed, widgetId),
+		state._tag === "Error"
+			? { ...failed, [widgetId]: keys[widgetId] ?? "" }
+			: Rec.remove(failed, widgetId),
 	)
 	return {
 		model: {

@@ -5,7 +5,7 @@ import { ShareProps } from "./def"
 import { SharePage } from "./SharePage"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
-export const sharePageSpec: NativePageSpec<"Share", typeof ShareProps.Type> = {
+export const sharePageSpec: NativePageSpec<"Share", ShareProps> = {
 	routes: ["Share"],
 	key: (route) => route.token,
 	propsSchema: ShareProps,

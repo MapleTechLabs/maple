@@ -10,7 +10,11 @@ import { seededSharePage } from "./SharePage"
 
 describe("share page parity", () => {
 	it.each(SHARE_STATES)("draws %s", async (name, c) => {
-		const html = await componentHtml(seededSharePage(seedOf(c)), shareFixtureProps(c), shareFixtureLayer(c))
+		const html = await componentHtml(
+			seededSharePage(seedOf(c)),
+			shareFixtureProps(c),
+			shareFixtureLayer(c),
+		)
 		await expect(html).toMatchFileSnapshot(`../dashboards/__parity__/share-${name}.html`)
 	})
 })

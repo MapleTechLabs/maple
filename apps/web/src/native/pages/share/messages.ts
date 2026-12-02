@@ -32,7 +32,9 @@ export const ReadFrame = Command.make("share/ReadFrame", {}, () =>
 /** One frame after the tiles reported, so their batched options flush together. */
 export const WaitFlushFrame = Command.make("share/WaitFlushFrame", {}, () =>
 	Effect.callback<ShareMessage>((resume) => {
-		const handle = requestAnimationFrame(() => resume(Effect.succeed(ShareMessage.CompletedWaitFlushFrame())))
+		const handle = requestAnimationFrame(() =>
+			resume(Effect.succeed(ShareMessage.CompletedWaitFlushFrame())),
+		)
 		return Effect.sync(() => cancelAnimationFrame(handle))
 	}),
 )
@@ -54,7 +56,9 @@ export class FetchBatch extends Command.Service<FetchBatch>()("share/FetchBatch"
 			MapleApiV2Client,
 			(client) =>
 				({ token, batchId, startTime, endTime, variableValues, requests }) => {
-					const keys = Rec.fromEntries(Arr.map(requests, (request) => [request.widgetId, request.key]))
+					const keys = Rec.fromEntries(
+						Arr.map(requests, (request) => [request.widgetId, request.key]),
+					)
 					const failAll = (message: string) =>
 						Rec.fromEntries(
 							Arr.map(requests, (request): [string, WidgetState] => [
@@ -62,7 +66,9 @@ export class FetchBatch extends Command.Service<FetchBatch>()("share/FetchBatch"
 								{ _tag: "Error", message, kind: null },
 							]),
 						)
-					const transforms = new Map(Arr.map(requests, (request) => [request.widgetId, request.transform]))
+					const transforms = new Map(
+						Arr.map(requests, (request) => [request.widgetId, request.transform]),
+					)
 					return client.sharePublic
 						.widgetData({
 							payload: {
@@ -70,7 +76,10 @@ export class FetchBatch extends Command.Service<FetchBatch>()("share/FetchBatch"
 								requests: Arr.map(requests, (request) =>
 									request.maxDataPoints === undefined
 										? { widgetId: request.widgetId }
-										: { widgetId: request.widgetId, maxDataPoints: request.maxDataPoints },
+										: {
+												widgetId: request.widgetId,
+												maxDataPoints: request.maxDataPoints,
+											},
 								),
 								timeRange: { startTime, endTime },
 								variableValues,
@@ -92,14 +101,19 @@ export class FetchBatch extends Command.Service<FetchBatch>()("share/FetchBatch"
 															data: toReadyData(
 																result.data,
 																dataSourceTransform({
-																	transform: transforms.get(result.widgetId),
+																	transform: transforms.get(
+																		result.widgetId,
+																	),
 																}),
 															),
 														}
 													: {
 															_tag: "Error",
 															message: result.message,
-															kind: result.reason === "unsupported" ? "range" : "runtime",
+															kind:
+																result.reason === "unsupported"
+																	? "range"
+																	: "runtime",
 														},
 											]),
 										),
@@ -110,7 +124,10 @@ export class FetchBatch extends Command.Service<FetchBatch>()("share/FetchBatch"
 										keys,
 										states: failAll(
 											Option.getOrElse(
-												Option.map(decodeErrorMessage(error), (envelope) => envelope.error.message),
+												Option.map(
+													decodeErrorMessage(error),
+													(envelope) => envelope.error.message,
+												),
 												() => DATA_UNAVAILABLE_MESSAGE,
 											),
 										),
