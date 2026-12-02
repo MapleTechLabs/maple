@@ -91,6 +91,7 @@ const SAMPLE_PATHS = [
 	"/dashboards/templates",
 	"/dashboards/00000000-0000-4000-8000-000000000003/widgets/w1",
 	"/code-review",
+	"/code-review/ci",
 	"/security/code",
 	"/security/code/findings",
 	"/security/code/runs",
