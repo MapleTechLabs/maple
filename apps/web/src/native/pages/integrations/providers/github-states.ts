@@ -1,10 +1,18 @@
 /** GitHub's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import { githubAuditCategoryStates } from "@maple/domain/github-audit"
-import { GithubInstallationSelection, GithubIntegrationStatus } from "@maple/domain/http"
+import {
+	GithubInstallationSelection,
+	GithubIntegrationStatus,
+	type GithubRepoSummary,
+} from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import { Array as Arr, Schema } from "effect"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 import { FAILURE, MEMBER } from "../detail/piece-states"
+
+type StatusInput = typeof GithubIntegrationStatus.Encoded
+type RepoInput = typeof GithubRepoSummary.Encoded
+type DiscoveryInput = StatusInput["repositoryDiscovery"]
 
 const decode = Schema.decodeSync(GithubIntegrationStatus)
 const encoded = Schema.encodeSync(GithubIntegrationStatus)
@@ -18,7 +26,7 @@ export const REPO_OLD = "0199a005-0000-7000-8000-000000000005"
 const branches = (names: ReadonlyArray<string>) =>
 	Arr.map(names, (name, index) => ({ name, isDefault: index === 0 }))
 
-const repo = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+const repo = (id: string, name: string, extra: Partial<RepoInput> = {}): RepoInput => ({
 	id,
 	fullName: `acme-shop/${name}`,
 	htmlUrl: `https://github.com/acme-shop/${name}`,
@@ -33,7 +41,7 @@ const repo = (id: string, name: string, extra: Record<string, unknown> = {}) => 
 	...extra,
 })
 
-const CONNECTED_BASE = {
+const CONNECTED_BASE: StatusInput = {
 	connected: true,
 	state: "connected",
 	accountLogin: "acme-shop",
@@ -44,11 +52,11 @@ const CONNECTED_BASE = {
 	auditCategories: githubAuditCategoryStates({}),
 	repositoryDiscovery: null,
 	repositories: [repo(REPO_SHOP, "shop", { isPrivate: true })],
-} as const
+}
 
 export const GITHUB_CONNECTED = decode(CONNECTED_BASE)
 
-const connected = (extra: Record<string, unknown>) => decode({ ...encoded(GITHUB_CONNECTED), ...extra })
+const connected = (extra: Partial<StatusInput>) => decode({ ...encoded(GITHUB_CONNECTED), ...extra })
 
 /** Every sync state, a reviewed repository, a long branch list, one removed repository. */
 export const GITHUB_MANY = connected({
@@ -67,7 +75,7 @@ export const GITHUB_MANY = connected({
 	],
 })
 
-const discovery = (tag: "Pending" | "Failed") =>
+const discovery = (tag: "Pending" | "Failed"): DiscoveryInput =>
 	tag === "Pending"
 		? { _tag: "Pending", requestId: "discovery-1" }
 		: { _tag: "Failed", requestId: "discovery-1", message: "GitHub rate limit exhausted." }
@@ -92,7 +100,12 @@ export type GithubStatusName = keyof typeof GITHUB_STATUSES
 export const SELECTION = Schema.decodeSync(GithubInstallationSelection)({
 	state: "selection-1",
 	installations: [
-		{ id: "101", accountLogin: "acme-shop", accountType: "organization", repositorySelection: "selected" },
+		{
+			id: "101",
+			accountLogin: "acme-shop",
+			accountType: "organization",
+			repositorySelection: "selected",
+		},
 		{ id: "102", accountLogin: "jane-doe", accountType: "user", repositorySelection: "all" },
 	],
 	needsApproval: ["acme-labs"],

@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The detail page's writes: the shared disconnect, finishing an OAuth return, and product events. */
 import { Command } from "@effect/ui"
+import { GithubSelectInstallationRequest } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
@@ -47,4 +48,22 @@ export class TrackIntegration extends Command.Service<TrackIntegration>()("integ
 	},
 }) {
 	static readonly layer = this.toLayer(({ event, provider }) => trackProduct(event, { provider }))
+}
+
+/** Connects the GitHub account picked from an authorization's verified selection. */
+export class SelectGithubInstallation extends Command.Service<SelectGithubInstallation>()(
+	"integrations/SelectGithubInstallation",
+	{ args: { state: Schema.String, installationId: Schema.String }, error: LoadFailure },
+) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const client = yield* MapleInternalApiClient
+			return ({ state, installationId }) =>
+				client.integrations
+					.githubSelectInstallation({
+						payload: new GithubSelectInstallationRequest({ state, installationId }),
+					})
+					.pipe(Effect.asVoid, Effect.mapError(toLoadFailure))
+		}),
+	)
 }

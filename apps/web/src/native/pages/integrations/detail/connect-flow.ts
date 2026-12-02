@@ -3,6 +3,7 @@
  * each step answers the next state and what to do (re-read a status, toast, track, navigate), which
  * the page runs as Commands. The popup itself is `ConnectWindow`'s.
  */
+import { GithubInstallationSelection } from "@maple/domain/http"
 import { Array as Arr, Schema } from "effect"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
 import {
@@ -36,6 +37,14 @@ export const DetailState = Schema.Struct({
 	disconnect: Schema.Struct({ open: Schema.Boolean, isPending: Schema.Boolean }),
 	/** Successful connects per provider, direct or relayed: a card watches its own to react. */
 	connected: Schema.Record(Schema.String, Schema.Number),
+	/**
+	 * GitHub's account picker: the accounts an authorization found, and the one whose connect is in
+	 * flight. A choice in flight blocks every new connect, which would race it.
+	 */
+	picker: Schema.Struct({
+		selection: Schema.NullOr(GithubInstallationSelection),
+		selecting: Schema.NullOr(Schema.String),
+	}),
 })
 export type DetailState = typeof DetailState.Type
 
@@ -43,6 +52,7 @@ export const initDetail = (): DetailState => ({
 	connect: initConnect(),
 	disconnect: { open: false, isPending: false },
 	connected: {},
+	picker: { selection: null, selecting: null },
 })
 
 /** What a step asks the page to do, in order. */
@@ -56,6 +66,7 @@ export type DetailEffect =
 	  }>
 	| Readonly<{ _tag: "Navigate"; url: string; isReplace: boolean }>
 	| Readonly<{ _tag: "Disconnect"; integration: string }>
+	| Readonly<{ _tag: "SelectInstallation"; state: string; installationId: string }>
 
 export type DetailStep = Readonly<{ state: DetailState; effects: ReadonlyArray<DetailEffect> }>
 
@@ -78,6 +89,11 @@ const CONNECTED_TITLE = {
 } satisfies { readonly [K in ConnectProvider]: string | null }
 
 const none = (state: DetailState): DetailStep => ({ state, effects: [] })
+
+const withPicker = (state: DetailState, picker: Partial<DetailState["picker"]>): DetailState => ({
+	...state,
+	picker: { ...state.picker, ...picker },
+})
 
 const withConnect = (state: DetailState, connect: Partial<ConnectModel>): DetailState => ({
 	...state,
@@ -115,7 +131,12 @@ export const clickedConnect = (
 	canManage: boolean,
 	githubMode?: "install",
 ): DetailStep => {
-	if (!Schema.is(ConnectProvider)(integration) || state.connect.isStarting) return none(state)
+	if (
+		!Schema.is(ConnectProvider)(integration) ||
+		state.connect.isStarting ||
+		state.picker.selecting !== null
+	)
+		return none(state)
 	if ((integration === "linear" || integration === "google-search-console") && !canManage)
 		return none(state)
 	const attempt = state.connect.attempts + 1
@@ -130,12 +151,18 @@ export const clickedConnect = (
 	)
 }
 
-/** The popup is out, not at the click: a blocked popup or a failed start keeps state. */
+/**
+ * The popup is out, not at the click: a blocked popup or a failed start keeps state. GitHub's popup
+ * replaces the account choice it would answer, so a blocked one keeps the verified picker.
+ */
 export const succeededStart = (state: DetailState, attempt: number): DetailStep => {
 	const active = isCurrent(state, attempt)
-	return active === null
-		? none(state)
-		: { state: withConnect(state, { isStarting: false }), effects: [refresh(active.provider)] }
+	if (active === null) return none(state)
+	const opened = withConnect(state, { isStarting: false })
+	return {
+		state: active.provider === "github" ? withPicker(opened, { selection: null }) : opened,
+		effects: [refresh(active.provider)],
+	}
 }
 
 export const failedStart = (
@@ -195,7 +222,16 @@ export const receivedCallback = (
 	provider: ConnectProvider,
 	status: string,
 	message: string | null,
+	github?: GithubInstallationSelection,
 ): DetailStep => {
+	// An authorization that found accounts (GitHub's): the attempt ends on the picker.
+	if (status === "success" && github !== undefined && provider === "github")
+		return none(
+			withPicker(withConnect(state, { active: null, isStarting: false, isClosed: false }), {
+				selection: github,
+				selecting: null,
+			}),
+		)
 	if (status === "success") {
 		const title = CONNECTED_TITLE[provider]
 		return {
@@ -227,7 +263,11 @@ export const receivedRelay = (
 	provider: ConnectProvider,
 	status: string,
 	message: string,
+	github?: GithubInstallationSelection,
 ): DetailStep => {
+	// An authorization that found accounts: the picker, same as a direct callback.
+	if (status === "success" && github !== undefined && provider === "github")
+		return receivedCallback(state, provider, status, message, github)
 	const ended =
 		state.connect.active?.provider === provider
 			? withConnect(state, { active: null, isClosed: false })
@@ -266,7 +306,53 @@ export const completedOAuthReturn = (state: DetailState, outcome: OAuthReturnOut
 			],
 		}
 	if (outcome.provider === null || (outcome.isHandedOff && outcome.status === "success")) return none(state)
-	return receivedCallback(state, outcome.provider, outcome.status, outcome.message)
+	return receivedCallback(state, outcome.provider, outcome.status, outcome.message, outcome.github)
+}
+
+/** A picker account's Connect: one choice at a time, only from the shown selection. */
+export const clickedInstallation = (state: DetailState, installationId: string): DetailStep => {
+	const selection = state.picker.selection
+	if (
+		selection === null ||
+		state.picker.selecting !== null ||
+		!Arr.some(selection.installations, (choice) => choice.id === installationId)
+	)
+		return none(state)
+	return {
+		state: withPicker(state, { selecting: installationId }),
+		effects: [{ _tag: "SelectInstallation", state: selection.state, installationId }],
+	}
+}
+
+/** The choice answered: the picker closes; a success is `integration_connected`. */
+export const completedInstallation = (
+	state: DetailState,
+	selectionState: string,
+	installationId: string,
+	failure: LoadFailure | null,
+): DetailStep => {
+	if (state.picker.selection?.state !== selectionState || state.picker.selecting !== installationId)
+		return none(state)
+	const settled = withPicker(state, { selection: null, selecting: null })
+	if (failure !== null)
+		return {
+			state: settled,
+			effects: [
+				toast(
+					"error",
+					"Couldn't connect GitHub",
+					`${failure.message} Click Connect GitHub to retry.`,
+				),
+			],
+		}
+	return {
+		state: bumped(settled, "github"),
+		effects: [
+			{ _tag: "Track", event: "integration_connected", provider: "github" },
+			toast("success", "GitHub connected"),
+			refresh("github"),
+		],
+	}
 }
 
 /** The steps' effects in order, the last state. */
