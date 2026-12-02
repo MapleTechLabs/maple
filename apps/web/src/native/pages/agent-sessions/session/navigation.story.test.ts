@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The span cursor, the `?span=` landing and the popover, as the Foldkit `navigation.scene` test checked them.
 import { Story } from "@effect/ui/testing"
+import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { type SessionData, sessionDataOf } from "./data"
 import { SessionMessage as Msg, type Search } from "./messages"
@@ -125,7 +126,7 @@ describe("agent session span cursor, landing and popover", () => {
 	it("the waterfall's span keys and the view keys listen on separate document Subscriptions", () => {
 		const s = loaded({ view: "trace" })
 		expect(new Set(s.subscriptions).size).toBe(s.subscriptions.length)
-		expect(s.subscriptions.filter((key) => key.includes('"keydown"'))).toHaveLength(2)
+		expect(Arr.filter(s.subscriptions, Str.includes('"keydown"'))).toHaveLength(2)
 	})
 
 	it("the transcript lands on a span's block by its row", () => {
