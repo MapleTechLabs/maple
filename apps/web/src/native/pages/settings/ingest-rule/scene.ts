@@ -56,12 +56,16 @@ type Steps = {
 	readonly queryInfo: ReadonlyArray<{ readonly name: string; readonly args: unknown }>
 }
 
+const QueryArgs = Schema.Record(Schema.String, Schema.Unknown)
+type QueryArgs = typeof QueryArgs.Type
+const decodeArgs = Schema.decodeUnknownOption(QueryArgs)
+
 /** A query's args now; `undefined` while it is off. */
-export const queryArgs = (s: Steps, name: string): unknown =>
+export const queryArgs = (s: Steps, name: string): QueryArgs | undefined =>
 	Option.getOrUndefined(
-		Option.map(
+		Option.flatMap(
 			Arr.findFirst(s.queryInfo, (query) => query.name === name),
-			(query) => query.args,
+			(query) => decodeArgs(query.args),
 		),
 	)
 
