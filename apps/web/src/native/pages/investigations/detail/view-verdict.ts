@@ -29,7 +29,9 @@ import { Typography } from "@maple/views/kit/Typography"
 type Children<M> = ReadonlyArray<View.Content<M> | string>
 
 const verdictHeading = <M>(h: Html.H<M>, text: string) =>
-	Heading(h, { level: 2, variant: "title", className: "leading-7 [overflow-wrap:anywhere]" }).children(text)
+	Heading(h, { level: 2, variant: "title", leading: "7", className: "[overflow-wrap:anywhere]" }).children(
+		text,
+	)
 
 const SEVERITY_TEXT_TONE = {
 	critical: "crit",
@@ -149,7 +151,13 @@ const nextActions = <M>(h: Html.H<M>, actions: ReadonlyArray<string>) =>
 					Arr.map(actions, (action, index) =>
 						h.li
 							.key(String(index))
-							.class("flex items-baseline gap-3 font-prose text-sm leading-6 text-foreground")
+							.class(
+								hstackClass({
+									align: "baseline",
+									gap: "3",
+									className: "font-prose text-sm leading-6 text-foreground",
+								}),
+							)
 							.children(
 								Typography(h, {
 									size: "xs",
@@ -275,7 +283,7 @@ const runProgress = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: num
 				const isLast = index === steps.length - 1
 				return h.li
 					.key(`${step.at}-${step.tool}-${index}`)
-					.class("flex items-baseline gap-2.5 py-1 text-xs")
+					.class(hstackClass({ align: "baseline", gap: "2.5", className: "py-1 text-xs" }))
 					.children(
 						StatusDot(h, {
 							tone: "custom",
