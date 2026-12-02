@@ -45,6 +45,8 @@ export const ServiceMapMessage = UiSchema.TaggedEnum({
 	ClickedView: { view: MapView },
 	/** The service panel's Service / Infrastructure tabs. */
 	PickedServiceTab: { value: Schema.String },
+	/** An arrow key moved focus in the 3D perspective toggle. */
+	CompletedFocusPerspective: {},
 })
 export type ServiceMapMessage = typeof ServiceMapMessage.Type
 

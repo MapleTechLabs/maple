@@ -1,0 +1,229 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Command } from "@effect/ui"
+import * as Chart from "@maple/views/charts/chart"
+import { mapCommands } from "@maple/views/kit/service-map/MapCommands"
+import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
+import { DB_NODE_PREFIX } from "@maple/views/service-map/graph/service-map-utils"
+import type { SourceGraph } from "@maple/views/service-map/map/graph"
+import * as ServiceMap from "@maple/views/service-map/map/service-map"
+import { sameFocus, Stored } from "@maple/views/service-map/map/state"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
+import * as Scene3d from "../../../page/service-map/scene3d"
+import * as Tiles from "../../../page/service-map/tiles/update"
+import { AppRoute, hrefOf } from "../../../route"
+import { Navigate } from "../../app-requests"
+import { focusOf, type Search, withFocus } from "./derive"
+import {
+	CompleteServiceMapReloadSpin,
+	LoadServiceMapWorld,
+	MapView,
+	SaveServiceMapStored,
+	SaveServiceMapWorld,
+	ServiceMapMessage as Msg,
+} from "./messages"
+import { topologyOf } from "./Scene3dView"
+
+// The page's update, pure: each step returns the next Model and the Commands to run. The map, the
+// 3D viewport and the tile board keep their Foldkit Models and are folded here, as the Foldkit
+// page folded them; their Commands run as Effect UI Commands.
+
+export const ServiceMapModel = Schema.Struct({
+	/** The URL's search as last read: a change moves the map's focus and the 3D viewport. */
+	routeHref: Schema.String,
+	view: MapView,
+	/** Built once the bundle and the stored prefs are both in; later reads refine it. */
+	map: Schema.Option(ServiceMap.Model),
+	/** The service panel's tab, back on Service when the panel closes or changes kind. */
+	serviceTab: Schema.String,
+	dbCharts: Schema.Struct({ volume: Chart.Model, latency: Chart.Model }),
+	scene3d: Scene3d.Model,
+	tiles: Tiles.Model,
+	refreshVersion: Schema.Number,
+	isReloading: Schema.Boolean,
+})
+export type ServiceMapModel = typeof ServiceMapModel.Type
+type Model = ServiceMapModel
+
+export type ServiceMapCommand =
+	| Command.Command<Msg, unknown>
+	| ReturnType<typeof Navigate.make>
+	| ReturnType<typeof SaveServiceMapStored.make>
+	| ReturnType<typeof LoadServiceMapWorld.make>
+	| ReturnType<typeof SaveServiceMapWorld.make>
+	| ReturnType<typeof CompleteServiceMapReloadSpin.make>
+
+export type Step = Readonly<{ model: Model; commands: ReadonlyArray<ServiceMapCommand> }>
+
+/** What a step reads besides the Model: the page's org, the URL and whether the reads are in. */
+export type StepContext = Readonly<{ orgId: string; search: Search }>
+
+const step = (model: Model, commands: ReadonlyArray<ServiceMapCommand> = []): Step => ({ model, commands })
+
+const andThen = (first: Step, next: (model: Model) => Step): Step => {
+	const second = next(first.model)
+	return { model: second.model, commands: [...first.commands, ...second.commands] }
+}
+
+export const searchHref = (search: Search) => hrefOf(AppRoute.ServiceMap({ search }))
+
+export const navigateTo = (search: Search, isReplace = false) =>
+	Navigate.make({ url: searchHref(search), isReplace })
+
+export const init = (search: Search): Model => ({
+	routeHref: searchHref(search),
+	view: search.view ?? "2d",
+	map: Option.none(),
+	serviceTab: "service",
+	dbCharts: { volume: Chart.init(), latency: Chart.init() },
+	scene3d: Scene3d.init(),
+	tiles: Tiles.init(),
+	refreshVersion: 0,
+	isReloading: false,
+})
+
+const toMap = (message: ServiceMap.Message) => Msg.GotMapMessage({ message })
+
+const panelKind = (selectedId: Option.Option<string>) =>
+	Option.getOrNull(
+		Option.map(selectedId, (id) => (Str.startsWith(DB_NODE_PREFIX)(id) ? "database" : "service")),
+	)
+
+/**
+ * What the page does after the map moved: the focus goes to the URL (replace), prefs and drags go to
+ * localStorage. The service panel's tab resets when the panel closes or changes kind.
+ */
+const afterMap = (
+	before: Option.Option<ServiceMap.Model>,
+	map: ServiceMap.Model,
+	result: ReturnType<typeof ServiceMap.update>,
+	model: Model,
+	context: StepContext,
+): Step => {
+	const previous = Option.getOrUndefined(before)
+	const isSaveNeeded =
+		previous !== undefined &&
+		(previous.minTrafficPct !== map.minTrafficPct ||
+			previous.collapsedNamespaces !== map.collapsedNamespaces ||
+			previous.snapshots !== map.snapshots)
+	const serviceTab =
+		previous !== undefined && panelKind(previous.selectedId) === panelKind(map.selectedId)
+			? model.serviceTab
+			: "service"
+	const stored: Stored = {
+		prefs: { minTrafficPct: map.minTrafficPct, collapsedNamespaces: map.collapsedNamespaces },
+		snapshots: map.snapshots,
+	}
+	const isFocusMoved = !sameFocus(map.focus, focusOf(context.search))
+	return step({ ...model, map: Option.some(map), serviceTab }, [
+		...Arr.map(mapCommands(result.commands), (command) => Command.map(command, toMap)),
+		...(isSaveNeeded ? [SaveServiceMapStored.make({ orgId: context.orgId, stored })] : []),
+		...(isFocusMoved ? [navigateTo(withFocus(context.search, map.focus), true)] : []),
+	])
+}
+
+/** One map step and what follows from it. */
+export const withMapStep = (
+	model: Model,
+	result: ReturnType<typeof ServiceMap.update>,
+	context: StepContext,
+): Step => afterMap(model.map, result.model, result, model, context)
+
+/** The graph's reads settled anew: the map is created the first time, refined after. */
+export const readSource = (model: Model, source: SourceGraph, stored: Stored, context: StepContext): Step =>
+	withMapStep(
+		model,
+		Option.match(model.map, {
+			onNone: () =>
+				ServiceMap.init(source, {
+					minTrafficPct: stored.prefs.minTrafficPct,
+					collapsedNamespaces: stored.prefs.collapsedNamespaces,
+					focus: focusOf(context.search),
+					snapshots: stored.snapshots,
+				}),
+			onSome: (map) => ServiceMap.setSource(map, source),
+		}),
+		context,
+	)
+
+/** A new search: its focus reaches the map, and entering 3D starts the viewport's view state over. */
+export const readRoute = (model: Model, href: string, context: StepContext): Step => {
+	if (href === model.routeHref) return step(model)
+	const view = context.search.view ?? "2d"
+	const entered: Model = {
+		...model,
+		routeHref: href,
+		view,
+		scene3d: view === "3d" && model.view !== "3d" ? Scene3d.reenter(model.scene3d) : model.scene3d,
+	}
+	return Option.match(entered.map, {
+		onNone: () => step(entered),
+		onSome: (map) => withMapStep(entered, ServiceMap.setFocus(map, focusOf(context.search)), context),
+	})
+}
+
+/** The 3D view's step; a pick becomes the map's `onSelect`, its transport the page's Commands. */
+export const withScene3d = (model: Model, message: Scene3d.Message, context: StepContext): Step => {
+	const next = Scene3d.update(model.scene3d, message)
+	const focus =
+		message._tag === "GotPerspectiveMessage" && message.message._tag === "PressedArrowKey"
+			? [
+					focusToggleGroupItem(
+						model.scene3d.perspectiveGroup.label,
+						message.message.index,
+						Msg.CompletedFocusPerspective(),
+					),
+				]
+			: []
+	const lifted = step({ ...model, scene3d: next.model }, focus)
+	const out = next.outMessage
+	if (out === undefined) return lifted
+	return Scene3d.OutMessage.match(out, {
+		RequestedWorld: () =>
+			andThen(lifted, (current) => step(current, [LoadServiceMapWorld.make({ orgId: context.orgId })])),
+		SavedWorldOps: ({ batch, ops }) =>
+			andThen(lifted, (current) =>
+				step(current, [SaveServiceMapWorld.make({ orgId: context.orgId, batch, ops })]),
+			),
+		Selected: ({ nodeId }) =>
+			andThen(lifted, (current) =>
+				Option.match(current.map, {
+					onNone: () => step(current),
+					onSome: (map) =>
+						withMapStep(
+							current,
+							ServiceMap.update(map, ServiceMap.Message.PickedNode({ nodeId })),
+							context,
+						),
+				}),
+			),
+	})
+}
+
+/** The tile view's step over the live map; a pick becomes the map's `onSelect`. */
+export const withTiles = (model: Model, message: Tiles.Message, context: StepContext): Step =>
+	Option.match(model.map, {
+		onNone: () => step(model),
+		onSome: (map) => {
+			const next = Tiles.update(model.tiles, message, topologyOf(map))
+			const lifted = { ...model, tiles: next.model }
+			if (next.outMessage === undefined) return step(lifted)
+			const picked = ServiceMap.Message.PickedNode({ nodeId: next.outMessage.nodeId })
+			return withMapStep(lifted, ServiceMap.update(map, picked), context)
+		},
+	})
+
+/** Lays the tile board out for the map as it changes, once the Tiles view has been opened. */
+export const syncTiles = (result: Step): Step => {
+	const { model } = result
+	if (Option.isNone(model.map) || (model.view !== "tiles" && model.tiles.layoutKey === null)) return result
+	const tiles = Tiles.sync(model.tiles, topologyOf(model.map.value))
+	return tiles === model.tiles ? result : { ...result, model: { ...model, tiles } }
+}
+
+export const reload = (model: Model): Step => {
+	const refreshVersion = model.refreshVersion + 1
+	return step({ ...model, refreshVersion, isReloading: true }, [
+		CompleteServiceMapReloadSpin.make({ version: refreshVersion }),
+	])
+}
