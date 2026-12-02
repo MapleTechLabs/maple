@@ -78,7 +78,7 @@ export const AWS_RESOURCE_STATES: ReadonlyArray<readonly [string, AwsResourceAns
 	["loaded", ECS],
 	["charts-loading", { ...ECS, charts: false }],
 	["not-traced", { ...ECS, traced: { ok: [] } }],
-	["traced-loading", { ...ECS, traced: undefined }],
+	["traced-loading", { kind: ECS.kind, name: ECS.name, search: ECS.search, series: ECS.series }],
 	["traced-failed", { ...ECS, traced: { failed: FAILURE } }],
 	["failed", { ...ECS, series: { failed: FAILURE } }],
 	["no-data", { ...ECS, series: { ok: [] } }],

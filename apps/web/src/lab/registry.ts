@@ -1013,6 +1013,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/aws-resource",
+		title: "AWS resource",
+		description:
+			"One AWS resource (Effect UI) inside the real shell over fixture series, one state per `?item=`: every kind, traced, untraced and a failed traced read, the console link with and without an account, no region, no data, an unknown kind, loading, failing and charts still loading.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/aws",
 		title: "AWS infrastructure",
 		description:

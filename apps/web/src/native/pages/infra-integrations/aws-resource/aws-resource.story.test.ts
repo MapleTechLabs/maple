@@ -45,7 +45,7 @@ const drawn = (target: Target, points: ReadonlyArray<BucketPoint>) =>
 
 type Steps = Effect.Success<ReturnType<typeof entered>>
 
-const argsOf = (s: Steps, name: string): Record<string, unknown> | undefined => {
+const argsOf = (s: Pick<Steps, "queryInfo">, name: string): Record<string, unknown> | undefined => {
 	const args = Option.getOrUndefined(Arr.findFirst(s.queryInfo, (query) => query.name === name))?.args
 	return typeof args === "object" && args !== null ? { ...args } : undefined
 }

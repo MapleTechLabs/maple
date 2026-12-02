@@ -30,12 +30,7 @@ import {
 	perMinute,
 	tracedAs,
 } from "../../../../page/infra-integrations/aws/derive"
-import {
-	type BucketRow,
-	CHARTS,
-	type Figure,
-	figureOf,
-} from "../../../../page/infra-integrations/aws/resource/charts"
+import { type BucketRow, CHARTS, type Figure, figureOf } from "./charts"
 import type { TracedService } from "../../../../page/infra-integrations/kit/traced"
 import { AppRoute, hrefOf } from "../../../../route"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
