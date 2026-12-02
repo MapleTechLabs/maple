@@ -6,7 +6,7 @@ import type { DashboardDocument } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import { Component } from "@effect/ui"
 import { Story } from "@effect/ui/testing"
-import { Effect, Result, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Result, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
 import { BOARD, EDITOR, IMPORTED, VIEW_NOW, WITH_VARIABLES } from "../view-states"
@@ -45,7 +45,9 @@ const entered = (options: Enter = {}) =>
 type Scene = Effect.Success<ReturnType<typeof entered>>
 
 const navigated = (s: Scene) => {
-	const args = s.pending.find((entry) => entry.command.name === Navigate.key)?.command.args
+	const args = Option.getOrUndefined(
+		Arr.findFirst(s.pending, (entry) => entry.command.name === Navigate.key),
+	)?.command.args
 	s.resolve(Navigate, Component.noop)
 	return args
 }
