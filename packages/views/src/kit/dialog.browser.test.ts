@@ -48,6 +48,13 @@ const Host = Html.component({
 								.attrs({ id: "name", "aria-label": "Name" })
 								.value(model.name)
 								.on("input", ({ value }) => HostMessage.TypedName({ value })),
+							// A control with its own keydown handler, which takes only Space.
+							h.button
+								.attrs({ id: "toggle", type: "button" })
+								.on("keydown", ({ key }) =>
+									key === " " ? HostMessage.TypedName({ value: "toggled" }) : undefined,
+								)
+								.children("Toggle"),
 							DialogFooter(h, "dialog").children(
 								dialog.close(h.button.attr("id", "cancel")).children("Cancel"),
 							),
@@ -171,6 +178,17 @@ const TooltipHost = Html.component({
 					),
 			}),
 		),
+})
+
+test("Escape from a control with its own keydown handler still closes the dialog", async () => {
+	start("dialog")
+	await vi.waitFor(() => expect(byId("rename-trigger")).not.toBeNull())
+	byId("rename-trigger")?.click()
+	await vi.waitFor(() => expect(byId("toggle")).not.toBeNull())
+	const toggle = byId("toggle")
+	toggle?.focus()
+	press(toggle ?? document.body, "Escape")
+	await vi.waitFor(() => expect(byId("rename-portal")).toBeNull())
 })
 
 describe("tooltip in the browser", () => {

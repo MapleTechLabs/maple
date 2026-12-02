@@ -4,7 +4,7 @@ import { Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Kind, nestedPopups, popupId, triggerId } from "../ui/dialog"
-import { outsidePresses, strayEscapes } from "../ui/overlay/anchored"
+import { outsidePresses, unclaimedEscapes } from "../ui/overlay/anchored"
 import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "../ui/overlay/portal"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
 import { isPopupMounted, phaseOf, type Presence, type PresenceEvent, presenceEvents } from "./presence"
@@ -85,7 +85,7 @@ export const MountDialog = Mount.makeStream(
 					[
 						presenceEvents(popup, changes),
 						outsidePresses(popup, [nestedPopups(element)]).pipe(Stream.map(pressedOutside)),
-						strayEscapes(element).pipe(Stream.map(pressedEscape)),
+						unclaimedEscapes(element).pipe(Stream.map(pressedEscape)),
 					],
 					{ concurrency: "unbounded" },
 				)
