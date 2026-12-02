@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { DocsLink } from "@maple/views/kit/DocsLink"
+import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { cn } from "@maple/ui/lib/utils"
 import { cardButtonClass } from "@maple/views/ui/card-button"
 import { alertsHref, createHref } from "../../../../page/kit/alert-links"
@@ -9,7 +9,7 @@ import {
 	type AlertTemplate,
 	type AlertTemplateId,
 } from "../../../../page/alerts/shared/templates"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr } from "effect"
 import type { Html } from "@effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
@@ -80,7 +80,7 @@ export const alertsEmptyState = <M>(h: Html.H<M>, options: EmptyStateOptions<M>)
 			),
 			EmptyDescription(h).children(description),
 		),
-		options.canEdit ? [adminSteps(h, options, needsDestination)] : [DocsLink(h, "alertRules")],
+		options.canEdit ? [adminSteps(h, options, needsDestination)] : [PageDocsLink(h, "alertRules")],
 	)
 }
 
@@ -96,7 +96,7 @@ const adminSteps = <M>(h: Html.H<M>, options: EmptyStateOptions<M>, needsDestina
 				{ variant: "ghost", size: "sm", href: createHref({ serviceName: options.serviceName }) },
 				[Icon(h, "PlusIcon"), "Start from scratch"],
 			),
-			DocsLink(h, "alertRules"),
+			PageDocsLink(h, "alertRules"),
 		),
 	)
 
@@ -114,7 +114,7 @@ const destinationStep = <M>(h: Html.H<M>, onAddDestination: M | undefined) =>
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 					"Slack, Discord, PagerDuty, Telegram, email or a webhook. Rules notify these.",
 				),
-				DocsLink(h, "destinations", "Destination setup"),
+				PageDocsLink(h, "destinations", "Destination setup"),
 			),
 		onAddDestination === undefined
 			? LinkButton(h, { size: "sm", href: alertsHref({}, "routing") }, [
@@ -158,33 +158,43 @@ const templateTile = <M>(h: Html.H<M>, template: AlertTemplate, serviceName: str
 		)
 }
 
-const svgAttrs = <M>(h: Html.H<M>, entries: Readonly<Record<string, string>>) =>
-	Arr.map(
-		Rec.toEntries(entries),
-		([name, value]) => h.Attribute(name, value),
-		// EUI-TODO: h.Attribute outside an element's attribute list: move it onto the element's chain
-	)
-
-/** A steady signal below the dashed threshold a rule would place. */
+/**
+ * A steady signal below the dashed threshold a rule would place. Effect UI's SVG tags have no
+ * `<title>`: the figure is named by its `aria-label` alone.
+ */
 const quietMonitor = <M>(h: Html.H<M>) =>
 	h.div
 		.class("relative w-full max-w-[300px] overflow-hidden rounded-md border bg-surface-well p-4")
 		.children(
 			h.svg
-				// EUI-TODO: attributes `svgAttrs(h, { viewBox: "0 0 300 84", class: "w-full", role: "img", "aria-label": "No threshold is watching yet", })` are not a literal list; chain them by hand
+				.attrs({
+					viewBox: "0 0 300 84",
+					class: "w-full",
+					role: "img",
+					"aria-label": "No threshold is watching yet",
+				})
 				.children(
-					h.title("A steady signal running below an unset alert threshold"),
-					h.g
-						// EUI-TODO: attributes `svgAttrs(h, { class: "infra-ref-line" })` are not a literal list; chain them by hand
-						.children(
-							h.line,
-							// EUI-TODO: attributes `svgAttrs(h, { x1: "10", y1: "26", x2: "290", y2: "26", class: "stroke-primary", "stroke-width": "1.5", opacity: "0.55", })` are not a literal list; chain them by hand
-						),
-					h.polyline,
-					// EUI-TODO: attributes `svgAttrs(h, { points: "10,60 30,58 48,61 66,57 86,60 104,58 124,61 142,59 160,57 178,60 196,58 214,61 232,58 250,60 268,58 290,59", fill: "none", class: "stroke-muted-foreground", "stroke-width": "1.75", "stroke-linecap": "square", "stroke-linejoin": "round", opacity: "0.7", })` are not a literal list; chain them by hand
-					h.circle,
-					// EUI-TODO: attributes `svgAttrs(h, { cx: "290", cy: "59", r: "4", class: "fill-primary", opacity: "0.5" })` are not a literal list; chain them by hand
-					h.circle,
-					// EUI-TODO: attributes `svgAttrs(h, { cx: "290", cy: "59", r: "2.5", class: "fill-primary" })` are not a literal list; chain them by hand
+					h.g.attrs({ class: "infra-ref-line" }).children(
+						h.line.attrs({
+							x1: "10",
+							y1: "26",
+							x2: "290",
+							y2: "26",
+							class: "stroke-primary",
+							"stroke-width": "1.5",
+							opacity: "0.55",
+						}),
+					),
+					h.polyline.attrs({
+						points: "10,60 30,58 48,61 66,57 86,60 104,58 124,61 142,59 160,57 178,60 196,58 214,61 232,58 250,60 268,58 290,59",
+						fill: "none",
+						class: "stroke-muted-foreground",
+						"stroke-width": "1.75",
+						"stroke-linecap": "square",
+						"stroke-linejoin": "round",
+						opacity: "0.7",
+					}),
+					h.circle.attrs({ cx: "290", cy: "59", r: "4", class: "fill-primary", opacity: "0.5" }),
+					h.circle.attrs({ cx: "290", cy: "59", r: "2.5", class: "fill-primary" }),
 				),
 		)

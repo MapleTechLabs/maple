@@ -1,15 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { RowWarning } from "../../../kit/ChainConnector"
-import { GatedLinkButton } from "../../../kit/GatedControl"
-import { ListEmpty } from "../../../kit/ListEmpty"
+import { RowWarning, RowWarnings } from "../../../kit/ChainConnector"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
+import type { MenuEntry } from "@maple/views/kit/MenuView"
+import { GatedLinkButton, GatedMenuEntries } from "../../../kit/GatedControl"
+import { ListEmpty } from "../../../kit/ListEmpty"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
-import * as Menu from "@maple/views/ui/menu"
 import {
 	formatShiftEdge,
 	formatUntil,
@@ -18,16 +17,14 @@ import {
 } from "../../../../page/alerts/shared/oncall-schedules"
 import { memberImageOf, memberName } from "../../../../page/alerts/shared/org-members"
 import { coverageGapsText, departedText } from "../../../../page/alerts/shared/schedule-health"
-import { rowWarnings } from "../../../../page/kit/row-warning"
 import { HubMessage as Message } from "./messages"
-import { type Model } from "./model"
-import { DELETE_SCHEDULE_DIALOG_ID, scheduleMenuId } from "./update"
+import { type HubState as Model, listOf } from "./state"
+import { DELETE_SCHEDULE_DIALOG_ID, scheduleMenuId } from "./def"
 import { canManageOnCall } from "../../../../page/kit/session-grants"
-import { gatedEntries } from "../../../../page/kit/gated-controls"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { SectionHeading } from "@/native/kit/SectionHeading"
+import { SectionHeading } from "../../../kit/SectionHeading"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -82,12 +79,12 @@ const scheduleWarnings = (
 			onSome: (text) => [RowWarning(h, { icon: "UserIcon", text })],
 		}),
 	]
-	return warnings.length === 0 ? [] : [rowWarnings(h, warnings)]
+	return warnings.length === 0 ? [] : [RowWarnings(h, warnings)]
 }
 
 const scheduleRow = (h: H, model: Model, schedule: V2OnCallSchedule, nowMs: number) => {
 	const menuId = scheduleMenuId(schedule.id)
-	const entries: ReadonlyArray<MenuEntry> = [
+	const entries: ReadonlyArray<MenuEntry<Message>> = [
 		{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" },
 		{ _tag: "Separator" },
 		{
@@ -96,7 +93,7 @@ const scheduleRow = (h: H, model: Model, schedule: V2OnCallSchedule, nowMs: numb
 			label: "Delete",
 			icon: "TrashIcon",
 			variant: "destructive",
-			isDisabled: model.deletingScheduleId === schedule.id,
+			isDisabled: model.model.deletingScheduleId === schedule.id,
 		},
 	]
 	const handoff = Option.match(Option.fromNullishOr(schedule.on_call_now), {
@@ -143,11 +140,12 @@ const scheduleRow = (h: H, model: Model, schedule: V2OnCallSchedule, nowMs: numb
 						className: "hidden shrink-0 whitespace-nowrap sm:inline sm:w-36",
 					}).children(handoff),
 					RowActionsMenu(h, {
-						slotId: menuId,
-						model: model.menus[menuId] ?? Menu.init(menuId),
-						entries: gatedEntries(model, "oncall:manage", entries),
+						key: menuId,
+						id: menuId,
+						entries: GatedMenuEntries(model, "oncall:manage", entries),
 						label: `Actions for ${schedule.name}`,
-						toParentMessage: (message) => Message.GotRowMenuMessage({ menuId, message }),
+						onEmit: (event) =>
+							event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
 					}),
 					// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 				),
@@ -195,25 +193,17 @@ export const oncallTab = (h: H, model: Model, nowMs: number) => {
 				"Who is on call when. Later layers sit on top of earlier ones, and an override beats every layer.",
 			),
 		),
-		AsyncData.match(model.schedules.data, {
-			onIdle: () => loading,
-			onLoading: () => loading,
-			onFailure: (failure) =>
-				ErrorState(h, {
-					failure,
-					title: "Couldn't load on-call schedules",
-					onRetry: Message.ClickedRetrySchedules(),
-				}),
-			onRefreshing: (schedules) => schedulesList(h, model, schedules, nowMs),
-			onStale: ({ data }) => schedulesList(h, model, data, nowMs),
-			onSuccess: (schedules) => schedulesList(h, model, schedules, nowMs),
-		}),
+		model.schedules._tag === "Loading"
+			? loading
+			: model.schedules._tag === "Failed"
+				? ErrorState(h, {
+						failure: model.schedules.failure,
+						title: "Couldn't load on-call schedules",
+						onRetry: Message.ClickedRetrySchedules(),
+					})
+				: schedulesList(h, model, model.schedules.value, nowMs),
 	)
 }
-
-/** The org has a schedule: the header offers another. */
-export const hasSchedules = (model: Model): boolean =>
-	Option.exists(AsyncData.getData(model.schedules.data), (schedules) => schedules.length > 0)
 
 const stripItem = (h: H, model: Model, schedule: V2OnCallSchedule) =>
 	VStack(h, { gap: "1", shrink: true, className: "min-w-44 flex-1 basis-56" })
@@ -227,7 +217,7 @@ const stripItem = (h: H, model: Model, schedule: V2OnCallSchedule) =>
 
 /** "On call now": each schedule's current person, atop the inbox; nothing without schedules. */
 export const whoIsOnCallStrip = (h: H, model: Model): ReadonlyArray<View.Content<Message>> => {
-	const schedules = Option.getOrElse(AsyncData.getData(model.schedules.data), () => [])
+	const schedules = listOf(model.schedules)
 	return schedules.length === 0
 		? []
 		: [
@@ -252,32 +242,31 @@ export const deleteScheduleDialog = (h: H, model: Model) => {
 	const name = Option.getOrElse(
 		Option.map(
 			Arr.findFirst(
-				Option.getOrElse(AsyncData.getData(model.schedules.data), () => []),
-				(schedule) => schedule.id === model.confirmDeleteScheduleId,
+				listOf(model.schedules),
+				(schedule) => schedule.id === model.model.confirmDeleteScheduleId,
 			),
 			(schedule) => schedule.name,
 		),
 		() => "schedule",
 	)
 	return ConfirmDialog(h, {
-		slotId: DELETE_SCHEDULE_DIALOG_ID,
-		model: model.deleteScheduleDialog,
-		toParentMessage: (message) => Message.GotDeleteScheduleDialogMessage({ message }),
+		id: DELETE_SCHEDULE_DIALOG_ID,
+		open: model.model.confirmDeleteScheduleId !== null,
+		onClose: Message.ClosedDeleteDialog(),
 		// A long unbroken name wraps inside the dialog instead of running out of it.
 		title: [Typography(h, { className: "wrap-anywhere" }).children(`Delete ${name}?`)],
 		description: "Its overrides go with it. This cannot be undone.",
-		...(model.deleteScheduleError !== null && {
+		...(model.model.deleteScheduleError !== null && {
 			children: [
 				Alert(h, { variant: "crit", size: "sm" }).children(
 					Icon(h, "CircleXmarkIcon"),
 					AlertTitle(h).children("Couldn't delete schedule"),
-					AlertDescription(h).children(model.deleteScheduleError),
+					AlertDescription(h).children(model.model.deleteScheduleError),
 				),
 			],
 		}),
 		confirmLabel: "Delete schedule",
-		isPending: model.deletingScheduleId !== null,
+		isPending: model.model.deletingScheduleId !== null,
 		onConfirm: Message.ClickedConfirmDeleteSchedule(),
 	})
-	// EUI-TODO: confirmDialog is `ConfirmDialog(h, { id, open, onClose, ... })` from @maple/views/kit/ConfirmDialog now: a `Dialog` component the page opens with `open`, not a Dialog submodel
 }

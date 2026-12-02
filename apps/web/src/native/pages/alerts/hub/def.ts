@@ -198,3 +198,21 @@ export const HubDef = Html.component({
 })
 
 export type HubQueries = Parameters<Parameters<typeof HubDef.view>[0]>[0]["queries"]
+
+/**
+ * Row menu ids carry what they act on: `rule:<id>@<tag group>` (a rule is listed under each of
+ * its tags), `destination:<id>`, `monitor:<id>`, `chain:<id>`, `schedule:<id>`, `window:<id>`.
+ */
+export const ruleMenuId = (ruleId: string, groupKey: string) => `rule:${ruleId}@${groupKey}`
+export const destinationMenuId = (destinationId: string) => `destination:${destinationId}`
+export const monitorMenuId = (monitorId: string) => `monitor:${monitorId}`
+export const chainMenuId = (chainId: string) => `chain:${chainId}`
+export const scheduleMenuId = (scheduleId: string) => `schedule:${scheduleId}`
+export const windowMenuId = (windowId: string) => `window:${windowId}`
+
+export const DELETE_DESTINATION_DIALOG_ID = "alerts-delete-destination"
+export const DELETE_MONITOR_DIALOG_ID = "alerts-delete-monitor"
+export const DELETE_CHAIN_DIALOG_ID = "alerts-delete-chain"
+export const DELETE_SCHEDULE_DIALOG_ID = "alerts-delete-schedule"
+export const DELETE_WINDOW_DIALOG_ID = "alerts-delete-window"
+export const WINDOW_DIALOG_ID = "alerts-maintenance-window"

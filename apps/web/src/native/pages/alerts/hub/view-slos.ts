@@ -6,8 +6,7 @@ import { ListEmpty } from "../../../kit/ListEmpty"
 import { cn } from "@maple/ui/lib/utils"
 import { SLO_BURN_WINDOWS_MINUTES, windowLabel } from "@maple/domain/slo"
 import { pluralize } from "@maple/ui/lib/format"
-import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import { Array as Arr } from "effect"
 import { ROW_LINK_LIFT } from "@maple/views/ui/table"
 import { typographyClass } from "@maple/views/ui/typography"
 import { newSloHref, sloHref } from "../../../../page/alerts/shared/slo-commands"
@@ -28,9 +27,10 @@ import {
 	sliLabel,
 	sliTone,
 } from "../../../../page/alerts/shared/slo-derive"
-import { alertingState, budgetBar, toneText } from "../../../../page/alerts/shared/slo-view"
+import { BudgetBar, SloAlertingState, toneText } from "../../../kit/AlertMarks"
 import { HubMessage as Message } from "./messages"
-import { type Model, type SloListRow } from "./model"
+import type { SloListRow } from "../../../queries/alerts-hub"
+import type { HubState as Model } from "./state"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
@@ -81,8 +81,7 @@ const readout = (
 				value: "–",
 				label: "figures unavailable",
 				dot: "warn",
-				attributes: [h.Title("Couldn't read the SLOs' current figures. Reload to try again.")],
-			}),
+			}).attr("title", "Couldn't read the SLOs' current figures. Reload to try again."),
 		]
 	}
 	const burning = Arr.filter(rows, (row) => isBurning(row, model.incidents ?? []))
@@ -94,18 +93,15 @@ const readout = (
 			value: String(burning.length),
 			label: "burning",
 			dot: burning.length > 0 ? "crit" : undefined,
-			attributes:
-				burning.length === 0
-					? []
-					: [
-							h.Title(
-								Arr.join(
-									Arr.map(burning, (row) => row.slo.name),
-									", ",
-								),
-							),
-						],
-		}),
+		}).attr(
+			"title",
+			burning.length === 0
+				? undefined
+				: Arr.join(
+						Arr.map(burning, (row) => row.slo.name),
+						", ",
+					),
+		),
 		ToolbarStat(h, {
 			value: String(spent.length),
 			label: "out of budget",
@@ -118,8 +114,7 @@ const readout = (
 					ToolbarStat(h, {
 						value: String(silent.length),
 						label: "without data",
-						attributes: [h.Title(NO_DATA_HINT)],
-					}),
+					}).attr("title", NO_DATA_HINT),
 				]),
 	]
 }
@@ -180,7 +175,7 @@ const sloRow = (h: H, model: Model, row: SloListRow) => {
 			TableCell(h).children(
 				status === null
 					? dash(h)
-					: budgetBar(h, budgetLeft(status), {
+					: BudgetBar(h, budgetLeft(status), {
 							className: ROW_LINK_LIFT,
 							tone: budgetToneOf(slo, status),
 						}),
@@ -194,7 +189,7 @@ const sloRow = (h: H, model: Model, row: SloListRow) => {
 							tone: toneText(burnTone(slo, burn)),
 						}).children(formatBurn(burn)),
 			),
-			TableCell(h, WIDE_ONLY).children(alertingState(h, slo, model.incidents ?? [])),
+			TableCell(h, WIDE_ONLY).children(SloAlertingState(h, slo, model.incidents ?? [])),
 		)
 }
 
@@ -220,26 +215,24 @@ const slosTable = (h: H, model: Model, rows: ReadonlyArray<SloListRow>) =>
 	)
 
 export const slosTab = (h: H, model: Model) => {
-	const data = model.slos.data
-	if (AsyncData.isFailure(data))
+	const read = model.slos
+	if (read._tag === "Failed")
 		return ErrorState(h, {
-			failure: data.error,
+			failure: read.failure,
 			title: "Couldn't load SLOs",
 			onRetry: Message.ClickedRetrySlos(),
 			className: "py-12",
 		})
-	return Option.match(AsyncData.getData(data), {
-		onNone: () =>
-			VStack(h, { gap: "4" }).children(
-				Skeleton(h, { className: "h-9 w-2/3" }),
-				Skeleton(h, { className: "h-64 w-full" }),
-			),
-		onSome: (rows) =>
-			rows.length === 0
-				? slosEmptyState(h, model, model.search.serviceName)
-				: VStack(h, { gap: "4", className: "@container/slos" }).children(
-						ListToolbar(h, { className: "pb-0", trailing: readout(h, model, rows) }),
-						slosTable(h, model, rows),
-					),
-	})
+	if (read._tag === "Loading")
+		return VStack(h, { gap: "4" }).children(
+			Skeleton(h, { className: "h-9 w-2/3" }),
+			Skeleton(h, { className: "h-64 w-full" }),
+		)
+	const rows = read.value
+	return rows.length === 0
+		? slosEmptyState(h, model, model.props.search.serviceName)
+		: VStack(h, { gap: "4", className: "@container/slos" }).children(
+				ListToolbar(h, { className: "pb-0", trailing: readout(h, model, rows) }),
+				slosTable(h, model, rows),
+			)
 }

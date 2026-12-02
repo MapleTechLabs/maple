@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { GatedLinkButton, GatedSwitch } from "../../../kit/GatedControl"
-import { DocsLink } from "@maple/views/kit/DocsLink"
+import { GatedLinkButton, GatedMenuEntries, GatedSwitch } from "../../../kit/GatedControl"
+import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { AlertDeliveryEventDocument, AlertDestinationDocument } from "@maple/domain/http"
 import { pluralize } from "@maple/ui/lib/format"
@@ -14,24 +14,21 @@ import {
 	formatAlertTime,
 	groupDeliveryEventsByDay,
 } from "@maple/web-data/alerts/form-utils"
-import { AsyncData } from "foldkit"
-import * as Menu from "@maple/views/ui/menu"
 import { destinationProvider, providerLogo } from "../../../../page/alerts/shared/providers"
 import { createHref } from "../../../../page/kit/alert-links"
 import { HubMessage as Message } from "./messages"
-import { type Model } from "./model"
-import { destinationMenuId } from "./update"
+import { type HubState as Model, listOf } from "./state"
+import { destinationMenuId } from "./def"
 import { chainsSection } from "./view-chains"
 import { typographyClass } from "@maple/views/ui/typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, Option } from "effect"
-import { canManageAlerts } from "../../../../page/kit/session-grants"
-import { gatedEntries } from "../../../../page/kit/gated-controls"
+import { canManageAlerts } from "./state"
 import type { Html } from "@effect/ui/html"
-import { GatedControl } from "@/native/kit/GatedControl"
-import { RelativeTime } from "@/native/kit/RelativeTime"
-import { SectionHeading } from "@/native/kit/SectionHeading"
+import { GatedControl } from "../../../kit/GatedControl"
+import { RelativeTime } from "../../../kit/RelativeTime"
+import { SectionHeading } from "../../../kit/SectionHeading"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { Badge, Separator } from "@maple/views/kit/Display"
@@ -130,7 +127,7 @@ const destinationsSection = (
 						Message.ClickedNewDestination(),
 					),
 				),
-				DocsLink(h, "destinations"),
+				PageDocsLink(h, "destinations"),
 			),
 		)
 	return BorderedBox(h, { overflow: "hidden", className: DESTINATION_LIST_CONTAINER }).children(
@@ -190,7 +187,7 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 			? `Maple stopped delivering here after repeated failures: ${destination.disabledReason}`
 			: destination.lastTestError
 	const menuId = destinationMenuId(destination.id)
-	const entries: ReadonlyArray<MenuEntry> = [
+	const entries: ReadonlyArray<MenuEntry<Message>> = [
 		{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" },
 		{ _tag: "Separator" },
 		{
@@ -199,7 +196,7 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 			label: "Delete",
 			icon: "TrashIcon",
 			variant: "destructive",
-			isDisabled: model.deletingDestinationIds.includes(destination.id),
+			isDisabled: model.model.deletingDestinationIds.includes(destination.id),
 		},
 	]
 	return h.li
@@ -217,7 +214,7 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 							size: 28,
 							isBare: true,
 							className: hstackClass({ className: "shrink-0" }),
-							isLogoBroken: model.brokenLogos.includes(destination.type),
+							isLogoBroken: model.model.brokenLogos.includes(destination.type),
 							onLogoError: Message.FailedLoadProviderLogo({ type: destination.type }),
 						}),
 						h.div.class("min-w-0").children(
@@ -275,17 +272,18 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 								size: "sm",
 								variant: "outline",
 								isDisabled,
-								isLoading: model.testingDestinationIds.includes(destination.id),
+								isLoading: model.model.testingDestinationIds.includes(destination.id),
 							},
 							[Icon(h, "CheckIcon"), "Test"],
 						).on("click", Message.ClickedTestDestination({ destinationId: destination.id })),
 					),
 					RowActionsMenu(h, {
-						slotId: menuId,
-						model: model.menus[menuId] ?? Menu.init(menuId),
-						entries: gatedEntries(model, "alerts:manage", entries),
+						key: menuId,
+						id: menuId,
+						entries: GatedMenuEntries(model, "alerts:manage", entries),
 						label: `Actions for ${destination.name}`,
-						toParentMessage: (message) => Message.GotRowMenuMessage({ menuId, message }),
+						onEmit: (event) =>
+							event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
 					}),
 					// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 				),
@@ -373,7 +371,7 @@ const logTable = (
 					{ variant: "outline", size: "sm", href: createHref({}) },
 					["Create an alert rule"],
 				),
-				DocsLink(h, "destinations"),
+				PageDocsLink(h, "destinations"),
 			),
 		)
 	const groups = groupDeliveryEventsByDay(events, inputs.timeZone, inputs.nowMs)
@@ -445,7 +443,7 @@ const logRow = (h: H, model: Model, inputs: RoutingInputs, event: AlertDeliveryE
 					size: 32,
 					isBare: true,
 					className: hstackClass({ className: "shrink-0" }),
-					isLogoBroken: model.brokenLogos.includes(event.destinationType),
+					isLogoBroken: model.model.brokenLogos.includes(event.destinationType),
 					onLogoError: Message.FailedLoadProviderLogo({ type: event.destinationType }),
 				}),
 				Typography(h, { weight: "medium", truncate: true }).children(event.destinationName),

@@ -21,20 +21,17 @@ import {
 } from "@maple/web-data/alerts/overview-derive"
 import { type DerivedRuleStatus, worstState } from "@maple/web-data/alerts/rule-status"
 import { groupByTag, type TagGroup, UNTAGGED_KEY } from "@maple/web-data/alerts/tag-grouping"
-import { createKeyedLazy } from "foldkit/html"
-import * as Menu from "@maple/views/ui/menu"
-import type { MenuEntry } from "@maple/views/ui/menu-view"
+import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { ROW_LINK_LIFT } from "@maple/views/ui/table"
 import { HEADROOM_FILL } from "../../../../page/alerts/shared/headroom-tone"
 import { ruleHref } from "../../../../page/kit/alert-links"
 import { HubMessage as Message, type RuleBucket } from "./messages"
-import { type Model } from "./model"
-import { ruleMenuId } from "./update"
-import { Equal } from "effect"
+import { ruleMenuId } from "./def"
+import type { HubState } from "./state"
 import { typographyClass } from "@maple/views/ui/typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr, String as Str } from "effect"
-import { gatedEntries } from "../../../../page/kit/gated-controls"
+import { GatedMenuEntries } from "../../../kit/GatedControl"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -93,7 +90,9 @@ export type RulesTabInputs = Readonly<{
 	emptyState: View.Content<Message>
 }>
 
-const rulesTabBody = (h: H, model: Model, inputs: RulesTabInputs, rendered: Set<string>) => {
+/** The Rules section: the filters, the rules grouped by tag, and each one's headroom and history. */
+export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
+	const model = s.model
 	const { data, destinations, status } = inputs
 	const { rules, derivedByRuleId, incidentsByRule, timelineRange } = data
 	const now = timelineRange.max
@@ -103,8 +102,9 @@ const rulesTabBody = (h: H, model: Model, inputs: RulesTabInputs, rendered: Set<
 		Arr.map(rules, (rule) => [rule.id, ruleBucket(derivedByRuleId.get(rule.id))]),
 	)
 	const bucketCounts = new Map<RuleBucket, number>()
-	for (const bucket of bucketByRuleId.values())
+	Arr.forEach(Arr.fromIterable(bucketByRuleId.values()), (bucket) => {
 		bucketCounts.set(bucket, (bucketCounts.get(bucket) ?? 0) + 1)
+	})
 	const cutoff = now - FIRED_WINDOW_DAYS * DAY_MS
 	const firedByRuleId = new Map(
 		Arr.map(rules, (rule) => [
@@ -135,8 +135,7 @@ const rulesTabBody = (h: H, model: Model, inputs: RulesTabInputs, rendered: Set<
 
 	const rowOf = (rule: AlertRuleDocument, groupKey: string) => {
 		const menuId = ruleMenuId(rule.id, groupKey)
-		rendered.add(menuId)
-		const inputs = stableRowInputs(menuId, {
+		const row: RowInputs = {
 			rule,
 			derived: derivedByRuleId.get(rule.id),
 			bucket: bucketByRuleId.get(rule.id) ?? "healthy",
@@ -155,14 +154,14 @@ const rulesTabBody = (h: H, model: Model, inputs: RulesTabInputs, rendered: Set<
 			}),
 			fired: firedByRuleId.get(rule.id) ?? 0,
 			menuId,
-			menuEntries: gatedEntries(
-				model,
+			menuEntries: GatedMenuEntries(
+				s,
 				"alerts:manage",
 				ruleMenuEntries(rule, model.togglingRuleId !== null),
 				["open"],
 			),
-		})
-		return lazyRuleRow(menuId, ruleRow, [h, inputs, model.menus[menuId]])
+		}
+		return ruleRow(h, row)
 	}
 
 	return h.div.class("space-y-4").children(
@@ -185,14 +184,14 @@ const rulesTabBody = (h: H, model: Model, inputs: RulesTabInputs, rendered: Set<
 				),
 			),
 			trailing: [
-				ToolbarCount(h, [
+				ToolbarCount(h).children(
 					countLabel(rules.length, "rule"),
 					" · ",
 					String(totalFired),
 					" fired in ",
 					String(FIRED_WINDOW_DAYS),
 					"d",
-				]),
+				),
 			],
 		}),
 		model.hasToggleFailed
@@ -303,32 +302,11 @@ type RowInputs = Readonly<{
 	fired: number
 	/** A rule with several tags is listed once per tag: its menu is one per row. */
 	menuId: string
-	menuEntries: ReadonlyArray<MenuEntry>
+	menuEntries: ReadonlyArray<MenuEntry<Message>>
 }>
 
-// Live updates and the clock rebuild every row's inputs as new objects. A row whose inputs are
-// structurally unchanged keeps the previous object, so its keyed slot reuses the row's tree.
-// Holds only the rows of the latest render: `rulesTab` drops the rest after each pass.
-const lastRowInputs = new Map<string, RowInputs>()
-const stableRowInputs = (key: string, next: RowInputs): RowInputs => {
-	const previous = lastRowInputs.get(key)
-	if (previous !== undefined && Equal.equals(previous, next)) return previous
-	lastRowInputs.set(key, next)
-	return next
-}
-
-export const rulesTab = (h: H, model: Model, inputs: RulesTabInputs) => {
-	const rendered = new Set<string>()
-	const tree = rulesTabBody(h, model, inputs, rendered)
-	Arr.forEach(Arr.fromIterable(lastRowInputs.keys()), (key) => {
-		if (!rendered.has(key)) lastRowInputs.delete(key)
-	})
-	return tree
-}
-const lazyRuleRow = createKeyedLazy()
-
 /** The row menu: open, and enable or disable unless it is the default anomaly rule. */
-const ruleMenuEntries = (rule: AlertRuleDocument, isToggling: boolean): ReadonlyArray<MenuEntry> => [
+const ruleMenuEntries = (rule: AlertRuleDocument, isToggling: boolean): ReadonlyArray<MenuEntry<Message>> => [
 	{ _tag: "Item", value: "open", label: "Open rule" },
 	// The default anomaly rule stays on: anomaly detection itself is what turns it off.
 	...(isDefaultAnomalyRule(rule)
@@ -343,7 +321,7 @@ const ruleMenuEntries = (rule: AlertRuleDocument, isToggling: boolean): Readonly
 			]),
 ]
 
-const ruleRow = (h: H, row: RowInputs, menu: Menu.Model | undefined) => {
+const ruleRow = (h: H, row: RowInputs) => {
 	const { rule, menuId } = row
 	const isDefault = isDefaultAnomalyRule(rule)
 	return GridListRow(h, { key: rule.id, grid: ROW_GRID }, [
@@ -387,13 +365,13 @@ const ruleRow = (h: H, row: RowInputs, menu: Menu.Model | undefined) => {
 			.children(String(row.fired)),
 		h.span.class(ROW_LINK_LIFT).children(
 			RowActionsMenu(h, {
-				slotId: menuId,
-				model: menu ?? Menu.init(menuId),
+				key: menuId,
+				id: menuId,
 				entries: row.menuEntries,
 				label: `Actions for ${rule.name}`,
-				toParentMessage: (message) => Message.GotRowMenuMessage({ menuId, message }),
+				onEmit: (event) =>
+					event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
 			}),
-			// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 		),
 	])
 }

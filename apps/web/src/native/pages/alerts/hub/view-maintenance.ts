@@ -1,13 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { GatedSwitch } from "../../../kit/GatedControl"
+import { GatedMenuEntries, GatedSwitch } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"
-import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
-import * as Menu from "@maple/views/ui/menu"
 import {
 	excludesBaselines,
 	isEndedOnce,
@@ -18,12 +15,12 @@ import {
 } from "../../../../page/alerts/shared/maintenance-windows"
 import { silenceScopeParts } from "../../../../page/alerts/shared/silences"
 import { HubMessage as Message } from "./messages"
-import { type Model } from "./model"
-import { windowMenuId } from "./update"
-import { canManageAlerts } from "../../../../page/kit/session-grants"
-import { gatedEntries } from "../../../../page/kit/gated-controls"
+import type { MenuEntry } from "@maple/views/kit/MenuView"
+import { type HubState as Model } from "./state"
+import { windowMenuId } from "./def"
+import { canManageAlerts } from "./state"
 import type { Html } from "@effect/ui/html"
-import { GatedControl } from "@/native/kit/GatedControl"
+import { GatedControl } from "../../../kit/GatedControl"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
@@ -67,7 +64,7 @@ const scopeText = (model: Model, window: V2AlertMaintenanceWindow): string => {
 
 const rowMenu = (h: H, model: Model, window: V2AlertMaintenanceWindow) => {
 	const menuId = windowMenuId(window.id)
-	const entries: ReadonlyArray<MenuEntry> = [
+	const entries: ReadonlyArray<MenuEntry<Message>> = [
 		{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" },
 		{ _tag: "Separator" },
 		{
@@ -76,17 +73,17 @@ const rowMenu = (h: H, model: Model, window: V2AlertMaintenanceWindow) => {
 			label: "Delete",
 			icon: "TrashIcon",
 			variant: "destructive",
-			isDisabled: model.deletingWindowId === window.id,
+			isDisabled: model.model.deletingWindowId === window.id,
 		},
 	]
 	return RowActionsMenu(h, {
-		slotId: menuId,
-		model: model.menus[menuId] ?? Menu.init(menuId),
-		entries: gatedEntries(model, "alerts:manage", entries),
+		key: menuId,
+		id: menuId,
+		entries: GatedMenuEntries(model, "alerts:manage", entries),
 		label: `Actions for ${window.name}`,
-		toParentMessage: (message) => Message.GotRowMenuMessage({ menuId, message }),
+		onEmit: (event) =>
+			event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
 	})
-	// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 }
 
 /** One window: name and markers, its schedule, what it covers and when it next runs. */
@@ -146,7 +143,7 @@ export const windowRow = (
 							isDisabled:
 								isEnded ||
 								!canManageAlerts(model) ||
-								model.togglingWindowIds.includes(window.id),
+								model.model.togglingWindowIds.includes(window.id),
 							ariaLabel: window.enabled ? `Disable ${window.name}` : `Enable ${window.name}`,
 							onToggle: Message.ClickedToggleWindow({ windowId: window.id }),
 						}),
@@ -167,7 +164,7 @@ const windowsEmpty = (h: H, model: Model) =>
 		],
 		actions: [
 			GatedControl(h, model, "alerts:manage", (isLocked) =>
-				Button(h, { size: "sm", isDisabled: isLocked || model.nowMs === null }, [
+				Button(h, { size: "sm", isDisabled: isLocked || model.model.nowMs === null }, [
 					Icon(h, "PlusIcon"),
 					"Create window",
 				]).on("click", Message.ClickedNewWindow()),
@@ -189,54 +186,21 @@ const windowsList = (
 				),
 			)
 
-export const hasWindows = (model: Model): boolean =>
-	Option.exists(AsyncData.getData(model.windows.data), (windows) => windows.length > 0)
-
 /** The Maintenance tab: the windows, or their empty, loading or failed state. */
 export const maintenanceTab = (h: H, model: Model, nowMs: number, timeZone: string) => {
-	const loading = VStack(h, { gap: "3" }).children(
-		Skeleton(h, { className: "h-20 w-full" }),
-		Skeleton(h, { className: "h-20 w-full" }),
-	)
+	const read = model.windows
 	const options = { nowMs, timeZone }
-	return AsyncData.match(model.windows.data, {
-		onIdle: () => loading,
-		onLoading: () => loading,
-		onFailure: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load maintenance windows",
-				onRetry: Message.ClickedRetryWindows(),
-				className: "py-12",
-			}),
-		onRefreshing: (windows) => windowsList(h, model, windows, options),
-		onStale: ({ data }) => windowsList(h, model, data, options),
-		onSuccess: (windows) => windowsList(h, model, windows, options),
-	})
-}
-
-/** "Delete {window}?": ends a running occurrence and drops the ones ahead. */
-export const deleteWindowDialog = (h: H, model: Model) => {
-	const name = Option.getOrElse(
-		Option.map(
-			Arr.findFirst(
-				Option.getOrElse(AsyncData.getData(model.windows.data), () => []),
-				(window) => window.id === model.confirmDeleteWindowId,
-			),
-			(window) => window.name,
-		),
-		() => "maintenance window",
-	)
-	return ConfirmDialog(h, {
-		slotId: "alerts-delete-window",
-		model: model.deleteWindowDialog,
-		toParentMessage: (message) => Message.GotDeleteWindowDialogMessage({ message }),
-		title: `Delete ${name}?`,
-		description:
-			"An occurrence in progress ends now and the ones ahead are dropped. Past occurrences stay listed as ended silences.",
-		confirmLabel: "Delete window",
-		isPending: model.deletingWindowId !== null,
-		onConfirm: Message.ClickedConfirmDeleteWindow(),
-	})
-	// EUI-TODO: confirmDialog is `ConfirmDialog(h, { id, open, onClose, ... })` from @maple/views/kit/ConfirmDialog now: a `Dialog` component the page opens with `open`, not a Dialog submodel
+	return read._tag === "Loading"
+		? VStack(h, { gap: "3" }).children(
+				Skeleton(h, { className: "h-20 w-full" }),
+				Skeleton(h, { className: "h-20 w-full" }),
+			)
+		: read._tag === "Failed"
+			? ErrorState(h, {
+					failure: read.failure,
+					title: "Couldn't load maintenance windows",
+					onRetry: Message.ClickedRetryWindows(),
+					className: "py-12",
+				})
+			: windowsList(h, model, read.value, options)
 }

@@ -3,13 +3,10 @@
 import { ListToolbar, ToolbarStat } from "../../../kit/ListToolbar"
 import { GatedLinkButton } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"
-import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
-import * as Menu from "@maple/views/ui/menu"
 import { nativeOption } from "@maple/views/ui/native-select"
 import { ROW_LINK_LIFT } from "@maple/views/ui/table"
 import { monitorHref, newMonitorHref } from "../../../../page/kit/uptime/commands"
@@ -27,10 +24,13 @@ import {
 	type UptimeMonitor,
 	uptimeShare,
 } from "../../../../page/kit/uptime/derive"
-import { recentChecksStrip, uptimeStatusChip, uptimeStatusSquare } from "../../../../page/kit/uptime/view"
+import { UptimeStatusSquare } from "../../../kit/AlertMarks"
+import { RecentChecksStrip, UptimeStatusChip } from "../../../kit/UptimeParts"
 import { HubMessage as Message } from "./messages"
-import { type Model, type UptimeKindFilter } from "./model"
-import { monitorMenuId } from "./update"
+import type { MenuEntry } from "@maple/views/kit/MenuView"
+import { monitorMenuId } from "./def"
+import type { UptimeKindFilter } from "./messages"
+import type { HubState as Model } from "./state"
 import {
 	groupMonitors,
 	type MonitorGroup,
@@ -39,7 +39,7 @@ import {
 	type ServiceNamespaces,
 } from "./uptime-groups"
 import { typographyClass } from "@maple/views/ui/typography"
-import { gatedEntries } from "../../../../page/kit/gated-controls"
+import { GatedMenuEntries } from "../../../kit/GatedControl"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
@@ -111,8 +111,7 @@ const readout = (h: H, monitors: ReadonlyArray<UptimeMonitor>): ReadonlyArray<Vi
 			label: "down",
 			dot: summary.down > 0 ? "crit" : undefined,
 			// The rows sort down first; the tooltip names them without a scroll.
-			attributes: downNames.length === 0 ? [] : [h.Title(Arr.join(downNames, ", "))],
-		}),
+		}).attr("title", downNames.length === 0 ? undefined : Arr.join(downNames, ", ")),
 		ToolbarStat(h, {
 			value: formatShare(summary.share),
 			label: "uptime, recent checks",
@@ -133,7 +132,7 @@ const statusSegments = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonito
 	return SegmentedSelect(h, {
 		ariaLabel: "Monitor status",
 		size: "sm",
-		value: model.uptimeStatus,
+		value: model.model.uptimeStatus,
 		onChange: (filter) => Message.ClickedUptimeStatus({ filter }),
 		options: Arr.map(options, (option) => ({
 			value: option.value,
@@ -150,7 +149,7 @@ const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonitor>) =>
 		trailing: [
 			SearchInput(h, {
 				id: "uptime-filter",
-				value: model.uptimeQuery,
+				value: model.model.uptimeQuery,
 				placeholder: "Filter monitors…",
 				ariaLabel: "Filter monitors by name or target",
 				onInput: (value) => Message.ChangedUptimeQuery({ value }),
@@ -159,11 +158,11 @@ const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonitor>) =>
 			}),
 			NativeSelect(
 				h,
-				{ size: "sm", className: "w-36", defaultValue: model.uptimeKind },
+				{ size: "sm", className: "w-36", defaultValue: model.model.uptimeKind },
 				Arr.map(KIND_FILTERS, (kind) => nativeOption(kind.value, kind.label)),
 			)
 				.attr("aria-label", "Monitor type")
-				.key(`uptime-kind-${model.uptimeKind}`)
+				.key(`uptime-kind-${model.model.uptimeKind}`)
 				.on("change", ({ value }) =>
 					Message.ChangedUptimeKind({ kind: isKindFilter(value) ? value : "all" }),
 				),
@@ -173,27 +172,27 @@ const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonitor>) =>
 
 const rowMenu = (h: H, model: Model, monitor: UptimeMonitor) => {
 	const menuId = monitorMenuId(monitor.id)
-	const entries: ReadonlyArray<MenuEntry> = [
+	const entries: ReadonlyArray<MenuEntry<Message>> = [
 		{
 			_tag: "Item",
 			value: "toggle",
 			label: monitor.enabled ? "Pause" : "Resume",
 			icon: monitor.enabled ? "MediaPauseIcon" : "MediaPlayIcon",
-			isDisabled: model.togglingMonitorIds.includes(monitor.id),
+			isDisabled: model.model.togglingMonitorIds.includes(monitor.id),
 		},
 		{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" },
 		{ _tag: "Separator" },
 		{ _tag: "Item", value: "delete", label: "Delete", icon: "TrashIcon", variant: "destructive" },
 	]
 	return RowActionsMenu(h, {
-		slotId: menuId,
-		model: model.menus[menuId] ?? Menu.init(menuId),
-		entries: gatedEntries(model, "uptime_monitors:manage", entries),
+		key: menuId,
+		id: menuId,
+		entries: GatedMenuEntries(model, "uptime_monitors:manage", entries),
 		label: `Actions for ${monitor.name}`,
 		className: ROW_LINK_LIFT,
-		toParentMessage: (message) => Message.GotRowMenuMessage({ menuId, message }),
+		onEmit: (event) =>
+			event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
 	})
-	// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 }
 
 const PERCENTILE_COLUMNS = [
@@ -235,7 +234,7 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number) =
 			h.div.class(ROW_GRID).children(
 				HStack(h, { gap: "3", align: "start", shrink: true }).children(
 					HStack(h, { align: "center", as: "span", className: "h-5 shrink-0" }).children(
-						uptimeStatusSquare(h, monitor),
+						UptimeStatusSquare(h, monitor),
 					),
 					h.div.class("min-w-0").children(
 						HStack(h, { gap: "2", shrink: true }).children(
@@ -247,7 +246,7 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number) =
 									truncate: true,
 								}),
 							}).children(monitor.name),
-							displayStatus(monitor) === "up" ? [] : [uptimeStatusChip(h, monitor, nowMs)],
+							displayStatus(monitor) === "up" ? [] : [UptimeStatusChip(h, monitor, nowMs)],
 						),
 						Typography(h, {
 							size: "xs",
@@ -260,7 +259,7 @@ const monitorRow = (h: H, model: Model, monitor: UptimeMonitor, nowMs: number) =
 				),
 				h.div
 					.class(cn("min-w-0", WIDE_ONLY))
-					.children(recentChecksStrip(h, { recent, slots: RECENT_SLOTS, isMuted: isPaused })),
+					.children(RecentChecksStrip(h, { recent, slots: RECENT_SLOTS, isMuted: isPaused })),
 				Typography(h, { size: "xs", numeric: true, className: "text-right" }).children(
 					isPaused ? "–" : formatShare(uptimeShare(recent)),
 				),
@@ -332,8 +331,8 @@ const loaded = (
 	nowMs: number,
 	pinnedNamespace: string | null,
 ) => {
-	if (all.length === 0) return uptimeEmptyState(h, model, model.search.serviceName)
-	const namespaces = AsyncData.getData(model.serviceNamespaces.data)
+	if (all.length === 0) return uptimeEmptyState(h, model, model.props.search.serviceName)
+	const namespaces = model.namespaces._tag === "Loaded" ? Option.some(model.namespaces.value) : Option.none()
 	const monitors = scoped(all, namespaces, pinnedNamespace)
 	if (monitors.length === 0)
 		return FilteredEmpty(h, {
@@ -343,9 +342,9 @@ const loaded = (
 	const rows = Arr.filter(
 		monitors,
 		(monitor) =>
-			matchesStatus(monitor, model.uptimeStatus) &&
-			(model.uptimeKind === "all" || monitor.kind === model.uptimeKind) &&
-			matchesQuery(monitor, model.uptimeQuery, nowMs),
+			matchesStatus(monitor, model.model.uptimeStatus) &&
+			(model.model.uptimeKind === "all" || monitor.kind === model.model.uptimeKind) &&
+			matchesQuery(monitor, model.model.uptimeQuery, nowMs),
 	)
 	return VStack(h, { gap: "4" }).children(
 		toolbar(h, model, monitors),
@@ -372,18 +371,15 @@ const loaded = (
 }
 
 export const uptimeTab = (h: H, model: Model, nowMs: number, pinnedNamespace: string | null) => {
-	const data = model.monitors.data
-	if (AsyncData.isFailure(data))
+	const read = model.monitors
+	if (read._tag === "Failed")
 		return ErrorState(h, {
-			failure: data.error,
+			failure: read.failure,
 			title: "Couldn't load monitors",
 			onRetry: Message.ClickedRetryMonitors(),
 			className: "py-12",
 		})
-	return Option.match(AsyncData.getData(data), {
-		onNone: () => loadingState(h),
-		onSome: (monitors) => loaded(h, model, monitors, nowMs, pinnedNamespace),
-	})
+	return read._tag === "Loading" ? loadingState(h) : loaded(h, model, read.value, nowMs, pinnedNamespace)
 }
 
 const loadingState = (h: H) =>
@@ -392,25 +388,3 @@ const loadingState = (h: H) =>
 		Skeleton(h, { className: "h-64 w-full" }),
 	)
 
-export const deleteMonitorDialog = (h: H, model: Model) => {
-	const monitors = AsyncData.getOrElse(model.monitors.data, () => [])
-	const targetName = Option.getOrElse(
-		Option.flatMapNullishOr(
-			Arr.findFirst(monitors, (monitor) => monitor.id === model.confirmDeleteMonitorId),
-			(monitor) => monitor.name,
-		),
-		() => "monitor",
-	)
-	return ConfirmDialog(h, {
-		slotId: "alerts-delete-monitor",
-		model: model.deleteMonitorDialog,
-		toParentMessage: (message) => Message.GotDeleteMonitorDialogMessage({ message }),
-		title: `Delete ${targetName}?`,
-		description:
-			"Maple stops checking it and its incidents close. Recorded check traces stay. This cannot be undone.",
-		confirmLabel: "Delete monitor",
-		isPending: model.deletingMonitorId !== null,
-		onConfirm: Message.ClickedConfirmDeleteMonitor(),
-	})
-	// EUI-TODO: confirmDialog is `ConfirmDialog(h, { id, open, onClose, ... })` from @maple/views/kit/ConfirmDialog now: a `Dialog` component the page opens with `open`, not a Dialog submodel
-}

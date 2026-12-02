@@ -1,18 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { RowWarning } from "../../../kit/ChainConnector"
-import { GatedLinkButton } from "../../../kit/GatedControl"
+import { GatedLinkButton, GatedMenuEntries } from "../../../kit/GatedControl"
 import { ListEmpty } from "../../../kit/ListEmpty"
-import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { AlertDestinationId } from "@maple/domain/http"
 import type { V2EscalationChain } from "@maple/domain/http/v2"
 import { pluralize } from "@maple/ui/lib/format"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
-import * as Menu from "@maple/views/ui/menu"
-import { chainDeleteConfirm } from "../../../../page/alerts/shared/chain-delete-confirm"
+import { chainDeleteConfirm } from "../../../kit/ChainDeleteConfirm"
+import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
+import type { MenuEntry } from "@maple/views/kit/MenuView"
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import {
 	cannotRespondCountText,
 	chainHref,
@@ -21,12 +21,12 @@ import {
 } from "../../../../page/alerts/shared/escalation-chains"
 import { memberName } from "../../../../page/alerts/shared/org-members"
 import { HubMessage as Message } from "./messages"
-import { type Model } from "./model"
-import { chainMenuId, chainRuleNames } from "./update"
+import { type HubState as Model, listOf } from "./state"
+import { chainInUseMessage, chainRuleNames } from "./chains"
+import { chainMenuId, DELETE_CHAIN_DIALOG_ID } from "./def"
 import { canManageOnCall } from "../../../../page/kit/session-grants"
-import { gatedEntries } from "../../../../page/kit/gated-controls"
 import type { Html } from "@effect/ui/html"
-import { SectionHeading } from "@/native/kit/SectionHeading"
+import { SectionHeading } from "../../../kit/SectionHeading"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -61,22 +61,20 @@ export const chainRow = (
 		userName: (id) => memberName(model.members, id),
 		// Before the schedules load the summary says "the on-call"; once loaded, a missing one is deleted.
 		scheduleName: (id) =>
-			Option.match(AsyncData.getData(model.schedules.data), {
-				onNone: () => undefined,
-				onSome: (schedules) =>
-					Option.getOrElse(
+			model.schedules._tag !== "Loaded"
+				? undefined
+				: Option.getOrElse(
 						Option.map(
-							Arr.findFirst(schedules, (schedule) => schedule.id === id),
+							Arr.findFirst(model.schedules.value, (schedule) => schedule.id === id),
 							(schedule) => schedule.name,
 						),
 						() => "a deleted schedule",
 					),
-			}),
 	})
 	const ruleCount = chain.rule_ids.length
-	const ruleNames = chainRuleNames(model, chain)
+	const ruleNames = chainRuleNames(model.rules, chain)
 	const menuId = chainMenuId(chain.id)
-	const entries: ReadonlyArray<MenuEntry> = [
+	const entries: ReadonlyArray<MenuEntry<Message>> = [
 		{ _tag: "Item", value: "edit", label: "Edit", icon: "PencilIcon" },
 		{ _tag: "Separator" },
 		{
@@ -85,7 +83,7 @@ export const chainRow = (
 			label: "Delete",
 			icon: "TrashIcon",
 			variant: "destructive",
-			isDisabled: model.deletingChainId === chain.id,
+			isDisabled: model.model.deletingChainId === chain.id,
 		},
 	]
 	const usage =
@@ -124,16 +122,16 @@ export const chainRow = (
 						numeric: true,
 						className: "hidden whitespace-nowrap sm:inline",
 					})
-						// EUI-TODO: attributes `ruleNames.length === 0 ? [] : [...tooltipTrigger(h, Arr.join(ruleNames, ", "))]` are not a literal list; chain them by hand
+						.attrs(ruleNames.length === 0 ? {} : tooltipTrigger(Arr.join(ruleNames, ", ")))
 						.children(usage),
 					RowActionsMenu(h, {
-						slotId: menuId,
-						model: model.menus[menuId] ?? Menu.init(menuId),
-						entries: gatedEntries(model, "oncall:manage", entries),
+						key: menuId,
+						id: menuId,
+						entries: GatedMenuEntries(model, "oncall:manage", entries),
 						label: `Actions for ${chain.name}`,
-						toParentMessage: (message) => Message.GotRowMenuMessage({ menuId, message }),
+						onEmit: (event) =>
+							event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
 					}),
-					// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 				),
 			),
 		)
@@ -172,27 +170,21 @@ export const chainsList = (
 			)
 
 const chainsBody = (h: H, model: Model) => {
-	const destinations = model.destinations ?? []
-	const loading = h.div
-		.class("space-y-3")
-		.children(Skeleton(h, { className: "h-16 w-full" }), Skeleton(h, { className: "h-16 w-full" }))
-	return AsyncData.match(model.chains.data, {
-		onIdle: () => loading,
-		onLoading: () => loading,
-		onFailure: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load escalation chains",
-				onRetry: Message.ClickedRetryChains(),
-			}),
-		onRefreshing: (chains) => chainsList(h, model, chains, destinations),
-		onStale: ({ data }) => chainsList(h, model, data, destinations),
-		onSuccess: (chains) => chainsList(h, model, chains, destinations),
-	})
+	const destinations = model.destinationRows
+	return model.chains._tag === "Loading"
+		? h.div
+				.class("space-y-3")
+				.children(Skeleton(h, { className: "h-16 w-full" }), Skeleton(h, { className: "h-16 w-full" }))
+		: model.chains._tag === "Failed"
+			? ErrorState(h, {
+					failure: model.chains.failure,
+					title: "Couldn't load escalation chains",
+					onRetry: Message.ClickedRetryChains(),
+				})
+			: chainsList(h, model, model.chains.value, destinations)
 }
 
-const hasChains = (model: Model): boolean =>
-	Option.exists(AsyncData.getData(model.chains.data), (chains) => chains.length > 0)
+const hasChains = (model: Model): boolean => listOf(model.chains).length > 0
 
 /** "Escalation chains": the heading, its New chain button once one exists, and the list. */
 export const chainsSection = (h: H, model: Model) =>
@@ -223,37 +215,39 @@ export const chainsSection = (h: H, model: Model) =>
  */
 export const deleteChainDialog = (h: H, model: Model) => {
 	const chain = Arr.findFirst(
-		Option.getOrElse(AsyncData.getData(model.chains.data), () => []),
-		(candidate) => candidate.id === model.confirmDeleteChainId,
+		listOf(model.chains),
+		(candidate) => candidate.id === model.model.confirmDeleteChainId,
 	)
 	const name = Option.getOrElse(
 		Option.map(chain, (found) => found.name),
 		() => "escalation chain",
 	)
 	const confirm = chainDeleteConfirm(h, chain, model.rules)
+	const error = model.model.isDeleteChainInUse && model.model.confirmDeleteChainId !== null
+		? chainInUseMessage(model.rules, listOf(model.chains), model.model.confirmDeleteChainId)
+		: model.model.deleteChainError
 	const children = [
-		...confirm.ruleList,
-		...(model.deleteChainError === null
+		...(confirm.ruleList === null ? [] : [confirm.ruleList]),
+		...(error === null
 			? []
 			: [
 					Alert(h, { variant: "crit", size: "sm" }).children(
 						Icon(h, "CircleXmarkIcon"),
 						AlertTitle(h).children("Couldn't delete chain"),
-						AlertDescription(h).children(model.deleteChainError),
+						AlertDescription(h).children(error),
 					),
 				]),
 	]
 	return ConfirmDialog(h, {
-		slotId: "alerts-delete-chain",
-		model: model.deleteChainDialog,
-		toParentMessage: (message) => Message.GotDeleteChainDialogMessage({ message }),
+		id: DELETE_CHAIN_DIALOG_ID,
+		open: model.model.confirmDeleteChainId !== null,
+		onClose: Message.ClosedDeleteDialog(),
 		title: `Delete ${name}?`,
 		description: confirm.description,
 		...(children.length > 0 && { children }),
 		confirmLabel: "Delete chain",
-		isPending: model.deletingChainId !== null,
+		isPending: model.model.deletingChainId !== null,
 		isConfirmDisabled: confirm.isInUse,
 		onConfirm: Message.ClickedConfirmDeleteChain(),
 	})
-	// EUI-TODO: confirmDialog is `ConfirmDialog(h, { id, open, onClose, ... })` from @maple/views/kit/ConfirmDialog now: a `Dialog` component the page opens with `open`, not a Dialog submodel
 }

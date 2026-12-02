@@ -5,6 +5,7 @@ import type { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { LockedControl } from "@maple/views/kit/LockedControl"
+import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Array as Arr } from "effect"
 import { denialReason, denialTooltip, type Grants } from "../../page/kit/session-grants"
 
@@ -84,3 +85,22 @@ export const GatedLinkButton = <M>(
 					children,
 				),
 	)
+
+/**
+ * Menu entries behind `permission`, as `page/kit/gated-controls`' `gatedEntries`: for a viewer
+ * without it every item but the read-only ones is disabled and says why.
+ */
+export const GatedMenuEntries = <M>(
+	model: Grants,
+	permission: Policy.Permission,
+	entries: ReadonlyArray<MenuEntry<M>>,
+	readOnly: ReadonlyArray<string> = [],
+): ReadonlyArray<MenuEntry<M>> => {
+	if (Policy.can(model.grants, permission)) return entries
+	const reason = denialReason(permission)
+	return Arr.map(entries, (entry): MenuEntry<M> =>
+		entry._tag === "Item" && !readOnly.includes(entry.value)
+			? { ...entry, isDisabled: true, tooltip: { content: [reason] } }
+			: entry,
+	)
+}

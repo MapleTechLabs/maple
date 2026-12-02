@@ -5,7 +5,6 @@ import { ListEmpty } from "../../../kit/ListEmpty"
 import type { AlertMaintenanceWindowId } from "@maple/domain/http"
 import type { V2AlertMaintenanceWindow, V2AlertSilence } from "@maple/domain/http/v2"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
 import { windowIdOfParam } from "../../../../page/alerts/shared/maintenance-windows"
 import {
 	endsAtMs,
@@ -17,11 +16,11 @@ import {
 	startsAtMs,
 } from "../../../../page/alerts/shared/silences"
 import { HubMessage as Message } from "./messages"
-import { type Model } from "./model"
+import { type HubState as Model, listOf } from "./state"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { GatedControl } from "@/native/kit/GatedControl"
-import { SectionHeading } from "@/native/kit/SectionHeading"
+import { GatedControl } from "../../../kit/GatedControl"
+import { SectionHeading } from "../../../kit/SectionHeading"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
@@ -73,7 +72,7 @@ const silenceRow = (
 	}>,
 ) => {
 	const status = silenceStatusAt(silence, options.nowMs)
-	const isEnding = model.endingSilenceIds.includes(silence.id)
+	const isEnding = model.model.endingSilenceIds.includes(silence.id)
 	return ListRow(h, {
 		as: "li",
 		leading: Icon(h, "BellSlashIcon", { size: 16 }),
@@ -198,9 +197,9 @@ const loaded = (
 			),
 			() => "deleted rule",
 		)
-	const windows = Option.getOrElse(AsyncData.getData(model.windows.data), () => [])
+	const windows = listOf(model.windows)
 	const windowName = (id: AlertMaintenanceWindowId): string => nameOfWindow(windows, id)
-	const filter = windowIdOfParam(model.search.window)
+	const filter = windowIdOfParam(model.props.search.window)
 	const shown = Option.match(filter, {
 		onNone: () => silences,
 		onSome: (id) => Arr.filter(silences, (silence) => silence.maintenance_window_id === id),
@@ -236,20 +235,18 @@ const loaded = (
 }
 
 export const silencesTab = (h: H, model: Model, nowMs: number, timeZone: string) => {
-	const data = model.silences.data
-	if (AsyncData.isFailure(data))
+	const read = model.silences
+	if (read._tag === "Failed")
 		return ErrorState(h, {
-			failure: data.error,
+			failure: read.failure,
 			title: "Couldn't load silences",
 			onRetry: Message.ClickedRetrySilences(),
 			className: "py-12",
 		})
-	return Option.match(AsyncData.getData(data), {
-		onNone: () =>
-			VStack(h, { gap: "4" }).children(
+	return read._tag === "Loading"
+		? VStack(h, { gap: "4" }).children(
 				Skeleton(h, { className: "h-6 w-40" }),
 				Skeleton(h, { className: "h-40 w-full" }),
-			),
-		onSome: (silences) => loaded(h, model, silences, nowMs, timeZone),
-	})
+			)
+		: loaded(h, model, read.value, nowMs, timeZone)
 }
