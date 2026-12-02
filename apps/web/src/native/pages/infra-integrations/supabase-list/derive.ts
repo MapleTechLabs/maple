@@ -1,6 +1,14 @@
 import type { SupabaseAdvisorLint } from "@maple/domain/http"
-import { healthReason, projectHealth, type ProjectHealth } from "../health"
-import type { SupabaseFleetInsights, SupabaseProjectRow, SupabaseStatus } from "../model"
+import {
+	healthReason,
+	projectHealth,
+	type ProjectHealth,
+} from "../../../../page/infra-integrations/supabase/health"
+import type {
+	SupabaseFleetInsights,
+	SupabaseProjectRow,
+	SupabaseStatus,
+} from "../../../../page/infra-integrations/supabase/model"
 import { Array as Arr, Order } from "effect"
 
 // The pure half of the overview: discovery, metrics and health joined per project.

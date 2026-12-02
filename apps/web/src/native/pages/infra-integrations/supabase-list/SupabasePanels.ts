@@ -17,11 +17,7 @@ import type { AsyncResult } from "effect/reactivity"
 import { FLEET_INSIGHTS_LIMIT } from "../../../../page/infra-integrations/supabase/data"
 import { logSourceLabel, severityOf } from "../../../../page/infra-integrations/supabase/health"
 import { supabaseLogsHref } from "../../../../page/infra-integrations/supabase/links"
-import {
-	type AdvisorFinding,
-	advisorFindings,
-	advisorsChecked,
-} from "../../../../page/infra-integrations/supabase/list/derive"
+import { type AdvisorFinding, advisorFindings, advisorsChecked } from "./derive"
 import type { SupabaseFleetInsights } from "../../../../page/infra-integrations/supabase/model"
 import { MANAGE_HREF } from "../../../../page/infra-integrations/supabase/panel"
 import type { TimeSearch } from "../../../../page/kit/time-controls"
@@ -37,18 +33,16 @@ const ListRow = <M>(
 	children: ReadonlyArray<View.Content<M>>,
 ) => {
 	const className = "flex items-center gap-4 border-t border-border-subtle px-4 py-2.5 first:border-t-0"
-	return h.li
-		.key(key)
-		.children(
-			href === null
-				? h.div.class(className).children(...children)
-				: h.a
-						.attrs({
-							href,
-							class: cn(className, "hover:bg-surface-sunken active:bg-surface-sunken"),
-						})
-						.children(...children),
-		)
+	return h.li.key(key).children(
+		href === null
+			? h.div.class(className).children(...children)
+			: h.a
+					.attrs({
+						href,
+						class: cn(className, "hover:bg-surface-sunken active:bg-surface-sunken"),
+					})
+					.children(...children),
+	)
 }
 
 const IssueRow = <M>(

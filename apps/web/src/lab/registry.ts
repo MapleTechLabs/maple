@@ -54,6 +54,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-supabase",
+		title: "Infra Supabase",
+		description:
+			"The Supabase list (Effect UI) inside the real shell over fixture projects: loaded, revoked, panels loading or failing, no logs, quiet, an orphaned project, a custom range, no projects, not connected or configured, metrics loading or failing, loading and failing (`?item=`); `data=worst` gives the projects long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-hosts",
 		title: "Infra hosts",
 		description:

@@ -18,11 +18,7 @@ import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"
 import { FLEET_INSIGHTS_LIMIT } from "../../../../page/infra-integrations/supabase/data"
 import { ERROR_RATE_LIMIT } from "../../../../page/infra-integrations/supabase/health"
-import {
-	fleetSummary,
-	type ProjectView,
-	projectViews,
-} from "../../../../page/infra-integrations/supabase/list/derive"
+import { fleetSummary, type ProjectView, projectViews } from "./derive"
 import type {
 	SupabaseFleetInsights,
 	SupabaseProjectRow,
