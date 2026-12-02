@@ -97,21 +97,19 @@ const TagPopup = (h: H, combobox: ComboboxViewParts, allTags: ReadonlyArray<stri
 				combobox.selected.length === 0
 					? []
 					: [
-							h.div
-								.class("border-border border-t p-1.5")
-								.children(
-									combobox.clearSelection(
-										Button(
-											h,
-											{
-												className: "w-full justify-start",
-												size: "sm",
-												variant: "ghost-muted",
-											},
-											["Clear tags"],
-										),
+							h.div.class("border-border border-t p-1.5").children(
+								combobox.clearSelection(
+									Button(
+										h,
+										{
+											className: "w-full justify-start",
+											size: "sm",
+											variant: "ghost-muted",
+										},
+										["Clear tags"],
 									),
 								),
+							),
 						],
 		},
 	})
@@ -135,17 +133,15 @@ const TagFilter = (h: H, search: Search, allTags: ReadonlyArray<string>) =>
 						? ListMessage.ChangedTagFilter({ selected: event.selected, cause: event.cause })
 						: undefined,
 				view: (combobox) =>
-					h.div
-						.class("contents")
-						.children(
-							TagTrigger(h, combobox),
-							ComboboxHiddenInput(h, {
-								...combobox,
-								mode: "single",
-								inputValue: Arr.join(combobox.selected, ","),
-							}),
-							isPopupMounted(combobox.phase) && TagPopup(h, combobox, allTags),
-						),
+					h.div.class("contents").children(
+						TagTrigger(h, combobox),
+						ComboboxHiddenInput(h, {
+							...combobox,
+							mode: "single",
+							inputValue: Arr.join(combobox.selected, ","),
+						}),
+						isPopupMounted(combobox.phase) && TagPopup(h, combobox, allTags),
+					),
 			})
 
 const SortMenu = (h: H, sort: DashboardSortOption) =>
