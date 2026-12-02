@@ -103,6 +103,15 @@ export const makeRoot = (
 	return Component.provide(Made, [RunRootWork.layer])
 }
 
+/**
+ * `index.html`'s pre-paint splash sits in the container until the app draws. Foldkit replaced the
+ * container's children; Effect UI mounts beside them, so the root takes it out once it has drawn.
+ */
+const removeBootShell = (container: HTMLElement) =>
+	Effect.sync(() =>
+		container.querySelectorAll(":scope > .maple-bootshell").forEach((shell) => shell.remove()),
+	)
+
 /** Mounts the native root on `container` for the app's lifetime. */
 export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<NativePageEntry>) => {
 	const Root = makeRoot(entries)
@@ -111,6 +120,7 @@ export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<N
 	const program = Effect.gen(function* () {
 		const initial = yield* readInitialModel
 		yield* BrowserHost.mountEffect(Root, Effect.succeed({ initial }), container, { key: "maple-root" })
+		yield* removeBootShell(container)
 		return yield* Effect.never
 	})
 	return Effect.runFork(
@@ -141,6 +151,7 @@ export const startNativeLab = (container: HTMLElement, entry: NativePageEntry, o
 		yield* BrowserHost.mountEffect(Root, Effect.succeed({ initial }), container, {
 			key: "maple-lab-root",
 		})
+		yield* removeBootShell(container)
 		return yield* Effect.never
 	})
 	return Effect.runFork(Effect.scoped(program).pipe(Effect.provide([ResourcesLive, PageChannels.layer])))
