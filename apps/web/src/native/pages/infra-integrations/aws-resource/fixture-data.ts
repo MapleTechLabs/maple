@@ -11,27 +11,27 @@ export { type Answer, FAILURE, NOW, orgId }
 export type AwsResourceSearch = typeof InfraAwsResourceSearch.Type
 
 /** A value per metric of the kind, per half hour over the 6h window. */
-const VALUES: Readonly<Record<string, number>> = {
-	cpu: 45,
-	memory: 85,
-	networkIn: 4_000_000,
-	networkOut: 2_500_000,
-	statusFailed: 0,
-	requests: 6000,
-	target5xx: 90,
-	elb5xx: 10,
-	responseTime: 0.18,
-	connections: 32,
-	freeStorage: 40_000_000_000,
-	freeMemory: 2_000_000_000,
-	invocations: 2000,
-	errors: 4,
-	throttles: 1,
-	duration: 120,
-	visible: 40,
-	oldestAge: 180,
-	sent: 900,
-}
+const VALUES = new Map<string, number>([
+	["cpu", 45],
+	["memory", 85],
+	["networkIn", 4_000_000],
+	["networkOut", 2_500_000],
+	["statusFailed", 0],
+	["requests", 6000],
+	["target5xx", 90],
+	["elb5xx", 10],
+	["responseTime", 0.18],
+	["connections", 32],
+	["freeStorage", 40_000_000_000],
+	["freeMemory", 2_000_000_000],
+	["invocations", 2000],
+	["errors", 4],
+	["throttles", 1],
+	["duration", 120],
+	["visible", 40],
+	["oldestAge", 180],
+	["sent", 900],
+])
 
 export const seriesOf = (kind: AwsInfraKindId): ReadonlyArray<BucketPoint> =>
 	Arr.flatMap(
@@ -40,7 +40,7 @@ export const seriesOf = (kind: AwsInfraKindId): ReadonlyArray<BucketPoint> =>
 			Arr.map(AWS_INFRA_KINDS[kind].metrics, (metric) => ({
 				bucket: new Date(Date.UTC(2026, 9, 23, 6) + index * 30 * 60_000).toISOString(),
 				metric: metric.name,
-				total: (VALUES[metric.key] ?? 1) * (1 + (index % 3) / 10),
+				total: (VALUES.get(metric.key) ?? 1) * (1 + (index % 3) / 10),
 				samples: 1,
 			})),
 	)
