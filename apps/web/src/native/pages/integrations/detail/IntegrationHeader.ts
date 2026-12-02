@@ -22,11 +22,12 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { EntryGlyph, EntryPlate } from "../../../kit/IntegrationEntry"
 import { RelativeTime } from "../../../kit/RelativeTime"
 
-export type HeaderSlots<M> = Readonly<{
+/** `R`: what a slot's own components need provided (a provider's Sync button). */
+export type HeaderSlots<M, R = never> = Readonly<{
 	/** A status line replacing the default one while the integration is connected. */
 	statusLine?: View.Content<M> | undefined
 	/** Controls before the Connect button, shown while connected. */
-	actions?: ReadonlyArray<View.Content<M>> | undefined
+	actions?: ReadonlyArray<View.Content<M, R>> | undefined
 	/** The Connect button, shown while the integration is available. */
 	connect?: View.Content<M> | undefined
 }>
@@ -39,7 +40,11 @@ export type HeaderInputs = Readonly<{
 }>
 
 /** The title block with the provider's plate and status, then Docs and the header's controls. */
-export const IntegrationHeader = <M>(h: Html.H<M>, inputs: HeaderInputs, slots: HeaderSlots<M>) => {
+export const IntegrationHeader = <M, R = never>(
+	h: Html.H<M>,
+	inputs: HeaderInputs,
+	slots: HeaderSlots<M, R>,
+) => {
 	const { entry, statuses, nowMs } = inputs
 	const status = cardStatusOf(statuses, entry.id, nowMs)
 	const overview = overviewOf(statuses, nowMs, entry.id)

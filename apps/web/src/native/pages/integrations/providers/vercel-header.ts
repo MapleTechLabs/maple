@@ -144,3 +144,20 @@ export const VercelHeaderActions = <M>(
 		Icon(h, "ArrowRightIcon"),
 	]),
 ]
+
+/** Vercel's header slots while it is connected: its status line, then Sync now and the dashboard link. */
+export const vercelHeaderSlots = <M>(
+	h: Html.H<M>,
+	inputs: Readonly<{
+		status: VercelIntegrationStatus | null
+		nowMs: number
+		timeZone: string
+		grants: ReadonlyArray<Policy.Permission>
+	}>,
+) =>
+	inputs.status === null || !inputs.status.connected
+		? {}
+		: {
+				statusLine: VercelHeaderStatus(h, inputs.status, inputs),
+				actions: VercelHeaderActions(h, inputs.grants),
+			}

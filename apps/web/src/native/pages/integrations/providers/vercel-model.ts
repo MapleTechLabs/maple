@@ -225,3 +225,6 @@ export class SaveVercelSettings extends Command.Service<SaveVercelSettings>()(
 		}),
 	)
 }
+
+/** Every layer the card's own writes need. */
+export const vercelCardLayers = [DiscoverVercel.layer, ConnectVercel.layer, SaveVercelSettings.layer] as const

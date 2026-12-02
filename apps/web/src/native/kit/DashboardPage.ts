@@ -106,13 +106,13 @@ export const RailSheet = <M, R>(
 	})
 }
 
-/** `RF`, `RA`, `RS`: what the rail, the actions and the sticky area need (their queries). */
-export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readonly<{
+/** `RF`, `RA`, `RS`, `RT`: what the rail, the actions, the sticky area and the title need (their queries). */
+export type DashboardPageOptions<M, RF = never, RA = never, RS = never, RT = never> = Readonly<{
 	filters?: View.Content<M, RF> | undefined
 	filtersWidth?: string | undefined
 	/** What the filter rail holds when it is not filters (a settings nav): names its sheet below `lg`. */
 	filtersLabel?: string | undefined
-	titleContent?: View.Content<M> | undefined
+	titleContent?: View.Content<M, RT> | undefined
 	/** A plain page title, drawn as the page `<h1>` when there is no `titleContent`. */
 	title?: string | undefined
 	/** One line under the `title`, in the header so it sits tight to the `<h1>`. */
@@ -144,12 +144,12 @@ export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readon
 }>
 
 /** The header: the title block (an empty one still holds the actions to the right), then the actions. */
-const Header = <M, R>(
+const Header = <M, R, RT = never>(
 	h: Html.H<M>,
-	titleContent: View.Content<M> | undefined,
+	titleContent: View.Content<M, RT> | undefined,
 	actions: View.Content<M, R> | null | undefined,
 ) =>
-	PageHeader(
+	PageHeader<M, R | RT>(
 		h,
 		{ titleContent: titleContent ?? h.div },
 		actions === undefined ? [] : [PageHeaderActions(h).children(actions)],
@@ -194,9 +194,16 @@ const ScrollArea = <M>(h: Html.H<M>, className: string | undefined, width: PageW
 }
 
 /** The common page: optional filter rail, then the content column with header and scroll area. */
-export const DashboardPage = <M, const C extends View.Children<M>, RF = never, RA = never, RS = never>(
+export const DashboardPage = <
+	M,
+	const C extends View.Children<M>,
+	RF = never,
+	RA = never,
+	RS = never,
+	RT = never,
+>(
 	h: Html.H<M>,
-	options: DashboardPageOptions<M, RF, RA, RS>,
+	options: DashboardPageOptions<M, RF, RA, RS, RT>,
 	children: C,
 ) => {
 	const heading =
@@ -216,7 +223,7 @@ export const DashboardPage = <M, const C extends View.Children<M>, RF = never, R
 	const header = options.header ?? (hasHeader ? Header(h, titleContent, options.actions) : undefined)
 	// The column scrolls as a whole below `md`; the body grows to its content inside it.
 	const unpin = options.unpinHeaderOnMobile === true
-	const sticky: ReadonlyArray<View.Content<M, RA | RS>> = [
+	const sticky: ReadonlyArray<View.Content<M, RA | RS | RT>> = [
 		...(header === undefined || header === null ? [] : [header]),
 		...(options.tabs === undefined
 			? []
