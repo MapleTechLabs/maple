@@ -1,7 +1,7 @@
 /** Vercel's card, dialog and header states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type * as Policy from "@maple/domain/policy"
 import { VercelDiscoverResponse, VercelIntegrationStatus, VercelTeam } from "@maple/domain/http"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import type { VercelDraft } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
@@ -135,7 +135,7 @@ export const VERCEL_ISSUES = vercelStatus({
 export const VERCEL_REJECTED = vercelStatus({ authFailed: true })
 
 export const team = (id: string, name: string, plan: string | null): VercelTeam =>
-	Schema.decodeSync(VercelTeam)({ id, slug: name.toLowerCase(), name, plan })
+	Schema.decodeSync(VercelTeam)({ id, slug: Str.toLowerCase(name), name, plan })
 
 export const TEAMS: ReadonlyArray<VercelTeam> = [
 	team("team_acme", "Acme", "pro"),

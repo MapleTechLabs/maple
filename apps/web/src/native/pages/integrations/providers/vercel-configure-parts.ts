@@ -14,7 +14,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Option, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { GCP_LINK, SMALL } from "../../../../page/infra-integrations/gcp/integration/view-gcp-parts"
 import { VERCEL_TOKENS_URL } from "../../../../page/infra-integrations/vercel/integration/vercel"
 import { VercelCardMessage as Msg, type VercelConfigure } from "./vercel-model"
@@ -145,7 +145,7 @@ const DRAIN_NAME = {
 	auditLog: "Maple audit log",
 } as const satisfies Record<IntegrationFeatureId<"vercel">, string>
 
-export const SIGNALS = INTEGRATION_FEATURES.vercel.map((spec) => ({
+export const SIGNALS = Arr.map(INTEGRATION_FEATURES.vercel, (spec) => ({
 	spec,
 	flag: `${spec.id}Enabled` as const,
 	drain: DRAIN_NAME[spec.id],

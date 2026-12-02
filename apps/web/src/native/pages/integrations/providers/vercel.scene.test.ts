@@ -237,7 +237,7 @@ describe("Vercel card: configure", () => {
 					s.keepPending(SaveVercelSettings)
 					s.send(Msg.ClosedConfirm())
 					expect(s.model.configure?.isConfirmOpen).toBe(true)
-					s.resolve(SaveVercelSettings, undefined)
+					s.resolve(SaveVercelSettings, Component.noop)
 					expect(s.model.configure).toBeNull()
 					expect(argsOf(s)).toEqual([
 						{ type: "success", title: "Drains updated on Vercel", description: "" },

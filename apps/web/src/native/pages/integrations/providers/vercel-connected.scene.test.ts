@@ -29,7 +29,7 @@ import {
 } from "./vercel-states"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-const text = (value: string | RegExp) => Locator.text(value)
+const text = (value: string) => Locator.text(value)
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 const row = (name: RegExp, inner: string) => Locator.inside(HtmlLocator.role("row", { name }), text(inner))
@@ -51,7 +51,7 @@ const given = (c: VercelCase) =>
 		return s
 	})
 
-const ok = (status: VercelCase["status"]): VercelCase => ({ status })
+const ok = (status: NonNullable<VercelCase["status"]>): VercelCase => ({ status })
 
 /** One drain deleted on Vercel: one alert, one Re-apply. */
 const VERCEL_DELETED = vercelStatus({
@@ -136,7 +136,7 @@ describe("Vercel card: connected", () => {
 					t.keepPending(SaveVercelSettings)
 					t.send(Msg.ClickedReapply())
 					expect(t.pending).toHaveLength(1)
-					t.resolve(SaveVercelSettings, undefined)
+					t.resolve(SaveVercelSettings, Component.noop)
 					expect(argsOf(t)).toEqual([
 						{ type: "success", title: "Drains re-applied on Vercel", description: "" },
 						{ names: ["vercel"] },
@@ -246,7 +246,7 @@ describe("Vercel header: Sync now", () => {
 					s.keepPending(SyncVercel)
 					s.send({ _tag: "ClickedSync" })
 					expect(s.pending).toHaveLength(1)
-					s.resolve(SyncVercel, undefined)
+					s.resolve(SyncVercel, Component.noop)
 					expect(argsOf(s)).toEqual([{ names: ["vercel"] }])
 					s.resolve(RetryStatuses, Component.noop)
 					s.send({ _tag: "ClickedSync" })
