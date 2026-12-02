@@ -88,3 +88,30 @@ export const DetailRailStats = <M>(h: Html.H<M>, stats: ReadonlyArray<DetailRail
 			),
 		),
 	)
+
+/** `DetailRail.Field`: label over value, for values too wide for a row. */
+export const DetailRailField = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ label: string; hint?: string | undefined; title?: string | undefined }>,
+) =>
+	h.div
+		.class("min-w-0")
+		.forward((value) =>
+			h.div
+				.attrs({
+					"data-slot": "detail-rail-field",
+					title: options.title,
+					class: "flex flex-col gap-1 py-1",
+				})
+				.children(
+					h.span
+						.class("flex items-baseline gap-1.5 text-xs text-muted-foreground")
+						.children(
+							h.span.children(options.label),
+							options.hint !== undefined &&
+								options.hint !== "" &&
+								h.span.class("text-3xs text-foreground-subtle").children(options.hint),
+						),
+					value,
+				),
+		)
