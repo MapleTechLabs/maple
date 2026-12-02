@@ -380,6 +380,7 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
 | `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
 | any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
 | `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
+| `/select-plan` (`SelectPlan`)                | `SelectPlanPage`   | `orgId`, `isReactivating`, `isCheckoutReturn`, `isPlanActive`, `redirectUrl` |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
@@ -390,7 +391,13 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
 - `/org-required` leaves on its own (`OpenFirstOrganization` reloads onto the org or its region's app,
   `SignOutOfClerk`); the root folds nothing back. `showRegions` defaults to the deployment's
   `hasMultipleRegions`.
-- Not ported yet: `/select-plan` (pricing cards, the plan gate's `SettledPlan`), and `/quick-start` (its
+- `/select-plan`: the root keeps its splash until the customer is known, then mounts the page with
+  `isReactivating` (`hasLapsedPlan`) and `isPlanActive` (`hasSelectedPlan`, the old `SettledPlan`: a
+  prop change ends the Stripe-return wait). Its pricing cards (`pricing/PricingCards`, a child quick
+  start's plan step can mount too) ask for `RefreshCustomer` (with "Plan updated successfully" after
+  a no-card trial), `ShowToast` and `Navigate` (dropping `checkout=complete`): the root answers
+  those app requests, since no Outbox exists outside an island.
+- Not ported yet: `/quick-start` (its
   steps, team invites, agent hand-off and the connect drawer).
 - The quick-start connect drawer embeds `/sources/new` (`page/sources/new/embed`) as a Foldkit submodel,
   with its subscriptions lifted by the root (`subscription.ts` `onboardingConnectFlow`) and its page
