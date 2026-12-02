@@ -204,10 +204,11 @@ const emptyListSubscription = (props: NativePageProps, queries: Queries | undefi
 		return undefined
 	if (queries.list.value.items.length > 0) return undefined
 	const args = tracesArgsOf(props, queries.window)
+	const anchor = AsyncResult.isSuccess(queries.window) ? queries.window.value.anchorMs : 0
 	return args === undefined
 		? undefined
 		: Subscription.make(
-				`traces-empty|${args.startTime}|${args.search}`,
+				`traces-empty|${anchor}|${args.search}`,
 				Stream.succeed(LocalTracesMessage.SettledEmpty()),
 			)
 }

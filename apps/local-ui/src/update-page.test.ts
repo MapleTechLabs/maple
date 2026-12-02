@@ -7,7 +7,7 @@ import { FetchSignalPresence, LoadExternal, ProbeServer, WaitBeforeProbe } from 
 import { init } from "./main"
 import type { Model } from "./model"
 import { PageOutMessage } from "./page/contract"
-import { Message as TracesMessage } from "./page/traces/message"
+import { Message as ServiceMapMessage } from "./page/service-map/message"
 import { PageMessage } from "./page/registry"
 import { update } from "./update"
 import { foldPageOut, updatePageMessage } from "./update-page"
@@ -54,11 +54,11 @@ describe("refresh in place", () => {
 describe("superseded requests", () => {
 	const urlOf = (hash: string) => Option.getOrThrow(fromString(`http://localhost/${hash}`))
 	const NOW = Date.parse("2026-10-01T12:00:30Z")
-	/** /traces with its list and facets in flight. */
-	const loadingTraces = (search = ""): Model => {
-		const opened = update(settled(), Message.ChangedUrl({ url: urlOf(`#/traces${search}`) })).model
-		const clocked = PageMessage.GotTracesMessage({
-			message: TracesMessage.CompletedReadClock({ nowMs: NOW }),
+	/** /service-map (the last Foldkit page with requests) with its map in flight. */
+	const loadingMap = (search = ""): Model => {
+		const opened = update(settled(), Message.ChangedUrl({ url: urlOf(`#/service-map${search}`) })).model
+		const clocked = PageMessage.GotServiceMapMessage({
+			message: ServiceMapMessage.CompletedReadClock({ nowMs: NOW }),
 		})
 		return updatePageMessage(opened, clocked).model
 	}
@@ -66,24 +66,24 @@ describe("superseded requests", () => {
 		Arr.filter(names(commands), (name) => Str.endsWith(".Interrupt")(name))
 
 	test("a new filter stops the list request it supersedes", () => {
-		const filtered = update(loadingTraces(), Message.ChangedUrl({ url: urlOf("#/traces?service=api") }))
-		expect(stops(filtered.commands)).toContain("FetchLocalTraces.Interrupt")
+		const ranged = update(loadingMap(), Message.ChangedUrl({ url: urlOf("#/service-map?range=6h") }))
+		expect(stops(ranged.commands)).toContain("FetchLocalServiceMap.Interrupt")
 	})
 
 	test("leaving the page stops what it still has in flight", () => {
-		const left = update(loadingTraces(), Message.ChangedUrl({ url: urlOf("#/sessions") }))
-		expect(stops(left.commands)).toEqual([
-			"FetchLocalTraces.Interrupt",
-			"FetchLocalTraceFacets.Interrupt",
-		])
+		const left = update(loadingMap(), Message.ChangedUrl({ url: urlOf("#/sessions") }))
+		expect(stops(left.commands)).toEqual(["FetchLocalServiceMap.Interrupt"])
 	})
 
 	test("an answer that lands stops nothing", () => {
-		const model = loadingTraces()
-		const key = model.page._tag === "TracesPage" ? (model.page.traces.key ?? "") : ""
-		const answer = TracesMessage.FailedFetchTraces({ key, failure: toLoadFailure(new Error("down")) })
+		const model = loadingMap()
+		const key = model.page._tag === "ServiceMapPage" ? (model.page.data.key ?? "") : ""
+		const answer = ServiceMapMessage.FailedFetchServiceMap({
+			key,
+			failure: toLoadFailure(new Error("down")),
+		})
 		expect(
-			stops(updatePageMessage(model, PageMessage.GotTracesMessage({ message: answer })).commands),
+			stops(updatePageMessage(model, PageMessage.GotServiceMapMessage({ message: answer })).commands),
 		).toEqual([])
 	})
 })

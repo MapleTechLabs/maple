@@ -5,8 +5,6 @@ import { init } from "../main"
 import { Message } from "../message"
 import type { Model } from "../model"
 import { PageOutMessage } from "../page/contract"
-import { PageMessage } from "../page/registry"
-import * as Traces from "../page/traces"
 import { update } from "../update"
 import { foldPageOut } from "../update-page"
 
@@ -43,14 +41,10 @@ describe("mobile sidebar", () => {
 })
 
 describe("filters drawer", () => {
-	test("the page's Filters button opens it through the root", () => {
-		const step = update(
-			mobile(),
-			Message.GotPageMessage({
-				message: PageMessage.GotTracesMessage({ message: Traces.Message.ClickedOpenFilters() }),
-			}),
+	test("a page's Filters request opens it through the root", () => {
+		expect(foldPageOut(mobile(), PageOutMessage.RequestedFilterDrawer()).model.filterDrawer.isOpen).toBe(
+			true,
 		)
-		expect(step.model.filterDrawer.isOpen).toBe(true)
 	})
 
 	test("a filter change on the same page keeps it open; another page starts it closed", () => {

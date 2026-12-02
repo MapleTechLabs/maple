@@ -1,12 +1,12 @@
 /** Trace rows and facets for the Local traces list's tests and baselines. */
-import { Array as Arr, DateTime, Option } from "effect"
+import { Array as Arr, DateTime, Option, String as Str } from "effect"
 import { TEST_NOW_MS } from "../../testing/context"
 import type { TraceFacets, TraceRow } from "./rows"
 
 const at = (agoMs: number) => DateTime.makeUnsafe(TEST_NOW_MS - agoMs)
 
 const row = (index: number): TraceRow => ({
-	traceId: `${String(index).padStart(4, "0")}f92f3577b34da6a3ce929d0e0e4736`,
+	traceId: `${Str.padStart(4, "0")(String(index))}f92f3577b34da6a3ce929d0e0e4736`,
 	startTime: at(30_000 + index * 60_000),
 	durationMs: index === 0 ? 1_840.5 : 12 + index * 3.2,
 	spanCount: index === 2 ? null : 4 + index,
