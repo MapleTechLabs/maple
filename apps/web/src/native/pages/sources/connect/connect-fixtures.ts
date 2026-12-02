@@ -23,6 +23,9 @@ import { vercelLayer } from "../../integrations/providers/vercel-fixtures"
 import { railwayLayer } from "../../integrations/providers/railway-fixtures"
 import { railwayFlowSpec } from "../../integrations/providers/railway-flow"
 import { initRailwayCard } from "../../integrations/providers/railway-model"
+import { cloudflareFlowSpec } from "../../integrations/providers/cloudflare-flow"
+import { initCloudflareCard } from "../../integrations/providers/cloudflare-model"
+import type { ProviderCardProps } from "../../integrations/detail/provider-card"
 import { type StatusResults, statusesOf } from "../../integrations/statuses"
 import { RetrySources } from "../list-messages"
 import { connectImpl } from "./ConnectPage"
@@ -109,6 +112,19 @@ const resultsOf = (answers: StatusAnswers): StatusResults => {
 	}
 }
 
+/** A provider card's props as the flow host passes them on the page's first render. */
+const FLOW_CARD_PROPS: ProviderCardProps = {
+	integration: "cloudflare",
+	orgId: "org_parity",
+	timeZone: "UTC",
+	nowMs: INTEGRATIONS_NOW,
+	grants: Policy.allPermissions,
+	isStarting: false,
+	isAttemptOut: false,
+	disconnect: { open: false, isPending: false },
+	connectedVersion: 0,
+}
+
 /** What the flow would have reported by the time the page draws (a server render runs no subscription). */
 export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 	const statuses = c.statuses ?? {}
@@ -116,6 +132,14 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 		answer !== undefined && "ok" in answer ? answer.ok : null
 	if (c.integration === undefined) return null
 	if (c.integration === "railway") return railwayFlowSpec(ok(statuses.railway), initRailwayCard())
+	if (c.integration === "cloudflare")
+		return cloudflareFlowSpec({
+			props: FLOW_CARD_PROPS,
+			model: initCloudflareCard({ connects: 0, attempt: 0, closed: 0 }),
+			status: ok(statuses.cloudflare),
+			usage: null,
+			nowMs: INTEGRATIONS_NOW,
+		})
 	return hasOwnFlow(c.integration)
 		? null
 		: genericFlowOf(overviewOf(statusesOf(resultsOf(statuses)), INTEGRATIONS_NOW, c.integration))
