@@ -10,7 +10,11 @@ import { expect } from "vitest"
 import { findingsOf, repositoriesOf } from "../../../../lab/security-dependencies-fixture"
 import type { SecurityDependenciesSearch } from "../../../../route/search"
 import { securityFixtureEnvelope } from "../fixtures"
-import { DependenciesPageNoDeps } from "./DependenciesPage"
+import { Story } from "@effect/ui/testing"
+import { Component } from "@effect/ui"
+import { Navigate } from "../../../app-requests"
+import { seededDependenciesPage } from "./fixtures"
+import type { DependenciesModel } from "./model"
 
 export const NOW = Date.UTC(2026, 10, 1, 9, 0)
 export const ENGINEER = Policy.grantsOf(["org:engineer"])
@@ -44,12 +48,14 @@ export type Answers = Readonly<{
 	findings?: DependencyFindingsResponse
 	canEdit?: boolean
 	search?: SecurityDependenciesSearch
+	/** The page's state at entry, over its initial Model. */
+	seed?: Partial<DependenciesModel>
 }>
 
 /** The page with the clock, the grants and both reads answered. */
 export const loaded = (answers: Answers = {}) =>
 	Effect.gen(function* () {
-		const s = yield* HtmlScene.make(DependenciesPageNoDeps, props(answers.search))
+		const s = yield* HtmlScene.make(seededDependenciesPage(answers.seed), props(answers.search))
 		s.loaded("clock", NOW)
 		s.loaded("grants", answers.canEdit === false ? MEMBER : ENGINEER)
 		s.loaded("repositories", answers.repositories ?? repositoriesOf(NOW))
@@ -66,3 +72,25 @@ export const scene = (answers: Answers, steps: (s: Scene) => unknown) =>
 			steps(s)
 		}),
 	)
+
+/** The page as a Story (Model and Commands), with the clock, the grants and both reads answered. */
+export const story = (answers: Answers = {}) =>
+	Effect.gen(function* () {
+		const s = yield* Story.make(seededDependenciesPage(answers.seed), props(answers.search))
+		s.loaded("clock", NOW)
+		s.loaded("grants", answers.canEdit === false ? MEMBER : ENGINEER)
+		s.loaded("repositories", answers.repositories ?? repositoriesOf(NOW))
+		s.loaded("findings", answers.findings ?? findingsOf(NOW))
+		return s
+	})
+
+type Pending = { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }
+/** The first pending Command's arguments. */
+export const argsOf = (s: Pending) => s.pending[0]?.command.args
+
+/** The Navigate a step asked for, resolved. */
+export const navigated = (s: Effect.Success<ReturnType<typeof story>>) => {
+	const args = argsOf(s)
+	s.resolve(Navigate, Component.noop)
+	return args
+}
