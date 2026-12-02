@@ -8,7 +8,7 @@ import type { OrgCollections } from "../../../../data/collections/org-collection
 import { generateWidgetId, withLayouts } from "../../../../page/dashboards/kit/layout"
 import { downloadPortable } from "../../../../page/dashboards/kit/portable"
 import { errorMessageOf, mutateDashboard, readDocument } from "../../../../page/dashboards/kit/store"
-import { applySectionEdit, SectionEdit } from "../../../../page/dashboards/view/section-edit"
+import { applySectionEdit, SectionEdit } from "./lib/section-edit"
 import { LayoutChange } from "./layout"
 import { ViewMessage } from "./messages"
 

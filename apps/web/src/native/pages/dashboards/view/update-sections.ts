@@ -8,7 +8,7 @@ import {
 	withActiveTab,
 	withSectionCollapsed,
 } from "../../../../page/dashboards/kit/section-view-state"
-import { SectionEdit } from "../../../../page/dashboards/view/section-edit"
+import { SectionEdit } from "./lib/section-edit"
 import { AppRoute, hrefOf } from "../../../../route"
 import { pickDashboardControlParams } from "../../../../route/dashboard-controls"
 import { Navigate, ShowToast } from "../../../app-requests"

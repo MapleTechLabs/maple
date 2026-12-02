@@ -28,13 +28,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
 import type { OptionsState } from "../../../../page/dashboards/kit/variables"
-import {
-	boardShareOf,
-	chartShareOf,
-	embedUrl,
-	type ShareLinkRange,
-	type ShareRow,
-} from "../../../../page/dashboards/view/share"
+import { boardShareOf, chartShareOf, embedUrl, type ShareLinkRange, type ShareRow } from "./lib/share"
 import { REFRESH_INTERVAL_OPTIONS } from "../../../../route/dashboard-controls"
 import { CodeBlock } from "../../../kit/CodeBlock"
 import { ViewMessage } from "./messages"

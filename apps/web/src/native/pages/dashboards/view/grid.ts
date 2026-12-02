@@ -12,9 +12,9 @@ import {
 	projectLayout,
 	tierForWidth,
 } from "../../../../page/dashboards/kit/grid-breakpoints"
-import { type CanvasGrid, widgetsOfContainer } from "../../../../page/dashboards/view/grid"
+import { type CanvasGrid, widgetsOfContainer } from "./lib/grid"
 
-export { type CanvasGrid, rootWidgetsOf, widgetsOfContainer } from "../../../../page/dashboards/view/grid"
+export { type CanvasGrid, rootWidgetsOf, widgetsOfContainer } from "./lib/grid"
 
 export const canvasGridFor = (
 	document: DashboardDocument,

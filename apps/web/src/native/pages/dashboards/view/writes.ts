@@ -30,7 +30,7 @@ import {
 	mutateDashboard,
 	type WriteSync,
 } from "../../../../page/dashboards/kit/store"
-import { presetById } from "../../../../page/dashboards/view/picker-catalog"
+import { presetById } from "./lib/picker-catalog"
 import { deriveDefaultWidgetTitle } from "../../../../page/dashboards/widget/drafts"
 import { ViewMessage } from "./messages"
 

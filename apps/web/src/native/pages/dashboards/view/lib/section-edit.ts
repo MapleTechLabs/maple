@@ -12,8 +12,8 @@ import {
 	withReorderedSections,
 	withSectionCollapsedDefault,
 	withSectionCollapsible,
-} from "../kit/sections"
-import type { DocumentFields } from "../kit/store"
+} from "../../../../../page/dashboards/kit/sections"
+import type { DocumentFields } from "../../../../../page/dashboards/kit/store"
 
 // A section or tab write as data: a Command carries one and applies it to the current document,
 // minting the new ids itself.

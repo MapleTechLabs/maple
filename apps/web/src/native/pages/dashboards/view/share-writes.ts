@@ -6,7 +6,7 @@ import { errorMessageOf } from "../../../../page/dashboards/kit/store"
 import { Command } from "@effect/ui"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Clock, DateTime, Effect, Schema } from "effect"
-import { ShareWrite } from "../../../../page/dashboards/view/share"
+import { ShareWrite } from "./lib/share"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { ViewMessage } from "./messages"
 

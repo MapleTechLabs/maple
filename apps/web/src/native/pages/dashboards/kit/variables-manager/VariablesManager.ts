@@ -14,11 +14,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@map
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import {
-	draftError,
-	sourceSummary,
-	TYPE_LABELS,
-} from "../../../../../page/dashboards/kit/variables-manager/derive"
+import { draftError, sourceSummary, TYPE_LABELS } from "./derive"
 import {
 	type H,
 	type Variable,

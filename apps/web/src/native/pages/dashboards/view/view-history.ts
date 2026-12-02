@@ -22,12 +22,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
-import {
-	actorInitials,
-	KIND_DOT,
-	KIND_LABEL,
-	type VersionRow,
-} from "../../../../page/dashboards/view/history"
+import { actorInitials, KIND_DOT, KIND_LABEL, type VersionRow } from "./lib/history"
 import { GatedControl } from "../../../kit/GatedControl"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SectionHeading } from "../../../kit/SectionHeading"

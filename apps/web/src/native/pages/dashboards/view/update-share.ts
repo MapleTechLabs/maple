@@ -10,7 +10,7 @@ import {
 	EXPIRY_PRESETS,
 	type ShareRow,
 	type ShareWrite,
-} from "../../../../page/dashboards/view/share"
+} from "./lib/share"
 import type { ViewDef, ViewModel } from "./def"
 import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
 

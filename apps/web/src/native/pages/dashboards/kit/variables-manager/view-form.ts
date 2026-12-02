@@ -8,13 +8,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import {
-	METRIC_TYPE_LABELS,
-	METRIC_TYPES,
-	SOURCE_ITEMS,
-	TYPE_OPTIONS,
-	VARIABLE_TYPES,
-} from "../../../../../page/dashboards/kit/variables-manager/derive"
+import { METRIC_TYPE_LABELS, METRIC_TYPES, SOURCE_ITEMS, TYPE_OPTIONS, VARIABLE_TYPES } from "./derive"
 import { type H, type Variable, VariablesManagerMessage as Msg, type VariablesManagerModel } from "./def"
 import { itemsOf, SelectField, TextField } from "./view-fields"
 

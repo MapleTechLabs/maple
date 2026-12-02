@@ -26,12 +26,7 @@ import { chartFrameClass } from "@maple/views/ui/chart-frame"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str } from "effect"
 import { sampleDataOf } from "../../../../page/dashboards/kit/chart-registry"
-import {
-	CHART_STYLES,
-	PICKER_SECTIONS,
-	PICKER_TABS,
-	type PickerSection,
-} from "../../../../page/dashboards/view/picker-catalog"
+import { CHART_STYLES, PICKER_SECTIONS, PICKER_TABS, type PickerSection } from "./lib/picker-catalog"
 import { formatCell, formatStatValue } from "../kit/tiles"
 import { registryChartView } from "../kit/tiles-chart"
 import { ViewMessage } from "./messages"

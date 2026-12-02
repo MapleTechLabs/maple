@@ -30,13 +30,7 @@ import {
 	SHAREABLE_WIDGET_KINDS,
 	unsupportedShareWidgets,
 } from "../../../../page/dashboards/kit/share-support"
-import {
-	type Access,
-	EXPIRY_PRESETS,
-	type ShareLinkRange,
-	type ShareRow,
-	shareUrl,
-} from "../../../../page/dashboards/view/share"
+import { type Access, EXPIRY_PRESETS, type ShareLinkRange, type ShareRow, shareUrl } from "./lib/share"
 import { ViewMessage } from "./messages"
 
 type H = Html.H<ViewMessage>

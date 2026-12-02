@@ -1,7 +1,7 @@
 import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { draftError } from "./derive"
-import type { Variable } from "./model"
+import type { Variable } from "./def"
 
 const promql = (label: string, match?: string): Variable => ({
 	name: "instance",

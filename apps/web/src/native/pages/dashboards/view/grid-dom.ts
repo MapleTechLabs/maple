@@ -6,7 +6,7 @@
  */
 import { Mount } from "@effect/ui"
 import { Effect, Queue, Stream } from "effect"
-import { installGridFlip } from "../../../../page/dashboards/view/grid-flip"
+import { installGridFlip } from "./lib/grid-flip"
 
 /** What a grid's handles report. */
 export type HandleEvent =

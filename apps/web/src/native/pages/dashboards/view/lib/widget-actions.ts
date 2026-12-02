@@ -2,7 +2,7 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { Base64Url } from "effect/encoding"
 import type { DashboardDocument } from "@maple/domain/http"
 import { dataSourceRawSql, isQueryDataSource } from "@maple/widgets/dashboard"
-import type { AlertsCreateSearch } from "../../../route/search"
+import type { AlertsCreateSearch } from "../../../../../route/search"
 
 type Widget = DashboardDocument["widgets"][number]
 

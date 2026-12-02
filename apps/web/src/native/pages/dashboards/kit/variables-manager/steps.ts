@@ -12,7 +12,7 @@ import {
 	VARIABLE_TYPES,
 	withSourceValue,
 	withType,
-} from "../../../../../page/dashboards/kit/variables-manager/derive"
+} from "./derive"
 import type { FormField, SelectKey, Variable, VariablesManagerModel } from "./def"
 
 type Model = VariablesManagerModel

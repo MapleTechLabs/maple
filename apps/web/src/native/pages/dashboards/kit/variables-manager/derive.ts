@@ -1,7 +1,7 @@
 import { DashboardVariableName, PromqlVariableLabel, PromqlVariableMatch } from "@maple/domain/http"
 import { QUERY_BUILDER_METRIC_TYPES, type QueryBuilderMetricType } from "@maple/query-model"
 import { Schema, Array as Arr, String as Str, Option } from "effect"
-import type { Variable } from "./model"
+import type { Variable } from "./def"
 
 const isValidVariableName = Schema.is(DashboardVariableName)
 

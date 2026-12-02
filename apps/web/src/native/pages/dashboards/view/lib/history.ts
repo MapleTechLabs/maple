@@ -1,8 +1,5 @@
-import { DashboardDocument, DashboardVersionChangeKind } from "@maple/domain/http"
-import { AsyncData } from "foldkit"
+import { DashboardVersionChangeKind } from "@maple/domain/http"
 import { Schema, String as Str } from "effect"
-import { LoadFailure } from "@maple/views/data/load-failure"
-import * as Dialog from "@maple/views/ui/dialog"
 
 export const VersionRow = Schema.Struct({
 	id: Schema.String,
@@ -14,12 +11,6 @@ export const VersionRow = Schema.Struct({
 	createdBy: Schema.String,
 })
 export type VersionRow = typeof VersionRow.Type
-
-export const VersionsData = AsyncData.Schema(Schema.Array(VersionRow), LoadFailure)
-export type VersionsData = typeof VersionsData.schema.Type
-
-export const SnapshotData = AsyncData.Schema(DashboardDocument, LoadFailure)
-export type SnapshotData = typeof SnapshotData.schema.Type
 
 export const KIND_LABEL = {
 	created: "Created",
@@ -59,41 +50,6 @@ export const KIND_DOT = {
 	restored: "bg-primary ring-[3px] ring-primary-a3",
 	multiple: "bg-chart-5",
 } satisfies Record<DashboardVersionChangeKind, string>
-
-export const HistoryState = Schema.Struct({
-	isOpen: Schema.Boolean,
-	versions: VersionsData.schema,
-	/**
-	 * Bumped per version-list read, so an older list landing last is dropped. A counter, not a
-	 * `Keyed` slot: the read has no org-scoped request key and reopening resets to `Loading`.
-	 */
-	versionsGeneration: Schema.Number,
-	/** When the version list was read: its relative times count from here, not from page load. */
-	listedAtMs: Schema.Number,
-	previewed: Schema.NullOr(VersionRow),
-	snapshot: SnapshotData.schema,
-	restoreDialog: Dialog.Model,
-	isRestoring: Schema.Boolean,
-	/** A preview's local section state: browsing a preview's groups never touches the URL. */
-	sectionView: Schema.Struct({
-		collapsed: Schema.optionalKey(Schema.String),
-		expanded: Schema.optionalKey(Schema.String),
-		tab: Schema.optionalKey(Schema.String),
-	}),
-})
-export type HistoryState = typeof HistoryState.Type
-
-export const initHistory = (): HistoryState => ({
-	isOpen: false,
-	versions: AsyncData.Idle(),
-	versionsGeneration: 0,
-	listedAtMs: 0,
-	previewed: null,
-	snapshot: AsyncData.Idle(),
-	restoreDialog: Dialog.init("dashboard-restore-version", "alert-dialog"),
-	isRestoring: false,
-	sectionView: {},
-})
 
 export const actorInitials = (userId: string): string => {
 	const upper = Str.toUpperCase(Str.trim(userId))
