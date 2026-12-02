@@ -139,9 +139,12 @@ const TopList = (
 				.children(
 					HStack(h, { gap: "3", justify: "between" }).children(
 						label(key),
-						Typography(h, { size: "xs", tone: "muted", numeric: true, className: "shrink-0" }).children(
-							formatNumber(total),
-						),
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							numeric: true,
+							className: "shrink-0",
+						}).children(formatNumber(total)),
 					),
 					h.div.class("h-1 w-full rounded-full bg-muted").children(
 						h.div.attrs({
@@ -186,16 +189,26 @@ export const ActivityPanel = (
 	)
 	// A repository the server could not name comes as its id.
 	const repositoryIdOf = (repository: string) =>
-		repositoryIds.get(Str.toLowerCase(repository)) ?? (isRepositoryId(repository) ? repository : undefined)
+		repositoryIds.get(Str.toLowerCase(repository)) ??
+		(isRepositoryId(repository) ? repository : undefined)
 	const sides = Arr.filter(
 		[
-			TopList(h, "Most active people", byDay, (day) => day.people, (login) =>
-				AuthorLink(h, login, { scope: activityScope, className: "text-xs" }),
+			TopList(
+				h,
+				"Most active people",
+				byDay,
+				(day) => day.people,
+				(login) => AuthorLink(h, login, { scope: activityScope, className: "text-xs" }),
 			),
-			TopList(h, "Most active repositories", byDay, (day) => day.repositories, (repository) =>
-				RepositoryLink(h, repositoryIdOf(repository), RepositoryLabel(h, repository), {
-					scope: activityScope,
-				}),
+			TopList(
+				h,
+				"Most active repositories",
+				byDay,
+				(day) => day.repositories,
+				(repository) =>
+					RepositoryLink(h, repositoryIdOf(repository), RepositoryLabel(h, repository), {
+						scope: activityScope,
+					}),
 			),
 		],
 		(side) => side !== null,
@@ -230,7 +243,8 @@ export const ActivityPanel = (
 						}),
 						cellTrigger: (builder, entry) => hoverCard.trigger(builder, dayTriggerId(entry)),
 					}),
-					sides.length > 0 && h.div.class("grid gap-8 border-t px-5 py-4 md:grid-cols-2").children(sides),
+					sides.length > 0 &&
+						h.div.class("grid gap-8 border-t px-5 py-4 md:grid-cols-2").children(sides),
 					portal?.children(DayCard(h, day, byDay.get(day))) ?? null,
 				),
 			)

@@ -18,7 +18,14 @@ import {
 } from "@maple/views/kit/Table"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Record as Rec } from "effect"
-import { BusyPage, CodeReviewTableSkeleton, HeadlineSkeleton, Line, PanelControl, type SkeletonColumn } from "../kit/Skeletons"
+import {
+	BusyPage,
+	CodeReviewTableSkeleton,
+	HeadlineSkeleton,
+	Line,
+	PanelControl,
+	type SkeletonColumn,
+} from "../kit/Skeletons"
 import type { LinkScope } from "../kit/links"
 import { type Column, COLUMNS, HEADLINE_LABELS, RANKED_BY } from "./columns"
 import { type H, type Search, TeamMessage as Msg } from "./def"
@@ -48,7 +55,9 @@ const SortHead = (h: H, column: Column, search: Search, ranked: boolean) => {
 	return TableHead(
 		h,
 		[
-			SortButton(h, { isActive, direction: isAscending ? "asc" : "desc", align: "right" }, [column.label])
+			SortButton(h, { isActive, direction: isAscending ? "asc" : "desc", align: "right" }, [
+				column.label,
+			])
 				.attr("title", column.hint)
 				.on("click", Msg.ClickedSort({ sort: column.metric })),
 		],
@@ -60,7 +69,12 @@ const PersonHead = (h: H, search: Search) => {
 	const isActive = sortOf(search) === "person" && !isRanked(search)
 	return TableHead(
 		h,
-		[SortButton(h, { isActive, direction: "asc" }, ["Person"]).on("click", Msg.ClickedSort({ sort: "person" }))],
+		[
+			SortButton(h, { isActive, direction: "asc" }, ["Person"]).on(
+				"click",
+				Msg.ClickedSort({ sort: "person" }),
+			),
+		],
 		"px-4",
 	).attr("aria-sort", isActive ? "ascending" : "none")
 }
@@ -75,9 +89,10 @@ const MedianRow = (h: H, members: ReadonlyArray<CodeReviewTeamMember>, scores: T
 			ranked && TableCell(h, "w-10 px-3"),
 			MedianLabel(h),
 			Arr.map(COLUMNS, (column) =>
-				TableCell(h, cn("px-3 text-right text-xs tabular-nums text-muted-foreground", column.className)).children(
-					column.format(teamMedian(members, column.metric, scores)),
-				),
+				TableCell(
+					h,
+					cn("px-3 text-right text-xs tabular-nums text-muted-foreground", column.className),
+				).children(column.format(teamMedian(members, column.metric, scores))),
 			),
 		)
 
@@ -100,7 +115,10 @@ const MemberRow = (
 				MemberLabel(h, member.login, member.pullRequests, scope, "max-w-full"),
 			),
 			Arr.map(COLUMNS, (column) =>
-				TableCell(h, cn(typographyClass({ numeric: true, className: "px-3 text-right" }), column.className))
+				TableCell(
+					h,
+					cn(typographyClass({ numeric: true, className: "px-3 text-right" }), column.className),
+				)
 					.attr("title", column.detail(member, scores))
 					.children(column.format(metricOf(member, column.metric, scores))),
 			),

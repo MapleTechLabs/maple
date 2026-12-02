@@ -11,7 +11,11 @@ import type { PresetValue } from "../../../../page/kit/time-controls"
 import { CodeReviewTeamSearch, CodeReviewTeamSort } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
-import { type CodeReviewWindow, GetCodeReviewTeam, ResolveCodeReviewWindow } from "../../../queries/code-review"
+import {
+	type CodeReviewWindow,
+	GetCodeReviewTeam,
+	ResolveCodeReviewWindow,
+} from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 
 export const TeamProps = nativePageProps({ search: CodeReviewTeamSearch })

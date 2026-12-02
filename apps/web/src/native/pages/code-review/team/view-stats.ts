@@ -90,10 +90,13 @@ export const MemberLabel = <M>(
 	pullRequests: number,
 	scope: LinkScope,
 	className: string,
-) =>
-	pullRequests === 0 ? AuthorLabel(h, login, className) : AuthorLink(h, login, { scope, className })
+) => (pullRequests === 0 ? AuthorLabel(h, login, className) : AuthorLink(h, login, { scope, className }))
 
-export const Highlights = <M>(h: Html.H<M>, members: ReadonlyArray<CodeReviewTeamMember>, scope: LinkScope) => {
+export const Highlights = <M>(
+	h: Html.H<M>,
+	members: ReadonlyArray<CodeReviewTeamMember>,
+	scope: LinkScope,
+) => {
 	const items = highlightsOf(members)
 	const pullRequestsOf = new Map(Arr.map(members, (member) => [member.login, member.pullRequests] as const))
 	if (items.length === 0) return null

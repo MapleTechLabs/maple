@@ -1,7 +1,7 @@
 /** The Team tab's states, as answers both page versions are drawn from. */
 import { CodeReviewTeam, type GithubIntegrationStatus } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import type { CodeReviewTeamSearch } from "../../../../route/search"
 import { failure } from "../analytics/states"
 import { GITHUB, NOW, PAYMENTS } from "../fixture-data"
@@ -37,7 +37,7 @@ const member = (login: string, pullRequests: number, counts: Record<string, numb
 	...counts,
 })
 
-const dayOf = (daysAgo: number) => new Date(NOW - daysAgo * DAY).toISOString().slice(0, 10)
+const dayOf = (daysAgo: number) => Str.slice(0, 10)(new Date(NOW - daysAgo * DAY).toISOString())
 
 const ACTIVITY = [
 	{ day: dayOf(2), login: "ada-l", repository: "acme-shop/checkout", opened: 3, merged: 2 },

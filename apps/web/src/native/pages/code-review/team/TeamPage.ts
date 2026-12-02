@@ -139,7 +139,13 @@ export const teamImpl: Parameters<typeof TeamDef.make>[0] = {
 		PickedOption: ($) => $.model,
 		PickedTimeRange: ($, { patch }) => $.run(navigate({ ...$.props.search, ...patch })),
 		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
+			$.run(
+				ShowToast.make({
+					type: "error",
+					title: rejectedRangeTitle(maxRangeSeconds),
+					description: "",
+				}),
+			),
 		ClickedResetTimeRange: ($) =>
 			$.run(
 				navigate({
@@ -183,16 +189,16 @@ export const teamImpl: Parameters<typeof TeamDef.make>[0] = {
 			onReload: Msg.ClickedReload(),
 		})
 		return CodeReviewLayout(
-				h,
-				{
-					active: "team",
-					search,
-					toolbar: filters.actions,
-					// The repository alone: the team is everyone, never one author.
-					filters: filters.filters.slice(0, 1),
-				},
-				[Content(h, search, queries, context.timeZone)],
-			)
+			h,
+			{
+				active: "team",
+				search,
+				toolbar: filters.actions,
+				// The repository alone: the team is everyone, never one author.
+				filters: filters.filters.slice(0, 1),
+			},
+			[Content(h, search, queries, context.timeZone)],
+		)
 	},
 }
 
