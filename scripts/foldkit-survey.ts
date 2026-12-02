@@ -18,6 +18,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, normalize } from "node:path"
+import { Option, Schema } from "effect"
 
 type Group = "live" | "labs" | "parity" | "dead"
 const GROUPS: ReadonlyArray<Group> = ["dead", "labs", "parity", "live"]
@@ -65,19 +66,23 @@ interface Manifest {
 	readonly dir: string
 	readonly exports: unknown
 }
+const decodeManifest = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({ name: Schema.optional(Schema.String), exports: Schema.optional(Schema.Unknown) }),
+	),
+)
 const manifests = new Map<string, Manifest>()
 tracked
 	.concat(execFileSync("git", ["ls-files", "*/package.json"], { cwd: root, encoding: "utf8" }).split("\n"))
 	.filter((file) => /^(apps|packages|lib)\/[^/]+\/package\.json$/.test(file))
 	.forEach((file) => {
-		const parsed: unknown = JSON.parse(readFileSync(join(root, file), "utf8"))
-		const json =
-			parsed !== null && typeof parsed === "object"
-				? new Map<string, unknown>(Object.entries(parsed))
-				: new Map<string, unknown>()
-		const name = json.get("name")
-		if (typeof name === "string")
-			manifests.set(name, { dir: dirname(file), exports: json.get("exports") })
+		Option.match(decodeManifest(readFileSync(join(root, file), "utf8")), {
+			onNone: () => undefined,
+			onSome: (json) => {
+				if (json.name !== undefined)
+					manifests.set(json.name, { dir: dirname(file), exports: json.exports })
+			},
+		})
 	})
 
 const exportTarget = (value: unknown): string | undefined => {
