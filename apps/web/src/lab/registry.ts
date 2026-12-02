@@ -605,6 +605,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/replay",
+		title: "Session replay",
+		description:
+			"The `/replays/$sessionId` studio (Effect UI) inside the shell on fixture reads: player, timeline and rail, and its entry states (`?item=studio|loading|failed|missing|unrecorded`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/users",
 		title: "Users",
 		description:
