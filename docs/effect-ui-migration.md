@@ -922,6 +922,41 @@ Foldkit files, dead 61 (9.3k lines), labs 11 (1.8k, the chart benches), parity 1
   `views/traces/foldkit` waits on `kit/traces/timeline.parity.test.ts` (Foldkit timeline `update` for fixtures);
   `views/charts/foldkit` on the chart benches and the live infra correlation and Cloudflare boards.
 
+**Z3e status (2026-12-02, `eui/z3e-ui`):** native runtime code (web outside `page/*` and `route/*`, local-ui,
+landing, email) imports no Foldkit module of `packages/views` except `parity/render` (Z3g). Survey: 496 Foldkit
+files to 383; dead 61 (9.3k lines) to 1 (the patch guard), labs 11 to 2, parity 12 to 11, live 412 to 369.
+
+- Dead deleted, re-surveyed until stable: the Foldkit span panel, timeline and waterfall views, chart views, ui
+  pieces and their scene tests, the crash page, and dead `page/*` modules (later rounds: 32 ui views the split left
+  dead, the findable and profile flamegraph views, the Foldkit service metrics grid, markers view and widget shell).
+- `views/ui` split: what Effect UI code takes from a Foldkit file (classes, tokens, ids, readers, plain Models and
+  their `init`/`update`, types) is `<name>.helpers.ts`, framework free; the Foldkit file imports and re-exports it,
+  so its Foldkit importers did not change. 117 files split, native imports repointed (about 470 statements). An
+  `XOptions<M>` with Foldkit members became `XBaseOptions` (framework free) plus those members; the kit takes
+  `XBaseOptions`. Helpers that emitted a Foldkit Message now emit plain data the caller wraps (`focusLeaves` void,
+  select `scrollArrowsOf` `{ up, down }`); resizable `update` returns `{ model }`. Also `data/timing`,
+  `lib/virtualizer`, `lib/findable`, the profile flamegraph helpers.
+- `page/*` files that import a split ui file kept their imports (Z3f's paths); they read the Foldkit file's
+  re-exports. The Foldkit ui views and the `@foldkit/ui` overlay helpers stay until `page/*` and a few native
+  tests stop using them: `combobox`/`command` and `popover` parity tests and the `feedback` toast tests build
+  fixtures with the Foldkit `init`/`add`/`update`; `ui/*` Foldkit tests (tooltip, menu, combobox exit).
+- Landing: it reached `ui/combobox.ts` and `overlay/popup-state.ts` through the kit Combobox (DocsSearch); now no
+  Foldkit module. Gzip KB per page (transitive JS from script and island entries, one script on both builds; it
+  counts a little more than the Z2 table's), `eui/phase4` to this branch: index 488.3 to 480.7, pricing 306.9 to
+  300.5, docs 335.8 to 328.1, features/distributed-tracing 487.6 to 480.7, features/cost-explorer 435.1 to 427.6,
+  features/metrics-dashboards 309.7 to 303.2, features/product-events 401.6 to 395.2, blog/react-to-foldkit 299.2
+  to 292.8, blog/fix-your-posthog-bill 419.2 to 411.7, compare/dash0 308.8 to 302.3, customers 428.5 to 421.0.
+- Chart benches on Effect UI: `lab/bench/chart-bench.ts` is one component (chart runtime, theme, chart state per
+  id, linked-cursor zoom); infra draws the kit `MetricChart` and native `K8sChart`, overview and
+  service-detail(-markers) the native `ServiceMetricsGrid`, tanstack the kit `PlotFrame`. Checked in Chromium.
+  `charts/foldkit` stays: `page/*` modules native code reaches still import it (`infra-correlation/update`,
+  `cloudflare/integration/update-cloudflare`, `infra-integrations/kit/metric-charts`, `k8s-chart`): Z3f.
+- `kit/traces/timeline.parity.test.ts` builds native fixture states (the same pure helpers) and holds every
+  baseline; the shared timeline Model dropped the Foldkit colour-by Select; `views/traces/foldkit` is deleted.
+- The Combobox "never finishes its first render": it is headless, its view is the caller's `view` callback, so a
+  bare mount (the Combobox as the mounted root) has no view and fails with `Combobox failed in view`. Mount it
+  inside a component. `/lab/kit/forms` now draws a Combobox and the (already Effect UI) OTP field.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
