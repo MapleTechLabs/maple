@@ -34,6 +34,7 @@ import {
 	GetCostFacets,
 	GetCostTimeseries,
 	GetCostTotals,
+	keyedRead,
 	ListCostServiceLinks,
 	ListCostSources,
 	ListGithubCostInstallations,
@@ -256,26 +257,54 @@ export const costFixtureData = (answers: CostAnswers) => {
 					? Effect.succeed(sources.ok)
 					: Effect.fail(sources.failed),
 		),
-		GetCostTotals.toLayer(({ filters }) =>
-			read(() => labTotals({ days, filters: filtersOf(filters), links })),
+		GetCostTotals.toLayer((args) =>
+			keyedRead(
+				args,
+				read(() => labTotals({ days, filters: filtersOf(args.filters), links })),
+			),
 		),
-		GetCostTimeseries.toLayer(({ filters, groupBy, limit }) =>
-			read(() => labTimeseries({ days, filters: filtersOf(filters), links, groupBy, limit })),
+		GetCostTimeseries.toLayer((args) =>
+			keyedRead(
+				args,
+				read(() =>
+					labTimeseries({
+						days,
+						filters: filtersOf(args.filters),
+						links,
+						groupBy: args.groupBy,
+						limit: args.limit,
+					}),
+				),
+			),
 		),
-		GetCostBreakdown.toLayer(({ filters, groupBy, sortBy }) =>
-			read(() => labBreakdown({ days, filters: filtersOf(filters), links, groupBy, sortBy })),
+		GetCostBreakdown.toLayer((args) =>
+			keyedRead(
+				args,
+				read(() =>
+					labBreakdown({
+						days,
+						filters: filtersOf(args.filters),
+						links,
+						groupBy: args.groupBy,
+						sortBy: args.sortBy,
+					}),
+				),
+			),
 		),
-		GetCostFacets.toLayer(({ filters }) =>
-			read(() =>
-				perDimension(
-					(groupBy) =>
-						labBreakdown({
-							days,
-							filters: filtersOf(filters[groupBy]),
-							links,
-							groupBy,
-							sortBy: "cost",
-						}).rows,
+		GetCostFacets.toLayer(({ filters, generation }) =>
+			keyedRead(
+				{ generation },
+				read(() =>
+					perDimension(
+						(groupBy) =>
+							labBreakdown({
+								days,
+								filters: filtersOf(filters[groupBy]),
+								links,
+								groupBy,
+								sortBy: "cost",
+							}).rows,
+					),
 				),
 			),
 		),

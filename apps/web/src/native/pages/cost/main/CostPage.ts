@@ -4,7 +4,8 @@
 import { Component } from "@effect/ui"
 import type { CostSourceSummary } from "@maple/domain/http"
 import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr } from "effect"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
@@ -23,12 +24,14 @@ import {
 	ReadGcpCostStatus,
 	ReadPlanetScaleCostStatus,
 	ReadVercelCostStatus,
+	readKey,
 	RefreshCostAfterLink,
 	RefreshCostAfterWrite,
 	ResolveCostWindow,
 	RetryCostReads,
 } from "../../../queries/cost-page"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { groupByOf } from "../shared/derive"
 import { isCredentialProvider } from "../shared/providers"
 import { CredentialStepNoDeps, SaveCostCredential } from "./add-source/CredentialStep"
 import { AddGcpCostSource, GcpStepNoDeps } from "./add-source/GcpStep"
@@ -132,9 +135,30 @@ const LinkDialog = (h: H, model: CostModel, orgId: string) =>
 			event._tag === "ChangedLinks" ? Msg.ChangedLinks({ toast: event.toast }) : Msg.ClosedLinkDialog(),
 	})
 
+/**
+ * A window read as the page shows it: its answer only under the key it was read for. Under another
+ * key it reads as loading, or as its failure, never with the other grouping's or generation's rows.
+ */
+const currentRead = <A>(
+	result: AsyncResult.AsyncResult<{ readonly key: string; readonly value: A }, LoadFailure>,
+	key: string,
+): AsyncResult.AsyncResult<A, LoadFailure> => {
+	const shown = Option.getOrNull(AsyncResult.value(result))
+	if (shown === null || shown.key === key) return AsyncResult.map(result, (answer) => answer.value)
+	return AsyncResult.matchWithError(result, {
+		onInitial: () => AsyncResult.initial(true),
+		onError: (failure, whole) => (whole.waiting ? AsyncResult.initial(true) : AsyncResult.fail(failure)),
+		onDefect: (defect) => AsyncResult.fail(toLoadFailure(defect)),
+		onSuccess: () => AsyncResult.initial(true),
+	})
+}
+
 /** Everything the parts read, gathered once per render. */
 export const viewOf = (props: CostProps, model: CostModel, queries: Queries): CostView => {
 	const window = valueOf(queries.window)
+	const groupBy = groupByOf(searchOf(props))
+	const plain = readKey({ generation: model.readGeneration })
+	const grouped = readKey({ generation: model.readGeneration, groupBy })
 	return {
 		model,
 		search: searchOf(props),
@@ -142,10 +166,10 @@ export const viewOf = (props: CostProps, model: CostModel, queries: Queries): Co
 		window: window?.window ?? null,
 		nowMs: window?.nowMs ?? 0,
 		timeZone: props.context.timeZone,
-		totals: queries.totals,
-		timeseries: queries.timeseries,
-		breakdown: queries.breakdown,
-		facets: queries.facets,
+		totals: currentRead(queries.totals, plain),
+		timeseries: currentRead(queries.timeseries, grouped),
+		breakdown: currentRead(queries.breakdown, grouped),
+		facets: currentRead(queries.facets, plain),
 		links: queries.links,
 		grants: grantsOf(props, queries.grants),
 		theme: AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null,

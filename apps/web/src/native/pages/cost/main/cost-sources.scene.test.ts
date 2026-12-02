@@ -19,6 +19,7 @@ import {
 	ENGINEER,
 	given,
 	inside,
+	keepDataReads,
 	link,
 	MEMBER,
 	NOW,
@@ -78,6 +79,7 @@ describe("the cost page's sources", () => {
 						title: "GitHub removed",
 					})
 					s.resolve(ShowToast, Component.noop).resolve(RefreshCostAfterWrite, Component.noop)
+					keepDataReads(s)
 					// Its row is gone at once, and the AWS source stays.
 					s.expect(text("example-org")).toBeAbsent()
 					s.expect(text("123456789012")).toExist()

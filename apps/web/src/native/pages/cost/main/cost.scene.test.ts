@@ -9,7 +9,20 @@ import { ShowToast } from "../../../app-requests"
 import { RefreshCostAfterWrite } from "../../../queries/cost-page"
 import { CredentialStepNoDeps } from "./add-source/CredentialStep"
 import { CostMessage as Msg, RemoveCostSource } from "./messages"
-import { alertDialog, button, dialog, given, inside, isOn, link, run, source, sources, text } from "./scene"
+import {
+	alertDialog,
+	button,
+	dialog,
+	given,
+	inside,
+	isOn,
+	keepDataReads,
+	link,
+	run,
+	source,
+	sources,
+	text,
+} from "./scene"
 
 const OPENROUTER_ID = Schema.decodeSync(CostSourceId)("0190f2b3-0000-7000-8000-00000000c060")
 
@@ -122,6 +135,9 @@ describe("cost page", () => {
 						RefreshCostAfterWrite,
 					)
 					s.resolve(ShowToast, Component.noop).resolve(RefreshCostAfterWrite, Component.noop)
+					// The cost on show included the removed source's: it leaves with the row, while the reads run.
+					s.expect(text("$1,200.00")).toBeAbsent()
+					keepDataReads(s)
 					// The removed source's row is gone at once, and adding waits for the list read after the write.
 					s.expect(text("user_2openrouterAccount")).toBeAbsent()
 					s.expect(button("Replace OpenRouter key")).toBeAbsent()

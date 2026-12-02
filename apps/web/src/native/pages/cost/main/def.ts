@@ -84,6 +84,8 @@ export const CostModel = Schema.Struct({
 	removeOpen: Schema.Boolean,
 	/** The sources removed since the list was read: their rows leave at once. */
 	removedIds: Schema.Array(CostSourceId),
+	/** The window's reads' generation: a removal starts a new one, so the removed cost leaves the page. */
+	readGeneration: Schema.Number,
 	linkOpen: Schema.Boolean,
 	linkTarget: Schema.NullOr(LinkTarget),
 	linkOpening: Schema.Number,
@@ -108,6 +110,7 @@ export const ENTRY_MODEL = (filterSections: CostModel["filterSections"]): CostMo
 	removeTarget: null,
 	removeOpen: false,
 	removedIds: [],
+	readGeneration: 0,
 	linkOpen: false,
 	linkTarget: null,
 	linkOpening: 0,
@@ -131,12 +134,14 @@ export const readArgsOf = (
 	props: CostProps,
 	window: Readonly<{ startTime: string; endTime: string }> | null,
 	sources: ReadonlyArray<CostSourceSummary> | null,
+	generation = 0,
 ) => {
 	if (window === null || sources === null || !hasSynced(sources)) return null
 	const search = searchOf(props)
 	const filters = requestFilters(search)
 	const base: CostWindowArgs = {
 		orgId: props.context.orgId,
+		generation,
 		startTime: window.startTime,
 		endTime: window.endTime,
 		...(filters === undefined ? undefined : { filters }),
@@ -149,6 +154,7 @@ export const readArgsOf = (
 		breakdown: { ...base, groupBy, sortBy: sortOf(search), limit: BREAKDOWN_LIMIT },
 		facets: {
 			orgId: base.orgId,
+			generation,
 			startTime: base.startTime,
 			endTime: base.endTime,
 			filters: perDimension((dimension) => facetFilters(search, dimension)),
@@ -159,11 +165,18 @@ export const readArgsOf = (
 
 const readsOf = (
 	props: CostProps,
+	model: CostModel,
 	window: AsyncResult.AsyncResult<{
 		readonly window: { readonly startTime: string; readonly endTime: string }
 	}>,
 	sources: SourcesResult,
-) => readArgsOf(props, AsyncResult.isSuccess(window) ? window.value.window : null, sourcesAnswer(sources))
+) =>
+	readArgsOf(
+		props,
+		AsyncResult.isSuccess(window) ? window.value.window : null,
+		sourcesAnswer(sources),
+		model.readGeneration,
+	)
 
 export const CostDef = Html.component({
 	name: "CostPage",
@@ -194,19 +207,23 @@ export const CostDef = Html.component({
 		},
 		totals: {
 			query: GetCostTotals,
-			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.totals,
+			args: ({ props, model, queries }) =>
+				readsOf(props, model, queries.window, queries.sources)?.totals,
 		},
 		timeseries: {
 			query: GetCostTimeseries,
-			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.timeseries,
+			args: ({ props, model, queries }) =>
+				readsOf(props, model, queries.window, queries.sources)?.timeseries,
 		},
 		breakdown: {
 			query: GetCostBreakdown,
-			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.breakdown,
+			args: ({ props, model, queries }) =>
+				readsOf(props, model, queries.window, queries.sources)?.breakdown,
 		},
 		facets: {
 			query: GetCostFacets,
-			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.facets,
+			args: ({ props, model, queries }) =>
+				readsOf(props, model, queries.window, queries.sources)?.facets,
 		},
 		links: { query: ListCostServiceLinks, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		// Self-hosted mode has no session and holds every permission.
@@ -221,7 +238,10 @@ export const CostDef = Html.component({
 
 export type Queries = Parameters<Parameters<typeof CostDef.view>[0]>[0]["queries"]
 
-/** A read's answer on show: the current one, or the last one while it is read again or after it failed. */
+/**
+ * A read's answer on show: its own, also while it is read again, or the last one after a refresh of
+ * it failed. The window's reads are keyed first (`CostPage`'s `currentRead`).
+ */
 export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
 	Option.getOrNull(AsyncResult.value(result))
 

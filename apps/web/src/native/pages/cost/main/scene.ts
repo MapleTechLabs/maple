@@ -18,8 +18,9 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { urlToAppRoute } from "../../../../route"
 import { fromString } from "foldkit/url"
 import { Navigate } from "../../../app-requests"
+import { readKey } from "../../../queries/cost-page"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import type { CostFacets, Search } from "../shared/derive"
+import { type CostFacets, groupByOf, type Search } from "../shared/derive"
 import { CostPageNoDeps } from "./CostPage"
 import type { CostModel } from "./def"
 import { costSeed } from "./fixtures"
@@ -150,25 +151,27 @@ export const given = (options: Given = {}) =>
 		if (answeredSources === null) s.keepPending("sources")
 		else if (isFailure(answeredSources)) s.loadFailed("sources", answeredSources)
 		else s.loaded("sources", answeredSources)
+		const generation = options.model?.readGeneration ?? 0
+		const groupBy = groupByOf(options.search ?? {})
 		answer(isOn(s, "totals"), options.totals === undefined ? totals() : options.totals, {
 			keep: () => s.keepPending("totals"),
 			fail: (failure) => s.loadFailed("totals", failure),
-			load: (value) => s.loaded("totals", value),
+			load: (value) => s.loaded("totals", { key: readKey({ generation }), value }),
 		})
 		answer(isOn(s, "timeseries"), options.timeseries === undefined ? timeseries : options.timeseries, {
 			keep: () => s.keepPending("timeseries"),
 			fail: (failure) => s.loadFailed("timeseries", failure),
-			load: (value) => s.loaded("timeseries", value),
+			load: (value) => s.loaded("timeseries", { key: readKey({ generation, groupBy }), value }),
 		})
 		answer(isOn(s, "breakdown"), options.breakdown === undefined ? breakdown : options.breakdown, {
 			keep: () => s.keepPending("breakdown"),
 			fail: (failure) => s.loadFailed("breakdown", failure),
-			load: (value) => s.loaded("breakdown", value),
+			load: (value) => s.loaded("breakdown", { key: readKey({ generation, groupBy }), value }),
 		})
 		answer(isOn(s, "facets"), options.facets === undefined ? noFacets : options.facets, {
 			keep: () => s.keepPending("facets"),
 			fail: (failure) => s.loadFailed("facets", failure),
-			load: (value) => s.loaded("facets", value),
+			load: (value) => s.loaded("facets", { key: readKey({ generation }), value }),
 		})
 		return s
 	})
@@ -199,4 +202,12 @@ export const navigated = (s: Scene): Search => {
 	s.resolve(Navigate, Component.noop)
 	const route = urlToAppRoute(Option.getOrThrow(fromString(`https://app.maple.test${url}`)))
 	return route._tag === "Cost" ? route.search : {}
+}
+
+/** Leaves the window's reads a removal started over unanswered. */
+export const keepDataReads = (s: Scene) => {
+	if (isOn(s, "totals")) s.keepPending("totals")
+	if (isOn(s, "timeseries")) s.keepPending("timeseries")
+	if (isOn(s, "breakdown")) s.keepPending("breakdown")
+	if (isOn(s, "facets")) s.keepPending("facets")
 }

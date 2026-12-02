@@ -29,7 +29,7 @@ const SYNCED = Schema.decodeSync(CostSourcesResponse)({ sources: [source()] }).s
 
 const argsAt = (search: Search) => readArgsOf(costProps(search), WINDOW, SYNCED)
 
-const window = { startTime: WINDOW.startTime, endTime: WINDOW.endTime }
+const window = { generation: 0, startTime: WINDOW.startTime, endTime: WINDOW.endTime }
 
 describe("the cost page's reads", () => {
 	it("a synced source asks for the totals, the daily series and the breakdown of the window", () => {
@@ -192,6 +192,26 @@ describe("the cost page's reads", () => {
 							"href",
 							"/cost?groupBy=region&cloud_service=%5B%22Workers%22%5D&provider=%5B%22cloudflare%22%5D",
 						)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	// Rows and series of another grouping are keys of another dimension: shown under the new one they
+	// would take its labels and logos, so the table and chart wait on a skeleton instead.
+	it("a new grouping drops the old one's rows while it loads, and a filter keeps them", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ search: { groupBy: "region" } })
+					s.expect(link("north-1")).toExist()
+					s.props(costProps({ groupBy: "region", region: ["north-1", "south-1"] }))
+					// Another filter keeps the rows on show while the reads run.
+					s.expect(text("$900.00")).toExist()
+					s.props(costProps({ groupBy: "account" }))
+					s.expect(text("$900.00")).toBeAbsent()
+					s.expect(text("Cost by connected account")).toExist()
+					s.keepPending("timeseries").keepPending("breakdown")
 				}),
 			),
 		).resolves.toBeUndefined()

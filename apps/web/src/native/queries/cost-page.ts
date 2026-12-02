@@ -74,12 +74,32 @@ export class ListCostSources extends Query.Service<ListCostSources>()("maple/Lis
 
 const WindowFields = {
 	orgId: Schema.String,
+	/** Bumped when a source is removed: the cost on show included its cost, so it is not shown again. */
+	generation: Schema.Number,
 	startTime: Schema.String,
 	endTime: Schema.String,
 	filters: Schema.optional(CostFilters),
 }
 export const CostWindowArgs = Schema.Struct(WindowFields)
 export type CostWindowArgs = typeof CostWindowArgs.Type
+
+/**
+ * What a window read's answer was read for: its generation, and its grouping where it has one. A read
+ * whose args move (another grouping, a removal) comes back holding the answer it had; the page shows
+ * an answer only under the key it was read for. A filter or another window keeps the rows on show.
+ */
+export const readKey = (args: Readonly<{ generation: number; groupBy?: string | undefined }>): string =>
+	`${args.generation}:${args.groupBy ?? ""}`
+
+/** A window read's answer with the key it was read for. */
+export const Keyed = <S extends Schema.Top>(value: S) => Schema.Struct({ key: Schema.String, value })
+
+/** `read`'s answer under the key of `args`. */
+export const keyedRead = <A, E, R>(
+	args: Readonly<{ generation: number; groupBy?: string | undefined }>,
+	read: Effect.Effect<A, E, R>,
+): Effect.Effect<{ readonly key: string; readonly value: A }, E, R> =>
+	Effect.map(read, (value) => ({ key: readKey(args), value }))
 
 /** An unset filter stays out of the body: an `undefined` key would encode as null. */
 const windowOf = (args: CostWindowArgs) => ({
@@ -90,12 +110,14 @@ const windowOf = (args: CostWindowArgs) => ({
 
 export class GetCostTotals extends Query.Service<GetCostTotals>()("maple/GetCostTotals", {
 	args: WindowFields,
-	success: CostTotalsResponse,
+	success: Keyed(CostTotalsResponse),
 	error: LoadFailure,
 	staleTime: "1 minute",
 	tags: [CostDataTag],
 }) {
-	static readonly layer = this.toLayer((args) => warehouseRead(getCostTotals({ data: windowOf(args) })))
+	static readonly layer = this.toLayer((args) =>
+		keyedRead(args, warehouseRead(getCostTotals({ data: windowOf(args) }))),
+	)
 }
 
 const GroupBy = Schema.Literals(COST_GROUP_BYS)
@@ -105,14 +127,17 @@ export type CostTimeseriesArgs = typeof CostTimeseriesArgs.Type
 
 export class GetCostTimeseries extends Query.Service<GetCostTimeseries>()("maple/GetCostTimeseries", {
 	args: CostTimeseriesArgs.fields,
-	success: CostTimeseriesResponse,
+	success: Keyed(CostTimeseriesResponse),
 	error: LoadFailure,
 	staleTime: "1 minute",
 	tags: [CostDataTag],
 }) {
 	static readonly layer = this.toLayer((args) =>
-		warehouseRead(
-			getCostTimeseries({ data: { ...windowOf(args), groupBy: args.groupBy, limit: args.limit } }),
+		keyedRead(
+			args,
+			warehouseRead(
+				getCostTimeseries({ data: { ...windowOf(args), groupBy: args.groupBy, limit: args.limit } }),
+			),
 		),
 	)
 }
@@ -127,16 +152,24 @@ export type CostBreakdownArgs = typeof CostBreakdownArgs.Type
 
 export class GetCostBreakdown extends Query.Service<GetCostBreakdown>()("maple/GetCostBreakdown", {
 	args: CostBreakdownArgs.fields,
-	success: CostBreakdownResponse,
+	success: Keyed(CostBreakdownResponse),
 	error: LoadFailure,
 	staleTime: "1 minute",
 	tags: [CostDataTag],
 }) {
 	static readonly layer = this.toLayer((args) =>
-		warehouseRead(
-			getCostBreakdown({
-				data: { ...windowOf(args), groupBy: args.groupBy, sortBy: args.sortBy, limit: args.limit },
-			}),
+		keyedRead(
+			args,
+			warehouseRead(
+				getCostBreakdown({
+					data: {
+						...windowOf(args),
+						groupBy: args.groupBy,
+						sortBy: args.sortBy,
+						limit: args.limit,
+					},
+				}),
+			),
 		),
 	)
 }
@@ -144,6 +177,7 @@ export class GetCostBreakdown extends Query.Service<GetCostBreakdown>()("maple/G
 /** Per dimension, the filters its own facet reads under: every other dimension's, never its own. */
 export const CostFacetsArgs = Schema.Struct({
 	orgId: Schema.String,
+	generation: Schema.Number,
 	startTime: Schema.String,
 	endTime: Schema.String,
 	filters: Schema.Struct(perDimension(() => Schema.optional(CostFilters))),
@@ -154,28 +188,31 @@ export type CostFacetsArgs = typeof CostFacetsArgs.Type
 /** The filter rail's values: one breakdown per dimension, read side by side. */
 export class GetCostFacets extends Query.Service<GetCostFacets>()("maple/GetCostFacets", {
 	args: CostFacetsArgs.fields,
-	success: CostFacets,
+	success: Keyed(CostFacets),
 	error: LoadFailure,
 	staleTime: "1 minute",
 	tags: [CostDataTag],
 }) {
 	static readonly layer = this.toLayer((args) =>
-		warehouseRead(
-			Effect.all(
-				perDimension((groupBy) =>
-					Effect.map(
-						getCostBreakdown({
-							data: {
-								...windowOf({ ...args, filters: args.filters[groupBy] }),
-								groupBy,
-								sortBy: "cost",
-								limit: args.limit,
-							},
-						}),
-						(response) => response.rows,
+		keyedRead(
+			args,
+			warehouseRead(
+				Effect.all(
+					perDimension((groupBy) =>
+						Effect.map(
+							getCostBreakdown({
+								data: {
+									...windowOf({ ...args, filters: args.filters[groupBy] }),
+									groupBy,
+									sortBy: "cost",
+									limit: args.limit,
+								},
+							}),
+							(response) => response.rows,
+						),
 					),
+					{ concurrency: "unbounded" },
 				),
-				{ concurrency: "unbounded" },
 			),
 		),
 	)

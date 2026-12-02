@@ -138,6 +138,7 @@ export const costUpdate: Update = {
 		const target = $.model.removeTarget
 		return $.evolve({
 			removedIds: [...$.model.removedIds, sourceId],
+			readGeneration: $.model.readGeneration + 1,
 			removeOpen: false,
 			sourceWrite: "Settling",
 		})
