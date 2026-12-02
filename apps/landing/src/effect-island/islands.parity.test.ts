@@ -21,8 +21,8 @@ import { islandHtml } from "./parity"
 
 /**
  * Every island's server markup, per props an `.astro` file passes, held to what the Foldkit island
- * rendered (`__parity__/<case>.html`). A ported island's case renders the Effect UI island instead;
- * an intended difference is a baseline update with its reason next to the case.
+ * rendered before the port (`__parity__/<case>.html`). An intended difference is a baseline update
+ * with its reason next to the case.
  */
 const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise<string> }> = [
 	{ name: "nav-bar-en", html: () => islandHtml(NavBar, { locale: "en", stars: 1234 }) },
