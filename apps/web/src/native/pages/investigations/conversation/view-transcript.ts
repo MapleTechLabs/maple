@@ -24,7 +24,7 @@ import {
 } from "./transcript-rows"
 import type { ToolPart, UIMessage, UIMessagePart } from "./ui-message"
 import { type PanelHost, RunningClock, ToolNodes, ToolStandalone } from "./view-tool"
-import { hstackClass, vstackClass } from "@maple/views/ui/stack"
+import { hstackClass, vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, String as Str } from "effect"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

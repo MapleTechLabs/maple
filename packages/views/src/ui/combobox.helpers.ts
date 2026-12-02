@@ -1,5 +1,6 @@
 import { Array, Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
 import { containEscape, keepFocusOnPress } from "./overlay/portal"
+import { initPopup, PopupState } from "./overlay/popup-state.helpers"
 
 // The framework-free part of `./combobox`: what Effect UI code takes from it.
 
@@ -58,3 +59,27 @@ export const escapeContained = (anchorSelector: string): Stream.Stream<never> =>
 			onSome: (anchor) => containEscape(anchor).pipe(Effect.andThen(Effect.never)),
 		}),
 	)
+
+export const Model = Schema.Struct({
+	...PopupState.fields,
+	mode: Mode,
+	inputValue: Schema.String,
+	highlighted: Schema.NullOr(Schema.Number),
+	selected: Schema.Array(Schema.String),
+	/** `autoHighlight="always"` (the command palette): the first match stays highlighted. */
+	autoHighlight: Schema.Boolean,
+})
+export type Model = typeof Model.Type
+
+export const init = (
+	id: string,
+	mode: Mode,
+	options: Readonly<{ selected?: ReadonlyArray<string>; isOpen?: boolean; autoHighlight?: boolean }> = {},
+): Model => ({
+	...initPopup(id, { isOpen: options.isOpen ?? false, side: "bottom", align: "start" }),
+	mode,
+	inputValue: mode === "single" ? (options.selected?.[0] ?? "") : "",
+	highlighted: options.autoHighlight === true ? 0 : null,
+	selected: options.selected ?? [],
+	autoHighlight: options.autoHighlight ?? false,
+})

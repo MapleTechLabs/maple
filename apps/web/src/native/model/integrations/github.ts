@@ -2,8 +2,8 @@ import { GithubInstallationSelection, VcsRepositoryId } from "@maple/domain/http
 import { GithubAuditCategoryId } from "@maple/domain/github-audit"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
-import * as Dialog from "@maple/views/ui/dialog"
-import * as Popover from "@maple/views/ui/popover"
+import * as Dialog from "@maple/views/ui/dialog.helpers"
+import * as Popover from "@maple/views/ui/popover.helpers"
 
 /** The hub's status read for GitHub. */
 export const GITHUB_STATUS_READ = {

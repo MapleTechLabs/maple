@@ -1,4 +1,4 @@
-import { type IconName } from "@maple/views/ui/icon"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 
 export type StatusTone = "idle" | "working" | "ok" | "error"
 

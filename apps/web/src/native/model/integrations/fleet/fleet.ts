@@ -1,7 +1,7 @@
 import { FleetConnectRequest, type FleetIntegrationStatus, fleetServerName } from "@maple/domain/http"
 import { Effect, Option, Schema, String as Str } from "effect"
-import * as CopyButton from "@maple/views/ui/copy-button"
-import * as Field from "@maple/views/ui/field"
+import * as CopyButton from "@maple/views/ui/copy-button.helpers"
+import * as Field from "@maple/views/ui/field.helpers"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 
 // Fleet's part of `/integrations`: one server per org, reached with an API-only user's token.

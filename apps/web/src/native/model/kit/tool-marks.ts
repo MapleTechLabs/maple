@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 
 /** The tools and places a setup step runs in. */
 export const ToolId = Schema.Literals([

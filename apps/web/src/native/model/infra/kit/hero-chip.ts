@@ -1,5 +1,5 @@
 import { cn } from "@maple/ui/lib/utils"
-import { badgeClass } from "@maple/views/ui/display"
+import { badgeClass } from "@maple/views/ui/display.helpers"
 
 const FIELD_CLASS = "min-w-0 gap-1 font-normal text-muted-foreground"
 

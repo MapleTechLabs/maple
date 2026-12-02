@@ -2,7 +2,7 @@ import { type RailwayIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { Effect, Schema, Array as Arr } from "effect"
 import { IntegrationStatuses } from "../../../../../data/integration-statuses"
-import * as Field from "@maple/views/ui/field"
+import * as Field from "@maple/views/ui/field.helpers"
 
 export const RailwayCardModel = Schema.Struct({
 	/** The token form's state (the shape the infra page's form shares). */

@@ -1,5 +1,5 @@
 import type { SourcePlatform } from "@maple/primitives"
-import { type IconName } from "@maple/views/ui/icon"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 import { type ProviderId, PROVIDERS } from "../../kit/providers"
 
 export interface PlatformMeta {

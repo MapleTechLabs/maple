@@ -1,7 +1,7 @@
 import { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
 import { Schema } from "effect"
-import * as Combobox from "@maple/views/ui/combobox"
-import * as Dialog from "@maple/views/ui/dialog"
+import * as Combobox from "@maple/views/ui/combobox.helpers"
+import * as Dialog from "@maple/views/ui/dialog.helpers"
 
 export const SilenceDuration = Schema.Literals(["1h", "4h", "morning", "custom"])
 

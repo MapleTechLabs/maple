@@ -6,7 +6,7 @@ import {
 } from "@maple/domain/onboarding-agent-run"
 import { Effect, Option, Schema } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
-import * as CopyButton from "@maple/views/ui/copy-button"
+import * as CopyButton from "@maple/views/ui/copy-button.helpers"
 import { openPendingClipboardWrite } from "@maple/ui/lib/clipboard"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { ingestUrl } from "../../../platform/ingest-url"

@@ -1,4 +1,5 @@
-import { Effect, Queue, Stream } from "effect"
+import { Effect, Queue, Schema, Stream } from "effect"
+import { initPopup, PopupState } from "./overlay/popup-state.helpers"
 
 // The framework-free part of `./select`: what Effect UI code takes from it.
 
@@ -74,3 +75,24 @@ export const cutOutTrigger = (backdrop: Element | null, trigger: HTMLElement | n
 	const { left, top, right, bottom } = trigger.getBoundingClientRect()
 	backdrop.style.clipPath = `polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`
 }
+
+export const Model = Schema.Struct({
+	...PopupState.fields,
+	value: Schema.String,
+	highlighted: Schema.NullOr(Schema.Number),
+	isAlignedWithTrigger: Schema.Boolean,
+	/** `SelectScrollUpArrow` / `SelectScrollDownArrow`: shown while the list can scroll that way. */
+	scrollArrows: Schema.Struct({ up: Schema.Boolean, down: Schema.Boolean }),
+})
+export type Model = typeof Model.Type
+
+export const init = (
+	id: string,
+	options: Readonly<{ value: string; selectedIndex: number | null; isOpen?: boolean }>,
+): Model => ({
+	...initPopup(id, { isOpen: options.isOpen ?? false, side: "bottom", align: "start" }),
+	value: options.value,
+	highlighted: options.isOpen === true ? options.selectedIndex : null,
+	isAlignedWithTrigger: true,
+	scrollArrows: { up: false, down: false },
+})

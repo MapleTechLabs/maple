@@ -1,5 +1,5 @@
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
-import { LIST_ROW_SELECTOR } from "@maple/views/ui/row-focus"
+import { LIST_ROW_SELECTOR } from "@maple/views/ui/row-focus.helpers"
 import { Array as Arr, Option, type Stream } from "effect"
 import { eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
 

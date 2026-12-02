@@ -1,6 +1,6 @@
 import type { Lang } from "@maple/views/lib/highlight"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import * as CopyButton from "@maple/views/ui/copy-button"
+import * as CopyButton from "@maple/views/ui/copy-button.helpers"
 import { ToolId } from "./tool-marks"
 
 // An install as data: per tool, the files to save and the commands that carry the key. One view draws

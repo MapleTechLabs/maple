@@ -2,7 +2,7 @@ import { WORLD_OPS_MAX, WorldDocument, WorldEntity, WorldOp } from "@maple/domai
 import { Option, Result, Schema, Array as Arr } from "effect"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import * as ToggleGroup from "@maple/views/ui/toggle-group"
+import * as ToggleGroup from "@maple/views/ui/toggle-group.helpers"
 import {
 	applyEdit,
 	BatchOutcome,
@@ -253,8 +253,7 @@ export const update = (model: Model, message: Message): Step =>
 	Message.match<Step>(message, {
 		// The newly pressed value, if it is a perspective; a release changes nothing.
 		GotPerspectiveMessage: ({ message: inner }) => {
-			const step = ToggleGroup.update(model.perspectiveGroup, inner)
-			const next = step.model
+			const next = ToggleGroup.update(model.perspectiveGroup, inner)
 			const picked = Option.flatMap(
 				Arr.findFirst(next.values, (value) => value !== model.perspective),
 				decodePerspective,

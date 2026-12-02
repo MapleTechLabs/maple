@@ -1,4 +1,4 @@
-import { type IconName } from "@maple/views/ui/icon"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 
 // An integration page's empty state: the brand plate, what the page will show, and the way to connect.
 

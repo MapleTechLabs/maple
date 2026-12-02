@@ -1,7 +1,7 @@
 import { type ChatConnectorManifest, chatConnectorManifests } from "@maple/chat-platform/manifests"
 import { ChatConnectorId } from "@maple/primitives"
 import { Option, Schema, String as Str, Array as Arr } from "effect"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { type IntegrationCategory, type Provider, type ProviderId, PROVIDERS } from "../kit/providers"
 
 export type ChatIntegrationId = `chat-${string}`

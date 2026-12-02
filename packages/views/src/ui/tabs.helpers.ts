@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 
 // The framework-free part of `./tabs`: what Effect UI code takes from it.
 
@@ -114,3 +115,11 @@ export const watchIndicator = (list: HTMLElement, onRect: (rect: IndicatorRect) 
 		selection.disconnect()
 	}
 }
+
+export const Message = /* @__PURE__ */ defineMessageUnion({
+	ClickedTab: { index: Schema.Number },
+	PressedTabKey: { key: TabKey },
+	MeasuredIndicator: { rect: IndicatorRect },
+	CompletedFocusTab: {},
+})
+export type Message = typeof Message.Type

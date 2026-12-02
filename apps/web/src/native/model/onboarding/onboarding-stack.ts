@@ -1,5 +1,5 @@
 import type { FrameworkId } from "../kit/sdk-snippets"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import type { DocsPage } from "../kit/docs"
 import { ONBOARDING_INTENT_IDS, type OnboardingIntent } from "./onboarding-intent"
 import { Array as Arr, String as Str } from "effect"

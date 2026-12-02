@@ -8,7 +8,7 @@ import {
 	scrollMarginOf,
 	splitAttribute,
 	virtualizerStream,
-} from "@maple/views/lib/virtualizer"
+} from "@maple/views/lib/virtualizer.helpers"
 
 // A virtualizer over the page scroller for the agent session list, waterfall and transcript. The list
 // element carries the inputs as attributes, so the Mount sees every change without re-mounting; the window

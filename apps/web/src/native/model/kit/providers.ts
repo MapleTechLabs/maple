@@ -1,6 +1,6 @@
 import { Array as Arr } from "effect"
 import { DATA_SOURCE_KINDS, type DataSourceKind } from "@maple/domain/data-sources"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { docsUrl } from "./docs"
 import type { IntegrationBrand } from "./integration-empty"
 

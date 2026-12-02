@@ -1,4 +1,4 @@
-import { type BadgeOptions } from "@maple/views/ui/display"
+import { type BadgeBaseOptions } from "@maple/views/ui/display.helpers"
 
 // A record's state (a domain, key, connection, invoice) as a badge, one word and colour per state on every page.
 
@@ -34,7 +34,7 @@ export const STATUS_PRESETS = {
 export type StatusPreset = keyof typeof STATUS_PRESETS
 
 export type StatusBadgeOptions = Readonly<{
-	size?: BadgeOptions["size"]
+	size?: BadgeBaseOptions["size"]
 	className?: string
 	/** Replaces the preset's word with a more exact one in the same state ("Expires in 3d"). */
 	label?: string

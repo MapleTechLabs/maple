@@ -1,6 +1,6 @@
 import { type ChatConnectorManifest, chatConnectorManifests } from "@maple/chat-platform/manifests"
 import type { AlertDestinationType } from "@maple/domain/http"
-import { type IconName } from "@maple/views/ui/icon"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 import { PROVIDERS as REGISTRY } from "../../kit/providers"
 import { Array as Arr, Struct } from "effect"
 

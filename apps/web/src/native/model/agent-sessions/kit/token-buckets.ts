@@ -1,5 +1,5 @@
 import type { SessionTokenTotals } from "@maple/agent-sessions"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 
 export const TOKEN_BUCKETS = [
 	{

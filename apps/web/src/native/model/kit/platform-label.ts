@@ -1,4 +1,4 @@
-import { type IconName } from "@maple/views/ui/icon"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 import { String as Str } from "effect"
 
 // `platformLabel`: an OS, CPU architecture or cloud name with its mark, as hosts and devices list it.

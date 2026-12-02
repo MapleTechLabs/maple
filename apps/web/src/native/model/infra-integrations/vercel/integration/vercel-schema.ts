@@ -1,8 +1,8 @@
 import { VercelDiscoverResponse, VercelProjectScope, VercelTeam } from "@maple/domain/http"
 import { Schema } from "effect"
-import * as Dialog from "@maple/views/ui/dialog"
-import * as Field from "@maple/views/ui/field"
-import * as RadioGroup from "@maple/views/ui/radio-group"
+import * as Dialog from "@maple/views/ui/dialog.helpers"
+import * as Field from "@maple/views/ui/field.helpers"
+import * as RadioGroup from "@maple/views/ui/radio-group.helpers"
 
 // The Vercel card's data shapes (shared by the Model and the Messages).
 

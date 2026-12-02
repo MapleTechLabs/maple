@@ -1,4 +1,6 @@
 import { Schema } from "effect"
+import { initPopup, PopupState } from "./overlay/popup-state.helpers"
+import { init as initTooltip, Model as TooltipModel } from "./tooltip.helpers"
 import { Align, Side } from "./overlay/position"
 
 // The framework-free part of `./menu`: what Effect UI code takes from it.
@@ -38,3 +40,21 @@ export const subPopupId = (id: string): string => `${id}-sub-popup`
 export const subPortalId = (id: string): string => `${id}-sub-portal`
 export const itemTooltipId = (id: string): string => `${id}-item-tooltip`
 export const itemTooltipTriggerId = (id: string, index: number): string => `${id}-item-${index}-tooltip`
+
+export const Model = Schema.Struct({
+	...PopupState.fields,
+	highlighted: Schema.NullOr(Schema.Number),
+	submenu: Schema.NullOr(Submenu),
+	submenuGeneration: Schema.Number,
+	/** The one tooltip a disabled item can carry (a `<TooltipTrigger render={<div />}>` around it). */
+	itemTooltip: TooltipModel,
+})
+export type Model = typeof Model.Type
+
+export const init = (id: string, options: Readonly<{ isOpen?: boolean }> = {}): Model => ({
+	...initPopup(id, { isOpen: options.isOpen ?? false, side: "bottom", align: "start" }),
+	highlighted: null,
+	submenu: null,
+	submenuGeneration: 0,
+	itemTooltip: initTooltip(itemTooltipId(id), { side: "left" }),
+})

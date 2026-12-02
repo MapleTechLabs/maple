@@ -1,6 +1,6 @@
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { type TimelineBar, type TimelineRow } from "@maple/views/ui/shift-timeline"
+import { type TimelineBar, type TimelineRow } from "@maple/views/ui/shift-timeline.helpers"
 import { formatShiftEdge } from "./oncall-schedules"
 import { gapRangeText, type Interval } from "./schedule-coverage"
 

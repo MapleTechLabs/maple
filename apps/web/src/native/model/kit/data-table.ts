@@ -1,5 +1,5 @@
 import type { SortDir } from "./table-sort"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 
 // A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
 

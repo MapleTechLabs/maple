@@ -1,6 +1,6 @@
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 
 // An investigation's state reads the same on the investigations pages and on the error it explains.
 

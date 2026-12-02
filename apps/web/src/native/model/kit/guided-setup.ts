@@ -9,8 +9,8 @@ import {
 import { type DocsPage } from "./docs"
 import type { Lang } from "@maple/views/lib/highlight"
 import { ingestUrl } from "../../../platform/ingest-url"
-import * as CopyButton from "@maple/views/ui/copy-button"
-import { type IconName } from "@maple/views/ui/icon"
+import * as CopyButton from "@maple/views/ui/copy-button.helpers"
+import { type IconName } from "@maple/views/ui/icon.helpers"
 import { Array as Arr, Option } from "effect"
 
 // The SDK setup guide: the stack picker, then the Install / Instrument / coding-agent tabs filled in
