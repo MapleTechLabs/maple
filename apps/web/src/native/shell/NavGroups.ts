@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
-import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import {
 	SidebarGroup,
@@ -31,6 +30,7 @@ import {
 	partitionSubItems,
 } from "../../shell/nav"
 import { GROUP_LABEL } from "../../shell/view-sidebar"
+import { NavBadge } from "../kit/NavBadge"
 import type { RailTip } from "./OnCallPill"
 
 // The sidebar's nav groups (Effect UI), as `shell/view-nav`'s `navGroupSections`: each group's rows,
@@ -53,15 +53,6 @@ export interface NavInputs<M> {
 	readonly onToggleGroup: (groupId: string) => M
 	readonly onToggleSectionMenu: (title: string) => M
 }
-
-/** A row's tag ("New", "Beta"), as `navBadge`. */
-export const NavBadge = <M>(h: Html.H<M>, label: string, className?: string) =>
-	SidebarMenuBadge(h, className).children(
-		Badge(h, {
-			className: "border border-border bg-transparent text-muted-foreground",
-			variant: "tag",
-		}).children(label),
-	)
 
 const activeSubHrefOf = (subItems: ReadonlyArray<NavSubItem>, currentPath: string): string | undefined =>
 	Arr.reduce<NavSubItem, { href: string; length: number } | undefined>(subItems, undefined, (best, sub) => {
