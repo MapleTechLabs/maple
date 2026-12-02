@@ -130,6 +130,8 @@ export const RootMessage = UiSchema.TaggedEnum({
 	ClosedSupportChannel: {},
 	PickedNamespace: { maybeNamespace: Schema.Option(Schema.String) },
 	OpenedOrgMenu: {},
+	/** The Undo's write: `error` is why the widgets could not be put back. */
+	CompletedRestoreDashboardWidgets: { error: Schema.NullOr(Schema.String) },
 	/** A Command finished with nothing to report. */
 	Completed: {},
 })
