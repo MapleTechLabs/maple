@@ -429,8 +429,11 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
   mid-way resumes on Set up or Show token. Its `Created` and `Connected` events tick the row. The flow's
   drawer tests are `sources/connect/drawer.scene.test.ts`, the page's `quick-start-drawer.scene.test.ts`.
 - What the root swap (Z1) changes for `/quick-start`: mount `QuickStartPage` for the `QuickStart` key
-  with the props above and `Component.provide` of its services, then delete `page/onboarding/quick-start*`
-  and with it the last importer of the Foldkit `/sources/new` flow (`page/sources/new/embed`), plus its
+  with the props above and `Component.provide` of its services, then delete the Foldkit screen
+  (`page/onboarding/quick-start.ts`, `-view`, `-drawer`, `-drawer-view` and their scene tests; move
+  `pendingOAuthPlatform` from `-drawer` first, the native page reads it, and keep the helpers the native
+  page imports: `-state`, `-connect`, `-live`, `-team`, `-region-view`, `-team-view`). That removes the
+  last importer of the Foldkit `/sources/new` flow (`page/sources/new/embed`), plus its
   root plumbing (`onboardingConnectFlow` in `subscription.ts`, `fromConnectFlow` in `page/onboarding`).
   That leaves with no importer, to delete in the same change: all of `page/sources/new/*` (13 files) and
   `page/integrations/{embed,view,view-hub,view-flow}.ts`. The Foldkit tests that import
