@@ -70,6 +70,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/dashboard-templates",
+		title: "Dashboard templates",
+		description:
+			"The template gallery (Effect UI) in the real shell, one state at a time, over the fixtures its parity test holds to the Foldkit baselines: loading, failed, readiness, a reader, the filters and search, a selection with its preview loading, answered and failed, the parameter form, creating, and the sheet below lg (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/dashboards-list",
 		title: "Dashboards list",
 		description:
