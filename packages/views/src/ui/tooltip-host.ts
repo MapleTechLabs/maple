@@ -27,7 +27,7 @@ import * as Tooltip from "./tooltip"
  * on `document`, so stateless kit helpers get Base UI's tooltip without a Model of their own.
  */
 
-const CONTENT_ATTRIBUTE = "data-tooltip"
+export const CONTENT_ATTRIBUTE = "data-tooltip"
 const LAYOUT_ATTRIBUTE = "data-tooltip-layout"
 const TITLE_ATTRIBUTE = "data-tooltip-title"
 const ICON_ATTRIBUTE = "data-tooltip-icon"
@@ -71,7 +71,7 @@ export type TriggerOptions = Readonly<{
 /** One row of a titled tooltip: the label, its value right-aligned, a dot in `tone` before them. */
 export type TooltipRow = Readonly<{ label: string; value: string; tone?: Tone }>
 
-const Row = Schema.Struct({
+export const Row = Schema.Struct({
 	label: Schema.String,
 	value: Schema.String,
 	tone: Schema.optionalKey(Schema.String),
@@ -112,7 +112,7 @@ const Person = Schema.Struct({
 })
 type Person = { -readonly [K in keyof typeof Person.Type]: (typeof Person.Type)[K] }
 
-const Shown = Schema.Struct({
+export const Shown = Schema.Struct({
 	text: Schema.String,
 	title: Schema.optionalKey(Schema.String),
 	icon: Schema.optionalKey(Schema.String),
@@ -125,7 +125,7 @@ const Shown = Schema.Struct({
 	instant: Schema.optionalKey(Instant),
 	person: Schema.optionalKey(Person),
 })
-type Shown = typeof Shown.Type
+export type Shown = typeof Shown.Type
 
 export const Model = Schema.Struct({
 	tooltip: Tooltip.Model,
@@ -305,7 +305,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 	})
 
 /** The trigger an event lands in, carrying its own text. */
-const closestTrigger = (target: EventTarget | null): Option.Option<HTMLElement> => {
+export const closestTrigger = (target: EventTarget | null): Option.Option<HTMLElement> => {
 	if (!(target instanceof Element)) return Option.none()
 	const trigger = target.closest(`[${CONTENT_ATTRIBUTE}]`)
 	return trigger instanceof HTMLElement && trigger.getAttribute(CONTENT_ATTRIBUTE) !== ""
@@ -314,7 +314,7 @@ const closestTrigger = (target: EventTarget | null): Option.Option<HTMLElement> 
 }
 
 /** A trigger that may open now: an overflow-only one only while its text is cut off. */
-const openableTrigger = (target: EventTarget | null): Option.Option<HTMLElement> =>
+export const openableTrigger = (target: EventTarget | null): Option.Option<HTMLElement> =>
 	Option.filter(
 		closestTrigger(target),
 		(trigger) => !trigger.hasAttribute(OVERFLOW_ATTRIBUTE) || trigger.scrollWidth > trigger.clientWidth,
@@ -353,7 +353,7 @@ const personOf = (trigger: HTMLElement): Option.Option<Person> => {
 	return Option.some(person)
 }
 
-const shownOf = (trigger: HTMLElement) => ({
+export const shownOf = (trigger: HTMLElement) => ({
 	triggerId: anchorIdOf(trigger),
 	shown: {
 		text: trigger.getAttribute(CONTENT_ATTRIBUTE) ?? "",
@@ -456,7 +456,7 @@ const escapes: Stream.Stream<Message> = Dom.streamFromEventFilterMap({
 })
 
 /** The triggers in a removed subtree that have an id to match; a moved node is still connected. */
-const removedTriggerIds = (node: Node): ReadonlyArray<string> =>
+export const removedTriggerIds = (node: Node): ReadonlyArray<string> =>
 	node instanceof Element && !node.isConnected
 		? Arr.map(
 				Arr.filter(
@@ -521,8 +521,8 @@ export const isEngaged = (model: Model): boolean =>
 // The attributes carry plain strings; only a known icon or tone is drawn.
 const ICON_NAMES: ReadonlySet<string> = new Set(Rec.keys(ICON_TREES))
 const TONES: ReadonlySet<string> = new Set(Rec.keys(TONE_SOFT))
-const isIconName = (name: string): name is IconName => ICON_NAMES.has(name)
-const isTone = (tone: string): tone is Tone => TONES.has(tone)
+export const isIconName = (name: string): name is IconName => ICON_NAMES.has(name)
+export const isTone = (tone: string): tone is Tone => TONES.has(tone)
 
 /** A titled tooltip's tinted icon tile, in its tone; none without a known icon. */
 const tileOf = <M>(h: HtmlBuilder<M>, shown: Shown): ReadonlyArray<Html> => {
