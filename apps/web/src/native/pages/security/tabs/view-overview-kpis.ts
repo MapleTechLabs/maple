@@ -12,8 +12,8 @@ import { ROW_LINK_LIFT, RowLink, TableCell, TableRow } from "@maple/views/kit/Ta
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/ui/stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import { bucketOf, countByBucket, isUnverified } from "../kit/findings"
 import {

@@ -21,7 +21,7 @@ import {
 	TruncatedTableCell,
 } from "@maple/views/kit/Table"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Effect, Option, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {

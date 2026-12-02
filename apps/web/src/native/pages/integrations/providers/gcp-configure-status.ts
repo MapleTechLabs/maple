@@ -15,7 +15,7 @@ import { Spinner } from "@maple/views/kit/Spinner"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import {
 	GCP_LOG_STATUS,

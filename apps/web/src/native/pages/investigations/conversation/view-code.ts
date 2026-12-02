@@ -3,7 +3,7 @@
 import { cn } from "@maple/ui/lib/utils"
 import { COPY_PATH, DOWNLOAD_PATH, LINE_CLASS, StreamdownGlyph } from "../../../kit/MessageResponse"
 import { type HighlightedCode, highlightKey } from "./code-highlight"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

@@ -14,7 +14,7 @@ import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule.helpers"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import type { FindingRecord } from "./format"
 

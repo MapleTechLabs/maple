@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { cn } from "@maple/ui/lib/utils"
-import { eyebrowVariants } from "@maple/views/ui/eyebrow"
+import { eyebrowVariants } from "@maple/views/ui/eyebrow.helpers"
 import { ServiceDetailMessage as Message } from "./messages"
 import type { SortTable } from "./data"
 import type { SortState } from "../../../page/kit/table-sort"

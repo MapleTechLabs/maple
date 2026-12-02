@@ -18,8 +18,8 @@ import { AppRoute, hrefOf } from "../../../route"
 
 import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { stripClass } from "@maple/views/ui/rule.helpers"
-import { typographyClass } from "@maple/views/ui/typography"
-import { columnClass } from "@maple/views/ui/column"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
+import { columnClass } from "@maple/views/ui/column.helpers"
 import { ColumnHead, DataTable, DataTableEmpty, SkeletonRows } from "../../kit/DataTable"
 import {
 	IntegrationEmpty,

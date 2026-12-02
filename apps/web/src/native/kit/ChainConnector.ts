@@ -6,7 +6,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack } from "@maple/views/kit/Stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 
 // `page/kit/chain-connector` and `page/kit/row-warning` (Effect UI), same markup.
 

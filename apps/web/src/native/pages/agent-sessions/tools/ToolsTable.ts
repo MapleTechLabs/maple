@@ -15,8 +15,8 @@ import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Swatch } from "@maple/views/kit/Swatch"
 import { Typography } from "@maple/views/kit/Typography"
-import { columnClass } from "@maple/views/ui/column"
-import { typographyClass } from "@maple/views/ui/typography"
+import { columnClass } from "@maple/views/ui/column.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import {
 	breakdownKeyLabel,
 	errorRate,

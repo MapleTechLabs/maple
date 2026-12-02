@@ -8,7 +8,7 @@ import { SLO_BURN_WINDOWS_MINUTES, windowLabel } from "@maple/domain/slo"
 import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
 import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { newSloHref, sloHref } from "../../../../page/alerts/shared/slo-commands"
 import {
 	budgetLeft,

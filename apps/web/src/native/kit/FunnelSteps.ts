@@ -16,7 +16,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { Select, type SelectOption, SelectView } from "@maple/views/kit/Select"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { FUNNEL_SESSION_DIMENSIONS } from "../../page/dashboards/kit/funnel-definition"
 import {

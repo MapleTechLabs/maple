@@ -27,7 +27,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Toggle } from "@maple/views/kit/Toggle"
 import { Typography } from "@maple/views/kit/Typography"
 import { nativeOption } from "@maple/views/ui/native-select.helpers"
-import { vstackClass } from "@maple/views/ui/stack"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {

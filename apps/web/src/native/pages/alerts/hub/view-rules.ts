@@ -12,7 +12,7 @@ import { groupByTag, type TagGroup, UNTAGGED_KEY } from "@maple/web-data/alerts/
 import { HubMessage as Message, type RuleBucket } from "./messages"
 import { ruleMenuId } from "./def"
 import type { HubState } from "./state"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { stripClass } from "@maple/views/ui/rule.helpers"
 import { Array as Arr, String as Str } from "effect"
 import { GatedMenuEntries } from "../../../kit/GatedControl"

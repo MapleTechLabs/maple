@@ -17,7 +17,7 @@ import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/ui/stack"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Effect, Option, Schema } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
 import {

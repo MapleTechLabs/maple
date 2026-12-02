@@ -23,7 +23,7 @@ import {
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ClerkActionError, type ClerkPasskeyResource } from "../../../../platform/clerk"

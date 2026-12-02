@@ -4,7 +4,7 @@ import type { ErrorIssueVerificationDocument, WorkflowState } from "@maple/domai
 import { formatRatePerHour } from "@maple/ui/lib/format"
 import { formatRelativeShort, toEpochMs } from "@maple/ui/lib/time-format"
 import { AppRoute, hrefOf } from "../../../route"
-import { type BadgeOptions } from "@maple/views/ui/display"
+import { type BadgeBaseOptions } from "@maple/views/ui/display.helpers"
 import type { Html } from "@effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
@@ -21,7 +21,7 @@ const STATUS_VARIANT = {
 	not_fixed: "crit",
 	inconclusive: "warn",
 	abandoned: "muted",
-} as const satisfies Record<Status, BadgeOptions["variant"]>
+} as const satisfies Record<Status, BadgeBaseOptions["variant"]>
 
 const STATUS_LABEL = {
 	waiting: "Watching",

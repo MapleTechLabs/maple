@@ -15,7 +15,7 @@ import { Label } from "@maple/views/kit/Label"
 import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { formatShiftEdge } from "../../../../page/alerts/shared/oncall-schedules"
 import { memberName } from "../../../../page/alerts/shared/org-members"
@@ -43,39 +43,37 @@ export const CalendarFeedSection = (h: H, v: ScheduleView) => {
 				[label],
 			).on("click", message),
 		)
-	return h.section
-		.class("space-y-3")
-		.children(
-			SectionHeading(h, { title: "Calendar feed" }),
-			Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-				since === null
-					? "Subscribe a calendar app to this schedule's shifts. The link works without signing in, so anyone who has it can see who is on call."
-					: link === null
-						? `A calendar link was made on ${formatShiftEdge(toEpochMs(since), schedule.time_zone)}. It is shown only when it is made: replace it to get a new one.`
-						: "Add this link to a calendar app as a subscription. It works without signing in and is not shown again.",
-			),
-			link !== null &&
-				CopyableField(h, { id: "schedule-calendar-link", value: link, copyLabel: "calendar link" }),
-			HStack(h, { gap: "2", wrap: true }).children(
-				since === null
-					? GatedControl(h, grants, "alerts:manage", (isDisabled) =>
-							Button(
-								h,
-								{
-									size: "sm",
-									variant: "outline",
-									isDisabled,
-									isLoading: model.isChangingCalendarFeed,
-								},
-								[Icon(h, "CalendarIcon"), "Create calendar link"],
-							).on("click", Msg.ClickedCreateCalendarFeed()),
-						)
-					: [
-							act("Replace link", Msg.ClickedReplaceCalendarFeed()),
-							act("Turn off", Msg.ClickedTurnOffCalendarFeed()),
-						],
-			),
-		)
+	return h.section.class("space-y-3").children(
+		SectionHeading(h, { title: "Calendar feed" }),
+		Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+			since === null
+				? "Subscribe a calendar app to this schedule's shifts. The link works without signing in, so anyone who has it can see who is on call."
+				: link === null
+					? `A calendar link was made on ${formatShiftEdge(toEpochMs(since), schedule.time_zone)}. It is shown only when it is made: replace it to get a new one.`
+					: "Add this link to a calendar app as a subscription. It works without signing in and is not shown again.",
+		),
+		link !== null &&
+			CopyableField(h, { id: "schedule-calendar-link", value: link, copyLabel: "calendar link" }),
+		HStack(h, { gap: "2", wrap: true }).children(
+			since === null
+				? GatedControl(h, grants, "alerts:manage", (isDisabled) =>
+						Button(
+							h,
+							{
+								size: "sm",
+								variant: "outline",
+								isDisabled,
+								isLoading: model.isChangingCalendarFeed,
+							},
+							[Icon(h, "CalendarIcon"), "Create calendar link"],
+						).on("click", Msg.ClickedCreateCalendarFeed()),
+					)
+				: [
+						act("Replace link", Msg.ClickedReplaceCalendarFeed()),
+						act("Turn off", Msg.ClickedTurnOffCalendarFeed()),
+					],
+		),
+	)
 }
 
 export const CalendarFeedDialog = (h: H, v: ScheduleView) => {

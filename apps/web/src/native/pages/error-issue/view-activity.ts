@@ -22,7 +22,7 @@ import {
 	renderPayload,
 } from "./activity-format"
 import { IssueMessage } from "./messages"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

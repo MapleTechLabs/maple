@@ -23,7 +23,7 @@ import {
 } from "./derive"
 import { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "@effect/ui"

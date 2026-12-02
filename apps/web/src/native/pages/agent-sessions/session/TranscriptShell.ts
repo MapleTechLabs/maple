@@ -10,7 +10,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/ui/icon.helpers"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import type { SessionMessage as Msg } from "./messages"
 
 type H = Html.H<Msg>

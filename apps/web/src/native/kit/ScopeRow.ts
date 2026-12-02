@@ -7,7 +7,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 
 // The tool scope row (Effect UI), as `page/kit/tools/scope-row`: what the page is about, one click

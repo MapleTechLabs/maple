@@ -20,7 +20,7 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import type { SessionListItem, SessionRow } from "./session-row"
 import {

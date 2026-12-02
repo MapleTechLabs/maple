@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Order, String as Str } from "effect"
 import { planDisplayName } from "../../../../page/kit/billing/plans"
 import { denialReason } from "../../../../page/kit/session-grants"

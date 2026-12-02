@@ -7,9 +7,9 @@ import { EMPTY_VALUE, formatBytes, formatErrorRate, formatLatency, formatNumber 
 import { cn } from "@maple/ui/lib/utils"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
-import { columnClass } from "@maple/views/ui/column"
+import { columnClass } from "@maple/views/ui/column.helpers"
 import { stripClass } from "@maple/views/ui/rule.helpers"
-import { hstackClass } from "@maple/views/ui/stack"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr } from "effect"
 import type { QueueRow } from "../../../../page/infra-integrations/cloudflare/data"
 import {

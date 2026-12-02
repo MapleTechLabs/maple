@@ -24,7 +24,7 @@ import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Order, Ordering, String as Str } from "effect"
 import {
 	CHIP_ORDER,

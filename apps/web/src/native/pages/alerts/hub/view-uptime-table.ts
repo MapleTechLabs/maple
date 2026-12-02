@@ -33,7 +33,7 @@ import {
 	NO_NAMESPACE,
 	type ServiceNamespaces,
 } from "./uptime-groups"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
 import type { View } from "@effect/ui"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"

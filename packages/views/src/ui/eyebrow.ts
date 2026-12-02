@@ -1,33 +1,17 @@
 import { cn } from "@maple/ui/lib/utils"
 import { eyebrowSizeStyles, eyebrowToneStyles, eyebrowVariants } from "./eyebrow.styles"
-import type { VariantProps } from "@maple/ui/lib/variants"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
-import { icon, type IconName } from "./icon"
+import { icon } from "./icon"
+import { type EyebrowBaseOptions, EYEBROW_HINT } from "./eyebrow.helpers"
+export { eyebrowVariants, type EyebrowBaseOptions, EYEBROW_HINT } from "./eyebrow.helpers"
 
 // `Eyebrow`: the small label over a group, column or stat, sentence case by default, or an
 // uppercase `mono` machine tag.
 
-export { eyebrowVariants }
-
-export interface EyebrowOptions<Message> {
-	readonly variant?: VariantProps<typeof eyebrowVariants>["variant"]
-	/** The ink, when the label carries a state; the variant's grey otherwise. */
-	readonly tone?: keyof typeof eyebrowToneStyles
-	readonly size?: keyof typeof eyebrowSizeStyles
-	readonly as?: "span" | "div" | "p" | "ul" | "h2" | "h3" | "h4" | "h5"
-	readonly className?: string | undefined
-	/** `tight`: a label beside a glyph that may wrap to two lines; `3.5` and `4` sit it on a row's line. */
-	readonly leading?: "tight" | "3.5" | "4" | undefined
-	/** `overline`: the wide tracking of a column heading. */
-	readonly tracking?: "overline" | undefined
+export interface EyebrowOptions<Message> extends EyebrowBaseOptions {
 	readonly attributes?: ReadonlyArray<Attribute<Message>>
-	/** A glyph before the label, for a group whose kind reads faster as a picture. */
-	readonly icon?: IconName
 }
-
-// A trailing "(hint)" often holds units or syntax (`5m`, `AND`); the mono variant's uppercasing would change its meaning.
-export const EYEBROW_HINT = /^(.*\S)(\s+\(.*\))$/
 
 /** Keeps a trailing "(hint)" out of an uppercase transform; for any uppercased label. */
 export const withHint = <Message>(

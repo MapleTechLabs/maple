@@ -23,7 +23,7 @@ import {
 } from "@maple/views/kit/DialogView"
 import { Icon } from "@maple/views/kit/Icon"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { GCP_SCOPE_NAMES, gcpScopeLabel } from "../../../../page/infra-integrations/gcp/connector-state"

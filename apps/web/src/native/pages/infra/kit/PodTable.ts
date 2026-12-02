@@ -12,7 +12,7 @@ import { LaneLink } from "@maple/views/kit/LaneLink"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { formatCores, formatWholePercent } from "./format"
 import {

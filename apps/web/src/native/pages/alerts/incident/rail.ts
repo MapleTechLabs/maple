@@ -20,7 +20,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -222,34 +222,32 @@ const RuleSection = <M>(
 					})
 					.children("Edit rule"),
 		[
-			h.div
-				.class("space-y-2")
-				.children(
-					!isManaged &&
-						TextLink(h, {
-							href: ruleHref(rule.id),
-							tone: "inherit",
-							size: "sm",
-							className: "block",
-						}).children(rule.name),
-					!isManaged &&
-						Typography(h, {
-							size: "xs",
-							tone: "muted",
-							as: "p",
-							className: "leading-relaxed",
-						}).children(summary),
-					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"Fired ",
-						String(recent.length),
-						" ",
-						pluralize(recent.length, "time"),
-						" in 30d",
-						median._tag === "Some"
-							? ` · median ${Math.max(1, Math.round(median.value / 60_000))}m`
-							: "",
-					),
+			h.div.class("space-y-2").children(
+				!isManaged &&
+					TextLink(h, {
+						href: ruleHref(rule.id),
+						tone: "inherit",
+						size: "sm",
+						className: "block",
+					}).children(rule.name),
+				!isManaged &&
+					Typography(h, {
+						size: "xs",
+						tone: "muted",
+						as: "p",
+						className: "leading-relaxed",
+					}).children(summary),
+				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+					"Fired ",
+					String(recent.length),
+					" ",
+					pluralize(recent.length, "time"),
+					" in 30d",
+					median._tag === "Some"
+						? ` · median ${Math.max(1, Math.round(median.value / 60_000))}m`
+						: "",
 				),
+			),
 		],
 	)
 }

@@ -28,7 +28,7 @@ import {
 import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { clickableRowClass } from "@maple/views/ui/table.helpers"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import { ListToolbar } from "../../../kit/ListToolbar"
 import { RelativeTime } from "../../../kit/RelativeTime"

@@ -17,7 +17,7 @@ import {
 } from "../../charts/hbar-chart"
 import { chartFrameClass } from "../../ui/chart-frame.helpers"
 import { barFillClass } from "../../ui/meter.helpers"
-import { typographyClass } from "../../ui/typography"
+import { typographyClass } from "../../ui/typography.helpers"
 import { ChartNoData } from "../ChartFrame"
 import { HStack } from "../Stack"
 import { styleText } from "../style-text"

@@ -25,7 +25,7 @@ import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 import { resolveDbNodeStyle, withAlpha } from "@maple/views/service-map/graph/service-map-db-style"
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import { healthTone } from "@maple/views/service-map/panel/kit"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import type { LocalServiceMapData } from "./data"
 

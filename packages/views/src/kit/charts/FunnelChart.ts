@@ -18,7 +18,7 @@ import {
 } from "../../charts/funnel-chart"
 import { funnelStages, type Stage } from "../../charts/funnel-stages"
 import { barFillClass } from "../../ui/meter.helpers"
-import { typographyClass } from "../../ui/typography"
+import { typographyClass } from "../../ui/typography.helpers"
 import { ChartNoData } from "../ChartFrame"
 import { Pressable } from "../Pressable"
 import { HStack, VStack } from "../Stack"

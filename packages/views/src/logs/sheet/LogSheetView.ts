@@ -44,7 +44,7 @@ import { encodeLogKey } from "../../lib/log-key"
 import { logMessageOf } from "../../ui/logs/log-message.helpers"
 import { type LogRecord, severityLabel } from "../../ui/logs/log-row-view"
 import { stripClass } from "../../ui/rule.helpers"
-import { typographyClass } from "../../ui/typography"
+import { typographyClass } from "../../ui/typography.helpers"
 import { buildLogJsonPayload } from "../log-sheet/derive"
 import {
 	contextKey,

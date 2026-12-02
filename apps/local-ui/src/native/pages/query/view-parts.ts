@@ -21,8 +21,8 @@ import {
 	TableRow,
 } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
-import { hstackClass } from "@maple/views/ui/stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {

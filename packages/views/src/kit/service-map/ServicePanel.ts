@@ -16,7 +16,7 @@ import type {
 } from "../../service-map/graph/service-map-types"
 import { EMPTY_VALUE, formatNumber, formatRate } from "@maple/ui/lib/format"
 import { textLinkClass } from "../../ui/text-link.helpers"
-import { vstackClass } from "../../ui/stack"
+import { vstackClass } from "../../ui/stack.helpers"
 import * as ServiceMap from "../../service-map/map/service-map"
 import { identityText } from "../../service-map/map/node-card"
 import { healthTone } from "../../service-map/panel/kit"

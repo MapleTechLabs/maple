@@ -14,7 +14,7 @@ import {
 } from "./data"
 import type { ReadinessFilter } from "./data"
 import { TemplatesMessage } from "./messages"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

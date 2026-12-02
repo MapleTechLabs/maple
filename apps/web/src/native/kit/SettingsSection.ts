@@ -8,7 +8,7 @@ import { Heading } from "@maple/views/kit/Heading"
 import { Panel } from "@maple/views/kit/Panel"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { SectionHeading } from "./SectionHeading"
 
 // A settings tab's titled sections, the stack they sit in, and the admin-only note (Effect UI), as

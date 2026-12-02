@@ -10,7 +10,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Typography } from "@maple/views/kit/Typography"
 import type { TriggerAttributes } from "@maple/views/kit/TooltipTrigger"
 import type { IconName } from "@maple/views/ui/icon.helpers"
-import { hstackClass } from "@maple/views/ui/stack"
+import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr } from "effect"
 import { type DetectedModel, modelTitle } from "../../../page/agent-sessions/kit/detected-models"
 

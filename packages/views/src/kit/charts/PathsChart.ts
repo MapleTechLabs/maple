@@ -28,7 +28,7 @@ import {
 	toGraph,
 } from "../../charts/paths-layout"
 import { chartFrameClass } from "../../ui/chart-frame.helpers"
-import { typographyClass } from "../../ui/typography"
+import { typographyClass } from "../../ui/typography.helpers"
 import { ChartNoData } from "../ChartFrame"
 import { styleText } from "../style-text"
 import type { ChartViewOptions } from "./Chart"

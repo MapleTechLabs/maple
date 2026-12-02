@@ -7,11 +7,11 @@ import {
 	avatarSizeStyles,
 	avatarStyles,
 } from "./avatar.styles"
-import { badgeVariants } from "./badge.styles"
 import { kbdGroupStyles, kbdStyles } from "./kbd.styles"
 import { separatorStyles } from "./separator.styles"
-import type { VariantProps } from "@maple/ui/lib/variants"
 import type { Attribute, ChildAttribute, ClickOptions, Html, HtmlBuilder } from "foldkit/html"
+import { badgeClass, type BadgeBaseOptions } from "./display.helpers"
+export { badgeClass, type BadgeBaseOptions } from "./display.helpers"
 
 type Children = ReadonlyArray<Html | string>
 
@@ -30,33 +30,14 @@ export const kbdGroup = <Message>(
 	children: Children,
 ): Html => h.kbd([h.Class(cn(kbdGroupStyles, className)), h.DataAttribute("slot", "kbd-group")], children)
 
-export type BadgeOptions<Message = never> = VariantProps<typeof badgeVariants> &
+export type BadgeOptions<Message = never> = BadgeBaseOptions &
 	Readonly<{
-		className?: string | undefined
 		attributes?: ReadonlyArray<Attribute<Message> | ChildAttribute> | undefined
 		/** Renders the badge as a button (a removable filter chip). */
 		onClick?: Message | undefined
 		/** `h.OnClick` options for `onClick`, for a chip inside another click target. */
 		clickOptions?: ClickOptions | undefined
-		/** Renders the badge as a link (a chip that opens what it names). */
-		href?: string | undefined
 	}>
-
-/** The badge's classes, for a control that must look like a badge (a picker chip trigger). */
-export const badgeClass = (
-	options: VariantProps<typeof badgeVariants> & Readonly<{ className?: string | undefined }>,
-): string =>
-	cn(
-		badgeVariants({
-			caps: options.caps ?? false,
-			className: options.className,
-			mono: options.mono ?? false,
-			pill: options.pill ?? false,
-			size: options.size,
-			variant: options.variant,
-			weight: options.weight,
-		}),
-	)
 
 /** `badgeClass` on a span, or a button / link when `onClick` / `href` is set. */
 export const badge = <Message>(

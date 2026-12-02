@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
 import { chartFrameClass } from "@maple/views/ui/chart-frame.helpers"
-import { vstackClass } from "@maple/views/ui/stack"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, String as Str } from "effect"
 import { sampleDataOf } from "../../../../page/dashboards/kit/chart-registry"
 import { CHART_STYLES, PICKER_SECTIONS, PICKER_TABS, type PickerSection } from "./lib/picker-catalog"

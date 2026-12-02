@@ -15,8 +15,8 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/ui/stack"
-import { typographyClass } from "@maple/views/ui/typography"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, String as Str } from "effect"
 import {
 	FINDING_STATUS_LABEL,

@@ -7,7 +7,7 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { FillRule } from "@maple/views/kit/Rule"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 
 /** Heading, count, rule, note. */
 export const ListSectionHeader = <M>(

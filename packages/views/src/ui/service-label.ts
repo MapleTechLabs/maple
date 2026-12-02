@@ -1,27 +1,15 @@
 import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { middleTruncate } from "./middle-truncate"
 import { hstack } from "./stack"
-import { typography, type TypographySize, type TypographyTone, type TypographyWeight } from "./typography"
-import { serviceDot, type ServiceDotSize } from "./values"
+import { typography } from "./typography"
+import { serviceDot } from "./values"
+import { type ServiceLabelBaseOptions } from "./service-label.helpers"
+export { type ServiceLabelTruncate, type ServiceLabelBaseOptions } from "./service-label.helpers"
 
-// Every page names a service the same way: its colour dot, then its name in the surrounding
-// face. A name too long for its lane truncates and keeps the whole name in `title`.
-
-export type ServiceLabelTruncate = "end" | "middle" | "none"
-
-export type ServiceLabelOptions<M> = Readonly<{
-	serviceName: string
-	/** The dot's size; `lg` sits beside a page title. */
-	dot?: ServiceDotSize
-	size?: TypographySize
-	tone?: TypographyTone
-	weight?: TypographyWeight
-	/** `end` (the default) ellipsizes the tail, `middle` keeps the tail readable, `none` never cuts. */
-	truncate?: ServiceLabelTruncate
-	/** Layout only: the lane's width, `shrink-0`, margins. */
-	className?: string
-	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
-}>
+export type ServiceLabelOptions<M> = ServiceLabelBaseOptions &
+	Readonly<{
+		attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
+	}>
 
 /** A service as every page names it: the colour dot and the name, the full name on hover when it truncates. */
 export const serviceLabel = <M>(

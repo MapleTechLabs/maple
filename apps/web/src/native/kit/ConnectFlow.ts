@@ -7,7 +7,7 @@ import { Crossfade } from "@maple/views/kit/Crossfade"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Spinner } from "@maple/views/kit/Spinner"
-import { eyebrowVariants } from "@maple/views/ui/eyebrow"
+import { eyebrowVariants } from "@maple/views/ui/eyebrow.helpers"
 import { Array as Arr } from "effect"
 import type { RailItem, StatusTone } from "../../page/kit/connect-flow"
 

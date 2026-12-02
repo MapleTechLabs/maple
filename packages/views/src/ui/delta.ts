@@ -9,28 +9,11 @@ import {
 	deltaSuffixStyles,
 } from "./delta.styles"
 import type { Html, HtmlBuilder } from "foldkit/html"
+import { relativeChange, type DeltaBaseOptions } from "./delta.helpers"
+export { relativeChange, type DeltaBaseOptions } from "./delta.helpers"
 
-// Change against a previous window.
-
-/** Relative change from `previous` to `current`, or null when there is no baseline. */
-export const relativeChange = (current: number, previous: number): number | null =>
-	!Number.isFinite(previous) || previous <= 0 || !Number.isFinite(current)
-		? null
-		: (current - previous) / previous
-
-export interface DeltaOptions {
-	readonly ratio?: number | null
-	readonly current?: number
-	readonly previous?: number
-	/** For metrics where down is good (error rate, latency). */
-	readonly invert?: boolean
+export interface DeltaOptions extends DeltaBaseOptions {
 	readonly suffix?: Html | string
-	readonly flatThreshold?: number
-	readonly format?: (magnitude: number) => string
-	readonly muteWorse?: boolean
-	/** What the change is measured against, for the hover text. Default "the previous period". */
-	readonly comparedWith?: string
-	readonly className?: string
 }
 
 export const delta = <M>(h: HtmlBuilder<M>, options: DeltaOptions): Html => {
