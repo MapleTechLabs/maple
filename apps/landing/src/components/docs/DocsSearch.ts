@@ -1,20 +1,25 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Command, Component, Mount, UiSchema, type View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { cn } from "@maple/ui/lib/utils"
-import * as Combobox from "@maple/views/ui/combobox"
+import { Combobox, type ComboboxViewParts } from "@maple/views/kit/Combobox"
 import {
-	type CommandGroup,
-	type CommandItem,
-	commandEmpty,
-	commandFooter,
-	commandHiddenInput,
-	commandInput,
-	commandList,
+	type CommandEntry,
+	type CommandGroupData,
+	CommandEmpty,
+	CommandFooter,
+	CommandHiddenInput,
+	CommandInput,
+	CommandList,
+	commandValues,
 	MeasureCommandList,
-} from "@maple/views/ui/command"
-import * as Dialog from "@maple/views/ui/dialog"
-import { view as dialogView } from "@maple/views/ui/dialog-view"
+} from "@maple/views/kit/Command"
+import { Dialog, popupId } from "@maple/views/kit/Dialog"
+import { DialogPortal } from "@maple/views/kit/DialogView"
+import { IconTree } from "@maple/views/kit/Icon"
 import { MagnifierIcon } from "@maple/views/ui/control-icons"
-import { iconNode } from "@maple/views/ui/icon-node"
 import {
 	Array as Arr,
 	Effect,
@@ -26,11 +31,8 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { Command, Mount, type Update } from "foldkit"
-import type { ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http"
-import { makeIsland } from "../../foldkit-island/island"
+import { makeIsland } from "../../effect-island/island"
 import { groupRank } from "../../lib/docs-nav"
 import {
 	fuzzyRecords,
@@ -52,121 +54,129 @@ import { trackLanding } from "../../lib/telemetry"
  */
 
 const PALETTE_ID = "docs-search"
+const LIST_ID = `${PALETTE_ID}-list`
 const MAX_RESULTS = 10
 
 // MODEL
 
-const Model = Schema.Struct({
-	dialog: Dialog.Model,
-	list: Combobox.Model,
+const DocsSearchModel = Schema.Struct({
+	isOpen: Schema.Boolean,
+	/** Counts opens: the palette's list is keyed by it, so each open starts from an empty query. */
+	opening: Schema.Finite,
+	query: Schema.String,
 	index: Schema.Option(SearchIndexPayload),
 	isLoading: Schema.Boolean,
 })
-type Model = typeof Model.Type
-
-const freshList = (): Combobox.Model =>
-	Combobox.init(`${PALETTE_ID}-list`, "autocomplete", { isOpen: true, autoHighlight: true })
+type Model = typeof DocsSearchModel.Type
 
 // MESSAGE
 
-const Message = defineMessageUnion({
+const DocsSearchMessage = UiSchema.TaggedEnum({
 	StartedShortcuts: {},
 	PressedToggleShortcut: {},
 	PressedSlash: {},
-	GotDialogMessage: { message: Dialog.Message },
-	GotListMessage: { message: Combobox.Message },
+	RequestedOpen: {},
+	RequestedClose: {},
+	ChangedQuery: { query: Schema.String },
+	PickedHit: { url: Schema.String },
 	ClickedHit: {},
 	SucceededLoadIndex: { index: SearchIndexPayload },
 	FailedLoadIndex: {},
-	CompletedSideEffect: {},
 })
-type Message = typeof Message.Type
+type Message = typeof DocsSearchMessage.Type
 
 // COMMANDS
 
-const LoadIndex = Command.define("LoadDocsSearchIndex", {
-	messages: [Message.SucceededLoadIndex, Message.FailedLoadIndex],
-	execute: Effect.gen(function* () {
+const LoadIndex = Command.make("LoadDocsSearchIndex", { args: {} }, () =>
+	Effect.gen(function* () {
 		const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk)
 		const response = yield* client.get("/docs/search-index.json")
 		const index = yield* HttpClientResponse.schemaBodyJson(SearchIndexPayload)(response)
-		return Message.SucceededLoadIndex({ index })
+		return DocsSearchMessage.SucceededLoadIndex({ index })
 	}).pipe(
 		// An island runtime takes no resources, so its one request is its own entry point.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
 		Effect.provide(FetchHttpClient.layer),
 		// The palette stays usable without it; the next open retries.
-		Effect.orElseSucceed(() => Message.FailedLoadIndex()),
+		Effect.orElseSucceed(() => DocsSearchMessage.FailedLoadIndex()),
 	),
-})
+)
 
 /** Reported on close, not per keystroke: what someone searched for, not each prefix on the way. */
-const ReportSearch = Command.define("ReportDocsSearch", {
-	args: { query: Schema.String },
-	messages: [Message.CompletedSideEffect],
-	execute: ({ query }) =>
-		Effect.sync(() => {
-			trackLanding("docs_search", { query: Str.slice(0, 120)(query) })
-			return Message.CompletedSideEffect()
-		}),
-})
+const ReportSearch = Command.make("ReportDocsSearch", { args: { query: Schema.String } }, ({ query }) =>
+	Effect.sync(() => {
+		trackLanding("docs_search", { query: Str.slice(0, 120)(query) })
+		return Component.noop
+	}),
+)
 
-const Navigate = Command.define("NavigateToDocsHit", {
-	args: { url: Schema.String },
-	messages: [Message.CompletedSideEffect],
-	execute: ({ url }) =>
-		Effect.sync(() => {
-			window.location.assign(url)
-			return Message.CompletedSideEffect()
-		}),
-})
+const Navigate = Command.make("NavigateToDocsHit", { args: { url: Schema.String } }, ({ url }) =>
+	Effect.sync(() => {
+		window.location.assign(url)
+		return Component.noop
+	}),
+)
 
-/** The highlighted row stays in view as the arrows move it (`scrollIntoView` nearest). */
-const ScrollHighlighted = Command.define("ScrollDocsHitIntoView", {
-	args: { itemId: Schema.String },
-	messages: [Message.CompletedSideEffect],
-	execute: ({ itemId }) =>
-		Effect.sync(() => {
-			document.getElementById(itemId)?.scrollIntoView({ block: "nearest" })
-			return Message.CompletedSideEffect()
-		}),
-})
-
-const ShortcutMessage = Schema.Union([
-	Message.StartedShortcuts,
-	Message.PressedToggleShortcut,
-	Message.PressedSlash,
-])
-type ShortcutMessage = typeof ShortcutMessage.Type
+// MOUNTS
 
 /** ⌘K / Ctrl+K toggles the palette from anywhere; `/` opens it outside a text field. */
-const ListenForShortcuts = Mount.defineStream("ListenForDocsSearchShortcuts", {
-	messages: [Message.StartedShortcuts, Message.PressedToggleShortcut, Message.PressedSlash],
-	execute: () =>
-		Stream.callback<ShortcutMessage>((queue) =>
-			Effect.acquireRelease(
-				Effect.sync(() => {
-					const onKeyDown = (event: KeyboardEvent) => {
-						// Another dialog (the screenshot viewer) owns the keyboard while it is open.
-						const isPaletteOpen = document.getElementById(Dialog.popupId(PALETTE_ID)) !== null
-						if (isDialogOpen() && !isPaletteOpen) return
-						if ((event.key === "k" || event.key === "K") && (event.metaKey || event.ctrlKey)) {
-							event.preventDefault()
-							Queue.offerUnsafe(queue, Message.PressedToggleShortcut())
-						} else if (event.key === "/" && !isEditableTarget(event.target) && !isPaletteOpen) {
-							event.preventDefault()
-							Queue.offerUnsafe(queue, Message.PressedSlash())
-						}
+const ListenForShortcuts = Mount.makeStream("ListenForDocsSearchShortcuts", {}, () =>
+	Stream.callback<Message>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const onKeyDown = (event: KeyboardEvent) => {
+					// Another dialog (the screenshot viewer) owns the keyboard while it is open.
+					const isPaletteOpen = document.getElementById(popupId(PALETTE_ID)) !== null
+					if (isDialogOpen() && !isPaletteOpen) return
+					if ((event.key === "k" || event.key === "K") && (event.metaKey || event.ctrlKey)) {
+						event.preventDefault()
+						Queue.offerUnsafe(queue, DocsSearchMessage.PressedToggleShortcut())
+					} else if (event.key === "/" && !isEditableTarget(event.target) && !isPaletteOpen) {
+						event.preventDefault()
+						Queue.offerUnsafe(queue, DocsSearchMessage.PressedSlash())
 					}
-					// Capture phase, so ⌘K still toggles while focus is trapped in the open dialog.
-					document.addEventListener("keydown", onKeyDown, true)
-					Queue.offerUnsafe(queue, Message.StartedShortcuts())
-					return onKeyDown
-				}),
-				(onKeyDown) => Effect.sync(() => document.removeEventListener("keydown", onKeyDown, true)),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
-})
+				}
+				// Capture phase, so ⌘K still toggles while focus is trapped in the open dialog.
+				document.addEventListener("keydown", onKeyDown, true)
+				Queue.offerUnsafe(queue, DocsSearchMessage.StartedShortcuts())
+				return onKeyDown
+			}),
+			(onKeyDown) => Effect.sync(() => document.removeEventListener("keydown", onKeyDown, true)),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	),
+)
+
+/** The highlighted row stays in view as the arrows move it (`scrollIntoView` nearest). */
+const RevealHighlighted = Mount.make("RevealDocsSearchHighlight", {}, (viewport: HTMLElement) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const reveal = () => {
+				const list = viewport.querySelector('[role="listbox"]')
+				const active = list?.getAttribute("aria-activedescendant") ?? null
+				if (active !== null) document.getElementById(active)?.scrollIntoView({ block: "nearest" })
+			}
+			const observer = new MutationObserver(reveal)
+			observer.observe(viewport, {
+				subtree: true,
+				attributes: true,
+				attributeFilter: ["aria-activedescendant"],
+			})
+			return observer
+		}),
+		(observer) => Effect.sync(() => observer.disconnect()),
+	).pipe(Effect.andThen(Effect.never), Effect.scoped, Effect.as(Component.noop)),
+)
+
+/** A build-time SVG string (`search-index.json.ts`) as the element's markup: our own icons, client-only. */
+const SetMarkup = Mount.make(
+	"SetDocsSearchIconMarkup",
+	{ args: { markup: Schema.String } },
+	(element: HTMLElement, { markup }) =>
+		Effect.sync(() => {
+			element.innerHTML = markup
+			return Component.noop
+		}),
+)
 
 // SEARCH
 
@@ -189,7 +199,7 @@ const searchableOf = (index: SearchIndexPayload): Searchable => {
 
 /** `None` browses every page (empty query); otherwise the ranked page and section hits. */
 const hitsOf = (model: Model): Option.Option<ReadonlyArray<SearchHit>> => {
-	const query = Str.trim(model.list.inputValue)
+	const query = Str.trim(model.query)
 	if (query === "") return Option.none()
 	return Option.some(
 		Option.match(model.index, {
@@ -209,88 +219,64 @@ const hitsOf = (model: Model): Option.Option<ReadonlyArray<SearchHit>> => {
 
 // UPDATE
 
-type UpdateReturn = Update.Return<Model, Message>
-
-const toDialog = Command.mapMessage((message: Dialog.Message) => Message.GotDialogMessage({ message }))
-const toList = Command.mapMessage((message: Combobox.Message) => Message.GotListMessage({ message }))
+type Step = Readonly<{
+	model: Model
+	commands?: ReadonlyArray<Command.Command<Message | Component.Noop>>
+}>
 
 /** Fetched at most once per page; a failed fetch is retried on the next open. */
-const loadIfMissing = (model: Model): UpdateReturn =>
+const loadIfMissing = (model: Model): Step =>
 	Option.isSome(model.index) || model.isLoading
 		? { model }
-		: { model: { ...model, isLoading: true }, commands: [LoadIndex()] }
+		: { model: { ...model, isLoading: true }, commands: [LoadIndex.make({})] }
 
-/** Each open starts from an empty query; a dismissal (not a pick) reports what was searched. */
-const dialogStep = (
-	model: Model,
-	next: Update.ReturnWithOutMessage<Dialog.Model, Dialog.Message, Dialog.OutMessage>,
-	isDismissal = true,
-): UpdateReturn => {
-	const stepped = { ...model, dialog: next.model }
-	const commands = Arr.map(next.commands ?? [], toDialog)
-	if (next.outMessage?._tag === "Opened") {
-		const loaded = loadIfMissing({ ...stepped, list: freshList() })
-		return { model: loaded.model, commands: [...commands, ...(loaded.commands ?? [])] }
-	}
-	const query = Str.trim(model.list.inputValue)
-	return next.outMessage?._tag === "Closed" && isDismissal && query !== ""
-		? { model: stepped, commands: [...commands, ReportSearch({ query })] }
-		: { model: stepped, commands }
+/** Each open starts from an empty query. */
+const open = (model: Model): Step =>
+	model.isOpen
+		? { model }
+		: loadIfMissing({ ...model, isOpen: true, opening: model.opening + 1, query: "" })
+
+/** A dismissal (not a pick) reports what was searched. */
+const close = (model: Model, isDismissal: boolean): Step => {
+	if (!model.isOpen) return { model }
+	const closed = { ...model, isOpen: false }
+	const query = Str.trim(model.query)
+	return isDismissal && query !== ""
+		? { model: closed, commands: [ReportSearch.make({ query })] }
+		: { model: closed }
 }
 
-/** The inline autocomplete: typing searches, arrows move the highlight into view, Enter opens it. */
-const listStep = (model: Model, child: Combobox.Message): UpdateReturn => {
-	const next = Combobox.update(model.list, child)
-	if (next.outMessage?._tag === "ChangedValue") {
-		// The list's own close step is dropped: the dialog closes around it and each open starts a fresh list.
-		const closed = dialogStep(model, Dialog.close(model.dialog), false)
-		return {
-			model: closed.model,
-			commands: [...(closed.commands ?? []), Navigate({ url: next.outMessage.value })],
-		}
-	}
-	const list = next.model
-	const commands = Arr.map(next.commands ?? [], toList)
-	const moved =
-		child._tag === "PressedInputKey" && list.highlighted !== model.list.highlighted
-			? list.highlighted
-			: null
-	return {
-		model: { ...model, list },
-		commands:
-			moved === null
-				? commands
-				: [...commands, ScrollHighlighted({ itemId: Combobox.itemId(list.id, moved) })],
-	}
-}
-
-const update = (model: Model, message: Message): UpdateReturn =>
-	Message.match<UpdateReturn>(message, {
+const step = (model: Model, message: Message): Step =>
+	DocsSearchMessage.match(message, {
 		StartedShortcuts: () => loadIfMissing(model),
-		PressedToggleShortcut: () =>
-			dialogStep(model, model.dialog.isOpen ? Dialog.close(model.dialog) : Dialog.open(model.dialog)),
-		PressedSlash: () => dialogStep(model, Dialog.open(model.dialog)),
-		GotDialogMessage: ({ message: child }) => dialogStep(model, Dialog.update(model.dialog, child)),
-		GotListMessage: ({ message: child }) => listStep(model, child),
+		PressedToggleShortcut: () => (model.isOpen ? close(model, true) : open(model)),
+		PressedSlash: () => open(model),
+		RequestedOpen: () => open(model),
+		RequestedClose: () => close(model, true),
+		ChangedQuery: ({ query }) => ({ model: { ...model, query } }),
+		// Enter on a row: the palette closes around it and the page goes there.
+		PickedHit: ({ url }) => {
+			const closed = close(model, false)
+			return { model: closed.model, commands: [Navigate.make({ url })] }
+		},
 		// The row is a link and navigates on its own; the palette just closes.
-		ClickedHit: () => dialogStep(model, Dialog.close(model.dialog), false),
+		ClickedHit: () => close(model, false),
 		SucceededLoadIndex: ({ index }) => ({
 			model: { ...model, index: Option.some(index), isLoading: false },
 		}),
 		FailedLoadIndex: () => ({ model: { ...model, isLoading: false } }),
-		CompletedSideEffect: () => ({ model }),
 	})
 
 // VIEW
 
+type H = Html.H<Message>
+type Content = View.Content<Message>
+type Child = Content | string
 type Icons = SearchIndexPayload["icons"]
+type DialogParts = Parameters<typeof DialogPortal>[1]
 
 /** Emphasize each query term where it starts a word. */
-const highlight = (
-	h: HtmlBuilder<Message>,
-	text: string,
-	terms: ReadonlyArray<string>,
-): ReadonlyArray<Html | string> => {
+const highlight = (h: H, text: string, terms: ReadonlyArray<string>): ReadonlyArray<Child> => {
 	const best = Arr.reduce(terms, Option.none<Readonly<{ at: number; length: number }>>(), (found, term) => {
 		const match = termPattern(term).exec(text)
 		if (match === null) return found
@@ -301,10 +287,9 @@ const highlight = (
 		onNone: () => [text],
 		onSome: ({ at, length }) => [
 			Str.slice(0, at)(text),
-			h.mark(
-				[h.Class("bg-transparent font-semibold text-current")],
-				[Str.slice(at, at + length)(text)],
-			),
+			h.mark
+				.class("bg-transparent font-semibold text-current")
+				.children(Str.slice(at, at + length)(text)),
 			...highlight(h, Str.slice(at + length)(text), terms),
 		],
 	})
@@ -312,80 +297,62 @@ const highlight = (
 
 // Build-time SVG from our own icon components (see search-index.json.ts).
 // Category glyphs paint in currentColor, so they follow the highlighted row.
-const svgIcon = (h: HtmlBuilder<Message>, svg: string | undefined, className: string): Option.Option<Html> =>
+const svgIcon = (h: H, svg: string | undefined, className: string): Option.Option<Content> =>
 	Option.map(Option.fromUndefinedOr(svg), (markup) =>
-		h.span([h.AriaHidden(true), h.Class(cn("flex shrink-0", className)), h.InnerHTML(markup)], []),
+		h.span
+			.attrs({ "aria-hidden": "true", class: cn("flex shrink-0", className) })
+			.onMount(SetMarkup({ markup })),
 	)
 
 // Only on ranked hits: browse mode already groups rows under their section.
-const tag = (h: HtmlBuilder<Message>, doc: SearchDoc): Html =>
-	h.span(
-		[
-			h.Class(
-				"ms-auto shrink-0 whitespace-nowrap border border-current/25 px-1.5 py-0.5 font-medium text-[9px] text-current/70 uppercase leading-none tracking-caption",
-			),
-		],
-		[doc.sdk ?? doc.group],
-	)
+const tag = (h: H, doc: SearchDoc) =>
+	h.span
+		.class(
+			"ms-auto shrink-0 whitespace-nowrap border border-current/25 px-1.5 py-0.5 font-medium text-[9px] text-current/70 uppercase leading-none tracking-caption",
+		)
+		.children(doc.sdk ?? doc.group)
 
 // The highlighted row: a light neutral tint and a thin primary left edge. Text keeps the foreground color and leans on opacity for hierarchy.
 const ITEM_CLASS =
 	"flex items-center gap-3 rounded-none data-highlighted:bg-fg/[0.06] data-highlighted:text-fg data-highlighted:shadow-[inset_2px_0_0_var(--primary)]"
 
 /** The row's page glyph, when the index has one. */
-const leadingOf = (h: HtmlBuilder<Message>, icons: Icons, doc: SearchDoc): Pick<CommandItem, "leading"> =>
-	Option.match(svgIcon(h, doc.icon === undefined ? undefined : icons[doc.icon], "opacity-80"), {
-		onNone: () => ({}),
-		onSome: (leading) => ({ leading }),
-	})
+const leadingOf = (h: H, icons: Icons, doc: SearchDoc): Content | undefined =>
+	Option.getOrUndefined(svgIcon(h, doc.icon === undefined ? undefined : icons[doc.icon], "opacity-80"))
 
-const pageItem = (h: HtmlBuilder<Message>, doc: SearchDoc, icons: Icons): CommandItem => ({
+const pageItem = (h: H, doc: SearchDoc, icons: Icons): CommandEntry<Message> => ({
 	title: doc.title,
 	value: doc.url,
 	href: doc.url,
-	...leadingOf(h, icons, doc),
+	leading: leadingOf(h, icons, doc),
 	body: [
-		h.span(
-			[h.Class("flex min-w-0 flex-col")],
-			[
-				h.span([h.Class("truncate text-sm")], [doc.title]),
-				h.span([h.Class("truncate text-xs opacity-65")], [doc.description]),
-			],
-		),
+		h.span
+			.class("flex min-w-0 flex-col")
+			.children(
+				h.span.class("truncate text-sm").children(doc.title),
+				h.span.class("truncate text-xs opacity-65").children(doc.description),
+			),
 	],
 })
 
-const hitItem = (
-	h: HtmlBuilder<Message>,
-	hit: SearchHit,
-	terms: ReadonlyArray<string>,
-	icons: Icons,
-): CommandItem => {
+const hitItem = (h: H, hit: SearchHit, terms: ReadonlyArray<string>, icons: Icons): CommandEntry<Message> => {
 	const { record, snippet } = hit
 	const detail = snippet !== "" ? snippet : record.section === undefined ? record.doc.description : ""
 	return {
 		title: record.heading,
 		value: record.url,
 		href: record.url,
-		...leadingOf(h, icons, record.doc),
+		leading: leadingOf(h, icons, record.doc),
 		body: [
-			h.span(
-				[h.Class("flex min-w-0 flex-col")],
-				[
-					...(record.section === undefined
-						? []
-						: [h.span([h.Class("truncate text-[11px] opacity-55")], [record.doc.title])]),
-					h.span([h.Class("truncate text-sm")], highlight(h, record.heading, terms)),
-					...(detail === ""
-						? []
-						: [
-								h.span(
-									[h.Class("line-clamp-2 text-xs opacity-65")],
-									highlight(h, detail, terms),
-								),
-							]),
-				],
-			),
+			h.span
+				.class("flex min-w-0 flex-col")
+				.children(
+					record.section !== undefined &&
+						h.span.class("truncate text-[11px] opacity-55").children(record.doc.title),
+					h.span.class("truncate text-sm").children(highlight(h, record.heading, terms)),
+					detail !== "" &&
+						h.span.class("line-clamp-2 text-xs opacity-65").children(highlight(h, detail, terms)),
+				),
 		],
 		trailing: tag(h, record.doc),
 	}
@@ -394,14 +361,14 @@ const hitItem = (
 const byGroupRank = Order.mapInput(Order.Number, ([group]: readonly [string, unknown]) => groupRank(group))
 
 const groupsOf = (
-	h: HtmlBuilder<Message>,
+	h: H,
 	model: Model,
 	hits: Option.Option<ReadonlyArray<SearchHit>>,
-): ReadonlyArray<CommandGroup> => {
+): ReadonlyArray<CommandGroupData<Message>> => {
 	const icons: Icons = Option.match(model.index, { onNone: () => ({}), onSome: (index) => index.icons })
 	return Option.match(hits, {
 		onSome: (hits) => {
-			const terms = queryTerms(model.list.inputValue)
+			const terms = queryTerms(model.query)
 			return [{ items: Arr.map(hits, (hit) => hitItem(h, hit, terms, icons)) }]
 		},
 		onNone: () =>
@@ -413,12 +380,8 @@ const groupsOf = (
 						([group, docs]) => ({
 							label: group,
 							labelClassName: "flex items-center gap-1.5",
-							...Option.match(
+							labelLeading: Option.getOrUndefined(
 								svgIcon(h, index.icons[`group:${group}`], "text-primary/80 [&_svg]:size-3"),
-								{
-									onNone: () => ({}),
-									onSome: (labelLeading) => ({ labelLeading }),
-								},
 							),
 							items: Arr.map(docs, (doc) => pageItem(h, doc, index.icons)),
 						}),
@@ -429,138 +392,138 @@ const groupsOf = (
 
 const QUICKSTART_LINK = "underline underline-offset-2 hover:text-fg"
 
-const noResults = (h: HtmlBuilder<Message>, query: string): Html =>
-	commandEmpty(h, {}, [
-		h.p([], ["No results for “", query, "”."]),
-		h.p(
-			[h.Class("mt-1.5 text-xs opacity-70")],
-			[
+const noResults = (h: H, query: string) =>
+	CommandEmpty(h, {}, [
+		h.p.children("No results for “", query, "”."),
+		h.p
+			.class("mt-1.5 text-xs opacity-70")
+			.children(
 				"Try a framework or signal name, or open the ",
-				h.a([h.Href("/docs/getting-started/quickstart"), h.Class(QUICKSTART_LINK)], ["quickstart"]),
+				h.a
+					.attrs({ href: "/docs/getting-started/quickstart", class: QUICKSTART_LINK })
+					.children("quickstart"),
 				" or the ",
-				h.a([h.Href("/docs/instrumentation"), h.Class(QUICKSTART_LINK)], ["instrumentation guides"]),
+				h.a
+					.attrs({ href: "/docs/instrumentation", class: QUICKSTART_LINK })
+					.children("instrumentation guides"),
 				".",
-			],
-		),
+			),
 	])
 
 const TOUCH_HIDDEN = "flex items-center gap-1.5 [@media(hover:none)]:hidden"
 
 const palette = (
-	h: HtmlBuilder<Message>,
+	h: H,
+	list: ComboboxViewParts,
+	dialog: DialogParts,
 	model: Model,
-	close: ReadonlyArray<ChildAttribute>,
-): ReadonlyArray<Html> => {
-	const toList = (message: Combobox.Message) => Message.GotListMessage({ message })
-	const hits = hitsOf(model)
-	const groups = groupsOf(h, model, hits)
-	const isEmpty = Option.isSome(hits) && hits.value.length === 0
-	return [
-		commandInput(
-			h,
-			model.list,
-			{ placeholder: "Search the docs…", groups, hasDismissButton: true, isUnfiltered: true },
-			toList,
+	groups: ReadonlyArray<CommandGroupData<Message>>,
+	isEmpty: boolean,
+): ReadonlyArray<Content> => [
+	CommandInput(h, list, { placeholder: "Search the docs…", hasDismissButton: true }),
+	CommandList(h, list, groups, {
+		isUnfiltered: true,
+		itemClassName: ITEM_CLASS,
+		listClassName: "not-empty:pb-3",
+		onClickItem: () => DocsSearchMessage.ClickedHit(),
+		hasMeasuredScrollbar: true,
+		empty: isEmpty ? noResults(h, model.query) : undefined,
+	}).onMount(MeasureCommandList({})),
+	// Key hints on a keyboard; on touch a slim footer with a close button.
+	CommandFooter(h, { className: "py-2.5 text-fg/75" }, [
+		h.span
+			.class(cn(TOUCH_HIDDEN, isEmpty && "invisible"))
+			.children(h.kbd.class("font-medium text-fg").children("↵"), " to open"),
+		h.span.class(TOUCH_HIDDEN).children(h.kbd.class("font-medium text-fg").children("esc"), " to close"),
+		dialog.close(
+			h.button
+				.attrs({
+					type: "button",
+					class: "ms-auto hidden rounded-md px-2 py-1 text-fg/75 hover:text-fg [@media(hover:none)]:inline-flex",
+				})
+				.children("Close"),
 		),
-		commandList(h, model.list, groups, toList, {
-			isUnfiltered: true,
-			itemClassName: ITEM_CLASS,
-			listClassName: "not-empty:pb-3",
-			onClickItem: () => Message.ClickedHit(),
-			viewportAttributes: [
-				h.OnMount(Mount.mapMessage(MeasureCommandList(), () => Message.CompletedSideEffect())),
-			],
-			hasMeasuredScrollbar: true,
-			empty: isEmpty ? noResults(h, model.list.inputValue) : undefined,
-		}),
-		// Key hints on a keyboard; on touch a slim footer with a close button.
-		commandFooter(
-			h,
-			[
-				h.span(
-					[h.Class(cn(TOUCH_HIDDEN, isEmpty && "invisible"))],
-					[h.kbd([h.Class("font-medium text-fg")], ["↵"]), " to open"],
-				),
-				h.span(
-					[h.Class(TOUCH_HIDDEN)],
-					[h.kbd([h.Class("font-medium text-fg")], ["esc"]), " to close"],
-				),
-				h.button(
-					[
-						h.Type("button"),
-						h.Class(
-							"ms-auto hidden rounded-md px-2 py-1 text-fg/75 hover:text-fg [@media(hover:none)]:inline-flex",
-						),
-						...close,
-					],
-					["Close"],
-				),
-			],
-			"py-2.5 text-fg/75",
-		),
-		commandHiddenInput(h, model.list),
-	]
-}
+	]),
+	CommandHiddenInput(h, list),
+]
 
 // Focus ring as the kit's buttons draw it (`buttonStyles`), shown for keyboard focus only.
 const TRIGGER_CLASS =
 	"flex h-7 items-center gap-2 rounded-lg border border-border px-2 text-fg-muted text-xs outline-none hover:border-fg-muted/40 hover:text-fg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background sm:w-56"
 
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.submodel({
-		slotId: PALETTE_ID,
-		model: model.dialog,
-		view: dialogView,
-		viewInputs: {
-			ariaLabel: "Search the docs",
-			className: "max-h-[calc(100dvh-6rem)] sm:max-h-105",
-			toView: ({ trigger, portal }) =>
-				h.div(
-					[h.Class("contents")],
-					[
-						h.button(
-							[
-								...trigger,
-								h.Type("button"),
-								h.AriaLabel("Search docs"),
-								h.Class(TRIGGER_CLASS),
-								h.OnMount(ListenForShortcuts()),
-							],
-							[
-								iconNode(h, MagnifierIcon, "MagnifierIcon", {
-									className: "size-3.5 shrink-0",
-								}),
-								h.span([h.Class("hidden sm:inline")], ["Search docs"]),
-								h.kbd(
-									[
-										h.Class(
-											"ml-auto hidden font-mono font-medium text-[10px] text-fg-muted/70 sm:inline",
-										),
-									],
-									["⌘K"],
-								),
-							],
-						),
-						...(portal === null ? [] : [portal]),
-					],
-				),
-			toContent: (close) => palette(h, model, close),
+/** The dialog's popup inside its list's Combobox, keyed per open so each starts from an empty query. */
+const palettePopup = (h: H, dialog: DialogParts, model: Model) => {
+	const hits = hitsOf(model)
+	const groups = groupsOf(h, model, hits)
+	const isEmpty = Option.isSome(hits) && hits.value.length === 0
+	return Combobox(h, {
+		key: `${LIST_ID}-${model.opening}`,
+		props: {
+			id: LIST_ID,
+			mode: "autocomplete",
+			items: commandValues(groups),
+			selected: [],
+			isUnfiltered: true,
+			autoHighlight: true,
+			initialOpen: true,
 		},
-		toParentMessage: (message: Dialog.Message) => Message.GotDialogMessage({ message }),
+		onEmit: (event) =>
+			event._tag === "ChangedInput"
+				? DocsSearchMessage.ChangedQuery({ query: event.value })
+				: event._tag === "ChangedValue"
+					? DocsSearchMessage.PickedHit({ url: event.value })
+					: undefined,
+		view: (list) =>
+			DialogPortal(h, dialog, {
+				ariaLabel: "Search the docs",
+				className: "max-h-[calc(100dvh-6rem)] sm:max-h-105",
+			})
+				?.onMount(RevealHighlighted({}))
+				.children(palette(h, list, dialog, model, groups, isEmpty)) ?? h.text(""),
+	})
+}
+
+const DocsSearchView = (h: H, model: Model) =>
+	Dialog(h, {
+		key: PALETTE_ID,
+		props: { id: PALETTE_ID, kind: "command-dialog", open: model.isOpen },
+		onEmit: (event) =>
+			event._tag === "RequestedOpen"
+				? DocsSearchMessage.RequestedOpen()
+				: DocsSearchMessage.RequestedClose(),
+		view: (dialog) =>
+			h.div.class("contents").children(
+				dialog
+					.trigger(h.button)
+					.attrs({ type: "button", "aria-label": "Search docs", class: TRIGGER_CLASS })
+					.onMount(ListenForShortcuts({}))
+					.children(
+						IconTree(h, MagnifierIcon, "MagnifierIcon", { className: "size-3.5 shrink-0" }),
+						h.span.class("hidden sm:inline").children("Search docs"),
+						h.kbd
+							.class(
+								"ml-auto hidden font-mono font-medium text-[10px] text-fg-muted/70 sm:inline",
+							)
+							.children("⌘K"),
+					),
+				palettePopup(h, dialog, model),
+			),
 	})
 
-export const DocsSearch = makeIsland({
+const DocsSearchProps = Schema.Struct({})
+
+const DocsSearchRoot = Html.component({
 	name: "DocsSearch",
-	Props: Schema.Struct({}),
-	Model,
-	init: () => ({
-		model: {
-			dialog: Dialog.init(PALETTE_ID, "command-dialog"),
-			list: freshList(),
-			index: Option.none(),
-			isLoading: false,
-		},
-	}),
-	update,
-	view,
+	props: DocsSearchProps,
+	model: DocsSearchModel,
+	message: DocsSearchMessage,
+}).make({
+	init: () => ({ isOpen: false, opening: 0, query: "", index: Option.none(), isLoading: false }),
+	update: ($, message) => {
+		const next = step($.model, message)
+		return $.set(next.model).run(...(next.commands ?? []))
+	},
+	view: (h, model) => DocsSearchView(h, model),
 })
+
+export const DocsSearch = makeIsland({ component: DocsSearchRoot, Props: DocsSearchProps })
