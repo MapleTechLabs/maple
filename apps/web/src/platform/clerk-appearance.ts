@@ -1,3 +1,4 @@
+import { BRAND } from "./brand"
 // Clerk's prebuilt `dark` theme, inlined. It stays a base theme: Clerk resolves each layer on its
 // own, so our legacy keys below (colorText, colorInputBackground) still beat its canonical ones.
 const clerkDarkBaseTheme = {
@@ -111,14 +112,14 @@ export const clerkAuthCardAppearance = {
 export const clerkLocalization = {
 	signIn: {
 		start: {
-			title: "Sign in to Maple",
-			subtitle: "Continue to your traces, logs, and metrics.",
+			title: BRAND.signIn.title,
+			subtitle: BRAND.signIn.subtitle,
 		},
 	},
 	signUp: {
 		start: {
-			title: "Create your account",
-			subtitle: "Connect a service and start sending telemetry.",
+			title: BRAND.signUp.title,
+			subtitle: BRAND.signUp.subtitle,
 		},
 	},
 }

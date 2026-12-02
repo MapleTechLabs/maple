@@ -5,6 +5,8 @@ import { defineConfig, loadEnv, type Plugin } from "vite"
 import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
 import { clerkJsUrl } from "../../packages/domain/src/clerk-js-url.ts"
 import { versionManifest } from "./vite-plugin-version-manifest.ts"
+import { brandHtml } from "./vite-plugin-brand.ts"
+import { brandIdOf } from "../../packages/domain/src/brand.ts"
 import { mapleSourceMaps } from "../../packages/alchemy-maple/src/Vite.ts"
 import { WEB_SOURCE_MAPS_DIR } from "./source-maps-dir.ts"
 
@@ -16,6 +18,7 @@ const envDir = path.resolve(import.meta.dirname, "../..")
 const overrideKeys = [
 	"VITE_API_BASE_URL",
 	"VITE_API_PUBLIC_URL",
+	"VITE_BRAND",
 	"VITE_INGEST_URL",
 	"VITE_MAPLE_SELF_INGEST_URL",
 	"VITE_ELECTRIC_SYNC_URL",
@@ -140,6 +143,7 @@ export default defineConfig(({ mode }) => {
 			// `/version.json`, which open tabs poll to offer a reload after a deploy (shell/version.ts).
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),
 			earlyBoot(),
+			brandHtml(brandIdOf(process.env.VITE_BRAND ?? env.VITE_BRAND)),
 			// Hidden maps with debug ids, moved out of the served client into `.maple/` for the
 			// deploy to upload (`alchemy.run.ts`). Build only.
 			mapleSourceMaps({ mapsDir: path.resolve(import.meta.dirname, "..", "..", WEB_SOURCE_MAPS_DIR) }),

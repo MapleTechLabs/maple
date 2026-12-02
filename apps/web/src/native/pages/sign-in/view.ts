@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The self-hosted sign-in form, drawn from its Model. */
+import { BRAND } from "../../../platform/brand"
 import type { Html } from "@effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Field, FieldError, type FieldIds, FieldInput, type FieldState } from "@maple/views/kit/Field"
@@ -69,7 +70,7 @@ export const SignInForm = (h: Html.H<SignInMessage>, model: SignInView) =>
 	AccountLayout(h, [
 		h.div.class("space-y-8").children(
 			AccountIntro(h, {
-				title: "Sign in to Maple",
+				title: BRAND.signIn.title,
 				lede: "This deployment is self-hosted. Enter the root password to continue.",
 			}),
 			h.form

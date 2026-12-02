@@ -121,6 +121,8 @@
 	/* The account pages' art panel: Maple's orange and its ink, fixed in both themes. */
 	--brand-maple: #e9831a;
 	--brand-maple-ink: #241d16;
+	--brand-safesight: #2bb3a3;
+	--brand-safesight-ink: #0c1f1d;
 	/* macOS window-chrome dots (the replay player's browser frame), both themes. */
 	--window-dot-close: #ff5f57;
 	--window-dot-minimize: #febc2e;
@@ -656,6 +658,8 @@
 	--color-brand-go: var(--brand-go);
 	--color-brand-maple: var(--brand-maple);
 	--color-brand-maple-ink: var(--brand-maple-ink);
+	--color-brand-safesight: var(--brand-safesight);
+	--color-brand-safesight-ink: var(--brand-safesight-ink);
 	--color-media: var(--media);
 	--color-media-backdrop: var(--media-backdrop);
 	--color-media-scrim: var(--media-scrim);
@@ -876,4 +880,17 @@
 /* A filled button's sheen (`--fill-sheen`), drawn on its `before:` layer so the tone stays a token. */
 @utility bg-sheen {
 	background-image: var(--fill-sheen);
+}
+
+/* The Safesight build (`data-brand` on <html>) swaps Maple's amber primary for its teal. */
+:root[data-brand="safesight"] {
+	--primary: oklch(0.62 0.11 185);
+	--primary-foreground: oklch(0.2 0.02 185);
+	--primary-ink: oklch(0.5 0.1 190);
+}
+[data-brand="safesight"].dark,
+[data-brand="safesight"] .dark {
+	--primary: oklch(0.76 0.12 182);
+	--primary-foreground: oklch(0.18 0.02 185);
+	--primary-ink: var(--primary);
 }

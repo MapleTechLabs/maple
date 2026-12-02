@@ -23,6 +23,10 @@
 	background: var(--color-brand-maple);
 	color: var(--color-brand-maple-ink);
 }
+[data-brand="safesight"] .account-art {
+	background: var(--color-brand-safesight);
+	color: var(--color-brand-safesight-ink);
+}
 .account-art-image {
 	order: 3;
 	flex: 1;

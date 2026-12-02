@@ -5,6 +5,7 @@
  * their email), picks its region, or joins an organization that already invited them. The root draws
  * it outside the shell.
  */
+import { BRAND } from "../../../../platform/brand"
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
@@ -146,7 +147,7 @@ export const CreateOrgView = (
 					VStack(h, { className: "max-w-lg gap-10 pt-4" }).children(
 						VStack(h, { gap: "3" }).children(
 							Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-								"Welcome to Maple",
+								`Welcome to ${BRAND.name}`,
 							),
 							Heading(h, { level: 1, variant: "display" }).children("Give your team a home"),
 							OnboardingLede(h).children(

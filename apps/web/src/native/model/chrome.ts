@@ -1,6 +1,7 @@
 import { Array as Arr, String as Str } from "effect"
 import { AppRoute, isPublicRoute } from "../../route/index"
 import type { BreadcrumbEntry } from "../breadcrumb"
+import { BRAND } from "../../platform/brand"
 
 /**
  * Signed-in routes rendered without the dashboard shell: onboarding and auth handoffs with
@@ -18,7 +19,7 @@ export const breadcrumbsOf = (route: AppRoute): ReadonlyArray<BreadcrumbEntry> =
 		() => [{ label: route._tag }],
 	)
 
-const APP_NAME = "Maple"
+const APP_NAME = BRAND.name
 
 /** A crumb standing in for a name that has not loaded ("Loading…") names nothing yet. */
 const isPendingLabel = (label: string) => Str.endsWith("…")(label)

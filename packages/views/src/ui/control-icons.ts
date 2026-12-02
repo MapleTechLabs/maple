@@ -845,3 +845,32 @@ export const MapleMark = [
 		],
 	],
 ] as const satisfies IconNode
+
+/** The Safesight mark: a shield with an open eye, one evenodd path. */
+export const SafesightMark = [
+	"svg",
+	[
+		["xmlns", "http://www.w3.org/2000/svg"],
+		["viewBox", "0 0 739 739"],
+		["width", "7777"],
+		["height", "7777"],
+		["class", "__icon_class__"],
+		["role", "img"],
+		["aria-label", "Safesight"],
+	],
+	[
+		[
+			"path",
+			[
+				["fill-rule", "evenodd"],
+				["clip-rule", "evenodd"],
+				["fill", "currentColor"],
+				[
+					"d",
+					"M369.5 24L668 126V352C668 548 541 669 369.5 715C198 669 71 548 71 352V126Z M189 370C240 285 300 246 369.5 246C439 246 499 285 550 370C499 455 439 494 369.5 494C300 494 240 455 189 370Z M297.5 370A72 72 0 1 0 441.5 370A72 72 0 1 0 297.5 370Z",
+				],
+			],
+			[],
+		],
+	],
+] as const satisfies IconNode

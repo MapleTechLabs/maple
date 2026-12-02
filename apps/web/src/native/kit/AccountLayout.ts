@@ -5,18 +5,19 @@ import type { Html } from "@effect/ui/html"
 import { FieldLabel, type FieldIds, type FieldState } from "@maple/views/kit/Field"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
+import { BRAND, brandMark } from "../../platform/brand"
 
 // `AccountLayout` (Effect UI): `layout/account-layout`'s frame for the signed-out screens, with the
 // intro and field label its forms share.
 
-const WEBSITE_URL = "https://maple.dev"
-const DOCS_URL = "https://maple.dev/docs"
+const WEBSITE_URL = BRAND.websiteUrl
+const DOCS_URL = BRAND.docsUrl
 
 const wordmark = <M>(h: Html.H<M>, className: string, size: number) =>
 	h.a
 		.class(className)
-		.attrs({ href: WEBSITE_URL, "aria-label": "Maple home" })
-		.children(Icon(h, "MapleMark", { size }).attr("aria-hidden", "true"), h.span("Maple"))
+		.attrs({ href: WEBSITE_URL, "aria-label": `${BRAND.name} home` })
+		.children(Icon(h, brandMark().icon, { size }).attr("aria-hidden", "true"), h.span(BRAND.name))
 
 /** The account layout: artwork left, form right. */
 export const AccountLayout = <M>(h: Html.H<M>, children: ReadonlyArray<View.Content<M>>) =>
@@ -24,21 +25,27 @@ export const AccountLayout = <M>(h: Html.H<M>, children: ReadonlyArray<View.Cont
 		h.aside
 			.class("account-art")
 			.children(
-				h.img
-					.class("account-art-image")
-					.attrs({ src: "/art/maple-auth-arch.webp", alt: "", fetchpriority: "high" }),
+				...(BRAND.account.art === null
+					? []
+					: [
+							h.img
+								.class("account-art-image")
+								.attrs({ src: BRAND.account.art, alt: "", fetchpriority: "high" }),
+						]),
 				wordmark(h, "account-wordmark", 30),
 				h.div
 					.class("account-art-copy")
 					.children(
-						h.p.class("account-eyebrow").children("Open-source observability"),
-						h.p.class("account-art-headline").children("Understand", h.br, "what's happening."),
-						h.p("Traces, logs, and metrics.", h.br, "One place to see the whole picture."),
+						h.p.class("account-eyebrow").children(BRAND.account.eyebrow),
+						h.p
+							.class("account-art-headline")
+							.children(BRAND.account.headline[0], h.br, BRAND.account.headline[1]),
+						h.p(BRAND.account.body[0], h.br, BRAND.account.body[1]),
 					),
 			),
 		h.section
 			.class("account-content")
-			.attr("aria-label", "Your Maple account")
+			.attr("aria-label", `Your ${BRAND.name} account`)
 			.children(
 				h.header
 					.class("account-header")
@@ -50,7 +57,7 @@ export const AccountLayout = <M>(h: Html.H<M>, children: ReadonlyArray<View.Cont
 				h.footer
 					.class("account-footer")
 					.children(
-						h.span("Built on OpenTelemetry."),
+						h.span(BRAND.account.footnote),
 						h.a.attr("href", DOCS_URL).children("Documentation"),
 					),
 			),

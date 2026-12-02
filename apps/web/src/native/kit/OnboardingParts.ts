@@ -5,15 +5,16 @@ import { cn } from "@maple/ui/lib/utils"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
+import { BRAND, brandMark } from "../../platform/brand"
 
 // The full-screen onboarding screens' shared chrome (Effect UI): `/org-required` and `/quick-start`
 // draw the same brand, header band, lede and dithered backdrop.
 
-/** The Maple mark and wordmark at the top left of an onboarding screen; `isTinted: false` inherits the ink. */
+/** The brand's mark and wordmark at the top left of an onboarding screen; `isTinted: false` inherits the ink. */
 export const OnboardingBrand = <M>(h: Html.H<M>, isTinted = true) =>
 	HStack(h, isTinted ? { gap: "2", align: "center", className: "text-foreground" } : { gap: "2" }).children(
-		Icon(h, "MapleMark", { size: 20, className: "text-brand-maple" }).attr("aria-hidden", "true"),
-		h.span.class("font-display text-lg font-semibold tracking-tight").children("maple"),
+		Icon(h, brandMark().icon, { size: 20, className: brandMark().textClass }).attr("aria-hidden", "true"),
+		h.span.class("font-display text-lg font-semibold tracking-tight").children(BRAND.wordmark),
 	)
 
 /** The fixed header band's padding, above an onboarding screen's scrolling column. */

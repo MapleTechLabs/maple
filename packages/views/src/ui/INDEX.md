@@ -459,7 +459,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/context-menu.helpers.ts` `Point`, `itemId`, `subItemId`, `subPopupId`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/contribution-calendar.helpers.ts` `WEEKDAYS`, `LEVEL`, `GAP`, `contributionLevel`, `contributionLayout`, `contributionCellClass`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/control-card.helpers.ts` `controlCardClass`: Framework-free state, ids and helpers the Effect UI kit reads.
-- `packages/views/src/ui/control-icons.ts` `ChevronExpandYIcon`, `LoaderIcon`, `MagnifierIcon`, `XmarkIcon`, `ChevronDownIcon`, `ChevronRightIcon`, `MapleMark`: The trees the kit's own controls draw (a dialog's close, an input's magnifier, a spinner, a menu's chevrons) and the brand mark, apart from `ICON_TREES` so a page that renders o...
+- `packages/views/src/ui/control-icons.ts` `ChevronExpandYIcon`, `LoaderIcon`, `MagnifierIcon`, `XmarkIcon`, `ChevronDownIcon`, `ChevronRightIcon`, `MapleMark`, `SafesightMark`: The trees the kit's own controls draw (a dialog's close, an input's magnifier, a spinner, a menu's chevrons) and the brand mark, apart from `ICON_TREES` so a page that renders o...
 - `packages/views/src/ui/copy-button.helpers.ts` `CopyStatus`, `afterCopyStatusHold`, `Model`, `Message`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/copyable-field.helpers.ts` `maskKey`, `INPUT`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/crossfade.helpers.ts` `CROSSFADE`: Framework-free state, ids and helpers the Effect UI kit reads.

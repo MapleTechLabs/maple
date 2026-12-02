@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The share page's view: the public frame or an embed, the cards for every refusal, and the board. */
+import { BRAND, brandMark } from "../../../platform/brand"
 import { containerKeyFor, containerKeyOf, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import { normalizeLayout } from "@maple/grid-engine"
 import type { View } from "@effect/ui"
@@ -44,7 +45,7 @@ export const Shell = <C extends View.Children<ShareMessage>>(h: H, children: C, 
 						.attr("title", title)
 						.children(title),
 			TextLink(h, {
-				href: "https://maple.dev",
+				href: BRAND.websiteUrl,
 				tone: "muted",
 				size: "xs",
 				className: "flex shrink-0 gap-1.5 whitespace-nowrap",
@@ -52,8 +53,11 @@ export const Shell = <C extends View.Children<ShareMessage>>(h: H, children: C, 
 				.attrs({ target: "_blank", rel: "noopener noreferrer" })
 				.children(
 					h.span.class("hidden sm:inline").children("Shared via"),
-					Icon(h, "MapleMark", { size: 14, className: "shrink-0" }).attr("aria-hidden", "true"),
-					Typography(h, { weight: "medium" }).children("Maple"),
+					Icon(h, brandMark().icon, { size: 14, className: "shrink-0" }).attr(
+						"aria-hidden",
+						"true",
+					),
+					Typography(h, { weight: "medium" }).children(BRAND.name),
 				),
 		),
 		h.main.class("flex-1 p-6").children(children),
