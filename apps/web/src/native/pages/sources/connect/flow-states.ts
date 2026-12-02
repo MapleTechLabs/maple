@@ -4,6 +4,7 @@
  * model. The Foldkit baselines draw `page/integrations`' flow view at each, the parity test the card.
  */
 import type { V2ScrapeTargetCheck } from "@maple/domain/http/v2"
+import { Array as Arr } from "effect"
 import type { FlowStage } from "../../../../page/integrations/flow"
 import type { DataIntegration } from "../../../../route/data-integrations"
 import { ALL_ABSENT, type StatusAnswers } from "../../integrations/hub-states"
@@ -39,8 +40,16 @@ const savedForm = {
 	interval: String(TARGET_UP.scrape_interval_seconds),
 }
 
+/** The newest scheduled check failed (the history otherwise as `CHECKS`). */
 const FAILED_CHECK: ReadonlyArray<V2ScrapeTargetCheck> = [
-	{ ...CHECKS[1]!, timestamp: CHECKS[0]!.timestamp },
+	...Arr.map(Arr.take(CHECKS, 1), (check) => ({
+		...check,
+		success: false,
+		duration_seconds: 10,
+		samples_scraped: null,
+		samples_post_metric_relabeling: null,
+		message: "context deadline exceeded",
+	})),
 	...CHECKS.slice(1),
 ]
 
