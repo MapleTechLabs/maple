@@ -16,7 +16,7 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { TIME_RANGES } from "../../lib/time"
 
-// Local's page toolbar (Effect UI), as `page/kit/toolbar`: stats, refresh and time range.
+// Local's page toolbar: stats, refresh and time range.
 
 /** The toolbar row; chain `.children(...)`. */
 export const Toolbar = <M>(h: Html.H<M>, className?: string) =>

@@ -13,7 +13,7 @@ import {
 } from "@maple/views/kit/Empty"
 import { FilterSidebarFrame } from "@maple/views/kit/filters/FilterSidebar"
 
-// Local's page placeholders (Effect UI), as `page/kit/placeholders` and `page/kit/filter-rail`.
+// Local's page placeholders: the empty notice and the filter rail frame.
 
 /** A page body's "nothing here" block, filling its area. */
 export const EmptyNotice = <M, RI = never, RA = never>(

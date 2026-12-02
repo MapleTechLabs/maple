@@ -9,7 +9,7 @@ import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { type GapFill, pivotSeries, type SeriesPoint } from "../../lib/chart-series"
 import type { ChartWindow } from "../../lib/time"
 
-// Local's series chart (Effect UI), as `page/kit/series-chart`: the pivot, gap handling and the
+// Local's series chart: the pivot, gap handling and the
 // loading / not-enough-data states the detail pages share, drawn as a line chart.
 
 /** The tokens the line chart resolves; a page reads them with `ReadThemeColors`. */
