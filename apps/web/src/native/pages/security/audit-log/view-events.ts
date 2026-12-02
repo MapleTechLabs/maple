@@ -121,7 +121,7 @@ const ActionCell = (h: H, event: AuditTrailEntry) => {
 			),
 			...(event.outcomeReason === null
 				? []
-				: [TruncatedText(h, { text: event.outcomeReason, tooltip: "overflow", className: small })],
+				: [TruncatedText(h, { text: event.outcomeReason, tooltip: "overflow", className: small })]),
 		),
 	)
 }
