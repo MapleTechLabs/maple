@@ -278,6 +278,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/code-review-issues",
+		title: "Code Review issues",
+		description:
+			"The Review & CI Issues tab (Effect UI) inside the real shell over fixture findings: loaded, every filter, more to load, capped, a review open in the sheet, empty, filtered empty, loading and failing (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/cost-budgets",
 		title: "Cloud cost budgets",
 		description:
