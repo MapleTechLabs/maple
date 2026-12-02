@@ -11,7 +11,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { emptyFrameClass } from "@maple/views/ui/empty"
 import { clickableRowClass } from "@maple/views/ui/table"
 import { ListToolbar } from "../../../kit/ListToolbar"
-import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
+import { SelectFilter, selectFilterItem } from "../../../kit/SelectFilter"
 import { ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
 import {
 	filteredFindings,
@@ -78,32 +78,22 @@ export const versionsLabel = (finding: DependencyFindingView): string =>
 const STATUS_SELECT_ID = "security-dependency-status"
 
 const toolbar = (h: H, model: Model, findings: ReadonlyArray<DependencyFindingView>) => {
-	const entries: ReadonlyArray<SelectEntry> = Arr.map(STATUS_FILTERS, (status) => ({
-		_tag: "Item",
-		item: {
-			value: status,
-			label: `${STATUS_FILTER_LABEL[status]} (${filteredFindings(findings, status, repositoryFilterOf(model)).length})`,
-		},
-	}))
+	const entries = Arr.map(STATUS_FILTERS, (status) =>
+		selectFilterItem(
+			status,
+			`${STATUS_FILTER_LABEL[status]} (${filteredFindings(findings, status, repositoryFilterOf(model)).length})`,
+		),
+	)
 	return ListToolbar(h, {
 		framed: true,
 		trailing: [
-			Select(h, {
-				key: STATUS_SELECT_ID,
-				props: { id: STATUS_SELECT_ID, value: model.statusFilter, entries },
-				onEmit: { ChangedValue: ({ value }) => Message.PickedStatus({ value }) },
-				view: (select) =>
-					h.div.class("contents").children(
-						...SelectView(h, select, {
-							entries,
-							size: "sm",
-							className: "h-7 w-auto min-w-28 text-xs",
-							renderValue: (value) => [
-								Typography(h, { tone: "muted" }).children("Status "),
-								STATUS_FILTER_LABEL[statusFilterFrom(value)],
-							],
-						}),
-					),
+			SelectFilter(h, {
+				id: STATUS_SELECT_ID,
+				value: model.statusFilter,
+				entries,
+				label: "Status",
+				renderValue: (value) => STATUS_FILTER_LABEL[statusFilterFrom(value)],
+				onPick: (value) => Message.PickedStatus({ value }),
 			}),
 		],
 	})
