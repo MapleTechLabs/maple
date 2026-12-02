@@ -379,7 +379,7 @@ export const QuickStartPage = QuickStartDef.make({
 			drawer:
 				model.drawer === null
 					? null
-					: ConnectDrawerFrame(h, {
+					: ConnectDrawerFrame<QuickStartMessage, never>(h, {
 							isOpen: model.drawer.isOpen,
 							onClose: QuickStartMessage.ClosedConnectDrawer(),
 							header: h.slots.connectFlowHeader,

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The steps' behaviour, ported from the Foldkit scene tests (`quick-start-region`, `-trail`, `-team`).
+import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
@@ -148,7 +149,7 @@ describe("team and tools step", () => {
 						.expectHas(Navigate.make({ url: "/services", isReplace: true }))
 						.resolve(TrackStepCompleted, QuickStartMessage.Completed())
 						.resolve(SaveQuickStartState, QuickStartMessage.Completed())
-						.resolve(Navigate, undefined),
+						.resolve(Navigate, Component.noop),
 				),
 			),
 		).resolves.toBeUndefined())
