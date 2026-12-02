@@ -88,7 +88,6 @@ const clickedBranch = (
 	const repo = repoOf(statusOf($), repoId)
 	if (repo === undefined) return $
 	if (branch === trackedBranchOf($.model, repo)) return $.evolve({ branchRepo: null })
-	if (!canManageOf($.props)) return $
 	return $.evolve({ pendingBranch: { repoId, branch }, isBranchDialogOpen: true })
 }
 
@@ -202,13 +201,12 @@ const update: Impl["update"] = {
 	TickedPoll: ($) => $.run(reread),
 	EndedForcePoll: ($, { version }) =>
 		version === $.model.forcePollVersion ? $.evolve({ isForcePolling: false }) : $,
-	ClickedRepoDelete: ($, { repoId }) =>
-		canManageOf($.props) ? $.evolve({ repoToDelete: repoId, isDeleteOpen: true }) : $,
+	ClickedRepoDelete: ($, { repoId }) => $.evolve({ repoToDelete: repoId, isDeleteOpen: true }),
 	// Escape and Cancel wait for a delete in flight.
 	ClosedRepoDelete: ($) => ($.model.deletingRepo !== null ? $ : $.evolve({ isDeleteOpen: false })),
 	ConfirmedRepoDelete: ($) => {
 		const repoId = $.model.repoToDelete
-		if (repoId === null || $.model.deletingRepo !== null || !canManageOf($.props)) return $
+		if (repoId === null || $.model.deletingRepo !== null) return $
 		return $.evolve({ deletingRepo: repoId }).run(
 			DeleteGithubRepository.make({ repoId }).pipe(
 				Command.match({
@@ -243,7 +241,7 @@ const update: Impl["update"] = {
 	// Optimistic; the dialog stays open, its confirm pending, until the save answers.
 	ConfirmedBranch: ($) => {
 		const pending = $.model.pendingBranch
-		if (pending === null || isSavingPending($.model) || !canManageOf($.props)) return $
+		if (pending === null || isSavingPending($.model)) return $
 		return $.evolve({ savingBranches: [...$.model.savingBranches, pending] }).run(
 			SetGithubTrackedBranch.make(pending).pipe(
 				Command.match({
