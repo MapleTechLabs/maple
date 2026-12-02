@@ -13,10 +13,6 @@ import * as HubMessage from "../page/alerts/hub/message"
 import * as HubModel from "../page/alerts/hub/model"
 import * as HubUpdate from "../page/alerts/hub/update"
 import { breadcrumbs as hubBreadcrumbs, view as hubView } from "../page/alerts/hub/view"
-import * as IncidentMessage from "../page/alerts/incident/message"
-import * as IncidentModel from "../page/alerts/incident/model"
-import * as IncidentUpdate from "../page/alerts/incident/update"
-import { breadcrumbsOf as incidentBreadcrumbs, view as incidentView } from "../page/alerts/incident/view"
 import * as FormMessage from "../page/alerts/schedule-form/message"
 import * as FormModel from "../page/alerts/schedule-form/model"
 import * as FormUpdate from "../page/alerts/schedule-form/update"
@@ -37,21 +33,18 @@ import {
 	mixedTargetChain,
 	overrideUuid,
 	ONCALL_NOW,
-	onCallGapEvent,
 	oncallMembers,
-	pagedEvents,
 	populatedSchedules,
 	schedulePublicId,
 } from "../page/alerts/shared/oncall-test-fixtures"
-import { hubAt, incidentRow, INCIDENT_ID, ORG, ruleRow } from "../page/kit/alert-test-rows"
+import { hubAt, incidentRow, ORG, ruleRow } from "../page/kit/alert-test-rows"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
-import { toEpochMs } from "@maple/ui/lib/time-format"
 
 // `/lab/oncall`: on-call schedules in the hub (the On-call tab and the inbox's "On call now"
 // strip), the schedule form, the calendar with overrides, a DST week and a participant who left
-// the org, the chain dialog with people and schedules, and an incident timeline with pages and a
-// step that found nobody on call. `?state=` picks one.
+// the org, and the chain dialog with people and schedules. `?state=` picks one. An incident's
+// timeline with pages is `/lab/incident?item=paged`.
 
 export const LabState = Schema.Literals([
 	"schedules-empty",
@@ -74,7 +67,6 @@ export const LabState = Schema.Literals([
 	"override-dialog",
 	"override-delete",
 	"chain-dialog",
-	"incident-paged",
 ])
 export type LabState = typeof LabState.Type
 
@@ -93,7 +85,6 @@ export const Model = Schema.Struct({
 	hub: HubModel.Model,
 	form: FormModel.Model,
 	schedule: ScheduleModel.Model,
-	incident: IncidentModel.Model,
 })
 export type Model = typeof Model.Type
 
@@ -101,7 +92,6 @@ export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
 	GotFormMessage: { message: FormMessage.Message },
 	GotScheduleMessage: { message: ScheduleMessage.Message },
-	GotIncidentMessage: { message: IncidentMessage.Message },
 })
 export type Message = typeof Message.Type
 
@@ -387,52 +377,6 @@ const scheduleFor = (state: LabState): Step<ScheduleModel.Model, ScheduleMessage
 					: withShifts
 }
 
-const incidentStep = (model: IncidentModel.Model, message: IncidentMessage.Message) =>
-	IncidentUpdate.update(model, message, CONTEXT)
-
-const incidentFor = (): Step<IncidentModel.Model, IncidentMessage.Message> => {
-	const start = IncidentUpdate.init({ _tag: "AlertIncident", incidentId: INCIDENT_ID, search: {} }, CONTEXT)
-	const row = incidentRow({ rule_name: "Checkout p95 latency" })
-	const synced = fold(
-		start,
-		[
-			IncidentMessage.Message.ReadClock({ nowMs: toEpochMs(row.first_triggered_at) + 20 * 60_000 }),
-			IncidentMessage.Message.UpdatedIncidents({ orgId: ORG, rows: [row] }),
-			IncidentMessage.Message.UpdatedRules({
-				orgId: ORG,
-				rows: [ruleRow(2, { name: "Checkout p95 latency" })],
-			}),
-			IncidentMessage.Message.UpdatedRuleStates({ orgId: ORG, rows: [] }),
-		],
-		incidentStep,
-	)
-	return fold(
-		synced,
-		[
-			IncidentMessage.Message.CompletedFetchActivity({
-				key: synced.model.activity.key ?? "",
-				result: Result.succeed([
-					...pagedEvents(INCIDENT_ID, toEpochMs(row.first_triggered_at)),
-					onCallGapEvent(INCIDENT_ID, toEpochMs(row.first_triggered_at), "Weekend coverage"),
-				]),
-			}),
-			IncidentMessage.Message.CompletedFetchEscalation({
-				key: synced.model.escalation.key ?? "",
-				result: Result.succeed(null),
-			}),
-			IncidentMessage.Message.CompletedFetchDeliveries({
-				key: synced.model.deliveries.key ?? "",
-				result: Result.succeed([]),
-			}),
-			IncidentMessage.Message.CompletedFetchInvestigation({
-				key: synced.model.investigation.key ?? "",
-				result: Result.succeed(null),
-			}),
-		],
-		incidentStep,
-	)
-}
-
 const isHub = (state: LabState) =>
 	state === "schedules" || state === "schedules-empty" || state === "strip" || state === "chain-dialog"
 const isForm = (state: LabState) => Str.startsWith("editor-")(state)
@@ -443,14 +387,12 @@ export const init = (flags: Flags): Return => {
 	const hub = hubFor(flags.state)
 	const form = formFor(flags.state)
 	const schedule = scheduleFor(flags.state)
-	const incident = incidentFor()
 	return {
 		model: {
 			state: flags.state,
 			hub: hub.model,
 			form: form.model,
 			schedule: schedule.model,
-			incident: incident.model,
 		},
 		commands: [
 			...(isHub(flags.state)
@@ -462,11 +404,6 @@ export const init = (flags: Flags): Return => {
 			...(isSchedule(flags.state)
 				? Command.mapMessages(schedule.commands ?? [], (message) =>
 						Message.GotScheduleMessage({ message }),
-					)
-				: []),
-			...(flags.state === "incident-paged"
-				? Command.mapMessages(incident.commands ?? [], (message) =>
-						Message.GotIncidentMessage({ message }),
 					)
 				: []),
 		],
@@ -502,15 +439,6 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotIncidentMessage: ({ message: child }) => {
-			const next = IncidentUpdate.update(model.incident, child, CONTEXT)
-			return {
-				model: { ...model, incident: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotIncidentMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
 export const breadcrumbs = (model: Model) =>
@@ -518,9 +446,7 @@ export const breadcrumbs = (model: Model) =>
 		? hubBreadcrumbs(model.hub)
 		: isForm(model.state)
 			? [{ label: "Alerts", href: "/alerts" }, { label: "On-call" }]
-			: isSchedule(model.state)
-				? scheduleBreadcrumbs()
-				: incidentBreadcrumbs(model.incident)
+			: scheduleBreadcrumbs()
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 	isHub(model.state)
@@ -539,20 +465,11 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 					viewInputs: { context: CONTEXT },
 					toParentMessage: (message: FormMessage.Message) => Message.GotFormMessage({ message }),
 				})
-			: isSchedule(model.state)
-				? h.submodel({
-						slotId: "lab-oncall-schedule",
-						model: model.schedule,
-						view: scheduleView,
-						viewInputs: { context: CONTEXT },
-						toParentMessage: (message: ScheduleMessage.Message) =>
-							Message.GotScheduleMessage({ message }),
-					})
-				: h.submodel({
-						slotId: "lab-oncall-incident",
-						model: model.incident,
-						view: incidentView,
-						viewInputs: { context: CONTEXT },
-						toParentMessage: (message: IncidentMessage.Message) =>
-							Message.GotIncidentMessage({ message }),
-					})
+			: h.submodel({
+					slotId: "lab-oncall-schedule",
+					model: model.schedule,
+					view: scheduleView,
+					viewInputs: { context: CONTEXT },
+					toParentMessage: (message: ScheduleMessage.Message) =>
+						Message.GotScheduleMessage({ message }),
+				})

@@ -6,8 +6,8 @@ import * as Chart from "@maple/views/charts/chart"
 import * as AlertsHub from "../../page/alerts/hub/model"
 import * as Shell from "../../shell"
 
-// `/lab/alerts`: the hub's tabs and the incident page over one
-// fixture org (`buildAlertsLabFixture`), inside the real shell.
+// `/lab/alerts`: the hub's tabs over one fixture org (`buildAlertsLabFixture`), inside the
+// real shell.
 
 export const Model = Schema.Struct({
 	/** `useState(() => Date.now())`: the fixture is a function of the clock read at boot. */

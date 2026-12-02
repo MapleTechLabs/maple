@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
@@ -15,34 +15,22 @@ import * as HubMessage from "../page/alerts/hub/message"
 import * as HubModel from "../page/alerts/hub/model"
 import * as HubUpdate from "../page/alerts/hub/update"
 import { breadcrumbs as hubBreadcrumbs, view as hubView } from "../page/alerts/hub/view"
-import * as IncidentMessage from "../page/alerts/incident/message"
-import * as IncidentModel from "../page/alerts/incident/model"
-import * as IncidentUpdate from "../page/alerts/incident/update"
-import { breadcrumbsOf as incidentBreadcrumbs, view as incidentView } from "../page/alerts/incident/view"
 import {
 	chainDestinations,
 	chainOf,
 	chainUuid,
 	populatedChains,
-	runOf,
 } from "../page/alerts/shared/escalation-test-fixtures"
 import { memberId, membersWithAnalysts } from "../page/alerts/shared/oncall-test-fixtures"
-import { hubAt, incidentRow, INCIDENT_ID, NOW, ORG, ruleId, ruleRow } from "../page/kit/alert-test-rows"
+import { hubAt, NOW, ORG, ruleId, ruleRow } from "../page/kit/alert-test-rows"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
 import { keepLocal } from "./local-commands"
 
 // `/lab/escalation`: escalation chains in the Routing tab, a rule tier's chain picker
-// and the incident rail, over fixtures. `?state=` picks one.
+// over fixtures (the incident rail is in `/lab/incident`). `?state=` picks one.
 
-export const LabState = Schema.Literals([
-	"chains-empty",
-	"chains",
-	"rule-picker",
-	"incident-escalating",
-	"incident-paused",
-	"incident-finished",
-])
+export const LabState = Schema.Literals(["chains-empty", "chains", "rule-picker"])
 export type LabState = typeof LabState.Type
 
 export const Flags = Schema.Struct({ state: LabState })
@@ -59,14 +47,12 @@ export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
 	editor: EditorModel.Model,
-	incident: IncidentModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
 	GotEditorMessage: { message: EditorMessage.Message },
-	GotIncidentMessage: { message: IncidentMessage.Message },
 })
 export type Message = typeof Message.Type
 
@@ -156,66 +142,13 @@ const editorFor = (): Step<EditorModel.Model, EditorMessage.Message> => {
 	)
 }
 
-const incidentStep = (model: IncidentModel.Model, message: IncidentMessage.Message) =>
-	IncidentUpdate.update(model, message, CONTEXT)
-
-const incidentFor = (state: LabState): Step<IncidentModel.Model, IncidentMessage.Message> => {
-	const start = IncidentUpdate.init({ _tag: "AlertIncident", incidentId: INCIDENT_ID, search: {} }, CONTEXT)
-	const isPaused = state === "incident-paused"
-	const row = incidentRow({
-		rule_name: "Checkout p95 latency",
-		acknowledged_at: isPaused ? new Date(NOW - 4 * 60_000).toISOString() : null,
-		acknowledged_by_name: isPaused ? "Dana Kim" : null,
-	})
-	const synced = fold(
-		start,
-		[
-			IncidentMessage.Message.ReadClock({ nowMs: NOW }),
-			IncidentMessage.Message.UpdatedIncidents({ orgId: ORG, rows: [row] }),
-			IncidentMessage.Message.UpdatedRules({
-				orgId: ORG,
-				rows: [ruleRow(2, { name: "Checkout p95 latency" })],
-			}),
-			IncidentMessage.Message.UpdatedRuleStates({ orgId: ORG, rows: [] }),
-		],
-		incidentStep,
-	)
-	const run =
-		state === "incident-finished"
-			? runOf("exhausted", { step: 3, stepsSent: 9 })
-			: isPaused
-				? runOf("acknowledged")
-				: runOf("active")
-	const settled = fold(
-		synced,
-		[
-			IncidentMessage.Message.CompletedFetchEscalation({
-				key: synced.model.escalation.key ?? "",
-				result: Result.succeed(run),
-			}),
-			IncidentMessage.Message.CompletedFetchDeliveries({
-				key: synced.model.deliveries.key ?? "",
-				result: Result.succeed([]),
-			}),
-			IncidentMessage.Message.CompletedFetchInvestigation({
-				key: synced.model.investigation.key ?? "",
-				result: Result.succeed(null),
-			}),
-		],
-		incidentStep,
-	)
-	return settled
-}
-
 const isHub = (state: LabState) => state === "chains" || state === "chains-empty"
-const isIncident = (state: LabState) => Str.startsWith("incident-")(state)
 
 export const init = (flags: Flags): Return => {
 	const hub = hubFor(flags.state)
 	const editor = editorFor()
-	const incident = incidentFor(flags.state)
 	return {
-		model: { state: flags.state, hub: hub.model, editor: editor.model, incident: incident.model },
+		model: { state: flags.state, hub: hub.model, editor: editor.model },
 		commands: [
 			...(isHub(flags.state)
 				? Command.mapMessages(hub.commands ?? [], (message) => Message.GotHubMessage({ message }))
@@ -223,11 +156,6 @@ export const init = (flags: Flags): Return => {
 			...(flags.state === "rule-picker"
 				? Command.mapMessages(editor.commands ?? [], (message) =>
 						Message.GotEditorMessage({ message }),
-					)
-				: []),
-			...(isIncident(flags.state)
-				? Command.mapMessages(incident.commands ?? [], (message) =>
-						Message.GotIncidentMessage({ message }),
 					)
 				: []),
 		],
@@ -254,23 +182,10 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotIncidentMessage: ({ message: child }) => {
-			const next = IncidentUpdate.update(model.incident, child, CONTEXT)
-			return {
-				model: { ...model, incident: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotIncidentMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
 export const breadcrumbs = (model: Model) =>
-	isHub(model.state)
-		? hubBreadcrumbs(model.hub)
-		: isIncident(model.state)
-			? incidentBreadcrumbs(model.incident)
-			: editorBreadcrumbs(model.editor)
+	isHub(model.state) ? hubBreadcrumbs(model.hub) : editorBreadcrumbs(model.editor)
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 	isHub(model.state)
@@ -281,20 +196,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 				viewInputs: { context: CONTEXT },
 				toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
 			})
-		: isIncident(model.state)
-			? h.submodel({
-					slotId: "lab-escalation-incident",
-					model: model.incident,
-					view: incidentView,
-					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: IncidentMessage.Message) =>
-						Message.GotIncidentMessage({ message }),
-				})
-			: h.submodel({
-					slotId: "lab-escalation-editor",
-					model: model.editor,
-					view: editorView,
-					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: EditorMessage.Message) =>
-						Message.GotEditorMessage({ message }),
-				})
+		: h.submodel({
+				slotId: "lab-escalation-editor",
+				model: model.editor,
+				view: editorView,
+				viewInputs: { context: CONTEXT },
+				toParentMessage: (message: EditorMessage.Message) => Message.GotEditorMessage({ message }),
+			})
