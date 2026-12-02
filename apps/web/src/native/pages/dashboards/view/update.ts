@@ -6,6 +6,7 @@ import { type TileSlot, type ViewDef, type ViewModel } from "./def"
 import { CompleteViewReloadSpin, ReadViewClock, ReloadViewPage } from "./messages"
 import { slotOf } from "./plan"
 import { sectionUpdate } from "./update-sections"
+import { shareUpdate } from "./update-share"
 import { variableUpdate } from "./update-variables"
 import { writeUpdate } from "./update-writes"
 
@@ -57,6 +58,7 @@ export const update: Impl["update"] = {
 	...writeUpdate,
 	...variableUpdate,
 	...sectionUpdate,
+	...shareUpdate,
 	// The variables manager arrives with its slice.
 	ClickedManageVariables: ($) => $.model,
 	// The picker and the layout commit arrive with their slices.

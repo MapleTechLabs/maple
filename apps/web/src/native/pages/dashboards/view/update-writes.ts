@@ -24,6 +24,7 @@ import {
 	SaveBoardTimeRange,
 } from "./writes"
 import { EditBoardSections, ExportBoard } from "./writes-more"
+import { openEmbed, openShare } from "./update-share"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 
 type Impl = Parameters<typeof ViewDef.make>[0]
@@ -106,6 +107,8 @@ const moreAction = ($: $, value: string) => {
 			return isEditing && documentOf($.model, $.queries) !== null
 				? $.evolve({ isTagEditorOpen: true, tagEditorOpening: $.model.tagEditorOpening + 1 })
 				: $.model
+		case "share":
+			return openShare($)
 		case "export":
 			return $.run(ExportBoard.make({ ...targetOf($), snapshot: null }))
 		default:
@@ -141,6 +144,8 @@ const widgetAction = ($: $, widgetId: string, value: string) => {
 					),
 				),
 			)
+		case "embed":
+			return openEmbed($, widgetId)
 		case "clone":
 			return isEditing ? $.run(CloneBoardWidget.make(target)) : $.model
 		case "delete":

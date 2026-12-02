@@ -9,6 +9,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { Schema } from "effect"
 import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
+import { Access } from "../../../../page/dashboards/view/share"
 import { AsyncResult } from "effect/reactivity"
 import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-tokens"
 import { DashboardSearch } from "../../../../route/search"
@@ -79,6 +80,21 @@ export const ViewModel = Schema.Struct({
 	/** The tag editor; each opening keys a fresh editor. */
 	isTagEditorOpen: Schema.Boolean,
 	tagEditorOpening: Schema.Number,
+	/** The share dialog: links are built on the page origin, read when it opens. */
+	isShareOpen: Schema.Boolean,
+	shareOrigin: Schema.String,
+	/** The access picked while its write runs; cleared once the list agrees. */
+	pendingAccess: Schema.NullOr(Access),
+	isShareBusy: Schema.Boolean,
+	shareError: Schema.NullOr(Schema.String),
+	isReplaceOpen: Schema.Boolean,
+	/** "Make dashboard public" runs two writes; the chart link is minted after the board's. */
+	queuedChart: Schema.NullOr(Schema.String),
+	/** The embed dialog: its chart, snippet tab, and the clock its from/to example reads. */
+	isEmbedOpen: Schema.Boolean,
+	embedWidgetId: Schema.NullOr(Schema.String),
+	embedTab: Schema.Literals(["html", "react"]),
+	embedNowMs: Schema.Number,
 })
 export type ViewModel = typeof ViewModel.Type
 
@@ -108,6 +124,17 @@ export const entryModel: ViewModel = {
 	isTabDialogOpen: false,
 	isTagEditorOpen: false,
 	tagEditorOpening: 0,
+	isShareOpen: false,
+	shareOrigin: "",
+	pendingAccess: null,
+	isShareBusy: false,
+	shareError: null,
+	isReplaceOpen: false,
+	queuedChart: null,
+	isEmbedOpen: false,
+	embedWidgetId: null,
+	embedTab: "html",
+	embedNowMs: 0,
 }
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }
@@ -148,6 +175,7 @@ export const ViewDef = Html.component({
 		shares: {
 			query: ReadDashboardShares,
 			args: ({ props, model }: Args) => ({ dashboardId: props.dashboardId, generation: model.sharesGeneration }),
+			onChange: (result) => (AsyncResult.isSuccess(result) ? ViewMessage.ChangedShares() : undefined),
 		},
 		// The tag editor's suggestions: every tag on the org's boards.
 		orgTags: {

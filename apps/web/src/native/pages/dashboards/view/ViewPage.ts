@@ -34,7 +34,9 @@ import {
 	writeGateOf,
 } from "./def"
 import { ReadViewClock, ReloadViewPage, ViewMessage } from "./messages"
-import { gateOf, planContextOf, slotOf, sparkGateOf, timeRangeOf, windowOf } from "./plan"
+import { ShareDialog } from "./view-share"
+import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
+import { viewerTimeRangeOf, gateOf, planContextOf, slotOf, sparkGateOf, timeRangeOf, windowOf } from "./plan"
 import { VariableSelects } from "./view-variables"
 import { optionsByNameOf } from "../../../../page/dashboards/kit/variables"
 import { update } from "./update"
@@ -285,6 +287,19 @@ const view: Impl["view"] = (h, model) => {
 						Closed: () => ViewMessage.ClosedTagEditor(),
 					}),
 			}),
+		document !== null &&
+			ShareDialog(h, {
+				open: model.isShareOpen,
+				isReplaceOpen: model.isReplaceOpen && !model.isEmbedOpen,
+				document,
+				shares: AsyncResult.isSuccess(queries.shares) ? queries.shares.value : [],
+				origin: model.shareOrigin,
+				pendingAccess: model.pendingAccess,
+				isBusy: model.isShareBusy,
+				error: model.shareError,
+				link: { range: viewerTimeRangeOf(props, gate.isEditing), timeZone: props.context.timeZone },
+				nowMs: model.nowMs,
+			}),
 		...(document === null
 			? []
 			: SectionDialogs(h, {
@@ -360,6 +375,8 @@ export const viewPageLayers = [
 	UpdateBoardLayouts.layer,
 	ExportBoard.layer,
 	ReloadViewPage.layer,
+	ReadShareOrigin.layer,
+	WriteBoardShare.layer,
 ] as const
 
 export const ViewPage = ViewPageNoDeps.pipe(Component.provide([...viewPageLayers, ...appRequestsLayer]))

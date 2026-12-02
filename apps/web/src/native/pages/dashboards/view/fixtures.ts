@@ -29,6 +29,7 @@ import { ReadSessionGrants } from "../../../queries/session-grants"
 import { EDITOR, RESPONSES, VIEW_NOW, type ViewCase } from "../view-states"
 import type { ViewModel, ViewProps } from "./def"
 import { ReloadViewPage } from "./messages"
+import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
 import { seededViewPage } from "./ViewPage"
 import {
 	AddBoardWidget,
@@ -118,6 +119,8 @@ const fixtureData = (c: ViewCase) =>
 		UpdateBoardLayouts.toLayer(() => Effect.never),
 		ExportBoard.toLayer(() => Effect.never),
 		ReloadViewPage.toLayer(() => Effect.void),
+		ReadShareOrigin.toLayer(() => Effect.never),
+		WriteBoardShare.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -153,6 +156,8 @@ export const seedOf = (c: ViewCase): Partial<ViewModel> => ({
 	initialWidgetMenu: c.widgetMenu ?? null,
 	isMoreMenuInitiallyOpen: c.isMoreMenuOpen === true,
 	isTagEditorOpen: c.isTagEditorOpen === true,
+	isShareOpen: c.isShareOpen === true,
+	shareOrigin: c.isShareOpen === true ? "https://app.maple.dev" : "",
 })
 
 /** The page seeded as `c`, with the real app requests, for the shell lab's island. */
