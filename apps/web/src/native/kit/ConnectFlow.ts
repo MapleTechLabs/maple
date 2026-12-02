@@ -20,7 +20,11 @@ export { CHANGE_LATER_NOTE, connectionTabItem } from "../../page/kit/connect-flo
 type Children<M> = ReadonlyArray<View.Content<M> | string>
 
 /** The step's two columns: the step itself, and the rail of what Maple reads beside it. */
-export const FlowColumns = <M>(h: Html.H<M>, main: Children<M>, rail: View.Content<M> | null) =>
+export const FlowColumns = <M, R = never>(
+	h: Html.H<M>,
+	main: ReadonlyArray<View.Content<M, R> | string>,
+	rail: View.Content<M, R> | null,
+) =>
 	h.div
 		.class("grid grid-cols-1 items-start gap-6 @4xl/page:grid-cols-[minmax(0,1fr)_17.5rem]")
 		.children(h.div.class("flex min-w-0 flex-col gap-4").children(main), rail)
@@ -192,24 +196,22 @@ const RailEntry = <M>(h: Html.H<M>, item: RailItem) =>
 /** Beside the step: what Maple reads, how to revoke it, and how long it takes. */
 export const FlowRail = <M>(h: Html.H<M>, options: RailOptions) =>
 	h.aside.class("flex flex-col gap-3").children(
-		h.div
-			.class("flex flex-col gap-4 rounded-md border border-border bg-card p-4")
-			.children(
-				Eyebrow(h, { variant: "label" }, [options.eyebrow]),
-				h.ul
-					.class("flex flex-col gap-3.5")
-					.children(Arr.map(options.items, (item) => RailEntry(h, item))),
-				options.trust !== undefined &&
-					h.p
-						.class("flex gap-2.5 border-t border-border pt-3.5 text-xs text-muted-foreground")
-						.children(
-							Icon(h, "ShieldCheckIcon", {
-								size: 14,
-								className: "mt-px shrink-0 text-severity-info",
-							}),
-							options.trust,
-						),
-			),
+		h.div.class("flex flex-col gap-4 rounded-md border border-border bg-card p-4").children(
+			Eyebrow(h, { variant: "label" }, [options.eyebrow]),
+			h.ul
+				.class("flex flex-col gap-3.5")
+				.children(Arr.map(options.items, (item) => RailEntry(h, item))),
+			options.trust !== undefined &&
+				h.p
+					.class("flex gap-2.5 border-t border-border pt-3.5 text-xs text-muted-foreground")
+					.children(
+						Icon(h, "ShieldCheckIcon", {
+							size: 14,
+							className: "mt-px shrink-0 text-severity-info",
+						}),
+						options.trust,
+					),
+		),
 		(options.timeNote !== undefined || options.docs != null) &&
 			h.div
 				.class("flex items-center justify-between gap-2 px-1 text-xs text-muted-foreground")

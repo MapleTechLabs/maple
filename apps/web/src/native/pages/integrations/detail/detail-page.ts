@@ -183,6 +183,7 @@ export const cardMessage = (event: ProviderCardEvent): PageMsg | undefined =>
 		WroteSource: () => undefined,
 		RemovedFocus: () => undefined,
 		OpenedRemoval: () => undefined,
+		ReportedFlow: () => undefined,
 	})
 
 export type DetailInputs = Readonly<{
