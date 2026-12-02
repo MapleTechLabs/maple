@@ -275,3 +275,32 @@ describe("service map navigation", () => {
 			),
 		).resolves.toBeUndefined())
 })
+
+describe("service map particle motion", () => {
+	it("waits for the map, then opens the particle gate when motion is allowed, and closes it again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* entered()
+					assert.include(s.subscriptions, "service-map-motion:false")
+					laidOut(withMap(s))
+					assert.include(s.subscriptions, "service-map-motion:true")
+					assert.isTrue(mapOf(s).reducedMotion)
+					s.subscription(
+						"service-map-motion:true",
+						Msg.GotMapMessage({
+							message: ServiceMap.Message.ChangedReducedMotion({ reduced: false }),
+						}),
+					)
+					assert.isFalse(mapOf(s).reducedMotion)
+					s.subscription(
+						"service-map-motion:true",
+						Msg.GotMapMessage({
+							message: ServiceMap.Message.ChangedReducedMotion({ reduced: true }),
+						}),
+					)
+					assert.isTrue(mapOf(s).reducedMotion)
+				}),
+			),
+		).resolves.toBeUndefined())
+})
