@@ -1,4 +1,4 @@
-import { pieSampleData } from "./series/sample-data"
+import { pieSampleData } from "../series/sample-data"
 import { Option } from "effect"
 import {
 	attr,
@@ -16,11 +16,11 @@ import {
 } from "foldkit/scene"
 import { modifyFields } from "foldkit/struct"
 import { describe, expect as expectValue, test } from "vitest"
-import * as Chart from "./chart"
-import { PortalTooltipBody } from "./foldkit/chart-mounts"
-import { MountChart } from "./foldkit/chart-mounts"
-import { MeasureChartContainer } from "./foldkit/chart-mounts"
-import { CHART_SPEC_ATTRIBUTE, ChartTooltip, decodeChartSpec } from "./chart-spec"
+import * as Chart from "../chart"
+import { PortalTooltipBody } from "./chart-mounts"
+import { MountChart } from "./chart-mounts"
+import { MeasureChartContainer } from "./chart-mounts"
+import { CHART_SPEC_ATTRIBUTE, ChartTooltip, decodeChartSpec } from "../chart-spec"
 import * as PieChart from "./pie-chart"
 
 // The production pie as the lab renders it: side stats legend once the card is measured wide.
