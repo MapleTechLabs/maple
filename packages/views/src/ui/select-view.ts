@@ -26,23 +26,20 @@ import { icon } from "./icon"
 import { portalId, triggerId } from "./overlay/popup-state"
 import { focusGuard, isMounted, SR_ONLY_STYLE, stateAttributes } from "./overlay/transition"
 import { itemId, listId, Message, type Model, MountSelect } from "./select"
-
-// The Select's trigger and its popup list of options, groups and labels.
-
-/** `isDisabled`: listed but not choosable. */
-export type SelectOption = Readonly<{ value: string; label: string; isDisabled?: boolean; title?: string }>
-
-/** What the list shows: groups with a label, separators and loose items, in order. */
-export type SelectEntry =
-	| Readonly<{
-			_tag: "Group"
-			label: string
-			items: ReadonlyArray<SelectOption>
-			/** `<SelectLabel>` in the group (not `SelectGroupLabel`): it labels the Select, not the group. */
-			isSelectLabel?: boolean
-	  }>
-	| Readonly<{ _tag: "Separator" }>
-	| Readonly<{ _tag: "Item"; item: SelectOption }>
+import {
+	selectedIndexOf,
+	optionsOf,
+	type SelectOption,
+	type SelectEntry,
+	selectLabelId,
+} from "./select-view.helpers"
+export {
+	selectedIndexOf,
+	optionsOf,
+	type SelectOption,
+	type SelectEntry,
+	selectLabelId,
+} from "./select-view.helpers"
 
 export type ViewInputs = Readonly<{
 	/** Places the trigger and, while open, its guards, hidden input and portal (siblings in Base UI). */
@@ -77,18 +74,6 @@ const sideOf = (model: Model, inputs: Pick<ViewInputs, "alignItemWithTrigger">):
 	inputs.alignItemWithTrigger !== false && model.isAlignedWithTrigger ? "none" : model.side
 
 type H = HtmlBuilder<Message>
-
-/** The options in list order: their index is the highlight and focus index. */
-export const optionsOf = (entries: ReadonlyArray<SelectEntry>): ReadonlyArray<SelectOption> =>
-	Array.flatMap(entries, (entry) =>
-		entry._tag === "Group" ? entry.items : entry._tag === "Item" ? [entry.item] : [],
-	)
-
-/** Base UI's `Select.Label` id: every `<SelectLabel>` renders it, and it names the trigger. */
-export const selectLabelId = (id: string): string => `${id}-label`
-
-export const selectedIndexOf = (entries: ReadonlyArray<SelectEntry>, value: string): number | null =>
-	Option.getOrNull(Array.findFirstIndex(optionsOf(entries), (option) => option.value === value))
 
 const option = (h: H, model: Model, inputs: ViewInputs, item: SelectOption, index: number): Html => {
 	const isSelected = item.value === model.value

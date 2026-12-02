@@ -13,17 +13,32 @@ import {
 	navigationMenuTriggerStyle,
 	navigationMenuViewportStyles,
 } from "./navigation-menu.styles"
-import { Array, Duration, Effect, Number, Option, Queue, Schema, Stream } from "effect"
+import { Array, Duration, Effect, Number, Option, Schema, Stream } from "effect"
 import { Command, Dom, Mount, Submodel, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { ChevronDownIcon } from "./control-icons"
 import { iconNode } from "./icon-node"
 import { anchoredPopup } from "./overlay/anchored"
-import { tabbables } from "./overlay/portal"
 import { initPopup, makeTransition, PopupState, popupId, portalId } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { focusGuard, isMounted, SR_ONLY_STYLE, stateAttributes } from "./overlay/transition"
+import {
+	viewportId,
+	triggerIdOf,
+	sizePositioner,
+	rootId,
+	guardId,
+	focusGuards,
+} from "./navigation-menu.helpers"
+export {
+	viewportId,
+	triggerIdOf,
+	sizePositioner,
+	rootId,
+	guardId,
+	focusGuards,
+} from "./navigation-menu.helpers"
 
 /**
  * Base UI `NavigationMenu` (`@maple/ui/navigation-menu`): a trigger opens its content in one shared
@@ -40,12 +55,6 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 const HOVER_DELAY = Duration.millis(50)
-
-export const triggerIdOf = (id: string, value: string): string => `${id}-trigger-${value}`
-export const viewportId = (id: string): string => `${id}-viewport`
-export const rootId = (id: string): string => `${id}-root`
-export const guardId = (id: string, place: "before" | "after" | "popup-start" | "popup-end"): string =>
-	`${id}-guard-${place}`
 
 /** `defaultValue`: the item open on mount. */
 export const init = (id: string, options: Readonly<{ value?: string }> = {}): Model => ({
@@ -147,71 +156,6 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 		GotAnimationMessage: ({ message: animationMessage }) =>
 			transition.foldAnimation(model, animationMessage),
 	})
-
-/**
- * Base UI sizes the positioner to the popup's fractional box (`--positioner-width/height`). The
- * popup is measured at its content's own size, untransformed: a shrink-to-fit positioner near the
- * viewport edge, or a popup still scaled by its enter transition, would lock in a smaller box.
- */
-export const sizePositioner = (positioner: HTMLElement, popup: HTMLElement): void => {
-	positioner.style.removeProperty("--positioner-width")
-	positioner.style.removeProperty("--positioner-height")
-	positioner.style.setProperty("width", "max-content")
-	const style = getComputedStyle(popup)
-	const width = style.width
-	const height = style.height
-	positioner.style.removeProperty("width")
-	positioner.style.setProperty("--positioner-width", width)
-	positioner.style.setProperty("--positioner-height", height)
-}
-
-const isFollowing = (anchor: Node, node: Node): boolean =>
-	(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-
-/**
- * Base UI's focus guards around the portaled popup: Tab from the open trigger enters it, Shift+Tab
- * from the item after enters at its last link; leaving it goes back to the trigger or on past it.
- */
-export const focusGuards = (id: string, value: string): Stream.Stream<void> =>
-	Stream.callback<void>((queue) =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				const onFocusIn = (event: FocusEvent) => {
-					const guard = event.target
-					const popup = document.getElementById(popupId(id))
-					if (!(guard instanceof HTMLElement) || popup === null) return
-					const inside = tabbables(popup)
-					const focus = (target: Option.Option<HTMLElement>) =>
-						Option.map(target, (element) => element.focus({ preventScroll: true }))
-					if (guard.id === guardId(id, "before")) focus(Array.head(inside))
-					else if (guard.id === guardId(id, "after")) focus(Array.last(inside))
-					else if (guard.id === guardId(id, "popup-start"))
-						focus(Option.fromNullishOr(document.getElementById(triggerIdOf(id, value))))
-					else if (guard.id === guardId(id, "popup-end")) {
-						const after = document.getElementById(guardId(id, "after"))
-						const trigger = Option.fromNullishOr(document.getElementById(triggerIdOf(id, value)))
-						// Nothing focusable after the menu: back to the trigger rather than the body.
-						focus(
-							Option.orElse(
-								Array.findFirst(
-									tabbables(document.body),
-									(element) =>
-										after !== null &&
-										!popup.contains(element) &&
-										isFollowing(after, element),
-								),
-								() => trigger,
-							),
-						)
-						Queue.offerUnsafe(queue, undefined)
-					}
-				}
-				document.addEventListener("focusin", onFocusIn)
-				return onFocusIn
-			}),
-			(onFocusIn) => Effect.sync(() => document.removeEventListener("focusin", onFocusIn)),
-		).pipe(Effect.andThen(Effect.never)),
-	)
 
 /** Portal, placement under the open trigger and presses outside the menu (no marking, no focus move). */
 export const MountNavigationMenu = /* @__PURE__ */ Mount.defineStream("MountNavigationMenu", {

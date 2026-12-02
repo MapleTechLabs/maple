@@ -9,7 +9,8 @@ import {
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "./button"
 import { spinner } from "./spinner"
-import { String as Str } from "effect"
+import { countText } from "./list-footer.helpers"
+export { countText } from "./list-footer.helpers"
 
 // A list's footer: the count, a load-more button and the loading-more row. The count is
 // formatted en-US, the app's locale.
@@ -29,32 +30,6 @@ export type ListFooterOptions<M> = Readonly<{
 	/** After the count and the button, in the same row. */
 	children?: ReadonlyArray<Html>
 }>
-
-const count = (value: number) => value.toLocaleString("en-US")
-
-/** The count line, or `null` without a count or noun. */
-export const countText = (
-	options: Pick<
-		ListFooterOptions<unknown>,
-		"shown" | "total" | "noun" | "singular" | "isCapped" | "hasMore"
-	>,
-): string | null => {
-	const { shown, total, noun } = options
-	if (shown === undefined || noun === undefined || noun === "") return null
-	const one =
-		options.singular ??
-		(/[^s]s$/.test(noun) && !Str.endsWith("ies")(noun) ? Str.slice(0, -1)(noun) : noun)
-	const nounFor = (n: number) => (n === 1 ? one : noun)
-	// An unbounded total (Infinity) says "more", never "∞".
-	if (total !== undefined && total > shown && !Number.isFinite(total))
-		return `Showing ${count(shown)} ${nounFor(shown)}, more available`
-	if (total !== undefined && total > shown)
-		return `Showing ${count(shown)} of ${count(total)} ${nounFor(total)}`
-	if (options.isCapped === true)
-		return `Showing first ${count(shown)} ${nounFor(shown)}, narrow the filters to see more`
-	if (options.hasMore === true) return `Showing ${count(shown)} ${nounFor(shown)}, more available`
-	return `${count(shown)} ${nounFor(shown)}`
-}
 
 /** The footer under a paged list: how much is shown, and the button for more. */
 export const listFooter = <M>(h: HtmlBuilder<M>, options: ListFooterOptions<M>): Html | null => {

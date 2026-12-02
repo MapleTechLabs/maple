@@ -56,7 +56,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/confirm-dialog.ts` `confirmDialog`: A confirm dialog over the alert-dialog Submodel.
 - `packages/views/src/ui/context-menu.helpers.ts` `itemId`, `subItemId`, `subPopupId`: The framework-free part of `./context-menu`: what Effect UI code takes from it.
 - `packages/views/src/ui/context-menu.ts`  (stateful: Model, init, update): Closed; `isOpen` starts it open at `point` (a restored menu, or a test).
-- `packages/views/src/ui/contribution-calendar.ts` `contributionLevel`, `contributionLayout`, `contributionCellClass`, `contributionCalendar`: A year of daily activity as a heatmap grid, one cell per day, a column per week.
+- `packages/views/src/ui/contribution-calendar.helpers.ts` `contributionLevel`, `contributionLayout`, `contributionCellClass`: The framework-free part of `./contribution-calendar`: what Effect UI code takes from it.
+- `packages/views/src/ui/contribution-calendar.ts` `contributionCalendar`: A GitHub-style contribution calendar: one square per day in a column per week (Sunday first), stretched to the full width, with month labels above, weekday labels beside and a L...
 - `packages/views/src/ui/control-card.helpers.ts` `controlCardClass`: The framework-free part of `./control-card`: what Effect UI code takes from it.
 - `packages/views/src/ui/control-card.ts` `radioCard`, `checkboxCard`: One radio of a `radioGroup` as a card: `value`'s radio from `config`, then `children`.
 - `packages/views/src/ui/copy-button.helpers.ts` `afterCopyStatusHold`: The framework-free part of `./copy-button`: what Effect UI code takes from it.
@@ -80,7 +81,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/error-count-pill.ts` `errorCountPill`: `ErrorCountPill`: a failure count as a toned pill, led by a dot or its kind's glyph.
 - `packages/views/src/ui/error-section.helpers.ts` `parsedErrorBody`: The framework-free part of `./error-section`: what Effect UI code takes from it.
 - `packages/views/src/ui/error-section.ts` `errorSectionView`
-- `packages/views/src/ui/error-state.ts` `failureKind`, `networkAutoRetryProbes`, `failureSentence`, `autoRetryMessage`, `errorState`: The error state: a failure's glyph, sentence and retry.
+- `packages/views/src/ui/error-state.helpers.ts` `failureKind`, `networkAutoRetryProbes`, `failureSentence`, `autoRetryMessage`: The framework-free part of `./error-state`: what Effect UI code takes from it.
+- `packages/views/src/ui/error-state.ts` `errorState`
 - `packages/views/src/ui/eyebrow.ts` `withHint`, `eyebrow`: Keeps a trailing "(hint)" out of an uppercase transform; for any uppercased label.
 - `packages/views/src/ui/field.ts` `stateOf`, `controlAttributes`, `field`, `fieldLabel`, `fieldGroupLabel`, `describedBy`, `input`, `fieldDescription`, `fieldError`, `fieldErrorText` (stateful: Model, init, update): `Field`: a form control with its label, description and error, and the Base UI field state they share.
 - `packages/views/src/ui/filter-chip.ts` `filterChip`, `filterChipItem`: `FilterChip`: an on/off filter toggle with an optional tone dot and trailing count, alone or as a ToggleGroup item.
@@ -114,7 +116,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/label.ts` `label`: A form label.
 - `packages/views/src/ui/layer.helpers.ts` `layerClass`: The framework-free part of `./layer`: what Effect UI code takes from it.
 - `packages/views/src/ui/layer.ts` `layer`: A layer stretched over its positioned parent that lets the pointer through (a vignette, a backdrop canvas, a chart overlay); `clip` cuts what overflows it.
-- `packages/views/src/ui/list-footer.ts` `countText`, `listFooter`, `loadingMoreRow`: A list's footer: the count, a load-more button and the loading-more row.
+- `packages/views/src/ui/list-footer.helpers.ts` `countText`: The framework-free part of `./list-footer`: what Effect UI code takes from it.
+- `packages/views/src/ui/list-footer.ts` `listFooter`, `loadingMoreRow`: The footer under a paged list: how much is shown, and the button for more.
 - `packages/views/src/ui/list-row.ts` `listRow`: `ListRow`: the standard list row (icon, title, meta, trailing), a link with `href`, with the selection lane.
 - `packages/views/src/ui/locked-control.helpers.ts` `lockedControlClass`: The framework-free part of `./locked-control`: what Effect UI code takes from it.
 - `packages/views/src/ui/locked-control.ts` `lockedControl`: `LockedControl`: a control the viewer may not use, drawn disabled with the reason as its tooltip.
@@ -143,7 +146,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/native-select.ts` `nativeSelect`: `<NativeSelect>`: a styled native `<select>` with the chevron overlay; uncontrolled (`defaultValue`).
 - `packages/views/src/ui/nav-rail-row.helpers.ts` `navRailRowClass`: The framework-free part of `./nav-rail-row`: what Effect UI code takes from it.
 - `packages/views/src/ui/nav-rail-row.ts` `navRailRow`
-- `packages/views/src/ui/navigation-menu.ts` `triggerIdOf`, `viewportId`, `rootId`, `guardId`, `sizePositioner`, `focusGuards`, `navigationMenuLink`, `view` (stateful: Model, init, update): Base UI `NavigationMenu` (`@maple/ui/navigation-menu`): a trigger opens its content in one shared popup below the list (offset 8, start-aligned) on click, or after the pointer r...
+- `packages/views/src/ui/navigation-menu.helpers.ts` `triggerIdOf`, `viewportId`, `rootId`, `guardId`, `sizePositioner`, `focusGuards`: The framework-free part of `./navigation-menu`: what Effect UI code takes from it.
+- `packages/views/src/ui/navigation-menu.ts` `navigationMenuLink`, `view` (stateful: Model, init, update): `defaultValue`: the item open on mount.
 - `packages/views/src/ui/otp-field.ts` `isComplete`, `normalize`, `valueOf`, `slotId`, `activeIndex`, `otpField`, `otpFieldInput`, `otpFieldSeparator` (stateful: Model, init, update): Base UI `OTPField`: one digit per slot.
 - `packages/views/src/ui/overlay/anchored.ts` `outsidePresses`, `anchoredPopup`, `unclaimedEscapes`, `strayEscapes`: The Mount body every anchored popup shares (popover, hover card, menus, select, combobox): portal to `<body>`, Base UI's outside marking, optional scroll lock and focus moves, t...
 - `packages/views/src/ui/overlay/auto-resize.ts` `fitPositionerToPopup`: Base UI's `usePopupAutoResize`: the popup is measured static inside a `max-content` positioner (a long label near the viewport edge must not wrap), the positioner takes that fra...
@@ -177,7 +181,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/scroll-region.ts` `scrollRegion`, `fillRegion`: `ScrollRegion`: the rest of a flex column's height as a plain native-scrollbar overflow region (`min-h-0 flex-1 overflow-y-auto`); `scrollArea` is the one with the custom scroll...
 - `packages/views/src/ui/search-input.ts` `searchInput`: Magnifier, input and a clear button while there is a value.
 - `packages/views/src/ui/segmented-select.ts` `multiSegmentedSelect`, `segmentedSelect`: Standalone outline toggles; a pressed one swaps its icon for a check.
-- `packages/views/src/ui/select-view.ts` `optionsOf`, `selectLabelId`, `selectedIndexOf`, `view`: The Select's trigger and its popup list of options, groups and labels.
+- `packages/views/src/ui/select-view.helpers.ts` `optionsOf`, `selectLabelId`, `selectedIndexOf`: The framework-free part of `./select-view`: what Effect UI code takes from it.
+- `packages/views/src/ui/select-view.ts` `view`: `<SelectTrigger><SelectValue /></SelectTrigger>` and, while open, its guards and portal.
 - `packages/views/src/ui/select.ts` `listId`, `itemId`, `htmlOrNull`, `scrollArrowsOf`, `listScrolls`, `cutOutTrigger` (stateful: Model, init, update): Base UI `Select` (`@maple/ui/select`): the popup opens over the trigger with the selected item on the trigger's value (`alignItemWithTrigger`), or below it when that does not fit.
 - `packages/views/src/ui/selectable-row.ts` `selectableRow`: `SelectableRow`: a bespoke row's frame (a `div`, or a link with `href`) with `listRow`'s selection lane and tint; a clickable one is a `pressable` with `selectedLane`.
 - `packages/views/src/ui/service-label.ts` `serviceLabel`: A service as every page names it: the colour dot and the name, the full name on hover when it truncates.
@@ -185,7 +190,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/sheet.ts` `leftSheet`, `sidePanelSheet`, `followUrl`, `isDismissed`, `mapSheetCommands`: A left sheet: modal backdrops, the viewport and the dialog popup with its (hideable) close button.
 - `packages/views/src/ui/shift-timeline.helpers.ts` `zonedDayStart`, `placeBar`, `timelineDays`, `barRoomPct`: The framework-free part of `./shift-timeline`: what Effect UI code takes from it.
 - `packages/views/src/ui/shift-timeline.ts` `shiftTimeline`: The timeline: a header of days, then one row per lane (label column, bars track), ruled by day, with a now line when `nowMs` is inside the range.
-- `packages/views/src/ui/sidebar.ts` `sidebarWrapper`, `sidebarDesktop`, `sidebarMobile`, `sidebarHeader`, `sidebarFooter`, `sidebarContent`, `sidebarGroup`, `sidebarGroupLabel`, `sidebarGroupContent`, `sidebarGroupToggle`, `sidebarGroupAction`, `sidebarSeparator`, `sidebarMenu`, `sidebarMenuItem`, `sidebarMenuBadge`, `sidebarMenuSubMarkerOffset`, `sidebarMenuSub`, `isLinkActive`, `sidebarMenuButtonRailClass`, `sidebarMenuButton`, `sidebarMenuSubButton`, `sidebarRail`, `sidebarInset`, `sidebarTrigger`: The app sidebar: desktop and mobile frames, header, footer, groups and menu parts.
+- `packages/views/src/ui/sidebar.helpers.ts` `sidebarMenuSubMarkerOffset`, `isLinkActive`, `sidebarMenuButtonRailClass`: The framework-free part of `./sidebar`: what Effect UI code takes from it.
+- `packages/views/src/ui/sidebar.ts` `sidebarWrapper`, `sidebarDesktop`, `sidebarMobile`, `sidebarHeader`, `sidebarFooter`, `sidebarContent`, `sidebarGroup`, `sidebarGroupLabel`, `sidebarGroupContent`, `sidebarGroupToggle`, `sidebarGroupAction`, `sidebarSeparator`, `sidebarMenu`, `sidebarMenuItem`, `sidebarMenuBadge`, `sidebarMenuSub`, `sidebarMenuButton`, `sidebarMenuSubButton`, `sidebarRail`, `sidebarInset`, `sidebarTrigger`: `<SidebarProvider>`'s wrapper div and its width variables.
 - `packages/views/src/ui/signal-empty-state.ts` `emptyActions`, `filteredEmpty`, `presenceLoading`, `signalEmptyState`: An empty state's row of buttons and links.
 - `packages/views/src/ui/skeleton-clock.ts` `syncSkeletonSweeps`: Every skeleton sweep runs on one clock.
 - `packages/views/src/ui/skeleton.helpers.ts` `skeletonMeterClass`, `skeletonSwitchClass`: The framework-free part of `./skeleton`: what Effect UI code takes from it.
@@ -211,7 +217,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/text-link.helpers.ts` `textLinkClass`: The framework-free part of `./text-link`: what Effect UI code takes from it.
 - `packages/views/src/ui/text-link.ts` `textLink`
 - `packages/views/src/ui/textarea.ts` `textarea`: `Textarea`: a multi-line text input in the kit's input frame.
-- `packages/views/src/ui/timestamp.ts` `timestampZoneRows`, `timestampDistance`, `timestampCard`, `timestampTrigger`, `timestampText`, `timestamp`: `Timestamp`: one instant as the page shows it (relative or absolute), with a hover card that gives the exact time in the page's zone, the viewer's local zone and UTC.
+- `packages/views/src/ui/timestamp.helpers.ts` `timestampZoneRows`, `timestampDistance`, `timestampText`: The framework-free part of `./timestamp`: what Effect UI code takes from it.
+- `packages/views/src/ui/timestamp.ts` `timestampCard`, `timestampTrigger`, `timestamp`: The hover card's body: the instant in each zone, then how long ago it was.
 - `packages/views/src/ui/toast-view.helpers.ts` `placements`, `rootStyle`: The framework-free part of `./toast-view`: what Effect UI code takes from it.
 - `packages/views/src/ui/toast-view.ts` `region`, `regions`: `Toast.Portal` + `Toast.Viewport`: the bottom-right "Notifications" region and its toasts.
 - `packages/views/src/ui/toast.ts` `titleId`, `descriptionId`, `measure`, `nextToastId`, `add`, `close`, `isExpanded` (stateful: Model, init, update): The toast manager of `@maple/ui/toast` (Base UI Toast) as a Submodel the app root owns: one list, newest first, with Base UI's limit, timeouts, measured heights and enter/exit t...

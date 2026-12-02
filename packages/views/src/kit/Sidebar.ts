@@ -8,11 +8,11 @@ import { separatorStyles } from "../ui/separator.styles"
 import {
 	isLinkActive,
 	type LinkTarget,
-	type SidebarMenuButtonOptions as FoldkitSidebarMenuButtonOptions,
+	type SidebarMenuButtonBaseOptions,
 	type SidebarState,
 	sidebarMenuButtonRailClass,
 	sidebarMenuSubMarkerOffset,
-} from "../ui/sidebar"
+} from "../ui/sidebar.helpers"
 import {
 	sidebarContainerDefaultStyles,
 	sidebarContainerLeftStyles,
@@ -58,7 +58,7 @@ import { styleText } from "./style-text"
 // The app sidebar (Effect UI): desktop and mobile frames, header, footer, groups and menu parts, as
 // `../ui/sidebar`. Each part returns its root builder; handlers chain with `.on("click", ...)`.
 
-export { isLinkActive, type LinkTarget, type SidebarState } from "../ui/sidebar"
+export { isLinkActive, type LinkTarget, type SidebarState } from "../ui/sidebar.helpers"
 
 /** `<SidebarProvider>`'s wrapper div and its width variables. */
 export const SidebarWrapper = <M>(h: Html.H<M>, className?: string) =>
@@ -281,7 +281,7 @@ export const SidebarMenuSub = <M>(
 		)
 }
 
-export type SidebarMenuButtonOptions = Omit<FoldkitSidebarMenuButtonOptions<never>, "attributes">
+export type SidebarMenuButtonOptions = SidebarMenuButtonBaseOptions
 
 /** `<SidebarMenuButton>`, as a `<button>`, a router `<a>` (`link`) or a plain anchor (`href`). */
 const menuButtonAttributes = (options: SidebarMenuButtonOptions, linkActive: boolean) => {

@@ -32,7 +32,7 @@ import {
 	selectTriggerVariants,
 	selectValueStyles,
 } from "../ui/select.styles"
-import { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view"
+import { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view.helpers"
 import { Icon } from "./Icon"
 import {
 	closing,
@@ -57,7 +57,7 @@ import { styleText } from "./style-text"
 // The caller owns the value: a pick is `ChangedValue`, and the trigger shows the `value` prop.
 
 export { itemId, listId } from "../ui/select"
-export { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view"
+export { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view.helpers"
 
 export const SelectOption = Schema.Struct({
 	value: Schema.String,

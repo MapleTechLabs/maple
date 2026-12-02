@@ -6,7 +6,7 @@ import { Scene } from "@effect/ui/testing"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { type LoadFailure, toLoadFailure } from "../data/load-failure"
-import { type ErrorStateOptions } from "../ui/error-state"
+import { type ErrorStateOptions } from "../ui/error-state.helpers"
 import { ErrorState, NetworkAutoRetry } from "./ErrorState"
 
 const base = toLoadFailure("boom")
