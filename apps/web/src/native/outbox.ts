@@ -22,6 +22,20 @@ export const SourceRef = Schema.Union([
 	Schema.TaggedStruct("Id", { sourceId: Schema.String }),
 ])
 
+/** A page's rails: the filter rail (its sheet's label, `null` for "Filters"), and the context rail. */
+export const PageRails = Schema.Struct({
+	filters: Schema.NullOr(Schema.Struct({ label: Schema.NullOr(Schema.String) })),
+	right: Schema.Boolean,
+})
+export type PageRails = typeof PageRails.Type
+
+/** No rails: what a page reports until it reports its own. */
+export const NO_RAILS: PageRails = { filters: null, right: false }
+/** A filter rail with the default "Filters" sheet. */
+export const FILTER_RAIL: PageRails = { filters: { label: null }, right: false }
+/** A context rail (`DashboardPage`'s `rightPanel`). */
+export const CONTEXT_RAIL: PageRails = { filters: null, right: true }
+
 /** A toast's own button: the root sends `actionId` back to the page open when it is clicked. */
 export const ToastAction = Schema.Struct({ label: Schema.String, actionId: Schema.String })
 
@@ -46,6 +60,8 @@ export const IslandReport = Schema.Union([
 	Schema.TaggedStruct("Source", { source: Schema.NullOr(SourceRef) }),
 	/** The top bar actions' props as JSON, encoded by the page's `topbar.propsSchema`. */
 	Schema.TaggedStruct("Topbar", { json: Schema.String }),
+	/** The rails the page draws, which the shell turns into sheet triggers below `lg`. */
+	Schema.TaggedStruct("Rails", { rails: PageRails }),
 ])
 export type IslandReport = typeof IslandReport.Type
 

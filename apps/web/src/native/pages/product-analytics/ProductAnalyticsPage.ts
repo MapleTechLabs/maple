@@ -24,10 +24,12 @@ import { draftFromFunnelStep } from "../../../page/dashboards/widget/funnel-filt
 import { PRESET_VALUES, type PresetValue } from "../../../page/kit/time-controls"
 import { AppRoute, hrefOf } from "../../../route"
 import { ProductAnalyticsSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../app-requests"
+import { reportRails } from "../../chrome"
+import { FILTER_RAIL } from "../../outbox"
 import { nativePageProps } from "../../context"
 import { AnalyticsFilterRail } from "../../kit/AnalyticsFilterRail"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import {
 	applyAnchorEdit,
 	applyStepEdit,
@@ -418,6 +420,7 @@ export const PageView = (
 			description: "What people do in your product, and where they drop off.",
 			gap: "lg",
 			filters: Rail(h, state),
+			rails: state.rails,
 			actions: HStack(h, { gap: "2", wrap: true }).children(
 				ReplaysLink(h, search),
 				TimeControls(h, {
@@ -613,11 +616,13 @@ export const ProductAnalyticsPageNoDeps = ProductAnalyticsDef.make({
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => [
 		Subscription.make("product-analytics-route", searchHref($.props.search), () =>
 			Stream.make(ProductAnalyticsMessage.ReadRoute({ search: $.props.search })),
 		),
+		reportRails(FILTER_RAIL),
 	],
 	view: (h, model) => {
 		const queries = h.queries
@@ -636,6 +641,7 @@ export const ProductAnalyticsPageNoDeps = ProductAnalyticsDef.make({
 				chart: model.chart,
 				isReloading: model.isReloading,
 				data: dataOf(queries),
+				rails: railSheetsOf(h.props, ProductAnalyticsMessage.ClosedRailSheet()),
 			},
 			AsyncResult.isSuccess(queries.window) ? queries.window.value : null,
 		)

@@ -24,15 +24,27 @@ import {
 	Stream,
 } from "effect"
 import { Command, Mount, Submodel } from "foldkit"
+import type { HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
+import { NATIVE_FILTER_RAIL_ATTRIBUTE, NATIVE_RIGHT_RAIL_ATTRIBUTE } from "@maple/views/ui/page-rails"
 import type { Resources } from "../platform/resources"
 import { nativeTelemetry } from "../platform/telemetry"
 import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "../shell"
 import { definePage, PageOutMessage, type PageSpec, type PageViewInputs } from "../page/contract"
-import { DESKTOP_MEDIA, mediaFlagsOf, type NativePageEnvelope, toNativeContext } from "./context"
+import { DESKTOP_MEDIA, mediaFlagsOf, type NativePageEnvelope, openRailOf, toNativeContext } from "./context"
 import { IslandOwner, LiveIslands } from "./live-islands"
-import { Breadcrumb, Inbox, IslandEvent, IslandReport, type NativeToast, Outbox, SourceRef } from "./outbox"
+import {
+	Breadcrumb,
+	Inbox,
+	IslandEvent,
+	IslandReport,
+	NO_RAILS,
+	type NativeToast,
+	Outbox,
+	PageRails,
+	SourceRef,
+} from "./outbox"
 import type { NativePreload } from "./queries/define"
 // Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
 import "./hot"
@@ -59,6 +71,8 @@ const IslandModel = Schema.Struct({
 	source: Schema.NullOr(SourceRef),
 	/** The top bar actions' props as JSON, as the page encoded them; `null` until it reports them. */
 	topbar: Schema.NullOr(Schema.String),
+	/** The rails the page reported: below `lg` the island element marks them for the shell. */
+	rails: PageRails,
 })
 type IslandModel = typeof IslandModel.Type
 
@@ -238,7 +252,11 @@ export const islandPropsJson = <Tags extends RouteTag, Props>(
 ): string =>
 	Option.getOrElse(
 		Schema.encodeOption(Schema.fromJsonString(spec.propsSchema))(
-			spec.props(route, { context: toNativeContext(inputs.context), media: mediaFlagsOf(inputs) }),
+			spec.props(route, {
+				context: toNativeContext(inputs.context),
+				media: mediaFlagsOf(inputs),
+				...openRailOf(inputs),
+			}),
 		),
 		() => "",
 	)
@@ -286,8 +304,25 @@ const reported = (model: IslandModel, report: IslandReport) => {
 			return { model: { ...model, source: report.source } }
 		case "Topbar":
 			return { model: { ...model, topbar: report.json } }
+		case "Rails":
+			return { model: { ...model, rails: report.rails } }
 	}
 }
+
+/**
+ * Below `lg`, the page's rails as the shell's rail lifter reads them (`splitPageRails`): it shows a
+ * trigger for each and leaves the sheet to the page. Above `lg` the element carries none, so the
+ * desktop markup does not change.
+ */
+const railMarkers = (h: HtmlBuilder<IslandMessage>, rails: PageRails, isBelowLg: boolean) =>
+	isBelowLg
+		? [
+				...(rails.filters === null
+					? []
+					: [h.Attribute(NATIVE_FILTER_RAIL_ATTRIBUTE, rails.filters.label ?? "")]),
+				...(rails.right ? [h.Attribute(NATIVE_RIGHT_RAIL_ATTRIBUTE, "")] : []),
+			]
+		: []
 
 /**
  * Registers an Effect UI page with the Foldkit root under `id`. Its requests become the root's
@@ -488,6 +523,7 @@ export const defineNativePage = <
 					isBlocking: false,
 					source: null,
 					topbar: null,
+					rails: NO_RAILS,
 				},
 				commands: [CaptureResources()],
 			}),
@@ -515,6 +551,7 @@ export const defineNativePage = <
 								h.Class("contents"),
 								h.DataAttribute("native-page", id),
 								h.DataAttribute("native-props", islandPropsJson(spec, model.route, inputs)),
+								...railMarkers(h, model.rails, inputs.isBelowLg === true),
 								h.OnMount(
 									RunIsland({
 										islandKey: model.islandKey,

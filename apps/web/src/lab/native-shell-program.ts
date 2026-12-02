@@ -16,7 +16,14 @@ import type {
 import type { Resources } from "../platform/resources"
 import { type AppRoute, hrefOf } from "../route"
 import { Message as ShellMessage } from "../shell/message"
-import { Model as ShellModel, type ShellClerk, type ShellFlags, shellAudience } from "../shell/model"
+import {
+	closeRailSheets,
+	Model as ShellModel,
+	openRailOf,
+	type ShellClerk,
+	type ShellFlags,
+	shellAudience,
+} from "../shell/model"
 import type { PageSourceRef } from "../shell/source-link"
 import { resolveSourceLink } from "../shell/source-link"
 import type { BreadcrumbEntry } from "../shell/view-topbar"
@@ -164,8 +171,15 @@ export const shellLabProgram = <
 				}
 			},
 		)
+		// The shell answers a rail sheet's close, as the root does.
+		const closesRail = Option.exists(step.outMessage, (out) => out._tag === "RequestedRailSheetClose")
 		return {
-			model: { ...model, page: step.slot, toasts: shown.toasts },
+			model: {
+				...model,
+				shell: closesRail ? closeRailSheets(model.shell) : model.shell,
+				page: step.slot,
+				toasts: shown.toasts,
+			},
 			commands: [...Arr.map(step.commands, Command.mapMessage(toPage)), ...shown.commands],
 		}
 	}
@@ -204,6 +218,7 @@ export const shellLabProgram = <
 		isMobile: model.shell.isMobile,
 		isBelowSm: model.shell.isBelowSm,
 		isBelowLg: model.shell.isFilterCollapsed,
+		openRail: openRailOf(model.shell),
 	})
 
 	const view = (model: Model, h: HtmlBuilder<Message>): Html => {

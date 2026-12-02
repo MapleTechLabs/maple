@@ -116,6 +116,16 @@ export class RefreshCustomer extends Command.Service<RefreshCustomer>()("app/Ref
 	)
 }
 
+/** Closes the page's rail sheet below `lg`: the shell holds which rail sheet is open (`openRail`). */
+export class CloseRailSheet extends Command.Service<CloseRailSheet>()("app/CloseRailSheet", {}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			outbox,
+			(box) => () => box.report({ _tag: "Request", out: PageOutMessage.RequestedRailSheetClose() }),
+		),
+	)
+}
+
 /** Every app request, for a page's `Component.provide`. */
 export const appRequestsLayer = [
 	ShowToast.layer,
@@ -125,4 +135,5 @@ export const appRequestsLayer = [
 	ReadInfraSurfaces.layer,
 	ReconnectOrgCollections.layer,
 	RefreshCustomer.layer,
+	CloseRailSheet.layer,
 ] as const

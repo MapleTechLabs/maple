@@ -16,6 +16,21 @@ import {
 	pageStickyAreaScrolledStyles,
 	pageStickyAreaStyles,
 } from "@maple/views/ui/page-layout.styles"
+import { Option } from "effect"
+import { Dialog } from "@maple/views/kit/Dialog"
+import { DialogDescription, DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
+import {
+	pageFilterSheetHeaderStyles,
+	pageFilterSheetStyles,
+	pageRightSheetHeaderStyles,
+	pageRightSheetStyles,
+} from "@maple/views/ui/page-layout.styles"
+import {
+	filterRailDescription,
+	filterRailTitle,
+	RIGHT_RAIL_DESCRIPTION,
+	RIGHT_RAIL_TITLE,
+} from "@maple/views/ui/page-rails"
 import {
 	PAGE_GAP,
 	PAGE_WIDTH,
@@ -23,11 +38,73 @@ import {
 	type PageWidth,
 	UNPINNED_BODY,
 } from "../../page/kit/dashboard-page"
+import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../../shell/model"
+import type { NativePageEnvelope } from "../context"
 
 // The dashboard page below the shell's top bar (Effect UI), as `page/kit/dashboard-page` draws it:
-// its filter rail, content column, sticky header and scroll area.
+// its filter rail, content column, sticky header and scroll area. Below `lg` the rails are sheets the
+// page draws itself (`rails`), where the shell lifts a Foldkit page's rails into its own.
 
 export type { PageGap, PageWidth } from "../../page/kit/dashboard-page"
+
+/**
+ * The page's rails below `lg`: each draws as a sheet instead of inline, open while the shell holds
+ * it open (`openRail`, from the trigger in its top bar). `onClose` must run `CloseRailSheet`.
+ */
+export type RailSheets<M> = Readonly<{
+	isSheet: boolean
+	open: NativePageEnvelope["openRail"]
+	onClose: M
+}>
+
+/** The rails' sheet state from the page's props; `onClose` is the page's message that runs `CloseRailSheet`. */
+export const railSheetsOf = <M>(props: NativePageEnvelope, onClose: M): RailSheets<M> => ({
+	isSheet: props.media.isBelowLg,
+	open: props.openRail,
+	onClose,
+})
+
+/**
+ * A rail below `lg`, as the shell's `pageRailSheet` draws a Foldkit page's: a side sheet with an
+ * sr-only header. Its id is the shell's sheet id, so closing hands focus back to the top bar trigger.
+ */
+export const RailSheet = <M, R>(
+	h: Html.H<M>,
+	options: Readonly<{
+		side: "left" | "right"
+		label: Option.Option<string>
+		open: boolean
+		onClose: M
+	}>,
+	children: View.Content<M, R>,
+) => {
+	const isLeft = options.side === "left"
+	const id = isLeft ? FILTER_SHEET_ID : RIGHT_SHEET_ID
+	return Dialog(h, {
+		key: id,
+		props: { id, kind: "sheet", open: options.open },
+		onEmit: (event) => (event._tag === "RequestedClose" ? options.onClose : undefined),
+		view: (dialog) =>
+			DialogPortal(h, dialog, {
+				side: options.side,
+				className: isLeft ? pageFilterSheetStyles : pageRightSheetStyles,
+			})?.children(
+				DialogHeader(
+					h,
+					"sheet",
+					isLeft ? pageFilterSheetHeaderStyles : pageRightSheetHeaderStyles,
+				).children(
+					DialogTitle(h, "sheet", id).children(
+						isLeft ? filterRailTitle(options.label) : RIGHT_RAIL_TITLE,
+					),
+					DialogDescription(h, "sheet", id).children(
+						isLeft ? filterRailDescription(options.label) : RIGHT_RAIL_DESCRIPTION,
+					),
+				),
+				children,
+			) ?? h.text(""),
+	})
+}
 
 /** `RF`, `RA`, `RS`: what the rail, the actions and the sticky area need (their queries). */
 export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readonly<{
@@ -51,7 +128,7 @@ export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readon
 	gap?: PageGap | undefined
 	/** Replaces the composed header (a page with its own title block). */
 	header?: View.Content<M> | undefined
-	/** Inline at `lg` and up, a sheet below it (the shell lifts it). */
+	/** Inline at `lg` and up, a sheet below it (`rails`). */
 	rightPanel?: View.Content<M> | undefined
 	rightPanelWidth?: string | undefined
 	/** Pinned under the header and tabs (a chart, a toolbar, a banner). */
@@ -62,6 +139,8 @@ export type DashboardPageOptions<M, RF = never, RA = never, RS = never> = Readon
 	isScrolled?: boolean | undefined
 	/** Below `md` the header and tabs scroll away with the body, for a header too tall to pin on a phone. */
 	unpinHeaderOnMobile?: boolean | undefined
+	/** Below `lg` (`isSheet`) the filter rail and right panel draw as sheets (`railSheetsOf`). */
+	rails?: RailSheets<M> | undefined
 }>
 
 /** The header: the title block (an empty one still holds the actions to the right), then the actions. */
@@ -144,8 +223,22 @@ export const DashboardPage = <M, const C extends View.Children<M>, RF = never, R
 			: [h.div.attrs({ "data-slot": "page-tabs", class: "min-w-0" }).children(options.tabs)]),
 		...(options.sticky === undefined || options.sticky === null ? [] : [options.sticky]),
 	]
+	const sheets = options.rails?.isSheet === true ? options.rails : undefined
 	return h.div.attrs({ class: pageBodyStyles, "data-slot": "page-body" }).children(
 		options.filters !== undefined &&
+			sheets !== undefined &&
+			RailSheet(
+				h,
+				{
+					side: "left",
+					label: Option.fromNullishOr(options.filtersLabel),
+					open: sheets.open === "filters",
+					onClose: sheets.onClose,
+				},
+				options.filters,
+			),
+		options.filters !== undefined &&
+			sheets === undefined &&
 			h.aside
 				.attrs({
 					"data-slot": "page-filter-sidebar",
@@ -180,6 +273,19 @@ export const DashboardPage = <M, const C extends View.Children<M>, RF = never, R
 						).children(children),
 			),
 		options.rightPanel !== undefined &&
+			sheets !== undefined &&
+			RailSheet(
+				h,
+				{
+					side: "right",
+					label: Option.none(),
+					open: sheets.open === "right",
+					onClose: sheets.onClose,
+				},
+				options.rightPanel,
+			),
+		options.rightPanel !== undefined &&
+			sheets === undefined &&
 			h.aside
 				.attrs({
 					"data-slot": "page-right-sidebar",

@@ -283,13 +283,15 @@ export const pageContextOf: (model: Model) => Option.Option<PageContext> = lastB
 	}),
 )
 
-/** A page's request the shell answers: the namespace pin or its infra surfaces. */
+/** A page's request the shell answers: the namespace pin, its infra surfaces or a rail sheet. */
 const shellRequestOf = (out: PageOutMessage): Option.Option<Shell.Message> =>
 	out._tag === "RequestedNamespacePin"
 		? Option.some(Shell.Message.ClickedNamespace({ maybeNamespace: out.maybeNamespace }))
 		: out._tag === "RequestedInfraSurfaces"
 			? Option.some(Shell.Message.RequestedInfraSurfaces())
-			: Option.none()
+			: out._tag === "RequestedRailSheetClose"
+				? Option.some(Shell.Message.ClosedRailSheets())
+				: Option.none()
 
 /**
  * Entering a page that links to its source reads the org's sources once; a source the last read
@@ -415,6 +417,7 @@ const actOnPageOut = (model: Model, outMessage: Option.Option<PageOutMessage>) =
 			],
 			RequestedNamespacePin: () => [],
 			RequestedInfraSurfaces: () => [],
+			RequestedRailSheetClose: () => [],
 			RequestedToast: () => [],
 			RequestedReconnectOrgCollections: () => [ReconnectOrgCollections()],
 			RequestedCustomerRefresh: () =>

@@ -1,14 +1,24 @@
 import { button } from "@maple/views/ui/button"
 import { Button } from "@maple/views/kit/Button"
 import { effectUiHtml, parityDifference } from "@maple/views/parity/render"
+import * as FoldkitDialog from "@maple/views/ui/dialog"
+import {
+	filterRailDescription,
+	filterRailTitle,
+	RIGHT_RAIL_DESCRIPTION,
+	RIGHT_RAIL_TITLE,
+} from "@maple/views/ui/page-rails"
+import { Option } from "effect"
 import { describe, expect, it } from "vitest"
+import { pageRailSheet } from "../../page/kit/page-rail-sheet"
+import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../../shell/model"
 import { dashboardPage, type DashboardPageOptions as FoldkitOptions } from "../../page/kit/dashboard-page"
 import { detailTitle, detailTitleSkeleton } from "../../page/kit/detail-header"
 import { relativeTime, listRelativeTime } from "../../page/kit/relative-time"
 import { resourceNotFound } from "../../page/kit/resource-not-found"
 import { sectionHeading } from "../../page/kit/section-heading"
 import { gatedControl } from "../../page/kit/session-grants"
-import { DashboardPage } from "./DashboardPage"
+import { DashboardPage, RailSheet } from "./DashboardPage"
 import { DetailTitle, DetailTitleSkeleton } from "./DetailHeader"
 import { GatedControl } from "./GatedControl"
 import { ListRelativeTime, RelativeTime } from "./RelativeTime"
@@ -373,5 +383,55 @@ describe("gated control parity", () => {
 					}),
 			),
 		).toBeNull()
+	})
+})
+
+describe("rail sheet parity", () => {
+	it("each rail below lg, open, as the shell draws a Foldkit page's", async () => {
+		const cases = [
+			{ side: "left", label: Option.none<string>() },
+			{ side: "left", label: Option.some("Settings") },
+			{ side: "right", label: Option.none<string>() },
+		] as const
+		for (const { side, label } of cases) {
+			const id = side === "left" ? FILTER_SHEET_ID : RIGHT_SHEET_ID
+			expect(
+				await parityDifference(
+					(h) =>
+						pageRailSheet(
+							h,
+							{
+								sheet: FoldkitDialog.init(id, "sheet", { isOpen: true }),
+								side,
+								title: side === "left" ? filterRailTitle(label) : RIGHT_RAIL_TITLE,
+								description:
+									side === "left" ? filterRailDescription(label) : RIGHT_RAIL_DESCRIPTION,
+								toParentMessage: (message) => message,
+							},
+							[h.div([], ["Rail"])],
+						),
+					(h) => RailSheet(h, { side, label, open: true, onClose: "Closed" }, h.div("Rail")),
+				),
+			).toBeNull()
+		}
+	})
+
+	it("below lg the rails leave the body for their sheets, drawn only while open", async () => {
+		const html = await effectUiHtml((h) =>
+			DashboardPage(
+				h,
+				{
+					filters: h.div("Filters"),
+					rightPanel: h.div("Panel"),
+					rails: { isSheet: true, open: "filters", onClose: "Closed" },
+				},
+				[h.div("Body")],
+			),
+		)
+		expect(html).not.toContain('data-slot="page-filter-sidebar"')
+		expect(html).not.toContain('data-slot="page-right-sidebar"')
+		expect(html).toContain(`id="${FILTER_SHEET_ID}-popup"`)
+		expect(html).toContain("Filters")
+		expect(html).not.toContain("Panel")
 	})
 })

@@ -45,6 +45,7 @@ import {
 import {
 	DashboardsData,
 	InfraPresenceData,
+	closeRailSheets,
 	initFilterSheet,
 	initRailTooltip,
 	initRightSheet,
@@ -478,6 +479,7 @@ const foldMessage = (model: Model, message: Message): UpdateReturn =>
 		}),
 		ClickedOpenFilters: () => filterSheetStep(model, Dialog.open(model.filterSheet)),
 		ClickedOpenContext: () => rightSheetStep(model, Dialog.open(model.rightSheet)),
+		ClosedRailSheets: () => ({ model: closeRailSheets(model) }),
 		GotFilterSheetMessage: ({ message: child }) =>
 			filterSheetStep(model, Dialog.update(model.filterSheet, child)),
 		GotRightSheetMessage: ({ message: child }) =>

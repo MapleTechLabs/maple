@@ -65,7 +65,7 @@ import { LOG_PAGE_PATH, logTraceHref } from "./log-links"
 import { resolveRefreshIntervalSeconds } from "../../../route/dashboard-controls"
 import { AppRoute, hrefOf } from "../../../route"
 import { LogsSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import { nativePageProps } from "../../context"
 import {
 	ADVANCED_TEXTAREA_CLASS,
@@ -73,7 +73,9 @@ import {
 	AdvancedFilterDialog,
 	AppliedWhereClause,
 } from "../../kit/AdvancedFilter"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { reportRails } from "../../chrome"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { FILTER_RAIL } from "../../outbox"
 import { InfraCorrelationPanelNoDeps } from "../../kit/InfraCorrelationPanel"
 import { RefreshControls } from "../../kit/RefreshControls"
 import { SavedViewsEvents, savedViewsLayers, SavedViewsNoDeps } from "../../kit/SavedViews"
@@ -175,6 +177,8 @@ export const LogsListMessage = UiSchema.TaggedEnum({
 	ClickedClearAdvanced: {},
 	/** The applied clause panel's clear button. */
 	ClickedClearWhereClause: {},
+	/** The filter rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type LogsListMessage = typeof LogsListMessage.Type
 
@@ -570,6 +574,7 @@ export const LogsListView = (h: H, model: LogsListModel, props: LogsListProps, q
 						}),
 				}),
 				actions: HeaderActions(h, model, props, queries),
+				rails: railSheetsOf(props, LogsListMessage.ClosedRailSheet()),
 				sticky: isSharedFailure(queries)
 					? undefined
 					: LogsVolume(h, {
@@ -770,6 +775,7 @@ export const LogsListPageNoDeps = LogsListDef.make({
 			),
 		ClickedClearWhereClause: ($) =>
 			$.evolve({ isAdvancedOpen: false }).run(navigate(applyLogsWhereClause($.props.search, ""))),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => {
 		const seconds = isInspectingOf($.model, $.queries) ? 0 : refreshSecondsOf($.props.search)
@@ -785,6 +791,7 @@ export const LogsListPageNoDeps = LogsListDef.make({
 						)
 					: Stream.empty,
 			),
+			reportRails(FILTER_RAIL),
 		]
 	},
 	view: (h, model) => LogsListView(h, model, h.props, h.queries),

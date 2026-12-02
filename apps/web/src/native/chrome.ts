@@ -10,7 +10,7 @@ import { Subscription } from "@effect/ui"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import type { BreadcrumbEntry } from "../shell"
 import type { PageSourceRef } from "../shell/source-link"
-import { Inbox, type IslandEvent, type IslandReport, Outbox } from "./outbox"
+import { Inbox, type IslandEvent, type IslandReport, Outbox, type PageRails } from "./outbox"
 
 /** Reports once when the Subscription starts; its key decides when it starts again. */
 const reportOnce = (report: IslandReport) =>
@@ -60,6 +60,18 @@ export const reportTopbar = <A, I>(schema: Schema.Codec<A, I>, props: A) => {
 		encoded === null ? Stream.empty : reportOnce({ _tag: "Topbar", json: encoded }),
 	)
 }
+
+/**
+ * The rails the page draws (`DashboardPage`'s `filters` and `rightPanel`), reported whenever they
+ * change. Below `lg` the shell shows a trigger for each, holds which sheet is open and hands it to
+ * the page as `openRail`; the page draws the sheet and closes it with `CloseRailSheet`.
+ */
+export const reportRails = (rails: PageRails) =>
+	Subscription.make(
+		"rails",
+		`${rails.filters === null ? "-" : `f:${rails.filters.label ?? ""}`}|${rails.right}`,
+		() => reportOnce({ _tag: "Rails", rails }),
+	)
 
 /** What a page does with each thing the root tells it; leave out what it never hears. */
 export interface IslandHandlers<Msg, TopbarEvent = never> {

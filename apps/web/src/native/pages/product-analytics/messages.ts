@@ -58,6 +58,8 @@ export const ProductAnalyticsMessage = UiSchema.TaggedEnum({
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
 	GotChartMessage: { message: Chart.Message },
+	/** The filter rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type ProductAnalyticsMessage = typeof ProductAnalyticsMessage.Type
 

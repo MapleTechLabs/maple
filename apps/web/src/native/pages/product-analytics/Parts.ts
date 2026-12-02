@@ -3,6 +3,7 @@
 /** What the three tabs share: their state, control bar, empty panel and the step inputs' suggestions. */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import type { RailSheets } from "../../kit/DashboardPage"
 import type { FunnelKeyBy } from "@maple/query-model"
 import { pluralize } from "@maple/ui/lib/format"
 import type * as Chart from "@maple/views/charts/chart"
@@ -63,6 +64,8 @@ export type ViewState = Readonly<{
 	chart: Chart.Model
 	isReloading: boolean
 	data: PageData
+	/** Below `lg` the rail is a sheet; absent, it draws inline. */
+	rails?: RailSheets<ProductAnalyticsMessage> | undefined
 }>
 
 /** A labelled segmented control in a tab's control bar. */

@@ -1,4 +1,4 @@
-import { Option, String as Str } from "effect"
+import { String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Dialog from "@maple/views/ui/dialog"
 import { pageRailSheet } from "../page/kit/page-rail-sheet"
@@ -6,9 +6,17 @@ import { button } from "@maple/views/ui/button"
 import { icon } from "@maple/views/ui/icon"
 import { Message } from "./message"
 import type { Model } from "./model"
-import type { LiftedRail } from "@maple/views/ui/page-rails"
+import {
+	filterRailDescription,
+	filterRailTitle,
+	type LiftedRail,
+	RIGHT_RAIL_DESCRIPTION,
+	RIGHT_RAIL_TITLE,
+} from "@maple/views/ui/page-rails"
 
 // `PageLayout.FilterSidebar` and `RightSidebar` below `lg`: a sheet each, opened from the top bar.
+// An Effect UI page's rail (`rail.isNative`) keeps this trigger, and the page draws the sheet from
+// the open state the shell hands it (`PageViewInputs.openRail`).
 
 /** An outline icon-sm button that opens the sheet. */
 const railTrigger = (
@@ -31,11 +39,9 @@ const railTrigger = (
 		[icon(h, options.icon)],
 	)
 
-const filterLabelOf = (rail: LiftedRail): string => Option.getOrElse(rail.label, () => "Filters")
-
 export const filterSheetTrigger = (h: HtmlBuilder<Message>, model: Model, rail: LiftedRail): Html =>
 	railTrigger(h, {
-		label: `Open ${Str.toLowerCase(filterLabelOf(rail))}`,
+		label: `Open ${Str.toLowerCase(filterRailTitle(rail.label))}`,
 		icon: "LayoutLeftIcon",
 		id: Dialog.triggerId(model.filterSheet.id),
 		onClick: Message.ClickedOpenFilters(),
@@ -55,24 +61,21 @@ export const filterSheet = (h: HtmlBuilder<Message>, model: Model, rail: LiftedR
 		{
 			sheet: model.filterSheet,
 			side: "left",
-			title: filterLabelOf(rail),
-			description: Option.isSome(rail.label)
-				? `${rail.label.value} navigation.`
-				: "Filter options for this page.",
+			title: filterRailTitle(rail.label),
+			description: filterRailDescription(rail.label),
 			toParentMessage: (message) => Message.GotFilterSheetMessage({ message }),
 		},
 		rail.children,
 	)
 
-/** TODO(lg): `RightSidebar`'s `title` prop; every ported rail uses the default. */
 export const rightSheet = (h: HtmlBuilder<Message>, model: Model, rail: LiftedRail): Html =>
 	pageRailSheet(
 		h,
 		{
 			sheet: model.rightSheet,
 			side: "right",
-			title: "Details",
-			description: "Context for this page.",
+			title: RIGHT_RAIL_TITLE,
+			description: RIGHT_RAIL_DESCRIPTION,
 			toParentMessage: (message) => Message.GotRightSheetMessage({ message }),
 		},
 		rail.children,

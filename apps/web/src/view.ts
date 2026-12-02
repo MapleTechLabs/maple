@@ -14,7 +14,7 @@ import {
 	placeholderContent,
 	rendersShell,
 } from "./page/chrome"
-import type { PageContext, ShellInfraSurfaces } from "./page/contract"
+import type { PageContext, RailSheetSide, ShellInfraSurfaces } from "./page/contract"
 import {
 	isBarePageRoute,
 	type PageMessage,
@@ -26,6 +26,7 @@ import {
 import * as SignIn from "./page/sign-in"
 import { AppRoute, hrefOf, isPublicRoute } from "./route"
 import * as Shell from "./shell"
+import { openRailOf } from "./shell/model"
 import { resolveSourceLink, type SourceLink } from "./shell/source-link"
 import { stableValue } from "./page/kit/stable-slice"
 import { heading } from "@maple/views/ui/heading"
@@ -86,6 +87,7 @@ const renderPage = (
 	isMobile: boolean,
 	isBelowSm: boolean,
 	isBelowLg: boolean,
+	openRail: RailSheetSide | null,
 ): Html =>
 	viewPage(
 		h,
@@ -107,6 +109,7 @@ const renderPage = (
 			isMobile,
 			isBelowSm,
 			isBelowLg,
+			openRail,
 		},
 		toPageMessage,
 	)
@@ -130,6 +133,7 @@ const renderTopbar = (
 	isMobile: boolean,
 	isBelowSm: boolean,
 	isBelowLg: boolean,
+	openRail: RailSheetSide | null,
 ): Html =>
 	viewPageTopbarActions(
 		h,
@@ -151,6 +155,7 @@ const renderTopbar = (
 			isMobile,
 			isBelowSm,
 			isBelowLg,
+			openRail,
 		},
 		toPageMessage,
 	)
@@ -188,6 +193,7 @@ const pageArgsOf = (model: Model, h: HtmlBuilder<Message>) =>
 				model.shell.isMobile,
 				model.shell.isBelowSm,
 				model.shell.isFilterCollapsed,
+				openRailOf(model.shell),
 			],
 		),
 	)

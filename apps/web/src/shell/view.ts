@@ -33,7 +33,7 @@ import {
 } from "./view-sidebar"
 import { isPillShown, onCallDetail } from "./oncall"
 import { type BreadcrumbEntry, hidesTopbarConnect, topbar } from "./view-topbar"
-import { splitPageRails } from "@maple/views/ui/page-rails"
+import { type LiftedRail, splitPageRails } from "@maple/views/ui/page-rails"
 import { filterSheet, filterSheetTrigger, rightSheet, rightSheetTrigger } from "./view-page-sheets"
 import { FLAGGED_HREFS } from "./palette/entries"
 import { paletteView } from "./palette/view"
@@ -156,6 +156,8 @@ const appUpdatePill = (h: HtmlBuilder<Message>): Html =>
 		],
 	)
 
+const isShellDrawn = (rail: LiftedRail): boolean => !rail.isNative
+
 /** `DashboardLayout.Root` + `Breadcrumbs` + `Body`: sidebar, inset, skip link, top bar, page body. */
 export const frameView = Submodel.defineView<Model, Message, FrameInputs>((model, inputs, h) => {
 	const page = model.isFilterCollapsed
@@ -165,9 +167,14 @@ export const frameView = Submodel.defineView<Model, Message, FrameInputs>((model
 		...Option.toArray(Option.map(page.maybeFilters, (rail) => filterSheetTrigger(h, model, rail))),
 		...(Option.isSome(page.maybeRight) ? [rightSheetTrigger(h, model)] : []),
 	]
+	// A native page draws its own rail sheets.
 	const railSheets = [
-		...Option.toArray(Option.map(page.maybeFilters, (rail) => filterSheet(h, model, rail))),
-		...Option.toArray(Option.map(page.maybeRight, (rail) => rightSheet(h, model, rail))),
+		...Option.toArray(
+			Option.map(Option.filter(page.maybeFilters, isShellDrawn), (rail) => filterSheet(h, model, rail)),
+		),
+		...Option.toArray(
+			Option.map(Option.filter(page.maybeRight, isShellDrawn), (rail) => rightSheet(h, model, rail)),
+		),
 	]
 	return sidebarWrapper(
 		h,

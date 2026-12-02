@@ -5,8 +5,9 @@ import { Command, Mount, click, expect, given, role, scene, selector, withViewIn
 import { describe, expect as expectVitest, test } from "vitest"
 import { dashboardPage } from "../page/kit/dashboard-page"
 import * as Dialog from "@maple/views/ui/dialog"
+import { NATIVE_FILTER_RAIL_ATTRIBUTE, NATIVE_RIGHT_RAIL_ATTRIBUTE } from "@maple/views/ui/page-rails"
 import { Message } from "./message"
-import { init, type Model } from "./model"
+import { init, type Model, openRailOf } from "./model"
 import { MeasureSidebarOverflow } from "./mounts"
 import { routeChanged, update } from "./update"
 import { frameView } from "./view"
@@ -45,6 +46,23 @@ const settingsView = (model: Model, h: HtmlBuilder<Message>) =>
 			dashboardPage(h, { filtersLabel: "Settings", filters: h.p([], ["Members tab"]) }, [
 				h.p([], ["General"]),
 			]),
+		topbarActions: () => null,
+	})()(model, h)
+
+/** An Effect UI page's island element below `lg`, marked with the rails the page reported. */
+const nativeView = (model: Model, h: HtmlBuilder<Message>) =>
+	withViewInputs(frameView, {
+		currentPath: "/users",
+		breadcrumbs: [{ label: "Users" }],
+		page: () =>
+			h.div(
+				[
+					h.DataAttribute("native-page", "UsersList"),
+					h.Attribute(NATIVE_FILTER_RAIL_ATTRIBUTE, ""),
+					h.Attribute(NATIVE_RIGHT_RAIL_ATTRIBUTE, ""),
+				],
+				[],
+			),
 		topbarActions: () => null,
 	})()(model, h)
 
@@ -89,8 +107,14 @@ describe("page rails below lg", () => {
 			expect(openFilters).toBeAbsent(),
 			click(role("button", { name: "Open settings" })),
 			Mount.resolve(Dialog.MountDialog, Dialog.Message.CompletedMountDialog()),
-			Command.resolve(Animation.WaitForPaint, Animation.Message.CompletedWaitForPaint({ generation: 1 })),
-			Command.resolve(Animation.WaitForAnimationSettled, Animation.Message.EndedAnimation({ generation: 1 })),
+			Command.resolve(
+				Animation.WaitForPaint,
+				Animation.Message.CompletedWaitForPaint({ generation: 1 }),
+			),
+			Command.resolve(
+				Animation.WaitForAnimationSettled,
+				Animation.Message.EndedAnimation({ generation: 1 }),
+			),
 			expect(role("dialog", { name: "Settings" })).toContainText("Members tab"),
 		)
 	})
@@ -103,6 +127,35 @@ describe("page rails below lg", () => {
 			expect(selector('[data-slot="page-filter-sidebar"]')).toContainText("Health filter"),
 			expect(openFilters).toBeAbsent(),
 		)
+	})
+
+	test("a native page's rails get the same triggers, and the page draws the sheets", () => {
+		scene(
+			{ update, view: nativeView },
+			given(signedIn()),
+			expect(openFilters).toExist(),
+			expect(role("button", { name: "Open context" })).toExist(),
+			expect(selector('[data-native-page="UsersList"]')).toExist(),
+			click(openFilters),
+			Command.resolve(
+				Animation.WaitForPaint,
+				Animation.Message.CompletedWaitForPaint({ generation: 1 }),
+			),
+			Command.resolve(
+				Animation.WaitForAnimationSettled,
+				Animation.Message.EndedAnimation({ generation: 1 }),
+			),
+			// The shell holds the sheet open; the island's page draws it, so the shell draws none.
+			expect(filtersDialog).toBeAbsent(),
+		)
+	})
+
+	test("the open rail reaches a native page below lg, and its close request closes it", () => {
+		const open = update(signedIn(), Message.ClickedOpenFilters()).model
+		expectVitest(openRailOf(open)).toBe("filters")
+		expectVitest(openRailOf(update(signedIn(), Message.ClickedOpenContext()).model)).toBe("right")
+		expectVitest(openRailOf({ ...open, isFilterCollapsed: false })).toBeNull()
+		expectVitest(openRailOf(update(open, Message.ClosedRailSheets()).model)).toBeNull()
 	})
 
 	test("a search change keeps the sheet open; another page closes it", () => {

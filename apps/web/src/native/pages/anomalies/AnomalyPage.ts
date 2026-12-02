@@ -21,11 +21,12 @@ import { pollTicks } from "../../../data/poll"
 import { alertsHref } from "../../../page/kit/alert-links"
 import { AppRoute, hrefOf } from "../../../route"
 import type { BreadcrumbEntry } from "../../../shell"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
-import { reportBreadcrumbs } from "../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
+import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
 import { ANOMALY_CHART_TOKENS } from "../../kit/AnomalyEvidence"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { CONTEXT_RAIL, NO_RAILS } from "../../outbox"
 import { DetailTitleSkeleton } from "../../kit/DetailHeader"
 import { ResourceNotFound } from "../../kit/ResourceNotFound"
 import {
@@ -254,11 +255,14 @@ export const anomalyPageImpl: Parameters<typeof AnomalyDef.make>[0] = {
 		FailedLoadChartRuntime: ($, { reason }) => $.evolve({ chartRuntime: { _tag: "Failed", reason } }),
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: colors }),
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => {
 		const state = pageStateOf($.queries.incident)
 		return [
 			reportBreadcrumbs(breadcrumbsOf(state)),
+			// The context rail is drawn once the incident loads.
+			reportRails(state._tag === "Loaded" ? CONTEXT_RAIL : NO_RAILS),
 			liveRefresh(state._tag === "Loaded" && state.incident.status === "open"),
 		]
 	},
@@ -282,6 +286,7 @@ export const anomalyPageImpl: Parameters<typeof AnomalyDef.make>[0] = {
 							titleContent: AnomalyTitle(h, state.incident),
 							actions: HeaderActions(h, loaded, h.props.context.aiCardGate),
 							rightPanel: Sidebar(h, loaded),
+							rails: railSheetsOf(h.props, AnomalyMessage.ClosedRailSheet()),
 						},
 						[
 							Body(

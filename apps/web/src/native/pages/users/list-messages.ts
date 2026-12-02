@@ -34,6 +34,8 @@ export const UsersListMessage = UiSchema.TaggedEnum({
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
+	/** The filter rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type UsersListMessage = typeof UsersListMessage.Type
 

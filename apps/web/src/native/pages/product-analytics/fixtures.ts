@@ -3,7 +3,7 @@
 /** The product analytics page on fixture data, for its tests and lab entry: no API, no writes. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import {
@@ -71,6 +71,7 @@ const data = (answers: ProductAnalyticsAnswers) =>
 const silent = Layer.mergeAll(
 	ShowToast.toLayer(() => Effect.void),
 	Navigate.toLayer(() => Effect.void),
+	CloseRailSheet.toLayer(() => Effect.void),
 	PinNamespace.toLayer(() => Effect.void),
 	Outbox.silent,
 )

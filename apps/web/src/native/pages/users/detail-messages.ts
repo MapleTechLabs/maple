@@ -17,6 +17,8 @@ export const UserDetailMessage = UiSchema.TaggedEnum({
 	ClickedClearNamespacePin: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	/** The user rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type UserDetailMessage = typeof UserDetailMessage.Type
 

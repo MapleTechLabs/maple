@@ -48,18 +48,32 @@ export const MediaFlags = Schema.Struct({
 })
 export type MediaFlags = typeof MediaFlags.Type
 
+/** A page rail drawn as a sheet below `lg` (`PageViewInputs.openRail`). */
+export const RailSheetSide = Schema.Literals(["filters", "right"])
+
 /**
- * A native page's props Schema: its own route fields, plus `context` and `media`. Pass the result
- * to `Html.component({ props })` and to `defineNativePage({ propsSchema })`.
+ * A native page's props Schema: its own route fields, plus `context`, `media` and `openRail` (the
+ * rail sheet the shell holds open below `lg`; absent when none is). Pass the result to
+ * `Html.component({ props })` and to `defineNativePage({ propsSchema })`.
  */
 export const nativePageProps = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
-	Schema.Struct({ ...fields, context: NativePageContext, media: MediaFlags })
+	Schema.Struct({
+		...fields,
+		context: NativePageContext,
+		media: MediaFlags,
+		openRail: Schema.optionalKey(RailSheetSide),
+	})
 
 /** The fields every native page's props carry beside its own. */
 export interface NativePageEnvelope {
 	readonly context: NativePageContext
 	readonly media: MediaFlags
+	readonly openRail?: typeof RailSheetSide.Type
 }
+
+/** The rail sheet the shell holds open, as the envelope carries it (absent: none). */
+export const openRailOf = (inputs: PageViewInputs): Pick<NativePageEnvelope, "openRail"> =>
+	inputs.openRail === undefined || inputs.openRail === null ? {} : { openRail: inputs.openRail }
 
 export const toNativeContext = (context: PageContext): NativePageContext => ({
 	orgId: context.orgId,

@@ -7,7 +7,7 @@ import type { LogRecord } from "@maple/views/ui/logs/log-row-view"
 import { FIXTURE_NOW_MS, FIXTURE_WINDOW } from "@maple/views/logs/fixtures"
 import { Array as Arr, Effect, Layer, Result } from "effect"
 import type { SavedView } from "../../../page/kit/saved-views/model"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import {
 	CreateSavedView,
 	DeleteSavedView,
@@ -43,6 +43,7 @@ export const logPageFixtureLayer = (log: FixtureLog, panels: LogFixtureAnswers["
 		logPageData(log, panels),
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
+		CloseRailSheet.toLayer(() => Effect.void),
 		Outbox.silent,
 	)
 
@@ -111,6 +112,7 @@ export const logsListFixtureLayer = (fixture: LogsListFixture = {}) =>
 		logsListData(fixture),
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
+		CloseRailSheet.toLayer(() => Effect.void),
 		PinNamespace.toLayer(() => Effect.void),
 		Outbox.silent,
 	)

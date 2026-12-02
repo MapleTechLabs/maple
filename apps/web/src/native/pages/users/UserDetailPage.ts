@@ -10,10 +10,11 @@ import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { UserDetailSearch } from "../../../route/search"
 import type { BreadcrumbEntry } from "../../../shell"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
-import { reportBreadcrumbs } from "../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { CONTEXT_RAIL, NO_RAILS } from "../../outbox"
 import { ResourceNotFound } from "../../kit/ResourceNotFound"
 import { TimeControls } from "../../kit/TimeControls"
 import { rejectedRangeTitle, TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
@@ -279,6 +280,7 @@ const UserPage = (h: H, props: UserDetailProps, model: Model, queries: Queries, 
 			),
 			rightPanelWidth: "w-80",
 			scrollClassName: "p-0",
+			rails: railSheetsOf(props, UserDetailMessage.ClosedRailSheet()),
 		},
 		[UserDetailBody(h, detail, options)],
 	)
@@ -342,8 +344,17 @@ export const UserDetailPageNoDeps = UserDetailDef.make({
 					description: "",
 				}),
 			),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
-	subscriptions: ($) => [reportBreadcrumbs(breadcrumbsOf($.props.userId, $.queries))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(breadcrumbsOf($.props.userId, $.queries)),
+		// The user rail is drawn once the profile loads.
+		reportRails(
+			AsyncResult.isSuccess($.queries.overview) && $.queries.overview.value.profile !== null
+				? CONTEXT_RAIL
+				: NO_RAILS,
+		),
+	],
 	view: (h, model) => {
 		const props = h.props
 		const queries = h.queries

@@ -237,3 +237,26 @@ export const shellSurfaces = (model: Model): InfraSurfaces =>
 			Option.flatMapNullishOr(model.maybeOrgId, (orgId) => model.rememberedSurfaces[orgId]),
 		),
 	)
+
+/**
+ * The rail sheet the shell holds open below `lg`, which a native page draws itself
+ * (`PageViewInputs.openRail`); `null` at `lg` and up or when none is open.
+ */
+export const openRailOf = (model: Model): "filters" | "right" | null =>
+	!model.isFilterCollapsed
+		? null
+		: model.filterSheet.isOpen
+			? "filters"
+			: model.rightSheet.isOpen
+				? "right"
+				: null
+
+/**
+ * A native page's rail sheet asked to close (`RequestedRailSheetClose`). The page drew the sheet and
+ * plays its exit, so the shell only stops holding it open.
+ */
+export const closeRailSheets = (model: Model): Model => ({
+	...model,
+	filterSheet: initFilterSheet(),
+	rightSheet: initRightSheet(),
+})

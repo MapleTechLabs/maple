@@ -44,6 +44,8 @@ export const Message = defineMessageUnion({
 	/** The top bar's "Open filters" / "Open context". */
 	ClickedOpenFilters: {},
 	ClickedOpenContext: {},
+	/** A native page's rail sheet asked to close: the page draws the sheet, the shell holds it open. */
+	ClosedRailSheets: {},
 	GotFilterSheetMessage: { message: Dialog.Message },
 	GotRightSheetMessage: { message: Dialog.Message },
 	ClickedMenuTrigger: { menu: Menu },

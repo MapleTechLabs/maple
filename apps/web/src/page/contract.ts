@@ -53,7 +53,12 @@ export interface PageViewInputs {
 	readonly isBelowSm?: boolean
 	/** Below `lg`, likewise (the templates panel becomes a sheet). */
 	readonly isBelowLg?: boolean
+	/** Below `lg`, the page rail whose sheet the shell holds open, if any (native pages draw it). */
+	readonly openRail?: RailSheetSide | null
 }
+
+/** A page rail as a sheet below `lg`: the filter rail (left) or the context rail (right). */
+export type RailSheetSide = "filters" | "right"
 
 /** The inputs a page's view gets, the media flags defaulted to `false`. */
 const withViewDefaults = (inputs: PageViewInputs): PageViewInputs => ({
@@ -61,6 +66,7 @@ const withViewDefaults = (inputs: PageViewInputs): PageViewInputs => ({
 	isMobile: inputs.isMobile ?? false,
 	isBelowSm: inputs.isBelowSm ?? false,
 	isBelowLg: inputs.isBelowLg ?? false,
+	openRail: inputs.openRail ?? null,
 })
 
 /** What a page's Subscriptions see: its own Model plus the context. */
@@ -112,6 +118,11 @@ export const PageOutMessage = defineMessageUnion({
 	 * its sidebar is unmounted, so the page is what asks for them.
 	 */
 	RequestedInfraSurfaces: {},
+	/**
+	 * A native page's rail sheet asked to close (its close button, Escape, the backdrop): the shell
+	 * holds which rail sheet is open, as it does for the sheets it draws itself.
+	 */
+	RequestedRailSheetClose: {},
 	/** Recreate the org's synced collections. */
 	RequestedReconnectOrgCollections: {},
 	/** A billing change in a page: the root re-reads the app's customer (plan gate, quota banners). */
