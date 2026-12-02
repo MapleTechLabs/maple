@@ -110,6 +110,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/account",
+		title: "Account",
+		description:
+			"The account page (Effect UI) inside the real shell: each tab loaded, a name edit, the delete, add-email, two-factor and passkey dialogs, a failed sessions read and email preferences (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/role-editor",
 		title: "Role editor",
 		description:
