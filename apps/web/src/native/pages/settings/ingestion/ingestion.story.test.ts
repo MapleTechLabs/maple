@@ -7,7 +7,7 @@ import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE } from "../../../../page/onboarding/quick-start-state"
-import { ruleHref } from "../../../../page/settings/ingest-rule/hrefs"
+import { ruleHref } from "../ingest-rule/hrefs"
 import { Navigate, ShowToast } from "../../../app-requests"
 import * as fx from "./fixture-ingestion"
 import {

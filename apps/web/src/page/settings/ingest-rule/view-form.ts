@@ -29,10 +29,10 @@ import {
 	isPresenceOp,
 	OP_LABELS,
 	splitList,
-} from "./form"
+} from "../../../native/pages/settings/ingest-rule/form"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { SIGNAL_LABELS } from "./summary"
+import { SIGNAL_LABELS } from "../../../native/pages/settings/ingest-rule/summary"
 import { keyBoxId } from "./update"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"

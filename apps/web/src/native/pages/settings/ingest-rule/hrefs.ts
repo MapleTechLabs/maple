@@ -1,7 +1,7 @@
 import type { IngestRuleId } from "@maple/domain"
 import { IngestRulePublicId } from "@maple/domain/http/v2"
 import { Option, Schema } from "effect"
-import { AppRoute, hrefOf } from "../../../route"
+import { AppRoute, hrefOf } from "../../../../route"
 import type { TemplateId } from "./templates"
 
 const encodePublicId = Schema.encodeSync(IngestRulePublicId)

@@ -1,5 +1,5 @@
 import type { V2IngestRuleSuggestion } from "@maple/domain/http/v2"
-import { AppRoute, hrefOf } from "../../../route"
+import { AppRoute, hrefOf } from "../../../../route"
 import { INGEST_RULE_LIMITS } from "@maple/domain/ingest-rules"
 import { String as Str } from "effect"
 import { type ConditionDraft, type Draft, emptyDraft } from "./form"

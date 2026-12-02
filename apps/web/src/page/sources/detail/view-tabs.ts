@@ -1,7 +1,7 @@
 import type { V2Source } from "@maple/domain/http/v2"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
-import { ingestionHref } from "../../settings/ingest-rule/hrefs"
+import { ingestionHref } from "../../../native/pages/settings/ingest-rule/hrefs"
 import { button } from "@maple/views/ui/button"
 import { type FieldIds, type FieldState, field, fieldLabel, input } from "@maple/views/ui/field"
 import { textarea } from "@maple/views/ui/textarea"

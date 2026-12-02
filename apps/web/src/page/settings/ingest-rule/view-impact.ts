@@ -26,10 +26,10 @@ import {
 	IMPACT_HOURS,
 	type ImpactWindow,
 	type RuleCounts,
-} from "./impact"
+} from "../../../native/pages/settings/ingest-rule/impact"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { SIGNAL_LABELS } from "./summary"
+import { SIGNAL_LABELS } from "../../../native/pages/settings/ingest-rule/summary"
 import type { H } from "./view-form"
 
 // The saved rule's impact: what the gateway counted it matching, dropping and redacting.
