@@ -18,6 +18,8 @@ import { DashboardBoardSnapshot, LiveDashboardBoard, ReadDashboardShares } from 
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ViewMessage } from "./messages"
 
+const SectionTarget = Schema.Struct({ sectionId: Schema.String, tabId: Schema.String })
+
 export const ViewProps = nativePageProps({ dashboardId: Schema.String, search: DashboardSearch })
 export type ViewProps = typeof ViewProps.Type
 
@@ -57,6 +59,18 @@ export const ViewModel = Schema.Struct({
 	variableOptions: Schema.Record(Schema.String, KeyedSchema(Schema.Array(Schema.String), WidgetFailure)),
 	/** A textbox variable's text while typed, committed on blur or Enter. */
 	variableDrafts: Schema.Record(Schema.String, Schema.String),
+	/** The widget picker, and which grid its next widget lands in (a group's own "+"). */
+	isPickerOpen: Schema.Boolean,
+	pickerTarget: Schema.NullOr(SectionTarget),
+	/** The group (or tab) title being renamed, and its draft. */
+	rename: Schema.NullOr(
+		Schema.Struct({ sectionId: Schema.String, tabId: Schema.NullOr(Schema.String), draft: Schema.String }),
+	),
+	/** What the delete group and delete tab dialogs would delete; each stays while its dialog closes. */
+	pendingSectionDelete: Schema.NullOr(Schema.String),
+	isSectionDialogOpen: Schema.Boolean,
+	pendingTabDelete: Schema.NullOr(SectionTarget),
+	isTabDialogOpen: Schema.Boolean,
 })
 export type ViewModel = typeof ViewModel.Type
 
@@ -77,6 +91,13 @@ export const entryModel: ViewModel = {
 	sharesGeneration: 0,
 	variableOptions: {},
 	variableDrafts: {},
+	isPickerOpen: false,
+	pickerTarget: null,
+	rename: null,
+	pendingSectionDelete: null,
+	isSectionDialogOpen: false,
+	pendingTabDelete: null,
+	isTabDialogOpen: false,
 }
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }

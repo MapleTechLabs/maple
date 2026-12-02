@@ -50,6 +50,22 @@ export const ViewMessage = UiSchema.TaggedEnum({
 		name: Schema.String,
 		result: Schema.Result(Schema.Array(Schema.String), WidgetFailure),
 	},
+	ClickedSectionChevron: { sectionId: Schema.String, collapsed: Schema.Boolean },
+	ClickedSectionTab: { sectionId: Schema.String, tabId: Schema.String },
+	/** A group's "+" or its empty state's "Add widget": the picker, targeting that tab. */
+	ClickedAddSectionWidget: { sectionId: Schema.String, tabId: Schema.String },
+	PickedSectionAction: { sectionId: Schema.String, value: Schema.String },
+	/** Double-click, Enter or F2 on a group or tab title. */
+	StartedRename: { sectionId: Schema.String, tabId: Schema.NullOr(Schema.String) },
+	ChangedRenameDraft: { value: Schema.String },
+	SubmittedRename: {},
+	CancelledRename: {},
+	ClickedAddTab: { sectionId: Schema.String },
+	ClickedDeleteTab: { sectionId: Schema.String, tabId: Schema.String },
+	ClosedSectionDialog: {},
+	ClosedTabDialog: {},
+	ConfirmedDeleteSection: { action: Schema.Literals(["ungroup", "delete"]) },
+	ConfirmedDeleteTab: { action: Schema.Literals(["move", "delete"]) },
 	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
 	/** Export JSON's download: `error` is why it could not be written. */
 	CompletedExport: { error: Schema.NullOr(Schema.String) },

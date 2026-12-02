@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards/$id`: one board, its toolbar, its grid of tiles, groups, and the dialogs around it. */
-import type { DashboardDocument } from "@maple/domain/http"
-import { Component, Subscription } from "@effect/ui"
+import { containerKeyFor, type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
+import { Component, Subscription, type View } from "@effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { Duration, Stream } from "effect"
+import { Array as Arr, Duration, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"
 import { resolveRefreshIntervalSeconds } from "../../../../route/dashboard-controls"
@@ -42,7 +42,10 @@ import {
 	SnapshotBanner,
 	ViewSkeleton,
 } from "./view-body"
-import { DashboardCanvas } from "./view-grid"
+import { type CanvasContext, DashboardCanvas, DashboardGrid } from "./view-grid"
+import type { CanvasGrid } from "./grid"
+import { SectionDialogs, SectionView } from "./view-sections"
+import { resolveSectionView } from "../../../../page/dashboards/kit/section-view-state"
 import { Toolbar } from "./view-toolbar"
 import { ViewTile, ViewTileEvents } from "./ViewTile"
 import {
@@ -110,9 +113,55 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 	}
 }
 
+/** Each group in order; a collapsed one draws its header, an expanded one its active tab's grid. */
+const Sections = <R>(
+	h: H,
+	frame: Frame,
+	document: DashboardDocument,
+	gridOf: (key: string) => CanvasGrid | null,
+	tile: (widget: Widget) => View.Content<ViewMessage, R>,
+) => {
+	const { props, model, gate } = frame
+	const sections = document.sections ?? []
+	const sectionView = resolveSectionView(sections, document.widgets, props.search)
+	const isEditable = gate.isEditing && gridOf(ROOT_CONTAINER_KEY)?.tier.canonical === true
+	return Arr.map(sections, (section, index) => {
+		const activeTabId = sectionView.activeTabs.get(section.id) ?? section.tabs[0]?.id ?? section.id
+		const grid = gridOf(containerKeyFor({ sectionId: section.id, tabId: activeTabId }))
+		return SectionView(h, {
+			section,
+			index,
+			sectionCount: sections.length,
+			activeTabId,
+			isCollapsed: sectionView.collapsed.has(section.id),
+			isEditable,
+			rename: model.rename,
+			grid:
+				grid === null || grid.widgets.length === 0
+					? null
+					: DashboardGrid(h, canvasOf(frame, document, tile), grid),
+		})
+	})
+}
+
+const canvasOf = <R>(
+	frame: Frame,
+	document: DashboardDocument,
+	tile: (widget: Widget) => View.Content<ViewMessage, R>,
+): CanvasContext<R> => ({
+	document,
+	gridWidth: frame.model.gridWidth,
+	isEditing: frame.gate.isEditing,
+	tile,
+	shownLayout: (grid) => grid.layout,
+	gridAnnouncement: "",
+	sections: () => [],
+})
+
 const Board = (h: H, frame: Frame, document: DashboardDocument) => {
 	const isBlank = document.widgets.length === 0 && (document.sections?.length ?? 0) === 0
 	const { model, gate } = frame
+	const tile = tileOf(h, frame, document)
 	return [
 		ImportReportNotice(h, document, {
 			isOpen: model.isImportReportOpen,
@@ -131,10 +180,10 @@ const Board = (h: H, frame: Frame, document: DashboardDocument) => {
 					document,
 					gridWidth: model.gridWidth,
 					isEditing: gate.isEditing,
-					tile: tileOf(h, frame, document),
+					tile,
 					shownLayout: (grid) => grid.layout,
 					gridAnnouncement: "",
-					sections: () => [],
+					sections: (gridOf) => Sections(h, frame, document, gridOf, tile),
 				}),
 	]
 }
@@ -214,6 +263,15 @@ const view: Impl["view"] = (h, model) => {
 					},
 			body,
 		),
+		...(document === null
+			? []
+			: SectionDialogs(h, {
+					document,
+					pendingSectionDelete: model.pendingSectionDelete,
+					isSectionDialogOpen: model.isSectionDialogOpen,
+					pendingTabDelete: model.pendingTabDelete,
+					isTabDialogOpen: model.isTabDialogOpen,
+				})),
 	)
 }
 

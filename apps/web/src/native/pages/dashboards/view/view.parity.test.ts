@@ -13,10 +13,6 @@ const PENDING = new Set([
 	"picker",
 	"tag-editor",
 	"share",
-	"grouped",
-	"grouped-edit",
-	"grouped-collapsed",
-	"grouped-tab",
 ])
 
 describe("dashboard view parity", () => {
