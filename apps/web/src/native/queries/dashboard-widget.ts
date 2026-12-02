@@ -12,6 +12,7 @@ import { fetchVariableOptions } from "../../page/dashboards/kit/variables"
 import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../../page/dashboards/kit/widget-data"
 import { metricValueOf, readMetricKeys } from "../../page/kit/query-builder/metric-options"
 import { MetricKeysSchema } from "../../page/kit/query-builder/metrics-body"
+import { fetchSuggestions, Suggestion, SUGGESTION_LOOKUPS } from "../../page/dashboards/widget/suggestions"
 import { warehouseRead } from "./warehouse"
 
 /** The board's row, decoded, as it changes; `null` when the org has no such board. */
@@ -120,6 +121,34 @@ export class ReadWidgetVariableOptions extends Query.Service<ReadWidgetVariableO
 						),
 						Rec.fromEntries,
 					).pipe(Effect.provideContext(context)),
+		),
+	)
+}
+
+/** The funnel and paths panels' event names, page paths and facets over the window; a failed one is empty. */
+export class ReadWidgetSuggestions extends Query.Service<ReadWidgetSuggestions>()(
+	"maple/ReadWidgetSuggestions",
+	{
+		args: {
+			orgId: Schema.String,
+			window: Schema.Struct({ startTime: Schema.String, endTime: Schema.String }),
+		},
+		success: Schema.Record(Schema.String, Schema.Array(Suggestion)),
+		staleTime: "5 minutes",
+	},
+) {
+	static readonly layer = this.toLayer(({ window }) =>
+		Effect.map(
+			Effect.forEach(
+				SUGGESTION_LOOKUPS,
+				(lookup) =>
+					warehouseRead(fetchSuggestions(lookup, window)).pipe(
+						Effect.map((rows) => [lookup, rows] as const),
+						Effect.orElseSucceed(() => [lookup, []] as const),
+					),
+				{ concurrency: "unbounded" },
+			),
+			Rec.fromEntries,
 		),
 	)
 }

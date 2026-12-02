@@ -8,7 +8,9 @@ import { AsyncResult } from "effect/reactivity"
 import type { WidgetGate } from "../../../../page/dashboards/kit/widget-data"
 import type { EditorState } from "../../../../page/dashboards/widget/editor-state"
 import type { Widget } from "../../../../page/dashboards/widget/lowering"
+import type { Suggestion } from "../../../../page/dashboards/widget/suggestions"
 import type { MetricKeys } from "../../../../page/kit/query-builder/metrics-body"
+import type { WarehouseExecutor } from "@maple/web-data/warehouse/warehouse-services"
 import type { ReadWidgetPreview } from "../../../queries/dashboard-widget"
 import type { AutocompleteSlots } from "../../../queries/rule-editor"
 import type { ReadWhereKeyValues } from "../../../queries/where-values"
@@ -30,7 +32,7 @@ type Impl = Parameters<typeof WidgetEditorDef.make>[0]
 export type EditorH = Parameters<Impl["view"]>[0]
 
 /** What the editor's children read: the preview's request and the where editor's key values. */
-export type EditorR = ReadWidgetPreview | ReadWhereKeyValues
+export type EditorR = ReadWidgetPreview | ReadWhereKeyValues | WarehouseExecutor
 
 /** What the editor's views read: the Model, the editing state and the reads, gathered once per render. */
 export type EditorView = Readonly<{
@@ -49,6 +51,8 @@ export type EditorView = Readonly<{
 	slots: AutocompleteSlots | null
 	metricOptions: ReadonlyArray<Readonly<{ value: string; label: string; isMonotonic: boolean }>>
 	metricKeys: Readonly<Record<string, MetricKeys>>
+	/** The funnel and paths panels' suggestions, by lookup. */
+	suggestions: Readonly<Record<string, ReadonlyArray<Suggestion>>>
 	/** The services the metric list read, for a metrics query's where editor. */
 	metricServices: ReadonlyArray<string>
 }>
@@ -88,6 +92,7 @@ export const viewOf = (
 		slots: valueOf(queries.autocomplete),
 		metricOptions: valueOf(queries.metricOptions)?.options ?? [],
 		metricKeys: valueOf(queries.metricKeys) ?? {},
+		suggestions: valueOf(queries.suggestions) ?? {},
 		metricServices: valueOf(queries.metricOptions)?.services ?? [],
 	}
 }

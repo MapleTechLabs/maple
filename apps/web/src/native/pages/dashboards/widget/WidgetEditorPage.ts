@@ -9,6 +9,7 @@ import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
 	ReadWidgetPreview,
+	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
 } from "../../../queries/dashboard-widget"
 import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
@@ -111,6 +112,7 @@ export const widgetEditorPageLayers = [
 	LiveWidgetBoard.layer,
 	ReadWidgetPreview.layer,
 	ReadWidgetMetricKeys.layer,
+	ReadWidgetSuggestions.layer,
 	ReadWidgetVariableOptions.layer,
 	ListMetricOptions.layer,
 	ReadAutocompleteLookups.layer,

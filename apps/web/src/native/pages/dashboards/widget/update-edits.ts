@@ -22,7 +22,12 @@ import { trackStoredSource, validationErrorOf } from "../../../../page/dashboard
 import { reseedForType } from "../../../../page/dashboards/widget/raw-sql"
 import { applyProductEdit } from "../../../../page/dashboards/widget/product-apply"
 import type { ProductEdit } from "../../../../page/dashboards/widget/product-edit"
-import { productSelectEdit } from "../../../../page/dashboards/widget/product-selects"
+import {
+	BREAKDOWN_ATTRIBUTE,
+	BREAKDOWN_SELECT_ID,
+	breakdownPicked,
+	productSelectEdit,
+} from "../../../../page/dashboards/widget/product-selects"
 import { applyQueryChange, type QueryChange } from "../../../../page/kit/query-builder/change"
 import { pickedMetric } from "../../../../page/kit/query-builder/metric-options"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
@@ -109,8 +114,22 @@ export const editUpdate = {
 	},
 	ChangedSourceMode: ($: $, { mode }: { readonly mode: string }) =>
 		$.evolve({ sourceMode: mode === "rawSql" ? "rawSql" : mode === "promql" ? "promql" : "builder" }),
+	// The breakdown picker holds "Attribute…" locally; only a typed key becomes a breakdown.
 	PickedSelect: ($: $, { id, value }: { readonly id: string; readonly value: string }) =>
-		editState($, (state) => applySelectValue(state, id, value)),
+		id === BREAKDOWN_SELECT_ID
+			? $.model.state === null
+				? $.model
+				: $.evolve({
+						breakdownAttribute: {
+							...$.model.breakdownAttribute,
+							isActive: value === BREAKDOWN_ATTRIBUTE,
+						},
+						state: trackStoredSource(
+							$.model.initial,
+							breakdownPicked($.model.state, value, $.model.breakdownAttribute.key),
+						),
+					})
+			: editState($, (state) => applySelectValue(state, id, value)),
 	ChangedQuery: ($: $, { queryId, change }: { readonly queryId: string; readonly change: QueryChange }) =>
 		editState($, (state) => applyQueryEdit(state, queryId, change)),
 	PickedMetric: ($: $, { queryId, value }: { readonly queryId: string; readonly value: string }) => {
@@ -247,6 +266,20 @@ export const editUpdate = {
 		editState($, (state) => ({ ...state, statValueField: value })),
 	ChangedHeatmapScaleType: ($: $, { scaleType }: { readonly scaleType: EditorState["heatmapScaleType"] }) =>
 		editState($, (state) => ({ ...state, heatmapScaleType: scaleType })),
+	FocusedListField: ($: $, { index }: { readonly index: number }) => $.evolve({ listFieldFocus: index }),
+	BlurredListField: ($: $) => $.evolve({ listFieldFocus: null }),
+	ToggledProductPanel: ($: $) => $.evolve({ isProductPanelCollapsed: !$.model.isProductPanelCollapsed }),
+	ChangedBreakdownAttribute: ($: $, { value }: { readonly value: string }) => {
+		const next = $.evolve({ breakdownAttribute: { isActive: true, key: value } })
+		return $.model.state === null
+			? next
+			: next.evolve({
+					state: trackStoredSource(
+						$.model.initial,
+						breakdownPicked($.model.state, BREAKDOWN_ATTRIBUTE, value),
+					),
+				})
+	},
 	ChangedProduct: ($: $, { edit }: { readonly edit: ProductEdit }) =>
 		editState($, (state) => applyProductEdit(state, edit)),
 	ToggledPercentChange: ($: $) =>

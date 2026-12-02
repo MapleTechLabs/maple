@@ -9,7 +9,15 @@ import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-r
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { LiveWidgetBoard, ReadWidgetPreview } from "../../../queries/dashboard-widget"
+import {
+	LiveWidgetBoard,
+	ReadWidgetMetricKeys,
+	ReadWidgetPreview,
+	ReadWidgetSuggestions,
+	ReadWidgetVariableOptions,
+} from "../../../queries/dashboard-widget"
+import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
+import { ReadWhereKeyValues } from "../../../queries/where-values"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { EDITOR, EDITOR_BOARD, PREVIEW_RESPONSE, WIDGET_NOW, type WidgetCase } from "../widget-states"
 import { seededFrom } from "./data"
@@ -34,6 +42,13 @@ const fixtureData = (c: WidgetCase) =>
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		LoadChartRuntime.toLayer(() => Effect.succeed({})),
 		ReadSessionGrants.toLayer(() => Effect.succeed<ReadonlyArray<Policy.Permission>>(c.grants ?? EDITOR)),
+		// The lookups never answer: the baselines draw before any arrived.
+		ReadWidgetMetricKeys.toLayer(() => Effect.never),
+		ReadWidgetVariableOptions.toLayer(() => Effect.never),
+		ReadWidgetSuggestions.toLayer(() => Effect.never),
+		ListMetricOptions.toLayer(() => Effect.never),
+		ReadAutocompleteLookups.toLayer(() => Effect.never),
+		ReadWhereKeyValues.toLayer(() => Effect.never),
 		SaveDashboardWidget.toLayer(() => Effect.never),
 		GenerateListQueryId.toLayer(() => Effect.never),
 		GenerateEditorId.toLayer(() => Effect.never),

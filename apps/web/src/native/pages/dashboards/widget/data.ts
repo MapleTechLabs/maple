@@ -30,6 +30,7 @@ import {
 	buildDisplay,
 	buildSqlDisplay,
 	builderDataSourceOf,
+	isProductEventsFunnel,
 	toInitialState,
 	validationErrorOf,
 	type Widget,
@@ -259,6 +260,19 @@ export const previewWindowOf = (model: Model, timeZone: string) =>
 	model.timeRange === null || model.nowMs === null
 		? null
 		: resolveTimeRangeWindow(model.timeRange, { snap: true, timeZone, nowMs: model.nowMs })
+
+/** The funnel's step editor or the paths panel is on screen. */
+export const showsProductPanel = (state: EditorState | null): boolean =>
+	state !== null &&
+	(isProductEventsFunnel(state) || toPanelType(state.visualization, state.chartId) === "paths")
+
+/** The suggestions' window: the widget's own range, else the preview's, while a product panel shows. */
+export const suggestionWindowOf = (model: Model, timeZone: string) => {
+	const range = model.state?.timeRange ?? model.timeRange
+	if (!showsProductPanel(model.state) || range === null || model.nowMs === null) return null
+	const window = resolveTimeRangeWindow(range, { snap: true, timeZone, nowMs: model.nowMs })
+	return window === null ? null : { startTime: window.startTime, endTime: window.endTime }
+}
 
 /** The where editor's lookups' window: the preview's, once the editor took focus. */
 export const autocompleteWindowOf = (model: Model, timeZone: string) => {

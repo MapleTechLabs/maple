@@ -17,10 +17,17 @@ import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
 	ReadWidgetMetricKeys,
+	ReadWidgetSuggestions,
 	ReadWidgetVariableOptions,
 } from "../../../queries/dashboard-widget"
 import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
-import { autocompleteWindowOf, pickedMetricsOf, readsMetrics, variableRequestsOf } from "./data"
+import {
+	autocompleteWindowOf,
+	pickedMetricsOf,
+	suggestionWindowOf,
+	readsMetrics,
+	variableRequestsOf,
+} from "./data"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { WidgetEditorMessage } from "./messages"
 
@@ -57,6 +64,12 @@ export const WidgetEditorModel = Schema.Struct({
 	metricSearch: Schema.String,
 	/** The where editor's lookups start once the query editor takes focus. */
 	isAutocompleteActive: Schema.Boolean,
+	/** The list column whose field input shows its suggestions. */
+	listFieldFocus: Schema.NullOr(Schema.Number),
+	/** The funnel or paths panel's own collapse toggle. */
+	isProductPanelCollapsed: Schema.Boolean,
+	/** The breakdown picker's "Attribute…" mode and the key typed under it. */
+	breakdownAttribute: Schema.Struct({ isActive: Schema.Boolean, key: Schema.String }),
 	/** The preview's failure when the server refused the PromQL itself, shown under the query. */
 	previewParseError: Schema.NullOr(Schema.String),
 	isSaving: Schema.Boolean,
@@ -80,6 +93,9 @@ export const ENTRY_MODEL: WidgetEditorModel = {
 	variables: [],
 	metricSearch: "",
 	isAutocompleteActive: false,
+	listFieldFocus: null,
+	isProductPanelCollapsed: false,
+	breakdownAttribute: { isActive: false, key: "" },
 	previewParseError: null,
 	isSaving: false,
 	isLeaveOpen: false,
@@ -125,6 +141,14 @@ export const WidgetEditorDef = Html.component({
 			query: ReadAutocompleteLookups,
 			args: ({ props, model }: Args) => {
 				const window = autocompleteWindowOf(model, props.context.timeZone)
+				return window === null ? undefined : { orgId: props.context.orgId, window }
+			},
+		},
+		// The funnel and paths panels' names, once one is on screen.
+		suggestions: {
+			query: ReadWidgetSuggestions,
+			args: ({ props, model }: Args) => {
+				const window = suggestionWindowOf(model, props.context.timeZone)
 				return window === null ? undefined : { orgId: props.context.orgId, window }
 			},
 		},

@@ -103,6 +103,11 @@ export const WidgetEditorMessage = UiSchema.TaggedEnum({
 	ChangedPreviewFailure: { message: Schema.NullOr(Schema.String) },
 	/** An edit of the list, funnel or paths panel. */
 	ChangedProduct: { edit: ProductEdit },
+	FocusedListField: { index: Schema.Number },
+	BlurredListField: {},
+	ToggledProductPanel: {},
+	/** The key typed under the breakdown picker's "Attribute…" mode. */
+	ChangedBreakdownAttribute: { value: Schema.String },
 	ClickedApply: {},
 	/** An engine list's lowered query takes a fresh id on Apply. */
 	GeneratedListQueryId: { id: Schema.String },
