@@ -98,13 +98,17 @@ const tileLayer = (c: ViewCase) => {
 export type FixtureReads = Readonly<{
 	tiles?: Layer.Layer<ReadTemplateTile>
 	variableOptions?: Layer.Layer<ReadVariableOptions>
+	/** The live board, in place of the case's one answer (a bench whose drops move the board). */
+	live?: Layer.Layer<LiveDashboardBoard>
+	/** Where a drop's layout write lands; nowhere by default. */
+	layoutWrites?: Layer.Layer<UpdateBoardLayouts>
 	/** The real chart runtime and theme colours, so a lab's charts draw (the baselines keep them loading). */
 	isChartReady?: boolean
 }>
 
 const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 	Layer.mergeAll(
-		LiveDashboardBoard.toLayer(() => liveOf(c)),
+		reads.live ?? LiveDashboardBoard.toLayer(() => liveOf(c)),
 		DashboardBoardSnapshot.toLayer(() =>
 			c.snapshot === "shown" && c.document != null
 				? Effect.succeed(c.document)
@@ -131,7 +135,7 @@ const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 		CloneBoardWidget.toLayer(() => Effect.never),
 		AddBoardWidget.toLayer(() => Effect.never),
 		EditBoardSections.toLayer(() => Effect.never),
-		UpdateBoardLayouts.toLayer(() => Effect.never),
+		reads.layoutWrites ?? UpdateBoardLayouts.toLayer(() => Effect.never),
 		ExportBoard.toLayer(() => Effect.never),
 		ReloadViewPage.toLayer(() => Effect.void),
 		ReadShareOrigin.toLayer(() => Effect.never),
