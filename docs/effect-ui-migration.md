@@ -849,6 +849,41 @@ Z3c to Z3f are sized by (d): 623 files, 130k lines. Re-run the survey after each
   `gcp-connect`, `charts`, `widgets`, `worst-case`, `logs`, `crash`, `data-probe`, the kit galleries (`kit/*`) and the
   three Foldkit benches. Native entries also import constants from Foldkit lab files (`ANALYST_CLERK` in `shell-frame`).
 
+**Z3d status (2026-12-02, `eui/z3d-charts`):** charts, the service map, logs and traces hold no Foldkit state for native
+code. Repo files importing Foldkit: 686 on `eui/phase4` to 647; the lane is +3.0k / -9.7k lines.
+
+- Chart state is plain: `charts/chart.ts` `Message` is a native TaggedEnum and `update(model, message)` returns the next
+  Model (no `{ model }`, no Commands); every caller in web, local-ui and landing folds it directly. `chart-runtime`,
+  `theme-colors`, `chart-spec` (`ChartSpec`, `ChartTooltip`) and `linked-cursor` (`LinkedCursorMessage`) are native
+  TaggedEnums too. Each chart file keeps its framework-free part (tokens, inputs, view models, layout, streams) at its
+  old path; native callers' imports did not change.
+- The service map model returns `{ model, effects }`: `MapEffect` is data (`RunElkLayout`, `WaitLayoutGrace`,
+  `WaitBridgePaint`, `WaitCameraWrite`) that `kit/service-map/MapCommands` turns into Effect UI Commands, by tag instead
+  of by Foldkit Command name. The Foldkit toolbar submodels (combobox, selects, tooltip) and the legend Popover left the
+  Model (`isLegendOpen` replaces the popover); `reducedMotionChanges` reads `matchMedia` itself. The flow canvas and trace
+  flow models use `data/tagged-union` and `data/struct`. Its Foldkit scene test became plain update tests
+  (`service-map.test.ts`); the two cases that only clicked the Foldkit view went with it.
+- `/lab/bench/service-map` runs on Effect UI (kit `ServiceMapView`, harness `benchHarnessStream`, same
+  `window.__smBench` API); checked in Chromium (ready, pan run, group switch). `/lab/bench/dashboard-grid` still runs.
+- Deleted as dead: the Foldkit map view, toolbar, legend, loading skeleton and node/edge/minimap layers (3.1k), the
+  Foldkit log sheet and explorer Model (1.9k), the funnel, drop-off, hbar, paths and exemplar views (1.1k), and the
+  Foldkit alert rule and anomaly evidence charts in `page/*` (their tokens moved into `native/kit`).
+- Kept for the Foldkit labs, in `foldkit/` folders: `charts/foldkit` (area, bar, pie, heatmap, histogram, fixed and
+  infra metric views, sparkline, plot frame, legends, tooltip, the Foldkit chart Mounts, `LoadChartRuntime`,
+  `ResolveThemeColors`), `service-map/foldkit` (trace flow and flow canvas views, `AttachFlowCanvas`), `traces/foldkit`
+  (the span panel, timeline and waterfall submodels and their scene tests). Their importers are the charts lab, the
+  benches (chart, infra, service detail, tanstack), widget lab, flow, timeline and worst-case labs, and `page/*` modules
+  (infra correlation, k8s chart, service metrics grid, infra metric charts, the Foldkit Cloudflare board): Z3b and Z3f.
+  Whoever drops the last importer deletes the folder. `kit/traces/timeline.parity.test.ts` still builds its states with
+  the Foldkit timeline `update` (it renders native); give it native fixture states before `traces/foldkit` goes.
+- Parity: no test in these areas renders Foldkit live; the stored baselines guard (an edited `charts.parity.foldkit.json`
+  fails its case).
+- Landing, gzip KB per page (same script on both builds), `eui/phase4` to this branch: index 484.6 to 483.9, pricing
+  304.6 to 304.1, docs 333.3 to 332.7, features/distributed-tracing 483.6 to 483.0, features/cost-explorer 431.7 to
+  431.1, features/metrics-dashboards 307.5 to 306.9, features/product-events 398.4 to 397.8, blog/react-to-foldkit 297.0
+  to 296.5, blog/fix-your-posthog-bill 415.9 to 415.3, compare/dash0 306.5 to 306.0, customers 425.2 to 424.5. All under
+  the Z2 table.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
