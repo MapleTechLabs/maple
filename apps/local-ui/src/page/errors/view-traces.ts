@@ -12,7 +12,7 @@ import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { failureWithoutData, isAwaitingFirstData } from "@maple/views/data/keyed"
 import { hrefFor } from "../../route"
-import type { ErrorTrace, ErrorTypeRow } from "./fetch"
+import type { ErrorTrace, ErrorTypeRow } from "../../native/pages/errors/fetch"
 import { Message } from "./message"
 import type { Card } from "./model"
 

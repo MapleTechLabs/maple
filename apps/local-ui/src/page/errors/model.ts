@@ -3,7 +3,7 @@ import { Schema } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Copies } from "../kit/copies"
-import { ErrorsFacets, ErrorsSummary, ErrorTrace, ErrorTypeRow } from "./fetch"
+import { ErrorsFacets, ErrorsSummary, ErrorTrace, ErrorTypeRow } from "../../native/pages/errors/fetch"
 
 /** One error type card's own state: open or not, and its traces query (kept while closed). */
 export const Card = Schema.Struct({

@@ -1,7 +1,7 @@
 import { CH } from "@maple/query-engine"
-import type { TimeBounds } from "../../lib/time"
+import type { TimeBounds } from "../../../lib/time"
 import { Effect, Option, Schema, Array as Arr } from "effect"
-import { localParams, queryFirstRow, queryRows } from "../../data/local-query"
+import { localParams, queryFirstRow, queryRows } from "../../../data/local-query"
 
 // The Errors page's queries.
 
@@ -10,6 +10,13 @@ export interface ErrorsFilters {
 	readonly env: string | undefined
 	readonly rootOnly: boolean
 }
+
+/** The hash's filters. */
+export const errorsFiltersOf = (query: URLSearchParams): ErrorsFilters => ({
+	service: query.get("service") || undefined,
+	env: query.get("env") || undefined,
+	rootOnly: query.get("root") === "1",
+})
 
 const sharedFilters = (filters: ErrorsFilters) => ({
 	...(filters.service && { services: [filters.service] }),

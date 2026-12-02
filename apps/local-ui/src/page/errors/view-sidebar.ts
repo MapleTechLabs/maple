@@ -6,7 +6,7 @@ import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { filterRailFrame } from "../kit/filter-rail"
-import type { ErrorsFilters } from "./fetch"
+import type { ErrorsFilters } from "../../native/pages/errors/fetch"
 import { Message } from "./message"
 import type { Model } from "./model"
 

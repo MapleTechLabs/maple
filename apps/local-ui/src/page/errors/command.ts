@@ -11,20 +11,17 @@ import { withCache } from "../../data/cached"
 import { Effect, Schema } from "effect"
 import { Command } from "foldkit"
 import {
-	type ErrorsFilters,
 	fetchErrorsByType,
 	fetchErrorsFacets,
 	fetchErrorsSummary,
 	fetchErrorTraces,
-} from "./fetch"
+} from "../../native/pages/errors/fetch"
+import { errorsFiltersOf } from "../../native/pages/errors/fetch"
 import { Message } from "./message"
 
+export { errorsFiltersOf }
+
 /** The view's filters from the hash query. */
-export const errorsFiltersOf = (query: URLSearchParams): ErrorsFilters => ({
-	service: query.get("service") || undefined,
-	env: query.get("env") || undefined,
-	rootOnly: query.get("root") === "1",
-})
 
 /** What a request reads: the hash query (filters), the window and the server. */
 const RequestArgs = {
