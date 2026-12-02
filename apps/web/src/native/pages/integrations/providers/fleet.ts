@@ -17,6 +17,7 @@ import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
+import { vstackClass } from "@maple/views/ui/stack"
 import { Effect, Option, Schema } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
@@ -266,7 +267,7 @@ const FleetFormView = (
 	const urlState = Field.stateOf(form.url, false)
 	const tokenState = Field.stateOf(form.token, false)
 	return h.form
-		.class("flex w-full flex-col gap-4 text-left")
+		.class(vstackClass({ gap: "4", className: "w-full text-left" }))
 		.on("submit", FleetCardMessage.SubmittedConnect())
 		.children(
 			Field.Field(h, { className: "items-stretch gap-2", state: urlState }).children(

@@ -7,7 +7,7 @@ import { badge } from "@maple/views/ui/display"
 import * as Field from "@maple/views/ui/field"
 import { input } from "@maple/views/ui/input"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
-import { hstack, vstack } from "@maple/views/ui/stack"
+import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"
 import { textLink } from "@maple/views/ui/text-link"
 import { typography } from "@maple/views/ui/typography"
 import { AppRoute, hrefOf } from "../../../route"
@@ -66,7 +66,10 @@ const fleetForm = (
 	const urlState = Field.stateOf(form.url, false)
 	const tokenState = Field.stateOf(form.token, false)
 	return h.form(
-		[h.Class("flex w-full flex-col gap-4 text-left"), h.OnSubmit(toHub(FleetMessage.SubmittedConnect()))],
+		[
+			h.Class(vstackClass({ gap: "4", className: "w-full text-left" })),
+			h.OnSubmit(toHub(FleetMessage.SubmittedConnect())),
+		],
 		[
 			Field.field(h, { className: "items-stretch gap-2", state: urlState }, [
 				Field.fieldLabel(h, { ids: URL_IDS, state: urlState }, "Fleet URL"),
