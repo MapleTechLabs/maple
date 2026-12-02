@@ -46,6 +46,30 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-containers",
+		title: "Infra containers",
+		description:
+			"The containers list (Effect UI) inside the real shell over fixture containers: loaded, filtered, searched, the first of many pages, filtered and scoped empty, the summary or facets failing, a custom range, the setup empty state, loading and failing (`?item=`); `data=worst` lists long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-container",
+		title: "Infra container",
+		description:
+			"One container (Effect UI) inside the real shell over fixture stats and series: loaded, scoped to a host, quiet (with and without a wider range on offer), the series failing or loading, loading and failing (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-host",
+		title: "Infra host",
+		description:
+			"One host (Effect UI) inside the real shell over fixture stats and five metric strips: loaded, quiet (with and without a wider range on offer), some strips failing or loading, a host with no cloud, loading and failing (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/cloudflare",
 		title: "Cloudflare",
 		description:

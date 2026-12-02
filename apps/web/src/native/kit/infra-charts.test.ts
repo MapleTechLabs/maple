@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The infra chart cards against their Foldkit originals (`page/kit/k8s-chart`, the host legend in
-// `page/infra/hosts/detail/view-panels`, `page/kit/series-legend`), and the correlation panel's
+// `page/kit/series-legend`, `page/kit/series-legend`), and the correlation panel's
 // reads: one per chart, keyed by its request, a failure shown in its card.
 import { Html } from "@effect/ui/html"
 import * as FoldkitChart from "@maple/views/charts/chart"
@@ -23,7 +23,7 @@ import { AsyncResult } from "effect/reactivity"
 import { AsyncData } from "foldkit"
 import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { hostSeriesSummary } from "../../page/infra/hosts/detail/view-panels"
+import { hostSeriesSummary } from "../../page/kit/series-legend"
 import { getActiveInfraCorrelations } from "../../page/kit/infra-correlation/correlations"
 import { requestsOf } from "../../page/kit/infra-correlation/update"
 import { k8sChart } from "../../page/kit/k8s-chart"

@@ -1,6 +1,10 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
+import type * as Chart from "@maple/views/charts/chart"
+import type { InfraSeriesInfo } from "@maple/views/charts/infra-metric-chart"
+import { formatValueWithUnit } from "@maple/views/lib/infra-chart-units"
+import { middleTruncate } from "@maple/views/ui/middle-truncate"
 
 // `SeriesLegend`: one legend look for every chart, a swatch, a muted label and its value.
 
@@ -110,3 +114,21 @@ export const seriesLegend = <M>(
 		],
 	)
 }
+
+/** The host chart's last-value strip: up to eight series, long names cut in the middle. */
+export const hostSeriesSummary = (h: HtmlBuilder<Chart.Message>, info: InfraSeriesInfo): Html =>
+	seriesLegend(h, {
+		className: "px-3 py-2",
+		maxItems: 8,
+		items: Arr.map(info.series, (name) => {
+			const value = info.lastValues[name]
+			const label = info.labelFor(name)
+			return {
+				key: name,
+				label: middleTruncate(h, { text: label, tail: 10 }),
+				title: label,
+				color: info.colors.get(name),
+				value: value === undefined ? undefined : formatValueWithUnit(value, info.unit),
+			}
+		}),
+	})
