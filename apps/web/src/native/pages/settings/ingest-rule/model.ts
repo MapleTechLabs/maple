@@ -180,3 +180,7 @@ export const isSessionLoaded = (queries: Pick<IngestRuleQueries, "grants">): boo
 /** The viewer may change what this page edits (`ingest_rules:manage`). */
 export const canManage = (queries: Pick<IngestRuleQueries, "grants">): boolean =>
 	Policy.can(grantsOf(queries), "ingest_rules:manage")
+
+/** A read's failure, once it failed. */
+export const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
+	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
