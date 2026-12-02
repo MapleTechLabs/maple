@@ -4,7 +4,7 @@ import { ThemeColors } from "@maple/views/charts/theme-colors"
 import { Schema } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { MetricEntry } from "../metrics/catalog"
+import { MetricEntry } from "../../native/pages/metrics/catalog"
 import { BreakdownRow, SeriesPoint } from "./fetch"
 
 export const Model = Schema.TaggedStruct("MetricDetailPage", {

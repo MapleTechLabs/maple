@@ -1,5 +1,5 @@
-import { type ChartWindow, chartWindow, parseClickHouseDateTime, type TimeBounds } from "../../lib/time"
-import { isCounter } from "../../lib/units"
+import { type ChartWindow, chartWindow, parseClickHouseDateTime, type TimeBounds } from "../../../lib/time"
+import { isCounter } from "../../../lib/units"
 import type { MetricEntry } from "./catalog"
 import type { SparklineGroup, SparklinePoint } from "./fetch"
 import { Schema, Array as Arr, String as Str } from "effect"

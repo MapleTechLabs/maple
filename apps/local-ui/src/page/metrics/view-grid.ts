@@ -12,7 +12,7 @@ import { selectableRow } from "@maple/views/ui/selectable-row"
 import { serviceLabel } from "@maple/views/ui/service-label"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { hrefFor } from "../../route"
-import type { MetricEntry } from "./catalog"
+import type { MetricEntry } from "../../native/pages/metrics/catalog"
 import {
 	CARD_ROW_HEIGHT,
 	columnsFor,
@@ -20,8 +20,8 @@ import {
 	previewValues,
 	sparklineValues,
 	visibleRows,
-} from "./derive"
-import type { SparklinePoint } from "./fetch"
+} from "../../native/pages/metrics/derive"
+import type { SparklinePoint } from "../../native/pages/metrics/fetch"
 import { MeasureGrid } from "./command"
 import { Message } from "./message"
 import { hstack } from "@maple/views/ui/stack"

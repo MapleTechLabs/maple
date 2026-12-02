@@ -7,7 +7,7 @@ import { keyOf } from "../../data/local-query"
 import { queryOf } from "../../route"
 import { type PageContext, rangeOf } from "../contract"
 import { FetchList, FetchSparklines, FetchSummary } from "./command"
-import { sparklineGroups, sparklineWindow } from "./derive"
+import { sparklineGroups, sparklineWindow } from "../../native/pages/metrics/derive"
 import type { Message } from "./message"
 import type { Model } from "./model"
 

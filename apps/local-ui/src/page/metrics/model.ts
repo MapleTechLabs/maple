@@ -5,9 +5,9 @@ import { Schema } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Copies } from "../kit/copies"
-import { MetricsListData } from "./catalog"
-import { GridViewport } from "./derive"
-import { MetricSparkline, SummaryRow } from "./fetch"
+import { MetricsListData } from "../../native/pages/metrics/catalog"
+import { GridViewport } from "../../native/pages/metrics/derive"
+import { MetricSparkline, SummaryRow } from "../../native/pages/metrics/fetch"
 
 /** A debounced text input: what is typed, a version that retires timers, and the last sent value. */
 export const Draft = Schema.Struct({ text: Schema.String, version: Schema.Number, sent: Schema.String })

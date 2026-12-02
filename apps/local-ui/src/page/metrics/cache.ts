@@ -1,8 +1,8 @@
 import { Array, Option, Schema } from "effect"
 import type { CacheValue } from "../../data/cache-store"
 import { cachedAs } from "../../data/cached"
-import { MetricsListData } from "./catalog"
-import { type MetricSparkline, SparklinePoint, SummaryRow } from "./fetch"
+import { MetricsListData } from "../../native/pages/metrics/catalog"
+import { type MetricSparkline, SparklinePoint, SummaryRow } from "../../native/pages/metrics/fetch"
 
 // The metrics hooks' data as the result cache keeps them (keys are built in the Commands).
 

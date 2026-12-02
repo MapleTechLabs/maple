@@ -1,118 +1,43 @@
-// Baselines: the Foldkit Local metrics page's HTML per state, written while it still renders.
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each Local `/metrics` state's HTML is held to the baseline the Foldkit page drew before it was
+// removed (`__parity__/<state>.html`).
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { PresenceState } from "@maple/views/data/signal-presence"
-import { Array as Arr } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
-import { Message } from "../../../page/metrics/message"
-import type { Model } from "../../../page/metrics/model"
-import { init, update } from "../../../page/metrics/update"
-import { view } from "../../../page/metrics/view"
-import { foldkitPageHtml, pageContext, TEST_NOW_MS, testContext } from "../../testing/context"
-import {
-	FIXTURE_METRICS_LIST,
-	FIXTURE_METRICS_SUMMARY,
-	FIXTURE_SPARKLINES,
-	FIXTURE_THEME,
-} from "./metrics-data"
+import { type MetricsFixtureAnswers, localMetricsFixtureLayer, metricsProps } from "./fixtures"
+import { LocalMetricsPageNoDeps } from "./LocalMetricsPage"
 
-const FAILURE = toLoadFailure(new Error("chDB is not running"))
-
-type Answer<A> = "pending" | "failed" | Readonly<{ value: A }>
+const FAILURE = { fail: toLoadFailure(new Error("chDB is not running")) }
+const EMPTY = { list: { value: { entries: [], serviceFacets: [] } } }
 
 type State = Readonly<{
 	name: string
 	search?: string
-	list: Answer<typeof FIXTURE_METRICS_LIST>
-	sparklines?: Answer<typeof FIXTURE_SPARKLINES>
+	answers: MetricsFixtureAnswers
 	metricsPresence?: PresenceState
 }>
 
 const STATES: ReadonlyArray<State> = [
-	{ name: "loading", list: "pending" },
-	{ name: "loaded", list: { value: FIXTURE_METRICS_LIST } },
-	{ name: "sparklines-loading", list: { value: FIXTURE_METRICS_LIST }, sparklines: "pending" },
-	{ name: "sparklines-failed", list: { value: FIXTURE_METRICS_LIST }, sparklines: "failed" },
-	{
-		name: "filtered",
-		search: "service=checkout&type=gauge&q=memory",
-		list: { value: FIXTURE_METRICS_LIST },
-	},
-	{ name: "empty", list: { value: { entries: [], serviceFacets: [] } } },
-	{ name: "empty-filtered", search: "service=nope", list: { value: FIXTURE_METRICS_LIST } },
-	{
-		name: "no-metrics",
-		list: { value: { entries: [], serviceFacets: [] } },
-		metricsPresence: { status: "absent", lastSeenMs: null },
-	},
-	{ name: "failed", list: "failed" },
+	{ name: "loading", answers: { list: "never", summary: "never" } },
+	{ name: "loaded", answers: {} },
+	{ name: "sparklines-loading", answers: { sparklines: "never" } },
+	{ name: "sparklines-failed", answers: { sparklines: FAILURE } },
+	{ name: "filtered", search: "service=checkout&type=gauge&q=memory", answers: {} },
+	{ name: "empty", answers: EMPTY },
+	{ name: "empty-filtered", search: "service=nope", answers: {} },
+	{ name: "no-metrics", answers: EMPTY, metricsPresence: { status: "absent", lastSeenMs: null } },
+	{ name: "failed", answers: { list: FAILURE } },
 ]
 
-const answered = <A>(answer: Answer<A>, succeed: (value: A) => Message, fail: () => Message) =>
-	answer === "pending" ? [] : answer === "failed" ? [fail()] : [succeed(answer.value)]
-
-export const settledMetrics = (state: State) => {
-	const context = testContext(
-		"/metrics",
-		state.search ?? "",
-		state.metricsPresence === undefined ? {} : { presence: { metrics: state.metricsPresence } },
-	)
-	const page = pageContext(context)
-	const step = (model: Model, message: Message) => update(model, message, page).model
-	const clocked = step(
-		{ ...init(page).model, themeColors: FIXTURE_THEME, chartRuntime: { _tag: "Ready" } },
-		Message.CompletedReadClock({ nowMs: TEST_NOW_MS }),
-	)
-	const listed = Arr.reduce(
-		[
-			...answered(
-				state.list,
-				(data) =>
-					Message.SucceededFetchList({
-						key: clocked.list.key ?? "",
-						data,
-						fetchedAtMs: TEST_NOW_MS,
-					}),
-				() => Message.FailedFetchList({ key: clocked.list.key ?? "", failure: FAILURE }),
-			),
-			...answered(
-				state.list === "pending" ? "pending" : { value: FIXTURE_METRICS_SUMMARY },
-				(rows) =>
-					Message.SucceededFetchSummary({
-						key: clocked.summary.key ?? "",
-						rows,
-						fetchedAtMs: TEST_NOW_MS,
-					}),
-				() => Message.FailedFetchSummary({ key: clocked.summary.key ?? "", failure: FAILURE }),
-			),
-		],
-		clocked,
-		step,
-	)
-	const loaded = Arr.reduce(
-		state.list === "pending" || state.list === "failed"
-			? []
-			: answered(
-					state.sparklines ?? { value: FIXTURE_SPARKLINES },
-					(sparklines) =>
-						Message.SucceededFetchSparklines({
-							key: listed.sparklines.key ?? "",
-							sparklines,
-							fetchedAtMs: TEST_NOW_MS,
-						}),
-					() =>
-						Message.FailedFetchSparklines({ key: listed.sparklines.key ?? "", failure: FAILURE }),
-				),
-		listed,
-		step,
-	)
-	return { model: loaded, context }
-}
-
-describe("local metrics baselines", () => {
+describe("local metrics parity", () => {
 	it.each(STATES)("$name", async (state) => {
-		const { model, context } = settledMetrics(state)
-		await expect(await foldkitPageHtml(view, model, context)).toMatchFileSnapshot(
-			`__parity__/${state.name}.html`,
+		const html = await componentHtml(
+			LocalMetricsPageNoDeps,
+			metricsProps(state.search ?? "", state.metricsPresence),
+			localMetricsFixtureLayer(state.answers),
 		)
+		await expect(html).toMatchFileSnapshot(`__parity__/${state.name}.html`)
 	})
 })

@@ -5,7 +5,7 @@ import { defineMessageUnion } from "foldkit/message"
 import { CachedOf } from "../../data/cached"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { BreakdownRequest, EntryRequest, TimeseriesRequest } from "./requests"
-import { MetricEntry } from "../metrics/catalog"
+import { MetricEntry } from "../../native/pages/metrics/catalog"
 import { BreakdownRow, SeriesPoint } from "./fetch"
 
 export const Message = defineMessageUnion({

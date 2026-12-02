@@ -1,8 +1,8 @@
 import { CH } from "@maple/query-engine"
-import type { TimeBounds } from "../../lib/time"
-import { isMetricType } from "../../lib/units"
+import type { TimeBounds } from "../../../lib/time"
+import { isMetricType } from "../../../lib/units"
 import { DateTime, Effect, Schema, Array as Arr } from "effect"
-import { localParams, queryRows } from "../../data/local-query"
+import { localParams, queryRows } from "../../../data/local-query"
 import { foldCatalogRows } from "./catalog"
 
 // The Metrics page's queries.

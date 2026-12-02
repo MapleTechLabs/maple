@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { MetricEntry } from "../metrics/catalog"
+import { MetricEntry } from "../../native/pages/metrics/catalog"
 
 // What each metric detail read asks for; a cached answer carries it back so the fetch can follow.
 

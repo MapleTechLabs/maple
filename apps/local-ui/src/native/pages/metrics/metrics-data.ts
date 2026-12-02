@@ -1,6 +1,6 @@
 /** Metric catalog, type summary and sparklines for the Local metrics pages' tests and baselines. */
-import type { MetricsListData } from "../../../page/metrics/catalog"
-import type { MetricSparkline, SummaryRow } from "../../../page/metrics/fetch"
+import type { MetricsListData } from "./catalog"
+import type { MetricSparkline, SummaryRow } from "./fetch"
 
 const entry = (
 	metricName: string,

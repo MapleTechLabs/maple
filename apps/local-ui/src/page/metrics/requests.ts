@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { SparklineGroup } from "./fetch"
+import { SparklineGroup } from "../../native/pages/metrics/fetch"
 
 // What each metrics read asks for; a cached answer carries it back so the fetch can follow.
 

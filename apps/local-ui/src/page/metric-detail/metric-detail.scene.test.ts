@@ -4,7 +4,7 @@ import { expect as expectView, given, Mount, scene, text, withViewInputs } from 
 import { describe, expect, test } from "vitest"
 import type { PageContext } from "../contract"
 import { PageOutMessage } from "../contract"
-import type { MetricEntry } from "../metrics/catalog"
+import type { MetricEntry } from "../../native/pages/metrics/catalog"
 import { Message } from "./message"
 import type { Model } from "./model"
 import type { PageViewInputs } from "../kit/inputs"

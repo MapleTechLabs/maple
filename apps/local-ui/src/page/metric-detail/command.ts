@@ -3,7 +3,7 @@ import { BreakdownRequest, EntryRequest, TimeseriesRequest } from "./requests"
 import { cachedAs, withCache } from "../../data/cached"
 import { Effect, Schema } from "effect"
 import { Command } from "foldkit"
-import { MetricEntry } from "../metrics/catalog"
+import { MetricEntry } from "../../native/pages/metrics/catalog"
 import {
 	fetchMetricBreakdown,
 	fetchMetricEntry,

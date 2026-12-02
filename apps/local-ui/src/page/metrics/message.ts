@@ -7,9 +7,9 @@ import { defineMessageUnion } from "foldkit/message"
 import { CachedOf } from "../../data/cached"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { ListRequest, SparklinesRequest, SummaryRequest } from "./requests"
-import { MetricsListData } from "./catalog"
-import { GridViewport } from "./derive"
-import { MetricSparkline, SummaryRow } from "./fetch"
+import { MetricsListData } from "../../native/pages/metrics/catalog"
+import { GridViewport } from "../../native/pages/metrics/derive"
+import { MetricSparkline, SummaryRow } from "../../native/pages/metrics/fetch"
 
 export const FacetParam = Schema.Literals(["type", "service"])
 export type FacetParam = typeof FacetParam.Type

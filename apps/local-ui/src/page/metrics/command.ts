@@ -3,7 +3,7 @@ import { listFromCached, sparklinesFromCached, sparklinesToCached, summaryFromCa
 import { withCache } from "../../data/cached"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { Command, Mount } from "foldkit"
-import { fetchMetricsList, fetchMetricsSummary, fetchSparklines } from "./fetch"
+import { fetchMetricsList, fetchMetricsSummary, fetchSparklines } from "../../native/pages/metrics/fetch"
 import { Message } from "./message"
 import { ListRequest, SparklinesRequest, SummaryRequest } from "./requests"
 
