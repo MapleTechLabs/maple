@@ -81,6 +81,66 @@ export const HeadlineSkeleton = <M>(
 
 export const PanelControl = <M>(h: Html.H<M>) => Bar(h, "h-7 w-32 rounded-md")
 
+/** One table column: its header, and what its cells show (two text lines for `lead`, else one bar). */
+export type SkeletonColumn = Readonly<{
+	label: string
+	/** The header reads to screen readers only, like an actions column's. */
+	isLabelHidden?: boolean | undefined
+	head: string
+	cell: string
+	lead?: boolean | undefined
+	bar?: string | undefined
+	align?: "right" | undefined
+}>
+
+const ROWS = 8
+
+const TwoLines = <M>(h: Html.H<M>, index: number) => [
+	Line(h, "h-[21px]", cn("h-3", pick(TITLE_WIDTHS, index))),
+	Line(h, "h-[18px]", cn("h-2.5", pick(META_WIDTHS, index)), "mt-0.5"),
+]
+
+const CellBar = <M>(h: Html.H<M>, column: SkeletonColumn, index: number) =>
+	column.lead === true
+		? TwoLines(h, index)
+		: [Line(h, cn("h-5", column.align === "right" && "justify-end"), column.bar ?? "h-3 w-10")]
+
+/** A list table's real header over rows of bars; `first` leads the body (a median row). */
+export const CodeReviewTableSkeleton = <M, R>(
+	h: Html.H<M>,
+	columns: ReadonlyArray<SkeletonColumn>,
+	options: Readonly<{ count?: number | undefined; first?: View.Content<M, R> | undefined }> = {},
+) =>
+	Table(h, { size: "sm", className: "table-fixed" }).children(
+		TableHeader(h, { className: "bg-surface-sunken" }).children(
+			TableRow(h).children(
+				Arr.map(columns, (column) =>
+					TableHead(
+						h,
+						[
+							column.isLabelHidden === true
+								? h.span.class("sr-only").children(column.label)
+								: column.label,
+						],
+						cn(column.head, column.align === "right" && "text-right"),
+					),
+				),
+			),
+		),
+		TableBody(h).children(
+			...(options.first === undefined ? [] : [options.first]),
+			...rows(options.count ?? ROWS, (index) =>
+				TableRow(h).children(
+					Arr.map(columns, (column) =>
+						TableCell(h, cn(column.cell, column.align === "right" && "text-right")).children(
+							CellBar(h, column, index),
+						),
+					),
+				),
+			),
+		),
+	)
+
 export const ChartCardSkeleton = <M>(
 	h: Html.H<M>,
 	title: string,

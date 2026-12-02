@@ -17,7 +17,12 @@ import {
 	CodeReviewFindingsResponse,
 	CodeReviewListQuery,
 	CodeReviewListResponse,
+	CodeReviewTeam,
+	CodeReviewTeamQuery,
+	GithubPrReviewConfigResponse,
+	GithubPrReviewSettingsResponse,
 	PrReviewId,
+	VcsRepositoryId,
 } from "@maple/domain/http"
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
@@ -27,7 +32,10 @@ import { resolveWindow, TimeWindow } from "../../data/time-range"
 import {
 	getAnalytics,
 	getCiAnalytics,
+	getPrReviewConfig,
+	getPrReviewSettings,
 	getReview,
+	getTeam,
 	listCiRuns,
 	listFindings,
 	listReviews,
@@ -239,4 +247,77 @@ export class ListCodeReviewReviews extends Query.Service<ListCodeReviewReviews>(
 	},
 ) {
 	static readonly layer = this.toLayer(reviewsRead.fetcher)
+}
+
+const TeamArgs = { orgId: Schema.String, query: CodeReviewTeamQuery }
+type TeamArgs = Readonly<{ orgId: string; query: CodeReviewTeamQuery }>
+
+export const teamRead = cachedRead({
+	operation: "codeReview.team",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: CodeReviewTeam,
+	orgId: ({ orgId }: TeamArgs) => orgId,
+	input: ({ query }: TeamArgs) => ({ query }),
+	load: ({ query }: TeamArgs) => getTeam(query),
+})
+
+/** `codeReview.team`: the Team tab's scorecard, totals and activity calendar. */
+export class GetCodeReviewTeam extends Query.Service<GetCodeReviewTeam>()("maple/GetCodeReviewTeam", {
+	args: TeamArgs,
+	success: CodeReviewTeam,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [CodeReviewTag],
+}) {
+	static readonly layer = this.toLayer(teamRead.fetcher)
+}
+
+/** The review settings and a repository's rules; a write's re-read invalidates them. */
+export const PrReviewSettingsTag = Query.Tag("code-review-settings")
+export const PrReviewConfigTag = Query.Tag("code-review-repo-config")
+
+const OrgArgs = { orgId: Schema.String }
+type OrgArgs = Readonly<{ orgId: string }>
+
+export const prReviewSettingsRead = cachedRead({
+	operation: "integrations.githubGetPrReviewSettings",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: GithubPrReviewSettingsResponse,
+	orgId: ({ orgId }: OrgArgs) => orgId,
+	input: () => ({}),
+	load: () => getPrReviewSettings,
+})
+
+/** `integrations.githubGetPrReviewSettings`: the review model and the default rules. */
+export class GetPrReviewSettings extends Query.Service<GetPrReviewSettings>()("maple/GetPrReviewSettings", {
+	args: OrgArgs,
+	success: GithubPrReviewSettingsResponse,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [PrReviewSettingsTag],
+}) {
+	static readonly layer = this.toLayer(prReviewSettingsRead.fetcher)
+}
+
+const ConfigArgs = { orgId: Schema.String, repositoryId: VcsRepositoryId }
+type ConfigArgs = Readonly<{ orgId: string; repositoryId: VcsRepositoryId }>
+
+export const prReviewConfigRead = cachedRead({
+	operation: "integrations.githubGetPrReviewConfig",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: GithubPrReviewConfigResponse,
+	orgId: ({ orgId }: ConfigArgs) => orgId,
+	input: ({ repositoryId }: ConfigArgs) => ({ params: { repositoryId } }),
+	load: ({ repositoryId }: ConfigArgs) => getPrReviewConfig(repositoryId),
+})
+
+/** `integrations.githubGetPrReviewConfig`: one repository's rules. */
+export class GetPrReviewConfig extends Query.Service<GetPrReviewConfig>()("maple/GetPrReviewConfig", {
+	args: ConfigArgs,
+	success: GithubPrReviewConfigResponse,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [PrReviewConfigTag],
+}) {
+	static readonly layer = this.toLayer(prReviewConfigRead.fetcher)
 }

@@ -94,6 +94,8 @@ const SAMPLE_PATHS = [
 	"/code-review/ci",
 	"/code-review/issues",
 	"/code-review/pull-requests",
+	"/code-review/team",
+	"/code-review/settings",
 	"/security/code",
 	"/security/code/findings",
 	"/security/code/runs",

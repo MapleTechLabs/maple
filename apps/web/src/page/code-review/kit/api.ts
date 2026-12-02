@@ -6,6 +6,7 @@ import type {
 	CodeReviewListQuery,
 	CodeReviewTeamQuery,
 	PrReviewId,
+	VcsRepositoryId,
 } from "@maple/domain/http"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Effect } from "effect"
@@ -45,3 +46,8 @@ export const getCiAnalytics = (query: CodeReviewCiQuery) =>
 export const listCiRuns = (query: CodeReviewCiRunsQuery) => call((api) => api.codeReview.ciRuns({ query }))
 
 export const getTeam = (query: CodeReviewTeamQuery) => call((api) => api.codeReview.team({ query }))
+
+export const getPrReviewSettings = call((api) => api.integrations.githubGetPrReviewSettings())
+
+export const getPrReviewConfig = (repositoryId: VcsRepositoryId) =>
+	call((api) => api.integrations.githubGetPrReviewConfig({ params: { repositoryId } }))
