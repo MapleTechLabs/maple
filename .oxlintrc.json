@@ -53,6 +53,8 @@
 		"maple/no-try-catch": "error",
 		"maple/no-yield-in-loop": "error",
 		"maple/no-date-parse": "error",
+		// Event cancels in a Stream stage run after the dispatch (scripts/oxlint-plugins/event-rules.mjs).
+		"maple/no-late-event-cancel": "error",
 		"typescript/no-explicit-any": "error",
 		"typescript/no-non-null-assertion": "error",
 		"no-alert": "error",

@@ -18,6 +18,11 @@ All lanes branch from and merge back into `eui/phase4`. Never push to main, neve
 - Write files in pieces of at most about 300 lines and commit often: long single generations stall.
 - Never `pkill` broadly. Stop only processes you started, by PID.
 - Web tests run in UTC (`apps/web/vitest.config.ts`). Write fixture times with an explicit zone.
+- DOM events: `Stream.fromEventListener` queues each event, so every stage after it runs once the
+  browser has finished the dispatch. A `preventDefault()`, `stopPropagation()` or `returnValue` there does
+  nothing, and `defaultPrevented` reads the final state. Decide inside the dispatch with `eventsFilterMap` /
+  `eventsFilterMapPreventDefault` (`@maple/views/lib/dom-events`) or a listener in `Stream.callback`.
+  `maple/no-late-event-cancel` flags the late form.
 - A fresh worktree may need `mise trust && bun install --frozen-lockfile` (bun from `mise which bun`) and a
   build of `packages/effect-sdk`.
 
