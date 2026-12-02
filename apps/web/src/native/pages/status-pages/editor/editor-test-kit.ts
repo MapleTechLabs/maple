@@ -69,7 +69,10 @@ export const propsOf = (fixture: Fixture) => {
 	}
 }
 
-const isAdvanced = (fixture: Fixture) => fixture.tab === "settings" && fixture.section === "advanced"
+const isAdvanced = (fixture: Fixture) => {
+	const location = resolveView({ view: fixture.tab, section: fixture.section })
+	return location.tab === "settings" && location.section === "advanced"
+}
 
 /** The editor entered on `fixture`'s reads, answered in the order the Foldkit test answered them. */
 export const entered = (fixture: Fixture = {}) => {
