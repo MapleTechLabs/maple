@@ -87,8 +87,11 @@ const TabContent = (
 	}
 }
 
-/** The page around given tab components (seeded ones in tests and labs), its clock at `entryNowMs` until read. */
-export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0) =>
+/**
+ * The page around given tab components (seeded ones in tests and labs), its clock at `entryNowMs`
+ * until read; `isClerk` is the app's auth mode, which tests and labs set.
+ */
+export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0, isClerk = isClerkAuthEnabled) =>
 	Html.component({
 		name: "AccountPage",
 		props: AccountPageProps,
@@ -96,7 +99,7 @@ export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0) =>
 		message: Msg,
 	}).make({
 		init: ($) =>
-			isClerkAuthEnabled
+			isClerk
 				? $.set({ nowMs: entryNowMs }).run(ReadAccountClock.make({}))
 				: // Self-hosted has nothing to manage here.
 					$.set({ nowMs: entryNowMs }).run(
@@ -110,7 +113,7 @@ export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0) =>
 		},
 		subscriptions: ($) => [reportRails(ACCOUNT_RAIL), reportBreadcrumbs(accountBreadcrumbs(activeTabOf($.props)))],
 		view: (h, model) => {
-			if (!isClerkAuthEnabled) return DashboardPage(h, {}, [])
+			if (!isClerk) return DashboardPage(h, {}, [])
 			const tab = activeTabOf(h.props)
 			return DashboardPage(
 				h,
