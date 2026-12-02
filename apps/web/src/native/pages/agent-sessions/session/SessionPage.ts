@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/$sessionId`: one session's Overview, Traces, Flow and Transcript views. */
-import { Command, Component } from "@effect/ui"
+import { Command, Component, Subscription } from "@effect/ui"
 import { Html, HtmlSubscription } from "@effect/ui/html"
 import { breadcrumbSessionId, buildBackToSessionsHref, resolveWindow } from "@maple/agent-sessions"
 import { AI_EVALUATION_SESSION_MAX_TRACES, AI_EVALUATION_SESSION_SCORES_TAIL_MS } from "@maple/domain/http"
@@ -10,7 +10,7 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { afterCopyStatusHold } from "@maple/views/ui/copy-button"
-import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectionKey } from "../../../../page/agent-sessions/kit/detected-models"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -40,8 +40,19 @@ import {
 	startedDrain,
 	viewOf,
 } from "./data"
-import { type Search, SessionMessage as Msg, SessionModel, SessionProps, type SessionView } from "./messages"
+import {
+	type ListsState,
+	type Search,
+	SessionMessage as Msg,
+	SessionModel,
+	SessionProps,
+	type SessionView,
+} from "./messages"
+import { landed, listsOf, moveCursor, type SpanKey } from "./navigation"
+import { landingOf } from "./Panels"
 import { SessionPageView } from "./SessionView"
+import { waterfallRowsOf } from "./waterfall-rows"
+import { emptyWindow } from "../../../../page/agent-sessions/kit/virtualize"
 
 const argsOf = (props: SessionProps): SessionArgs => ({
 	orgId: props.context.orgId,
@@ -264,10 +275,35 @@ const navigate = ($: Current, search: Search, isReplace: boolean) =>
 	Navigate.make({ url: sessionHref($.props.sessionId, search), isReplace })
 
 /** Opening a span is a step Back may undo; moving the popover or closing it is not. */
-const selectSpan = ($: Current, spanId: string | undefined) =>
-	$.evolve({ revealedSpanId: null }).run(
+const selectSpan = ($: Current, spanId: string | undefined, patch: Partial<SessionModel> = {}) =>
+	$.evolve({ revealedSpanId: null, ...patch }).run(
 		navigate($, { ...$.props.search, span: spanId }, $.props.search.span !== undefined),
 	)
+
+/** The open view's lists, a fresh start when the model kept another view's. */
+const listsHere = ($: Current) => listsOf($.model.lists, viewOf($.props.search.view))
+
+const evolveLists = ($: Current, f: (lists: ListsState) => ListsState) => $.evolve({ lists: f(listsHere($)) })
+
+const pressedSpanKey = ($: Current, key: SpanKey) => {
+	const data = dataOf($.queries, $.model)
+	const lists = listsHere($)
+	switch (key) {
+		case "Next":
+		case "Previous":
+			return data === undefined
+				? $.model
+				: $.evolve({
+						lists: moveCursor(lists, waterfallRowsOf($.model, data), key === "Next" ? 1 : -1),
+					})
+		case "Open":
+			return lists.focusedSpanId === null ? $.model : selectSpan($, lists.focusedSpanId)
+		case "Escape":
+			return $.props.search.span !== undefined
+				? selectSpan($, undefined)
+				: $.evolve({ lists: { ...lists, focusedSpanId: null } })
+	}
+}
 
 const pickView = ($: Current, view: string) =>
 	view === viewOf($.props.search.view)
@@ -283,6 +319,21 @@ const VIEW_KEYS = new Map<string, SessionView>([
 	["3", "flow"],
 	["4", "transcript"],
 ])
+
+const SPAN_KEYS = new Map<string, SpanKey>([
+	["j", "Next"],
+	["J", "Next"],
+	["ArrowDown", "Next"],
+	["k", "Previous"],
+	["K", "Previous"],
+	["ArrowUp", "Previous"],
+	["Enter", "Open"],
+	["Escape", "Escape"],
+])
+
+const isInteractiveTarget = (target: unknown): boolean =>
+	target instanceof HTMLElement &&
+	target.closest("button, a, [role='button'], [role='menuitem'], [role='option']") !== null
 
 export const makeSessionPage = () =>
 	SessionDef.make({
@@ -306,6 +357,17 @@ export const makeSessionPage = () =>
 				more: { key: "", firstCursor: null, requests: [], status: "loading" },
 				scoresAttempt: 0,
 				stamped: null,
+				lists: listsOf(
+					{
+						view: "",
+						waterfallWindow: emptyWindow,
+						transcriptWindow: emptyWindow,
+						focusedSpanId: null,
+						scroll: null,
+						landed: false,
+					},
+					viewOf($.props.search.view),
+				),
 			}),
 		update: {
 			LandedFirstPage: ($, { nextCursor }) => {
@@ -347,6 +409,23 @@ export const makeSessionPage = () =>
 				$.evolve({ copy: { ...$.model.copy, status: isCopied ? "copied" : "error" } }).run(
 					WaitSessionCopyHold.make({ generation: $.model.copy.generation }),
 				),
+			ChangedWaterfallWindow: ($, { window }) =>
+				evolveLists($, (lists) => ({ ...lists, waterfallWindow: window })),
+			ChangedTranscriptWindow: ($, { window }) =>
+				evolveLists($, (lists) => ({ ...lists, transcriptWindow: window })),
+			ClickedWaterfallSpan: ($, { spanId }) =>
+				selectSpan($, $.props.search.span === spanId ? undefined : spanId, {
+					lists: { ...listsHere($), focusedSpanId: spanId },
+				}),
+			PressedSpanKey: ($, { key }) => pressedSpanKey($, key),
+			SpentLanding: ($, { view, spanId }) => {
+				const data = dataOf($.queries, $.model)
+				if (data === undefined || view !== viewOf($.props.search.view)) return $.model
+				const landing = landingOf({ model: $.model, props: $.props, data }, view)
+				return landing === undefined || landing.spanId !== spanId
+					? $.model
+					: $.evolve({ lists: landed(listsHere($), landing, view === "trace") })
+			},
 			ElapsedCopyHold: ($, { generation }) =>
 				generation === $.model.copy.generation
 					? $.evolve({ copy: { status: "idle", generation } })
@@ -362,7 +441,34 @@ export const makeSessionPage = () =>
 				: AsyncResult.isFailure(first)
 					? "Error"
 					: "Loading…"
+			const view = viewOf($.props.search.view)
+			const data = dataOf($.queries, $.model)
+			const landing =
+				data === undefined ? undefined : landingOf({ model: $.model, props: $.props, data }, view)
+			const isWaterfall = view === "trace" && hasViews
 			return [
+				// The landing the view drew becomes the view's own cursor and scroll.
+				landing !== undefined &&
+					Subscription.make(
+						"agent-session-landing",
+						`${view}|${landing.spanId}|${landing.index}`,
+						() =>
+							Stream.make(
+								Msg.SpentLanding({ view, spanId: landing.spanId, index: landing.index }),
+							),
+					),
+				// The waterfall's keyboard cursor: suspended while a dialog owns the keyboard.
+				isWaterfall &&
+					HtmlSubscription.onDocument("keydown", ({ key, editable, meta, ctrl, alt, shift }) => {
+						const spanKey = SPAN_KEYS.get(key)
+						if (spanKey === undefined || meta || ctrl || alt || editable || isDialogOpen())
+							return undefined
+						if ((spanKey === "Next" || spanKey === "Previous") && shift) return undefined
+						// A keydown lands on the focused element: Enter on a control is the control's.
+						if (spanKey === "Open" && isInteractiveTarget(document.activeElement))
+							return undefined
+						return Msg.PressedSpanKey({ key: spanKey })
+					}),
 				reportBreadcrumbs([
 					{
 						label: "Agent sessions",

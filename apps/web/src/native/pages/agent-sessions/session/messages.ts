@@ -7,6 +7,27 @@ import { Schema } from "effect"
 import { AgentSessionSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { SpanScope } from "../../../queries/agent-session"
+import { VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
+
+export const ScrollRequest = Schema.Struct({
+	seq: Schema.Number,
+	index: Schema.Number,
+	align: Schema.Literals(["auto", "center"]),
+	reveal: Schema.Boolean,
+})
+export type ScrollRequest = typeof ScrollRequest.Type
+
+/** The open view's lists: their windows, the waterfall's cursor, a scroll they should make, and
+ *  whether the `?span=` landing was spent. Kept for `view`; another view starts fresh. */
+export const ListsState = Schema.Struct({
+	view: Schema.String,
+	waterfallWindow: VirtualWindow,
+	transcriptWindow: VirtualWindow,
+	focusedSpanId: Schema.NullOr(Schema.String),
+	scroll: Schema.NullOr(ScrollRequest),
+	landed: Schema.Boolean,
+})
+export type ListsState = typeof ListsState.Type
 
 export const SessionProps = nativePageProps({ sessionId: Schema.String, search: AgentSessionSearch })
 export type SessionProps = typeof SessionProps.Type
@@ -75,6 +96,7 @@ export const SessionModel = Schema.Struct({
 	scoresAttempt: Schema.Number,
 	/** The URL the window was stamped into, once. */
 	stamped: Schema.NullOr(Schema.String),
+	lists: ListsState,
 })
 export type SessionModel = typeof SessionModel.Type
 
@@ -108,5 +130,12 @@ export const SessionMessage = UiSchema.TaggedEnum({
 	ClickedCopyId: { text: Schema.String },
 	CompletedCopyId: { isCopied: Schema.Boolean },
 	ElapsedCopyHold: { generation: Schema.Number },
+	ChangedWaterfallWindow: { window: VirtualWindow },
+	ChangedTranscriptWindow: { window: VirtualWindow },
+	/** A waterfall row: the cursor moves onto it and the span opens, or closes if it was open. */
+	ClickedWaterfallSpan: { spanId: Schema.String },
+	PressedSpanKey: { key: Schema.Literals(["Next", "Previous", "Open", "Escape"]) },
+	/** The `?span=` landing was drawn: the cursor and scroll it asked for are now the view's own. */
+	SpentLanding: { view: Schema.String, spanId: Schema.String, index: Schema.Number },
 })
 export type SessionMessage = typeof SessionMessage.Type

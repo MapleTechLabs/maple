@@ -19,6 +19,7 @@ const HELD = new Set([
 	"overview",
 	"overview-clean",
 	"overview-capture-off",
+	"trace",
 ])
 
 describe("agent session parity", () => {
