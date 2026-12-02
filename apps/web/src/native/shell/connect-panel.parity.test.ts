@@ -5,7 +5,7 @@
 import { Html } from "@effect/ui/html"
 import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
 import * as FoldkitPopover from "@maple/views/ui/popover"
-import { Array as Arr, Layer, Schema } from "effect"
+import { Array as Arr, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Foldkit from "../../shell/connect-panel"
 import * as FoldkitView from "../../shell/connect-panel-view"
@@ -15,20 +15,20 @@ import { initialAgent } from "../pages/onboarding/quick-start/agent-messages"
 import { ConnectPopover } from "./ConnectPanel"
 import { type ConnectBody, ConnectPanelContent } from "./connect-panel-view"
 
-const foldkitModel = (body: ConnectBody | null): Foldkit.Model => ({
-	...Foldkit.init(),
-	popover: FoldkitPopover.init(Foldkit.POPOVER_ID, { align: "end", isOpen: body !== null }),
-	...(body === null
-		? {}
-		: {
-				orgId: "org_1",
-				keys: body.keys,
-				services: body.services,
-				isOverviewFailed: body.isOverviewFailed,
-				isPublicKeyVisible: body.isPublicKeyVisible,
-				isPrivateKeyVisible: body.isPrivateKeyVisible,
-			}),
-})
+const foldkitModel = (body: ConnectBody | null): Foldkit.Model => {
+	const popover = FoldkitPopover.init(Foldkit.POPOVER_ID, { align: "end", isOpen: body !== null })
+	if (body === null) return { ...Foldkit.init(), popover }
+	return {
+		...Foldkit.init(),
+		popover,
+		orgId: "org_1",
+		keys: body.keys,
+		services: body.services,
+		isOverviewFailed: body.isOverviewFailed,
+		isPublicKeyVisible: body.isPublicKeyVisible,
+		isPrivateKeyVisible: body.isPrivateKeyVisible,
+	}
+}
 
 const foldkit = (body: ConnectBody | null) =>
 	foldkitHtml<Foldkit.Message>((h) =>
@@ -60,7 +60,10 @@ const Probe = Html.component({
 	init: () => ({}),
 	update: ($) => $.model,
 	view: (h) => {
-		const body = CONNECT_STATES.find((state) => state.name === h.props.state)?.body ?? null
+		const body = Option.match(
+			Arr.findFirst(CONNECT_STATES, (state) => state.name === h.props.state),
+			{ onNone: () => null, onSome: (state) => state.body },
+		)
 		return ConnectPopover(
 			h,
 			{ open: body !== null, onOpenChange: (open) => (open ? "open" : "close") },

@@ -191,50 +191,48 @@ const InstallAction = <M>(h: Html.H<M>, href: string, label: string) =>
 
 /** Each client's fastest way to add Maple, the endpoint for any other. */
 const McpCard = <M>(h: Html.H<M>) =>
-	h.div
-		.class("space-y-2")
-		.children(
-			HStack(h, { gap: "2", align: "baseline", justify: "between" }).children(
-				Eyebrow(h, { variant: "label" }, ["Connect your own agent · MCP"]),
-				TextLink(h, {
-					href: settingsHref("mcp"),
-					tone: "muted",
-					size: "xs",
-					className: "shrink-0",
-				}).children("All clients", Icon(h, "ArrowRightIcon", { size: 12 })),
-			),
-			Panel(h, { tone: "muted" }).children(
-				DividedList(h, { as: "ul", bordered: false }).children(
-					ClientRow(
-						h,
-						{ name: "ClaudeIcon", className: "text-brand-claude" },
-						"Claude Code",
-						CopyAction(h, "connect-mcp-command", MCP_COMMAND, "Claude Code command"),
-					),
-					ClientRow(
-						h,
-						{ name: "CursorIcon", className: "text-foreground" },
-						"Cursor",
-						InstallAction(h, cursorInstallUrl(MCP_ENDPOINT), "Add to Cursor"),
-					),
-					ClientRow(
-						h,
-						{ name: "VsCodeIcon", className: "text-brand-vscode" },
-						"VS Code",
-						InstallAction(h, vscodeInstallUrl(MCP_ENDPOINT), "Add to VS Code"),
-					),
-					ClientRow(
-						h,
-						{ name: "ConnectionIcon", className: "text-primary" },
-						"Any client",
-						CopyAction(h, "connect-mcp-endpoint", MCP_ENDPOINT, "MCP endpoint"),
-					),
+	h.div.class("space-y-2").children(
+		HStack(h, { gap: "2", align: "baseline", justify: "between" }).children(
+			Eyebrow(h, { variant: "label" }, ["Connect your own agent · MCP"]),
+			TextLink(h, {
+				href: settingsHref("mcp"),
+				tone: "muted",
+				size: "xs",
+				className: "shrink-0",
+			}).children("All clients", Icon(h, "ArrowRightIcon", { size: 12 })),
+		),
+		Panel(h, { tone: "muted" }).children(
+			DividedList(h, { as: "ul", bordered: false }).children(
+				ClientRow(
+					h,
+					{ name: "ClaudeIcon", className: "text-brand-claude" },
+					"Claude Code",
+					CopyAction(h, "connect-mcp-command", MCP_COMMAND, "Claude Code command"),
+				),
+				ClientRow(
+					h,
+					{ name: "CursorIcon", className: "text-foreground" },
+					"Cursor",
+					InstallAction(h, cursorInstallUrl(MCP_ENDPOINT), "Add to Cursor"),
+				),
+				ClientRow(
+					h,
+					{ name: "VsCodeIcon", className: "text-brand-vscode" },
+					"VS Code",
+					InstallAction(h, vscodeInstallUrl(MCP_ENDPOINT), "Add to VS Code"),
+				),
+				ClientRow(
+					h,
+					{ name: "ConnectionIcon", className: "text-primary" },
+					"Any client",
+					CopyAction(h, "connect-mcp-endpoint", MCP_ENDPOINT, "MCP endpoint"),
 				),
 			),
-			Typography(h, { size: "xs", tone: "muted", as: "p", className: "font-prose" }).children(
-				"Your client opens Maple in the browser to approve access.",
-			),
-		)
+		),
+		Typography(h, { size: "xs", tone: "muted", as: "p", className: "font-prose" }).children(
+			"Your client opens Maple in the browser to approve access.",
+		),
+	)
 
 /** The footer's two links share one style. */
 const LINK_CLASS =
