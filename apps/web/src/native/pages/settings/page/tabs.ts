@@ -22,6 +22,7 @@ import { SETUP_HEALTH_DESCRIPTION, type SetupHealthTab } from "../setup-health/S
 import type { AutomationTab } from "../automation/AutomationTab"
 import type { DataSourcesTab } from "../data-sources/DataSourcesTab"
 import type { IngestionTab } from "../ingestion/IngestionTab"
+import type { DataPlatformTab } from "../data-platform/DataPlatformTab"
 import { AUDIT_LOG_DESCRIPTION } from "../audit-log/view"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
@@ -42,6 +43,7 @@ export type SettingsTabs = Readonly<{
 	automation: typeof AutomationTab
 	dataSources: typeof DataSourcesTab
 	ingestion: typeof IngestionTab
+	dataPlatform: typeof DataPlatformTab
 }>
 
 export type TabContext = Readonly<{

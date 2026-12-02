@@ -184,6 +184,26 @@ import {
 } from "../../../queries/settings-audit"
 import type { BillingTabModel } from "../billing/model"
 import {
+	ApplyClickHouseSchema,
+	DisconnectClickHouse,
+	RefreshDataPlatform,
+	SaveClickHouseConnection,
+	seededDataPlatformTab,
+} from "../data-platform/DataPlatformTab"
+import type { DataPlatformTabModel } from "../data-platform/model"
+import {
+	ReadClickHouseApplyStatus,
+	ReadClickHouseSchemaDiff,
+	ReadClickHouseSettings,
+	ReadWarehouseTotals,
+	type WarehouseTotals,
+} from "../../../queries/settings-data-platform"
+import type {
+	OrgClickHouseApplySchemaStatus,
+	OrgClickHouseSchemaDiffResponse,
+	OrgClickHouseSettingsResponse,
+} from "@maple/domain/http"
+import {
 	ApplyRecommendation,
 	DeleteIngestRule,
 	DeleteMapping,
@@ -271,6 +291,11 @@ export type SettingsAnswers = Readonly<{
 	ingestRuleSuggestions?: Answer<V2IngestRuleSuggestions> | undefined
 	attributeKeys?: Answer<ReadonlyArray<string>> | undefined
 	quickStart?: QuickStartState | undefined
+	/** The Data platform tab's reads; each never answers unless given. */
+	clickHouseSettings?: Answer<OrgClickHouseSettingsResponse> | undefined
+	clickHouseDiff?: Answer<OrgClickHouseSchemaDiffResponse> | undefined
+	clickHouseApplyStatus?: Answer<OrgClickHouseApplySchemaStatus> | undefined
+	warehouseTotals?: Answer<WarehouseTotals> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -448,6 +473,14 @@ const fixtureData = (answers: SettingsAnswers) =>
 		MoveIngestRules.toLayer(() => Effect.never),
 		DeleteIngestRule.toLayer(() => Effect.never),
 		SaveAttributeMapping.toLayer(() => Effect.never),
+		ReadClickHouseSettings.toLayer(() => answers.clickHouseSettings ?? Effect.never),
+		ReadClickHouseSchemaDiff.toLayer(() => answers.clickHouseDiff ?? Effect.never),
+		ReadClickHouseApplyStatus.toLayer(() => answers.clickHouseApplyStatus ?? Effect.never),
+		ReadWarehouseTotals.toLayer(() => answers.warehouseTotals ?? Effect.never),
+		RefreshDataPlatform.toLayer(() => Effect.void),
+		SaveClickHouseConnection.toLayer(() => Effect.never),
+		DisconnectClickHouse.toLayer(() => Effect.never),
+		ApplyClickHouseSchema.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -488,6 +521,7 @@ export type SettingsSeeds = Readonly<{
 	groupingRules?: Partial<GroupingRulesModel> | undefined
 	dataSources?: Partial<DataSourcesTabModel> | undefined
 	ingestion?: Partial<IngestionTabModel> | undefined
+	dataPlatform?: Partial<DataPlatformTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -508,6 +542,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			automation: seededAutomationTab(seeds.automation ?? {}, seeds.groupingRules ?? {}),
 			dataSources: seededDataSourcesTab(seeds.dataSources ?? {}),
 			ingestion: seededIngestionTab(seeds.ingestion ?? {}),
+			dataPlatform: seededDataPlatformTab(seeds.dataPlatform ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

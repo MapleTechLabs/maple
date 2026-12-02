@@ -662,7 +662,7 @@ const schemaSection = (h: H, model: Model, settings: OrgClickHouseSettingsRespon
 				confirmLabel: "Apply schema",
 				onConfirm: Message.ClickedConfirmApply(),
 				isPending: model.isStarting,
-				...(plan !== null && { body: [planList(h, plan)] }),
+				...(plan !== null && { children: [planList(h, plan)] }),
 			}),
 		],
 	)

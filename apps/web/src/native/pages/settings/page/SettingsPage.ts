@@ -39,6 +39,7 @@ import { Screen as DataSourcesScreen } from "../data-sources/model"
 import { connectButton as DataSourcesConnect } from "../data-sources/view-list"
 import { ListDataSources } from "../../../queries/settings-data-sources"
 import { IngestionTab, ingestionTabLayers } from "../ingestion/IngestionTab"
+import { DataPlatformTab, dataPlatformTabLayers } from "../data-platform/DataPlatformTab"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -325,6 +326,13 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "data-platform":
+						return h.keepAlive((s) =>
+							tabs.dataPlatform(s, {
+								key: "data-platform",
+								props: { orgId, nowMs: model.nowMs, timeZone },
+							}),
+						)
 					case "ingestion":
 						return h.keepAlive((s) =>
 							tabs.ingestion(s, {
@@ -517,6 +525,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	automation: AutomationTab,
 	dataSources: DataSourcesTab,
 	ingestion: IngestionTab,
+	dataPlatform: DataPlatformTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -536,6 +545,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...auditLogTabLayers,
 		...aiTabLayers,
 		...ingestionTabLayers,
+		...dataPlatformTabLayers,
 		...retentionTabLayers,
 		...setupHealthTabLayers,
 		...automationTabLayers,
