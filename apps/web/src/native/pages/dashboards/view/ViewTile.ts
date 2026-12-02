@@ -40,6 +40,8 @@ export const ViewTileProps = Schema.Struct({
 	/** What the tile asked for; `null` until it is revealed. */
 	gate: Schema.NullOr(WidgetGate),
 	sparkGate: Schema.NullOr(WidgetGate),
+	/** The refresh generation: a Reload or tick reads a window again even when its key is unchanged. */
+	generation: Schema.Number,
 	isEdit: Schema.Boolean,
 	grants: Schema.Array(Policy.PermissionName),
 	/** The "Move to" targets, while editing. */
@@ -61,6 +63,8 @@ export const ViewTileModel = Schema.Struct({
 	sparklineChart: Chart.Model,
 	tableSort: TableSort,
 	isDetailsOpen: Schema.Boolean,
+	/** The widget menu is open: the header stays visible while it is. */
+	isMenuOpen: Schema.Boolean,
 })
 
 export const ViewTileMessage = UiSchema.TaggedEnum({
@@ -68,6 +72,7 @@ export const ViewTileMessage = UiSchema.TaggedEnum({
 	GotSparklineChartMessage: { message: Chart.Message },
 	ClickedSortColumn: { field: Schema.String, isText: Schema.Boolean },
 	ChangedDetailsOpen: { open: Schema.Boolean },
+	ChangedMenuOpen: { open: Schema.Boolean },
 	/** A menu pick (edit, clone, alert, embed, delete, or a "Move to" value). */
 	PickedAction: { value: Schema.String },
 	ClickedNarrowRange: {},
@@ -83,7 +88,9 @@ export const ViewTileEvents = UiSchema.TaggedEnum({
 })
 export type ViewTileEvents = typeof ViewTileEvents.Type
 
-const requestOf = (gate: ViewTileProps["gate"]) => (gate?._tag === "Request" ? gate.request : undefined)
+/** The gate's request at this generation; while it reads, the query keeps showing the last answer. */
+const argsOf = (gate: ViewTileProps["gate"], generation: number) =>
+	gate?._tag === "Request" ? { ...gate.request, generation } : undefined
 
 const ViewTileDef = Html.component({
 	name: "DashboardViewTile",
@@ -94,11 +101,11 @@ const ViewTileDef = Html.component({
 	queries: {
 		data: {
 			query: ReadTemplateTile,
-			args: ({ props }: { readonly props: ViewTileProps }) => requestOf(props.gate),
+			args: ({ props }: { readonly props: ViewTileProps }) => argsOf(props.gate, props.generation),
 		},
 		spark: {
 			query: ReadTemplateTile,
-			args: ({ props }: { readonly props: ViewTileProps }) => requestOf(props.sparkGate),
+			args: ({ props }: { readonly props: ViewTileProps }) => argsOf(props.sparkGate, props.generation),
 		},
 	},
 })
@@ -202,10 +209,12 @@ export const menuEntriesOf = (props: ViewTileProps): ReadonlyArray<MenuEntry<Msg
 	]
 }
 
-const pickedOf = (event: MenuEvents): Msg | undefined =>
+const menuEventOf = (event: MenuEvents): Msg | undefined =>
 	event._tag === "SelectedItem" || event._tag === "SelectedSubmenuItem"
 		? ViewTileMessage.PickedAction({ value: event.value })
-		: undefined
+		: event._tag === "ChangedOpen"
+			? ViewTileMessage.ChangedMenuOpen({ open: event.open })
+			: undefined
 
 /** The tile's "Widget actions" kebab. */
 const WidgetMenu = (h: H, props: ViewTileProps) => {
@@ -217,8 +226,9 @@ const WidgetMenu = (h: H, props: ViewTileProps) => {
 			id: `dashboard-widget-menu-${props.widget.id}`,
 			align: "end",
 			initialOpen: props.isMenuInitiallyOpen,
+			reportsOpen: true,
 		},
-		onEmit: pickedOf,
+		onEmit: menuEventOf,
 		view: (menu) =>
 			MenuView(h, menu, {
 				entries,
@@ -246,6 +256,7 @@ export const ViewTile = ViewTileDef.make({
 			sparklineChart: Chart.init(),
 			tableSort: { key: null, dir: "desc" },
 			isDetailsOpen: false,
+			isMenuOpen: $.props.isMenuInitiallyOpen,
 		}),
 	update: {
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
@@ -254,6 +265,7 @@ export const ViewTile = ViewTileDef.make({
 		ClickedSortColumn: ($, { field, isText }) =>
 			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
 		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),
+		ChangedMenuOpen: ($, { open }) => $.evolve({ isMenuOpen: open }),
 		PickedAction: ($, { value }) => $.emit(ViewTileEvents.PickedAction({ value })),
 		ClickedNarrowRange: ($) => $.emit(ViewTileEvents.NarrowedRange()),
 		ClickedReloadPage: ($) => $.emit(ViewTileEvents.RequestedReloadPage()),
@@ -277,7 +289,7 @@ export const ViewTile = ViewTileDef.make({
 				state: dataStateOf(slotsOf(props.gate, h.queries.data), widget, props.gate),
 				isEdit: props.isEdit,
 				menu: WidgetMenu(h, props),
-				isMenuOpen: props.isMenuInitiallyOpen,
+				isMenuOpen: model.isMenuOpen,
 				hasGrip: true,
 				configure: props.isEdit ? ViewTileMessage.PickedAction({ value: "edit" }) : null,
 				chart: model.chart,

@@ -1,11 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
+import { Array as Arr, Option } from "effect"
 import { ReconnectOrgCollections } from "../../../app-requests"
-import { documentOf, type TileSlot, type ViewDef, type ViewModel, writeGateOf } from "./def"
+import { documentOf, shownDocumentOf, type TileSlot, type ViewDef, type ViewModel, writeGateOf } from "./def"
 import { cancelStaleMoves } from "./gestures"
 import { CompleteViewReloadSpin, ReadViewClock, ReloadViewPage } from "./messages"
-import { slotOf } from "./plan"
+import { planContextOf, slotOf, tilePlanOf, timeRangeOf } from "./plan"
 import { gridUpdate } from "./update-grid"
 import { historyUpdate } from "./update-history"
 import { sectionUpdate } from "./update-sections"
@@ -21,6 +22,27 @@ const withSlot = (model: ViewModel, widgetId: string, patch: Partial<TileSlot>):
 	...model.tiles,
 	[widgetId]: { ...slotOf(model, widgetId), ...patch },
 })
+
+/** A tile that left the viewport keeps the plan it shows; a Reload or tick passes it by. */
+const hide = ($: $, widgetId: string) => {
+	const slot = slotOf($.model, widgetId)
+	const document = shownDocumentOf($.model, $.queries)
+	const widget =
+		document === null
+			? undefined
+			: Option.getOrUndefined(Arr.findFirst(document.widgets, (candidate) => candidate.id === widgetId))
+	if (!slot.isRevealed || slot.held !== undefined || document === null || widget === undefined)
+		return $.model
+	const isEditing = writeGateOf($.props, $.model, $.queries).isEditing
+	const ctx = planContextOf(
+		$.props,
+		$.model,
+		document,
+		timeRangeOf($.props, document, isEditing),
+		$.model.variableOptions,
+	)
+	return $.evolve({ tiles: withSlot($.model, widgetId, { held: tilePlanOf(ctx, $.model, slot, widget) }) })
+}
 
 /** A new clock and the Reload spinner; a Reload also unsnaps the window, a tick keeps it snapped. */
 const reload = ($: $, clockRead: "AutoRefresh" | "Reload") => {
@@ -55,10 +77,13 @@ export const update: Impl["update"] = {
 		slotOf($.model, widgetId).widthPx === widthPx
 			? $.model
 			: $.evolve({ tiles: withSlot($.model, widgetId, { widthPx }) }),
-	RevealedTile: ($, { widgetId }) =>
-		slotOf($.model, widgetId).isRevealed
+	RevealedTile: ($, { widgetId }) => {
+		const { held, ...slot } = slotOf($.model, widgetId)
+		return slot.isRevealed && held === undefined
 			? $.model
-			: $.evolve({ tiles: withSlot($.model, widgetId, { isRevealed: true }) }),
+			: $.evolve({ tiles: { ...$.model.tiles, [widgetId]: { ...slot, isRevealed: true } } })
+	},
+	HidTile: ($, { widgetId }) => hide($, widgetId),
 	ClickedNarrowRange: ($, { widgetId }) =>
 		$.evolve({ tiles: withSlot($.model, widgetId, { isNarrowed: true }) }),
 	ClickedReload: ($) => reload($, "Reload"),

@@ -14,7 +14,7 @@ import {
 import { type OptionsSlots, planVariablesOf } from "../../../../page/dashboards/kit/variables"
 import { planWidget, type WidgetGate } from "../../../../page/dashboards/kit/widget-data"
 import { timeRangeFromSearch, variableValuesFromSearch } from "../../../../route/dashboard-controls"
-import type { TileSlot, ViewModel, ViewProps } from "./def"
+import type { TilePlan, TileSlot, ViewModel, ViewProps } from "./def"
 
 type Widget = DashboardDocument["widgets"][number]
 
@@ -124,3 +124,14 @@ export const sparkGateOf = (ctx: PlanContext, slot: TileSlot, widget: Widget): W
 		variables: ctx.variables,
 	})
 }
+
+/**
+ * What a tile reads now: the plan it held when it left the viewport, else its gates against the
+ * current clock, tagged with the refresh generation so a Reload or tick reads a same-key window again.
+ */
+export const tilePlanOf = (ctx: PlanContext, model: ViewModel, slot: TileSlot, widget: Widget): TilePlan =>
+	slot.held ?? {
+		gate: gateOf(ctx, slot, widget),
+		sparkGate: sparkGateOf(ctx, slot, widget),
+		generation: model.refreshVersion,
+	}

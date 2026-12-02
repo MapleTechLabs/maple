@@ -9,7 +9,7 @@ import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { Array as Arr, Option, Schema } from "effect"
-import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
+import { WidgetFailure, WidgetGate } from "../../../../page/dashboards/kit/widget-data"
 import { Access } from "../../../../page/dashboards/view/share"
 import type { VersionRow } from "../../../../page/dashboards/view/history"
 import { AsyncResult } from "effect/reactivity"
@@ -34,11 +34,21 @@ const SectionTarget = Schema.Struct({ sectionId: Schema.String, tabId: Schema.St
 export const ViewProps = nativePageProps({ dashboardId: Schema.String, search: DashboardSearch })
 export type ViewProps = typeof ViewProps.Type
 
+/** What a tile reads: its gates and the refresh generation they were planned on. */
+export const TilePlan = Schema.Struct({
+	gate: Schema.NullOr(WidgetGate),
+	sparkGate: Schema.NullOr(WidgetGate),
+	generation: Schema.Number,
+})
+export type TilePlan = typeof TilePlan.Type
+
 /** One tile: revealed once in view, its quantized width, and the viewer's narrowing. */
 export const TileSlot = Schema.Struct({
 	isRevealed: Schema.Boolean,
 	widthPx: Schema.NullOr(Schema.Number),
 	isNarrowed: Schema.optionalKey(Schema.Boolean),
+	/** Scrolled out of view: the plan it last read, kept until it is back, so refreshes skip it. */
+	held: Schema.optionalKey(TilePlan),
 })
 export type TileSlot = typeof TileSlot.Type
 

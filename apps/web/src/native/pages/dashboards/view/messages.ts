@@ -17,6 +17,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	MeasuredGrid: { width: Schema.Number },
 	MeasuredTile: { widgetId: Schema.String, widthPx: Schema.Number },
 	RevealedTile: { widgetId: Schema.String },
+	/** A revealed tile left the viewport: it keeps what it shows and skips refreshes. */
+	HidTile: { widgetId: Schema.String },
 	ClickedNarrowRange: { widgetId: Schema.String },
 	ClickedReload: {},
 	/** One auto-refresh tick: a new snapped clock for every tile. */
@@ -164,12 +166,15 @@ const quantizeWidthPx = (widthPx: number): number | undefined =>
 		? undefined
 		: Math.max(WIDTH_STEP_PX, Math.floor(widthPx / WIDTH_STEP_PX) * WIDTH_STEP_PX)
 
-/** What a tile's watcher saw: its quantized width, or that it came into view. */
-export type TileSight = Readonly<{ _tag: "Width"; widthPx: number }> | Readonly<{ _tag: "Revealed" }>
+/** What a tile's watcher saw: its quantized width, that it came into view, or that it left. */
+export type TileSight =
+	| Readonly<{ _tag: "Width"; widthPx: number }>
+	| Readonly<{ _tag: "Revealed" }>
+	| Readonly<{ _tag: "Hidden" }>
 
 /**
  * A tile's quantized width now and on every resize, and that it came within 200 px of the viewport
- * for 200 ms. Once revealed a tile keeps its data; leaving the viewport is not reported.
+ * for 200 ms, and that it left again (it keeps its data, and its refreshes wait until it is back).
  */
 export const WatchViewTile = Mount.makeStream("WatchDashboardViewTile", {}, (element: Element) =>
 	Stream.callback<TileSight>((queue) =>
@@ -197,6 +202,8 @@ export const WatchViewTile = Mount.makeStream("WatchDashboardViewTile", {}, (ele
 						} else if (!isIntersecting) {
 							window.clearTimeout(reveal.timer)
 							reveal.timer = 0
+							if (reveal.isShown) Queue.offerUnsafe(queue, { _tag: "Hidden" })
+							reveal.isShown = false
 						}
 					},
 					{ rootMargin: "200px" },

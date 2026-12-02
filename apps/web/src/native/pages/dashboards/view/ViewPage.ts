@@ -43,7 +43,7 @@ import { HistoryPanel, PreviewBanner, type VersionsState } from "./view-history"
 import type { VersionRow } from "../../../../page/dashboards/view/history"
 import { WidgetPicker } from "./view-picker"
 import { ReadShareOrigin, RestoreBoardVersion, WriteBoardShare } from "./share-writes"
-import { viewerTimeRangeOf, gateOf, planContextOf, slotOf, sparkGateOf, timeRangeOf, windowOf } from "./plan"
+import { viewerTimeRangeOf, planContextOf, slotOf, tilePlanOf, timeRangeOf, windowOf } from "./plan"
 import { VariableSelects } from "./view-variables"
 import { optionsByNameOf } from "../../../../page/dashboards/kit/variables"
 import { update } from "./update"
@@ -102,13 +102,14 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 	const themeColors = AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null
 	const chartRuntime = chartRuntimeOf(queries)
 	return (widget: Widget) => {
-		const slot = slotOf(model, widget.id)
+		const plan = tilePlanOf(ctx, model, slotOf(model, widget.id), widget)
 		return ViewTile(h, {
 			key: widget.id,
 			props: {
 				widget,
-				gate: gateOf(ctx, slot, widget),
-				sparkGate: sparkGateOf(ctx, slot, widget),
+				gate: plan.gate,
+				sparkGate: plan.sparkGate,
+				generation: plan.generation,
 				isEdit: gate.isEditing,
 				grants: gate.grants,
 				sections: gate.isEditing ? (document.sections ?? []) : [],

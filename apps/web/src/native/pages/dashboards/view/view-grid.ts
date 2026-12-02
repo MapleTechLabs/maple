@@ -97,7 +97,9 @@ const GridCell = <R>(h: H, ctx: CanvasContext<R>, widget: Widget, item: GridItem
 						Mount.map((sight) =>
 							sight._tag === "Width"
 								? ViewMessage.MeasuredTile({ widgetId: widget.id, widthPx: sight.widthPx })
-								: ViewMessage.RevealedTile({ widgetId: widget.id }),
+								: sight._tag === "Hidden"
+									? ViewMessage.HidTile({ widgetId: widget.id })
+									: ViewMessage.RevealedTile({ widgetId: widget.id }),
 						),
 					),
 				)

@@ -219,3 +219,33 @@ describe("dashboard view: keyboard rearranging", () => {
 			}),
 		))
 })
+
+describe("dashboard view: off-screen tiles", () => {
+	it("a tile out of view keeps its plan through a Reload and reads the new window once back", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(ViewMessage.RevealedTile({ widgetId: "total-errors" }))
+				s.send(ViewMessage.HidTile({ widgetId: "total-errors" }))
+				const held = s.model.tiles["total-errors"]?.held
+				assert.strictEqual(held?.generation, 0)
+				assert.strictEqual(held?.gate?._tag, "Request")
+				s.send(ViewMessage.ClickedReload()).expectExact(ReadViewClock, CompleteViewReloadSpin)
+				s.resolve(ReadViewClock, ViewMessage.ReadClock({ nowMs: VIEW_NOW + 3_600_000 }))
+				s.resolve(CompleteViewReloadSpin, ViewMessage.CompletedReloadSpin({ version: 1 }))
+				assert.deepStrictEqual(s.model.tiles["total-errors"]?.held, held)
+				s.send(ViewMessage.RevealedTile({ widgetId: "total-errors" }))
+				assert.strictEqual(s.model.tiles["total-errors"]?.held, undefined)
+				assert.strictEqual(s.model.tiles["total-errors"]?.isRevealed, true)
+			}),
+		))
+
+	it("an unrevealed tile leaving the viewport holds nothing", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(ViewMessage.HidTile({ widgetId: "total-errors" }))
+				assert.strictEqual(s.model.tiles["total-errors"], undefined)
+			}),
+		))
+})
