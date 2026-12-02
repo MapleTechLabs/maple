@@ -95,6 +95,8 @@ export type RootModel = typeof RootModel.Type
 export const RootMessage = UiSchema.TaggedEnum({
 	/** The URL changed: a link, Back or Forward, or a navigation the root ran. */
 	ChangedUrl: { href: Schema.String },
+	/** Back or Forward moved the URL: a page that blocks leaving holds it. */
+	PoppedUrl: { href: Schema.String },
 	/** An in-app link was clicked (the root pushes it, past the page's guard). */
 	ClickedInternalLink: { href: Schema.String },
 	SucceededCheckSession: { orgId: OrgId },
@@ -114,7 +116,6 @@ export const RootMessage = UiSchema.TaggedEnum({
 	LoadedSessionTimeRange: { orgId: Schema.String, value: SessionTimeRange, nowMs: Schema.Number },
 	WroteSessionTimeRange: { nowMs: Schema.Number },
 	ChangedTimeZonePreference: { timeZone: Schema.String },
-	ChangedMedia: { isMobile: Schema.Boolean, isBelowLg: Schema.Boolean, isBelowSm: Schema.Boolean },
 	GotShellMessage: { message: Shell.Message },
 	GotToastMessage: { message: Toast.Message },
 	GotTooltipMessage: { message: TooltipHost.Message },
