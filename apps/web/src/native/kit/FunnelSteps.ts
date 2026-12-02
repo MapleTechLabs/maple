@@ -28,7 +28,7 @@ import {
 	stepEditOf,
 } from "../../page/kit/funnel-steps"
 import { WhereEditor } from "./WhereEditor"
-import { WhereField } from "./WhereField"
+import { WhereFieldWithoutLookups } from "./WhereField"
 
 // The funnel step builder (Effect UI), as `page/kit/funnel-steps`: an ordered list of steps, each an
 // event name, a page path or (first step only) a session dimension. The owner holds the steps and
@@ -323,7 +323,7 @@ const filterInput = <M>(h: Html.H<M>, options: StepFilterLineOptions<M>) => {
 	const ariaLabel = `Step ${options.index + 1} attribute filter`
 	const isInvalid = options.error !== undefined
 	return options.completes === true
-		? WhereField(h, {
+		? WhereFieldWithoutLookups(h, {
 				key: options.id,
 				props: {
 					...FILTER_INPUT,

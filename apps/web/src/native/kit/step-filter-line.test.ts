@@ -9,7 +9,7 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { StepFilterLine } from "./FunnelSteps"
-import { WhereField, WhereFieldEvents } from "./WhereField"
+import { WhereFieldEvents, WhereFieldWithoutLookups } from "./WhereField"
 
 const Msg = UiSchema.TaggedEnum({
 	Typed: { value: Schema.String },
@@ -62,11 +62,15 @@ describe("a completing step filter", () => {
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(Host, { value: "plan ", completes: true })
 					s.childEmit(
-						WhereField,
+						WhereFieldWithoutLookups,
 						FILTER_ID,
 						WhereFieldEvents.RequestedExpression({ expression: "plan = " }),
 					)
-					s.childEmit(WhereField, FILTER_ID, WhereFieldEvents.PressedEnterWithoutList())
+					s.childEmit(
+						WhereFieldWithoutLookups,
+						FILTER_ID,
+						WhereFieldEvents.PressedEnterWithoutList(),
+					)
 					s.expect(asked).toHaveText("plan = |enter")
 				}),
 			),
