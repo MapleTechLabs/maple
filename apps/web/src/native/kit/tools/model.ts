@@ -1,7 +1,7 @@
 import type * as ToolAnalytics from "@maple/web-data/lib/tool-analytics"
 import { TOOL_METRICS, TOOL_PERCENTILES } from "@maple/web-data/lib/tool-analytics"
 import { Schema, String as Str } from "effect"
-import type { PresetValue } from "../time-controls"
+import type { PresetValue } from "../../../page/kit/time-controls"
 import type { RequestMode } from "@maple/views/data/keyed"
 
 // Schemas for the tool analytics reads (`@maple/web-data/lib/tool-analytics` types), shared by

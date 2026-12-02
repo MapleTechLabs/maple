@@ -18,7 +18,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
-import type { ToolMetric, ToolPercentile, ToolSeriesPoint, ToolTotals } from "../../page/kit/tools/model"
+import type { ToolMetric, ToolPercentile, ToolSeriesPoint, ToolTotals } from "./tools/model"
 import { StatRailItem } from "./StatRail"
 
 // The tool metric strip (Effect UI), as `page/kit/tools/metric-strip`: four stat rail items that

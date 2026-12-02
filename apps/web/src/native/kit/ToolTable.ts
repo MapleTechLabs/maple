@@ -115,7 +115,7 @@ export const ToolTableRow = <M>(h: Html.H<M>, options: ToolTableRowOptions<M>) =
 			}).on("click", options.onClick)
 }
 
-/** A bar scaled against the worst row, and the number; `tone` from `page/kit/tools/table`'s `errorTone`. */
+/** A bar scaled against the worst row, and the number; `tone` from `tools/error-tone`. */
 export const ShareCell = <M>(
 	h: Html.H<M>,
 	options: Readonly<{

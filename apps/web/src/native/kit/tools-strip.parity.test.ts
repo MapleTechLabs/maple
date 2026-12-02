@@ -1,16 +1,29 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { parityDifference } from "@maple/views/parity/render"
-import * as ToggleGroupF from "@maple/views/ui/toggle-group"
+import { effectUiHtml } from "@maple/views/parity/render"
+import { pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { metricStrip } from "../../page/kit/tools/metric-strip"
-import { scopeRow } from "../../page/kit/tools/scope-row"
-import { seriesChart } from "../../page/kit/tools/series-chart"
 import * as Chart from "@maple/views/charts/chart"
 import { failure } from "../pages/agent-sessions/tools/states"
 import { toolsFixtureOf, toolsTotalsOf } from "../pages/agent-sessions/tools/states"
 import { MetricStrip } from "./MetricStrip"
 import { ScopeRow } from "./ScopeRow"
 import { SeriesChart } from "./SeriesChart"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/tools-strip-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const ignore = () => "ignored"
 const selection = {
@@ -42,23 +55,14 @@ describe("metric strip parity", () => {
 			windowLabel: "7d",
 			onSelectMetric: ignore,
 		}
-		expect(
-			await parityDifference(
-				(h) =>
-					metricStrip(h, {
-						...base,
-						percentileToggle: ToggleGroupF.init({ label: "Percentile", values: [percentile] }),
-						toPercentileMessage: ignore,
-					}),
-				(h) =>
-					MetricStrip(h, {
-						...base,
-						percentileHighlight: 0,
-						onPickPercentile: ignore,
-						onArrowPercentile: ignore,
-					}),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			MetricStrip(h, {
+				...base,
+				percentileHighlight: 0,
+				onPickPercentile: ignore,
+				onArrowPercentile: ignore,
+			}),
+		)
 	})
 })
 
@@ -79,12 +83,7 @@ describe("scope row parity", () => {
 			onRemove: ignore,
 			onClearAll: "clear",
 		}
-		expect(
-			await parityDifference(
-				(h) => scopeRow(h, options),
-				(h) => ScopeRow(h, options),
-			),
-		).toBeNull()
+		await expectHeld((h) => ScopeRow(h, options))
 	})
 })
 
@@ -113,11 +112,6 @@ describe("series chart parity", () => {
 			timeZone: "UTC",
 			...patch,
 		}
-		expect(
-			await parityDifference(
-				(h) => seriesChart(h, inputs, Chart.init(), ignore),
-				(h) => SeriesChart(h, { ...inputs, chart: Chart.init(), onChart: ignore }),
-			),
-		).toBeNull()
+		await expectHeld((h) => SeriesChart(h, { ...inputs, chart: Chart.init(), onChart: ignore }))
 	})
 })

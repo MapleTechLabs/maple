@@ -29,7 +29,7 @@ import {
 	selectedPercentile,
 	type ToolPercentile,
 	type ToolSeriesPoint,
-} from "../../../../page/kit/tools/model"
+} from "../../../kit/tools/model"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { MetricStrip, MetricStripLoading } from "../../../kit/MetricStrip"
 import { ScopeRow } from "../../../kit/ScopeRow"

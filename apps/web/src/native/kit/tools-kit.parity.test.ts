@@ -1,20 +1,31 @@
 // @effect-diagnostics experimentalApiUsage:off
 import * as Chart from "@maple/views/charts/chart"
-import { parityDifference } from "@maple/views/parity/render"
-import { Array as Arr } from "effect"
+import { effectUiHtml } from "@maple/views/parity/render"
+import { Array as Arr, pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { metricStripLoading, selectableTile } from "../../page/kit/tools/metric-strip"
-import { toolSpark, volumeSparkCell } from "../../page/kit/tools/spark"
-import { toolPlotView } from "../../page/kit/tools/series-chart"
-import { errorTone, shareCell } from "../../page/kit/tools/table"
-import { facetSelect, initFacetSelect, toolFilterToolbar } from "../../page/kit/tools/toolbar"
-import type { HtmlBuilder } from "foldkit/html"
 import type { Html } from "@effect/ui/html"
 import { MetricStripLoading, SelectableTile } from "./MetricStrip"
 import { ToolSpark, VolumeSparkCell } from "./ToolSpark"
 import { ToolPlot } from "./ToolPlot"
 import { ShareCell } from "./ToolTable"
+import { errorTone } from "./tools/error-tone"
 import { FacetSelect, ToolToolbar } from "./ToolToolbar"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/tools-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const ignore = () => "ignored"
 
@@ -25,12 +36,7 @@ describe("tool spark parity", () => {
 		["more than 24 buckets", Arr.range(1, 30)],
 	] as const)("the Volume cell over %s", async (_, values) => {
 		const options = { chartId: "spark-1", values, color: "rgb(1, 2, 3)" }
-		expect(
-			await parityDifference(
-				(h) => volumeSparkCell(h, { ...options, toMessage: ignore }),
-				(h) => VolumeSparkCell(h, { ...options, onMessage: ignore }),
-			),
-		).toBeNull()
+		await expectHeld((h) => VolumeSparkCell(h, { ...options, onMessage: ignore }))
 	})
 
 	it("a bare spark, unframed when empty", async () => {
@@ -41,23 +47,13 @@ describe("tool spark parity", () => {
 			className: "h-4",
 			fillOpacity: [0.3, 0] as const,
 		}
-		expect(
-			await parityDifference(
-				(h) => toolSpark(h, { ...options, toMessage: ignore }),
-				(h) => ToolSpark(h, { ...options, onMessage: ignore }),
-			),
-		).toBeNull()
+		await expectHeld((h) => ToolSpark(h, { ...options, onMessage: ignore }))
 	})
 })
 
 describe("metric strip parity", () => {
 	it("the loading strip", async () => {
-		expect(
-			await parityDifference(
-				(h) => metricStripLoading(h),
-				(h) => MetricStripLoading(h),
-			),
-		).toBeNull()
+		await expectHeld((h) => MetricStripLoading(h))
 	})
 
 	const tile = {
@@ -70,34 +66,19 @@ describe("metric strip parity", () => {
 
 	it("a selected tile with a subline and a label", async () => {
 		const options = { ...tile, isSelected: true, ariaLabel: "P90 duration" }
-		expect(
-			await parityDifference(
-				(h) => selectableTile(h, { ...options, subline: h.span([], ["p90 120ms"]) }),
-				(h) => SelectableTile(h, { ...options, subline: h.span.children("p90 120ms") }),
-			),
-		).toBeNull()
+		await expectHeld((h) => SelectableTile(h, { ...options, subline: h.span.children("p90 120ms") }))
 	})
 
 	it("an unselected tile with no subline", async () => {
 		const options = { ...tile, isSelected: false, subline: null }
-		expect(
-			await parityDifference(
-				(h) => selectableTile(h, options),
-				(h) => SelectableTile(h, options),
-			),
-		).toBeNull()
+		await expectHeld((h) => SelectableTile(h, options))
 	})
 })
 
 describe("share cell parity", () => {
 	it.each([0, 0.004, 0.08, 0.4])("an error rate of %s", async (rate) => {
 		const options = { ratio: rate, max: 0.4, label: `${rate * 100}%`, tone: errorTone(rate) }
-		expect(
-			await parityDifference(
-				(h) => shareCell(h, options),
-				(h) => ShareCell(h, options),
-			),
-		).toBeNull()
+		await expectHeld((h) => ShareCell(h, options))
 	})
 })
 
@@ -127,19 +108,7 @@ describe("tool plot parity", () => {
 			theme: { "--primary": "rgb(1, 2, 3)" },
 			timeZone: "UTC",
 		}
-		expect(
-			await parityDifference(
-				(h) =>
-					h.submodel({
-						slotId: "mcp-plot",
-						model: Chart.init(),
-						view: toolPlotView,
-						viewInputs: inputs,
-						toParentMessage: ignore,
-					}),
-				(h) => ToolPlot(h, { ...inputs, model: Chart.init(), onMessage: ignore }),
-			),
-		).toBeNull()
+		await expectHeld((h) => ToolPlot(h, { ...inputs, model: Chart.init(), onMessage: ignore }))
 	})
 })
 
@@ -148,18 +117,6 @@ describe("tool toolbar parity", () => {
 		{ name: "curl", count: 279 },
 		{ name: "Claude Code", count: 95 },
 	]
-	const foldkitSelect = (h: HtmlBuilder<unknown>, value: string | undefined, withIcon: boolean) => {
-		const config = {
-			label: "client",
-			value,
-			options,
-			model: initFacetSelect("mcp-client-select", value),
-			toMessage: ignore,
-		}
-		return withIcon
-			? facetSelect(h, { ...config, optionIcon: (name: string) => h.span([], [name]) })
-			: facetSelect(h, config)
-	}
 	const nativeSelect = (h: Html.H<unknown>, value: string | undefined, withIcon: boolean) =>
 		FacetSelect(h, {
 			id: "mcp-client-select",
@@ -174,35 +131,19 @@ describe("tool toolbar parity", () => {
 		["no value, no icon", undefined, false],
 		["a value with its icon", "curl", true],
 	] as const)("a facet select with %s", async (_, value, withIcon) => {
-		expect(
-			await parityDifference(
-				(h) => foldkitSelect(h, value, withIcon),
-				(h) => nativeSelect(h, value, withIcon),
-			),
-		).toBeNull()
+		await expectHeld((h) => nativeSelect(h, value, withIcon))
 	})
 
 	it("a disabled facet select with no options", async () => {
-		expect(
-			await parityDifference(
-				(h) =>
-					facetSelect(h, {
-						label: "kind",
-						value: undefined,
-						options: [],
-						model: initFacetSelect("mcp-kind-select", undefined),
-						toMessage: ignore,
-					}),
-				(h) =>
-					FacetSelect(h, {
-						id: "mcp-kind-select",
-						label: "kind",
-						value: undefined,
-						options: [],
-						onPick: ignore,
-					}),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			FacetSelect(h, {
+				id: "mcp-kind-select",
+				label: "kind",
+				value: undefined,
+				options: [],
+				onPick: ignore,
+			}),
+		)
 	})
 
 	it.each([
@@ -211,19 +152,12 @@ describe("tool toolbar parity", () => {
 	] as const)("%s", async (_, withSearch, isWaiting) => {
 		const search = { value: "sql", inputId: "mcp-tools-search", onInput: ignore, onClear: "clear" }
 		const base = { isFailingOnly: withSearch, onToggleFailingOnly: "toggle", isWaiting }
-		expect(
-			await parityDifference(
-				(h) => {
-					const config = { ...base, selects: [foldkitSelect(h, "curl", false)] }
-					return toolFilterToolbar(h, withSearch ? { ...config, nameSearch: search } : config)
-				},
-				(h) =>
-					ToolToolbar(h, {
-						...base,
-						selects: [nativeSelect(h, "curl", false)],
-						nameSearch: withSearch ? search : undefined,
-					}),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			ToolToolbar(h, {
+				...base,
+				selects: [nativeSelect(h, "curl", false)],
+				nameSearch: withSearch ? search : undefined,
+			}),
+		)
 	})
 })

@@ -8,7 +8,7 @@ import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
 import { Array as Arr, Option, Record, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { ToolPercentile } from "../../../page/kit/tools/model"
+import { ToolPercentile } from "../../kit/tools/model"
 import { McpServersSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../app-requests"
 import { reportBreadcrumbs } from "../../chrome"

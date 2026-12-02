@@ -11,11 +11,11 @@ import {
 	failureStatus,
 	fillTrend,
 	unwrapToolErrorText,
-} from "../../../../page/kit/tools/tool-error-display"
+} from "../../../kit/tools/tool-error-display"
 import { UNGROUPED_FINGERPRINT } from "@maple/web-data/lib/tool-analytics"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorTextLine, FailureStatusLine, MaskChip, windowRangeLabel } from "../../../kit/ToolErrorParts"
-import type { ToolErrorRow } from "../../../../page/kit/tools/model"
+import type { ToolErrorRow } from "../../../kit/tools/model"
 import { ShareCell, Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } from "../../../kit/ToolTable"
 import { ToolMessage as Message } from "./messages"
 import { typographyClass } from "@maple/views/ui/typography"
