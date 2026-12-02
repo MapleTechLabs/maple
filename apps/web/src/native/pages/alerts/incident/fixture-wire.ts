@@ -1,10 +1,16 @@
 /** The incident page's wire fixtures: what the API answers for one incident, shared by tests and the lab. */
 import { AlertRuleId, AlertRulePreviewResponse, AlertSilenceId } from "@maple/domain/http"
-import type { V2AlertSilence, V2Investigation } from "@maple/domain/http/v2"
+import {
+	encodePublicId,
+	PublicIdPrefixes,
+	V2AlertIncident,
+	type V2AlertSilence,
+	type V2Investigation,
+} from "@maple/domain/http/v2"
 import { Array as Arr, Schema } from "effect"
 import { buildAlertsLabFixture } from "../../../../lab/alerts-fixture"
 import type { CheckSummary } from "../../../../page/alerts/shared/check-summary"
-import { NOW, ruleRow } from "../../../../page/kit/alert-test-rows"
+import { INCIDENT_ID, NOW, ruleRow } from "../../../../page/kit/alert-test-rows"
 
 const MINUTE = 60_000
 
@@ -73,3 +79,40 @@ export const incidentSilence = (nowMs = NOW): V2AlertSilence => ({
 /** The incident's investigation, as the lab's alerts fixture builds it. */
 export const incidentInvestigation = (nowMs = NOW): V2Investigation =>
 	buildAlertsLabFixture(nowMs).incident.investigation
+
+/** The API's answer for the page's incident: its `inc_` id decodes back to the row's id. */
+export const incidentAnswer = (
+	fields: Partial<{ acknowledgedAt: string | null; status: "open" | "resolved" }> = {},
+) =>
+	Schema.decodeSync(V2AlertIncident)({
+		id: encodePublicId(PublicIdPrefixes.alertIncident, INCIDENT_ID),
+		object: "alert_incident",
+		rule_id: "alrt_gU26thvJECdQvu54Ad9jiz",
+		rule_name: "x",
+		group_key: null,
+		signal_type: "error_rate",
+		severity: "critical",
+		peak_severity: null,
+		status: fields.status ?? "open",
+		comparator: "gt",
+		threshold: 1,
+		threshold_upper: null,
+		first_triggered_at: new Date(NOW).toISOString(),
+		last_triggered_at: new Date(NOW).toISOString(),
+		resolved_at: fields.status === "resolved" ? new Date(NOW).toISOString() : null,
+		last_observed_value: null,
+		last_sample_count: null,
+		dedupe_key: "d",
+		last_delivered_event_type: null,
+		last_notified_at: null,
+		hold_reason: null,
+		held_since: null,
+		acknowledged_at: fields.acknowledgedAt ?? null,
+		acknowledged_by: fields.acknowledgedAt == null ? null : { user_id: "user_dana", name: "Dana Kim" },
+		acknowledged_via: fields.acknowledgedAt == null ? null : "web",
+		first_acknowledged_at: fields.acknowledgedAt ?? null,
+		error_issue_id: null,
+		escalation: null,
+		silence_id: null,
+		silenced_at: null,
+	})
