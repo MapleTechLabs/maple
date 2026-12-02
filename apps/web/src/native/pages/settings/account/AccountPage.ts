@@ -64,6 +64,7 @@ const TabContent = (
 	tab: AccountTab,
 	nowMs: number,
 	timeZone: string,
+	orgId: string,
 ) => {
 	// Each tab mounts under its own key, so a switch drops the old one's state as the Foldkit page did.
 	switch (tab) {
@@ -82,7 +83,7 @@ const TabContent = (
 		case "two-factor":
 			return tabs.twoFactor(h, { key: "two-factor", props: {} })
 		case "email-preferences":
-			return tabs.emailPreferences(h, { key: "email-preferences", props: {} })
+			return tabs.emailPreferences(h, { key: "email-preferences", props: { orgId } })
 	}
 }
 
@@ -121,7 +122,7 @@ export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0) =>
 					width: "settings",
 					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 				},
-				[TabContent(h, tabs, tab, model.nowMs, h.props.context.timeZone)],
+				[TabContent(h, tabs, tab, model.nowMs, h.props.context.timeZone, h.props.context.orgId)],
 			)
 		},
 	})

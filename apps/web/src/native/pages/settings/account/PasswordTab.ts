@@ -223,4 +223,4 @@ export const passwordTabImpl: Impl = {
 
 export const PasswordTab = PasswordTabDef.make(passwordTabImpl)
 
-export const passwordTabLayers = [ReadAccountUser.layer, UpdatePassword.layer] as const
+export const passwordTabLayers = [UpdatePassword.layer] as const

@@ -36,6 +36,6 @@ export const settled =
 
 /** The write's outcome as one of two messages, the failure in Clerk's own words. */
 export const settledWith =
-	<A, B>(onSuccess: (value: A) => B, onFailure: (error: string) => B) =>
-	(effect: Effect.Effect<A, ClerkActionError>): Effect.Effect<B> =>
-		Effect.match(effect, { onSuccess, onFailure: (error) => onFailure(error.message) })
+	<A, B, C>(onSuccess: (value: A) => B, onFailure: (error: string) => C) =>
+	(effect: Effect.Effect<A, ClerkActionError>): Effect.Effect<B | C> =>
+		Effect.match(effect, { onSuccess, onFailure: (error): B | C => onFailure(error.message) })
