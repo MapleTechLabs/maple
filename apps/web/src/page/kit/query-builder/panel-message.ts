@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import * as Combobox from "@maple/views/ui/combobox"
 import * as Select from "@maple/views/ui/select"
 import { initWhereFields, WhereFieldMessage, WhereFields } from "../where-field"

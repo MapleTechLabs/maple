@@ -1,4 +1,4 @@
-import * as Calendar from "foldkit/calendar"
+import * as Calendar from "@maple/views/data/calendar-date"
 import {
 	click,
 	Command,

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { AnalyticsMessage as Message } from "./messages"
 import type { Model } from "./Parts"

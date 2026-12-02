@@ -1,7 +1,7 @@
 import type { SupabaseIntegrationStatus } from "@maple/domain/http"
 import type { SupabaseProjectRef } from "@maple/primitives"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import * as Keyed from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { requestKey } from "@maple/views/data/request-key"

@@ -3,7 +3,7 @@ import { checkboxIconStyles, checkboxIndicatorStyles, checkboxStyles } from "./c
 import { Option, Schema } from "effect"
 import type { Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { hiddenInput, labelIdOf, toggleKey } from "./choice"
 
 /**

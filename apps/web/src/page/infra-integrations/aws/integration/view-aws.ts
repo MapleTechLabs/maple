@@ -4,7 +4,7 @@ import type { V2AwsConnection, V2AwsIngest, V2AwsIntegration } from "@maple/doma
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { sectionHeading } from "../../../kit/section-heading"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { heading } from "@maple/views/ui/heading"

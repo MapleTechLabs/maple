@@ -2,7 +2,7 @@
 import { AiToolErrorSampleCursor } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 
 export const ToolErrorSessionRow = Schema.Struct({
 	sessionId: Schema.String,

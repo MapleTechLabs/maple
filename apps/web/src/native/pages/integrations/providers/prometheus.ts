@@ -37,7 +37,7 @@ import { prometheusCardView } from "./prometheus-view"
 import { prometheusFlowSpec } from "./prometheus-flow"
 import { PrometheusFlowView } from "./prometheus-flow-view"
 import { reportFlow } from "../../sources/connect/flow"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 
 export { PrometheusCardMessage } from "./prometheus-model"
 

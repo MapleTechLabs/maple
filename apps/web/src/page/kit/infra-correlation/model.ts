@@ -1,6 +1,6 @@
 import { ChartEnvMessages, ChartEnvFields } from "@maple/views/charts/chart-env"
 import { Schema } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import * as Chart from "@maple/views/charts/chart"
 import { TimeWindow } from "../../../data/time-range"
 import { ChartModels, SeriesResult, SeriesSlots } from "../series"

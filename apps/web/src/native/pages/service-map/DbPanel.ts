@@ -30,7 +30,7 @@ import type { PlanetScaleNodeMetrics } from "@maple/views/service-map/graph/serv
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { BranchStats, DbSummary } from "./data"
 import type { DbChartsInputs } from "./DbCharts"
 import { FailureAlert, HyperdriveSection, PlanetscaleSection, QueryActivity, TopQueries } from "./DbSections"

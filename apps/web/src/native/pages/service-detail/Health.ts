@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { formatErrorRate, formatLatency, formatRate } from "@maple/ui/lib/format"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { StatRail, StatRailItem, StatRailLoading } from "../../kit/StatRail"
 import { firstLine, isResolvableSha } from "../../../page/kit/commit-card"
 import { shortId } from "@maple/ui/lib/ids"

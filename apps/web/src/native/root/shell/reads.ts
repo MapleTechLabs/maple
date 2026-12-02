@@ -3,7 +3,7 @@
  * schedule, the org's surfaces, sources and namespaces, and how each org-stamped answer lands.
  */
 import { Array as Arr, Effect, Equal, Option, Record as Rec } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { integrationsAnswered, PENDING_INTEGRATIONS, settledSurfaces } from "../../../data/infra-surfaces"
 import type { Resources } from "../../../platform/resources"
 import {

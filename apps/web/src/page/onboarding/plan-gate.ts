@@ -5,7 +5,7 @@ import { hasMultipleRegions, regionAppUrl } from "../../platform/region"
 import { writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
 import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { ClerkOrganization } from "../../platform/clerk"
 import { AppRoute, hrefOf, type Redirect } from "../../route"
 

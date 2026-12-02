@@ -3,7 +3,7 @@
 /** One connection's ingest out of the card's one ingest query, as the Foldkit card kept it per connection. */
 import type { V2AwsConnection, V2AwsIngest } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { AsyncResult } from "effect/reactivity"
 import { keyedOf } from "../statuses"
 import type { AwsIngestAnswer } from "./aws-model"

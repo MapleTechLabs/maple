@@ -12,7 +12,7 @@ import {
 } from "../../../kit/tools/tool-error-display"
 import { UNGROUPED_FINGERPRINT } from "@maple/web-data/lib/tool-analytics"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPortal } from "@maple/views/kit/DialogView"
 import { AppRoute, hrefOf } from "../../../../route"

@@ -1,7 +1,7 @@
 import type { V2GcpIntegration } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import * as Keyed from "@maple/views/data/keyed"
 import { GCP_CONNECTION_LABEL, gcpConnectionState, gcpScopeLabel, gcpWorstState } from "../connector-state"
 import {

@@ -9,7 +9,7 @@
 import { Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { connectPollTicks } from "../../../../page/onboarding/quick-start-connect"
 import {
 	ADMIN_ONLY,

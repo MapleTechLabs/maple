@@ -3,7 +3,7 @@ import { switchStyles, switchThumbStyles } from "./switch.styles"
 import { Option, Schema } from "effect"
 import type { Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { hiddenInput, labelIdOf, toggleKey } from "./choice"
 
 /** Base UI `Switch`: on or off, with a thumb and a visually hidden checkbox. */

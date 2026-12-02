@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { FindableMatch } from "../../lib/findable"
 import * as AttributesPanel from "../attributes/attributes-panel"
 

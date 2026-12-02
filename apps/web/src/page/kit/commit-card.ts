@@ -3,9 +3,10 @@ import { cn } from "@maple/ui/lib/utils"
 import { badgeVariants } from "@maple/views/ui/badge.styles"
 import { copyableBadgeStyles } from "@maple/views/ui/copyable-badge.styles"
 import { Duration, Effect, Predicate, type Result, Schema, String as Str, Option } from "effect"
-import { AsyncData, Command } from "foldkit"
+import { Command } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import type { CallableTaggedStruct } from "foldkit/schema"
+import type { CallableTaggedStruct } from "@maple/views/data/tagged-union"
 import * as HoverCard from "@maple/views/ui/hover-card"
 import {
 	IntegrationsNotConnectedError,

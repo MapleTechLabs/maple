@@ -15,7 +15,7 @@ import { fillSeriesBuckets, scopeSummary } from "@maple/web-data/lib/tool-analyt
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { TimeWindow } from "../../../../data/time-range"
 import type { SortState } from "../../../../page/kit/table-sort"
 import type { ToolSeriesPoint, TotalsResult } from "../../../kit/tools/model"

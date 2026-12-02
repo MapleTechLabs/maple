@@ -7,7 +7,7 @@ import {
 	shouldRenderLabels,
 } from "./marker-layout"
 import { parseBucketMs } from "@maple/ui/lib/format"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { PlotGeometry } from "@maple/views/charts/chart"
 import type { CommitData, Release } from "./points"
 import { Array as Arr, Order } from "effect"

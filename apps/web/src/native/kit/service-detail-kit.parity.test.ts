@@ -5,7 +5,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { effectUiHtml } from "@maple/views/parity/render"
 
 import { Array as Arr, String as Str, pipe } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
 import { buildCommitMarkers, type MarkerCommit } from "../../page/kit/service-metrics/marker-layout"
 import { markerLayout } from "../../page/kit/service-metrics/markers"

@@ -21,7 +21,7 @@ import {
 } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { TimeWindow } from "../../../../data/time-range"
 import {
 	DEFAULT_TOOL_PRESET,

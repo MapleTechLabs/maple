@@ -2,7 +2,7 @@ import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboa
 import { LIST_ROW_SELECTOR } from "@maple/views/ui/row-focus"
 import { Array as Arr, Effect, Option, type Stream } from "effect"
 import { Command, Dom, Render } from "foldkit"
-import type { CallableTaggedStruct } from "foldkit/schema"
+import type { CallableTaggedStruct } from "@maple/views/data/tagged-union"
 
 // Keyboard row navigation for a list page: the document key stream (J, K, the arrows, Enter and Escape), the focus step and the scroll that keeps the focused row in view.
 

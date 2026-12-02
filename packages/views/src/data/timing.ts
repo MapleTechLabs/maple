@@ -1,6 +1,6 @@
 import { Clock, Duration, Effect, Schema } from "effect"
 import { Command } from "foldkit"
-import type { CallableTaggedStruct } from "foldkit/schema"
+import type { CallableTaggedStruct } from "@maple/views/data/tagged-union"
 
 // The page timings every page shares, and the Commands built on them, so a page names its
 // Command and its result Message and nothing else.

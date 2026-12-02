@@ -4,7 +4,7 @@ import { Command, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import * as Dates from "foldkit/calendar"
+import * as Dates from "@maple/views/data/calendar-date"
 import {
 	CalendarDate,
 	DayKey,

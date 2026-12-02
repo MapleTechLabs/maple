@@ -16,7 +16,7 @@ import {
 import { Array, Duration, Effect, Number, Option, Queue, Schema, Stream } from "effect"
 import { Command, Dom, Mount, Submodel, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { ChevronDownIcon } from "./control-icons"
 import { iconNode } from "./icon-node"
 import { anchoredPopup } from "./overlay/anchored"

@@ -17,7 +17,7 @@ import {
 } from "@maple/views/lib/analytics-metrics"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 import { isSameFailure } from "@maple/views/data/load-failure"
 import { DocsLink } from "@maple/views/kit/DocsLink"

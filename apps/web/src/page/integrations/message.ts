@@ -23,7 +23,7 @@ import {
 	V2ScrapeTarget,
 } from "@maple/domain/http/v2"
 import { Schema } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Dialog from "@maple/views/ui/dialog"
 import { ConnectProvider } from "./connect"

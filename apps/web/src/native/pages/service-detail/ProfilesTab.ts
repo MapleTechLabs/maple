@@ -4,7 +4,7 @@ import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { emptyFrameClass } from "@maple/views/ui/empty"
 import { vstackClass } from "@maple/views/ui/stack"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { CodeBlock } from "../../kit/CodeBlock"
 import { ServiceDetailMessage as Message } from "./messages"
 import { type Detail, profileInput } from "./state"
@@ -94,9 +94,7 @@ const loaded = (h: H, model: Detail, profile: Profile, isWaiting: boolean) => {
 	const input = { stacks: profile.stacks, totalValue: profile.totalValue }
 	// A read for another window or environment opens on the whole flame graph.
 	const profileKey =
-		model.window === null
-			? ""
-			: profileKeyOf(profileInput(model.serviceName, model.search, model.window))
+		model.window === null ? "" : profileKeyOf(profileInput(model.serviceName, model.search, model.window))
 	return h.section
 		.class(cn(vstackClass({ gap: "3" }), refreshingClass(isWaiting)))
 		.attr("aria-busy", isWaiting ? "true" : undefined)

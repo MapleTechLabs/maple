@@ -2,7 +2,7 @@ import type { V2DataSource } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option, Order } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { isDataIntegration } from "../../route/data-integrations"
 import { ENVIRONMENT_LABEL } from "../../native/pages/settings/data-sources/schemas"
 import {

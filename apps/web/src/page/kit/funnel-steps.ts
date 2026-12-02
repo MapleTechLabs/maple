@@ -8,7 +8,7 @@ import {
 import { cn } from "@maple/ui/lib/utils"
 import { Command } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineTaggedUnion } from "foldkit/schema"
+import { defineTaggedUnion } from "@maple/views/data/tagged-union"
 import { Array as Arr, Option, Schema } from "effect"
 import { button } from "@maple/views/ui/button"
 import * as Combobox from "@maple/views/ui/combobox"

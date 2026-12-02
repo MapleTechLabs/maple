@@ -5,8 +5,8 @@ import * as Dialog from "@maple/views/ui/dialog"
 import * as Menu from "@maple/views/ui/menu"
 import { ToastType } from "@maple/views/ui/toast"
 import { Array as Arr, Option, Schema } from "effect"
-import { defineMessageUnion } from "foldkit/message"
-import { defineTaggedUnion } from "foldkit/schema"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
+import { defineTaggedUnion } from "@maple/views/data/tagged-union"
 import type { Explorer } from "./state"
 
 // The Views control an explorer embeds (`/logs`, `/traces`, `/metrics`): its menu, the views it

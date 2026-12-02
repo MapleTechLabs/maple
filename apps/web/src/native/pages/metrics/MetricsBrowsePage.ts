@@ -16,7 +16,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { METRIC_TYPE_COLORS } from "@maple/views/ui/metric-type"
 import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { browseViewsExplorer } from "./saved-views"
 import { SPARKLINE_METRIC_TYPES, type MetricRow } from "./shared"
 import {

@@ -1,7 +1,7 @@
 import { WORLD_OPS_MAX, WorldDocument, WorldEntity, WorldOp } from "@maple/domain/http"
 import { Option, Result, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import {

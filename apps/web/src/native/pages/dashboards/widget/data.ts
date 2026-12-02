@@ -11,7 +11,7 @@ import {
 	formatBucketSecondsShort,
 	resolveTimeRangeWindow,
 } from "@maple/query-engine"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Option, Record as Rec, Result, Schema, Struct } from "effect"
 import {
 	DEFAULT_WIDGET_WIDTH_PX,
@@ -35,18 +35,8 @@ import {
 	validationErrorOf,
 	type Widget,
 } from "./lowering"
-import {
-	initPromql,
-	isRunnablePromql,
-	type PromqlDraft,
-	promqlDataSourceOf,
-} from "./promql"
-import {
-	initRawSql,
-	isRunnableSql,
-	type RawSqlDraft,
-	rawSqlDataSourceOf,
-} from "./raw-sql"
+import { initPromql, isRunnablePromql, type PromqlDraft, promqlDataSourceOf } from "./promql"
+import { initRawSql, isRunnableSql, type RawSqlDraft, rawSqlDataSourceOf } from "./raw-sql"
 import { pickDashboardControlParams } from "../../../../route/dashboard-controls"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"

@@ -1,4 +1,4 @@
-import * as CalendarDates from "foldkit/calendar"
+import * as CalendarDates from "@maple/views/data/calendar-date"
 import type { HtmlBuilder } from "foldkit/html"
 import { all, click, Command, expect, expectAll, given, keydown, role, scene } from "foldkit/scene"
 import { describe, test } from "vitest"

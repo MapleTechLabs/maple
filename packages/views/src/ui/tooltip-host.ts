@@ -11,7 +11,7 @@ import {
 } from "effect"
 import { Command, Dom, type Update } from "foldkit"
 import { type Attribute, type Html, type HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { Side } from "./overlay/position"
 import { personCard } from "./person-avatar"
 import { timestampCard } from "./timestamp"

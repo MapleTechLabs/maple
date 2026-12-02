@@ -10,7 +10,7 @@ import { Effect, Stream } from "effect"
 import { Mount } from "foldkit"
 import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import type { MountAction } from "foldkit/mount"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { nativeTelemetry } from "../platform/telemetry"
 // Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
 import "./hot"

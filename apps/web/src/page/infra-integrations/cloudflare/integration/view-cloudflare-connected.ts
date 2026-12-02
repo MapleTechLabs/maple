@@ -1,6 +1,6 @@
 import type { CloudflareIntegrationStatus, CloudflareUsageResponse } from "@maple/domain/http"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { alert, alertAction, alertDescription, alertTitle } from "@maple/views/ui/alert"

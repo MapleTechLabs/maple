@@ -1,5 +1,5 @@
 import { DateTime, Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { Keyed } from "@maple/views/data/keyed"
 
 // What the hub shows of an integration before its card: the header badge and the catalog row.
