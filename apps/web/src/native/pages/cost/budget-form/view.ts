@@ -23,8 +23,8 @@ import {
 	filtersOf,
 	percentOf,
 	scopeItemValue,
-} from "../../../../page/cost/budget-form/derive"
-import { type AlertForm, type Form, SCOPE_DIMENSIONS } from "../../../../page/cost/budget-form/form"
+} from "./derive"
+import { type AlertForm, type Form, SCOPE_DIMENSIONS } from "./form"
 import { DIMENSIONS, formatMoney, keyLabel } from "../../../../page/cost/derive"
 import { ALL_SPEND, PERIODS, scopeEntries } from "../../../../page/cost/kit/budget-format"
 import { FormSection } from "../../../kit/FormSection"

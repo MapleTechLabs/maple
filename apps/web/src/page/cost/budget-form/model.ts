@@ -18,7 +18,7 @@ import { CostBudgetNewSearch } from "../../../route/search"
 import { LiveRows, LoadOutcome } from "../../kit/load-schemas"
 import { canManageSlos, SessionGrants } from "../../kit/session-grants"
 import { CostFacets } from "../message"
-import { Form, TextField } from "./form"
+import { Form, TextField } from "../../../native/pages/cost/budget-form/form"
 
 // `/cost/budgets/new`: the editor of one cost budget, new or (`?budgetId=`) existing. Whoever
 // manages SLOs and budgets (`slos:manage`) opens it.

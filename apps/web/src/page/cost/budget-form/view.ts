@@ -33,8 +33,8 @@ import { pickList } from "../../kit/pick-list"
 import { resourceNotFound } from "../../kit/resource-not-found"
 import { DIMENSIONS, formatMoney, keyLabel } from "../derive"
 import { ALL_SPEND, budgetsHref, isForbidden, PERIODS, scopeEntries } from "../kit/budget-format"
-import { amountOf, currencyChoices, filtersOf, formIssues, percentOf, scopeItemValue } from "./derive"
-import { type AlertForm, type Form, SCOPE_DIMENSIONS, SEVERITIES } from "./form"
+import { amountOf, currencyChoices, filtersOf, formIssues, percentOf, scopeItemValue } from "../../../native/pages/cost/budget-form/derive"
+import { type AlertForm, type Form, SCOPE_DIMENSIONS, SEVERITIES } from "../../../native/pages/cost/budget-form/form"
 import { accessOf, isAwaitingOptions, Message, type Model } from "./model"
 
 type H = HtmlBuilder<Message>

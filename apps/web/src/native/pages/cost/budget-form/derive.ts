@@ -6,11 +6,11 @@ import {
 	CostBudgetCreateRequest,
 } from "@maple/domain/http"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
-import { COST_GROUP_BYS, type CostBudgetNewSearch } from "../../../route/search"
-import { type CostGroupBy, perDimension } from "../derive"
-import { BUDGET_DIMENSIONS } from "../kit/budget-format"
+import { COST_GROUP_BYS, type CostBudgetNewSearch } from "../../../../route/search"
+import { type CostGroupBy, perDimension } from "../../../../page/cost/derive"
+import { BUDGET_DIMENSIONS } from "../../../../page/cost/kit/budget-format"
 import { type AlertForm, emptyForm, type Form, perScope, SEVERITIES } from "./form"
-import type { FormOptions } from "./model"
+import type { BudgetFormOptions as FormOptions } from "../../../queries/cost"
 
 // The request schema is the one source of the bounds: a field is valid when the API would take it.
 const fields = CostBudgetCreateRequest.fields

@@ -3,8 +3,8 @@
 /** The budget editor on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "@effect/ui"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
-import { formFromBudget, formFromSearch } from "../../../../page/cost/budget-form/derive"
-import type { Form } from "../../../../page/cost/budget-form/form"
+import { formFromBudget, formFromSearch } from "./derive"
+import type { Form } from "./form"
 import { appRequestsLayer, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
