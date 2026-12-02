@@ -103,7 +103,8 @@ export const gridUpdate = {
 		)
 		if (settled === null) return $.model
 		return Result.match(result, {
-			onFailure: (error) => $.evolve({ ...settled, persistenceError: error }),
+			onFailure: (error) =>
+				$.evolve({ ...settled, persistenceError: error, isPickerOpen: false, pickerTarget: null }),
 			onSuccess: (sync) =>
 				sync === "Behind"
 					? $.evolve(settled).run(ShowToast.make(behindToastContent))
@@ -112,4 +113,7 @@ export const gridUpdate = {
 	},
 	/** The persistence banner's Try again: editing comes back, and a failed drop is sent again. */
 	ClickedRetryPersistence: ($: $) => apply($, retryLayoutWrite(stateOf($)), { persistenceError: null }),
+	/** Back online: the same as Try again. */
+	CameBackOnline: ($: $) => apply($, retryLayoutWrite(stateOf($)), { persistenceError: null }),
+	LeftEditMode: ($: $) => apply($, cancelStaleMoves(stateOf($), frameOf($))),
 }

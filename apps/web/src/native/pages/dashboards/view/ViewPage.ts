@@ -475,6 +475,12 @@ const subscriptions: Impl["subscriptions"] = ($) => [
 						Stream.map(() => ViewMessage.TickedAutoRefresh()),
 					),
 	),
+	// Leaving edit mode is a props change, which never reaches `update`: this hears it.
+	Subscription.make(
+		"dashboard-edit-mode",
+		writeGateOf($.props, $.model, $.queries).isEditing,
+		(isEditing) => (isEditing ? Stream.empty : Stream.make(ViewMessage.LeftEditMode())),
+	),
 	// A gesture's window listeners and per-frame pointer step, while it lasts.
 	Subscription.make("dashboard-gesture", $.model.gesture?.widgetId ?? null, (widgetId) =>
 		widgetId === null || typeof window === "undefined"

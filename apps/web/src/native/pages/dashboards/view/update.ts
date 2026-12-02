@@ -106,7 +106,6 @@ export const update: Impl["update"] = {
 	CompletedReloadSpin: ($, { version }) =>
 		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 	ClickedReloadPage: ($) => $.run(ReloadViewPage.make({})),
-	CameBackOnline: ($) => $.evolve({ persistenceError: null }),
 	...writeUpdate,
 	...variableUpdate,
 	...sectionUpdate,

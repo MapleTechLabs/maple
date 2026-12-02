@@ -265,10 +265,9 @@ export const writeUpdate = {
 			: closed.run(RenameBoard.make({ ...targetOf($), name }))
 	},
 	CancelledTitle: ($: $) => $.evolve({ titleDraft: null }),
-	SavedTags: ($: $, { tags }: { readonly tags: ReadonlyArray<string> }) => {
-		const closed = $.evolve({ isTagEditorOpen: false })
-		return gateOf($).isEditing ? closed.run(SaveBoardTags.make({ ...targetOf($), tags })) : closed
-	},
+	// Not gated on a failed write, as Foldkit's: the editor closed on Save, and a success clears the banner.
+	SavedTags: ($: $, { tags }: { readonly tags: ReadonlyArray<string> }) =>
+		$.evolve({ isTagEditorOpen: false }).run(SaveBoardTags.make({ ...targetOf($), tags })),
 	ClosedTagEditor: ($: $) => $.evolve({ isTagEditorOpen: false }),
 	// One write for the whole session; not gated on a failed write: a success clears the banner.
 	SavedVariables: ($: $, { variables }: { readonly variables: ReadonlyArray<Variable> }) =>
@@ -279,13 +278,17 @@ export const writeUpdate = {
 		gateOf($).isWriteBlocked
 			? $.model
 			: $.evolve({ isImportReportOpen: false }).run(DismissBoardImportReport.make(targetOf($))),
+	// A failure turns editing off and closes the picker; a failed drop keeps its banner until Try again.
 	CompletedWrite: ($: $, { result }: { readonly result: Result.Result<"Synced" | "Behind", string> }) =>
 		Result.match(result, {
-			onFailure: (error) => $.evolve({ persistenceError: error }),
+			onFailure: (error) =>
+				$.evolve({ persistenceError: error, isPickerOpen: false, pickerTarget: null }),
 			onSuccess: (sync) =>
 				sync === "Behind"
 					? $.run(ShowToast.make(behindToastContent))
-					: $.evolve({ persistenceError: null }),
+					: $.model.layoutWrite?._tag === "Failed"
+						? $.model
+						: $.evolve({ persistenceError: null }),
 		}),
 	CompletedExport: ($: $, { error }: { readonly error: string | null }) =>
 		error === null ? $.model : $.run(errorToast("Couldn't export the dashboard", error)),

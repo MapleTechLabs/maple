@@ -29,6 +29,8 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	/** The persistence banner's Try again: editing comes back, the next write tells whether it holds. */
 	ClickedRetryPersistence: {},
 	CameBackOnline: {},
+	/** Edit mode ended (Back to view, or a failed write): a move in progress ends where it began. */
+	LeftEditMode: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	PickedRefreshInterval: { seconds: Schema.Number },
 	ClickedToggleEdit: {},
