@@ -27,6 +27,8 @@ export const IntegrationIconPlate = <M>(
 		plateClassName?: string
 		/** A mark outside the generated set (a chat connector manifest's paths), in place of `brand.icon`. */
 		glyph?: View.Content<M>
+		/** A badge pinned over the plate (a warning on a deactivated integration). */
+		overlay?: View.Content<M>
 	}> = {},
 ) =>
 	h.span
@@ -55,6 +57,7 @@ export const IntegrationIconPlate = <M>(
 					brand.iconClassName === undefined ? styleText({ color: brand.accent }) : undefined,
 				)
 				.children(options.glyph ?? Icon(h, brand.icon, { size: options.size ?? 22 })),
+			options.overlay,
 		)
 
 /** What the page will show, one card per feature. */
