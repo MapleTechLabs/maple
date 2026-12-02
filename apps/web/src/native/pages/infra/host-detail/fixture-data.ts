@@ -41,13 +41,13 @@ const series = (names: ReadonlyArray<string>, unit: string): SeriesData => ({
 	),
 })
 
-export const SERIES: Readonly<Record<HostMetric, SeriesData>> = {
+export const SERIES = {
 	cpu: series(["user", "system", "iowait"], "percent"),
 	memory: series(["used", "cached", "free"], "bytes"),
 	filesystem: series(["/", "/var/lib/docker"], "percent"),
 	network: series(["in", "out"], "bytes_per_second"),
 	load15: series(["load15"], "number"),
-}
+} satisfies Readonly<Record<HostMetric, SeriesData>>
 
 const FAILURE: LoadFailure = toLoadFailure(new Error("The warehouse timed out"))
 
@@ -61,13 +61,13 @@ export type HostDetailAnswers = Readonly<{
 	series?: Partial<Record<HostMetric, Answer<SeriesData>>>
 }>
 
-const ALL_SERIES: Partial<Record<HostMetric, Answer<SeriesData>>> = {
+const ALL_SERIES = {
 	cpu: { ok: SERIES.cpu },
 	memory: { ok: SERIES.memory },
 	filesystem: { ok: SERIES.filesystem },
 	network: { ok: SERIES.network },
 	load15: { ok: SERIES.load15 },
-}
+} satisfies Partial<Record<HostMetric, Answer<SeriesData>>>
 
 const EMPTY = { rows: [], unit: "percent" }
 
