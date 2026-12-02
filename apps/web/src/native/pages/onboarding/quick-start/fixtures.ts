@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * `/quick-start` over fake requests, for the lab: progress is not saved, a region save and a checkout
- * never leave, an invitation is not sent. The drawer's flow is a placeholder until `/sources/new` is
- * native (eui/p-sources-4).
+ * never leave, an invitation is not sent. The drawer's `/sources/new` flow reads fixture sources and
+ * integration statuses, and its writes never answer.
  */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -36,6 +36,8 @@ import {
 } from "./messages"
 import { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"
+import { connectFixtureData } from "../../sources/connect/connect-fixtures"
+import { CONNECT_SOURCES } from "../../sources/connect/connect-states"
 
 /** What the fake reads answer. */
 export type QuickStartFixture = Readonly<{
@@ -57,77 +59,87 @@ const runOf = (agent: LabAgentState) =>
 			? { ...labAgentRun("waiting"), status: "expired" as const }
 			: labAgentRun(agent)
 
-const layersOf = (fixture: QuickStartFixture) => [
-	LoadQuickStartState.toLayer(() =>
-		Effect.succeed(QuickStartMessage.LoadedQuickStartState({ state: fixture.state })),
-	),
-	SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
-	TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
-	PeekOAuthReturn.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
-	// The region is chosen, then the step stays saving: a real one reloads the org or leaves.
-	ChooseRegion.toLayer(({ region }) => Effect.succeed(QuickStartMessage.SucceededChooseRegion({ region }))),
-	FollowChosenRegion.toLayer(() => Effect.never),
-	ReadSetupKeys.toLayer(() => Effect.succeed(fixture.keys)),
-	LoadConnectPresence.toLayer(() =>
-		Effect.succeed(
-			QuickStartMessage.LoadedPresence({
-				result: Result.succeed(
-					Rec.fromEntries(Arr.map(fixture.present, (signal) => [signal, PRESENT])),
-				),
-			}),
+const layersOf = (fixture: QuickStartFixture) =>
+	[
+		LoadQuickStartState.toLayer(() =>
+			Effect.succeed(QuickStartMessage.LoadedQuickStartState({ state: fixture.state })),
 		),
-	),
-	LoadConnected.toLayer(() =>
-		Effect.succeed(QuickStartMessage.LoadedConnected({ connected: fixture.connected })),
-	),
-	SendTestTrace.toLayer(() => Effect.succeed(QuickStartMessage.SucceededSendTestTrace())),
-	LoadLiveFindings.toLayer(() =>
-		Effect.succeed(
-			QuickStartMessage.LoadedLiveFindings({
-				result: Result.succeed(
-					fixture.present.length === 0
-						? { serviceCount: 0, slowest: null, mostErrors: null }
-						: {
-								serviceCount: 3,
-								slowest: { serviceName: "checkout", p95LatencyMs: 812 },
-								mostErrors: { serviceName: "payments", errorRate: 0.042 },
-							},
-				),
-			}),
+		SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		PeekOAuthReturn.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		// The region is chosen, then the step stays saving: a real one reloads the org or leaves.
+		ChooseRegion.toLayer(({ region }) =>
+			Effect.succeed(QuickStartMessage.SucceededChooseRegion({ region })),
 		),
-	),
-	LoadTeam.toLayer(() =>
-		Effect.succeed(
-			QuickStartMessage.LoadedTeam({ name: "Acme", canManage: true, invitations: fixture.invitations }),
+		FollowChosenRegion.toLayer(() => Effect.never),
+		ReadSetupKeys.toLayer(() => Effect.succeed(fixture.keys)),
+		LoadConnectPresence.toLayer(() =>
+			Effect.succeed(
+				QuickStartMessage.LoadedPresence({
+					result: Result.succeed(
+						Rec.fromEntries(Arr.map(fixture.present, (signal) => [signal, PRESENT])),
+					),
+				}),
+			),
 		),
-	),
-	InviteTeammate.toLayer(({ email }) => Effect.succeed(QuickStartMessage.SucceededInvite({ email }))),
-	TrackMemberInvited.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
-	ResolveArm.toLayer(() =>
-		Effect.succeed(
-			AgentMessage.ResolvedArm({ arm: fixture.agent === "control" ? "control" : "handoff" }),
+		LoadConnected.toLayer(() =>
+			Effect.succeed(QuickStartMessage.LoadedConnected({ connected: fixture.connected })),
 		),
-	),
-	MintHandoff.toLayer(() =>
-		Effect.succeed(
-			fixture.agent === "control"
-				? AgentMessage.SkippedMint({ clipboard: "not_attempted" })
-				: AgentMessage.SucceededMint({ handoff: labHandoff(), clipboard: "not_attempted" }),
+		SendTestTrace.toLayer(() => Effect.succeed(QuickStartMessage.SucceededSendTestTrace())),
+		LoadLiveFindings.toLayer(() =>
+			Effect.succeed(
+				QuickStartMessage.LoadedLiveFindings({
+					result: Result.succeed(
+						fixture.present.length === 0
+							? { serviceCount: 0, slowest: null, mostErrors: null }
+							: {
+									serviceCount: 3,
+									slowest: { serviceName: "checkout", p95LatencyMs: 812 },
+									mostErrors: { serviceName: "payments", errorRate: 0.042 },
+								},
+					),
+				}),
+			),
 		),
-	),
-	LoadAgentRun.toLayer(() => Effect.succeed(AgentMessage.SucceededLoadRun({ run: runOf(fixture.agent) }))),
-	TrackAgentEvent.toLayer(() => Effect.succeed(AgentMessage.CompletedTrack())),
-	ListBillingPlans.toLayer(() => Effect.succeed([STARTUP])),
-	AttachOnboardingPlan.toLayer(() => Effect.never),
-	RefreshCatalogPlans.toLayer(() => Effect.void),
-	OpenCheckout.toLayer(() => Effect.void),
-	TrackCheckout.toLayer(() => Effect.void),
-	RefreshCustomer.toLayer(() => Effect.void),
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-]
+		LoadTeam.toLayer(() =>
+			Effect.succeed(
+				QuickStartMessage.LoadedTeam({
+					name: "Acme",
+					canManage: true,
+					invitations: fixture.invitations,
+				}),
+			),
+		),
+		InviteTeammate.toLayer(({ email }) => Effect.succeed(QuickStartMessage.SucceededInvite({ email }))),
+		TrackMemberInvited.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		ResolveArm.toLayer(() =>
+			Effect.succeed(
+				AgentMessage.ResolvedArm({ arm: fixture.agent === "control" ? "control" : "handoff" }),
+			),
+		),
+		MintHandoff.toLayer(() =>
+			Effect.succeed(
+				fixture.agent === "control"
+					? AgentMessage.SkippedMint({ clipboard: "not_attempted" })
+					: AgentMessage.SucceededMint({ handoff: labHandoff(), clipboard: "not_attempted" }),
+			),
+		),
+		LoadAgentRun.toLayer(() =>
+			Effect.succeed(AgentMessage.SucceededLoadRun({ run: runOf(fixture.agent) })),
+		),
+		TrackAgentEvent.toLayer(() => Effect.succeed(AgentMessage.CompletedTrack())),
+		ListBillingPlans.toLayer(() => Effect.succeed([STARTUP])),
+		AttachOnboardingPlan.toLayer(() => Effect.never),
+		RefreshCatalogPlans.toLayer(() => Effect.void),
+		OpenCheckout.toLayer(() => Effect.void),
+		TrackCheckout.toLayer(() => Effect.void),
+		RefreshCustomer.toLayer(() => Effect.void),
+		ShowToast.toLayer(() => Effect.void),
+		Navigate.toLayer(() => Effect.void),
+		connectFixtureData({ list: CONNECT_SOURCES }),
+	] as const
 
-/** The page with the root's parts the lab stands in for: the account cluster and the drawer's flow. */
+/** The page with the root's part the lab stands in for: the account cluster. */
 const QuickStartLab = Html.component({
 	name: "QuickStartLab",
 	props: QuickStartProps,
@@ -139,18 +151,7 @@ const QuickStartLab = Html.component({
 	view: (h) =>
 		QuickStartPage(h, {
 			props: h.props,
-			slots: {
-				account: Typography(h, { size: "xs", tone: "muted" }).children("Account"),
-				connectFlowHeader: Typography(h, { size: "sm", weight: "medium" }).children("Connect flow"),
-				connectFlowBody: Typography(h, {
-					size: "sm",
-					tone: "muted",
-					as: "p",
-					className: "p-6",
-				}).children(
-					"The connect flow (`/sources/new` in the drawer) is mounted here once it is native.",
-				),
-			},
+			slots: { account: Typography(h, { size: "xs", tone: "muted" }).children("Account") },
 		}),
 })
 

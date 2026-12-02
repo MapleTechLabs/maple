@@ -5,7 +5,7 @@
 // variants each one branches on. The account cluster is the container's; here it is the bare label.
 import { Html } from "@effect/ui/html"
 import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Layer, pipe, Schema, String as Str } from "effect"
 import { AsyncData } from "foldkit"
 import { Submodel } from "foldkit"
 import { describe, expect, it } from "vitest"
@@ -38,6 +38,14 @@ import { QuickStartMessage, RegionChoice } from "./messages"
 import { ConnectData, ConnectKeys } from "./model"
 import { PlanStep } from "./PlanStep"
 import { QuickStartScreen } from "./QuickStartView"
+import { ConnectDrawerFrame } from "./ConnectDrawer"
+import {
+	connectFixtureLayer,
+	connectFixtureProps,
+	seededConnectPage,
+} from "../../sources/connect/connect-fixtures"
+import { CONNECT_SOURCES } from "../../sources/connect/connect-states"
+import { ALL_ABSENT } from "../../integrations/hub-states"
 import { type State, STATES } from "./parity-states"
 
 const foldkit = (state: State) =>
@@ -87,7 +95,19 @@ const ProbeProps = Schema.Struct({
 	live: LiveData.schema,
 	invited: Schema.Finite,
 	team: Team,
+	/** The connect drawer open on Cloudflare's flow. */
+	isDrawerOpen: Schema.Boolean,
 })
+
+/** The drawer's flow as the Foldkit state opens it: Cloudflare, before it is authorized. */
+const DRAWER_CASE = {
+	integration: "cloudflare",
+	list: CONNECT_SOURCES,
+	statuses: ALL_ABSENT,
+	host: "drawer",
+} as const
+
+const DrawerFlowProbe = seededConnectPage(DRAWER_CASE)
 
 const Probe = Html.component({
 	name: "QuickStartProbe",
@@ -121,7 +141,15 @@ const Probe = Html.component({
 			}),
 			teamStep: TeamStep(h, props.team, props.orgName),
 			teamPreview: TeamPreview(h),
-			drawer: undefined,
+			drawer: ConnectDrawerFrame(h, {
+				isOpen: props.isDrawerOpen,
+				onClose: QuickStartMessage.ClosedConnectDrawer(),
+				flow: () =>
+					DrawerFlowProbe(h, {
+						key: "connect-flow-1",
+						props: connectFixtureProps("org_parity", DRAWER_CASE),
+					}),
+			}),
 			account: undefined,
 			planStep: PlanStep(
 				h,
@@ -168,16 +196,17 @@ const connectOf = ({ model }: State) => {
 		live: model.live,
 		invited: model.team.invited.length,
 		team: model.team,
+		isDrawerOpen: model.drawer !== null,
 	}
 }
 
 /**
- * The states the native screen is held to: all but `connect-drawer-open`, whose body is the
- * `/sources/new` flow. The native drawer frame (`ConnectDrawer`) takes that flow as the page's
- * `connectFlowHeader` / `connectFlowBody` slots; the state joins this list when the native connect page
- * (eui/p-sources-4, `host: "drawer"`) is on eui/phase4 and mounted there.
+ * The states the native screen is held to: all of them. `connect-drawer-open` draws the native
+ * `/sources/new` flow (`host: "drawer"`) in the sheet; the flow's header and panel sit in one
+ * `display: contents` div (an Effect UI component has one root), the one intended difference.
  */
 const PORTED = new Set([
+	"connect-drawer-open",
 	"region",
 	"region-saving",
 	"region-refused",
@@ -237,7 +266,24 @@ const native = (state: State) =>
 			RefreshCustomer.toLayer(() => Effect.void),
 			ShowToast.toLayer(() => Effect.void),
 			Navigate.toLayer(() => Effect.void),
+			connectFixtureLayer(DRAWER_CASE),
 		),
+	)
+
+const DRAWER_STATE = "connect-drawer-open"
+const SHEET_HEADER = '<div class="flex flex-col gap-2 p-6'
+const SHEET_CLOSE = '<button aria-label="Close"'
+
+/**
+ * The intended difference in `connect-drawer-open`: the flow's header and panel sit in one
+ * `display: contents` div inside the sheet (an Effect UI component has one root). The baseline stays
+ * the Foldkit screen's, which this test still holds.
+ */
+const withFlowWrapper = (html: string): string =>
+	pipe(
+		html,
+		Str.replace(SHEET_CLOSE, `</div>${SHEET_CLOSE}`),
+		Str.replace(SHEET_HEADER, `<div class="contents">${SHEET_HEADER}`),
 	)
 
 describe("quick start parity", () => {
@@ -252,10 +298,16 @@ describe("quick start parity", () => {
 	it("the Effect UI screen draws each ported state's baseline", async () => {
 		await Promise.all(
 			Arr.map(
-				Arr.filter(STATES, (state) => PORTED.has(state.name)),
+				Arr.filter(STATES, (state) => PORTED.has(state.name) && state.name !== DRAWER_STATE),
 				async (state) =>
 					expect(await native(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
 			),
 		)
+	})
+
+	it("the Effect UI screen draws the open drawer as the Foldkit one, its flow in one wrapper", async () => {
+		const [state] = Arr.filter(STATES, ({ name }) => name === DRAWER_STATE)
+		if (state === undefined) return expect.unreachable(`no ${DRAWER_STATE} state`)
+		expect(await native(state)).toBe(withFlowWrapper(await foldkit(state)))
 	})
 })

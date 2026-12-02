@@ -13,6 +13,7 @@ import { Outbox } from "../../../outbox"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
+import { unansweredCardWrites } from "./card-write-fixtures"
 import { hubFixtureData, statusResultsOf } from "../../integrations/hub-fixtures"
 import { awsLayer } from "../../integrations/providers/aws-fixtures"
 import { prometheusLayer } from "../../integrations/providers/prometheus-fixtures"
@@ -95,6 +96,7 @@ export const connectFixtureData = (c: ConnectCase) => {
 		CreateSource.toLayer(() => Effect.never),
 		PollCreatedSource.toLayer(() => Effect.void),
 		RetrySources.toLayer(() => Effect.void),
+		unansweredCardWrites,
 	)
 }
 
@@ -193,9 +195,9 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 }
 
 /** The page in the case's state: its form, the created source, the step and the reported flow. */
-export const seededConnectImpl = (c: ConnectCase): typeof connectImpl => ({
+export const seededConnectImpl = (c: ConnectCase) => ({
 	...connectImpl,
-	init: ($) =>
+	init: ConnectDef.init(($) =>
 		$.set({
 			search: c.search ?? "",
 			name: c.name ?? (c.platform === undefined ? "" : defaultSourceName(c.platform)),
@@ -212,6 +214,7 @@ export const seededConnectImpl = (c: ConnectCase): typeof connectImpl => ({
 			stage: c.stage ?? "connect",
 			hasAddedTarget: c.hasAddedTarget === true,
 		}),
+	),
 })
 
 export const seededConnectPage = (c: ConnectCase) => ConnectDef.make(seededConnectImpl(c))

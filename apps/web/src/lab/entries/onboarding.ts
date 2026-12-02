@@ -11,6 +11,7 @@ import type { QuickStartProps } from "../../native/pages/onboarding/quick-start/
 import { DEFAULT_QUICK_START_STATE, STEP_IDS, type StepId } from "../../page/onboarding/quick-start-state"
 import { defineLabWithFlags } from "../define"
 import { LabAgentState } from "../onboarding-agent-fixture"
+import { fixtureNativeContext } from "../../native/context"
 
 // `/lab/onboarding`: the quick-start screen (Effect UI) over fake requests, with a sample catalog;
 // checkout, the region save and invites are simulated and nothing is saved. `?step=stack` opens a
@@ -31,6 +32,7 @@ const PROPS: QuickStartProps = {
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",
+	connectContext: fixtureNativeContext({ orgId: "org_lab", timeZone: "UTC" }),
 }
 
 /** The steps before `step` done, with a sample stack picked past the stack step. */

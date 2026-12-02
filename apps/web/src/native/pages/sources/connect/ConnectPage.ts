@@ -12,6 +12,7 @@ import * as Rules from "../../../../page/sources/kit/rules"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
+import { Outbox } from "../../../outbox"
 import { ReadIntegrationsClock } from "../../../queries/integrations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
@@ -77,7 +78,7 @@ export const breadcrumbsOf = (props: ConnectProps) => {
 	]
 }
 
-export const connectImpl: Impl = {
+export const connectImpl = {
 	init: ($) => {
 		const platform = platformOf($.props)
 		return $.set({
@@ -154,7 +155,8 @@ export const connectImpl: Impl = {
 	subscriptions: ($) => {
 		const isPolling = $.model.created !== null && !isReceiving($.model, $.queries)
 		return [
-			reportBreadcrumbs(breadcrumbsOf($.props)),
+			// The drawer sits over onboarding, outside the shell: no trail to report.
+			$.props.host !== "drawer" && reportBreadcrumbs(breadcrumbsOf($.props)),
 			// Polls on while nothing has arrived, success or failure.
 			Subscription.make("first-data-poll", isPolling, (active) =>
 				active
@@ -170,7 +172,7 @@ export const connectImpl: Impl = {
 		h.props.host === "drawer"
 			? DrawerView(h, h.props, model, h.queries)
 			: ConnectView(h, h.props, model, h.queries),
-}
+} satisfies Impl
 
 export const ConnectPageNoDeps = ConnectDef.make(connectImpl)
 
@@ -185,5 +187,11 @@ export const connectLayers = [
 	RetrySources.layer,
 	...connectCardLayers,
 ] as const
+
+/**
+ * The flow for onboarding's drawer: its reads and writes come from the host (the root, a lab, a test),
+ * and it reports nothing to a shell, which onboarding has none of.
+ */
+export const ConnectDrawerFlow = ConnectPageNoDeps.pipe(Component.provide([Outbox.silent]))
 
 export const ConnectPage = ConnectPageNoDeps.pipe(Component.provide([...connectLayers, ...appRequestsLayer]))
