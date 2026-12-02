@@ -1,6 +1,6 @@
 import { Result, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { statusPage, statusPageConfig } from "../shared/test-pages"
+import { statusPage, statusPageConfig } from "../../../../page/status-pages/shared/test-pages"
 import { parseDraft, problemText } from "./config-json"
 
 const problemOf = (text: string) =>

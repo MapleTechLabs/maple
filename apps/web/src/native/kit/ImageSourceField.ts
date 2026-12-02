@@ -3,7 +3,7 @@
 /**
  * An image a user uploads or links (a logo, a favicon). The field previews it and opens the dialog;
  * the dialog takes a picked or dropped file, or an https link. The parent owns the value, the
- * dialog, the link draft and the drag state, and reads a picked file itself. As `page/kit/image-source-field`.
+ * dialog, the link draft and the drag state, and reads a picked file itself. Ported from the Foldkit `imageSourceField`.
  */
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"

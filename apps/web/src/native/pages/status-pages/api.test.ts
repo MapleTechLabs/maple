@@ -5,8 +5,8 @@ import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { expect } from "vitest"
 import { MapleApiV2Client } from "../../../platform/api-clients"
-import { listComponents } from "./commands"
-import { component, componentId, pageId } from "./test-pages"
+import { listComponents } from "./api"
+import { component, componentId, pageId } from "../../../page/status-pages/shared/test-pages"
 
 const encode = Schema.encodeSync(V2StatusPageComponent)
 
