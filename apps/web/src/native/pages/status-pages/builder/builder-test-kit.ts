@@ -39,7 +39,10 @@ export const entered = (
 	monitors: ReadonlyArray<V2UptimeMonitor>,
 	options: Readonly<{ grants?: ReadonlyArray<Policy.Permission>; setup?: Setup; withKey?: boolean }> = {},
 ) => {
-	const s = Story.start(BuilderPageNoDeps, builderFixtureProps(ORG, options.setup ?? "manual"))
+	const s = Story.start(
+		BuilderPageNoDeps,
+		builderFixtureProps(ORG, options.setup === undefined ? "manual" : options.setup),
+	)
 	s.resolve(ReadBuilderClock, Msg.ReadClock({ nowMs: BUILDER_NOW }))
 	if (options.withKey === false) s.keepPending(ComputeBuilderOrgKey)
 	else s.resolve(ComputeBuilderOrgKey, Msg.ComputedOrgKey({ orgKey: KEY }))
@@ -76,7 +79,7 @@ export const drawn = (
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(
 			BuilderPageNoDeps,
-			builderFixtureProps(ORG, options.setup ?? "manual"),
+			builderFixtureProps(ORG, options.setup === undefined ? "manual" : options.setup),
 		)
 		s.given(model, { monitors, grants: options.grants ?? ENGINEER })
 		return s
