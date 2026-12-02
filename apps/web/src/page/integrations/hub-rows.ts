@@ -24,6 +24,9 @@ import {
 import { DATA_SOURCE_KIND_ENTRIES, DATA_SOURCE_KIND_ENTRY, type DataSourceKindEntry } from "../kit/providers"
 import type { Model } from "./model"
 
+/** What the hub's rows read: the status reads, the clock, the data sources flag and the grants. */
+export type HubState = Pick<Model, "statuses" | "nowMs" | "hasDataSources" | "grants">
+
 export type ConnectedRow =
 	| Readonly<{
 			_tag: "Integration"
@@ -76,7 +79,7 @@ export const dataSourceOverview = (source: V2DataSource): ConnectedOverview => {
 }
 
 /** PlanetScale without its OAuth connection is shown from standalone scrape targets. */
-const isPlanetscaleConnected = (statuses: Model["statuses"]): boolean =>
+const isPlanetscaleConnected = (statuses: HubState["statuses"]): boolean =>
 	Option.match(AsyncData.getData(statuses.planetscale.data), {
 		onNone: () => false,
 		onSome: (status) => status.connected,
@@ -87,7 +90,7 @@ const isPlanetscaleConnected = (statuses: Model["statuses"]): boolean =>
  * that platform; every other data integration under its own name. (WarpStream is never a connected row.)
  */
 const sourcesQueryOf = (
-	model: Model,
+	model: HubState,
 	entry: CatalogEntry,
 	overview: ConnectedOverview | UnavailableOverview,
 ) =>
@@ -106,7 +109,7 @@ export const matchesFilter = (filter: HubFilter, row: ConnectedRow): boolean =>
 const byCapability = Order.mapInput(Order.Number, (row: ConnectedRow) => CAPABILITIES.indexOf(row.capability))
 
 /** The data sources to list; `null` while the first read is in flight. A failed refresh keeps the last list. */
-const dataSourcesOf = (model: Model): ReadonlyArray<V2DataSource> | null =>
+const dataSourcesOf = (model: HubState): ReadonlyArray<V2DataSource> | null =>
 	model.hasDataSources
 		? AsyncData.match(model.statuses.dataSources.data, {
 				onIdle: () => null,
@@ -127,7 +130,7 @@ export interface HubRows {
 	readonly shelves: ReadonlyArray<Shelf>
 }
 
-export const hubRowsOf = (model: Model): HubRows => {
+export const hubRowsOf = (model: HubState): HubRows => {
 	const integrations = Arr.map(CATALOG, (entry) => ({
 		entry,
 		overview: overviewOf(model.statuses, model.nowMs, entry.id),

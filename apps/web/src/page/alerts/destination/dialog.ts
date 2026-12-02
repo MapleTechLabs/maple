@@ -1,11 +1,4 @@
-import {
-	type AlertDestinationDocument,
-	AlertDestinationId,
-	AlertDestinationType,
-	isIncidentIoAlertSourceId,
-	parseGoogleChatWebhookUrl,
-	teamsWebhookUrlProblem,
-} from "@maple/domain/http"
+import { type AlertDestinationDocument, AlertDestinationId, AlertDestinationType } from "@maple/domain/http"
 import {
 	V2AlertDestinationCreateParams,
 	V2AlertDestinationUpdateParams,
@@ -18,7 +11,6 @@ import {
 	chatDestinationForm,
 	defaultDestinationForm,
 	destinationToFormState,
-	MAX_EMAIL_MEMBER_RECIPIENTS,
 	suggestedDestinationName,
 } from "@maple/web-data/alerts/form-utils"
 import { displayError } from "@maple/web-data/lib/error-messages"
@@ -38,6 +30,12 @@ import * as ChatFields from "./chat-fields"
 import * as EmailFields from "./email-fields"
 import * as LinearFields from "./linear-fields"
 import { DestinationForm, TextField, toFormState } from "./form"
+import {
+	createRequest,
+	isFormReady,
+	isValidTelegramToken,
+	updateRequest,
+} from "../../../native/kit/destination-dialog/form"
 import { listChatConnectors } from "../shared/commands"
 
 export const Model = Schema.Struct({
@@ -158,58 +156,6 @@ const failure = (error: unknown) => {
 	return { title: body.title, message: body.message }
 }
 
-// The client takes one request shape per payload member, so the union is split on `type` here.
-const createRequest = (payload: V2AlertDestinationCreateParams) => {
-	switch (payload.type) {
-		case "pagerduty":
-			return { payload }
-		case "webhook":
-			return { payload }
-		case "discord":
-			return { payload }
-		case "telegram":
-			return { payload }
-		case "google-chat":
-			return { payload }
-		case "microsoft-teams":
-			return { payload }
-		case "incident-io":
-			return { payload }
-		case "email":
-			return { payload }
-		case "chat":
-			return { payload }
-		case "linear":
-			return { payload }
-	}
-}
-
-const updateRequest = (id: AlertDestinationId, payload: V2AlertDestinationUpdateParams) => {
-	const params = { id }
-	switch (payload.type) {
-		case "pagerduty":
-			return { params, payload }
-		case "webhook":
-			return { params, payload }
-		case "discord":
-			return { params, payload }
-		case "telegram":
-			return { params, payload }
-		case "google-chat":
-			return { params, payload }
-		case "microsoft-teams":
-			return { params, payload }
-		case "incident-io":
-			return { params, payload }
-		case "email":
-			return { params, payload }
-		case "chat":
-			return { params, payload }
-		case "linear":
-			return { params, payload }
-	}
-}
-
 export const CreateDestination = Command.define("CreateAlertDestination", {
 	args: { openCount: Schema.Number, payload: V2AlertDestinationCreateParams },
 	messages: [Message.CompletedSave],
@@ -240,55 +186,12 @@ const UpdateDestination = Command.define("UpdateAlertDestinationFromDialog", {
 		),
 })
 
-export const isValidPagerDutyKey = (key: string): boolean => /^[A-Za-z0-9]{32}$/.test(Str.trim(key))
-export const isValidTelegramToken = (token: string): boolean =>
-	/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(Str.trim(token))
-
-/** The server's own check, so a pasted space link or bare token is caught before save. */
-export const isValidGoogleChatWebhookUrl = (raw: string): boolean =>
-	Option.isSome(parseGoogleChatWebhookUrl(raw))
-
-export const isFormReady = (form: DestinationForm, isEditing: boolean): boolean => {
-	if (isEditing && Str.trim(form.name).length === 0) return false
-	switch (form.type) {
-		case "discord":
-			return isEditing || Str.trim(form.webhookUrl).length > 0
-		case "google-chat":
-			return (
-				(isEditing && Str.trim(form.webhookUrl).length === 0) ||
-				isValidGoogleChatWebhookUrl(form.webhookUrl)
-			)
-		case "microsoft-teams":
-			return (
-				(isEditing && Str.trim(form.webhookUrl).length === 0) ||
-				teamsWebhookUrlProblem(form.webhookUrl) === null
-			)
-		case "incident-io":
-			return (
-				isIncidentIoAlertSourceId(form.incidentIoAlertSourceId) &&
-				(Str.trim(form.incidentIoToken).length > 0 ||
-					(isEditing &&
-						Str.trim(form.incidentIoAlertSourceId) === form.incidentIoStoredAlertSourceId))
-			)
-		case "telegram":
-			return (
-				Str.trim(form.telegramChatId).length > 0 &&
-				(isEditing || Str.trim(form.telegramBotToken).length > 0)
-			)
-		case "pagerduty":
-			return isEditing && Str.trim(form.integrationKey).length === 0
-				? true
-				: isValidPagerDutyKey(form.integrationKey)
-		case "email":
-			return form.memberUserIds.length > 0 && form.memberUserIds.length <= MAX_EMAIL_MEMBER_RECIPIENTS
-		case "chat":
-			return form.chatWorkspaceId !== null && (isEditing || form.chatChannelId.length > 0)
-		case "linear":
-			return Str.trim(form.linearTeamId).length > 0
-		default:
-			return true
-	}
-}
+export {
+	isFormReady,
+	isValidGoogleChatWebhookUrl,
+	isValidPagerDutyKey,
+	isValidTelegramToken,
+} from "../../../native/kit/destination-dialog/form"
 
 const liftDialog = (model: Model, result: ReturnType<typeof Dialog.update>): Return => ({
 	model: { ...model, dialog: result.model },

@@ -1,0 +1,176 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/integrations`: what the org has connected, and the catalog of what it can add. */
+import { Component } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { AppRoute, hrefOf } from "../../../route"
+import { IntegrationsSearch } from "../../../route/search"
+import { HubFilter } from "../../../page/integrations/catalog"
+import { settingsNavVisibility } from "../../../page/integrations/derive"
+import type { HubState } from "../../../page/integrations/hub-rows"
+import { hrefOfSearch } from "../../../page/integrations/update"
+import { visibleSections } from "../../../page/settings/nav"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../app-requests"
+import { reportRails } from "../../chrome"
+import { nativePageProps } from "../../context"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { NavShell } from "../../kit/NavShell"
+import type { PageRails } from "../../outbox"
+import {
+	AwsStatus,
+	ChatConnectors,
+	CloudflareStatus,
+	DataSources,
+	FleetStatus,
+	GcpStatus,
+	GithubStatus,
+	integrationQueryLayers,
+	IntegrationsCustomer,
+	LinearStatus,
+	PlanetscaleDatabases,
+	PlanetscaleStatus,
+	RailwayStatus,
+	ReadDataSourcesFlag,
+	ReadIntegrationsClock,
+	ScrapeTargets,
+	SearchConsoleStatus,
+	SupabaseStatus,
+	VercelStatus,
+} from "../../queries/integrations"
+import { ReadSessionGrants } from "../../queries/session-grants"
+import { IntegrationsHubMessage as Msg, RetryStatuses } from "./hub-messages"
+import { failedStatusNames, HubTitle, IntegrationCatalog, IntegrationsSummary } from "./HubView"
+import { grantsOf, hasDataSourcesOf, keyedOf, statusesOf } from "./statuses"
+import { AsyncResult } from "effect/reactivity"
+
+export const IntegrationsHubProps = nativePageProps({ search: IntegrationsSearch })
+
+type OrgProps = { readonly props: typeof IntegrationsHubProps.Type }
+const org = ({ props }: OrgProps) => ({ orgId: props.context.orgId })
+
+/** The settings rail as a filter rail, named like the Foldkit page's. */
+const SETTINGS_RAIL: PageRails = { filters: { label: "Settings" }, right: false }
+
+export const IntegrationsHubDef = Html.component({
+	name: "IntegrationsHubPage",
+	props: IntegrationsHubProps,
+	model: Schema.Struct({ filter: HubFilter }),
+	message: Msg,
+	queries: {
+		clock: { query: ReadIntegrationsClock, args: org },
+		// Self-hosted mode has no session: every permission, and every rollout on.
+		grants: {
+			query: ReadSessionGrants,
+			args: ({ props }) => (props.context.requiresSession ? org({ props }) : undefined),
+		},
+		dataSourcesFlag: {
+			query: ReadDataSourcesFlag,
+			args: ({ props }) => (props.context.requiresSession ? org({ props }) : undefined),
+		},
+		customer: { query: IntegrationsCustomer, args: org },
+		cloudflare: { query: CloudflareStatus, args: org },
+		railway: { query: RailwayStatus, args: org },
+		vercel: { query: VercelStatus, args: org },
+		planetscale: { query: PlanetscaleStatus, args: org },
+		planetscaleDatabases: { query: PlanetscaleDatabases, args: org },
+		gcp: { query: GcpStatus, args: org },
+		aws: { query: AwsStatus, args: org },
+		supabase: { query: SupabaseStatus, args: org },
+		linear: { query: LinearStatus, args: org },
+		github: { query: GithubStatus, args: org },
+		searchConsole: { query: SearchConsoleStatus, args: org },
+		fleet: { query: FleetStatus, args: org },
+		chat: { query: ChatConnectors, args: org },
+		scrapeTargets: { query: ScrapeTargets, args: org },
+		// Read only behind the org's `dataSources` flag.
+		dataSources: {
+			query: DataSources,
+			args: ({ props, queries }) =>
+				hasDataSourcesOf(props.context.requiresSession, queries.dataSourcesFlag)
+					? org({ props })
+					: undefined,
+		},
+	},
+})
+
+type Queries = Parameters<Parameters<typeof IntegrationsHubDef.view>[0]>[0]["queries"]
+type Props = typeof IntegrationsHubProps.Type
+
+/** The hub's rows read from the queries as the Foldkit hub's Model held them. */
+export const hubStateOf = (props: Props, queries: Queries): HubState => ({
+	statuses: statusesOf(queries),
+	nowMs: AsyncResult.isSuccess(queries.clock) ? queries.clock.value : 0,
+	grants: grantsOf(props.context.requiresSession, queries.grants),
+	hasDataSources: hasDataSourcesOf(props.context.requiresSession, queries.dataSourcesFlag),
+})
+
+const navigate = (url: string) => Navigate.make({ url, isReplace: false })
+
+/** The page's init, update and view; tests make it again over a seeded Model. */
+export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] = {
+	init: ($) => $.set({ filter: "all" }),
+	update: {
+		SelectedFilter: ($, { filter }) => $.evolve({ filter }),
+		ClickedIntegration: ($, { integration }) => $.run(navigate(hrefOfSearch({ integration }))),
+		ClickedConnectedSources: ($, { query }) =>
+			$.run(navigate(hrefOf(AppRoute.Sources({ search: { q: query } })))),
+		ClickedDataSource: ($, { source, connect }) =>
+			$.run(
+				navigate(
+					hrefOf(
+						AppRoute.Settings({
+							search: {
+								tab: "data-sources",
+								source: source ?? undefined,
+								connect: connect ?? undefined,
+							},
+						}),
+					),
+				),
+			),
+		ClickedSettingsTab: ($, { tab }) => $.run(navigate(`/settings/${encodeURIComponent(tab)}`)),
+		ClickedRetryFailedStatuses: ($) =>
+			$.run(RetryStatuses.make({ names: failedStatusNames(hubStateOf($.props, $.queries)) })),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
+	},
+	subscriptions: () => [reportRails(SETTINGS_RAIL)],
+	view: (h, model) => {
+		const { props, queries } = h
+		const state = hubStateOf(props, queries)
+		const visibility = settingsNavVisibility(
+			{
+				grants: state.grants,
+				hasDataSources: state.hasDataSources,
+				customer: keyedOf(queries.customer),
+			},
+			props.context.requiresSession,
+		)
+		return DashboardPage(
+			h,
+			{
+				titleContent: HubTitle(h),
+				filtersLabel: "Settings",
+				filters: NavShell(h, visibleSections(visibility), "integrations", (tab) =>
+					Msg.ClickedSettingsTab({ tab }),
+				),
+				// An empty actions slot still draws the header's actions box, as the Foldkit hub's `h.empty` did.
+				actions: IntegrationsSummary(h, state) ?? h.text(""),
+				width: "settings",
+				rails: railSheetsOf(props, Msg.ClosedRailSheet()),
+			},
+			[IntegrationCatalog(h, state, model.filter)],
+		)
+	},
+}
+
+export const IntegrationsHubPageNoDeps = IntegrationsHubDef.make(integrationsHubImpl)
+
+export const IntegrationsHubPage = IntegrationsHubPageNoDeps.pipe(
+	Component.provide([
+		...integrationQueryLayers,
+		ReadSessionGrants.layer,
+		RetryStatuses.layer,
+		...appRequestsLayer,
+	]),
+)

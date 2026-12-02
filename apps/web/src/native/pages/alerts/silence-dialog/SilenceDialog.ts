@@ -9,7 +9,7 @@ import type { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
-import { Combobox, inputId } from "@maple/views/kit/Combobox"
+import { Combobox, inputId, type SelectionCause } from "@maple/views/kit/Combobox"
 import { ComboboxChipsView } from "@maple/views/kit/ComboboxView"
 import { FieldErrorText } from "@maple/views/kit/Field"
 import { Panel } from "@maple/views/kit/Panel"
@@ -146,7 +146,11 @@ const ChipsField = (
 			props: { id, mode: "multiple", items, selected: scope[field], autoHighlight: true },
 			onEmit: (event) =>
 				event._tag === "ChangedSelection"
-					? SilenceDialogMessage.ChangedChips({ field, selected: event.selected })
+					? SilenceDialogMessage.ChangedChips({
+							field,
+							selected: event.selected,
+							cause: event.cause,
+						})
 					: event._tag === "ChangedInput"
 						? SilenceDialogMessage.TypedChip({ field, value: event.value })
 						: undefined,
@@ -228,14 +232,21 @@ const DurationSection = (h: H, model: Model, form: SilenceForm) => [
 ]
 
 /**
- * A changed selection lands on the chips. Enter on typed text only ever adds: a chip the list
- * showed for the typed text (so the one Enter picked) stays, where the combobox would toggle it off.
+ * A changed selection lands on the chips. Enter (or a pick) on typed text only ever adds: a chip the
+ * list showed for the typed text stays, where the combobox would toggle it off. A chip's remove
+ * button always removes, whatever is typed.
  */
-const nextChips = (model: Model, field: ScopeField, selected: ReadonlyArray<string>) => {
+export const nextChips = (
+	model: Pick<Model, "chips" | "drafts">,
+	field: ScopeField,
+	selected: ReadonlyArray<string>,
+	cause: SelectionCause,
+) => {
 	const chips = model.chips[field]
 	const query = Str.toLowerCase(Str.trim(model.drafts[field]))
 	const removed = Arr.filter(chips, (chip) => !Arr.contains(selected, chip))
 	const isTypedEntry =
+		(cause === "Entered" || cause === "Picked") &&
 		query !== "" &&
 		removed.length === 1 &&
 		Arr.every(removed, (chip) => Str.includes(query)(Str.toLowerCase(chip)))
@@ -261,9 +272,9 @@ export const silenceDialogImpl: Parameters<typeof SilenceDialogDef.make>[0] = {
 		ChangedReason: ($, { value }) => $.evolve({ reason: value }),
 		ChangedDuration: ($, { duration }) => $.evolve({ duration }),
 		ChangedUntil: ($, { value }) => $.evolve({ until: value }),
-		ChangedChips: ($, { field, selected }) =>
+		ChangedChips: ($, { field, selected, cause }) =>
 			$.evolve({
-				chips: { ...$.model.chips, [field]: nextChips($.model, field, selected) },
+				chips: { ...$.model.chips, [field]: nextChips($.model, field, selected, cause) },
 				drafts: { ...$.model.drafts, [field]: "" },
 			}),
 		TypedChip: ($, { field, value }) => $.evolve({ drafts: { ...$.model.drafts, [field]: value } }),

@@ -3,14 +3,14 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
-import { Button } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { Array as Arr } from "effect"
 import { denialReason, denialTooltip, type Grants } from "../../page/kit/session-grants"
 
-// `GatedControl` and `GatedSwitch` (Effect UI), as `page/kit/session-grants`' `gatedControl` and
-// `page/kit/gated-controls`' `gatedSwitch`.
+// `GatedControl`, `GatedSwitch` and `GatedLinkButton` (Effect UI), as `page/kit/session-grants`'
+// `gatedControl` and `page/kit/gated-controls`' `gatedSwitch` and `gatedLinkButton`.
 
 /**
  * A control behind `permission`: enabled when the viewer holds it, else drawn disabled with the
@@ -66,3 +66,40 @@ export const GatedSwitch = <M>(
 					? LockedControl(h, denialReason(permission), part, { tooltip: denialTooltip(permission) })
 					: part,
 			)
+
+/** A link button behind `permission`: a plain locked button for a viewer without it, since a disabled link still follows. */
+export const GatedLinkButton = <M>(
+	h: Html.H<M>,
+	model: Grants,
+	permission: Policy.Permission,
+	options: Readonly<{
+		href: string
+		size?: "sm" | undefined
+		variant?: "outline" | "ghost" | undefined
+		className?: string | undefined
+	}>,
+	children: ReadonlyArray<View.Content<M> | string>,
+): View.Content<M> =>
+	GatedControl(h, model, permission, (isDisabled) =>
+		isDisabled
+			? Button(
+					h,
+					{
+						size: options.size,
+						variant: options.variant,
+						className: options.className,
+						isDisabled,
+					},
+					children,
+				)
+			: LinkButton(
+					h,
+					{
+						href: options.href,
+						size: options.size,
+						variant: options.variant,
+						className: options.className,
+					},
+					children,
+				),
+	)

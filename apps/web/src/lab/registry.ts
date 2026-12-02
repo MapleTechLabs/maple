@@ -49,7 +49,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/uptime",
 		title: "Uptime monitor",
 		description:
-			"An HTTP monitor's response time, phase breakdown and every-check charts over a fixture shaped like production checks.",
+			"The uptime monitor page (Effect UI) inside the real shell over checks shaped like production: HTTP over 1h, 24h and 7d, down with its incident, paused, TCP, a heartbeat, a certificate near expiry, the failed checks, failed stats and charts, no checks, a member without the right, loading and an unknown monitor (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -57,7 +57,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/heartbeat",
 		title: "Heartbeat monitor",
 		description:
-			"A heartbeat monitor's page with its Ping URL panel; its form is `/lab/uptime-form?item=heartbeat`.",
+			"A nightly job's heartbeat monitor page (Effect UI) with its Ping URL panel; its form is `/lab/uptime-form?item=heartbeat`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -216,7 +216,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/escalation",
 		title: "Escalation chains",
 		description:
-			"The Routing tab's escalation chains empty and populated, a rule tier's chain picker, and the incident rail escalating, paused or finished (`?state=`).",
+			"The Routing tab's escalation chains empty and populated (`?state=`); a rule tier's chain picker is `/lab/rule-editor?item=edit-open`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -248,7 +248,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/oncall",
 		title: "On-call schedules",
 		description:
-			"The On-call tab empty and populated, the inbox's who-is-on-call strip (the schedule form is `/lab/schedule-form`), the week calendar with overrides and a DST week, the override dialog and its delete confirmation, the chain dialog with people and schedules, and an incident timeline with pages (`?state=`).",
+			"The On-call tab empty and populated, the inbox's who-is-on-call strip and the chain dialog with people and schedules (`?state=`); a schedule's page is `/lab/schedule`, its form `/lab/schedule-form`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/schedule",
+		title: "On-call schedule page",
+		description:
+			"The on-call schedule page (Effect UI) inside the real shell: loaded, loading, a DST week, a participant who left, nobody on call, four weeks, failed shift and override reads, the override dialog and its missing-person error, the delete confirm, the calendar feed on, just made and asking to replace, a member without the right, and an unknown schedule (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -264,7 +272,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/anomaly-alerts",
 		title: "Anomaly alerts",
 		description:
-			"Anomaly rules in the rule editor (scoped and the protected default), an anomaly rule's incident with the detector's evidence (the rule page is `/lab/alert-rule?item=anomaly`), the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
+			"Anomaly rules in the rule editor are `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`; an anomaly rule's incident with the detector's evidence (the rule page is `/lab/alert-rule?item=anomaly`), the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -320,7 +328,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/cost-budgets",
 		title: "Cloud cost budgets",
 		description:
-			"The Budgets list and the budget editor over fixture budgets: on track, over, off, empty, failing, a viewer's read-only list, the delete dialog and each state of the form (`?state=`).",
+			"The Budgets list (Effect UI) inside the real shell over fixture budgets: on track, over, off, empty, failing, loading, a member's locked list, before the session answers, a save in flight and the delete dialog (`?item=`, `?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/cost-budget-form",
+		title: "Cloud cost budget form",
+		description:
+			"The budget editor (Effect UI) inside the real shell over fixture budgets: new, prefilled from a slice of spend, editing, invalid, one currency, waiting for and failing to read the options, saving, a refused save, a member without the right, and the edit's loading, failed and missing reads (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -655,7 +671,23 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/sources",
 		title: "Sources",
 		description:
-			"The `/sources` list, one source and the connect page as an engineer or a member, who reads sources but cannot change them (?page=list|detail|new&role=engineer|member).",
+			"One source and the connect page as an engineer or a member, who reads sources but cannot change them (?page=detail|new&role=engineer|member); the list is `/lab/sources-list`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/sources-list",
+		title: "Sources list",
+		description:
+			"The `/sources` list (Effect UI) inside the real shell: every group with volumes, a member without `sources:manage`, volumes loading and failed, one source, the empty state for an engineer and a member, a search and one that matches nothing, a Resume in flight, loading and a failed read (`?item=`, `?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/integrations-hub",
+		title: "Integrations hub",
+		description:
+			"The `/integrations` hub (Effect UI) inside the real shell: Linear, Prometheus and a data source connected, nothing connected, a member and the data sources flag off, a capability filter, a failing source under Needs attention, a failed status read, loading and partly loaded (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -982,7 +1014,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/rule-editor",
 		title: "Rule editor",
 		description:
-			"The alert rule editor over fixture rows: a saved error rate rule (?variant=populated), a blank new rule (new) and a scoped anomaly rule (anomaly). ?theme=light|dark.",
+			"The alert rule editor (Effect UI) inside the real shell: a saved two-tier rule (closed and every card open, its chain picker), changed with its before and after, a new rule (templates, blank, a template, a service, a chart prefill), anomaly rules (new, scoped, the protected default), raw SQL timed too slow, a blocked save, saving, a dry run, a failed or loading preview, failed chains, an analyst, and a sync that failed or a rule this build cannot read (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
