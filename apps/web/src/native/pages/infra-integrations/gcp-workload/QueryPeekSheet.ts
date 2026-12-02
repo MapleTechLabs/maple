@@ -159,23 +159,21 @@ const Stats = (h: H, peek: QueryPeek): ReadonlyArray<View.Content<Msg>> => {
 		...(wait === null
 			? []
 			: [
-					h.div
-						.class("space-y-1 rounded-md border border-severity-error-a4 p-3")
-						.children(
-							Typography(h, {
-								size: "xs",
-								tone: "foreground",
-								weight: "medium",
-								as: "p",
-							}).children(
-								`${wait.service} waits ${formatLatency(wait.appP95Ms)} for a query the database runs in ${formatLatency(wait.dbP95Ms)}`,
-							),
-							h.p
-								.class(SUB)
-								.children(
-									"The time is spent outside the database: the network, or waiting on the connection pool.",
-								),
+					h.div.class("space-y-1 rounded-md border border-severity-error-a4 p-3").children(
+						Typography(h, {
+							size: "xs",
+							tone: "foreground",
+							weight: "medium",
+							as: "p",
+						}).children(
+							`${wait.service} waits ${formatLatency(wait.appP95Ms)} for a query the database runs in ${formatLatency(wait.dbP95Ms)}`,
 						),
+						h.p
+							.class(SUB)
+							.children(
+								"The time is spent outside the database: the network, or waiting on the connection pool.",
+							),
+					),
 				]),
 	]
 }
