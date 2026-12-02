@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Message, Model } from "../../charts/chart"
 
-// One chart's interaction state (Effect UI): the Foldkit chart `Model`, `Message` and `update`
-// as they are. The page that draws a chart keeps its `Model` (as it keeps a `Resizable`'s) and
-// folds each `Message` the chart view sends through `onMessage` with `update`.
+// One chart's interaction state: plain state from `../../charts/chart`. The page that draws a
+// chart keeps its `Model` (as it keeps a `Resizable`'s) and folds each `Message` the chart view
+// sends through `onMessage` with `update`, which returns the next `Model`.
 
 export { hiddenNamesIn, init, Message, Model, PlotGeometry, update } from "../../charts/chart"
 

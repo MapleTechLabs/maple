@@ -33,7 +33,7 @@ const page = (
 ) =>
 	Html.component({ name, model: Chart.Model, message: PageMessage }).make({
 		init: () => Chart.init(),
-		update: { GotChart: ($, { message }) => Chart.update($.model, message).model },
+		update: { GotChart: ($, { message }) => Chart.update($.model, message) },
 		view,
 	})
 

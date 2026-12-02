@@ -6,11 +6,9 @@ import * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { panel } from "@maple/views/ui/panel"
-import {
-	type InfraSeriesInfo,
-	metricView as metricChartView,
-	titledHeader,
-} from "@maple/views/charts/infra-metric-chart"
+import { type InfraSeriesInfo } from "@maple/views/charts/infra-metric-chart"
+import { titledHeader } from "@maple/views/charts/foldkit/infra-metric-chart"
+import { metricView as metricChartView } from "@maple/views/charts/foldkit/infra-metric-chart"
 import { chartError, chartLoading } from "@maple/views/ui/chart-state"
 import type { SeriesSlot } from "./series"
 import { seriesLegend } from "./series-legend"

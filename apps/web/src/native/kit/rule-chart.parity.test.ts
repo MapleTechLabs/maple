@@ -7,10 +7,9 @@ import { rowToAlertIncidentDocument, rowToAlertRuleDocument } from "@maple/web-d
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { incidentChecksOf, summaryChecksOf } from "../../page/alerts/shared/check-summary"
-import { type RuleChartInputs as FoldkitInputs } from "../../page/alerts/shared/rule-chart"
 import { incidentRow, NOW, ruleRow } from "../../page/kit/alert-test-rows"
 import { incidentChecks, incidentPreview } from "../pages/alerts/incident/fixture-wire"
-import { RuleChart } from "./RuleChart"
+import { RuleChart, type RuleChartInputs } from "./RuleChart"
 
 const HOUR = 3_600_000
 const incident = Option.getOrThrow(rowToAlertIncidentDocument(incidentRow()))
@@ -39,7 +38,7 @@ const truncated = new AlertRulePreviewResponse({
 	truncatedToStart: IsoDateTimeString.make(new Date(NOW - HOUR).toISOString()),
 })
 
-type Case = Omit<FoldkitInputs<never>, "chart" | "toChartMessage">
+type Case = Omit<RuleChartInputs<never>, "model" | "onMessage" | "onSelectBucket">
 
 const BASE: Case = {
 	chartId: "rule-chart",

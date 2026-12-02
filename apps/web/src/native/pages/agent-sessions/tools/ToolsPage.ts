@@ -190,8 +190,7 @@ export const makeToolsPage = (initialSort: SortState) =>
 					focusToggleGroupItem("Percentile", index, ToolsMessage.CompletedFocusToggle()),
 				),
 			CompletedFocusToggle: ($) => $.model,
-			GotChartMessage: ($, { message }) =>
-				$.evolve({ chart: Chart.update($.model.chart, message).model }),
+			GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 			GotSparkMessage: ($) => $.model,
 			// A query the box did not send (a link, Back) replaces what is typed.
 			ReadRouteQuery: ($, { q }) =>

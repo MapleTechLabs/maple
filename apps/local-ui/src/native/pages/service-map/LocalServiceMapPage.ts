@@ -114,7 +114,7 @@ const afterMap = (before: LocalServiceMapModel, result: MapResult) => {
 	return {
 		map: Option.some(map),
 		commands: [
-			...Arr.map(mapCommands(result.commands), (command) => Command.map(command, toMap)),
+			...Arr.map(mapCommands(result.effects), (command) => Command.map(command, toMap)),
 			...(isPrefsChanged
 				? [
 						SaveServiceMapPrefs.make({

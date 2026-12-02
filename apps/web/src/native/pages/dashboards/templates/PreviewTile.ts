@@ -88,10 +88,7 @@ const nextSort = (current: TableSort, field: string, isText: boolean): TableSort
 export const PreviewTile = PreviewTileDef.make({
 	init: ($) => $.set({ chart: Chart.init(), tableSort: { key: null, dir: "desc" } }),
 	update: {
-		GotChartMessage: ($, { message }) => {
-			const next = Chart.update($.model.chart, message)
-			return $.evolve({ chart: next.model })
-		},
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		ClickedSortColumn: ($, { field, isText }) =>
 			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
 	},

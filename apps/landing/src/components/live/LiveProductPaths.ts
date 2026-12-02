@@ -31,7 +31,7 @@ const LiveProductPathsRoot = Html.component({
 }).make({
 	init: () => ({ chart: Chart.init() }),
 	update: {
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	},
 	view: (h, model) =>
 		h.div.class("live-frame").children(

@@ -254,7 +254,7 @@ export const anomalyPageImpl: Parameters<typeof AnomalyDef.make>[0] = {
 		CompletedLoadChartRuntime: ($) => $.evolve({ chartRuntime: { _tag: "Ready" } }),
 		FailedLoadChartRuntime: ($, { reason }) => $.evolve({ chartRuntime: { _tag: "Failed", reason } }),
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: colors }),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => {

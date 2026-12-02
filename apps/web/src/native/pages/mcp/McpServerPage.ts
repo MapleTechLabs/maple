@@ -286,7 +286,7 @@ export const McpServerPageNoDeps = McpServerDef.make({
 					Chart.update(
 						Option.getOrElse(Record.get($.model.charts, chartId), () => Chart.init()),
 						message,
-					).model,
+					),
 				),
 			}),
 		// The box searches one server's tools: another server, or a new search from the URL, drops

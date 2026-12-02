@@ -3,10 +3,10 @@ import { Option, Array as Arr } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
 import { click, expect, given, hover, Mount, role, scene, selector, testId, within } from "foldkit/scene"
 import { describe, test, expect as expectValue } from "vitest"
-import { AttachFlowCanvas } from "@maple/views/service-map/xyflow/attach"
+import { AttachFlowCanvas } from "@maple/views/service-map/foldkit/flow-attach"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import * as TraceFlow from "@maple/views/service-map/trace-flow/trace-flow"
-import { view } from "@maple/views/service-map/trace-flow/view"
+import { view } from "@maple/views/service-map/foldkit/trace-flow-view"
 import * as FlowLab from "./flow-lab"
 
 const graph = TraceFlow.buildFlowGraph({

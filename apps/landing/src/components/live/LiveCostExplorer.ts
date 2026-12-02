@@ -437,7 +437,7 @@ const LiveCostExplorerRoot = Html.component({
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),
 		GotChartMessage: ($, { message }) =>
 			$.evolve({
-				chart: Chart.update($.model.chart, message).model,
+				chart: Chart.update($.model.chart, message),
 				isChartDrawn: (isDrawn) => isDrawn || message._tag === "CompletedMountChart",
 			}),
 		PickedGroupBy: ($, { groupBy }) => $.evolve({ groupBy }),

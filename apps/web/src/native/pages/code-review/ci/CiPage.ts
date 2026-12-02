@@ -240,8 +240,8 @@ const update: Update = {
 		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 	GotChartMessage: ($, { chart, message }) =>
 		chart === "runs"
-			? $.evolve({ runsChart: Chart.update($.model.runsChart, message).model })
-			: $.evolve({ durationChart: Chart.update($.model.durationChart, message).model }),
+			? $.evolve({ runsChart: Chart.update($.model.runsChart, message) })
+			: $.evolve({ durationChart: Chart.update($.model.durationChart, message) }),
 }
 
 const pipelinesOf = (analytics: CodeReviewCiAnalytics | null): ReadonlyArray<string> =>

@@ -2,12 +2,8 @@ import { formatWarehouseDateTime } from "@maple/query-engine"
 import { inferBucketSeconds } from "@maple/ui/lib/format"
 import { SEVERITY_ORDER } from "@maple/ui/lib/severity"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Option, Record as Rec } from "effect"
-import { AsyncData } from "foldkit"
-import { pagedRows } from "../../data/infinite-pages"
-import type { LogVolumeBucket, LogsSearchPage } from "../log-source"
-import type { LogRecord } from "../../ui/logs/log-row-view"
-import type { Model, Pagination } from "./model"
+import { Array as Arr, Record as Rec } from "effect"
+import type { LogVolumeBucket } from "../log-source"
 
 export const PAGE_SIZE = 100
 export const FETCH_THRESHOLD = 20
@@ -17,33 +13,6 @@ export const MAX_RETAINED_LOGS = 2_000
  * 40 to 90 columns: wide enough to draw evenly, where 150 gave 288 hairlines over a day.
  */
 export const HISTOGRAM_TARGET_POINTS = 60
-
-/** The tail holds while the sheet is open, or while hovering/scrolled. */
-export const isInspectingOf = (model: Model): boolean =>
-	model.isInspecting || (model.detail.dialog.isOpen && model.stream.rows.length > 0)
-
-export const firstPageOf = (model: Model): LogsSearchPage | undefined =>
-	Option.getOrUndefined(AsyncData.getData(model.firstPage.data))
-
-/** The logs the stream shows: the first page then every later one, capped. */
-export const allLogs = (
-	firstPage: LogsSearchPage | undefined,
-	pagination: Pagination,
-): ReadonlyArray<LogRecord> =>
-	pagedRows(firstPage?.logs ?? [], pagination.pages, (page) => page.logs, MAX_RETAINED_LOGS)
-
-/** The cursor the next page starts after, `null` when the last page came back short. */
-export const lastCursor = (firstPage: LogsSearchPage | undefined, pagination: Pagination): string | null =>
-	pagination.pages.at(-1)?.cursor ?? (pagination.pages.length > 0 ? null : (firstPage?.cursor ?? null))
-
-export const hasNextPage = (firstPage: LogsSearchPage | undefined, pagination: Pagination): boolean =>
-	allLogs(firstPage, pagination).length < MAX_RETAINED_LOGS &&
-	!pagination.isStopped &&
-	lastCursor(firstPage, pagination) !== null
-
-/** The stream has nothing to show: the first page came back empty (patterns mode has its own list). */
-export const isListEmpty = (model: Model): boolean =>
-	Option.exists(AsyncData.getData(model.firstPage.data), (page) => page.logs.length === 0)
 
 /**
  * The dragged buckets as a window, the right edge widened by one bucket so the last bar is in.

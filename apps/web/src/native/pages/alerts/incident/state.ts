@@ -8,7 +8,7 @@ import type { AlertIncidentRow, AlertRuleRow, AlertRuleStateRow } from "@maple/w
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { RULE_CHART_TOKENS } from "../../../../page/alerts/shared/rule-chart"
+import { RULE_CHART_TOKENS } from "../../../kit/RuleChart"
 import { ANOMALY_CHART_TOKENS } from "../../../kit/AnomalyEvidence"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { ruleHref } from "../../../../page/kit/alert-links"

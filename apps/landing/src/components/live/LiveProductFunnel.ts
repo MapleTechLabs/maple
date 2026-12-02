@@ -84,7 +84,7 @@ const LiveProductFunnelRoot = Html.component({
 	update: {
 		// A new chart starts from an empty hover: the old one's hovered key means nothing to it.
 		PickedChartViewChoice: ($, { chartView }) => $.evolve({ chart: Chart.init(), chartView }),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	},
 	view: (h, model) =>
 		h.div.class("live-frame").children(

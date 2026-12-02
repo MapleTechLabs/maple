@@ -206,7 +206,7 @@ export const McpSessionsPageNoDeps = McpSessionsDef.make({
 					Chart.update(
 						Option.getOrElse(Record.get($.model.charts, chartId), () => Chart.init()),
 						message,
-					).model,
+					),
 				),
 			}),
 		// The box searches one server's sessions: another server, or a new search from the URL,

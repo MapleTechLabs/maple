@@ -216,7 +216,7 @@ export const issuePageImpl: Impl = {
 						),
 					)
 		},
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		ClickedInvestigation: ($, { id }) => $.run(navigateTo(investigationHref(id))),
 		MountedRightRail: ($) =>
 			$.model.isRightRailMounted ? $.model : $.evolve({ isRightRailMounted: true }),

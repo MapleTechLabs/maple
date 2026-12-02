@@ -1,13 +1,12 @@
 import { Effect, Queue, Stream, Array as Arr } from "effect"
-import { Mount } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
+import { defineMessageUnion } from "../../data/tagged-union"
 import { readViewport } from "../xyflow/attach"
 import { Viewport } from "../xyflow/geometry"
 
 // `window.__smBench` for the service map bench: readiness, idle and pan runs, camera pin and fit. Camera
 // moves go through the Model as Messages, so a pan frame costs update, view and patch.
 
-export const HarnessMessage = /* @__PURE__ */ defineMessageUnion({
+export const HarnessMessage = defineMessageUnion({
 	RequestedCamera: { viewport: Viewport },
 	RequestedFit: {},
 })
@@ -148,17 +147,14 @@ const install = (root: Element, emit: (message: HarnessMessage) => void) => {
 	}
 }
 
-/** Installs `window.__smBench` on the bench root; its camera requests return as Messages. */
-export const AttachBenchHarness = /* @__PURE__ */ Mount.defineStream("AttachBenchHarness", {
-	messages: [HarnessMessage.RequestedCamera, HarnessMessage.RequestedFit],
-	execute: ({ element }) =>
-		Stream.callback<HarnessMessage>((queue) =>
-			Effect.acquireRelease(
-				Effect.sync(() => install(element, (message) => Queue.offerUnsafe(queue, message))),
-				(release) => Effect.sync(release),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
-})
+/** Installs `window.__smBench` on the bench root; its camera requests come back on the stream. */
+export const benchHarnessStream = (element: Element): Stream.Stream<HarnessMessage> =>
+	Stream.callback<HarnessMessage>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => install(element, (message) => Queue.offerUnsafe(queue, message))),
+			(release) => Effect.sync(release),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	)
 
 /** Resolves once no DOM mutation has landed for `quietMs` (the render has settled). */
 const waitForQuiet = (root: Element, maxMs: number, quietMs: number) =>

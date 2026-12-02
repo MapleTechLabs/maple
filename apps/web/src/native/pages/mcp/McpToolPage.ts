@@ -198,7 +198,7 @@ export const McpToolPageNoDeps = McpToolDef.make({
 					Chart.update(
 						Option.getOrElse(Record.get($.model.charts, chartId), () => Chart.init()),
 						message,
-					).model,
+					),
 				),
 			}),
 		Ignored: ($) => $.model,

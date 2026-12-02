@@ -14,18 +14,20 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import { modifyFields } from "foldkit/struct"
 import * as Chart from "@maple/views/charts/chart"
-import {
-	ChartRuntime,
-	ChartRuntimeMessage,
-	isChartRuntimeReady,
-	LoadChartRuntime,
-} from "@maple/views/charts/chart-runtime"
+import { ChartRuntime, ChartRuntimeMessage, isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
+import { LoadChartRuntime } from "@maple/views/charts/foldkit/chart-runtime"
 import * as AreaChart from "@maple/views/charts/area-chart"
 import * as BarChart from "@maple/views/charts/bar-chart"
+import * as FoldkitAreaChart from "@maple/views/charts/foldkit/area-chart"
+import * as FoldkitBarChart from "@maple/views/charts/foldkit/bar-chart"
 import * as HeatmapChart from "@maple/views/charts/heatmap-chart"
 import * as HistogramChart from "@maple/views/charts/histogram-chart"
 import * as PieChart from "@maple/views/charts/pie-chart"
-import { ResolveThemeColors, ThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
+import * as FoldkitHeatmapChart from "@maple/views/charts/foldkit/heatmap-chart"
+import * as FoldkitHistogramChart from "@maple/views/charts/foldkit/histogram-chart"
+import * as FoldkitPieChart from "@maple/views/charts/foldkit/pie-chart"
+import { ThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
+import { ResolveThemeColors } from "@maple/views/charts/foldkit/theme-colors"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { emptyMetricsGrid } from "../charts/empty-metrics-grid"
 import { inlineCode } from "@maple/views/ui/inline-code"
@@ -187,11 +189,11 @@ const ReadClock = Command.define("ReadChartsLabClock", {
 })
 
 const foldChart = Update.foldChildAt({
-	update: Chart.update,
+	update: (chart: Chart.Model, message: Chart.Message) => ({ model: Chart.update(chart, message) }),
 	readAt: (model: Model, slot: string) => Option.fromNullishOr(model.charts[slot]),
 	writeAt: (model, slot, nextChart) =>
 		modifyFields(model, { charts: (charts) => ({ ...charts, [slot]: nextChart }) }),
-	toParentMessage: (slot, message) => Message.GotChartMessage({ slot, message }),
+	toParentMessage: (slot, message: Chart.Message) => Message.GotChartMessage({ slot, message }),
 })
 
 const foldToasts = foldLabToasts<Model, Message>((message) => Message.GotToastMessage({ message }))
@@ -239,7 +241,7 @@ const chartNode = (
 			tooltip: "visible",
 			className: PRODUCTION_CHART_CLASS,
 		} as const
-		return [h.submodel({ ...common, view: PieChart.view, viewInputs })]
+		return [h.submodel({ ...common, view: FoldkitPieChart.view, viewInputs })]
 	}
 	if (arm === "pie-tanstack" || arm === "pie-solid-tanstack") {
 		const viewInputs = {
@@ -259,7 +261,7 @@ const chartNode = (
 			tooltip: "visible",
 			className: PRODUCTION_CHART_CLASS,
 		} as const
-		return [h.submodel({ ...common, view: HistogramChart.view, viewInputs })]
+		return [h.submodel({ ...common, view: FoldkitHistogramChart.view, viewInputs })]
 	}
 	if (arm === "heatmap-production") {
 		const viewInputs = {
@@ -269,7 +271,7 @@ const chartNode = (
 			tooltip: "visible",
 			className: PRODUCTION_CHART_CLASS,
 		} as const
-		return [h.submodel({ ...common, view: HeatmapChart.view, viewInputs })]
+		return [h.submodel({ ...common, view: FoldkitHeatmapChart.view, viewInputs })]
 	}
 	const timeseries = productionTimeseriesOf(arm)
 	if (timeseries !== undefined) {
@@ -282,11 +284,11 @@ const chartNode = (
 			className: PRODUCTION_CHART_CLASS,
 		}
 		return timeseries.kind === "bar"
-			? [h.submodel({ ...common, view: BarChart.view, viewInputs: { ...base, stacked: true } })]
+			? [h.submodel({ ...common, view: FoldkitBarChart.view, viewInputs: { ...base, stacked: true } })]
 			: [
 					h.submodel({
 						...common,
-						view: AreaChart.view,
+						view: FoldkitAreaChart.view,
 						viewInputs: { ...base, mark: timeseries.kind },
 					}),
 				]

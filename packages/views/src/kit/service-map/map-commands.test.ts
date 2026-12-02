@@ -26,7 +26,7 @@ const source = buildSourceGraph({
 describe("service map Commands on Effect UI", () => {
 	it("a new map lays out in the worker and arms the grace period, for its signature", () => {
 		const entry = ServiceMap.init(source, { minTrafficPct: 0, focus: Option.none() })
-		const commands = mapCommands(entry.commands)
+		const commands = mapCommands(entry.effects)
 		const named = (name: string) => Arr.findFirst(commands, (command) => command.name === name)
 		expect(Option.map(named("RunElkLayout"), (command) => command.args)).toMatchObject(
 			Option.some({ signature: entry.model.graph.signature }),
@@ -44,7 +44,7 @@ describe("service map Commands on Effect UI", () => {
 				message: Canvas.Message.EndedViewportMove(),
 			}),
 		)
-		expect(Arr.map(mapCommands(moved.commands), (command) => [command.name, command.args])).toEqual([
+		expect(Arr.map(mapCommands(moved.effects), (command) => [command.name, command.args])).toEqual([
 			["WaitServiceMapCameraWrite", { version: moved.model.cameraWrite }],
 		])
 	})

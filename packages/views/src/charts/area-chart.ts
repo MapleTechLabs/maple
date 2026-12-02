@@ -1,15 +1,9 @@
-import { cn } from "@maple/ui/lib/utils"
-import { Option, Array as Arr, Record as Rec } from "effect"
-import { Submodel } from "foldkit"
-import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-import { Message, type Model } from "./chart"
-import { MeasureChartContainer } from "./chart-mounts"
-import { ChartSpec, ChartTooltip, specCache, type TimeseriesAxisSpec } from "./chart-spec"
-import { bucketTooltipBody } from "./bucket-tooltip"
-import { plotFrame } from "./plot-frame"
+import { Array as Arr, Record as Rec } from "effect"
+import { type Model } from "./chart"
+import { ChartSpec, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { type RateBasis, SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "./timeseries"
-import { hiddenChartKeys, type TimeseriesLegendInputs, timeseriesLegend } from "./timeseries-legend"
+import { hiddenChartKeys, type TimeseriesLegendInputs } from "./timeseries-legend"
 
 // The query-builder area chart with a hidden, bottom or right legend.
 // TODO(legend): the hoisted header legend is not ported.
@@ -56,19 +50,6 @@ export interface AreaChartInputs {
 	/** Report the plot's geometry (`Chart.Model.plot`) for an overlay the page draws beside the chart. */
 	readonly reportPlot?: boolean
 }
-
-const tooltipBody = (
-	h: HtmlBuilder<Message>,
-	tooltip: ChartTooltip,
-	portal: Attribute<Message>,
-): Option.Option<Html> =>
-	ChartTooltip.match(tooltip, {
-		Bucket: (bucket) => Option.some(bucketTooltipBody(h, bucket, portal)),
-		PieSlice: () => Option.none(),
-		NumericBin: () => Option.none(),
-		CategoricalBin: () => Option.none(),
-		HeatmapSlot: () => Option.none(),
-	})
 
 const areaSpec = specCache(
 	(data: AreaChartInputs["data"], rest: Omit<Parameters<typeof ChartSpec.QueryBuilderArea>[0], "data">) =>
@@ -128,27 +109,3 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 	})
 	return { legend, spec }
 }
-
-export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, AreaChartInputs>(
-	(model, inputs, h) => {
-		const parts = areaChartParts(model, inputs)
-		const legend = timeseriesLegend(h, model, parts.legend)
-		return h.div(
-			[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
-			[
-				plotFrame(h, {
-					chartId: inputs.chartId,
-					className: "h-full w-full",
-					ariaLabel: "Time series",
-					spec: parts.spec,
-					reportPlot: inputs.reportPlot,
-					// A hoisted legend renders nothing here, but the plot frame still gets an element.
-					legend,
-					legendPlacement: inputs.legend === "right" ? "right" : "bottom",
-					tooltipBody: (portal) =>
-						Option.flatMap(model.tooltip, (tooltip) => tooltipBody(h, tooltip, portal)),
-				}),
-			],
-		)
-	},
-)

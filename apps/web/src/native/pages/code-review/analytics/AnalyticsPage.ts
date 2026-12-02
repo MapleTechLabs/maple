@@ -164,8 +164,8 @@ export const analyticsImpl: Parameters<typeof AnalyticsDef.make>[0] = {
 		PickedSeverity: ($, { value }) => $.evolve({ severity: value }),
 		GotChartMessage: ($, { chart, message }) =>
 			chart === "volume"
-				? $.evolve({ volumeChart: Chart.update($.model.volumeChart, message).model })
-				: $.evolve({ issuesChart: Chart.update($.model.issuesChart, message).model }),
+				? $.evolve({ volumeChart: Chart.update($.model.volumeChart, message) })
+				: $.evolve({ issuesChart: Chart.update($.model.issuesChart, message) }),
 	},
 	subscriptions: () => [reportBreadcrumbs(breadcrumbsOf("analytics"))],
 	view: (h, model) => {

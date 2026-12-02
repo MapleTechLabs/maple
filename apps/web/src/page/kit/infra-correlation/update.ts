@@ -2,7 +2,7 @@ import { chartEnvHandlers } from "@maple/views/charts/chart-env"
 import { getActiveInfraCorrelations, type InfraCorrelation } from "./correlations"
 import { Command } from "foldkit"
 import * as Chart from "@maple/views/charts/chart"
-import { LoadChartRuntime } from "@maple/views/charts/chart-runtime"
+import { LoadChartRuntime } from "@maple/views/charts/foldkit/chart-runtime"
 import * as Keyed from "@maple/views/data/keyed"
 import { requestKey } from "@maple/views/data/request-key"
 import type { TimeWindow } from "../../../data/time-range"
@@ -123,7 +123,7 @@ export const update = (model: Model, message: Message): Return =>
 		GotChartMessage: ({ chartId, message: inner }) => {
 			const chart = model.charts[chartId] ?? Chart.init()
 			return {
-				model: { ...model, charts: { ...model.charts, [chartId]: Chart.update(chart, inner).model } },
+				model: { ...model, charts: { ...model.charts, [chartId]: Chart.update(chart, inner) } },
 			}
 		},
 		...chartEnvHandlers(model),

@@ -391,9 +391,9 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 		CreatedSilence: ($) =>
 			$.evolve({ silenceOpen: false }).run(toast("success", "Alerts silenced"), ReadClock.make({})),
 		FailedSilence: ($, { message }) => $.run(toast("error", "Couldn't silence alerts", message)),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 		GotAnomalyChartMessage: ($, { message }) =>
-			$.evolve({ anomalyChart: Chart.update($.model.anomalyChart, message).model }),
+			$.evolve({ anomalyChart: Chart.update($.model.anomalyChart, message) }),
 		ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
 	},
 	subscriptions: ($) => [

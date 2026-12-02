@@ -5,7 +5,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Chart from "@maple/views/charts/chart"
 import { chartSkeleton, type ChartSkeletonVariant } from "@maple/views/ui/chart-skeleton"
 import { ChartSpec, type FixedMetricRow } from "@maple/views/charts/chart-spec"
-import * as FixedMetricChart from "@maple/views/charts/fixed-metric-chart"
+import * as FixedMetricChart from "@maple/views/charts/foldkit/fixed-metric-chart"
 import { latencySeries } from "@maple/views/charts/fixed-metric-legend"
 import {
 	fixedMetricModel,
@@ -16,11 +16,8 @@ import {
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { widgetShell } from "../widget-shell"
 import { type commitMarkers, markerLayout } from "./markers"
-import {
-	LINKED_CURSOR_STYLE,
-	LINKED_ZOOM_CLASS,
-	linkedCursorOverlay,
-} from "@maple/views/charts/linked-cursor"
+import { LINKED_CURSOR_STYLE, LINKED_ZOOM_CLASS } from "@maple/views/charts/linked-cursor"
+import { linkedCursorOverlay } from "@maple/views/charts/foldkit/linked-cursor"
 import type { MarkerCard } from "./marker-card"
 import { type MarkerTone, markersOverlay } from "./markers-view"
 import { chartFrameClass } from "@maple/views/ui/chart-frame"

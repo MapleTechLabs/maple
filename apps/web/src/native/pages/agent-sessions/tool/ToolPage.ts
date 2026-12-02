@@ -367,7 +367,7 @@ export const makeToolPage = (initial: Readonly<{ errorsSort?: ToolModel["errorsS
 						Chart.update(
 							Option.getOrElse(Rec.get($.model.charts, chartId), () => Chart.init()),
 							message,
-						).model,
+						),
 					),
 				}),
 			ClickedLoadMore: ($) => loadMore($),

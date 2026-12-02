@@ -1,6 +1,7 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Chart from "@maple/views/charts/chart"
 import * as InfraMetricChart from "@maple/views/charts/infra-metric-chart"
+import * as FoldkitInfraMetricChart from "@maple/views/charts/foldkit/infra-metric-chart"
 import type { ChartUnit, LongRow } from "@maple/views/charts/infra-metric-series"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { chartLoading } from "@maple/views/ui/chart-state"
@@ -68,7 +69,7 @@ export const metricChartCards = <Row extends Bucketed, M>(
 				h.submodel({
 					slotId: `${options.idPrefix}-chart-${index}`,
 					model: options.models[chart.id] ?? Chart.init(),
-					view: InfraMetricChart.view,
+					view: FoldkitInfraMetricChart.view,
 					toParentMessage: (message: Chart.Message) => options.toMessage(chart.id, message),
 					viewInputs: {
 						chartId: `${options.idPrefix}-${index}`,

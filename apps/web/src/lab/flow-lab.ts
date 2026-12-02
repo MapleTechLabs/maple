@@ -4,7 +4,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { dashboardPage } from "../page/kit/dashboard-page"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import * as TraceFlow from "@maple/views/service-map/trace-flow/trace-flow"
-import { view as traceFlowView } from "@maple/views/service-map/trace-flow/view"
+import { view as traceFlowView } from "@maple/views/service-map/foldkit/trace-flow-view"
 
 // The flow lab under the shell: the synthetic trace in the flow view, with the
 // selected span's name in the header. Shell-free so scene tests can render it.
