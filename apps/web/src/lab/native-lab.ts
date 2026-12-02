@@ -77,8 +77,6 @@ export const nativeLab = (
 	title,
 	start: (container) => {
 		const mount = pick(new URLSearchParams(window.location.search))
-		// Foldkit's lab runtime replaced the container; the boot splash goes the same way.
-		container.querySelectorAll(":scope > .maple-bootshell").forEach((splash) => splash.remove())
 		const element = frameInto(container, frames)
 		Effect.runFork(mount.run(element).pipe(Effect.provide([nativeTelemetry, ResourcesLive])))
 	},
