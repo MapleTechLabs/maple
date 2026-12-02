@@ -15,6 +15,7 @@ import {
 	PodsSummaryResponse,
 	ListWorkloadsResponse,
 	WorkloadFacetsResponse,
+	WorkloadDetailSummaryResponse,
 } from "@maple/domain/http"
 import { Command, Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
@@ -31,6 +32,8 @@ import {
 	podsSummary,
 	getWorkloadFacets,
 	listWorkloads,
+	workloadDetailSummary,
+	workloadInfraTimeseries,
 } from "@maple/web-data/warehouse/infra"
 import { SeriesData } from "../../page/kit/series"
 import { Effect, Schema } from "effect"
@@ -390,5 +393,68 @@ export class ListWorkloadFacets extends Query.Service<ListWorkloadFacets>()("map
 }) {
 	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
 		warehouseRead(Effect.map(getWorkloadFacets({ data: input }), (response) => response.data)),
+	)
+}
+
+// --- one workload -------------------------------------------------------------------------------
+
+/** A workload's summary alone: its failure card's Try again refetches only it. */
+export const WorkloadSummaryTag = Query.Tag("infra/workload-summary")
+
+export class RetryWorkloadSummary extends Command.Service<RetryWorkloadSummary>()(
+	"infra/RetryWorkloadSummary",
+	{
+		invalidates: () => [WorkloadSummaryTag],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const WorkloadScopeArgs = {
+	...WindowFields,
+	kind: WorkloadKind,
+	workloadName: Schema.String,
+	namespace: Schema.optional(Schema.String),
+}
+
+export const WorkloadSummary = WorkloadDetailSummaryResponse.fields.data
+export type WorkloadSummary = typeof WorkloadSummary.Type
+
+/** The workload's summary; `null` when its pods sent nothing in the window. */
+export class ReadWorkloadSummary extends Query.Service<ReadWorkloadSummary>()("maple/ReadWorkloadSummary", {
+	args: WorkloadScopeArgs,
+	success: WorkloadSummary,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag, WorkloadSummaryTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(workloadDetailSummary({ data: input }), (response) => response.data)),
+	)
+}
+
+export const WorkloadMetric = Schema.Literals(["cpu_limit", "memory_limit", "cpu_usage"])
+export type WorkloadMetric = typeof WorkloadMetric.Type
+
+/** One metric's series for the workload, per pod or aggregated, bucketed for the window. */
+export class ReadWorkloadSeries extends Query.Service<ReadWorkloadSeries>()("maple/ReadWorkloadSeries", {
+	args: {
+		...WorkloadScopeArgs,
+		metric: WorkloadMetric,
+		groupByPod: Schema.Boolean,
+		bucketSeconds: Schema.Number,
+	},
+	success: SeriesData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(workloadInfraTimeseries({ data: input }), (response) => ({
+				rows: response.data,
+				unit: response.unit,
+			})),
+		),
 	)
 }
