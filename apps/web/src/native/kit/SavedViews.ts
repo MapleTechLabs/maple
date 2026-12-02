@@ -23,7 +23,7 @@ import { type MenuEntry, MenuView } from "@maple/views/kit/MenuView"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
-import { ToastType } from "@maple/views/ui/toast"
+import { ToastType } from "@maple/views/ui/toast.helpers"
 import { Array as Arr, Effect, Option, Order, Result, Schema, Stream, String as Str } from "effect"
 import {
 	type ActiveView,

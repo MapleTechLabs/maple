@@ -7,7 +7,7 @@
  */
 import { Array as Arr, Effect, Option, Schema, String as Str, Struct } from "effect"
 import { addToast, updateToasts, type ToastStep } from "@maple/views/kit/ToastStack"
-import * as Toast from "@maple/views/ui/toast"
+import * as Toast from "@maple/views/ui/toast.helpers"
 import { fromString as urlFromString } from "@/route/url"
 import type { NavigationToast } from "../page-context"
 import { rendersShell } from "../../page/chrome"

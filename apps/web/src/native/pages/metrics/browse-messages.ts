@@ -3,7 +3,7 @@
 /** `/metrics`' messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "@effect/ui"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
-import { ToastType } from "@maple/views/ui/toast"
+import { ToastType } from "@maple/views/ui/toast.helpers"
 import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { MetricsTag } from "../../queries/metrics"

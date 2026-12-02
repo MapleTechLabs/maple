@@ -49,7 +49,7 @@ import {
 } from "@maple/views/logs/queries"
 import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import { LogRecord } from "@maple/views/ui/logs/log-row-view"
-import { ToastType } from "@maple/views/ui/toast"
+import { ToastType } from "@maple/views/ui/toast.helpers"
 import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Duration, Effect, Option, Schema, Stream, Queue } from "effect"

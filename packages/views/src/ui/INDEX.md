@@ -203,7 +203,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/timestamp.helpers.ts` `timestampZoneRows`, `timestampDistance`, `timestampText`: The framework-free part of `./timestamp`: what Effect UI code takes from it.
 - `packages/views/src/ui/timestamp.ts` `timestampCard`, `timestampTrigger`, `timestamp`: The hover card's body: the instant in each zone, then how long ago it was.
 - `packages/views/src/ui/toast-view.helpers.ts` `placements`, `rootStyle`: The framework-free part of `./toast-view`: what Effect UI code takes from it.
-- `packages/views/src/ui/toast.ts` `titleId`, `descriptionId`, `measure`, `nextToastId`, `add`, `close`, `isExpanded` (stateful: Model, init, update): The toast manager of `@maple/ui/toast` (Base UI Toast) as a Submodel the app root owns: one list, newest first, with Base UI's limit, timeouts, measured heights and enter/exit t...
+- `packages/views/src/ui/toast.helpers.ts` `titleId`, `descriptionId`, `measure`, `nextToastId`, `isExpanded`: The framework-free part of `./toast`: what Effect UI code takes from it.
+- `packages/views/src/ui/toast.ts` `add`, `close` (stateful: Model, init, update): `toastManager.add`: the new toast goes first and starts its enter transition.
 - `packages/views/src/ui/toggle-group.helpers.ts` `arrowTarget`: The framework-free part of `./toggle-group`: what Effect UI code takes from it.
 - `packages/views/src/ui/toggle-group.ts` `view`, `controlledView` (stateful: Model, init, update): The toggle group and its items, horizontal.
 - `packages/views/src/ui/toggle.helpers.ts` `segmentItemHeight`: The framework-free part of `./toggle`: what Effect UI code takes from it.

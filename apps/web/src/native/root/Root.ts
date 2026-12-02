@@ -7,7 +7,7 @@
  */
 import { Component, Head, type View } from "@effect/ui"
 import { BrowserHost, Html } from "@effect/ui/html"
-import * as Toast from "@maple/views/ui/toast"
+import * as Toast from "@maple/views/ui/toast.helpers"
 import { OrgId } from "@maple/domain"
 import { Effect, Option, Schema } from "effect"
 import { fromString as urlFromString } from "@/route/url"

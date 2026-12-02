@@ -53,7 +53,7 @@ import {
 } from "@maple/views/ui/filters/facet-lists"
 import { formatValue, parseRange } from "@maple/views/ui/filters/range-format"
 import type { RangePreset } from "@maple/views/ui/filters/range-distribution"
-import { ToastType } from "@maple/views/ui/toast"
+import { ToastType } from "@maple/views/ui/toast.helpers"
 import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
