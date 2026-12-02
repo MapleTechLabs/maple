@@ -100,15 +100,13 @@ const QueriesBody = <M>(h: Html.H<M>, insights: SupabaseProjectInsights, clock: 
 		insights.queriesCheckedAt === null
 			? []
 			: [
-					h.p
-						.class("px-4 pt-2 text-2xs text-muted-foreground")
-						.children(
-							RelativeTime(h, {
-								value: insights.queriesCheckedAt,
-								...clock,
-								prefix: "checked",
-							}),
-						),
+					h.p.class("px-4 pt-2 text-2xs text-muted-foreground").children(
+						RelativeTime(h, {
+							value: insights.queriesCheckedAt,
+							...clock,
+							prefix: "checked",
+						}),
+					),
 				]
 	const failed =
 		insights.queriesError === null

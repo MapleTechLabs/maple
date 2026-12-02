@@ -68,7 +68,8 @@ const CallerRow = <M>(
 				),
 				tone: "inherit",
 				size: "xs",
-				className: "flex w-0 min-w-40 flex-1 gap-2 hover:text-primary active:text-primary",
+				className: "flex w-0 min-w-40 flex-1 gap-2",
+				isPrimaryOnHover: true,
 			}).children(
 				StatusDot(h, { tone: "custom", className: "bg-chart-1" }),
 				Typography(h, { mono: true, truncate: true })

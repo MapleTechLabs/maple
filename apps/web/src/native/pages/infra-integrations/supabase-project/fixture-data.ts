@@ -8,7 +8,7 @@ import {
 	type SupabaseIntegrationStatus,
 } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import type {
 	SupabaseProjectRow,
 	SupabaseProjectTimeseriesRow,
@@ -40,7 +40,7 @@ export type ProjectAnswers = Readonly<{
 }>
 
 /** Hourly buckets over the default 6h window, ending at `NOW`. */
-const HOURS = Arr.makeBy(6, (index) => `2026-10-01 ${String(6 + index).padStart(2, "0")}:00:00`)
+const HOURS = Arr.makeBy(6, (index) => `2026-10-01 ${Str.padStart(2, "0")(String(6 + index))}:00:00`)
 
 export const bucket = (
 	at: string,
