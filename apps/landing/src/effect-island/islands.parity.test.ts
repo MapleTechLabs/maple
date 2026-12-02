@@ -40,7 +40,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 	{ name: "pricing-comparison-calculator", html: () => islandHtml(PricingComparisonCalculator, {}) },
 	{ name: "trace-visualization", html: () => foldkitIslandHtml(TraceVisualization, {}) },
 	{ name: "docs-search", html: () => foldkitIslandHtml(DocsSearch, {}) },
-	{ name: "lightbox", html: () => foldkitIslandHtml(Lightbox, {}) },
+	{ name: "lightbox", html: () => islandHtml(Lightbox, {}) },
 	{ name: "live-cost-budgets", html: () => islandHtml(LiveCostBudgets, {}) },
 	{ name: "live-cost-explorer", html: () => islandHtml(LiveCostExplorer, {}) },
 	{

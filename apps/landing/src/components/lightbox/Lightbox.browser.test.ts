@@ -1,7 +1,7 @@
 import { Array as Arr } from "effect"
 import { afterEach, assert, describe, expect, it, vi } from "vitest"
-import start from "../../foldkit-island/client"
-import renderer from "../../foldkit-island/server"
+import renderer from "../../effect-island/server"
+import { hydrateIsland, serverRendered } from "../../effect-island/testing"
 import { Lightbox } from "./Lightbox"
 
 // An article with three shots (one captioned), a linked image and a decorative avatar, neither
@@ -37,10 +37,12 @@ const mounted: Array<HTMLElement> = []
 
 const mount = async () => {
 	document.body.innerHTML = PAGE
-	const element = document.body.appendChild(document.createElement("astro-island"))
-	element.innerHTML = (await renderer.renderToStaticMarkup(Lightbox, {})).html
+	const element = await serverRendered(Lightbox, {})
+	const serverRoot = element.firstElementChild
 	mounted.push(element)
-	await start(element)(Lightbox, {})
+	await hydrateIsland(element, Lightbox, {})
+	// Hydrated in place: the server's root is the live one.
+	expect(element.firstElementChild).toBe(serverRoot)
 	// The island marks the plates once it is listening.
 	await vi.waitFor(() => expect(plate("first").getAttribute("aria-haspopup")).toBe("dialog"))
 	return element
@@ -94,7 +96,7 @@ afterEach(() => {
 
 describe("Lightbox island", () => {
 	it("renders nothing until a plate is pressed", async () => {
-		const markup = (await renderer.renderToStaticMarkup(Lightbox, {})).html
+		const markup = (await renderer.renderToStaticMarkup(Lightbox, {}, {}, { hydrate: "idle" })).html
 		expect(markup).not.toContain("dialog")
 		await mount()
 		expect(dialogs()).toHaveLength(0)
@@ -214,7 +216,11 @@ describe("Lightbox island", () => {
 	it("opens on what the plate shows while the full-size file decodes, then swaps it in", async () => {
 		await mount()
 		const release = holdDecodes()
-		plate("hero").click()
+		// The case under test is a plate whose bitmap has settled; hydration no longer waits a frame for it.
+		const hero = plate("hero")
+		assert(hero instanceof HTMLImageElement)
+		await vi.waitFor(() => expect(hero.complete).toBe(true))
+		hero.click()
 		await vi.waitFor(() => expect(dialogs()).toHaveLength(1))
 		// The plate's own bitmap is ready, so the morph starts from it without waiting on the network.
 		await vi.waitFor(() => expect(marked("data-lightbox-origin")).toEqual(["hero"]))
