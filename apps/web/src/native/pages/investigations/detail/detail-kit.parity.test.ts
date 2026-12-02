@@ -9,9 +9,11 @@ import type { PageContext } from "../../../../page/contract"
 import { Message } from "../../../../page/investigations/detail/message"
 import { init, update } from "../../../../page/investigations/detail/update"
 import { provenanceCanvas, provenanceLoading } from "../../../../page/investigations/detail/view-canvas"
+import { verdictCard } from "../../../../page/investigations/detail/view-verdict"
 import { AppRoute } from "../../../../route"
 import { differences, nulls, pair } from "../conversation/parity-pairs"
 import { ProvenanceCanvas, ProvenanceLoading } from "./view-canvas"
+import { VerdictCard } from "./view-verdict"
 
 // The verdict fixture stamps its running cases from the wall clock as it loads: pin the clock first.
 vi.hoisted(() => vi.useFakeTimers({ now: Date.UTC(2026, 9, 1, 12), toFake: ["Date"] }))
@@ -66,5 +68,18 @@ describe("provenance canvas parity", () => {
 				),
 			]),
 		).toEqual(nulls(1))
+	})
+
+	it("draws every verdict case's verdict card", async () => {
+		expect(
+			await differences(
+				Arr.map(VERDICT_LAB_CASES, ({ investigation }) =>
+					pair(
+						(h) => verdictCard(h, investigation, NOW),
+						(h) => VerdictCard(h, investigation, NOW),
+					),
+				),
+			),
+		).toEqual(nulls(VERDICT_LAB_CASES.length))
 	})
 })
