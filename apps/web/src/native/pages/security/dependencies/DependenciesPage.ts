@@ -96,7 +96,7 @@ const body = (
 	}
 }
 
-const view: Impl["view"] = (h, model) => {
+export const view: Impl["view"] = (h, model) => {
 	const { props, queries } = h
 	const state = viewStateOf(model, props, queries)
 	const clock: Clock = { nowMs: state.nowMs, timeZone: props.context.timeZone }
@@ -119,7 +119,7 @@ const settledKey = (state: ViewState): string => {
 	return hasSettled ? `${state.pendingScans.length}:${pending.length}` : ""
 }
 
-const subscriptions: Impl["subscriptions"] = ($) => {
+export const subscriptions: Impl["subscriptions"] = ($) => {
 	const state = viewStateOf($.model, $.props, $.queries)
 	const isUnknownScope =
 		state.scope !== "all" && state.repositories.length > 0 && focusedRepositoryOf(state) === null
