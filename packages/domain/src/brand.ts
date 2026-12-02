@@ -1,4 +1,5 @@
-import { Schema, String as Str } from "effect"
+import { Option, Schema, String as Str } from "effect"
+import { type MapleRegion, organizationRegionMetadata } from "./organization-regions"
 
 /**
  * The products the same servers ship under: Maple (observability, cost and security) and
@@ -76,6 +77,29 @@ export const BRANDS = {
 		},
 	},
 } as const satisfies Record<BrandId, Brand>
+
+/**
+ * Clerk public metadata's `brand` key marks an organization's brand. Only Safesight is written:
+ * absent means Maple, so every existing organization stays one.
+ */
+const decodeBrandMetadata = Schema.decodeUnknownOption(Schema.Struct({ brand: BrandId }))
+
+/** The public metadata an organization created from `brand`'s app starts with, beside its region. */
+export const organizationBrandMetadata = (brand: BrandId): { readonly brand?: "safesight" } =>
+	brand === "safesight" ? { brand: "safesight" } : {}
+
+/** What a new organization's public metadata holds: its region, and its brand when Safesight. */
+export const organizationCreationMetadata = (region: MapleRegion, brand: BrandId) => ({
+	...organizationRegionMetadata(region),
+	...organizationBrandMetadata(brand),
+})
+
+/** The brand Clerk public metadata (untrusted JSON) names; Maple unless it says Safesight. */
+export const organizationBrandOf = (metadata: unknown): BrandId =>
+	Option.match(decodeBrandMetadata(metadata), {
+		onNone: (): BrandId => "maple",
+		onSome: ({ brand }) => brand,
+	})
 
 /** The brand a raw build setting names; anything unknown or missing is Maple. */
 export const brandIdOf = (raw: string | undefined): BrandId =>
