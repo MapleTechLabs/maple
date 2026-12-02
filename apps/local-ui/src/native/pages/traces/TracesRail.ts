@@ -8,7 +8,7 @@ import { FilterSection, SingleCheckboxFilter } from "@maple/views/kit/filters/Fi
 import { FilterSidebarBody, FilterSidebarHeader } from "@maple/views/kit/filters/FilterSidebar"
 import { RangeFilterSection } from "@maple/views/kit/filters/RangeFilterSection"
 import { Typography } from "@maple/views/kit/Typography"
-import type { RangePreset } from "@maple/views/ui/filters/range-filter-section"
+import type { RangePreset } from "@maple/views/ui/filters/range-distribution"
 import { formatValue } from "@maple/views/ui/filters/range-format"
 import { Option } from "effect"
 import { FilterRailFrame } from "../../kit/Placeholders"

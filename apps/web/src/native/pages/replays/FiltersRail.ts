@@ -20,7 +20,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import type { IconName } from "@maple/views/ui/icon"
 import type { FilterOption } from "@maple/views/ui/filters/filter-section"
 import { percentilePresets, toLogBuckets } from "@maple/views/ui/filters/range-distribution"
-import type { RangePreset } from "@maple/views/ui/filters/range-filter-section"
+import type { RangePreset } from "@maple/views/ui/filters/range-distribution"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {

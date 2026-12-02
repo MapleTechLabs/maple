@@ -52,7 +52,7 @@ import {
 	toggledValue,
 } from "@maple/views/ui/filters/facet-lists"
 import { formatValue, parseRange } from "@maple/views/ui/filters/range-format"
-import type { RangePreset } from "@maple/views/ui/filters/range-filter-section"
+import type { RangePreset } from "@maple/views/ui/filters/range-distribution"
 import { ToastType } from "@maple/views/ui/toast"
 import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

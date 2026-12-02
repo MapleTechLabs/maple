@@ -4,7 +4,6 @@ import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { toLoadFailure } from "../../data/load-failure"
 import type { Model } from "../../ui/filters/filter-sections"
-import { type RangeFilterSectionConfig } from "../../ui/filters/range-filter-section"
 import { toLogBuckets } from "../../ui/filters/range-distribution"
 import { ActiveFilterChips } from "./ActiveFilterChips"
 import { ExcludedEmptyHint } from "./ExcludedEmptyHint"
@@ -19,7 +18,7 @@ import {
 	FilterSidebarLoading,
 } from "./FilterSidebar"
 import { PinnedNamespaceNotice } from "./PinnedNamespaceNotice"
-import { RangeFilterSection } from "./RangeFilterSection"
+import { RangeFilterSection, type RangeFilterSectionConfig } from "./RangeFilterSection"
 import { RangeHistogram } from "./RangeHistogram"
 
 describe("active filter chips parity", () => {

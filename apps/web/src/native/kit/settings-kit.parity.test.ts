@@ -3,7 +3,7 @@
 import { baselineDifference } from "@maple/views/parity/baseline"
 import { Badge } from "@maple/views/kit/Display"
 import { describe, expect, it } from "vitest"
-import { type NavShellSection } from "../../page/kit/nav-shell"
+import { type NavShellSection } from "./NavShell"
 import { type SettingsSectionOptions } from "../../page/kit/settings-section"
 import { NavShell } from "./NavShell"
 import { AdminOnlyNote, SectionNote, SettingsSection, SettingsSections } from "./SettingsSection"

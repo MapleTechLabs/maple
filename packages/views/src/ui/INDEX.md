@@ -54,7 +54,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/copyable-field.ts` `maskKey`, `copyableField`: A read-only value with a copy button, optionally masked.
 - `packages/views/src/ui/crossfade.ts` `crossfade`: `crossfade`: a few states stacked in one grid cell, the shown one faded in and the rest out, so a swap never blinks or shifts the layout.
 - `packages/views/src/ui/delta.ts` `relativeChange`, `delta`: Change against a previous window.
-- `packages/views/src/ui/detail-rail.ts` `detailRailGroup`, `detailRailRow`, `detailRailStats`, `detailRailField`, `detailRailMetaRow`: The detail page's right rail: eyebrow-titled groups of rows and fields.
 - `packages/views/src/ui/dialog-view.ts` `partsOf`, `view`, `contentStyles`, `dialogHeader`, `dialogTitle`, `dialogDescription`, `dialogPanel`, `dialogFooter`, `dialogFooterHint`: The dialog and sheet DOM: the popup, scrim and portal, plus header, title, description, panel and footer parts.
 - `packages/views/src/ui/dialog.ts` `popupId`, `triggerId`, `titleId`, `descriptionId`, `open`, `close`, `isDismissal`, `nestedPopups` (stateful: Model, init, update): Base UI `Dialog` / `AlertDialog` as one Submodel: open state, the enter/exit transition, and a Mount that portals the popup to `<body>`, marks the page outside it, locks scroll...
 - `packages/views/src/ui/display.ts` `kbd`, `kbdGroup`, `badgeClass`, `badge`, `separator`, `subtleSeparator`, `avatarFallback`: Small display pieces: keyboard keys, badges, separators and avatars.
@@ -68,15 +67,12 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/eyebrow.ts` `withHint`, `eyebrow`: `Eyebrow`: the small label over a group, column or stat, sentence case by default, or an uppercase `mono` machine tag.
 - `packages/views/src/ui/field.ts` `stateOf`, `controlAttributes`, `field`, `fieldLabel`, `fieldGroupLabel`, `describedBy`, `input`, `fieldDescription`, `fieldError`, `fieldErrorText` (stateful: Model, init, update): `Field`: a form control with its label, description and error, and the Base UI field state they share.
 - `packages/views/src/ui/filter-chip.ts` `filterChip`, `filterChipItem`: `FilterChip`: an on/off filter toggle with an optional tone dot and trailing count, alone or as a ToggleGroup item.
-- `packages/views/src/ui/filters/active-filter-chips.ts` `activeFilterChips`: The filters in effect as removable chips.
 - `packages/views/src/ui/filters/facet-lists.ts` `toggledValue`, `onlyValue`, `excludedValue`, `editFacet`, `facetChipsOf`, `facetChips`: The include/exclude arithmetic of a tri-state facet filter, as applied to a page's URL search: an empty list leaves the URL, and a value is never both included and excluded.
 - `packages/views/src/ui/filters/filter-section.ts` `visibleFilterOptions`, `filterDescriptionMark`, `filterSection`, `singleCheckboxFilter`: A filter rail section of checkbox values, searchable when long.
 - `packages/views/src/ui/filters/filter-sections.ts` `sectionOf` (stateful: Model, init, update): The UI state of a filter rail's `FilterSection`s: open/closed (remembered across pages like `useSectionCollapse`), "Show N more" and the search text.
 - `packages/views/src/ui/filters/filter-sidebar.ts` `filterSidebarFrame`, `filterSidebarHeader`, `filterSidebarGroupLabel`, `filterSidebarDivider`, `filterSidebarBody`, `filterSidebarLoading`, `filterSidebarEmpty`, `filterSidebarError`: The filter rail: its frame, header, groups, body, loading and error states.
-- `packages/views/src/ui/filters/range-distribution.ts` `toLogBuckets`, `percentilePresets`: A range filter's histogram buckets and its p50/p95 presets, from the warehouse's counts.
-- `packages/views/src/ui/filters/range-filter-section.ts` `rangeFilterSection`: A collapsible min/max range filter with presets.
+- `packages/views/src/ui/filters/range-distribution.ts` `toLogBuckets`, `percentilePresets`: A preset range a range filter offers.
 - `packages/views/src/ui/filters/range-format.ts` `parseRange`, `formatCount`, `formatUsd`, `formatSeconds`, `formatValue`, `formatCompact`, `formatRange`: Parsing and formatting of a range filter's bounds.
-- `packages/views/src/ui/filters/range-histogram.ts` `rangeHistogram`: `RangeHistogram`: the distribution above a range's inputs.
 - `packages/views/src/ui/form-dialog.ts` `formDialogForm`, `formDialog`: `FormDialog` over the dialog Submodel: a real `<form>`, so Enter in a field submits.
 - `packages/views/src/ui/grid.ts` `gridClass`, `grid`: `Grid`: a CSS grid of equal columns with its gap on the spacing scale, two columns side by side at every width or from a breakpoint up, instead of a hand-written `grid gap-4 lg:...
 - `packages/views/src/ui/heading.ts` `heading`: `Heading`: an `h1`-`h4` on the dashboard's heading ramp.
@@ -105,7 +101,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/logs/log-row-expanded.ts` `buildLogJsonPayload`, `logRowExpanded`: An expanded log row: the full body on a severity-coloured edge, Details and JSON actions, then every attribute.
 - `packages/views/src/ui/logs/log-row-view.ts` `severityLabel`, `logTimeFormat`, `toLogRowView`: `LogRow` (`@maple/query-engine` route-rows): one log as the list renders it.
 - `packages/views/src/ui/logs/log-row.ts` `logRow`: One virtualized log row in the stream, placed at its offset.
-- `packages/views/src/ui/logs/logs-stream-toolbar.ts` `logsStreamToolbar`: The logs stream's toolbar: the Columns picker, wrap and density, under one `TooltipProvider delay={250}`.
 - `packages/views/src/ui/logs/logs-stream-view.ts` `pinnedColumnParts`, `view`: The logs stream as drawn: the column header with pinned attribute columns and the virtualized rows.
 - `packages/views/src/ui/logs/logs-stream.ts` `setRows`, `replaceRows`, `jumpToLatest`, `navigationKeys` (stateful: Model, init, update): The logs stream as a Submodel: rows, expanded rows, attribute chips and keyboard navigation.
 - `packages/views/src/ui/logs/severity-badge.ts` `severityBadge`: A log severity as a toned badge.
@@ -186,7 +181,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/toast.ts` `titleId`, `descriptionId`, `measure`, `nextToastId`, `add`, `close`, `isExpanded` (stateful: Model, init, update): The toast manager of `@maple/ui/toast` (Base UI Toast) as a Submodel the app root owns: one list, newest first, with Base UI's limit, timeouts, measured heights and enter/exit t...
 - `packages/views/src/ui/toggle-group.ts` `arrowTarget`, `view`, `controlledView` (stateful: Model, init, update): Base UI `ToggleGroup`: the pressed values and the roving tab stop (the composite's highlighted index).
 - `packages/views/src/ui/toggle.ts` `togglePrimitive`, `toggle`, `segmentItemHeight` (stateful: Model, init, update): `Toggle`: a two-state pressed button, alone or as a segment.
-- `packages/views/src/ui/tone-bars.ts` `toneBars`: `ToneBars`: a row of small bars scaled to the tallest, each in its own tone (a build history with failed builds in red).
 - `packages/views/src/ui/tone-box.ts` `toneBoxClass`: `toneBoxClass`: a box (badge, pill, chip) tinted in one tone: its `-a2` fill, `-a3` edge and the tone's text, for an element whose shape another kit piece draws.
 - `packages/views/src/ui/tone-glyph.ts` `toneGlyph`: `ToneGlyph`: a glyph on a small tile tinted in one tone, naming a row's kind at a glance.
 - `packages/views/src/ui/tooltip-host.ts` `encodeTooltipRows`, `tooltipTrigger`, `closestTrigger`, `openableTrigger`, `shownOf`, `triggerEvents`, `removedTriggerIds`, `whileEngaged`, `isEngaged`, `isIconName`, `isTone`, `view` (stateful: Model, init, update): The app's one tooltip: any element carrying `tooltipTrigger` opens it, through events delegated on `document`, so stateless kit helpers get Base UI's tooltip without a Model of...
@@ -260,7 +254,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/mcp-client-config.ts` `isMcpClient`, `mcpClientConfig`, `claudeCodeCommand`, `cursorInstallUrl`, `vscodeInstallUrl`: MCP client setup: the config snippet, CLI command or install link for each supported client.
 - `apps/web/src/page/kit/message-response.ts` `glyph`, `messageResponse`: Markdown for agent replies, reviews and investigations, laid out with Streamdown's element classes.
 - `apps/web/src/page/kit/method-picker.ts` `methodPicker`: How a setup is done (Helm, Alchemy, Terraform, CloudShell...): one tool picked, each with its mark, after an optional label.
-- `apps/web/src/page/kit/nav-shell.ts` `navShell`: A page's own nav rail of titled sections (settings, security, alerts).
 - `apps/web/src/page/kit/onboard-skill.ts` `agentSetupPrompt`: The coding-agent prompts that point at the setup guides maple.dev serves.
 - `apps/web/src/page/kit/own-services.ts` `isOwnService`: Tells the org's own services from demo services and onboarding's test trace.
 - `apps/web/src/page/kit/page-rail-sheet.ts` `pageRailSheet`: A page's filter or context rail below `lg`, in a side sheet with an sr-only header.

@@ -8,12 +8,25 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import type { NavShellSection } from "../../page/kit/nav-shell"
+import type { IconName } from "@maple/views/ui/icons.generated"
 
-// A page's own nav rail of titled sections (Effect UI), as `page/kit/nav-shell`: tabs are buttons,
-// links go to sibling pages or search-param sections.
+// A page's own nav rail of titled sections (Effect UI): tabs are buttons, links go to sibling pages
+// or search-param sections.
 
-export type { NavShellCount, NavShellRow, NavShellSection } from "../../page/kit/nav-shell"
+/** A row's trailing count; `error` for one that needs attention (open incidents). */
+export type NavShellCount = Readonly<{ value: number; tone?: "muted" | "error" }>
+
+type NavShellRowBase = Readonly<{ label: string; icon: IconName; count?: NavShellCount }>
+
+export type NavShellRow<Id extends string> =
+	| (NavShellRowBase & Readonly<{ kind: "tab"; id: Id }>)
+	| (NavShellRowBase & Readonly<{ kind: "link"; id: string; href: string }>)
+
+export type NavShellSection<Id extends string> = Readonly<{
+	id: string
+	title: string
+	items: ReadonlyArray<NavShellRow<Id>>
+}>
 
 type RowBase = NavShellSection<string>["items"][number]
 

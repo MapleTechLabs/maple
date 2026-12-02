@@ -4,7 +4,6 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { DetailRailRowOptions, DetailRailStat } from "../ui/detail-rail"
 import { eyebrowVariants } from "../ui/eyebrow.styles"
 import type { IconName } from "../ui/icons.generated"
 import { CopyButton } from "./CopyButton"
@@ -14,10 +13,26 @@ import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 import { Typography } from "./Typography"
 
-// The detail page's right rail (Effect UI), as `../ui/detail-rail`. Each helper's builder is the
+// The detail page's right rail (Effect UI). Each helper's builder is the
 // value hole: `DetailRailRow(h, { label }).children(value)` lands the value on the right.
 
-export type { DetailRailRowOptions, DetailRailStat } from "../ui/detail-rail"
+export type DetailRailRowOptions = Readonly<{
+	/** A glyph before the label; give every row in a rail one or none. */
+	icon?: IconName
+	label: string
+	hint?: string | undefined
+	title?: string | undefined
+	labelWidth?: string
+	className?: string
+}>
+
+export type DetailRailStat = Readonly<{
+	label: string
+	value: string
+	/** A share or unit after the value, quieter than it. */
+	detail?: string
+	tone?: "error"
+}>
 
 /** An eyebrow-titled section of the right rail; the children go under the eyebrow. */
 export const DetailRailGroup = <M>(h: Html.H<M>, label: string, className?: string) =>

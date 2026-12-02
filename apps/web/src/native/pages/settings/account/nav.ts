@@ -1,5 +1,5 @@
 import { accountTabValues } from "../../../../route/search"
-import type { NavShellSection } from "../../../../page/kit/nav-shell"
+import type { NavShellSection } from "../../../kit/NavShell"
 import { Array as Arr, Option, Schema } from "effect"
 
 export type AccountTab = (typeof accountTabValues)[number]
