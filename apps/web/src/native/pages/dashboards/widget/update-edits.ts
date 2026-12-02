@@ -20,6 +20,9 @@ import {
 import type { EditorState } from "../../../../page/dashboards/widget/editor-state"
 import { trackStoredSource, validationErrorOf } from "../../../../page/dashboards/widget/lowering"
 import { reseedForType } from "../../../../page/dashboards/widget/raw-sql"
+import { applyProductEdit } from "../../../../page/dashboards/widget/product-apply"
+import type { ProductEdit } from "../../../../page/dashboards/widget/product-edit"
+import { productSelectEdit } from "../../../../page/dashboards/widget/product-selects"
 import { applyQueryChange, type QueryChange } from "../../../../page/kit/query-builder/change"
 import { pickedMetric } from "../../../../page/kit/query-builder/metric-options"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
@@ -73,7 +76,10 @@ export const applySelectValue = (state: EditorState, id: string, value: string):
 				),
 			}
 		default:
-			return state
+			return Option.match(productSelectEdit(id, value), {
+				onNone: () => state,
+				onSome: (edit) => applyProductEdit(state, edit),
+			})
 	}
 }
 
@@ -241,6 +247,8 @@ export const editUpdate = {
 		editState($, (state) => ({ ...state, statValueField: value })),
 	ChangedHeatmapScaleType: ($: $, { scaleType }: { readonly scaleType: EditorState["heatmapScaleType"] }) =>
 		editState($, (state) => ({ ...state, heatmapScaleType: scaleType })),
+	ChangedProduct: ($: $, { edit }: { readonly edit: ProductEdit }) =>
+		editState($, (state) => applyProductEdit(state, edit)),
 	ToggledPercentChange: ($: $) =>
 		editState($, (state) => ({ ...state, includePercentChange: !state.includePercentChange })),
 }

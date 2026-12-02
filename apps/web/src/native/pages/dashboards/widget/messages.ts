@@ -12,6 +12,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import type { OrgCollections } from "../../../../data/collections/org-collections"
 import { errorMessageOf, mutateDashboard } from "../../../../page/dashboards/kit/store"
 import { QueryChange } from "../../../../page/kit/query-builder/change"
+import { ProductEdit } from "../../../../page/dashboards/widget/product-edit"
 import { LegendPosition, PointsMode } from "../../../../page/dashboards/widget/editor-state"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LiveWidgetBoard } from "../../../queries/dashboard-widget"
@@ -100,6 +101,8 @@ export const WidgetEditorMessage = UiSchema.TaggedEnum({
 	},
 	/** The preview's request failed (its message) or answered (`null`). */
 	ChangedPreviewFailure: { message: Schema.NullOr(Schema.String) },
+	/** An edit of the list, funnel or paths panel. */
+	ChangedProduct: { edit: ProductEdit },
 	ClickedApply: {},
 	/** An engine list's lowered query takes a fresh id on Apply. */
 	GeneratedListQueryId: { id: Schema.String },
