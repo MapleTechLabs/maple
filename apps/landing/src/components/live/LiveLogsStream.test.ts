@@ -1,7 +1,16 @@
-import * as LogsStream from "@maple/views/ui/logs/logs-stream"
-import { describe, expect, it } from "vitest"
-import renderer from "../../foldkit-island/server"
-import { LiveLogsStream, update } from "./LiveLogsStream"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { LogsStream, LogsStreamEvents, LogsStreamMessage } from "@maple/views/kit/logs/LogsStream"
+import { Story } from "@effect/ui/testing"
+import { Effect, type Scope } from "effect"
+import { assert, describe, expect, it } from "vitest"
+import renderer from "../../effect-island/server"
+import { LANDING_STREAM_PROPS, LiveLogsStream } from "./LiveLogsStream"
+
+const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+
+const inspecting = (isInspecting: boolean) =>
+	LogsStreamEvents.ChangedInspecting({ isInspecting, isScrolledAway: false })
 
 describe("Logs stream island", () => {
 	it("renders every example log with its severity before the browser mounts", async () => {
@@ -13,19 +22,24 @@ describe("Logs stream island", () => {
 		expect(html).toContain("16 logs")
 	})
 
-	it("expands a clicked row in place, and a second click folds it, since the landing has no log page", () => {
-		const model = LogsStream.init("test", [])
-		const opened = update(model, LogsStream.Message.ClickedRow({ index: 3 })).model
-		const closed = update(opened, LogsStream.Message.ClickedRow({ index: 3 })).model
+	it("expands a clicked row in place, and a second click folds it, since the landing has no log page", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* Story.make(LogsStream, LANDING_STREAM_PROPS)
+				s.send(LogsStreamMessage.ClickedRow({ index: 3 })).emitted(inspecting(true))
+				assert.deepStrictEqual(s.model.expandedRows, [3])
+				s.send(LogsStreamMessage.ClickedRow({ index: 3 })).emitted(inspecting(false))
+				assert.deepStrictEqual(s.model.expandedRows, [])
+			}),
+		))
 
-		expect(opened.expandedRows).toEqual([3])
-		expect(closed.expandedRows).toEqual([])
-	})
-
-	it("keeps an expanded row open when its Details button is clicked", () => {
-		const opened = update(LogsStream.init("test", []), LogsStream.Message.ClickedRow({ index: 3 })).model
-		const details = update(opened, LogsStream.Message.ClickedDetails({ index: 3 })).model
-
-		expect(details.expandedRows).toEqual([3])
-	})
+	it("keeps an expanded row open when its Details button is clicked", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* Story.make(LogsStream, LANDING_STREAM_PROPS)
+				s.send(LogsStreamMessage.ClickedRow({ index: 3 })).emitted(inspecting(true))
+				s.send(LogsStreamMessage.ClickedDetails({ index: 3 }))
+				assert.deepStrictEqual(s.model.expandedRows, [3])
+			}),
+		))
 })
