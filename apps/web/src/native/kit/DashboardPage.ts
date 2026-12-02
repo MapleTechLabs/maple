@@ -37,7 +37,7 @@ import {
 	type PageGap,
 	type PageWidth,
 	UNPINNED_BODY,
-} from "../../page/kit/dashboard-page"
+} from "../model/kit/dashboard-page"
 import { FILTER_SHEET_ID, RIGHT_SHEET_ID } from "../root/shell/state"
 import type { NativePageEnvelope } from "../context"
 
@@ -45,7 +45,7 @@ import type { NativePageEnvelope } from "../context"
 // its filter rail, content column, sticky header and scroll area. Below `lg` the rails are sheets the
 // page draws itself (`rails`), where the shell lifts a Foldkit page's rails into its own.
 
-export type { PageGap, PageWidth } from "../../page/kit/dashboard-page"
+export type { PageGap, PageWidth } from "../model/kit/dashboard-page"
 
 /**
  * The page's rails below `lg`: each draws as a sheet instead of inline, open while the shell holds

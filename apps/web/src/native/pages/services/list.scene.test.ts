@@ -15,8 +15,7 @@ import { assert, describe, expect, it } from "vitest"
 import { AppRoute, hrefOf } from "../../../route"
 import type { ServicesSearch } from "../../../route/search"
 import { Navigate, PinNamespace } from "../../app-requests"
-import { BaselineArgs, OverviewArgs, servicesOverviewRead } from "../../queries/services"
-import { overviewFacetsRead } from "../../queries/overview"
+import { BaselineArgs, GetServicesFacets, GetServicesOverview, OverviewArgs } from "../../queries/services"
 import { servicesListPageSpec } from "./index"
 import type { ServiceRow, ServicesFacets, Sparklines } from "./list-data"
 import { SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
@@ -256,12 +255,17 @@ describe("services list reads", () => {
 						{ context, media: servicesListFixtureProps("org_acme", {}).media },
 						SERVICES_NOW,
 					)
-					const keys = Arr.map(warmed ?? [], (read) => read.key)
-					assert.lengthOf(keys, 3)
+					const argsWarmed = (query: typeof GetServicesOverview | typeof GetServicesFacets) =>
+						Arr.map(
+							Arr.filter(warmed ?? [], (read) => read.query === query),
+							(read) => read.args,
+						)
+					assert.lengthOf(warmed ?? [], 3)
 					const s = yield* entered({}, "shop")
-					const overview = argsOf(s, "overview", OverviewArgs)
-					assert.include(keys, overview === undefined ? "" : servicesOverviewRead.keyOf(overview))
-					assert.include(keys, overviewFacetsRead.keyOf({ orgId: "org_acme", ...SERVICES_WINDOW }))
+					assert.deepEqual(argsWarmed(GetServicesOverview), [argsOf(s, "overview", OverviewArgs)])
+					assert.deepEqual(argsWarmed(GetServicesFacets), [
+						{ orgId: "org_acme", ...SERVICES_WINDOW },
+					])
 				}),
 			),
 		).resolves.toBeUndefined())

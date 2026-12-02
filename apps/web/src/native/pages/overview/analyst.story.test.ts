@@ -8,8 +8,8 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Option, type Scope, String as Str, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"
-import { NOW } from "../../../page/kit/alert-test-rows"
-import { httpMonitor } from "../../../page/kit/uptime/test-monitors"
+import { NOW } from "../../model/kit/alert-test-rows"
+import { httpMonitor } from "../../model/kit/uptime/test-monitors"
 import { analystFixtureLayer, analystFixtureProps, analystIslandFixturePage } from "./analyst-fixtures"
 import {
 	AnalystMessage,

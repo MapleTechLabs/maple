@@ -15,17 +15,17 @@ import { Array as Arr, Effect, Schema, String as Str } from "effect"
 import {
 	gapBarId,
 	previewRows,
-	type CoveragePreviewOptions as FoldkitOptions,
+	type CoveragePreviewData,
 	type PreviewNote,
 	type RangeDays,
-} from "../../page/alerts/shared/coverage-preview"
-import { formatShiftEdge } from "../../page/alerts/shared/oncall-schedules"
-import { gapRangeText, gapSummary, isUncovered } from "../../page/alerts/shared/schedule-coverage"
+} from "../model/alerts/shared/coverage-preview"
+import { formatShiftEdge } from "../model/alerts/shared/oncall-schedules"
+import { gapRangeText, gapSummary, isUncovered } from "../model/alerts/shared/schedule-coverage"
 
 // The coverage timeline (Effect UI), as `page/alerts/shared/coverage-preview`: a lane per layer, the
 // final lane with its "No one" gaps, the range and week controls, and the gap summary that links them.
 
-export type CoveragePreviewOptions<M> = Omit<FoldkitOptions<M>, "placeholder"> &
+export type CoveragePreviewOptions<M> = CoveragePreviewData<M> &
 	Readonly<{
 		/** Drawn in place of the summary and timeline while their data loads; the header stays. */
 		placeholder?: View.Content<M> | undefined
@@ -178,7 +178,7 @@ const Timeline = <M>(h: Html.H<M>, options: CoveragePreviewOptions<M>) =>
 		timeZone: options.timeZone,
 		nowMs: options.nowMs,
 		zoneLabel: options.timeZone,
-		rows: previewRows({ ...options, placeholder: undefined }),
+		rows: previewRows(options),
 		ariaLabel: options.title,
 		nowLabel: `Now, ${formatShiftEdge(options.nowMs, options.timeZone)}`,
 		legend: [

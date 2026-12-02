@@ -13,9 +13,9 @@ import {
 	health,
 	HEALTH_COLOR,
 	HEALTH_LABEL,
-} from "../../../page/service-map/three/spatial-layout"
-import type { Node3D, Topology3D } from "../../../page/service-map/three/types"
-import { type Biome, biomeOf, biomesFor } from "../../../page/service-map/tiles/biome"
+} from "../../model/service-map/three/spatial-layout"
+import type { Node3D, Topology3D } from "../../model/service-map/three/types"
+import { type Biome, biomeOf, biomesFor } from "../../model/service-map/tiles/biome"
 import {
 	type Link,
 	type LinkState,
@@ -24,8 +24,8 @@ import {
 	type Placements,
 	prospect,
 	tally,
-} from "../../../page/service-map/tiles/board"
-import { daylightAt } from "../../../page/service-map/tiles/daylight"
+} from "../../model/service-map/tiles/board"
+import { daylightAt } from "../../model/service-map/tiles/daylight"
 import {
 	CELLS_ATTRIBUTE,
 	COMMAND_ATTRIBUTE,
@@ -36,7 +36,7 @@ import {
 	placementsOf,
 	STATE_ATTRIBUTE,
 	TOPOLOGY_ATTRIBUTE,
-} from "../../../page/service-map/tiles/update"
+} from "../../model/service-map/tiles/update"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Button } from "@maple/views/kit/Button"

@@ -33,9 +33,9 @@ import {
 	moduleStateOf,
 	offeredModule,
 	selectionOf,
-} from "../../../../page/infra-integrations/aws/integration/aws"
-import { NAMESPACE_LABEL } from "../../../../page/infra-integrations/aws/integration/view-aws-choose"
-import { METRICS_SPEC, moduleSpec } from "../../../../page/infra-integrations/aws/integration/view-aws"
+} from "../../../model/infra-integrations/aws/integration/aws"
+import { NAMESPACE_LABEL } from "../../../model/infra-integrations/aws/integration/view-aws-choose"
+import { METRICS_SPEC, moduleSpec } from "../../../model/infra-integrations/aws/integration/view-aws"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import {
 	type FeatureControlRow,

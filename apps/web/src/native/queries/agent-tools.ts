@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The agent Tools tab's reads: the series (split and scope), totals, breakdowns, facets and signal
- * presence. Each goes through `ReadCache` under the key the Foldkit page built, so a hovered link
+ * presence. Each goes through the app's query cache, so a hovered link
  * warms it and the tab counts share the page's own read when no filter is set.
  */
 import { Query } from "@effect/ui"
@@ -15,13 +15,11 @@ import {
 	getAiToolTotals,
 } from "@maple/web-data/warehouse/ai-session-tools"
 import { Effect, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { Facets } from "../pages/agent-sessions/list/schemas"
-import { loadSignalPresences } from "../../page/kit/signal-presence"
+import { loadSignalPresences } from "../model/kit/signal-presence"
 import { ToolBreakdownRow, ToolSeries, TotalsResult } from "../kit/tools/model"
 import { Selection, toInput } from "../kit/tools/reads"
 import { AgentSessionsTag } from "./agent-evals"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** The window's tools, one row each. */
@@ -42,21 +40,12 @@ export const SeriesArgs = Schema.Struct({
 })
 export type SeriesArgs = typeof SeriesArgs.Type
 
-export const toolSeriesRead = cachedRead({
-	operation: "getAiToolSeries",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: ToolSeries,
-	orgId: (args: SeriesArgs) => args.orgId,
-	input: ({ selection, bucketSeconds, isScope }: SeriesArgs) => ({
-		data: isScope ? { ...selection, bucketSeconds, split: "none" } : { ...selection, bucketSeconds },
-	}),
-	load: ({ selection, bucketSeconds, isScope }: SeriesArgs) =>
-		warehouseRead(
-			getAiToolSeries({
-				data: { ...toInput(selection), bucketSeconds, split: isScope ? "none" : undefined },
-			}),
-		),
-})
+export const toolSeriesRead = ({ selection, bucketSeconds, isScope }: SeriesArgs) =>
+	warehouseRead(
+		getAiToolSeries({
+			data: { ...toInput(selection), bucketSeconds, split: isScope ? "none" : undefined },
+		}),
+	)
 
 export class GetAiToolSeries extends Query.Service<GetAiToolSeries>()("maple/GetAiToolSeries", {
 	args: SeriesArgs,
@@ -65,30 +54,23 @@ export class GetAiToolSeries extends Query.Service<GetAiToolSeries>()("maple/Get
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(toolSeriesRead.fetcher)
+	static readonly layer = this.toLayer(toolSeriesRead)
 }
 
-export const toolTotalsRead = cachedRead({
-	operation: "getAiToolTotals",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: TotalsResult,
-	orgId: (args: SelectionArgs) => args.orgId,
-	input: ({ selection }: SelectionArgs) => ({ data: selection }),
-	load: ({ selection }: SelectionArgs) =>
-		warehouseRead(
-			Effect.map(
-				getAiToolTotals({ data: { ...toInput(selection), periods: undefined } }),
-				(value): TotalsResult => ({
-					current: value.current,
-					previous: value.previous,
-					allSessions: value.allSessions,
-					firstSeen: value.firstSeen,
-					lastSeen: value.lastSeen,
-					description: value.description,
-				}),
-			),
+export const toolTotalsRead = ({ selection }: SelectionArgs) =>
+	warehouseRead(
+		Effect.map(
+			getAiToolTotals({ data: { ...toInput(selection), periods: undefined } }),
+			(value): TotalsResult => ({
+				current: value.current,
+				previous: value.previous,
+				allSessions: value.allSessions,
+				firstSeen: value.firstSeen,
+				lastSeen: value.lastSeen,
+				description: value.description,
+			}),
 		),
-})
+	)
 
 export class GetAiToolTotals extends Query.Service<GetAiToolTotals>()("maple/GetAiToolTotals", {
 	args: SelectionArgs,
@@ -97,22 +79,15 @@ export class GetAiToolTotals extends Query.Service<GetAiToolTotals>()("maple/Get
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(toolTotalsRead.fetcher)
+	static readonly layer = this.toLayer(toolTotalsRead)
 }
 
-export const toolBreakdownsRead = cachedRead({
-	operation: "getAiToolBreakdowns",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: Breakdowns,
-	orgId: (args: SelectionArgs) => args.orgId,
-	input: ({ selection }: SelectionArgs) => ({ data: selection }),
-	load: ({ selection }: SelectionArgs) =>
-		warehouseRead(
-			Effect.map(getAiToolBreakdowns({ data: toInput(selection) }), (value): Breakdowns => ({
-				tools: value.tools,
-			})),
-		),
-})
+export const toolBreakdownsRead = ({ selection }: SelectionArgs) =>
+	warehouseRead(
+		Effect.map(getAiToolBreakdowns({ data: toInput(selection) }), (value): Breakdowns => ({
+			tools: value.tools,
+		})),
+	)
 
 export class GetAiToolBreakdowns extends Query.Service<GetAiToolBreakdowns>()("maple/GetAiToolBreakdowns", {
 	args: SelectionArgs,
@@ -121,7 +96,7 @@ export class GetAiToolBreakdowns extends Query.Service<GetAiToolBreakdowns>()("m
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(toolBreakdownsRead.fetcher)
+	static readonly layer = this.toLayer(toolBreakdownsRead)
 }
 
 export const FacetsArgs = Schema.Struct({
@@ -131,15 +106,8 @@ export const FacetsArgs = Schema.Struct({
 })
 export type FacetsArgs = typeof FacetsArgs.Type
 
-export const agentFacetsRead = cachedRead({
-	operation: "getAiSessionsFacets",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: Facets,
-	orgId: (args: FacetsArgs) => args.orgId,
-	input: ({ startTime, endTime }: FacetsArgs) => ({ data: { startTime, endTime } }),
-	load: ({ startTime, endTime }: FacetsArgs) =>
-		warehouseRead(getAiSessionsFacets({ data: { startTime, endTime } })),
-})
+export const agentFacetsRead = ({ startTime, endTime }: FacetsArgs) =>
+	warehouseRead(getAiSessionsFacets({ data: { startTime, endTime } }))
 
 /** The window's services, models and environments, for the filter selects. */
 export class GetAgentFacets extends Query.Service<GetAgentFacets>()("maple/GetAgentFacets", {
@@ -149,7 +117,7 @@ export class GetAgentFacets extends Query.Service<GetAgentFacets>()("maple/GetAg
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(agentFacetsRead.fetcher)
+	static readonly layer = this.toLayer(agentFacetsRead)
 }
 
 /** Whether the org ever sent each signal: the empty state's copy. */

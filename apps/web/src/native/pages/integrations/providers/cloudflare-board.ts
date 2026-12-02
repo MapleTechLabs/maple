@@ -36,9 +36,9 @@ import {
 	type ZoneStatusInfo,
 	type ZoneStatusKind,
 	zoneStatus,
-} from "../../../../page/infra-integrations/cloudflare/integration/cloudflare-derive"
-import type { ZoneSortKey } from "../../../../page/infra-integrations/cloudflare/integration/cloudflare"
-import { PROVIDERS } from "../../../../page/kit/providers"
+} from "../../../model/infra-integrations/cloudflare/integration/cloudflare-derive"
+import type { ZoneSortKey } from "../../../model/infra-integrations/cloudflare/integration/cloudflare"
+import { PROVIDERS } from "../../../model/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { ColumnHead } from "../../../kit/DataTable"
 import { GatedControl } from "../../../kit/GatedControl"

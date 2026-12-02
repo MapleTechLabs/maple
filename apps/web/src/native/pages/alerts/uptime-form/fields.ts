@@ -29,7 +29,7 @@ import {
 	HttpMethod,
 	INTERVALS,
 	type TextField,
-} from "../../../../page/kit/uptime/form"
+} from "../../../model/kit/uptime/form"
 import { FormSection } from "../../../kit/FormSection"
 import { UptimeFormMessage as Msg } from "./messages"
 

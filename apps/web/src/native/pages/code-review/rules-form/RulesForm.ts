@@ -5,7 +5,7 @@ import { PrReviewRepositoryConfig } from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Record as Rec } from "effect"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import { RULES_COPY } from "./copy"
 import type { RulesFormView } from "./form"
 import {

@@ -28,8 +28,8 @@ import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import type { TrialStatus } from "../../../../page/kit/billing/plan-gating"
-import { sentenceCasePlanName } from "../../../../page/kit/billing/plans"
+import type { TrialStatus } from "../../../model/kit/billing/plan-gating"
+import { sentenceCasePlanName } from "../../../model/kit/billing/plans"
 import {
 	buildCumulativeSeries,
 	costBreakdown,

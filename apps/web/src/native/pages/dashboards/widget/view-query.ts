@@ -14,16 +14,11 @@ import { TabsView } from "@maple/views/kit/Tabs"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { toPanelType } from "../../../../page/dashboards/kit/chart-registry"
+import { toPanelType } from "../../../model/dashboards/kit/chart-registry"
 import type { EditorState, FormulaDraft, QueryDraft } from "./editor-state"
-import {
-	isNote,
-	isProductEventsFunnel,
-	queryCapabilitiesOf,
-	validationErrorOf,
-} from "./lowering"
-import { metricKeysOf } from "../../../../page/kit/query-builder/where-values"
-import { denialTooltip } from "../../../../page/kit/session-grants"
+import { isNote, isProductEventsFunnel, queryCapabilitiesOf, validationErrorOf } from "./lowering"
+import { metricKeysOf } from "../../../model/kit/query-builder/where-values"
+import { denialTooltip } from "../../../model/kit/session-grants"
 import { FormulaBadge } from "../../../kit/FormulaBadge"
 import { QueryPanel } from "../../../kit/query-panel/QueryPanel"
 import {

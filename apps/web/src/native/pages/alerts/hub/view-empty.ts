@@ -3,12 +3,12 @@
 import { PageDocsLink } from "../../../kit/SignalEmptyState"
 import { cn } from "@maple/ui/lib/utils"
 import { cardButtonClass } from "@maple/views/ui/card-button"
-import { alertsHref, createHref } from "../../../../page/kit/alert-links"
+import { alertsHref, createHref } from "../../../model/kit/alert-links"
 import {
 	ALERT_TEMPLATES,
 	type AlertTemplate,
 	type AlertTemplateId,
-} from "../../../../page/alerts/shared/templates"
+} from "../../../model/alerts/shared/templates"
 import { Array as Arr } from "effect"
 import type { Html } from "@effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"

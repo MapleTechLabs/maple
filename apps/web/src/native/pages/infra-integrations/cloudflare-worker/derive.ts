@@ -1,9 +1,6 @@
 /** The Worker page's derived data (as the Foldkit `cloudflare/worker/derive`): its row, account, traces, deploys. */
-import {
-	mergeWorkerRows,
-	type WorkerListRow,
-} from "../../../../page/infra-integrations/cloudflare/list-model"
-import { deployMarkers } from "../../../../page/infra-integrations/cloudflare/worker-signals"
+import { mergeWorkerRows, type WorkerListRow } from "../../../model/infra-integrations/cloudflare/list-model"
+import { deployMarkers } from "../../../model/infra-integrations/cloudflare/worker-signals"
 import { toIsoBucket } from "@maple/web-data/warehouse/timeseries-utils"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
@@ -12,7 +9,7 @@ import type {
 	Release,
 	Status,
 	WorkerRow,
-} from "../../../../page/infra-integrations/cloudflare/data"
+} from "../../../model/infra-integrations/cloudflare/data"
 import { Array as Arr, String as Str, Option } from "effect"
 
 export type Traced = Readonly<{ service: string; spans: number; errors: number }>

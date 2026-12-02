@@ -18,16 +18,16 @@ import {
 } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Option, Order, Schema, Array as Arr, String as Str } from "effect"
-import { msIso } from "../../../../page/kit/alert-time"
+import { msIso } from "../../../model/kit/alert-time"
 import {
 	emptyTypedMatchers,
 	hasMatchers,
 	matchersFromTyped,
 	TypedMatchers,
 	typedFromMatchers,
-} from "../../../../page/alerts/shared/matcher-fields"
-import { type SaveRequest, WEEKDAYS } from "../../../../page/alerts/shared/maintenance-windows"
-import { localInputOf } from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/matcher-fields"
+import { type SaveRequest, WEEKDAYS } from "../../../model/alerts/shared/maintenance-windows"
+import { localInputOf } from "../../../model/alerts/shared/schedule-draft"
 import { parseLocalDateTime } from "../silence-dialog/form"
 
 export const ScheduleKind = Schema.Literals(["once", "weekly"])

@@ -18,8 +18,8 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import type { CommitMarker } from "../../../../page/kit/service-metrics/marker-layout"
-import { functionRows } from "../../../../page/infra-integrations/vercel/project-signals"
+import type { CommitMarker } from "../../../model/kit/service-metrics/marker-layout"
+import { functionRows } from "../../../model/infra-integrations/vercel/project-signals"
 import { CorrelationStrips, type StripSeries } from "../../../kit/CorrelationStrips"
 
 type H<M> = Html.H<M>

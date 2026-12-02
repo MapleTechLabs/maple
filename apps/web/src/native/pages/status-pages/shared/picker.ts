@@ -6,10 +6,10 @@ import type { StatusPageDraftComponent, V2UptimeMonitor } from "@maple/domain/ht
 import { STATUS_PAGE_MAX_URL_LENGTH } from "@maple/domain/status-page"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
 
-import { bareUrl, stepsLine } from "../../../../page/kit/uptime/derive"
-import { formIssues, nameFromUrl, wirePayload } from "../../../../page/kit/uptime/form-derive"
-import { emptyForm } from "../../../../page/kit/uptime/form"
-import { orNull } from "../../../../page/status-pages/shared/form"
+import { bareUrl, stepsLine } from "../../../model/kit/uptime/derive"
+import { formIssues, nameFromUrl, wirePayload } from "../../../model/kit/uptime/form-derive"
+import { emptyForm } from "../../../model/kit/uptime/form"
+import { orNull } from "../../../model/status-pages/shared/form"
 
 // "What's on it": the org's monitors as a checklist, components without a monitor, and a URL
 // that becomes a new HTTP monitor. The builder and the editor's Add component share it.

@@ -21,15 +21,15 @@ import {
 	gcpScopeLabel,
 	isGcpProjectId,
 	isGcpResourceNumber,
-} from "../../../../page/infra-integrations/gcp/connector-state"
-import { PRETTY_LINES } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+} from "../../../model/infra-integrations/gcp/connector-state"
+import { PRETTY_LINES } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import {
 	DOCS,
 	PROJECT_ID_RULE,
 	SCOPE_TYPES,
 	SCOPES,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
-import type { SetupMethod } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
+import type { SetupMethod } from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
 import {
 	CHANGE_LATER_NOTE,
 	ChoiceTiles,

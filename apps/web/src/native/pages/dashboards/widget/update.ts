@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The editor's update: seeding from the board, Apply, and leaving with or without the edits. */
 import { Array as Arr } from "effect"
-import { toPanelType } from "../../../../page/dashboards/kit/chart-registry"
+import { toPanelType } from "../../../model/dashboards/kit/chart-registry"
 import type { EditorState } from "./editor-state"
 import { LeavePage, Navigate, ShowToast } from "../../../app-requests"
 import {

@@ -3,7 +3,7 @@
 /** `/mcp-authorize`'s states and messages, and the reads and writes that answer them. */
 import { Command, UiSchema } from "@effect/ui"
 import { Effect, Schema } from "effect"
-import { endpointMessage, localeTimeOf } from "../../../../page/onboarding/request"
+import { endpointMessage, localeTimeOf } from "../../../model/onboarding/request"
 import { MapleApiClient } from "../../../../platform/api-clients"
 
 export const AuthorizationInfo = Schema.Struct({

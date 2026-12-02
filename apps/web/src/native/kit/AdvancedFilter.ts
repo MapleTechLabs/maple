@@ -16,7 +16,7 @@ import { Array as Arr } from "effect"
 
 // The pieces around a list page's advanced filter dialog (Effect UI), as `page/kit/advanced-filter`.
 
-export { ADVANCED_TEXTAREA_CLASS } from "../../page/kit/advanced-filter"
+export { ADVANCED_TEXTAREA_CLASS } from "../model/kit/advanced-filter"
 
 /** The Advanced filter header button with its `F` hint, tinted while a clause is applied. */
 export const AdvancedFilterButton = <M>(h: Html.H<M>, options: Readonly<{ isActive: boolean; onClick: M }>) =>

@@ -35,7 +35,7 @@ import {
 	IncidentTextField,
 	SettingsTextField,
 	ThemeColorField,
-} from "../../../../page/status-pages/shared/form"
+} from "../../../model/status-pages/shared/form"
 import { PreviewScheme, PreviewSelection, PreviewState, PreviewWidth } from "../preview-model"
 import { PickerMessage } from "../shared/picker"
 import { AccessAction } from "./model"

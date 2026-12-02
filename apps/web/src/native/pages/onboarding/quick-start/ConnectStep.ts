@@ -19,15 +19,15 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { presenceOf, type TelemetrySignalKind } from "@maple/views/data/signal-presence"
 import { Array as Arr } from "effect"
-import * as GuidedSetup from "../../../../page/kit/guided-setup"
-import { TEST_TRACE_SERVICE } from "../../../../page/kit/own-services"
+import * as GuidedSetup from "../../../model/kit/guided-setup"
+import { TEST_TRACE_SERVICE } from "../../../model/kit/own-services"
 import {
 	languageDocsOf,
 	STACK_LANGUAGES,
 	STACK_PLATFORMS,
 	type StackPlatform,
-} from "../../../../page/onboarding/onboarding-stack"
-import type { QuickStartState } from "../../../../page/onboarding/quick-start-state"
+} from "../../../model/onboarding/onboarding-stack"
+import type { QuickStartState } from "../../../model/onboarding/quick-start-state"
 import { ConnectInstructions } from "../../../kit/GuidedSetup"
 import { QuickStartMessage } from "./messages"
 import type { ConnectData, ConnectKeys as ConnectKeysSchema } from "./model"

@@ -23,7 +23,7 @@ import {
 	shortSha,
 	upgradePlanOf,
 } from "./derive"
-import { SEVERITY_FILL } from "../../../../page/kit/issue-severity"
+import { SEVERITY_FILL } from "../../../model/kit/issue-severity"
 import { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
 import { typographyClass } from "@maple/views/ui/typography"

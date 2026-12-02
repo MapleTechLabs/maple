@@ -13,7 +13,6 @@ import { Clock, Effect, Option, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { SecurityCloudSearch } from "../../route/search"
 import { listRequestOf } from "../pages/security/cloud/derive"
-import { cachedRead } from "./define"
 
 export const CLOUD_PAGE_LIMIT = 50
 
@@ -21,17 +20,10 @@ export const CLOUD_PAGE_LIMIT = 50
 export const CloudSecurityTag = Query.Tag("securityCloud")
 
 /** Which clouds are connected and which services answer, under the key the Foldkit page built. */
-export const cloudOverviewRead = cachedRead({
-	operation: "cloudSecurity.overview",
-	idleTtlMs: 30_000,
-	schema: CloudSecurityOverviewResponse,
-	orgId: ({ orgId }: { readonly orgId: string }) => orgId,
-	input: () => ({}),
-	load: () =>
-		Effect.flatMap(MapleInternalApiClient, (api) => api.cloudSecurity.overview()).pipe(
-			Effect.mapError(toLoadFailure),
-		),
-})
+const cloudOverviewRead = () =>
+	Effect.flatMap(MapleInternalApiClient, (api) => api.cloudSecurity.overview()).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
 export class CloudOverview extends Query.Service<CloudOverview>()("maple/SecurityCloudOverview", {
 	args: { orgId: Schema.String },
@@ -40,7 +32,7 @@ export class CloudOverview extends Query.Service<CloudOverview>()("maple/Securit
 	staleTime: "30 seconds",
 	tags: [CloudSecurityTag],
 }) {
-	static readonly layer = this.toLayer(cloudOverviewRead.fetcher)
+	static readonly layer = this.toLayer(cloudOverviewRead)
 }
 
 /** A finding's identity: the store's key past the org. */

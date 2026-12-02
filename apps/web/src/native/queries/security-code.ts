@@ -13,6 +13,7 @@ import {
 } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Query } from "@effect/ui"
+import { readQuery } from "./define"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Record as Rec, type Result, Result as Res, Schema } from "effect"
 import {
@@ -25,7 +26,6 @@ import {
 	listRuns,
 	listTargets,
 } from "../pages/security/kit/api"
-import { cachedRead } from "./define"
 
 /** Targets: a target added invalidates them. */
 export const SecurityTargetsTag = Query.Tag("securityCodeTargets")
@@ -46,61 +46,17 @@ type OrgArgs = { readonly orgId: string }
 type TargetArgs = OrgArgs & { readonly targetId: SecurityAuditTargetId }
 type RunArgs = OrgArgs & { readonly runId: SecurityAuditRunId }
 
-const orgOf = (args: OrgArgs) => args.orgId
+const targetsRead = () => unsettle(listTargets)
 
-export const targetsRead = cachedRead({
-	operation: "securityAudit.listTargets",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditTargetsResponse,
-	orgId: orgOf,
-	input: () => ({}),
-	load: () => unsettle(listTargets),
-})
+const runsRead = () => unsettle(listRuns())
 
-export const runsRead = cachedRead({
-	operation: "securityAudit.listRuns",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditRunsResponse,
-	orgId: orgOf,
-	input: () => ({}),
-	load: () => unsettle(listRuns()),
-})
+export const targetRunsRead = ({ targetId }: TargetArgs) => unsettle(listRuns(targetId))
 
-export const targetRunsRead = cachedRead({
-	operation: "securityAudit.listRuns",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditRunsResponse,
-	orgId: (args: TargetArgs) => args.orgId,
-	input: ({ targetId }) => ({ targetId }),
-	load: ({ targetId }) => unsettle(listRuns(targetId)),
-})
+export const findingsRead = ({ targetId }: TargetArgs) => unsettle(listFindings(targetId))
 
-export const findingsRead = cachedRead({
-	operation: "securityAudit.listFindings",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditFindingsResponse,
-	orgId: (args: TargetArgs) => args.orgId,
-	input: ({ targetId }) => ({ targetId }),
-	load: ({ targetId }) => unsettle(listFindings(targetId)),
-})
+export const runRead = ({ runId }: RunArgs) => unsettle(getRun(runId))
 
-export const runRead = cachedRead({
-	operation: "securityAudit.getRun",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditRunDetail,
-	orgId: (args: RunArgs) => args.orgId,
-	input: ({ runId }) => ({ runId }),
-	load: ({ runId }) => unsettle(getRun(runId)),
-})
-
-export const settingsRead = cachedRead({
-	operation: "securityAudit.getSettings",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditSettings,
-	orgId: orgOf,
-	input: () => ({}),
-	load: () => unsettle(getSettings),
-})
+const settingsRead = () => unsettle(getSettings)
 
 const STALE = "30 seconds"
 
@@ -111,7 +67,7 @@ export class ListSecurityTargets extends Query.Service<ListSecurityTargets>()("m
 	staleTime: STALE,
 	tags: [SecurityTargetsTag],
 }) {
-	static readonly layer = this.toLayer(targetsRead.fetcher)
+	static readonly layer = this.toLayer(targetsRead)
 }
 
 export class ListSecurityRuns extends Query.Service<ListSecurityRuns>()("maple/SecurityCodeRuns", {
@@ -121,7 +77,7 @@ export class ListSecurityRuns extends Query.Service<ListSecurityRuns>()("maple/S
 	staleTime: STALE,
 	tags: [SecurityRunsTag],
 }) {
-	static readonly layer = this.toLayer(runsRead.fetcher)
+	static readonly layer = this.toLayer(runsRead)
 }
 
 export class ListSecurityTargetRuns extends Query.Service<ListSecurityTargetRuns>()(
@@ -134,7 +90,7 @@ export class ListSecurityTargetRuns extends Query.Service<ListSecurityTargetRuns
 		tags: [SecurityRunsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(targetRunsRead.fetcher)
+	static readonly layer = this.toLayer(targetRunsRead)
 }
 
 export class ListSecurityFindings extends Query.Service<ListSecurityFindings>()(
@@ -147,7 +103,7 @@ export class ListSecurityFindings extends Query.Service<ListSecurityFindings>()(
 		tags: [SecurityFindingsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(findingsRead.fetcher)
+	static readonly layer = this.toLayer(findingsRead)
 }
 
 export class GetSecurityRun extends Query.Service<GetSecurityRun>()("maple/SecurityCodeRun", {
@@ -157,7 +113,7 @@ export class GetSecurityRun extends Query.Service<GetSecurityRun>()("maple/Secur
 	staleTime: STALE,
 	tags: [SecurityRunsTag],
 }) {
-	static readonly layer = this.toLayer(runRead.fetcher)
+	static readonly layer = this.toLayer(runRead)
 }
 
 export class GetSecuritySettings extends Query.Service<GetSecuritySettings>()("maple/SecurityCodeSettings", {
@@ -167,7 +123,7 @@ export class GetSecuritySettings extends Query.Service<GetSecuritySettings>()("m
 	staleTime: STALE,
 	tags: [SecuritySettingsTag],
 }) {
-	static readonly layer = this.toLayer(settingsRead.fetcher)
+	static readonly layer = this.toLayer(settingsRead)
 }
 
 // The tabs read one list per target (findings, own runs) and each target's latest run. A page holds
@@ -213,24 +169,17 @@ export class ListAllSecurityFindings extends Query.Service<ListAllSecurityFindin
 		tags: [SecurityFindingsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(
+	static readonly layer = this.toLayer(({ orgId, targetIds }) =>
 		Effect.map(
-			findingsRead.fetcher,
-			(one) =>
-				({ orgId, targetIds }) =>
-					Effect.map(
-						settleEach(targetIds, (targetId) => one({ orgId, targetId })),
-						(settled): AllSecurityFindings => ({
-							byTarget: answersOf(settled),
-							failed: Rec.fromEntries(
-								Arr.flatMap(
-									settled,
-									([id, result]): ReadonlyArray<readonly [string, LoadFailure]> =>
-										Res.isFailure(result) ? [[id, result.failure]] : [],
-								),
-							),
-						}),
+			settleEach(targetIds, (targetId) => readQuery(ListSecurityFindings, { orgId, targetId })),
+			(settled): AllSecurityFindings => ({
+				byTarget: answersOf(settled),
+				failed: Rec.fromEntries(
+					Arr.flatMap(settled, ([id, result]): ReadonlyArray<readonly [string, LoadFailure]> =>
+						Res.isFailure(result) ? [[id, result.failure]] : [],
 					),
+				),
+			}),
 		),
 	)
 }
@@ -252,13 +201,8 @@ export class ListAllSecurityTargetRuns extends Query.Service<ListAllSecurityTarg
 		tags: [SecurityRunsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			targetRunsRead.fetcher,
-			(one) =>
-				({ orgId, targetIds }) =>
-					answered(targetIds, (targetId) => one({ orgId, targetId })),
-		),
+	static readonly layer = this.toLayer(({ orgId, targetIds }) =>
+		answered(targetIds, (targetId) => readQuery(ListSecurityTargetRuns, { orgId, targetId })),
 	)
 }
 
@@ -273,13 +217,8 @@ export class GetSecurityLatestRuns extends Query.Service<GetSecurityLatestRuns>(
 		tags: [SecurityRunsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			runRead.fetcher,
-			(one) =>
-				({ orgId, runIds }) =>
-					answered(runIds, (runId) => one({ orgId, runId })),
-		),
+	static readonly layer = this.toLayer(({ orgId, runIds }) =>
+		answered(runIds, (runId) => readQuery(GetSecurityRun, { orgId, runId })),
 	)
 }
 
@@ -287,33 +226,13 @@ export class GetSecurityLatestRuns extends Query.Service<GetSecurityLatestRuns>(
 
 type RunOnly = { readonly orgId: string; readonly runId: SecurityAuditRunId }
 
-export const runEventsRead = cachedRead({
-	operation: "securityAudit.listRunEvents",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditEventsResponse,
-	orgId: (args: RunOnly) => args.orgId,
-	input: ({ runId }) => ({ runId }),
-	load: ({ runId }) => unsettle(listRunEvents(runId, { limit: SECURITY_AUDIT_EVENTS_DEFAULT_LIMIT })),
-})
+export const runEventsRead = ({ runId }: RunOnly) =>
+	unsettle(listRunEvents(runId, { limit: SECURITY_AUDIT_EVENTS_DEFAULT_LIMIT }))
 
-export const runUnitsRead = cachedRead({
-	operation: "securityAudit.listRunUnits",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditUnitsResponse,
-	orgId: (args: RunOnly) => args.orgId,
-	input: ({ runId }) => ({ runId }),
-	load: ({ runId }) => unsettle(listRunUnits(runId)),
-})
+export const runUnitsRead = ({ runId }: RunOnly) => unsettle(listRunUnits(runId))
 
 /** What this run reported, from its own snapshot: a later run seeing them again changes nothing. */
-export const runFindingsRead = cachedRead({
-	operation: "securityAudit.listRunFindings",
-	idleTtlMs: 30_000,
-	schema: SecurityAuditFindingsResponse,
-	orgId: (args: RunOnly) => args.orgId,
-	input: ({ runId }) => ({ runId }),
-	load: ({ runId }) => unsettle(listRunFindings(runId)),
-})
+export const runFindingsRead = ({ runId }: RunOnly) => unsettle(listRunFindings(runId))
 
 const RUN_ARGS = { orgId: Schema.String, runId: SecurityAuditRunId }
 
@@ -327,7 +246,7 @@ export class ListSecurityRunEvents extends Query.Service<ListSecurityRunEvents>(
 		tags: [SecurityRunLogTag],
 	},
 ) {
-	static readonly layer = this.toLayer(runEventsRead.fetcher)
+	static readonly layer = this.toLayer(runEventsRead)
 }
 
 export class ListSecurityRunUnits extends Query.Service<ListSecurityRunUnits>()(
@@ -340,7 +259,7 @@ export class ListSecurityRunUnits extends Query.Service<ListSecurityRunUnits>()(
 		tags: [SecurityRunLogTag],
 	},
 ) {
-	static readonly layer = this.toLayer(runUnitsRead.fetcher)
+	static readonly layer = this.toLayer(runUnitsRead)
 }
 
 export class ListSecurityRunFindings extends Query.Service<ListSecurityRunFindings>()(
@@ -353,5 +272,5 @@ export class ListSecurityRunFindings extends Query.Service<ListSecurityRunFindin
 		tags: [SecurityFindingsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(runFindingsRead.fetcher)
+	static readonly layer = this.toLayer(runFindingsRead)
 }

@@ -20,7 +20,7 @@ import {
 	AwsModuleSave,
 	AwsRemovedStack,
 	AwsSetupMethod,
-} from "../../../../page/infra-integrations/aws/integration/aws"
+} from "../../../model/infra-integrations/aws/integration/aws"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { AwsStatus } from "../../../queries/integrations"
 

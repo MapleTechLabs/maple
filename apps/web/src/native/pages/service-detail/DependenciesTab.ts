@@ -16,7 +16,7 @@ import {
 	foldHostRows,
 } from "./derive-dependencies"
 import type { DependencyKind } from "./derive-panels"
-import { sortRows } from "../../../page/kit/table-sort"
+import { sortRows } from "../../model/kit/table-sort"
 import { TRACE_DETAIL_LIMIT_SECONDS } from "./derive-tables"
 import { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"

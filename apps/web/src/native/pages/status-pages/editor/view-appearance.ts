@@ -28,7 +28,7 @@ import {
 	themeColorIssues,
 	themeContrastOf,
 	type ThemeForm,
-} from "../../../../page/status-pages/shared/form"
+} from "../../../model/status-pages/shared/form"
 import { ImageSourceDialog, ImageSourceField } from "../../../kit/ImageSourceField"
 import { SettingsSection } from "../../../kit/SettingsSection"
 import { SwitchRow } from "../../../kit/SwitchRow"

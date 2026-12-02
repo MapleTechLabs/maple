@@ -1,15 +1,15 @@
 /** The Google Cloud list's derived data (as the Foldkit `gcp/list/derive`), over plain read values. */
 import { Array as Arr } from "effect"
 import type { TimeWindow } from "../../../../data/time-range"
-import { gcpMetricsState } from "../../../../page/infra-integrations/gcp/connector-state"
+import { gcpMetricsState } from "../../../model/infra-integrations/gcp/connector-state"
 import type {
 	FleetRead,
 	GcpStatus,
 	Resources,
 	ResourcesQuery,
 	SparkRead,
-} from "../../../../page/infra-integrations/gcp/data"
-import { gcpCloudSqlInstances } from "../../../../page/infra-integrations/gcp/inventory"
+} from "../../../model/infra-integrations/gcp/data"
+import { gcpCloudSqlInstances } from "../../../model/infra-integrations/gcp/inventory"
 import {
 	gcpListRows,
 	gcpListScope,
@@ -18,12 +18,12 @@ import {
 	gcpSparks,
 	gcpWindowSeconds,
 	NO_GCP_SPARKS,
-} from "../../../../page/infra-integrations/gcp/list-model"
+} from "../../../model/infra-integrations/gcp/list-model"
 import {
 	gcpInfraNotice,
 	gcpInfraSetupPending,
 	type GcpView,
-} from "../../../../page/infra-integrations/gcp/tabs"
+} from "../../../model/infra-integrations/gcp/tabs"
 import type { InfraGcpSearch } from "../../../../route/search"
 
 type Search = typeof InfraGcpSearch.Type

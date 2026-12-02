@@ -1,6 +1,6 @@
 /** The sources' titles and icons, as the sidebar names them. */
 import type { IconName } from "@maple/views/ui/icons.generated"
-import { PROVIDERS } from "../../../../page/kit/providers"
+import { PROVIDERS } from "../../../model/kit/providers"
 import type { SourceId } from "./sources"
 
 export const SOURCE_TITLE = {

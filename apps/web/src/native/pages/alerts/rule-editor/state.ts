@@ -28,8 +28,8 @@ import { missingCards, RULE_CARDS } from "./summary"
 import {
 	createWidgetAlertPrefill,
 	resolveWidgetAlertPrefill,
-} from "../../../../page/alerts/shared/widget-prefill"
-import { ALERT_TEMPLATES } from "../../../../page/alerts/shared/templates"
+} from "../../../model/alerts/shared/widget-prefill"
+import { ALERT_TEMPLATES } from "../../../model/alerts/shared/templates"
 import type { AlertsCreateSearch } from "../../../../route/search"
 import type { RuleEditorModel as Model } from "./model"
 

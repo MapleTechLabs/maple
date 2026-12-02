@@ -7,20 +7,20 @@ import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { CHAIN_IN_USE_CODE } from "../../../../page/alerts/shared/escalation-chains"
+import { CHAIN_IN_USE_CODE } from "../../../model/alerts/shared/escalation-chains"
 import {
 	chainDestinations,
 	chainOf,
 	chainUuid,
 	populatedChains,
-} from "../../../../page/alerts/shared/escalation-test-fixtures"
+} from "../../../model/alerts/shared/escalation-test-fixtures"
 import {
 	memberId,
 	membersWithAnalysts,
 	oncallMembers,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import type { OrgMember } from "../../../../page/alerts/shared/org-members"
-import { ruleId, ruleRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import type { OrgMember } from "../../../model/alerts/shared/org-members"
+import { ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 import { Navigate } from "../../../app-requests"
 import { chainMenuId } from "./def"
 import { HubMessage as Msg } from "./messages"

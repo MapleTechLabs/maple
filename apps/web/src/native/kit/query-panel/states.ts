@@ -1,9 +1,9 @@
 /** The query panel's states, as drafts and panel state both panel versions are drawn from. */
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-engine/query-builder"
-import type { QueryDraft } from "../../../page/kit/query-builder/draft"
-import type { MetricOption } from "../../../page/kit/query-builder/metric-options"
-import type { MetricKeys } from "../../../page/kit/query-builder/metrics-body"
-import type { WhereClauseAutocompleteValues } from "../../../page/kit/query-builder/where-clause-autocomplete"
+import type { QueryDraft } from "../../model/kit/query-builder/draft"
+import type { MetricOption } from "../../model/kit/query-builder/metric-options"
+import type { MetricKeys } from "../../model/kit/query-builder/metrics-body"
+import type { WhereClauseAutocompleteValues } from "../../model/kit/query-builder/where-clause-autocomplete"
 
 export type PanelState = Readonly<{
 	query: QueryDraft

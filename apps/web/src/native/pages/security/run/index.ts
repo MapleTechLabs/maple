@@ -1,10 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
-import { runEventsRead, runFindingsRead, runRead, targetsRead } from "../../../queries/security-code"
 import { AppRoute, hrefOf } from "../../../../route"
 import { codeCrumbs } from "../sources"
 import { RunPage, RunProps } from "./RunPage"
+import { preloadQuery } from "../../../queries/define"
+import { ListSecurityTargets } from "../../../queries/security-code"
+import { GetSecurityRun } from "../../../queries/security-code"
+import { ListSecurityRunEvents } from "../../../queries/security-code"
+import { ListSecurityRunFindings } from "../../../queries/security-code"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const runPageSpec: NativePageSpec<"SecurityRun", typeof RunProps.Type> = {
@@ -18,10 +22,10 @@ export const runPageSpec: NativePageSpec<"SecurityRun", typeof RunProps.Type> = 
 	preload: (route, envelope) => {
 		const args = { orgId: envelope.context.orgId, runId: route.runId }
 		return [
-			runRead.preload(args),
-			runEventsRead.preload(args),
-			runFindingsRead.preload(args),
-			targetsRead.preload({ orgId: envelope.context.orgId }),
+			preloadQuery(GetSecurityRun, args),
+			preloadQuery(ListSecurityRunEvents, args),
+			preloadQuery(ListSecurityRunFindings, args),
+			preloadQuery(ListSecurityTargets, { orgId: envelope.context.orgId }),
 		]
 	},
 }

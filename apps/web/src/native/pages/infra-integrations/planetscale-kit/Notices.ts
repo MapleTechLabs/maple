@@ -14,8 +14,8 @@ import {
 	type LiveCheck,
 	metricsAuthOf,
 	metricsLastError,
-} from "../../../../page/infra-integrations/planetscale/setup-steps"
-import { providerBrand } from "../../../../page/kit/providers"
+} from "../../../model/infra-integrations/planetscale/setup-steps"
+import { providerBrand } from "../../../model/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
 	IntegrationConnectCta,
@@ -29,10 +29,7 @@ import {
 import { LiveChecklist } from "../../../kit/LiveChecklist"
 import { RelativeTime } from "../../../kit/RelativeTime"
 
-export {
-	BRANCH_ABSENCE_COPY,
-	inventoryIsStale,
-} from "../../../../page/infra-integrations/planetscale/notices"
+export { BRANCH_ABSENCE_COPY, inventoryIsStale } from "../../../model/infra-integrations/planetscale/notices"
 
 const INTEGRATION_HREF = hrefOf(AppRoute.SourcesNew({ search: { integration: "planetscale" } }))
 

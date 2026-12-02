@@ -14,10 +14,10 @@ import {
 	silenceOf,
 	silencesWithWindows,
 	weeklyWindow,
-} from "../../../../page/alerts/shared/maintenance-test-fixtures"
-import { windowPublicId, windowSilencesHref } from "../../../../page/alerts/shared/maintenance-windows"
-import { alertsHref } from "../../../../page/kit/alert-links"
-import { type HubAt, ruleRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/maintenance-test-fixtures"
+import { windowPublicId, windowSilencesHref } from "../../../model/alerts/shared/maintenance-windows"
+import { alertsHref } from "../../../model/kit/alert-links"
+import { type HubAt, ruleRow } from "../../../model/kit/alert-test-rows"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { windowMenuId } from "./def"
 import { HubMessage as Msg } from "./messages"

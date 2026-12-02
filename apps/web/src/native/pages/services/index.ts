@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { overviewFacetsRead } from "../../queries/overview"
-import { servicesOverviewRead, servicesSparklinesRead } from "../../queries/services"
 import { DEFAULT_PRESET, overviewInput, ServicesListPage, ServicesListProps } from "./ServicesListPage"
+import { preloadQuery } from "../../queries/define"
+import { GetServicesFacets, GetServicesOverview, GetServicesSparklines } from "../../queries/services"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const servicesListPageSpec: NativePageSpec<"Services", typeof ServicesListProps.Type> = {
@@ -30,9 +30,9 @@ export const servicesListPageSpec: NativePageSpec<"Services", typeof ServicesLis
 		)
 		const input = overviewInput(search, window, pinnedNamespace)
 		return [
-			servicesOverviewRead.preload({ orgId, input }),
-			servicesSparklinesRead.preload({ orgId, input }),
-			overviewFacetsRead.preload({ orgId, startTime: window.startTime, endTime: window.endTime }),
+			preloadQuery(GetServicesOverview, { orgId, input }),
+			preloadQuery(GetServicesSparklines, { orgId, input }),
+			preloadQuery(GetServicesFacets, { orgId, startTime: window.startTime, endTime: window.endTime }),
 		]
 	},
 }

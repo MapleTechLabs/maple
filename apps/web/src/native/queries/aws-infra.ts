@@ -14,8 +14,8 @@ import {
 } from "@maple/web-data/warehouse/aws-infra"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { Array as Arr, Effect, Schema } from "effect"
-import { BucketPoint, FleetRead, KindId, SparkRead } from "../../page/infra-integrations/aws/data"
-import { TracedService } from "../../page/infra-integrations/kit/traced"
+import { BucketPoint, FleetRead, KindId, SparkRead } from "../model/infra-integrations/aws/data"
+import { TracedService } from "../model/infra-integrations/kit/traced"
 import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead } from "./warehouse"
 

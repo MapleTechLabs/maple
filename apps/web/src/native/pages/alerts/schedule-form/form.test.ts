@@ -1,13 +1,13 @@
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { checkoutSchedule, ONCALL_NOW } from "../../../../page/alerts/shared/oncall-test-fixtures"
+import { checkoutSchedule, ONCALL_NOW } from "../../../model/alerts/shared/oncall-test-fixtures"
 import {
 	emptyForm,
 	formFromSchedule,
 	localInputMs,
 	localInputOf,
 	payloadOf,
-} from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/schedule-draft"
 import { zoneItems } from "./def"
 import { addRestriction, editLayer, editRestriction, swapIndex, withZone } from "./edit"
 import { NEW_FORM, withPeople } from "./scene"

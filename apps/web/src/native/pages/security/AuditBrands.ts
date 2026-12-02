@@ -9,8 +9,8 @@ import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { Schema } from "effect"
-import type { IntegrationBrand } from "../../../page/kit/integration-empty"
-import { PROVIDERS } from "../../../page/kit/providers"
+import type { IntegrationBrand } from "../../model/kit/integration-empty"
+import { PROVIDERS } from "../../model/kit/providers"
 import { providerLabel } from "./kit/audit-labels"
 
 const BRANDS = {

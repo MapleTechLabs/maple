@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { describe, expect, test } from "vitest"
-import { DashboardConflictError } from "../../../../page/dashboards/kit/store"
+import { DashboardConflictError } from "../../../model/dashboards/kit/store"
 import { importReportSummary } from "./view-body"
 import { isRejected, refusalMessageOf } from "./writes"
 

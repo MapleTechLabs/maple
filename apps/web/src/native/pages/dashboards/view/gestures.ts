@@ -20,7 +20,7 @@ import {
 } from "@maple/grid-engine"
 import { groupWidgetsByContainer } from "@maple/widgets/dashboard"
 import { Array as Arr, Option } from "effect"
-import { withLayouts } from "../../../../page/dashboards/kit/layout"
+import { withLayouts } from "../../../model/dashboards/kit/layout"
 import { type CanvasGrid, canvasGridFor } from "./grid"
 import type { GridGesture, KeyboardMove, LayoutChange, LayoutWrite } from "./layout"
 

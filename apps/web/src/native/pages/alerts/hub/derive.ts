@@ -17,8 +17,8 @@ import {
 	rowsToAlertRuleDocuments,
 } from "@maple/web-data/collections/alerts"
 import { Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
-import { lastBy } from "../../../../page/kit/last-by"
-import { sortIncidents } from "../../../../page/alerts/shared/sort"
+import { lastBy } from "../../../model/kit/last-by"
+import { sortIncidents } from "../../../model/alerts/shared/sort"
 import type { AlertsTab } from "../../../../route/search"
 import type { ScopeSuggestions } from "../silence-dialog/form"
 import type { InboxSignal, IncidentStatusFilter, RuleBucket } from "./messages"
@@ -164,8 +164,9 @@ const destinationsFor = lastBy(
 		rowsToAlertDestinationDocuments(rows),
 )
 
-export const destinationsOf = (rows: ReadonlyArray<AlertDestinationRow>): ReadonlyArray<AlertDestinationDocument> =>
-	destinationsFor([rows])
+export const destinationsOf = (
+	rows: ReadonlyArray<AlertDestinationRow>,
+): ReadonlyArray<AlertDestinationDocument> => destinationsFor([rows])
 
 const sortedNames = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
 	Arr.sort(Arr.dedupe(Arr.filter(names, Str.isNonEmpty)), Order.String)

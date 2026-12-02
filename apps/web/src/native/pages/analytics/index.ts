@@ -2,11 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { analyticsBreakdownsRead, analyticsEventsRead } from "../../queries/analytics"
 import { AnalyticsPage, AnalyticsProps } from "./AnalyticsPage"
 import { DEFAULT_PRESET } from "./PageView"
 import { readsOf } from "./reads"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
+import { preloadQuery } from "../../queries/define"
+import { GetAnalyticsBreakdowns, ListAnalyticsEvents } from "../../queries/analytics"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const analyticsPageSpec: NativePageSpec<"Analytics", typeof AnalyticsProps.Type> = {
@@ -36,7 +37,10 @@ export const analyticsPageSpec: NativePageSpec<"Analytics", typeof AnalyticsProp
 			status: undefined,
 			searchSorts: {},
 		})
-		return [analyticsBreakdownsRead.preload(reads.breakdowns), analyticsEventsRead.preload(reads.events)]
+		return [
+			preloadQuery(GetAnalyticsBreakdowns, reads.breakdowns),
+			preloadQuery(ListAnalyticsEvents, reads.events),
+		]
 	},
 }
 

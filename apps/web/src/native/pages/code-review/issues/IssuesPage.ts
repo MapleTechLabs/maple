@@ -22,9 +22,9 @@ import {
 	CATEGORY_LABELS,
 	FINDING_STATUS_LABELS,
 	SEVERITY_LABELS,
-} from "../../../../page/code-review/kit/code-review-format"
+} from "../../../model/code-review/kit/code-review-format"
 import { draftQuery, syncedDraft } from "../kit/search"
-import * as TimeRangePickerFoldkit from "../../../../page/kit/time-range-picker"
+import * as TimeRangePickerFoldkit from "../../../model/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"

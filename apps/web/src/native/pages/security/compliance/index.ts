@@ -1,9 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
-import { complianceControlsRead, complianceSummaryRead } from "../../../queries/security-compliance"
 import { breadcrumbsOf } from "../sources"
 import { ComplianceProps, CompliancePage, frameworkOf } from "./CompliancePage"
+import { preloadQuery } from "../../../queries/define"
+import { ReadComplianceSummary } from "../../../queries/security-compliance"
+import { ReadComplianceControls } from "../../../queries/security-compliance"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const compliancePageSpec: NativePageSpec<"SecurityCompliance", typeof ComplianceProps.Type> = {
@@ -14,8 +16,11 @@ export const compliancePageSpec: NativePageSpec<"SecurityCompliance", typeof Com
 	breadcrumbs: breadcrumbsOf("compliance"),
 	// A framework link warms the summary and that framework's controls.
 	preload: (route, envelope) => [
-		complianceSummaryRead.preload({ orgId: envelope.context.orgId }),
-		complianceControlsRead.preload({ orgId: envelope.context.orgId, framework: frameworkOf(route) }),
+		preloadQuery(ReadComplianceSummary, { orgId: envelope.context.orgId }),
+		preloadQuery(ReadComplianceControls, {
+			orgId: envelope.context.orgId,
+			framework: frameworkOf(route),
+		}),
 	],
 }
 

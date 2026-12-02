@@ -7,8 +7,8 @@ import { LinkButton } from "@maple/views/kit/Button"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Icon } from "@maple/views/kit/Icon"
 import { EmptyActions, SignalEmptyState as SharedSignalEmptyState } from "@maple/views/kit/SignalEmptyState"
-import { type DocsPage, docsUrl } from "../../page/kit/docs"
-import { SIGNAL_SETUP } from "../../page/kit/signal-empty-state"
+import { type DocsPage, docsUrl } from "../model/kit/docs"
+import { SIGNAL_SETUP } from "../model/kit/signal-empty-state"
 
 // The shared signal empty state with the dashboard's on-ramp (Effect UI), as
 // `page/kit/signal-empty-state`: the ingestion settings and a setup guide.

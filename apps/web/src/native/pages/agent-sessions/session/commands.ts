@@ -5,7 +5,7 @@ import { Command } from "@effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { afterCopyStatusHold } from "@maple/views/ui/copy-button"
 import { Effect, Schema } from "effect"
-import { saveFile } from "../../../../page/kit/save-file"
+import { saveFile } from "../../../model/kit/save-file"
 import { SessionMessage as Msg } from "./messages"
 
 export const CopySessionPayload = Command.make(

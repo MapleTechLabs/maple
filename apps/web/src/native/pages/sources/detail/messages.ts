@@ -7,9 +7,7 @@ import { SourceId } from "@maple/primitives"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as ChartMessages from "@maple/views/charts/chart"
 import { Clock, DateTime, Effect, Schema } from "effect"
-import { IdleTtl } from "../../../../data/idle-ttl"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { cachedRead } from "../../../queries/define"
 import { SourcesListTag } from "../../../queries/sources"
 import { ConnectionEvent } from "./connection-events"
 
@@ -45,17 +43,10 @@ export type SourceDetailMessage = typeof SourceDetailMessage.Type
 const Msg = SourceDetailMessage
 
 /** One source's hourly volume over the last day, through the cache the Foldkit page read it from. */
-export const sourceUsageRead = cachedRead({
-	operation: "sources.usage",
-	idleTtlMs: IdleTtl.retainedQuery,
-	schema: V2SourceUsage,
-	orgId: ({ orgId }: { readonly orgId: string; readonly id: SourceId }) => orgId,
-	input: ({ id }) => ({ params: { id } }),
-	load: ({ id }) =>
-		Effect.flatMap(MapleApiV2Client, (client) => client.sources.usage({ params: { id } })).pipe(
-			Effect.mapError(toLoadFailure),
-		),
-})
+export const sourceUsageRead = ({ id }: { readonly orgId: string; readonly id: SourceId }) =>
+	Effect.flatMap(MapleApiV2Client, (client) => client.sources.usage({ params: { id } })).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
 export class SourceUsage extends Query.Service<SourceUsage>()("maple/SourceUsage", {
 	args: { orgId: Schema.String, id: SourceId },
@@ -63,7 +54,7 @@ export class SourceUsage extends Query.Service<SourceUsage>()("maple/SourceUsage
 	error: LoadFailure,
 	staleTime: "1 minute",
 }) {
-	static readonly layer = this.toLayer(sourceUsageRead.fetcher)
+	static readonly layer = this.toLayer(sourceUsageRead)
 }
 
 /** `Date.now()` for the relative times: on entry, and again after a write re-reads the source. */

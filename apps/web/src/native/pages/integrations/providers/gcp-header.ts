@@ -14,8 +14,8 @@ import {
 	GCP_CONNECTION_LABEL,
 	gcpConnectionState,
 	gcpWorstState,
-} from "../../../../page/infra-integrations/gcp/connector-state"
-import { HEALTH_TONE } from "../../../../page/integrations/derive"
+} from "../../../model/infra-integrations/gcp/connector-state"
+import { HEALTH_TONE } from "../../../model/integrations/derive"
 
 export const GcpHeaderStatus = <M>(h: Html.H<M>, status: V2GcpIntegration, nowMs: number) => {
 	const connectors = status.connectors

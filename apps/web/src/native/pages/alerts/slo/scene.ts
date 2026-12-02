@@ -13,8 +13,8 @@ import {
 	type SloScenario,
 	sloHistory,
 	sloStatus,
-} from "../../../../page/alerts/shared/slo-test-fixtures"
-import { destinationRow, ORG } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/slo-test-fixtures"
+import { destinationRow, ORG } from "../../../model/kit/alert-test-rows"
 import { ENTRY_MODEL, type SloModel } from "./def"
 import { sloFixtureProps } from "./fixtures"
 import { SloPageNoDeps } from "./SloPage"

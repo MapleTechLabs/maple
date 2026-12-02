@@ -2,14 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { evaluatorRead, evaluatorsRead } from "../../queries/agent-evals"
 import { EvalsPage, EvalsProps } from "./evals/EvalsPage"
 import { EvaluatorPage, evaluatorArgs, EvaluatorProps } from "./evaluator/EvaluatorPage"
 import { scoresWindow } from "./evals-data"
 import { toolSelection } from "../../kit/tools/model"
-import { toolBreakdownsRead, toolTotalsRead } from "../../queries/agent-tools"
 import { ToolsProps } from "./tools/messages"
-import { toolCurrentTotalsRead, toolErrorsRead } from "../../queries/agent-tool"
 import { errorTrendBucket } from "../../kit/tools/tool-error-display"
 import { ToolProps } from "./tool/messages"
 import { selectionOf, ToolPage } from "./tool/ToolPage"
@@ -17,13 +14,20 @@ import { rangeOf } from "./tool/ToolView"
 import { ToolsPage } from "./tools/ToolsPage"
 import { ListPage } from "./list/ListPage"
 import { ListProps } from "./list/messages"
-import { firstSessionsPageRead } from "../../queries/agent-sessions-list"
 import { effectiveSearch } from "./list/derive"
 import { AGENT_SESSIONS_CRUMB, DEFAULT_AGENT_PRESET, EVALS_CRUMB, type TimeSearch } from "./Parts"
 import { resolveWindow as resolveSessionWindow } from "@maple/agent-sessions"
-import { firstSpansPageRead } from "../../queries/agent-session"
 import { SessionProps } from "./session/messages"
 import { SessionPage } from "./session/SessionPage"
+import { preloadQuery } from "../../queries/define"
+import { ListAiEvaluators } from "../../queries/agent-evals"
+import { GetAiEvaluator } from "../../queries/agent-evals"
+import { GetAgentSessionFirstPage } from "../../queries/agent-session"
+import { ListAiSessions } from "../../queries/agent-sessions-list"
+import { GetAiToolCurrentTotals } from "../../queries/agent-tool"
+import { GetAiToolErrors } from "../../queries/agent-tool"
+import { GetAiToolTotals } from "../../queries/agent-tools"
+import { GetAiToolBreakdowns } from "../../queries/agent-tools"
 
 /** The window a link's search resolves to, as the page resolves it on entry. */
 const linkWindow = (search: TimeSearch, timeZone: string, nowMs: number) =>
@@ -48,7 +52,7 @@ export const agentEvalsPageSpec: NativePageSpec<"AgentSessionEvals", EvalsProps>
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone } = envelope.context
 		const window = scoresWindow(linkWindow(route.search, timeZone, nowMs), nowMs, route.search)
-		return [evaluatorsRead.preload({ orgId, ...window })]
+		return [preloadQuery(ListAiEvaluators, { orgId, ...window })]
 	},
 }
 
@@ -64,7 +68,7 @@ export const agentEvaluatorPageSpec: NativePageSpec<"AgentSessionEvaluator", Eva
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone } = envelope.context
 		const window = linkWindow(route.search, timeZone, nowMs)
-		return [evaluatorRead.preload(evaluatorArgs(orgId, route.name, route.search, window, nowMs))]
+		return [preloadQuery(GetAiEvaluator, evaluatorArgs(orgId, route.name, route.search, window, nowMs))]
 	},
 }
 
@@ -83,7 +87,7 @@ export const agentToolsPageSpec: NativePageSpec<"AgentSessionTools", ToolsProps>
 			orgId,
 			selection: toolSelection(route.search, linkWindow(route.search, timeZone, nowMs)),
 		}
-		return [toolTotalsRead.preload(args), toolBreakdownsRead.preload(args)]
+		return [preloadQuery(GetAiToolTotals, args), preloadQuery(GetAiToolBreakdowns, args)]
 	},
 }
 
@@ -103,8 +107,8 @@ export const agentToolPageSpec: NativePageSpec<"AgentSessionTool", ToolProps> = 
 		const selection = selectionOf(props, window)
 		const range = rangeOf(window)
 		return [
-			toolCurrentTotalsRead.preload({ orgId, selection }),
-			toolErrorsRead.preload({
+			preloadQuery(GetAiToolCurrentTotals, { orgId, selection }),
+			preloadQuery(GetAiToolErrors, {
 				orgId,
 				selection,
 				bucketSeconds: errorTrendBucket(range.startMs, range.endMs).seconds,
@@ -125,7 +129,7 @@ export const agentSessionsPageSpec: NativePageSpec<"AgentSessions", ListProps> =
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone, hasLlmEvals } = envelope.context
 		return [
-			firstSessionsPageRead.preload({
+			preloadQuery(ListAiSessions, {
 				orgId,
 				search: effectiveSearch(route.search, hasLlmEvals === true),
 				window: resolveWindow({ preset: "7d", snap: false, timeZone }, nowMs),
@@ -146,7 +150,7 @@ export const agentSessionPageSpec: NativePageSpec<"AgentSession", SessionProps> 
 	breadcrumbs: [AGENT_SESSIONS_CRUMB],
 	// A link warms the first page of spans, the read every view waits on.
 	preload: (route, envelope) => [
-		firstSpansPageRead.preload({
+		preloadQuery(GetAgentSessionFirstPage, {
 			orgId: envelope.context.orgId,
 			sessionId: route.sessionId,
 			window: resolveSessionWindow(route.search.t, route.search.end) ?? null,

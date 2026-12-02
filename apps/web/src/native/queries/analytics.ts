@@ -3,8 +3,7 @@
 /**
  * `/analytics`' reads: the rail's options, the event names, the live count, the overview's summary
  * and series, the AI tab's referrals and crawlers, and the Search tab's Search Console reads, plus
- * the resolved window. Each goes through `ReadCache` under the key the Foldkit page built
- * (`requestKey(org, fn, { data })`). One Query per slot, each with its own tag, so a retry refetches
+ * the resolved window. One Query per slot, each with its own tag, so a retry refetches
  * exactly the read that failed.
  */
 import { Query } from "@effect/ui"
@@ -50,12 +49,6 @@ import {
 	TimeseriesPoint,
 	TraceSample,
 } from "../pages/analytics/rows"
-import type { ReadCache } from "../../data/read-cache"
-import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
-import { cachedRead } from "./define"
-
-/** The page's reads stay this long once nobody shows them. */
-const IDLE_TTL_MS = 30_000
 
 /** Every read of the page, by the Foldkit Model's slot name. */
 export const AnalyticsSlot = Schema.Literals([
@@ -159,22 +152,15 @@ const decoded =
 			),
 		)
 
-/** A slot's read through `ReadCache`, keyed as the Foldkit page keyed it. */
+/** A slot's read: its answer decoded with the slot's schema. */
 const slotRead =
 	<Args extends { readonly orgId: string }>() =>
 	<S extends Schema.Top & { readonly DecodingServices: never }, E, R>(
-		operation: string,
 		schema: S,
 		load: (data: Omit<Args, "orgId">) => Effect.Effect<unknown, E, R>,
 	) =>
-		cachedRead({
-			operation,
-			idleTtlMs: IDLE_TTL_MS,
-			schema,
-			orgId: (args: Args) => args.orgId,
-			input: (args: Args) => ({ data: dataOf(args) }),
-			load: (args: Args) => decoded(schema)(load(dataOf(args))),
-		})
+	(args: Args) =>
+		decoded(schema)(load(dataOf(args)))
 
 export const BreakdownsArgs = Schema.Struct({
 	...Org,
@@ -237,53 +223,43 @@ const SearchPoints = Schema.Array(SearchConsolePoint)
 const SearchQueries = Schema.Array(SearchConsoleQueryRow)
 const SearchLanding = Schema.Array(SearchConsoleLandingPage)
 
-export const analyticsBreakdownsRead = slotRead<BreakdownsArgs>()(
-	"getWebAnalyticsBreakdowns",
-	Breakdowns,
-	(data) => getWebAnalyticsBreakdowns({ data }),
+export const analyticsBreakdownsRead = slotRead<BreakdownsArgs>()(Breakdowns, (data) =>
+	getWebAnalyticsBreakdowns({ data }),
 )
-export const analyticsEventsRead = slotRead<EventsArgs>()("getWebAnalyticsEvents", Events, (data) =>
+export const analyticsEventsRead = slotRead<EventsArgs>()(Events, (data) =>
 	Effect.map(getWebAnalyticsEvents({ data }), (response) => response.data),
 )
-const liveRead = slotRead<LiveArgs>()("getWebAnalyticsLive", Live, (data) => getWebAnalyticsLive({ data }))
-const summaryRead = slotRead<SummaryArgs>()("getWebAnalyticsSummary", Summary, (data) =>
-	getWebAnalyticsSummary({ data }),
-)
-const timeseriesRead = slotRead<SeriesArgs>()("getWebAnalyticsTimeseries", Timeseries, (data) =>
+const liveRead = slotRead<LiveArgs>()(Live, (data) => getWebAnalyticsLive({ data }))
+const summaryRead = slotRead<SummaryArgs>()(Summary, (data) => getWebAnalyticsSummary({ data }))
+const timeseriesRead = slotRead<SeriesArgs>()(Timeseries, (data) =>
 	Effect.map(getWebAnalyticsTimeseries({ data }), (response) => response.data),
 )
-const pageviewsRead = slotRead<SeriesArgs>()("getWebAnalyticsPageviews", Pageviews, (data) =>
+const pageviewsRead = slotRead<SeriesArgs>()(Pageviews, (data) =>
 	Effect.map(getWebAnalyticsPageviews({ data }), (response) => response.data),
 )
-const pagesRead = slotRead<PagesArgs>()("getWebAnalyticsPages", Pages, (data) =>
+const pagesRead = slotRead<PagesArgs>()(Pages, (data) =>
 	Effect.map(getWebAnalyticsPages({ data }), (response) => response.data),
 )
-const referralsRead = slotRead<SeriesArgs>()("getWebAnalyticsAiReferrals", Referrals, (data) =>
+const referralsRead = slotRead<SeriesArgs>()(Referrals, (data) =>
 	Effect.map(getWebAnalyticsAiReferrals({ data }), (response) => response.data),
 )
-const crawlersRead = slotRead<CrawlersArgs>()("getWebAnalyticsAiCrawlers", AiCrawlers, (data) =>
-	getWebAnalyticsAiCrawlers({ data }),
-)
-const traceSamplesRead = slotRead<TraceSamplesArgs>()("productEventTraceSamples", TraceSamples, (data) =>
+const crawlersRead = slotRead<CrawlersArgs>()(AiCrawlers, (data) => getWebAnalyticsAiCrawlers({ data }))
+const traceSamplesRead = slotRead<TraceSamplesArgs>()(TraceSamples, (data) =>
 	Effect.map(getProductEventTraceSamples({ data }), (response) => response.data),
 )
-const searchStatusRead = slotRead<SearchStatusArgs>()(
-	"searchConsoleStatus",
-	SearchConsoleIntegrationStatus,
-	() => Effect.flatMap(MapleInternalApiClient, (client) => client.integrations.searchConsoleStatus()),
+const searchStatusRead = slotRead<SearchStatusArgs>()(SearchConsoleIntegrationStatus, () =>
+	Effect.flatMap(MapleInternalApiClient, (client) => client.integrations.searchConsoleStatus()),
 )
-const searchOverviewRead = slotRead<SearchWindowArgs>()(
-	"searchConsoleOverview",
-	SearchConsoleOverview,
-	(data) => getSearchConsoleOverview({ data }),
+const searchOverviewRead = slotRead<SearchWindowArgs>()(SearchConsoleOverview, (data) =>
+	getSearchConsoleOverview({ data }),
 )
-const searchTimeseriesRead = slotRead<SearchWindowArgs>()("searchConsoleTimeseries", SearchPoints, (data) =>
+const searchTimeseriesRead = slotRead<SearchWindowArgs>()(SearchPoints, (data) =>
 	getSearchConsoleTimeseries({ data }),
 )
-const searchQueriesRead = slotRead<SearchQueriesArgs>()("searchConsoleTopQueries", SearchQueries, (data) =>
+const searchQueriesRead = slotRead<SearchQueriesArgs>()(SearchQueries, (data) =>
 	getSearchConsoleTopQueries({ data }),
 )
-const searchLandingRead = slotRead<SearchLandingArgs>()("searchConsoleLandingPages", SearchLanding, (data) =>
+const searchLandingRead = slotRead<SearchLandingArgs>()(SearchLanding, (data) =>
 	getSearchConsoleLandingPages({ data }),
 )
 
@@ -299,7 +275,7 @@ export class GetAnalyticsBreakdowns extends Query.Service<GetAnalyticsBreakdowns
 		tags: [ANALYTICS_TAGS.breakdowns],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(analyticsBreakdownsRead.fetcher)
+	static readonly layer = this.toLayer(analyticsBreakdownsRead)
 }
 
 export class ListAnalyticsEvents extends Query.Service<ListAnalyticsEvents>()("maple/ListAnalyticsEvents", {
@@ -309,7 +285,7 @@ export class ListAnalyticsEvents extends Query.Service<ListAnalyticsEvents>()("m
 	staleTime: STALE,
 	tags: [ANALYTICS_TAGS.events],
 }) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(analyticsEventsRead.fetcher)
+	static readonly layer = this.toLayer(analyticsEventsRead)
 }
 
 export class GetAnalyticsLive extends Query.Service<GetAnalyticsLive>()("maple/GetAnalyticsLive", {
@@ -319,7 +295,7 @@ export class GetAnalyticsLive extends Query.Service<GetAnalyticsLive>()("maple/G
 	staleTime: "15 seconds",
 	tags: [ANALYTICS_TAGS.live],
 }) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(liveRead.fetcher)
+	static readonly layer = this.toLayer(liveRead)
 }
 
 export class GetAnalyticsSummary extends Query.Service<GetAnalyticsSummary>()("maple/GetAnalyticsSummary", {
@@ -329,7 +305,7 @@ export class GetAnalyticsSummary extends Query.Service<GetAnalyticsSummary>()("m
 	staleTime: STALE,
 	tags: [ANALYTICS_TAGS.summary],
 }) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(summaryRead.fetcher)
+	static readonly layer = this.toLayer(summaryRead)
 }
 
 /** The bot split over every agent: the summary under `traffic: "all"`. */
@@ -340,7 +316,7 @@ export class GetAnalyticsMix extends Query.Service<GetAnalyticsMix>()("maple/Get
 	staleTime: STALE,
 	tags: [ANALYTICS_TAGS.mix],
 }) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(summaryRead.fetcher)
+	static readonly layer = this.toLayer(summaryRead)
 }
 
 export class GetAnalyticsPreviousSummary extends Query.Service<GetAnalyticsPreviousSummary>()(
@@ -353,7 +329,7 @@ export class GetAnalyticsPreviousSummary extends Query.Service<GetAnalyticsPrevi
 		tags: [ANALYTICS_TAGS.previousSummary],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(summaryRead.fetcher)
+	static readonly layer = this.toLayer(summaryRead)
 }
 
 export class GetAnalyticsTimeseries extends Query.Service<GetAnalyticsTimeseries>()(
@@ -366,7 +342,7 @@ export class GetAnalyticsTimeseries extends Query.Service<GetAnalyticsTimeseries
 		tags: [ANALYTICS_TAGS.timeseries],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(timeseriesRead.fetcher)
+	static readonly layer = this.toLayer(timeseriesRead)
 }
 
 export class GetAnalyticsPageviews extends Query.Service<GetAnalyticsPageviews>()(
@@ -379,7 +355,7 @@ export class GetAnalyticsPageviews extends Query.Service<GetAnalyticsPageviews>(
 		tags: [ANALYTICS_TAGS.pageviews],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(pageviewsRead.fetcher)
+	static readonly layer = this.toLayer(pageviewsRead)
 }
 
 export class GetAnalyticsPreviousPageviews extends Query.Service<GetAnalyticsPreviousPageviews>()(
@@ -392,7 +368,7 @@ export class GetAnalyticsPreviousPageviews extends Query.Service<GetAnalyticsPre
 		tags: [ANALYTICS_TAGS.previousPageviews],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(pageviewsRead.fetcher)
+	static readonly layer = this.toLayer(pageviewsRead)
 }
 
 export class ListAnalyticsPages extends Query.Service<ListAnalyticsPages>()("maple/ListAnalyticsPages", {
@@ -402,7 +378,7 @@ export class ListAnalyticsPages extends Query.Service<ListAnalyticsPages>()("map
 	staleTime: STALE,
 	tags: [ANALYTICS_TAGS.pages],
 }) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(pagesRead.fetcher)
+	static readonly layer = this.toLayer(pagesRead)
 }
 
 export class GetAnalyticsAiReferrals extends Query.Service<GetAnalyticsAiReferrals>()(
@@ -415,7 +391,7 @@ export class GetAnalyticsAiReferrals extends Query.Service<GetAnalyticsAiReferra
 		tags: [ANALYTICS_TAGS.aiReferrals],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(referralsRead.fetcher)
+	static readonly layer = this.toLayer(referralsRead)
 }
 
 export class GetAnalyticsPreviousAiReferrals extends Query.Service<GetAnalyticsPreviousAiReferrals>()(
@@ -428,7 +404,7 @@ export class GetAnalyticsPreviousAiReferrals extends Query.Service<GetAnalyticsP
 		tags: [ANALYTICS_TAGS.previousAiReferrals],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(referralsRead.fetcher)
+	static readonly layer = this.toLayer(referralsRead)
 }
 
 export class GetAnalyticsAiCrawlers extends Query.Service<GetAnalyticsAiCrawlers>()(
@@ -441,7 +417,7 @@ export class GetAnalyticsAiCrawlers extends Query.Service<GetAnalyticsAiCrawlers
 		tags: [ANALYTICS_TAGS.aiCrawlers],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(crawlersRead.fetcher)
+	static readonly layer = this.toLayer(crawlersRead)
 }
 
 export class ListAnalyticsTraceSamples extends Query.Service<ListAnalyticsTraceSamples>()(
@@ -454,7 +430,7 @@ export class ListAnalyticsTraceSamples extends Query.Service<ListAnalyticsTraceS
 		tags: [ANALYTICS_TAGS.traceSamples],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(traceSamplesRead.fetcher)
+	static readonly layer = this.toLayer(traceSamplesRead)
 }
 
 export class GetSearchConsoleStatus extends Query.Service<GetSearchConsoleStatus>()(
@@ -467,7 +443,7 @@ export class GetSearchConsoleStatus extends Query.Service<GetSearchConsoleStatus
 		tags: [ANALYTICS_TAGS.searchStatus],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, MapleInternalApiClient>(searchStatusRead.fetcher)
+	static readonly layer = this.toLayer(searchStatusRead)
 }
 
 export class GetSearchConsoleOverview extends Query.Service<GetSearchConsoleOverview>()(
@@ -480,7 +456,7 @@ export class GetSearchConsoleOverview extends Query.Service<GetSearchConsoleOver
 		tags: [ANALYTICS_TAGS.searchOverview],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(searchOverviewRead.fetcher)
+	static readonly layer = this.toLayer(searchOverviewRead)
 }
 
 export class GetSearchConsoleTimeseries extends Query.Service<GetSearchConsoleTimeseries>()(
@@ -493,7 +469,7 @@ export class GetSearchConsoleTimeseries extends Query.Service<GetSearchConsoleTi
 		tags: [ANALYTICS_TAGS.searchTimeseries],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(searchTimeseriesRead.fetcher)
+	static readonly layer = this.toLayer(searchTimeseriesRead)
 }
 
 export class ListSearchConsoleQueries extends Query.Service<ListSearchConsoleQueries>()(
@@ -506,7 +482,7 @@ export class ListSearchConsoleQueries extends Query.Service<ListSearchConsoleQue
 		tags: [ANALYTICS_TAGS.searchQueries],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(searchQueriesRead.fetcher)
+	static readonly layer = this.toLayer(searchQueriesRead)
 }
 
 export class ListSearchConsoleLanding extends Query.Service<ListSearchConsoleLanding>()(
@@ -519,7 +495,7 @@ export class ListSearchConsoleLanding extends Query.Service<ListSearchConsoleLan
 		tags: [ANALYTICS_TAGS.searchLanding],
 	},
 ) {
-	static readonly layer = this.toLayer<never, ReadCache, WarehouseServices>(searchLandingRead.fetcher)
+	static readonly layer = this.toLayer(searchLandingRead)
 }
 
 /** Every read's layer, for the page's `Component.provide`. */

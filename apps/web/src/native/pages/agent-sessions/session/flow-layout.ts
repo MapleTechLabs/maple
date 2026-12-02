@@ -10,7 +10,7 @@ import {
 	spanStartMs,
 	spanTokenBuckets,
 } from "@maple/agent-sessions"
-import { filterSpans, isDelegation, shortTarget } from "../../../../page/agent-sessions/kit/span-filters"
+import { filterSpans, isDelegation, shortTarget } from "../../../model/agent-sessions/kit/span-filters"
 import { formatDuration, formatNumber } from "@maple/ui/lib/format"
 import { Array as Arr, Option } from "effect"
 

@@ -5,15 +5,15 @@ import {
 	deriveServiceHealthFromCauses,
 	type LatencyBaselineSignal,
 	type ServiceHealth,
-} from "../../../page/kit/service-health-rollup"
+} from "../../model/kit/service-health-rollup"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, String as Str, Order, Record as Rec, Schema } from "effect"
 import type { IconName } from "@maple/views/ui/icon"
 import { VcsProviderId } from "@maple/domain/vcs"
-import { PROVIDERS } from "../../../page/kit/providers"
+import { PROVIDERS } from "../../model/kit/providers"
 import type { ServicesSearch } from "../../../route/search"
-import { type HealthIncident, serviceHealthCauses } from "../../../page/kit/service-health"
-import { isResolvableSha } from "../../../page/kit/commit-card"
+import { type HealthIncident, serviceHealthCauses } from "../../model/kit/service-health"
+import { isResolvableSha } from "../../model/kit/commit-card"
 import { VCS_COMMIT_DETAILS_MAX_SHAS } from "@maple/domain/http"
 import type { CommitSummary, ServiceRow } from "./list-data"
 

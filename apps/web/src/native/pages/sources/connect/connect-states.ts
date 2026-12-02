@@ -5,7 +5,7 @@
 import { V2SourceWithSecret, type V2Source } from "@maple/domain/http/v2"
 import { Array as Arr, Schema } from "effect"
 import type { PushSourcePlatform } from "@maple/primitives"
-import type { FlowStage } from "../../../../page/integrations/flow"
+import type { FlowStage } from "../../../model/integrations/flow"
 import type { DataIntegration } from "../../../../route/data-integrations"
 import { PS_DATABASES, PS_LIVE } from "../../integrations/providers/planetscale-states"
 import { ALL_ABSENT, type StatusAnswers } from "../../integrations/hub-states"

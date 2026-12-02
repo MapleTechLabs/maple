@@ -3,7 +3,7 @@
 /** The destination dialog's component: props, Model and reads. */
 import { Html } from "@effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
-import * as ChatConnect from "../../../page/alerts/shared/chat-connect"
+import * as ChatConnect from "../../model/alerts/shared/chat-connect"
 import { ListOrgMembers } from "../../queries/oncall"
 import { isUsable, ListChatConnectors, ListChatChannels, ListLinearTeams, ReadLinearStatus } from "./data"
 import {

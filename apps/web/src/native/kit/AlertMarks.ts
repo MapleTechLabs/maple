@@ -14,7 +14,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { TypographyTone } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { ALERT_SEVERITY_LABEL, type AlertStatusState } from "../../page/alerts/shared/badges"
+import { ALERT_SEVERITY_LABEL, type AlertStatusState } from "../model/alerts/shared/badges"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { Option } from "effect"
 import {
@@ -24,9 +24,9 @@ import {
 	openBudgetIncident,
 	openBurnIncident,
 	type Slo,
-} from "../../page/alerts/shared/slo-derive"
-import { SEVERITY_LABEL, SEVERITY_TEXT } from "../../page/kit/issue-severity"
-import { displayStatus, STATUS_TONE, statusLabel, type UptimeMonitor } from "../../page/kit/uptime/derive"
+} from "../model/alerts/shared/slo-derive"
+import { SEVERITY_LABEL, SEVERITY_TEXT } from "../model/kit/issue-severity"
+import { displayStatus, STATUS_TONE, statusLabel, type UptimeMonitor } from "../model/kit/uptime/derive"
 
 // The alert, SLO, error and uptime marks (Effect UI), as `page/alerts/shared/badges` and
 // `slo-view`, `page/kit/issue-severity` and `page/kit/uptime/view`.

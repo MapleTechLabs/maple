@@ -5,7 +5,7 @@ import type { AlertDestinationRow, AlertIncidentRow } from "@maple/web-data/coll
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { sloRuleName } from "@maple/domain/slo"
-import { SLO_NOT_FOUND_CODE } from "../../../../page/alerts/shared/slo-commands"
+import { SLO_NOT_FOUND_CODE } from "../../../model/alerts/shared/slo-commands"
 import {
 	budgetIncidentRow,
 	burnIncidentRow,
@@ -15,8 +15,8 @@ import {
 	sloHistory,
 	sloStatus,
 	sloUuid,
-} from "../../../../page/alerts/shared/slo-test-fixtures"
-import { destinationRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/slo-test-fixtures"
+import { destinationRow } from "../../../model/kit/alert-test-rows"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined
 

@@ -8,7 +8,7 @@ import {
 	DEFAULT_QUICK_START_STATE,
 	type QuickStartState,
 	type StepId,
-} from "../../../../page/onboarding/quick-start-state"
+} from "../../../model/onboarding/quick-start-state"
 import { LoadQuickStartState, PeekOAuthReturn, QuickStartMessage } from "./messages"
 import type { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"

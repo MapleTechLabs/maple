@@ -18,7 +18,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
-import { FUNNEL_SESSION_DIMENSIONS } from "../../page/dashboards/kit/funnel-definition"
+import { FUNNEL_SESSION_DIMENSIONS } from "../model/dashboards/kit/funnel-definition"
 import {
 	type StepDraft,
 	StepEdit,
@@ -26,7 +26,7 @@ import {
 	type StepSuggestion,
 	stepControlId,
 	stepEditOf,
-} from "../../page/kit/funnel-steps"
+} from "../model/kit/funnel-steps"
 import { WhereEditor } from "./WhereEditor"
 import { WhereFieldWithoutLookups } from "./WhereField"
 
@@ -41,7 +41,7 @@ export {
 	StepEdit,
 	StepScope,
 	type StepSuggestion,
-} from "../../page/kit/funnel-steps"
+} from "../model/kit/funnel-steps"
 
 const KIND_LABEL = { event: "Event", page: "Page", session: "Session" } as const
 

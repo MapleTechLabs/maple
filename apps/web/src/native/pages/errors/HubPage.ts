@@ -22,9 +22,9 @@ import { Array as Arr, Option, Record as Rec, Schema, Stream, String as Str } fr
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { agentPromptFromIssue } from "../../kit/agent-debug-prompt"
-import type { ErrorSignal } from "../../../page/errors/kit/error-signal"
-import { SEVERITY_ORDER } from "../../../page/kit/issue-severity"
-import { listStepOf, steppedFocus } from "../../../page/kit/list-keys"
+import type { ErrorSignal } from "../../model/errors/kit/error-signal"
+import { SEVERITY_ORDER } from "../../model/kit/issue-severity"
+import { listStepOf, steppedFocus } from "../../model/kit/list-keys"
 import { AppRoute, hrefOf } from "../../../route"
 import { ErrorsSearch } from "../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
@@ -47,7 +47,7 @@ import {
 import type { FingerprintArgs, SparkArgs } from "../../queries/errors"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
-import { sparkFingerprintHashes } from "../../../page/errors/kit/error-signal"
+import { sparkFingerprintHashes } from "../../model/errors/kit/error-signal"
 import {
 	bucketSecondsOf,
 	ERRORS_WINDOW,

@@ -7,7 +7,7 @@ import { Locator } from "@effect/ui/testing"
 import type { SignalPresence } from "@maple/views/data/signal-presence"
 import { Array as Arr, Record as Rec, Result } from "effect"
 import { describe, expect, it } from "vitest"
-import type { QuickStartState } from "../../../../page/onboarding/quick-start-state"
+import type { QuickStartState } from "../../../model/onboarding/quick-start-state"
 import {
 	LoadConnected,
 	LoadConnectPresence,

@@ -12,7 +12,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import { ciResultLabel, ciResultTone } from "../../../../page/code-review/kit/ci-format"
+import { ciResultLabel, ciResultTone } from "../../../model/code-review/kit/ci-format"
 import { AppRoute, hrefOf } from "../../../../route"
 import { SectionHeading } from "../../../kit/SectionHeading"
 

@@ -6,8 +6,8 @@ import { GithubSelectInstallationRequest } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
-import { disconnectMutation } from "../../../../page/integrations/disconnect"
-import { completeOAuthReturn, OAuthReturnOutcome } from "../../../../page/integrations/oauth-return"
+import { disconnectMutation } from "../../../model/integrations/disconnect"
+import { completeOAuthReturn, OAuthReturnOutcome } from "../../../model/integrations/oauth-return"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../../../platform/api-clients"
 
 /** The provider's disconnect; answers the `DISCONNECTS` key its toast and re-reads come from. */

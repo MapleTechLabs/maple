@@ -10,7 +10,7 @@ import type {
 	ZoneFacets,
 	ZoneRow,
 	ZoneSecurity,
-} from "../../../../page/infra-integrations/cloudflare/data"
+} from "../../../model/infra-integrations/cloudflare/data"
 import type { InfraCloudflareZoneSearch } from "../../../../route/search"
 import {
 	MAPLE_DEV_CACHE,

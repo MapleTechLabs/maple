@@ -4,7 +4,7 @@
 import { DashboardRefreshIntervalSeconds, type DashboardDocument, type TimeRange } from "@maple/domain/http"
 import { IsoDateTimeString } from "@maple/domain"
 import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
-import { behindToastContent } from "../../../../page/dashboards/kit/store"
+import { behindToastContent } from "../../../model/dashboards/kit/store"
 import { moveTargetOf } from "./lib/move-target"
 import { createAlertSearch } from "./lib/widget-actions"
 import { AppRoute, hrefOf } from "../../../../route"

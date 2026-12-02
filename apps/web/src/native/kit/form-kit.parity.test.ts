@@ -1,7 +1,7 @@
 import { effectUiHtml } from "@maple/views/parity/render"
 import { pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { DESTINATION_ID, destinationRow } from "../../page/kit/alert-test-rows"
+import { DESTINATION_ID, destinationRow } from "../model/kit/alert-test-rows"
 import { Icon } from "@maple/views/kit/Icon"
 import { FormActionBar, FormCard, FormScrollArea, FormSection, ManagersOnlyPage } from "./FormSection"
 import { DestinationPicker, PickList } from "./PickList"

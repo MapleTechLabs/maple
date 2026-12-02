@@ -24,7 +24,7 @@ import {
 } from "../../integrations/providers/aws-states"
 import { GCP_HEALTHY, GCP_WAITING, gcpConnector, gcpStatus } from "../../integrations/providers/gcp-data"
 import { Array as Arr } from "effect"
-import type { FlowStage } from "../../../../page/integrations/flow"
+import type { FlowStage } from "../../../model/integrations/flow"
 import type { DataIntegration } from "../../../../route/data-integrations"
 import { ALL_ABSENT, type StatusAnswers } from "../../integrations/hub-states"
 import {

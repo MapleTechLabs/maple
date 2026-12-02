@@ -15,12 +15,12 @@ import { AsyncResult } from "effect/reactivity"
 import {
 	changedZoneChoices,
 	zoneChoicesOf,
-} from "../../../../page/infra-integrations/cloudflare/integration/cloudflare-derive"
-import type { ZoneChoice } from "../../../../page/infra-integrations/cloudflare/integration/cloudflare"
-import { savedCloudflareFeatures } from "../../../../page/infra-integrations/cloudflare/integration/update-cloudflare"
-import { ingestPhaseOf } from "../../../../page/infra-integrations/cloudflare/ingest"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
-import { completedSwitches, toggledSwitches } from "../../../../page/integrations/feature-switches"
+} from "../../../model/infra-integrations/cloudflare/integration/cloudflare-derive"
+import type { ZoneChoice } from "../../../model/infra-integrations/cloudflare/integration/cloudflare"
+import { savedCloudflareFeatures } from "../../../model/infra-integrations/cloudflare/integration/update-cloudflare"
+import { ingestPhaseOf } from "../../../model/infra-integrations/cloudflare/ingest"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
+import { completedSwitches, toggledSwitches } from "../../../model/integrations/feature-switches"
 import { LoadChartRuntime } from "../../../queries/chart-env"
 import { CloudflareStatus } from "../../../queries/integrations"
 import { type ProviderCardEvent, ProviderCardEvents, ProviderCardProps } from "../detail/provider-card"

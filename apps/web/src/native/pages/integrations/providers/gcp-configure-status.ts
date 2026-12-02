@@ -4,7 +4,7 @@
  * Maple's view of a setup as it happens, as `view-gcp-configure-status`: a row per capability set up
  * or removed, ticked as the script reports or, without it, as data arrives; and the finished setup.
  */
-import { NOTE_LIST } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { NOTE_LIST } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
@@ -23,16 +23,16 @@ import {
 	gcpLogState,
 	gcpMetricsState,
 	gcpSetupRunning,
-} from "../../../../page/infra-integrations/gcp/connector-state"
+} from "../../../model/infra-integrations/gcp/connector-state"
 import {
 	CAPABILITIES,
 	CAPABILITY_IDS,
 	DOCS,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
 import type {
 	ApplyOpened,
 	SetupMethod,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
 import { ExternalLink, SMALL } from "./gcp-parts"
 import { GcpCardMessage as Msg } from "./gcp-model"
 

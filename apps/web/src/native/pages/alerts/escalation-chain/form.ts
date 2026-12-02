@@ -18,7 +18,7 @@ import {
 	V2EscalationTarget,
 } from "@maple/domain/http/v2"
 import { Equal, Option, Schema, Array as Arr, String as Str } from "effect"
-import type { ChainOutline } from "../../../../page/alerts/shared/escalation-chains"
+import type { ChainOutline } from "../../../model/alerts/shared/escalation-chains"
 
 // The escalation chain editor's form: its drafts, the API's limits as field errors, and step edits.
 

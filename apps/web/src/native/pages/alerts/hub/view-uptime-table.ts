@@ -7,7 +7,7 @@ import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr } from "effect"
 import { ROW_LINK_LIFT } from "@maple/views/ui/table"
-import { monitorHref } from "../../../../page/kit/uptime/commands"
+import { monitorHref } from "../../../model/kit/uptime/commands"
 import {
 	displayStatus,
 	formatMs,
@@ -19,7 +19,7 @@ import {
 	targetLine,
 	type UptimeMonitor,
 	uptimeShare,
-} from "../../../../page/kit/uptime/derive"
+} from "../../../model/kit/uptime/derive"
 import { UptimeStatusSquare } from "../../../kit/AlertMarks"
 import { RecentChecksStrip, UptimeStatusChip } from "../../../kit/UptimeParts"
 import { HubMessage as Message } from "./messages"

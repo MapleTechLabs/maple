@@ -21,8 +21,8 @@ import {
 	MCP_CLIENTS,
 	type McpClient,
 	mcpClientConfig,
-} from "../../../../page/kit/mcp-client-config"
-import { REPLAY_BLOCK_CLASS } from "../../../../page/kit/replay-privacy"
+} from "../../../model/kit/mcp-client-config"
+import { REPLAY_BLOCK_CLASS } from "../../../model/kit/replay-privacy"
 import { CodeBlock } from "../../../kit/CodeBlock"
 import { INLINE_LINK_CLASS, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { CreateKeyDialog } from "../keys/CreateKeyDialog"

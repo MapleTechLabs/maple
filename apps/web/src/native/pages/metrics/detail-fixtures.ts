@@ -4,7 +4,7 @@
 import type { MetricExemplarRow } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"
-import type { SavedView } from "../../../page/kit/saved-views/model"
+import type { SavedView } from "../../model/kit/saved-views/model"
 import type { MetricSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"

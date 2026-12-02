@@ -9,7 +9,7 @@ import {
 	mergeBranchCandidates,
 	orderBranches,
 	resolveSelectedBranch,
-} from "../../../../page/infra-integrations/planetscale/branch-selection"
+} from "../../../model/infra-integrations/planetscale/branch-selection"
 import type {
 	BranchStat,
 	DatabaseList,
@@ -17,13 +17,13 @@ import type {
 	EventEntry,
 	PlanetscaleStatus,
 	TimeseriesInput,
-} from "../../../../page/infra-integrations/planetscale/data"
+} from "../../../model/infra-integrations/planetscale/data"
 import {
 	filtersFromSearch,
 	type PlanetScaleFilters,
 	soleSelectedBranch,
-} from "../../../../page/infra-integrations/planetscale/filters"
-import { metricsNeverCollected } from "../../../../page/infra-integrations/planetscale/setup-steps"
+} from "../../../model/infra-integrations/planetscale/filters"
+import { metricsNeverCollected } from "../../../model/infra-integrations/planetscale/setup-steps"
 import type { InfraPlanetscaleDatabaseSearch } from "../../../../route/search"
 
 type Search = typeof InfraPlanetscaleDatabaseSearch.Type

@@ -7,7 +7,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { FieldState } from "@maple/views/ui/input"
 import { Array as Arr, Option } from "effect"
-import type { MatcherField, TypedMatchers } from "../../page/alerts/shared/matcher-fields"
+import type { MatcherField, TypedMatchers } from "../model/alerts/shared/matcher-fields"
 
 // The alerts dialogs' fields (Effect UI), as `page/alerts/shared/matcher-fields`: a label for a
 // control the text field doesn't draw, a help line, a labelled text field and the matcher fields.

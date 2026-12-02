@@ -13,8 +13,8 @@ import {
 	heartbeatMonitor,
 	httpMonitor,
 	monitorId,
-} from "../../../../page/kit/uptime/test-monitors"
-import { statusPage } from "../../../../page/status-pages/shared/test-pages"
+} from "../../../model/kit/uptime/test-monitors"
+import { statusPage } from "../../../model/status-pages/shared/test-pages"
 import { Navigate } from "../../../app-requests"
 import { statusPageHref } from "../api"
 import { monitorKey, PickerMessage } from "../shared/picker"

@@ -9,8 +9,8 @@ import {
 } from "@maple/domain/http/v2"
 import { Array as Arr, Schema } from "effect"
 import { buildAlertsLabFixture } from "../../../../lab/alerts-fixture"
-import type { CheckSummary } from "../../../../page/alerts/shared/check-summary"
-import { INCIDENT_ID, NOW, ruleRow } from "../../../../page/kit/alert-test-rows"
+import type { CheckSummary } from "../../../model/alerts/shared/check-summary"
+import { INCIDENT_ID, NOW, ruleRow } from "../../../model/kit/alert-test-rows"
 
 const MINUTE = 60_000
 

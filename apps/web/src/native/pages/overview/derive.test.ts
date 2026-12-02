@@ -3,7 +3,7 @@ import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { type EnrichedService, enrichServices } from "./derive"
 import type { HealthSnapshot } from "./data"
-import type { HealthIncident } from "../../../page/kit/service-health"
+import type { HealthIncident } from "../../model/kit/service-health"
 
 const NOW = Date.UTC(2026, 9, 1, 12)
 const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()

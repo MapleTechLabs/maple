@@ -17,7 +17,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { highlightCode, isHighlighterReady } from "@maple/views/lib/highlight"
 import { Array as Arr, Option, String as Str } from "effect"
-import { IDENTIFY_USERS_PROMPT } from "../../../page/kit/onboard-skill"
+import { IDENTIFY_USERS_PROMPT } from "../../model/kit/onboard-skill"
 import { AgentPromptButton } from "../../kit/AgentPromptButton"
 
 // The users pages' empty and loading states.

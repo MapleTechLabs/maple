@@ -9,14 +9,14 @@ import type {
 	ZoneDns,
 	ZoneRow,
 	ZoneSecurity,
-} from "../../../../page/infra-integrations/cloudflare/data"
+} from "../../../model/infra-integrations/cloudflare/data"
 import {
 	type CloudflareFilterKey,
 	type CloudflareFilters,
 	filtersFromSearch,
-} from "../../../../page/infra-integrations/cloudflare/filters"
-import { classifyZone, ZONE_HEALTH_TONE } from "../../../../page/infra-integrations/cloudflare/list-model"
-import { zoneSignalTotals } from "../../../../page/infra-integrations/cloudflare/zone-signals"
+} from "../../../model/infra-integrations/cloudflare/filters"
+import { classifyZone, ZONE_HEALTH_TONE } from "../../../model/infra-integrations/cloudflare/list-model"
+import { zoneSignalTotals } from "../../../model/infra-integrations/cloudflare/zone-signals"
 import type { InfraCloudflareZoneSearch, ZONE_TABS } from "../../../../route/search"
 
 export type ZoneSearch = typeof InfraCloudflareZoneSearch.Type

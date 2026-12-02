@@ -10,7 +10,7 @@ import {
 	type CloudflareFilters,
 	FILTER_SECTION_LABEL,
 	filterKeysFromServer,
-} from "../../../../page/infra-integrations/cloudflare/filters"
+} from "../../../model/infra-integrations/cloudflare/filters"
 import { ScopeChip } from "../../../kit/ScopeChip"
 
 const listNames = (keys: ReadonlyArray<CloudflareFilterKey>): string => {

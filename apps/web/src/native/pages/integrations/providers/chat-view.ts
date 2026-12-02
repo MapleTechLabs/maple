@@ -16,9 +16,9 @@ import { VStack } from "@maple/views/kit/Stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { chatEntry, chatManifestOf } from "../../../../page/integrations/catalog"
-import { type ChatCardModel, connectorStatusOf, savedChatFeatures } from "../../../../page/integrations/chat"
-import { initFeatureSwitches, shownSwitches } from "../../../../page/integrations/feature-switches"
+import { chatEntry, chatManifestOf } from "../../../model/integrations/catalog"
+import { type ChatCardModel, connectorStatusOf, savedChatFeatures } from "../../../model/integrations/chat"
+import { initFeatureSwitches, shownSwitches } from "../../../model/integrations/feature-switches"
 import { FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import {
 	type BrandGlyphs,

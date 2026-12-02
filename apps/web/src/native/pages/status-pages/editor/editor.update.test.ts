@@ -6,7 +6,7 @@ import { Locator } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { incident, incidentId } from "../../../../page/status-pages/shared/test-pages"
+import { incident, incidentId } from "../../../model/status-pages/shared/test-pages"
 import { PostEditorIncidentUpdate } from "./commands-writes"
 import {
 	argsOf,

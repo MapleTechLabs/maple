@@ -19,16 +19,16 @@ import { VStack } from "@maple/views/kit/Stack"
 import { failureMessage } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import {
 	groupIndexOf,
 	groupOrder,
 	moved,
 	movedGroup,
-} from "../../../../page/status-pages/shared/component-order"
-import { componentDrags } from "../../../../page/status-pages/shared/component-drag"
-import type { ComponentForm } from "../../../../page/status-pages/shared/form"
-import { SLUG_TAKEN } from "../../../../page/status-pages/shared/slug"
+} from "../../../model/status-pages/shared/component-order"
+import { componentDrags } from "../../../model/status-pages/shared/component-drag"
+import type { ComponentForm } from "../../../model/status-pages/shared/form"
+import { SLUG_TAKEN } from "../../../model/status-pages/shared/slug"
 import { StatusPageSetupMethod } from "../../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"

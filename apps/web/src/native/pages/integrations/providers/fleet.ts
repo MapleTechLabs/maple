@@ -26,9 +26,9 @@ import {
 	fleetNameOf,
 	hasExtraRole,
 	licenseLabel,
-} from "../../../../page/integrations/fleet/fleet"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
-import { providerBrand } from "../../../../page/kit/providers"
+} from "../../../model/integrations/fleet/fleet"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
+import { providerBrand } from "../../../model/kit/providers"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ShowToast } from "../../../app-requests"
 import { CodeBlock } from "../../../kit/CodeBlock"

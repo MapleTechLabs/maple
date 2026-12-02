@@ -6,7 +6,7 @@ import { Scene } from "@effect/ui/testing"
 import type { FunnelPopulationFilterField } from "@maple/query-model"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { StepEdit } from "../../../../page/kit/funnel-steps"
+import { StepEdit } from "../../../model/kit/funnel-steps"
 import { ProductEdit } from "./product-edit"
 import {
 	WhereField,

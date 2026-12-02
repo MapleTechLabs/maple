@@ -16,7 +16,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/ui/empty"
 import type { IconName } from "@maple/views/ui/icon"
 import { Array as Arr, Record as Rec } from "effect"
-import type { IntegrationBrand } from "../../../../page/kit/integration-empty"
+import type { IntegrationBrand } from "../../../model/kit/integration-empty"
 import {
 	IntegrationEmpty,
 	IntegrationEmptyCard,

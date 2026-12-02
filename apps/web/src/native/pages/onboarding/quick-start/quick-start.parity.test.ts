@@ -8,7 +8,7 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { describe, expect, it } from "vitest"
-import { QuickStartState, resolveQuickStartStep } from "../../../../page/onboarding/quick-start-state"
+import { QuickStartState, resolveQuickStartStep } from "../../../model/onboarding/quick-start-state"
 import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
 import { ListBillingPlans } from "../../../queries/settings-billing"
 import {
@@ -19,8 +19,8 @@ import {
 	TrackCheckout,
 } from "../pricing/messages"
 import { PricingCards } from "../pricing/PricingCards"
-import { LiveData } from "../../../../page/onboarding/quick-start-live"
-import { Team } from "../../../../page/onboarding/quick-start-team"
+import { LiveData } from "../../../model/onboarding/quick-start-live"
+import { Team } from "../../../model/onboarding/quick-start-team"
 import { AgentModel } from "./agent-messages"
 import { TeamPreview, TeamStep } from "./TeamStep"
 import { AgentPromptView } from "./AgentHandoff"
@@ -36,7 +36,7 @@ import {
 } from "../../sources/connect/connect-fixtures"
 import { CONNECT_SOURCES } from "../../sources/connect/connect-states"
 import { ALL_ABSENT } from "../../integrations/hub-states"
-import { PlansData } from "../../../../page/onboarding/pricing-cards"
+import { PlansData } from "../../../model/onboarding/pricing-cards"
 import STATE_FILE from "./__parity__/states.json"
 
 const ProbeProps = Schema.Struct({

@@ -12,7 +12,7 @@ import { Array as Arr, Schema, String as Str } from "effect"
 import type {
 	SupabaseProjectRow,
 	SupabaseProjectTimeseriesRow,
-} from "../../../../page/infra-integrations/supabase/model"
+} from "../../../model/infra-integrations/supabase/model"
 import type { InfraSupabaseProjectSearch } from "../../../../route/search"
 import { NOW, orgId, project, row, status } from "../supabase-list/fixture-data"
 

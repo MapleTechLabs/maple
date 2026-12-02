@@ -16,7 +16,7 @@ import {
 	FINDING_STATUS_LABELS,
 	SEVERITY_LABELS,
 	SEVERITY_TONE,
-} from "../../../../page/code-review/kit/code-review-format"
+} from "../../../model/code-review/kit/code-review-format"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { type H, IssuesMessage as Msg } from "./def"
 

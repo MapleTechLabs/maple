@@ -7,17 +7,17 @@ import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Record as Rec, Schema, Stream } from "effect"
-import { collectionLoadFailed } from "../../page/kit/collection-load"
+import { collectionLoadFailed } from "../model/kit/collection-load"
 import { documentStream } from "../../data/collections/document-stream"
 import { TimeWindow } from "../../data/time-range"
-import { listEscalationChains } from "../../page/alerts/shared/escalation-chains"
-import { AUTOCOMPLETE_LOOKUPS, autocompleteLookup, LookupNames } from "../../page/kit/autocomplete-lookups"
+import { listEscalationChains } from "../model/alerts/shared/escalation-chains"
+import { AUTOCOMPLETE_LOOKUPS, autocompleteLookup, LookupNames } from "../model/kit/autocomplete-lookups"
 import {
 	listMetricOptions,
 	MetricPageSchema,
 	readMetricKeys,
-} from "../../page/kit/query-builder/metric-options"
-import { MetricKeysSchema } from "../../page/kit/query-builder/metrics-body"
+} from "../model/kit/query-builder/metric-options"
+import { MetricKeysSchema } from "../model/kit/query-builder/metrics-body"
 import { EscalationChainsTag } from "./escalation"
 import { warehouseRead } from "./warehouse"
 

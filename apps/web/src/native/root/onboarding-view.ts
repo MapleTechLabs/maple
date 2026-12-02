@@ -10,15 +10,15 @@ import { Component } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
 import { Option, String as Str } from "effect"
-import { hasLapsedPlan, hasSelectedPlan } from "../../page/kit/billing/plan-gating"
-import type { Inputs } from "../../page/onboarding/inputs"
+import { hasLapsedPlan, hasSelectedPlan } from "../model/kit/billing/plan-gating"
+import type { Inputs } from "../model/onboarding/inputs"
 import {
 	customerOf,
 	hasPlanOf,
 	leaveTargetOf,
 	needsRegion,
 	wrongRegionOf,
-} from "../../page/onboarding/plan-gate"
+} from "../model/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { AppRoute, hrefOf } from "../../route"
 import { appRequestsLayer } from "../app-requests"

@@ -9,7 +9,7 @@ import { describe, expect, test, vi } from "vitest"
 
 // The shell's favorites listener targets `window` at import; the root update never touches it here.
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
-import { initCustomer } from "../../page/onboarding/plan-gate"
+import { initCustomer } from "../model/onboarding/plan-gate"
 import { AppRoute } from "../../route"
 import { NO_RAILS } from "../outbox"
 import { recommendationPageSpec } from "../pages/recommendations"

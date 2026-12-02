@@ -14,7 +14,7 @@ import { countLabel } from "@maple/ui/lib/format"
 import { Effect, Exit, Schema, Array as Arr } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
-import { WORKFLOW_LABEL } from "../../../page/kit/issue-workflow"
+import { WORKFLOW_LABEL } from "../../model/kit/issue-workflow"
 
 // One row's write, or the bulk bar's over the selection four at a time, each issue's outcome kept.
 

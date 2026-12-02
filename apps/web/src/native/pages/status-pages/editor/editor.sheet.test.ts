@@ -14,7 +14,7 @@ import {
 	incidentId,
 	statusPage,
 	statusPageConfig,
-} from "../../../../page/status-pages/shared/test-pages"
+} from "../../../model/status-pages/shared/test-pages"
 import { DeleteEditorIncident } from "./commands-writes"
 import { drawn, entered, type Fixture, propsOf, role, run, text } from "./editor-test-kit"
 import { type Focused, popupOwnsEscape } from "./EditorPage"

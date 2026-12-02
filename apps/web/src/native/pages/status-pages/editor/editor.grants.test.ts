@@ -6,7 +6,7 @@
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { component, incident, incidentId, statusPage } from "../../../../page/status-pages/shared/test-pages"
+import { component, incident, incidentId, statusPage } from "../../../model/status-pages/shared/test-pages"
 import { drawn, entered, pendingNames, role, run, text } from "./editor-test-kit"
 import { EditorMessage as Msg } from "./messages"
 

@@ -6,7 +6,7 @@ import { rowsToV2ApiKeys } from "@maple/web-data/collections/api-keys"
 import { Query } from "@effect/ui"
 import { Effect, Schema, Stream } from "effect"
 import { liveQueryStream } from "../../data/live-query"
-import { collectionLoadFailed } from "../../page/kit/collection-load"
+import { collectionLoadFailed } from "../model/kit/collection-load"
 import { orgLiveQuery } from "./live"
 
 /** The keys, or `Unavailable` when the sync failed or stalled before it delivered any. */

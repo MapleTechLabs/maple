@@ -7,8 +7,8 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import { Array as Arr, Option, Result } from "effect"
 import { describe, expect, test } from "vitest"
-import { Applied, Conflicted, Rejected } from "../../../page/service-map/factory/edits"
-import * as Scene3d from "../../../page/service-map/scene3d"
+import { Applied, Conflicted, Rejected } from "../../model/service-map/factory/edits"
+import * as Scene3d from "../../model/service-map/scene3d"
 import { ServiceMapMessage as Msg } from "./messages"
 import {
 	checkoutAt,

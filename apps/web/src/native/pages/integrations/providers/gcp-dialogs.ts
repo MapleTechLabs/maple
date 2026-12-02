@@ -5,7 +5,7 @@
  * ever reported, else the cleanup script first and then the disconnect; and dismissing a removed
  * connection's cleanup script.
  */
-import { FACTS } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { FACTS } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
@@ -26,10 +26,10 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { GCP_SCOPE_NAMES, gcpScopeLabel } from "../../../../page/infra-integrations/gcp/connector-state"
-import { IAC_DOCS } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
-import { neverReported } from "../../../../page/infra-integrations/gcp/integration/update-gcp"
-import { gcpRemovalList } from "../../../../page/infra-integrations/gcp/setup-steps"
+import { GCP_SCOPE_NAMES, gcpScopeLabel } from "../../../model/infra-integrations/gcp/connector-state"
+import { IAC_DOCS } from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
+import { neverReported } from "../../../model/infra-integrations/gcp/integration/update-gcp"
+import { gcpRemovalList } from "../../../model/infra-integrations/gcp/setup-steps"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SetupStep, SetupSteps } from "../../../kit/SetupSteps"
 import { DisconnectConfirm } from "../detail/IntegrationCard"

@@ -4,7 +4,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import { PreviewSignInRequest } from "@maple/domain/http"
 import { Duration, Effect, Schema } from "effect"
-import { endpointMessage } from "../../../../page/onboarding/request"
+import { endpointMessage } from "../../../model/onboarding/request"
 import { MapleApiClient } from "../../../../platform/api-clients"
 
 export const Preview = Schema.Literals(["Checking", "Disabled", "Enabled"])

@@ -6,8 +6,8 @@ import { V2EscalationChain, V2OnCallSchedule } from "@maple/domain/http/v2"
 import { Command, Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { retrieveEscalationChain } from "../../page/alerts/shared/escalation-chains"
-import { listOnCallSchedules } from "../../page/alerts/shared/oncall-schedules"
+import { retrieveEscalationChain } from "../model/alerts/shared/escalation-chains"
+import { listOnCallSchedules } from "../model/alerts/shared/oncall-schedules"
 import { OnCallSchedulesTag } from "./oncall"
 
 /** Every read of escalation chains; a chain write invalidates it. */

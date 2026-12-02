@@ -19,7 +19,7 @@ const encodeJsonTabbed = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown,
 const root = join(import.meta.dir, "..")
 /** Each scanned source root and the paths under it that are kit or fixtures, not pages. */
 const SOURCES = [
-	{ dir: join(root, "apps/web/src"), exempt: /^(page\/kit|native\/kit|lab)\// },
+	{ dir: join(root, "apps/web/src"), exempt: /^(page\/kit|native\/kit|native\/model\/kit|lab)\// },
 	{ dir: join(root, "apps/local-ui/src"), exempt: /^page\/kit\// },
 	{ dir: join(root, "packages/views/src"), exempt: /^(ui|kit|parity|fixtures)\// },
 ]

@@ -5,19 +5,19 @@
  */
 import { GithubInstallationSelection } from "@maple/domain/http"
 import { Array as Arr, Schema } from "effect"
-import type { IntegrationId } from "../../../../page/integrations/catalog"
+import type { IntegrationId } from "../../../model/integrations/catalog"
 import {
 	type ConnectAttempt,
 	type ConnectModel,
 	ConnectProvider,
 	initConnect,
 	PROVIDERS,
-} from "../../../../page/integrations/connect"
-import type { StatusName } from "../../../../page/integrations/message"
-import type { OAuthReturnOutcome } from "../../../../page/integrations/oauth-return"
-import { DISCONNECTS } from "../../../../page/integrations/disconnect"
+} from "../../../model/integrations/connect"
+import type { StatusName } from "../../../model/integrations/message"
+import type { OAuthReturnOutcome } from "../../../model/integrations/oauth-return"
+import { DISCONNECTS } from "../../../model/integrations/disconnect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { chatSearchOf, hrefOfSearch } from "../../../../page/integrations/update"
+import { chatSearchOf, hrefOfSearch } from "../../../model/integrations/update"
 
 export const DetailState = Schema.Struct({
 	/** The OAuth popup flow of the page's integration. */

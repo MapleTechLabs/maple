@@ -5,8 +5,8 @@ import { MAX_ALERT_SILENCE_DURATION_MS } from "@maple/domain/http"
 import { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
 import { zonedDateParts, zonedPartsToEpochMs } from "@maple/query-engine/datetime"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { shortZoneName } from "../../../../page/kit/timezone-zones"
-import { hasMatchers, MatcherField } from "../../../../page/alerts/shared/matcher-fields"
+import { shortZoneName } from "../../../model/kit/timezone-zones"
+import { hasMatchers, MatcherField } from "../../../model/alerts/shared/matcher-fields"
 
 export const SilenceDuration = Schema.Literals(["1h", "4h", "morning", "custom"])
 export type SilenceDuration = typeof SilenceDuration.Type

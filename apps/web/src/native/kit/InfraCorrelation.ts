@@ -6,9 +6,9 @@ import { DocsLink } from "@maple/views/kit/DocsLink"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
-import type { InfraCorrelation } from "../../page/kit/infra-correlation/correlations"
-import { correlationHref, LINK_CLASS } from "../../page/kit/infra-correlation/view"
-import { docsUrl } from "../../page/kit/docs"
+import type { InfraCorrelation } from "../model/kit/infra-correlation/correlations"
+import { correlationHref, LINK_CLASS } from "../model/kit/infra-correlation/view"
+import { docsUrl } from "../model/kit/docs"
 
 // The infra correlation panel's frame (Effect UI), as `page/kit/infra-correlation/view`: each
 // correlation's header above its charts, and the empty state. `InfraCorrelationPanel` draws the charts.

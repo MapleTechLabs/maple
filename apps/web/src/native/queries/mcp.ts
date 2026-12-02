@@ -2,8 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The MCP hub's reads: the resolved window, the server list, a server's overview, one tool, a
- * server's sessions and one session. Each goes through `ReadCache` under the key the Foldkit hub
- * built (field order included), so a hovered link warms it.
+ * server's sessions and one session; a hovered link warms the one it opens.
  */
 import { Query } from "@effect/ui"
 import { MCP_CLIENT_KINDS } from "@maple/domain/mcp-clients"
@@ -23,9 +22,7 @@ import {
 	getMcpTool,
 } from "@maple/web-data/warehouse/mcp"
 import { Clock, Effect, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** Every MCP read; Try again and Reload invalidate it. */
@@ -73,26 +70,16 @@ const selectionFields = {
 
 const read =
 	<Args extends { readonly orgId: string }>() =>
-	<S extends Schema.Top, E, R>(
-		operation: string,
-		schema: S,
-		load: (data: Omit<Args, "orgId">) => Effect.Effect<S["Type"], E, R>,
-	) =>
-		cachedRead({
-			operation,
-			idleTtlMs: IdleTtl.mcp,
-			schema,
-			orgId: (args: Args) => args.orgId,
-			input: (args: Args) => dataOf(args),
-			load: (args: Args) => load(dataOf(args)),
-		})
+	<A, E, R>(load: (data: Omit<Args, "orgId">) => Effect.Effect<A, E, R>) =>
+	(args: Args) =>
+		load(dataOf(args))
 
 export const ServersArgs = Schema.Struct(windowFields)
 export type ServersArgs = typeof ServersArgs.Type
 export const ServersData = Schema.Struct(McpServersResponse.fields)
 export type ServersData = typeof ServersData.Type
 
-export const mcpServersRead = read<ServersArgs>()("getMcpServers", ServersData, (data) =>
+export const mcpServersRead = read<ServersArgs>()((data) =>
 	warehouseRead(Effect.map(getMcpServers({ data }), (response) => ({ servers: response.servers }))),
 )
 
@@ -104,7 +91,7 @@ export class GetMcpServers extends Query.Service<GetMcpServers>()("maple/GetMcpS
 	staleTime: "30 seconds",
 	tags: [McpTag],
 }) {
-	static readonly layer = this.toLayer(mcpServersRead.fetcher)
+	static readonly layer = this.toLayer(mcpServersRead)
 }
 
 export const OverviewArgs = Schema.Struct({
@@ -118,7 +105,7 @@ export type OverviewArgs = typeof OverviewArgs.Type
 export const OverviewData = Schema.Struct(McpOverviewResponse.fields)
 export type OverviewData = typeof OverviewData.Type
 
-export const mcpOverviewRead = read<OverviewArgs>()("getMcpOverview", OverviewData, (data) =>
+export const mcpOverviewRead = read<OverviewArgs>()((data) =>
 	warehouseRead(Effect.map(getMcpOverview({ data }), (response) => ({ ...response }))),
 )
 
@@ -130,7 +117,7 @@ export class GetMcpOverview extends Query.Service<GetMcpOverview>()("maple/GetMc
 	staleTime: "30 seconds",
 	tags: [McpTag],
 }) {
-	static readonly layer = this.toLayer(mcpOverviewRead.fetcher)
+	static readonly layer = this.toLayer(mcpOverviewRead)
 }
 
 export const ToolArgs = Schema.Struct({
@@ -144,7 +131,7 @@ export type ToolArgs = typeof ToolArgs.Type
 export const ToolData = Schema.Struct(McpToolResponse.fields)
 export type ToolData = typeof ToolData.Type
 
-export const mcpToolRead = read<ToolArgs>()("getMcpTool", ToolData, (data) =>
+export const mcpToolRead = read<ToolArgs>()((data) =>
 	warehouseRead(Effect.map(getMcpTool({ data }), (response) => ({ ...response }))),
 )
 
@@ -156,14 +143,14 @@ export class GetMcpTool extends Query.Service<GetMcpTool>()("maple/GetMcpTool", 
 	staleTime: "30 seconds",
 	tags: [McpTag],
 }) {
-	static readonly layer = this.toLayer(mcpToolRead.fetcher)
+	static readonly layer = this.toLayer(mcpToolRead)
 }
 
 export type SessionsArgs = OverviewArgs
 export const SessionsData = Schema.Struct(McpSessionsResponse.fields)
 export type SessionsData = typeof SessionsData.Type
 
-export const mcpSessionsRead = read<SessionsArgs>()("getMcpSessions", SessionsData, (data) =>
+export const mcpSessionsRead = read<SessionsArgs>()((data) =>
 	warehouseRead(Effect.map(getMcpSessions({ data }), (response) => ({ ...response }))),
 )
 
@@ -175,7 +162,7 @@ export class GetMcpSessions extends Query.Service<GetMcpSessions>()("maple/GetMc
 	staleTime: "30 seconds",
 	tags: [McpTag],
 }) {
-	static readonly layer = this.toLayer(mcpSessionsRead.fetcher)
+	static readonly layer = this.toLayer(mcpSessionsRead)
 }
 
 export const SessionArgs = Schema.Struct({
@@ -187,7 +174,7 @@ export type SessionArgs = typeof SessionArgs.Type
 export const SessionData = Schema.Struct(McpSessionResponse.fields)
 export type SessionData = typeof SessionData.Type
 
-export const mcpSessionRead = read<SessionArgs>()("getMcpSession", SessionData, (data) =>
+export const mcpSessionRead = read<SessionArgs>()((data) =>
 	warehouseRead(Effect.map(getMcpSession({ data }), (response) => ({ ...response }))),
 )
 
@@ -199,5 +186,5 @@ export class GetMcpSession extends Query.Service<GetMcpSession>()("maple/GetMcpS
 	staleTime: "30 seconds",
 	tags: [McpTag],
 }) {
-	static readonly layer = this.toLayer(mcpSessionRead.fetcher)
+	static readonly layer = this.toLayer(mcpSessionRead)
 }

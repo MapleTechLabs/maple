@@ -27,13 +27,13 @@ import {
 	deploymentStateLabel,
 	deploymentTone,
 	percentOf,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+} from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import {
 	buildDurationMs,
 	isFailedBuild,
 	vercelBuildLogAttrs,
-} from "../../../../page/infra-integrations/vercel/list-model"
-import { type Clock, LEAD_COLUMN, ROW_CLASS } from "../../../../page/infra-integrations/vercel/view-parts"
+} from "../../../model/infra-integrations/vercel/list-model"
+import { type Clock, LEAD_COLUMN, ROW_CLASS } from "../../../model/infra-integrations/vercel/view-parts"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable, DataTableEmpty, SkeletonRows } from "../../../kit/DataTable"
 import { RelativeTime } from "../../../kit/RelativeTime"

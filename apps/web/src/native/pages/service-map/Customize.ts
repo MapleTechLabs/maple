@@ -1,20 +1,20 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { type BuildingType, serviceBuildingId } from "@maple/domain/http"
-import type { Topology3D } from "../../../page/service-map/three/types"
+import type { Topology3D } from "../../model/service-map/three/types"
 import { Array as Arr, Option } from "effect"
 import type * as Policy from "@maple/domain/policy"
-import { BUILDINGS, buildingsFor, defaultBuilding } from "../../../page/service-map/factory/catalog"
+import { BUILDINGS, buildingsFor, defaultBuilding } from "../../model/service-map/factory/catalog"
 import {
 	canRedo,
 	canUndo,
 	ResetAll,
 	ResetBuilding,
 	SetBuildingType,
-} from "../../../page/service-map/factory/edits"
-import { sceneToCell } from "../../../page/service-map/factory/grid"
-import { Message, type Model } from "../../../page/service-map/scene3d"
-import type { CustomLayout } from "../../../page/service-map/scene-layout"
+} from "../../model/service-map/factory/edits"
+import { sceneToCell } from "../../model/service-map/factory/grid"
+import { Message, type Model } from "../../model/service-map/scene3d"
+import type { CustomLayout } from "../../model/service-map/scene-layout"
 import type { Html } from "@effect/ui/html"
 import { GatedControl } from "../../kit/GatedControl"
 import { Button } from "@maple/views/kit/Button"

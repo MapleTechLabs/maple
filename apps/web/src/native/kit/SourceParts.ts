@@ -10,8 +10,8 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import type { PlatformMeta } from "../../page/sources/kit/platforms"
-import { rollupLabel, type StatusBadgeOptions, sourceStatusLabel } from "../../page/sources/kit/status"
+import type { PlatformMeta } from "../model/sources/kit/platforms"
+import { rollupLabel, type StatusBadgeOptions, sourceStatusLabel } from "../model/sources/kit/status"
 
 // A source's platform tile and status badge (Effect UI), as `page/sources/kit`'s `platformTile` and
 // `sourceStatusBadge`.

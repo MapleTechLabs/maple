@@ -18,15 +18,15 @@ import {
 } from "@maple/domain/status-page"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { groupedOrder } from "../../../../page/status-pages/shared/component-order"
+import { groupedOrder } from "../../../model/status-pages/shared/component-order"
 import {
 	type ComponentForm,
 	ComponentForm as ComponentFormSchema,
 	componentPayload,
 	emptyComponentForm,
 	orNull,
-} from "../../../../page/status-pages/shared/form"
-import { SLUG_TAKEN_MESSAGE, slugIssue } from "../../../../page/status-pages/shared/slug"
+} from "../../../model/status-pages/shared/form"
+import { SLUG_TAKEN_MESSAGE, slugIssue } from "../../../model/status-pages/shared/slug"
 import { PreviewHistory, PreviewScheme } from "../preview-model"
 import { emptyPicker, monitorKey, Picker, PRECHECK_MAX_MONITORS } from "../shared/picker"
 

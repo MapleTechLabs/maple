@@ -2,8 +2,8 @@ import type { V2Source } from "@maple/domain/http/v2"
 import type { PullSourcePlatform } from "@maple/primitives"
 import { Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { platformMeta } from "../../../page/sources/kit/platforms"
-import { sourceHref, toPublicSourceId } from "../../../page/sources/kit/shared"
+import { platformMeta } from "../../model/sources/kit/platforms"
+import { sourceHref, toPublicSourceId } from "../../model/sources/kit/shared"
 import { AppRoute, hrefOf } from "../../../route"
 
 // The top bar's link from a page to the source its data came from.

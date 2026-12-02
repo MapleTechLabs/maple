@@ -9,13 +9,13 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, Order, Schema, String as Str } from "effect"
 import { errorIssueFromV2 } from "../../../data/error-issues"
 import type { TimeWindow } from "../../../data/time-range"
-import { severityRank } from "../../../page/kit/issue-severity"
+import { severityRank } from "../../model/kit/issue-severity"
 import type { ErrorsSearch } from "../../../route/search"
 import {
 	buildErrorSignals,
 	type ErrorSignal,
 	indexInvestigationsByIssue,
-} from "../../../page/errors/kit/error-signal"
+} from "../../model/errors/kit/error-signal"
 import {
 	DEFAULT_HUB_SORT,
 	DEFAULT_SEVERITY_FILTER,

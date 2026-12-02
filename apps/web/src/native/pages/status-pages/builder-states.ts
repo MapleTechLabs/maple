@@ -2,8 +2,8 @@
 import type * as Policy from "@maple/domain/policy"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { downMonitor, heartbeatMonitor, httpMonitor, monitorId } from "../../../page/kit/uptime/test-monitors"
-import { SLUG_TAKEN } from "../../../page/status-pages/shared/slug"
+import { downMonitor, heartbeatMonitor, httpMonitor, monitorId } from "../../model/kit/uptime/test-monitors"
+import { SLUG_TAKEN } from "../../model/status-pages/shared/slug"
 import { MEMBER } from "./list-states"
 
 export const BUILDER_NOW = Date.UTC(2026, 9, 1, 12)

@@ -7,7 +7,7 @@ import { ServiceMapNode } from "@maple/views/kit/service-map/MapNodes"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import type { ServiceRuntime } from "../../../page/kit/service-runtimes"
+import type { ServiceRuntime } from "../../model/kit/service-runtimes"
 import { InfrastructureTab } from "./ServiceInfra"
 
 const CLOUD_RUN: ServiceRuntime = {

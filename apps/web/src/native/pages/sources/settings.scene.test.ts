@@ -4,7 +4,7 @@
 import { Component } from "@effect/ui"
 import { HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
-import { READ_ONLY_NOTE } from "../../../page/kit/retention"
+import { READ_ONLY_NOTE } from "../../model/kit/retention"
 import { OWN_WAREHOUSE_NOTE } from "./detail/view-retention"
 import * as Policy from "@maple/domain/policy"
 import type { V2Source } from "@maple/domain/http/v2"

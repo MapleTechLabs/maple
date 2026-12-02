@@ -15,14 +15,14 @@ import {
 	groupOrder,
 	moved,
 	movedGroup,
-} from "../../../../page/status-pages/shared/component-order"
+} from "../../../model/status-pages/shared/component-order"
 import {
 	type ComponentForm,
 	componentFormOf,
 	componentPayload,
 	type ComponentTextField,
 	emptyComponentForm,
-} from "../../../../page/status-pages/shared/form"
+} from "../../../model/status-pages/shared/form"
 import {
 	draftComponents,
 	hasRowIssues,

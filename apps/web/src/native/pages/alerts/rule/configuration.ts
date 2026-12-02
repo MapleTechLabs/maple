@@ -14,8 +14,8 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { tokenizeSql } from "@maple/views/lib/sql-highlight"
 import { Array as Arr } from "effect"
-import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
-import { formatSql } from "../../../../page/alerts/shared/sql-format"
+import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
+import { formatSql } from "../../../model/alerts/shared/sql-format"
 import { AlertStatusBadge } from "../../../kit/AlertMarks"
 
 /** One tier's condition, e.g. "> 2.00% (recovers < 1.50%)". */

@@ -4,7 +4,7 @@ import type { Html } from "@effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import { CredentialRow, CredentialRowEvents } from "../../../kit/CredentialRow"
 import {
 	canRollKeys,

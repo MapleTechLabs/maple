@@ -24,12 +24,12 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
-import { msIso } from "../../../../page/kit/alert-time"
+import { msIso } from "../../../model/kit/alert-time"
 import { AiCardAction } from "../../../kit/AiCardGate"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { GatedControl } from "../../../kit/GatedControl"
-import type { Grants } from "../../../../page/kit/session-grants"
+import type { Grants } from "../../../model/kit/session-grants"
 
 /** What a resolve by hand does, said before it is done: the all-clear cannot be taken back. */
 export const RESOLVE_DIALOG_DESCRIPTION =

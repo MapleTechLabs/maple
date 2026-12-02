@@ -6,7 +6,7 @@ import type { LogRecord, LogRowLinks } from "@maple/views/ui/logs/log-row-view"
 import { Option } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import type { LogsSearch } from "../../../route/search"
-import { getActiveInfraCorrelations } from "../../../page/kit/infra-correlation/correlations"
+import { getActiveInfraCorrelations } from "../../model/kit/infra-correlation/correlations"
 import { logPageHref } from "./log-links"
 
 export type Search = typeof LogsSearch.Type

@@ -20,7 +20,7 @@ import {
 	getSupabaseProjectInsights,
 } from "@maple/web-data/warehouse/supabase-insights"
 import { Effect, Schema } from "effect"
-import { SupabaseProjectTimeseriesRow } from "../../page/infra-integrations/supabase/model"
+import { SupabaseProjectTimeseriesRow } from "../model/infra-integrations/supabase/model"
 import { SupabaseInsightsTag, SupabaseIssuesTag, SupabaseProjectsTag } from "./supabase"
 import { warehouseRead } from "./warehouse"
 

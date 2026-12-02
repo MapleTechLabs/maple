@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { PROVIDERS } from "../../../../page/kit/providers"
+import { PROVIDERS } from "../../../model/kit/providers"
 import { defineNativePage, type NativePageSpec } from "../../../island"
 import { ZoneProps } from "./def"
 import { ZonePage } from "./ZonePage"

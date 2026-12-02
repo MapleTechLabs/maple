@@ -17,8 +17,8 @@ import {
 	editScheduleHref,
 	formatShiftEdge,
 	oncallTabHref,
-} from "../../../../page/alerts/shared/oncall-schedules"
-import { memberImageOf, memberName } from "../../../../page/alerts/shared/org-members"
+} from "../../../model/alerts/shared/oncall-schedules"
+import { memberImageOf, memberName } from "../../../model/alerts/shared/org-members"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"

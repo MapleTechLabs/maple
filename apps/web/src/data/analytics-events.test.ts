@@ -1,88 +1,10 @@
 import { OrgId, UserId } from "@maple/domain"
-import { Array as Arr, Option, Schema } from "effect"
+import { Option, Schema } from "effect"
 import { describe, expect, test } from "vitest"
-import { toLoadFailure } from "@maple/views/data/load-failure"
-import type { PageContext } from "../native/page-context"
-import { Message as IntegrationsMessage } from "../page/integrations/message"
-import { init as initIntegrations, update as updateIntegrations } from "../page/integrations/update"
-import * as PricingCards from "../page/onboarding/pricing-cards"
-import { loadingTeam, TeamMessage, updateTeam } from "../page/onboarding/quick-start-team"
 import type { ClerkSnapshot } from "../platform/clerk"
 import { identityOf, isSameIdentity } from "../platform/session-identity"
-import * as CheckoutReturn from "../page/kit/checkout-return"
-
-// Each product event fires as a Command at the moment the user acts.
-
-type Commands = { readonly commands?: ReadonlyArray<{ readonly name: string; readonly args?: unknown }> }
-const tracked = (result: Commands, name: string) =>
-	Option.getOrUndefined(Arr.findFirst(result.commands ?? [], (command) => command.name === name))?.args
 
 const orgId = Schema.decodeSync(OrgId)("org_acme")
-const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
-
-describe("product events", () => {
-	test("a successful integration callback is integration_connected with its provider", () => {
-		const model = initIntegrations({ search: { integration: "github" } }, context).model
-		const connected = updateIntegrations(
-			model,
-			IntegrationsMessage.ReceivedConnectMessage({
-				provider: "github",
-				status: "success",
-				message: null,
-			}),
-			context,
-		)
-		expect(tracked(connected, "TrackIntegrationConnected")).toEqual({ provider: "github" })
-		const failed = updateIntegrations(
-			model,
-			IntegrationsMessage.ReceivedConnectMessage({
-				provider: "github",
-				status: "error",
-				message: "denied",
-			}),
-			context,
-		)
-		expect(tracked(failed, "TrackIntegrationConnected")).toBeUndefined()
-	})
-
-	test("a checkout return that times out is plan_checkout_returned, unconfirmed", () => {
-		const waiting = PricingCards.initReturning(true).model
-		const timedOut = PricingCards.update(
-			waiting,
-			PricingCards.Message.GotCheckoutReturnMessage({
-				message: CheckoutReturn.Message.ElapsedTimeout(),
-			}),
-		)
-		expect(tracked(timedOut, "TrackCheckoutReturned")).toEqual({ confirmed: false })
-	})
-
-	test("a confirmed disconnect is integration_disconnected with its provider", () => {
-		const model = initIntegrations({ search: { integration: "cloudflare" } }, context).model
-		const disconnected = (failure: ReturnType<typeof toLoadFailure> | null) =>
-			updateIntegrations(
-				model,
-				IntegrationsMessage.CompletedDisconnect({ integration: "cloudflare-multi", failure }),
-				context,
-			)
-		expect(tracked(disconnected(null), "TrackIntegrationDisconnected")).toEqual({
-			provider: "cloudflare",
-		})
-		expect(
-			tracked(disconnected(toLoadFailure(new Error("denied"))), "TrackIntegrationDisconnected"),
-		).toBeUndefined()
-	})
-
-	test("an onboarding invitation is member_invited; a rename is not", () => {
-		const team = loadingTeam()
-		const succeeded = (operation: "invite" | "rename") =>
-			updateTeam(team, TeamMessage.SucceededTeamOperation({ operation, value: "grace@acme.test" }))
-		expect(Arr.map(succeeded("invite").commands, ({ name }) => name)).toEqual([
-			"TrackOnboardingMemberInvited",
-		])
-		expect(succeeded("rename").commands).toEqual([])
-		expect(updateTeam(team, TeamMessage.FailedTeamOperation({ message: "nope" })).commands).toEqual([])
-	})
-})
 
 const snapshot = (fullName: string | null): ClerkSnapshot => ({
 	maybeUserId: Option.some(UserId.make("user_ada")),

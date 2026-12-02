@@ -11,7 +11,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { countLabel } from "../../../../page/infra/kit/page-parts"
+import { countLabel } from "../../../model/infra/kit/page-parts"
 import { OffsetPager, pageRangeLabel } from "../../../kit/InfraCells"
 import {
 	FLEET_BAND_BOXED,

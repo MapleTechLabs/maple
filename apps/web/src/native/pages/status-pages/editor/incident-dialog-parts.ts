@@ -37,7 +37,7 @@ import {
 	COMPONENT_STATUS_TONE,
 	IMPACT_TONE,
 	type StatusChange,
-} from "../../../../page/status-pages/shared/derive"
+} from "../../../model/status-pages/shared/derive"
 import { UpdateBody } from "../UpdateBody"
 import type { EditorMessage as Msg } from "./messages"
 import type { ComposeStep } from "./model"

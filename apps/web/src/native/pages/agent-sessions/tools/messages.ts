@@ -4,7 +4,7 @@
 import { UiSchema } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Schema } from "effect"
-import { SortState } from "../../../../page/kit/table-sort"
+import { SortState } from "../../../model/kit/table-sort"
 import { ToolMetric, ToolPercentile } from "../../../kit/tools/model"
 import { FacetKey } from "../../../kit/tools/facets"
 import { AgentSessionToolsSearch } from "../../../../route/search"

@@ -9,18 +9,15 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Array as Arr, String as Str } from "effect"
-import {
-	drainState,
-	VERCEL_DRAINS,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+import { drainState, VERCEL_DRAINS } from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import {
 	inScope,
 	type ProjectHealth,
 	problemsFirst,
 	projectHealth,
-} from "../../../../page/infra-integrations/vercel/overview-model"
-import type { Clock } from "../../../../page/infra-integrations/vercel/view-parts"
-import type { TimeSearch } from "../../../../page/kit/view-tabs"
+} from "../../../model/infra-integrations/vercel/overview-model"
+import type { Clock } from "../../../model/infra-integrations/vercel/view-parts"
+import type { TimeSearch } from "../../../model/kit/view-tabs"
 import type { VercelProjectScope } from "../../../../route/search"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"

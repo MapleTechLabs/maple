@@ -12,7 +12,9 @@ import { Array as Arr } from "effect"
 // too dense for labels) opens the card listing every commit in that group.
 
 const LABEL_HEIGHT = 18
+
 const LABEL_GAP = 4
+
 const DASH_HIT = 5
 
 const px = (value: number) => `${value}px`
@@ -37,6 +39,7 @@ const NO_TRIGGERS: Triggers = { label: () => [], dash: () => [] }
 export type MarkerTone = (sha: string) => "crit" | "warn" | undefined
 
 const DASH_TONE = { crit: "border-severity-error opacity-80", warn: "border-severity-warn opacity-80" }
+
 const LABEL_TONE = { crit: "border-severity-error-a3", warn: "border-severity-warn-a3" }
 
 /** The group's worst tone: one flagged commit among several still marks the group. */
@@ -47,6 +50,7 @@ const groupTone = (group: LabelGroup, toneOf: MarkerTone | undefined): "crit" | 
 }
 
 const labelTriggerId = (scope: string, groupIndex: number) => `${scope}-marker-${groupIndex}-label`
+
 const dashTriggerId = (scope: string, groupIndex: number, dashIndex: number) =>
 	`${scope}-marker-${groupIndex}-dash-${dashIndex}`
 

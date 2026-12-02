@@ -68,6 +68,43 @@ type TaggedUnionMatch<Cases extends CasesByTag> = {
 	): Output
 }
 
+type MatchOrElseCases<Cases extends CasesByTag, Input extends UnionType<Cases>, Output> = {
+	readonly [Tag in keyof Cases & string]?: (value: Extract<Input, { readonly _tag: Tag }>) => Output
+}
+
+type HandledTags<Cases extends CasesByTag, Handlers> = Extract<
+	{ [Tag in keyof Handlers]-?: {} extends Pick<Handlers, Tag> ? never : Tag }[keyof Handlers],
+	keyof Cases & string
+>
+
+/** `matchOrElse(value, handlers, orElse)` or `matchOrElse(handlers, orElse)`: some variants, a fallback for the rest. */
+type TaggedUnionMatchOrElse<Cases extends CasesByTag> = {
+	<
+		Input extends UnionType<Cases>,
+		const Handlers extends MatchOrElseCases<Cases, Input, unknown>,
+		Fallback,
+	>(
+		value: Input,
+		cases: Handlers & ValidateHandlers<Cases, Handlers>,
+		orElse: (value: Exclude<Input, { readonly _tag: HandledTags<Cases, Handlers> }>) => Fallback,
+	): CaseReturns<Handlers> | Fallback
+	<const Handlers extends MatchOrElseCases<Cases, UnionType<Cases>, unknown>, Fallback>(
+		cases: Handlers & ValidateHandlers<Cases, Handlers>,
+		orElse: (
+			value: Exclude<UnionType<Cases>, { readonly _tag: HandledTags<Cases, Handlers> }>,
+		) => Fallback,
+	): (value: UnionType<Cases>) => CaseReturns<Handlers> | Fallback
+	<Output, Input extends UnionType<Cases> = UnionType<Cases>>(
+		cases: MatchOrElseCases<Cases, Input, Output>,
+		orElse: (value: Input) => Output,
+	): (value: Input) => Output
+	<Output, Input extends UnionType<Cases> = UnionType<Cases>>(
+		value: Input,
+		cases: MatchOrElseCases<Cases, Input, Output>,
+		orElse: (value: Input) => Output,
+	): Output
+}
+
 interface UnionSchema<Cases extends CasesByTag> extends Schema.BottomLazy<
 	BaseTaggedUnion<Cases>["ast"],
 	UnionSchema<Cases>
@@ -89,10 +126,13 @@ type Variants<Cases extends CasesByTag> = {
 /** A message union: its Schema, `match`, and one callable constructor per variant. */
 export type MessageUnion<Cases extends CasesByTag> = UnionSchema<Cases> & Variants<Cases>
 
-/** A message union plus `guards` and `isAnyOf`. */
+/** A message union plus `guards`, `isAnyOf`, `cases` and `matchOrElse` (some variants, a fallback for the rest). */
 export type TaggedUnion<Cases extends CasesByTag> = UnionSchema<Cases> & {
 	readonly guards: BaseTaggedUnion<Cases>["guards"]
 	readonly isAnyOf: BaseTaggedUnion<Cases>["isAnyOf"]
+	readonly matchOrElse: TaggedUnionMatchOrElse<Cases>
+	/** Each variant's struct schema, by tag. */
+	readonly cases: BaseTaggedUnion<Cases>["cases"]
 } & Variants<Cases>
 
 type PlainRecord = Record<PropertyKey, unknown>

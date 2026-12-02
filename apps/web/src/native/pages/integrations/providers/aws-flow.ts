@@ -8,8 +8,8 @@
 import type { V2AwsConnection, V2AwsIntegration } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr, Option } from "effect"
-import { metricStreamOf, selectionOf } from "../../../../page/infra-integrations/aws/integration/aws"
-import { awsConditionOf } from "../../../../page/integrations/derive"
+import { metricStreamOf, selectionOf } from "../../../model/infra-integrations/aws/integration/aws"
+import { awsConditionOf } from "../../../model/integrations/derive"
 import type { FlowSpec, LiveHealth } from "../../sources/connect/flow"
 import type { AwsCardModel } from "./aws-model"
 

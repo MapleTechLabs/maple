@@ -9,13 +9,13 @@ import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { eyebrowVariants } from "@maple/views/ui/eyebrow"
 import { Array as Arr } from "effect"
-import type { RailItem, StatusTone } from "../../page/kit/connect-flow"
+import type { RailItem, StatusTone } from "../model/kit/connect-flow"
 
 // The parts every source's connect flow is built from (Effect UI), as `page/kit/connect-flow`: the
 // step card, its status row and the rail beside it. Go live's checklist is `LiveChecklist`.
 
-export type { RailItem, StatusTone } from "../../page/kit/connect-flow"
-export { CHANGE_LATER_NOTE, connectionTabItem } from "../../page/kit/connect-flow"
+export type { RailItem, StatusTone } from "../model/kit/connect-flow"
+export { CHANGE_LATER_NOTE, connectionTabItem } from "../model/kit/connect-flow"
 
 type Children<M, R = never> = ReadonlyArray<View.Content<M, R> | string | null | false>
 

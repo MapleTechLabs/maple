@@ -4,7 +4,7 @@
 import { ChatEvent } from "@maple/domain/chat-session"
 import { Array as Arr, Effect, Option, Order, Record as Rec, Schema } from "effect"
 import { describe, expect, test } from "vitest"
-import { parseMarkdownTexts } from "../../../../page/kit/markdown"
+import { parseMarkdownTexts } from "../../../model/kit/markdown"
 import { TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
 import { ChatMessage as Message, type ChatModel } from "./chat-model"
 import { chatInit, chatUpdate } from "./chat-step"

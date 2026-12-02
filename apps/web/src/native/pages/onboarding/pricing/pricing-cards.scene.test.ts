@@ -6,7 +6,7 @@ import { Locator } from "@effect/ui/testing"
 import { CatalogPlan, CatalogPlanPrice } from "@maple/domain/http"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { ENTERPRISE_CONTACT_URL } from "../../../../page/onboarding/pricing-cards"
+import { ENTERPRISE_CONTACT_URL } from "../../../model/onboarding/pricing-cards"
 import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
 import {
 	AttachOnboardingPlan,

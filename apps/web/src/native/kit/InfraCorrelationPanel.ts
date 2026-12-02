@@ -18,13 +18,13 @@ import { Panel } from "@maple/views/kit/Panel"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { SeriesRequest } from "../../page/kit/infra-correlation/command"
+import { SeriesRequest } from "../model/kit/infra-correlation/command"
 import {
 	getActiveInfraCorrelations,
 	type InfraCorrelation,
-} from "../../page/kit/infra-correlation/correlations"
-import { chartIdOf, requestsOf } from "../../page/kit/infra-correlation/update"
-import type { SeriesData } from "../../page/kit/series"
+} from "../model/kit/infra-correlation/correlations"
+import { chartIdOf, requestsOf } from "../model/kit/infra-correlation/update"
+import type { SeriesData } from "../model/kit/series"
 import { ReadCorrelationSeries, ResolveCorrelationWindow } from "../queries/infra-correlation"
 import { HostSeriesSummary, K8sChart } from "./InfraCharts"
 import { InfraCorrelationEmpty, InfraCorrelationSection } from "./InfraCorrelation"

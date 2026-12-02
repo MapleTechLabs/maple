@@ -1,4 +1,4 @@
-import { nextSort as nextSortBy, type SortState } from "../../../page/kit/table-sort"
+import { nextSort as nextSortBy, type SortState } from "../../model/kit/table-sort"
 import type { SortTable } from "./data"
 
 // The tabs' sort configuration and the drill-down searches.

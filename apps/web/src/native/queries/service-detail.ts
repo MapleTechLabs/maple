@@ -30,9 +30,9 @@ import { getServiceUsage } from "@maple/web-data/warehouse/service-usage"
 import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import { readGrants, SessionTenant } from "../../data/session-tenant"
 import { resolveWindow } from "../../data/time-range"
-import { ServiceRuntime } from "../../page/kit/service-runtimes"
-import { listServiceSourceMaps, ServiceSourceMaps } from "../../page/kit/source-maps"
-import { listMonitors } from "../../page/kit/uptime/commands"
+import { ServiceRuntime } from "../model/kit/service-runtimes"
+import { listServiceSourceMaps, ServiceSourceMaps } from "../model/kit/source-maps"
+import { listMonitors } from "../model/kit/uptime/commands"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import {
 	ApiBucket,

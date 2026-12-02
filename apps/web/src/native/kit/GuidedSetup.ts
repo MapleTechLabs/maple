@@ -10,7 +10,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
-import { docsUrl } from "../../page/kit/docs"
+import { docsUrl } from "../model/kit/docs"
 import {
 	AGENT_PROMPT_COPY,
 	FRAMEWORK_DOCS,
@@ -22,9 +22,9 @@ import {
 	type SetupKeys,
 	setupAgentPrompt,
 	setupBlocks,
-} from "../../page/kit/guided-setup"
-import { REPLAY_BLOCK_CLASS } from "../../page/kit/replay-privacy"
-import { type FrameworkId, sdkSnippets } from "../../page/kit/sdk-snippets"
+} from "../model/kit/guided-setup"
+import { REPLAY_BLOCK_CLASS } from "../model/kit/replay-privacy"
+import { type FrameworkId, sdkSnippets } from "../model/kit/sdk-snippets"
 import { CodeBlock } from "./CodeBlock"
 
 // The SDK setup guide (Effect UI), as `page/kit/guided-setup`: the stack picker, then the Install /

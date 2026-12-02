@@ -5,7 +5,7 @@ import {
 	endedWindow,
 	runningWindow,
 	weeklyWindow,
-} from "../../../../page/alerts/shared/maintenance-test-fixtures"
+} from "../../../model/alerts/shared/maintenance-test-fixtures"
 import {
 	daysError,
 	durationError,

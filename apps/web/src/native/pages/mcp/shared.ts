@@ -4,7 +4,7 @@ import { presetLabel } from "@maple/ui/lib/time-preset"
 import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
-import type { PresetValue } from "../../../page/kit/time-controls"
+import type { PresetValue } from "../../model/kit/time-controls"
 import { AppRoute, hrefOf } from "../../../route"
 import type { McpServersSearch } from "../../../route/search"
 

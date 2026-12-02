@@ -7,7 +7,7 @@ import { countLabel, EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/
 import { Delta, relativeChange } from "@maple/views/kit/Delta"
 import { formatExactCount } from "@maple/views/lib/locale"
 import { Array as Arr } from "effect"
-import { formatSpan } from "../../../../page/code-review/kit/code-review-format"
+import { formatSpan } from "../../../model/code-review/kit/code-review-format"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 
 /** Change against the previous window; nothing when there is no baseline to compare with. */

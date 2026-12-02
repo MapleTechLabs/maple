@@ -7,7 +7,7 @@ import type {
 	DatabaseList,
 	DatabaseStat,
 	PlanetscaleStatus,
-} from "../../../../page/infra-integrations/planetscale/data"
+} from "../../../model/infra-integrations/planetscale/data"
 import type { InfraPlanetscaleSearch } from "../../../../route/search"
 
 export type PlanetscaleSearch = typeof InfraPlanetscaleSearch.Type

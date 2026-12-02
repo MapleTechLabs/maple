@@ -1,10 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
-import { runsRead, settingsRead, targetsRead } from "../../../queries/security-code"
 import { breadcrumbsOf } from "../sources"
 import type { Tab } from "./messages"
 import { TabsPage, TabsProps } from "./TabsPage"
+import { preloadQuery } from "../../../queries/define"
+import { ListSecurityTargets } from "../../../queries/security-code"
+import { ListSecurityRuns } from "../../../queries/security-code"
+import { GetSecuritySettings } from "../../../queries/security-code"
 
 type TabsRoute = "SecurityCode" | "SecurityCodeFindings" | "SecurityCodeRuns"
 
@@ -26,9 +29,9 @@ export const tabsPageSpec: NativePageSpec<TabsRoute, typeof TabsProps.Type> = {
 	breadcrumbs: breadcrumbsOf("code"),
 	// A rail or tab link warms the targets, runs and settings every tab reads first.
 	preload: (_route, envelope) => [
-		targetsRead.preload({ orgId: envelope.context.orgId }),
-		runsRead.preload({ orgId: envelope.context.orgId }),
-		settingsRead.preload({ orgId: envelope.context.orgId }),
+		preloadQuery(ListSecurityTargets, { orgId: envelope.context.orgId }),
+		preloadQuery(ListSecurityRuns, { orgId: envelope.context.orgId }),
+		preloadQuery(GetSecuritySettings, { orgId: envelope.context.orgId }),
 	],
 }
 

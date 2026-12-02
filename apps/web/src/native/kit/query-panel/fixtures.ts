@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The query panel on a state's draft, for its parity and behaviour tests and the lab. */
 import { Effect, Layer, Option } from "effect"
-import { nextRowId, parseConditionRows } from "../../../page/kit/query-builder/condition-rows"
+import { nextRowId, parseConditionRows } from "../../model/kit/query-builder/condition-rows"
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import { ENTRY_MODEL, type QueryPanelModel, type QueryPanelProps } from "./messages"
 import { QueryPanelDef, queryPanelImpl } from "./QueryPanel"

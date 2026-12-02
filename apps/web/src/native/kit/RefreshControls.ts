@@ -9,7 +9,7 @@ import { MenuView } from "@maple/views/kit/MenuView"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { splitButtonClass } from "@maple/views/kit/SplitButton"
 import { Array as Arr } from "effect"
-import { formatRefreshInterval } from "../../page/kit/refresh-controls"
+import { formatRefreshInterval } from "../model/kit/refresh-controls"
 import { REFRESH_INTERVAL_OPTIONS } from "../../route/dashboard-controls"
 
 // Reload joined to the auto-refresh cadence menu (Effect UI), as `page/kit/refresh-controls`. The

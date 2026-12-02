@@ -8,7 +8,7 @@ import type {
 	AwsModuleSave,
 	AwsRemovedStack,
 	AwsSetupMethod,
-} from "../../../../page/infra-integrations/aws/integration/aws"
+} from "../../../model/infra-integrations/aws/integration/aws"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 

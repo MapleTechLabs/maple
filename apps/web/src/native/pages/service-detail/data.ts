@@ -1,7 +1,7 @@
 // Row schemas of the service page's reads (mirroring the web-data types): the Overview, the tabs and
 // the deploy and endpoint drawers.
 import { Schema } from "effect"
-import { DetailPoint, Release } from "../../../page/kit/service-metrics/points"
+import { DetailPoint, Release } from "../../model/kit/service-metrics/points"
 
 /** `ServiceDetailOverviewResult`: the charts, the release timeline and the switcher's options. */
 export const OverviewData = Schema.Struct({

@@ -10,8 +10,8 @@ import {
 	CatalogPlansResponse,
 } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import * as Foldkit from "../../../../page/onboarding/select-plan"
-import { PlansData } from "../../../../page/onboarding/pricing-cards"
+import * as Foldkit from "../../../model/onboarding/select-plan"
+import { init as initPricing, PlansData } from "../../../model/onboarding/pricing-cards"
 
 const item = (featureId: string, included: number, amount: number, secondaryText: string) =>
 	new CatalogPlanItem({
@@ -81,7 +81,7 @@ const state = (
 	pricing: Partial<Foldkit.Model["pricing"]>,
 	customer?: BillingCustomer,
 ): State => {
-	const base = Foldkit.init(false).model
+	const base: Foldkit.Model = { _tag: "SelectPlan", pricing: initPricing() }
 	return { name, model: { ...base, pricing: { ...base.pricing, ...pricing } }, customer }
 }
 

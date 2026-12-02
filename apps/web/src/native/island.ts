@@ -13,6 +13,7 @@ import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "./breadcrumb"
 import type { NativePageEnvelope } from "./context"
 import type { Inbox, IslandEvent, Outbox } from "./outbox"
+import type { Query } from "@effect/ui"
 import type { NativePreload } from "./queries/define"
 import { makePageHost, type NativePageEntry } from "./root/pages"
 // Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
@@ -94,12 +95,12 @@ export interface NativePageSpec<Tags extends RouteTag, Props> {
 	readonly hasSource?: boolean
 	/** Controls in the shell's top bar (`nativeTopbar`), drawn from props the page reports. */
 	readonly topbar?: NativeTopbar
-	/** Reads warmed on link intent, built with `cachedRead(...).preload` under the page's own args. */
+	/** Reads warmed on link intent, built with `preloadQuery` under the page's own args. */
 	readonly preload?: (
 		route: RouteOf<Tags>,
 		envelope: NativePageEnvelope,
 		nowMs: number,
-	) => ReadonlyArray<NativePreload<Resources>>
+	) => ReadonlyArray<NativePreload<Resources | Query.Cache>>
 }
 
 /** A routed page: `native` is the entry the root mounts. */

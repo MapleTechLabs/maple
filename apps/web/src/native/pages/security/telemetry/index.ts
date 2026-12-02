@@ -1,9 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
-import { exposureRead, runtimesRead } from "../../../queries/security-telemetry"
 import { AppRoute, hrefOf } from "../../../../route"
 import { TelemetryPage, TelemetryProps } from "./TelemetryPage"
+import { preloadQuery } from "../../../queries/define"
+import { SecurityExposure } from "../../../queries/security-telemetry"
+import { SecurityRuntimes } from "../../../queries/security-telemetry"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const telemetryPageSpec: NativePageSpec<
@@ -23,7 +25,11 @@ export const telemetryPageSpec: NativePageSpec<
 	// The rail's link warms the tab it opens.
 	preload: (route, envelope) => {
 		const args = { orgId: envelope.context.orgId, timeZone: envelope.context.timeZone }
-		return [route._tag === "SecurityExposure" ? exposureRead.preload(args) : runtimesRead.preload(args)]
+		return [
+			route._tag === "SecurityExposure"
+				? preloadQuery(SecurityExposure, args)
+				: preloadQuery(SecurityRuntimes, args),
+		]
 	},
 }
 

@@ -5,9 +5,7 @@ import { V2AttributeMapping, V2Recommendation } from "@maple/domain/http/v2"
 import { Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { IdleTtl } from "../../data/idle-ttl"
-import { listAttributeMappings, listRecommendations } from "../../page/kit/recommendations"
-import { cachedRead } from "./define"
+import { listAttributeMappings, listRecommendations } from "../model/kit/recommendations"
 
 /** Every query of recommendations; a triage write invalidates it. */
 export const RecommendationsTag = Query.Tag("recommendations")
@@ -16,15 +14,8 @@ export const AttributeMappingsTag = Query.Tag("attributeMappings")
 
 const RecommendationList = Schema.Array(V2Recommendation)
 
-/** The list as a `ReadCache` read: a hovered link's preload and the page's first fetch share it. */
-export const recommendationsRead = cachedRead({
-	operation: "listRecommendations",
-	idleTtlMs: IdleTtl.recommendations,
-	schema: RecommendationList,
-	orgId: ({ orgId }: { readonly orgId: string }) => orgId,
-	input: () => ({}),
-	load: () => Effect.mapError(listRecommendations, toLoadFailure),
-})
+/** The list: a hovered link's preload and the page's first fetch share one query entry. */
+const recommendationsRead = () => Effect.mapError(listRecommendations, toLoadFailure)
 
 /** Every page of the org's recommendations. */
 export class ListRecommendations extends Query.Service<ListRecommendations>()("maple/ListRecommendations", {
@@ -34,7 +25,7 @@ export class ListRecommendations extends Query.Service<ListRecommendations>()("m
 	staleTime: "30 seconds",
 	tags: [RecommendationsTag],
 }) {
-	static readonly layer = this.toLayer(recommendationsRead.fetcher)
+	static readonly layer = this.toLayer(recommendationsRead)
 }
 
 /** Every page of the org's attribute mappings. */

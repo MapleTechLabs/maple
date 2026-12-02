@@ -6,7 +6,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { type ToolId, toolMark } from "../../page/kit/tool-marks"
+import { type ToolId, toolMark } from "../model/kit/tool-marks"
 
 /** How a setup is done (Helm, Terraform, CloudShell...), as `page/kit/method-picker`: one tool picked, each with its mark. */
 export const MethodPicker = <T extends ToolId, M>(

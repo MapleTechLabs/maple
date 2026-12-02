@@ -14,8 +14,8 @@ import {
 	STATUS_TONE,
 	statusLabel,
 	type UptimeMonitor,
-} from "../../page/kit/uptime/derive"
-import { CHECK_HEALTH_FILL, DAY_FILL, dayTitle } from "../../page/kit/uptime/view"
+} from "../model/kit/uptime/derive"
+import { CHECK_HEALTH_FILL, DAY_FILL, dayTitle } from "../model/kit/uptime/view"
 
 // The uptime marks a service's Uptime card draws (Effect UI), as `page/kit/uptime/view`: the status
 // chip, the recent-checks strip and the panel body's inset.

@@ -16,7 +16,7 @@ import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/Segmente
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
-import { formatDurationMinutes, WEEKDAYS } from "../../../../page/alerts/shared/maintenance-windows"
+import { formatDurationMinutes, WEEKDAYS } from "../../../model/alerts/shared/maintenance-windows"
 import { DialogTextField, type DialogTextFieldOptions, MatcherFields } from "../../../kit/DialogFields"
 import { PickList } from "../../../kit/PickList"
 import {

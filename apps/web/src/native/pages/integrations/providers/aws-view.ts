@@ -21,15 +21,15 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import type { AwsSetupMethod } from "../../../../page/infra-integrations/aws/integration/aws"
-import { GCP_LINK } from "../../../../page/infra-integrations/gcp/integration/view-gcp-parts"
-import { AWS_FLOW_HREF } from "../../../../page/infra-integrations/aws/integration/view-aws"
+import type { AwsSetupMethod } from "../../../model/infra-integrations/aws/integration/aws"
+import { GCP_LINK } from "../../../model/infra-integrations/gcp/integration/view-gcp-parts"
+import { AWS_FLOW_HREF } from "../../../model/infra-integrations/aws/integration/view-aws"
 import {
 	AWS_CONDITION_LABEL,
 	type AwsConnectionCondition,
 	awsConditionOf,
-} from "../../../../page/integrations/derive"
-import { providerBrand } from "../../../../page/kit/providers"
+} from "../../../model/integrations/derive"
+import { providerBrand } from "../../../model/kit/providers"
 import { CodeBlock } from "../../../kit/CodeBlock"
 import { MethodPicker } from "../../../kit/MethodPicker"
 import { ConnectedIntegrationCard, DisconnectConfirm, IntegrationStatusCard } from "../detail/IntegrationCard"

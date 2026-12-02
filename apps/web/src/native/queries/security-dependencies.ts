@@ -12,7 +12,6 @@ import { Command, Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { cachedRead } from "./define"
 
 /** Every read of the page; Try again invalidates them together. */
 export const DependenciesTag = Query.Tag("securityDependencies")
@@ -21,33 +20,17 @@ export const DependencyRepositoriesTag = Query.Tag("securityDependencyRepositori
 /** Every finding, read again after a scan finishes or a triage is saved. */
 export const DependencyFindingsTag = Query.Tag("securityDependencyFindings")
 
-type Args = { readonly orgId: string }
-
 /** The connected repositories and their latest scans, under the key the Foldkit page built. */
-export const dependencyRepositoriesRead = cachedRead({
-	operation: "dependencyScan.listRepositories",
-	idleTtlMs: 30_000,
-	schema: DependencyScanRepositoriesResponse,
-	orgId: ({ orgId }: Args) => orgId,
-	input: () => ({}),
-	load: () =>
-		Effect.flatMap(MapleInternalApiClient, (api) => api.dependencyScan.listRepositories()).pipe(
-			Effect.mapError(toLoadFailure),
-		),
-})
+const dependencyRepositoriesRead = () =>
+	Effect.flatMap(MapleInternalApiClient, (api) => api.dependencyScan.listRepositories()).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
 /** Every finding the scans left, under the key the Foldkit page built. */
-export const dependencyFindingsRead = cachedRead({
-	operation: "dependencyScan.listFindings",
-	idleTtlMs: 30_000,
-	schema: DependencyFindingsResponse,
-	orgId: ({ orgId }: Args) => orgId,
-	input: () => ({}),
-	load: () =>
-		Effect.flatMap(MapleInternalApiClient, (api) => api.dependencyScan.listFindings({ query: {} })).pipe(
-			Effect.mapError(toLoadFailure),
-		),
-})
+const dependencyFindingsRead = () =>
+	Effect.flatMap(MapleInternalApiClient, (api) => api.dependencyScan.listFindings({ query: {} })).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
 export class ListDependencyRepositories extends Query.Service<ListDependencyRepositories>()(
 	"maple/ListSecurityDependencyRepositories",
@@ -59,7 +42,7 @@ export class ListDependencyRepositories extends Query.Service<ListDependencyRepo
 		tags: [DependenciesTag, DependencyRepositoriesTag],
 	},
 ) {
-	static readonly layer = this.toLayer(dependencyRepositoriesRead.fetcher)
+	static readonly layer = this.toLayer(dependencyRepositoriesRead)
 }
 
 export class ListDependencyFindings extends Query.Service<ListDependencyFindings>()(
@@ -72,7 +55,7 @@ export class ListDependencyFindings extends Query.Service<ListDependencyFindings
 		tags: [DependenciesTag, DependencyFindingsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(dependencyFindingsRead.fetcher)
+	static readonly layer = this.toLayer(dependencyFindingsRead)
 }
 
 /** The clock "last scan" reads at, read again every minute so it moves. */

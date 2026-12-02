@@ -22,7 +22,7 @@ import {
 	retrievePageConfig,
 	viewPage,
 } from "../pages/status-pages/api"
-import { StatusPageSummary } from "../../page/status-pages/shared/derive"
+import { StatusPageSummary } from "../model/status-pages/shared/derive"
 
 /** Every query of a status page or its parts; a write to one invalidates it. */
 export const StatusPagesTag = Query.Tag("statusPages")

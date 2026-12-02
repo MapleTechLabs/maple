@@ -11,7 +11,7 @@ import { defaultRuleForm, type RuleFormState } from "@maple/web-data/alerts/form
 import { switchSignalKind } from "@maple/web-data/alerts/rule-modes"
 import { Option, Result, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
-import { QueryDraft } from "../../../../page/kit/query-builder/draft"
+import { QueryDraft } from "../../../model/kit/query-builder/draft"
 
 // `RuleFormState` (@maple/web-data/alerts/form-utils) as a Schema, so the editor's draft lives in
 // the Model. Arrays are mutable to stay assignable to the shared form helpers.

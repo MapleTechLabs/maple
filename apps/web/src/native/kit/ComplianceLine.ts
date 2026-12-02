@@ -4,7 +4,7 @@ import type { Html } from "@effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
-import { COMPLIANCE_LINE, DPA_REQUEST_URL } from "../../page/kit/compliance-line"
+import { COMPLIANCE_LINE, DPA_REQUEST_URL } from "../model/kit/compliance-line"
 
 // `ComplianceLine` (Effect UI), as `page/kit/compliance-line`'s `compliance`.
 

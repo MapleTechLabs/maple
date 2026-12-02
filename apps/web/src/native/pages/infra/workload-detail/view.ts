@@ -17,7 +17,7 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { severityLevel } from "../kit/format"
-import type { TimeSearch } from "../../../../page/kit/view-tabs"
+import type { TimeSearch } from "../../../model/kit/view-tabs"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
 import {
 	NoMetricsMessage,

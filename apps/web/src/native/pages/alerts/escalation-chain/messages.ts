@@ -7,7 +7,7 @@ import { Command, Component, UiSchema } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { deleteEscalationChain, saveEscalationChain } from "../../../../page/alerts/shared/escalation-chains"
+import { deleteEscalationChain, saveEscalationChain } from "../../../model/alerts/shared/escalation-chains"
 import { EscalationChainsTag } from "../../../queries/escalation"
 
 export const EscalationChainMessage = UiSchema.TaggedEnum({

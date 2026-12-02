@@ -22,7 +22,7 @@ import {
 	READ_ONLY_NOTE,
 	SIGNAL_DESCRIPTIONS,
 	SIGNAL_LABELS,
-} from "../../../../page/kit/retention"
+} from "../../../model/kit/retention"
 import { GatedControl } from "../../../kit/GatedControl"
 import { AdminOnlyNote, SectionNote, SettingsSection } from "../../../kit/SettingsSection"
 import {

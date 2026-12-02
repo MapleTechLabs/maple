@@ -4,7 +4,7 @@
 // (`../__parity__/list-<state>.html`).
 import { componentHtml } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
-import { pageId } from "../../../../page/status-pages/shared/test-pages"
+import { pageId } from "../../../model/status-pages/shared/test-pages"
 import { ENGINEER, LIST_STATES } from "../list-states"
 import { listFixtureLayer, listFixtureProps, pagesOf, seedOf } from "./fixtures"
 import { seededListPage } from "./ListPage"

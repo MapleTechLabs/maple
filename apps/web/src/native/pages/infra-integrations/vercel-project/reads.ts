@@ -11,7 +11,7 @@ import {
 	type SeriesInput,
 	seriesInput,
 	type WindowInput,
-} from "../../../../page/infra-integrations/vercel/data"
+} from "../../../model/infra-integrations/vercel/data"
 import type { InfraVercelProjectSearch, VercelBreakdownBy, VercelProjectTab } from "../../../../route/search"
 
 type Search = typeof InfraVercelProjectSearch.Type

@@ -8,12 +8,12 @@ import {
 	summarizeReferrals,
 	totalReferrals,
 } from "./ai-traffic-model"
-import { DEFAULT_TRAFFIC, hasActiveFilters } from "../../../page/analytics/filters"
+import { DEFAULT_TRAFFIC, hasActiveFilters } from "../../model/analytics/filters"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { Option, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { DocsLink } from "@maple/views/kit/DocsLink"
-import { docsUrl } from "../../../page/kit/docs"
+import { docsUrl } from "../../model/kit/docs"
 import { StatRail, StatRailItem } from "../../kit/StatRail"
 import { AnalyticsMessage as Message, type FilterKey } from "./messages"
 import type { AiCrawlers } from "./rows"

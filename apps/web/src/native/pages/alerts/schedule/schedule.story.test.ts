@@ -15,9 +15,9 @@ import {
 	memberId,
 	ONCALL_NOW,
 	oncallMembers,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { ORG } from "../../../../page/kit/alert-test-rows"
-import { msIso } from "../../../../page/kit/alert-time"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { ORG } from "../../../model/kit/alert-test-rows"
+import { msIso } from "../../../model/kit/alert-time"
 import { ShowToast } from "../../../app-requests"
 import { FocusCoverageGap } from "../../../kit/CoveragePreview"
 import { RefreshScheduleHeader } from "../../../queries/oncall"

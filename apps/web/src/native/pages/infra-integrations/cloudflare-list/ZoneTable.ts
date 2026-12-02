@@ -19,13 +19,13 @@ import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
-import type { ZoneRow } from "../../../../page/infra-integrations/cloudflare/data"
+import type { ZoneRow } from "../../../model/infra-integrations/cloudflare/data"
 import {
 	CLIENT_ERROR_NOTABLE,
 	MIN_RATED_REQUESTS,
-} from "../../../../page/infra-integrations/cloudflare/list-model"
+} from "../../../model/infra-integrations/cloudflare/list-model"
 import type { ZoneSortKey } from "./def"
-import { type Sort, sortRowsByField } from "../../../../page/kit/table-sort"
+import { type Sort, sortRowsByField } from "../../../model/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
 	ColumnHead,

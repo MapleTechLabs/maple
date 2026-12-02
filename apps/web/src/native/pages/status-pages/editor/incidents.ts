@@ -12,7 +12,7 @@ import type { V2StatusPageIncident } from "@maple/domain/http/v2"
 import { worstStatus } from "@maple/domain/status-page"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { closingStatus, componentStatus, isOpenIncident } from "../../../../page/status-pages/shared/derive"
+import { closingStatus, componentStatus, isOpenIncident } from "../../../model/status-pages/shared/derive"
 import {
 	emptyIncidentForm,
 	endedIssue,
@@ -30,7 +30,7 @@ import {
 	updatePayload,
 	updateStatusIssue,
 	withMaintenanceStatus,
-} from "../../../../page/status-pages/shared/form"
+} from "../../../model/status-pages/shared/form"
 import { ReadEditorClock } from "./commands-local"
 import {
 	CreateEditorIncident,

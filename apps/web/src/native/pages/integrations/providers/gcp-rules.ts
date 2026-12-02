@@ -14,15 +14,15 @@ import {
 	gcpNothingSeen,
 	gcpScopeLabel,
 	gcpScriptNeeded,
-} from "../../../../page/infra-integrations/gcp/connector-state"
+} from "../../../model/infra-integrations/gcp/connector-state"
 import {
 	CAPABILITIES,
 	CAPABILITY_IDS,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
-import { runConfirmed } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-derive"
-import type { Capability } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
-import type { RemovedConnector } from "../../../../page/infra-integrations/gcp/integration/gcp-schema"
-import { runtimeToggled } from "../../../../page/infra-integrations/gcp/integration/update-gcp-configure"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
+import { runConfirmed } from "../../../model/infra-integrations/gcp/integration/gcp-configure-derive"
+import type { Capability } from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
+import type { RemovedConnector } from "../../../model/infra-integrations/gcp/integration/gcp-schema"
+import { runtimeToggled } from "../../../model/infra-integrations/gcp/integration/update-gcp-configure"
 import { type GcpCardModel, type GcpConfigure, initGcpConfigure, shownConnector } from "./gcp-model"
 
 export const findConnector = (

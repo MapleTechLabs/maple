@@ -24,7 +24,7 @@ import {
 	toolsTableFooter,
 } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr } from "effect"
-import { type SortState, sortRows } from "../../../../page/kit/table-sort"
+import { type SortState, sortRows } from "../../../model/kit/table-sort"
 import {
 	type ToolBreakdownRow,
 	toolDetailLinkSearch,

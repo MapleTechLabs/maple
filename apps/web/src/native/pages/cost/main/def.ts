@@ -26,7 +26,7 @@ import {
 	ResolveCostWindow,
 } from "../../../queries/cost-page"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import type { PresetValue } from "../../../../page/kit/time-controls"
+import type { PresetValue } from "../../../model/kit/time-controls"
 import {
 	facetFilters,
 	groupByOf,

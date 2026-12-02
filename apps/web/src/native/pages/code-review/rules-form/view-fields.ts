@@ -13,7 +13,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { FieldIds, FieldState } from "@maple/views/ui/field"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import { CATEGORY_LABELS } from "../../../../page/code-review/kit/code-review-format"
+import { CATEGORY_LABELS } from "../../../model/code-review/kit/code-review-format"
 import { RULES_COPY } from "./copy"
 import {
 	parentCategories,

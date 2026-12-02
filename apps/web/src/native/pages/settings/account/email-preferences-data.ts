@@ -7,8 +7,9 @@ import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { failureMessage, LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Clock, Effect, Predicate, Schema, String as Str } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import { overviewFacetsRead } from "../../../queries/overview"
 import * as Draft from "../shared/draft"
+import { readQuery } from "../../../queries/define"
+import { GetOverviewFacets } from "../../../queries/overview"
 
 export const DigestDraft = Schema.Struct({
 	dayOfWeek: Schema.Number,
@@ -142,25 +143,20 @@ export class ReadDigestFacets extends Query.Service<ReadDigestFacets>()("maple/R
 	success: Facets,
 	staleTime: "5 minutes",
 }) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			overviewFacetsRead.fetcher,
-			(read) =>
-				({ orgId }: { readonly orgId: string }) =>
-					Effect.flatMap(Clock.currentTimeMillis, (now) => {
-						const range = snapRangeForCache({
-							startTime: formatWarehouseDateTime(now - 24 * 60 * 60 * 1000),
-							endTime: formatWarehouseDateTime(now),
-						})
-						return read({ orgId, startTime: range.startTime, endTime: range.endTime })
-					}).pipe(
-						// The facets carry an empty-string entry for "not reported", which a digest cannot pin to.
-						Effect.map((response) => ({
-							namespaces: nonEmptyNames(response.data.namespaces),
-							environments: nonEmptyNames(response.data.environments),
-						})),
-						Effect.orElseSucceed(() => ({ namespaces: [], environments: [] })),
-					),
+	static readonly layer = this.toLayer(({ orgId }: { readonly orgId: string }) =>
+		Effect.flatMap(Clock.currentTimeMillis, (now) => {
+			const range = snapRangeForCache({
+				startTime: formatWarehouseDateTime(now - 24 * 60 * 60 * 1000),
+				endTime: formatWarehouseDateTime(now),
+			})
+			return readQuery(GetOverviewFacets, { orgId, startTime: range.startTime, endTime: range.endTime })
+		}).pipe(
+			// The facets carry an empty-string entry for "not reported", which a digest cannot pin to.
+			Effect.map((response) => ({
+				namespaces: nonEmptyNames(response.data.namespaces),
+				environments: nonEmptyNames(response.data.environments),
+			})),
+			Effect.orElseSucceed(() => ({ namespaces: [], environments: [] })),
 		),
 	)
 }

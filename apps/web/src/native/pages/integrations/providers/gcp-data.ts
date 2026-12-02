@@ -2,11 +2,11 @@
 import { encodePublicId, PublicIdPrefixes, V2GcpIntegration, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import { GcpResourcesResponse } from "@maple/domain/http"
 import { Schema, String as Str } from "effect"
-import type { FleetRead } from "../../../../page/infra-integrations/gcp/data"
+import type { FleetRead } from "../../../model/infra-integrations/gcp/data"
 import type {
 	LogVolume,
 	RemovedConnector,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-schema"
+} from "../../../model/infra-integrations/gcp/integration/gcp-schema"
 import { INTEGRATIONS_NOW } from "../fixture-data"
 
 type ConnectorEncoded = (typeof V2GcpIntegration.Encoded)["connectors"][number]

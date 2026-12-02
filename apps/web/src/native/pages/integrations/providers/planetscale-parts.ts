@@ -9,13 +9,13 @@ import { Strip } from "@maple/views/kit/Rule"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { WATCH_LIMIT_MS } from "../../../../page/infra-integrations/planetscale/integration/planetscale"
+import { WATCH_LIMIT_MS } from "../../../model/infra-integrations/planetscale/integration/planetscale"
 import {
 	type InventoryCounts,
 	metricsAuthOf,
 	metricsHealthState,
 	metricsLastCollectedAt,
-} from "../../../../page/infra-integrations/planetscale/setup-steps"
+} from "../../../model/infra-integrations/planetscale/setup-steps"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { QuietLink } from "../../../kit/QuietLink"
 import { RelativeTime } from "../../../kit/RelativeTime"

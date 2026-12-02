@@ -30,21 +30,21 @@ import { Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Ref, Schema } from "effect"
 import { BillingCustomerCache } from "../../data/billing-customer"
-import { AWS_STATUS_READ } from "../../page/infra-integrations/aws/integration/aws"
-import { CLOUDFLARE_STATUS_READ } from "../../page/infra-integrations/cloudflare/integration/cloudflare"
-import { GCP_STATUS_READ } from "../../page/infra-integrations/gcp/integration/gcp"
-import { PLANETSCALE_STATUS_READ } from "../../page/infra-integrations/planetscale/integration/planetscale"
-import { RAILWAY } from "../../page/infra-integrations/railway/integration/railway-provider"
-import { loadSupabaseProjects } from "../../page/infra-integrations/supabase/data"
-import { SUPABASE } from "../../page/infra-integrations/supabase/integration/supabase-provider"
-import { SupabaseProjectRow } from "../../page/infra-integrations/supabase/model"
-import { VERCEL_STATUS_READ } from "../../page/infra-integrations/vercel/integration/vercel"
-import { CHAT_STATUS_READ } from "../../page/integrations/chat"
-import { FLEET_STATUS_READ } from "../../page/integrations/fleet/fleet"
-import { GITHUB_STATUS_READ } from "../../page/integrations/github"
-import { LINEAR_STATUS_READ } from "../../page/integrations/linear-provider"
-import { SCRAPE_TARGETS_STATUS_READ } from "../../page/integrations/prometheus"
-import { SEARCH_CONSOLE_STATUS_READ } from "../../page/integrations/search-console"
+import { AWS_STATUS_READ } from "../model/infra-integrations/aws/integration/aws"
+import { CLOUDFLARE_STATUS_READ } from "../model/infra-integrations/cloudflare/integration/cloudflare"
+import { GCP_STATUS_READ } from "../model/infra-integrations/gcp/integration/gcp"
+import { PLANETSCALE_STATUS_READ } from "../model/infra-integrations/planetscale/integration/planetscale"
+import { RAILWAY_SUMMARY } from "../model/infra-integrations/railway/integration/railway-provider"
+import { loadSupabaseProjects } from "../model/infra-integrations/supabase/data"
+import { SUPABASE_SUMMARY } from "../model/infra-integrations/supabase/integration/supabase-provider"
+import { SupabaseProjectRow } from "../model/infra-integrations/supabase/model"
+import { VERCEL_STATUS_READ } from "../model/infra-integrations/vercel/integration/vercel"
+import { CHAT_STATUS_READ } from "../model/integrations/chat"
+import { FLEET_STATUS_READ } from "../model/integrations/fleet/fleet"
+import { GITHUB_STATUS_READ } from "../model/integrations/github"
+import { LINEAR_STATUS_READ } from "../model/integrations/linear-provider"
+import { SCRAPE_TARGETS_STATUS_READ } from "../model/integrations/prometheus"
+import { SEARCH_CONSOLE_STATUS_READ } from "../model/integrations/search-console"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../platform/api-clients"
 import { readAllPages } from "../../platform/read-all-pages"
 import type { Resources } from "../../platform/resources"
@@ -87,7 +87,7 @@ export class RailwayStatus extends Query.Service<RailwayStatus>()("maple/Integra
 	success: RailwayIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
-	static readonly layer = this.toLayer(statusFetcher(RAILWAY.statusRead.read))
+	static readonly layer = this.toLayer(statusFetcher(RAILWAY_SUMMARY.statusRead.read))
 }
 
 export class VercelStatus extends Query.Service<VercelStatus>()("maple/IntegrationsVercelStatus", {
@@ -138,7 +138,7 @@ export class SupabaseStatus extends Query.Service<SupabaseStatus>()("maple/Integ
 	success: SupabaseIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
-	static readonly layer = this.toLayer(statusFetcher(SUPABASE.statusRead.read))
+	static readonly layer = this.toLayer(statusFetcher(SUPABASE_SUMMARY.statusRead.read))
 }
 
 export class LinearStatus extends Query.Service<LinearStatus>()("maple/IntegrationsLinearStatus", {

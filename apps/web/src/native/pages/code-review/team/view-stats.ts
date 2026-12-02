@@ -5,7 +5,7 @@ import type { CodeReviewTeamMember, CodeReviewTeamTotals } from "@maple/domain/h
 import type { Html } from "@effect/ui/html"
 import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
-import { formatSpan } from "../../../../page/code-review/kit/code-review-format"
+import { formatSpan } from "../../../model/code-review/kit/code-review-format"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { AuthorLabel, AuthorLink, type LinkScope } from "../kit/links"
 import { HEADLINE_LABELS, rateOf, runnerTimeOf, spanOf } from "./columns"

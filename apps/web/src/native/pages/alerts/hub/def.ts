@@ -15,7 +15,7 @@ import { V2AlertIncident, V2AlertMaintenanceWindow } from "@maple/domain/http/v2
 import { Html } from "@effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { Option, Schema } from "effect"
-import { windowIdOfParam } from "../../../../page/alerts/shared/maintenance-windows"
+import { windowIdOfParam } from "../../../model/alerts/shared/maintenance-windows"
 import { AlertsHubSearch, AlertsTab } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { DestinationForm } from "../../../kit/destination-dialog/form"

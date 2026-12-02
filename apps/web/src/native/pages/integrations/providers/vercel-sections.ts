@@ -17,10 +17,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr, Order, String as Str } from "effect"
-import {
-	drainState,
-	VERCEL_DRAINS,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+import { drainState, VERCEL_DRAINS } from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
 import { GatedControl } from "../../../kit/GatedControl"

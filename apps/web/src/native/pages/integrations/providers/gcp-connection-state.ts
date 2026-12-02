@@ -5,7 +5,7 @@
  * first, each capability's state in a few words, and its feature switches. A failure reads in the
  * API's own words (`gcp-message`).
  */
-import { NOTE_LIST } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { NOTE_LIST } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
@@ -28,12 +28,12 @@ import {
 	gcpRunAsked,
 	gcpScriptNeeded,
 	gcpSetupRunning,
-} from "../../../../page/infra-integrations/gcp/connector-state"
+} from "../../../model/infra-integrations/gcp/connector-state"
 import {
 	CAPABILITIES,
 	CAPABILITY_IDS,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
-import type { FeatureNote } from "../../../../page/kit/feature-list"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
+import type { FeatureNote } from "../../../model/kit/feature-list"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { FeatureRow } from "../../../kit/FeatureList"
 import { RelativeTime } from "../../../kit/RelativeTime"

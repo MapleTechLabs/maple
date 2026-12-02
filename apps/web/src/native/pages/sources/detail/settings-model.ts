@@ -4,8 +4,8 @@
 import { V2Source } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Schema, String as Str } from "effect"
-import * as Rules from "../../../../page/sources/kit/rules"
-import { hasToken } from "../../../../page/sources/kit/shared"
+import * as Rules from "../../../model/sources/kit/rules"
+import { hasToken } from "../../../model/sources/kit/shared"
 import { RetentionEdit } from "./retention"
 
 export const BusyAction = Schema.NullOr(Schema.Literals(["pause", "resume", "roll", "delete"]))

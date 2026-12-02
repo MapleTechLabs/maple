@@ -2,18 +2,16 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The `/replays` list's reads: the window, its sessions a page at a time and the rail's facets. The
- * first page and the facets go through `ReadCache` under the Foldkit page's keys, so link intent warms them.
+ * first page and the facets go through the app's query cache, so link intent warms them.
  */
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getReplaysFacets, listReplays } from "@maple/web-data/warehouse/replays"
 import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { SessionRow } from "../pages/replays/session-row"
 import { ReplaysSearch } from "../../route/search"
 import { filterInputs, MAX_RETAINED_REPLAYS, PAGE_SIZE } from "../pages/replays/list-search"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** One `listReplays` page. */
@@ -98,16 +96,7 @@ const pageOf = (args: ReplaysListArgs, cursor: string | undefined) =>
 		),
 	)
 
-export const firstPageRead = cachedRead({
-	operation: "listReplays",
-	idleTtlMs: IdleTtl.listReplays,
-	schema: ReplaysPage,
-	orgId: (args: ReplaysListArgs) => args.orgId,
-	input: (args: ReplaysListArgs) => ({
-		data: { ...filterInputs(args.search, args.window), limit: PAGE_SIZE },
-	}),
-	load: (args: ReplaysListArgs) => pageOf(args, undefined),
-})
+export const firstPageRead = (args: ReplaysListArgs) => pageOf(args, undefined)
 
 /**
  * The cursor after `lastPage`: none at the end, at the rows the list keeps, or when the server
@@ -136,27 +125,16 @@ export class ListReplays extends Query.InfiniteService<ListReplays>()("maple/Lis
 	staleTime: "30 seconds",
 	tags: [ReplaysTag],
 }) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			firstPageRead.fetcher,
-			(first) => (args: ReplaysListArgs, cursor: Option.Option<string>) =>
-				Option.match(cursor, {
-					onNone: () => first(args),
-					onSome: (next) => pageOf(args, next),
-				}),
-		),
+	static readonly layer = this.toLayer((args: ReplaysListArgs, cursor: Option.Option<string>) =>
+		Option.match(cursor, {
+			onNone: () => firstPageRead(args),
+			onSome: (next) => pageOf(args, next),
+		}),
 	)
 }
 
-export const facetsRead = cachedRead({
-	operation: "getReplaysFacets",
-	idleTtlMs: IdleTtl.replaysFacets,
-	schema: ReplaysFacets,
-	orgId: (args: ReplaysListArgs) => args.orgId,
-	input: (args: ReplaysListArgs) => ({ data: filterInputs(args.search, args.window) }),
-	load: (args: ReplaysListArgs) =>
-		warehouseRead(getReplaysFacets({ data: filterInputs(args.search, args.window) })),
-})
+export const facetsRead = (args: ReplaysListArgs) =>
+	warehouseRead(getReplaysFacets({ data: filterInputs(args.search, args.window) }))
 
 /** The rail's option counts, the header totals and the session-length distribution. */
 export class GetReplaysFacets extends Query.Service<GetReplaysFacets>()("maple/GetReplaysFacets", {
@@ -166,5 +144,5 @@ export class GetReplaysFacets extends Query.Service<GetReplaysFacets>()("maple/G
 	staleTime: "30 seconds",
 	tags: [ReplaysTag],
 }) {
-	static readonly layer = this.toLayer(facetsRead.fetcher)
+	static readonly layer = this.toLayer(facetsRead)
 }

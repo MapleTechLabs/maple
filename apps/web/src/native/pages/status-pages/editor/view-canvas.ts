@@ -13,8 +13,8 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { monitorStatusOf } from "../../../../page/status-pages/shared/derive"
-import { orNull, type SettingsForm, settingsFormOf, themeOf } from "../../../../page/status-pages/shared/form"
+import { monitorStatusOf } from "../../../model/status-pages/shared/derive"
+import { orNull, type SettingsForm, settingsFormOf, themeOf } from "../../../model/status-pages/shared/form"
 import {
 	daysOf,
 	isListedIncident,

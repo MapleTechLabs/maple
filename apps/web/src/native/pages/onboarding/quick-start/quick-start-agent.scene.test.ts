@@ -6,7 +6,7 @@ import { Locator } from "@effect/ui/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { labHandoff } from "../../../../lab/onboarding-agent-fixture"
-import { agentSetupPrompt } from "../../../../page/kit/onboard-skill"
+import { agentSetupPrompt } from "../../../model/kit/onboard-skill"
 import { apiPublicUrl } from "../../../../platform/api-base-url"
 import { ingestUrl } from "../../../../platform/ingest-url"
 import {

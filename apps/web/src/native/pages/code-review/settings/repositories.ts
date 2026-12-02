@@ -22,8 +22,8 @@ import {
 	type RepositoryFilter,
 	SEARCH_THRESHOLD,
 	visibleRepositories,
-} from "../../../../page/code-review/kit/repository-filter"
-import { denialReason } from "../../../../page/kit/session-grants"
+} from "../../../model/code-review/kit/repository-filter"
+import { denialReason } from "../../../model/kit/session-grants"
 import { AppRoute, hrefOf } from "../../../../route"
 
 export const RepoFilter = Schema.Literals(["all", "reviewed", "off"])

@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { checkoutSchedule, memberId, ONCALL_NOW } from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { msIso } from "../../../../page/kit/alert-time"
+import { checkoutSchedule, memberId, ONCALL_NOW } from "../../../model/alerts/shared/oncall-test-fixtures"
+import { msIso } from "../../../model/kit/alert-time"
 import { isScheduleStale, overrideIssue, reconcileCalendarFeed, SCHEDULE_MAX_AGE_MS } from "./derive"
 import { FEED_ON_SINCE, GAP_SCHEDULE } from "./states"
 

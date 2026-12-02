@@ -18,14 +18,14 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Effect, Schema, String as Str } from "effect"
-import { AuthType, FormFieldName } from "../../../../page/integrations/prometheus-form-field"
-import { hostnameOf, SavePayload } from "../../../../page/integrations/prometheus"
-import { isFormValid, parsedInterval } from "../../../../page/integrations/update-prometheus"
+import { AuthType, FormFieldName } from "../../../model/integrations/prometheus-form-field"
+import { hostnameOf, SavePayload } from "../../../model/integrations/prometheus"
+import { isFormValid, parsedInterval } from "../../../model/integrations/update-prometheus"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
-export { AuthType, FormFieldName } from "../../../../page/integrations/prometheus-form-field"
-export { hostnameOf } from "../../../../page/integrations/prometheus"
-export { isFormValid, parsedInterval } from "../../../../page/integrations/update-prometheus"
+export { AuthType, FormFieldName } from "../../../model/integrations/prometheus-form-field"
+export { hostnameOf } from "../../../model/integrations/prometheus"
+export { isFormValid, parsedInterval } from "../../../model/integrations/update-prometheus"
 
 export const ScrapeForm = Schema.Struct({
 	name: Field.Model,

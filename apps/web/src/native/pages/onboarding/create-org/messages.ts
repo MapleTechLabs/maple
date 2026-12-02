@@ -4,7 +4,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Schema } from "effect"
-import { createFailureMessage } from "../../../../page/onboarding/create-org"
+import { createFailureMessage } from "../../../model/onboarding/create-org"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import {
 	acceptUserInvitation,

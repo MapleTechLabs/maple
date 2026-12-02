@@ -1,6 +1,6 @@
 import { ingestUrl } from "../../../../platform/ingest-url"
 import { Array as Arr } from "effect"
-import { commandStep, fileStep, type InstallRecipe } from "../../../../page/kit/install-recipe"
+import { commandStep, fileStep, type InstallRecipe } from "../../../model/kit/install-recipe"
 
 // The collector's install snippets, and the recipes the install dialog and a Kubernetes, Docker or
 // Host source show them as.

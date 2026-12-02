@@ -3,7 +3,7 @@
 /**
  * The `/agent-sessions` list's reads: its week, the sessions a page at a time, the rows' details, the
  * rail's distributions and the model catalog's answers. The first page, details and distributions go
- * through `ReadCache` under the Foldkit page's keys, so link intent warms them.
+ * through the app's query cache, so link intent warms them.
  */
 import { Query } from "@effect/ui"
 import { AiSessionDetailsItem, DetectAiModelsRequest } from "@maple/domain/http"
@@ -14,9 +14,8 @@ import {
 	listAiSessions,
 } from "@maple/web-data/warehouse/ai-sessions"
 import { Array as Arr, Clock, Effect, Option, Order, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { DetectedModel } from "../../page/agent-sessions/kit/detected-models"
+import { DetectedModel } from "../model/agent-sessions/kit/detected-models"
 import {
 	countedFilters,
 	filterInputs,
@@ -28,7 +27,6 @@ import { Distributions, SessionsPage } from "../pages/agent-sessions/list/schema
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { AgentSessionsSearch } from "../../route/search"
 import { AgentSessionsTag } from "./agent-evals"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** The list's window: no picker, the last week. */
@@ -72,16 +70,7 @@ const pageOf = ({ search, window }: SessionsListArgs, offset: number) =>
 		),
 	)
 
-export const firstSessionsPageRead = cachedRead({
-	operation: "listAiSessions",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: SessionsPage,
-	orgId: (args: SessionsListArgs) => args.orgId,
-	input: ({ search, window }: SessionsListArgs) => ({
-		data: { ...filterInputs(search, window), limit: PAGE_SIZE, offset: 0 },
-	}),
-	load: (args: SessionsListArgs) => pageOf(args, 0),
-})
+export const firstSessionsPageRead = (args: SessionsListArgs) => pageOf(args, 0)
 
 /** The next offset: what the server ranked so far; none once a page ranked short. */
 export const nextSessionsOffset = (
@@ -104,12 +93,8 @@ export class ListAiSessions extends Query.InfiniteService<ListAiSessions>()("map
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			firstSessionsPageRead.fetcher,
-			(first) => (args: SessionsListArgs, offset: Option.Option<number>) =>
-				Option.match(offset, { onNone: () => first(args), onSome: (at) => pageOf(args, at) }),
-		),
+	static readonly layer = this.toLayer((args: SessionsListArgs, offset: Option.Option<number>) =>
+		Option.match(offset, { onNone: () => firstSessionsPageRead(args), onSome: (at) => pageOf(args, at) }),
 	)
 }
 
@@ -150,17 +135,8 @@ const chunkInput = ({ search, window, rows }: ChunkArgs) => ({
 	...countedFilters(filterInputs(search, window)),
 })
 
-export const detailsChunkRead = cachedRead({
-	operation: "getAiSessionDetails",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: Details,
-	orgId: (args: ChunkArgs) => args.orgId,
-	input: (args: ChunkArgs) => ({ data: chunkInput(args) }),
-	load: (args: ChunkArgs) =>
-		warehouseRead(
-			Effect.map(getAiSessionDetails({ data: chunkInput(args) }), (response) => response.data),
-		),
-})
+export const detailsChunkRead = (args: ChunkArgs) =>
+	warehouseRead(Effect.map(getAiSessionDetails({ data: chunkInput(args) }), (response) => response.data))
 
 /** The painted rows' details, a page at a time; a page that failed is left without them. */
 export class GetAiSessionDetails extends Query.Service<GetAiSessionDetails>()("maple/GetAiSessionDetails", {
@@ -169,22 +145,17 @@ export class GetAiSessionDetails extends Query.Service<GetAiSessionDetails>()("m
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(
+	static readonly layer = this.toLayer(({ pages, ...args }: DetailsArgs) =>
 		Effect.map(
-			detailsChunkRead.fetcher,
-			(chunk) =>
-				({ pages, ...args }: DetailsArgs) =>
-					Effect.map(
-						Effect.forEach(
-							pages,
-							(rows) =>
-								chunk({ ...args, rows }).pipe(
-									Effect.orElseSucceed((): ReadonlyArray<AiSessionDetailsItem> => []),
-								),
-							{ concurrency: "unbounded" },
-						),
-						Arr.flatten,
+			Effect.forEach(
+				pages,
+				(rows) =>
+					detailsChunkRead({ ...args, rows }).pipe(
+						Effect.orElseSucceed((): ReadonlyArray<AiSessionDetailsItem> => []),
 					),
+				{ concurrency: "unbounded" },
+			),
+			Arr.flatten,
 		),
 	)
 }
@@ -196,15 +167,8 @@ export const DistributionsArgs = Schema.Struct({
 })
 export type DistributionsArgs = typeof DistributionsArgs.Type
 
-export const distributionsRead = cachedRead({
-	operation: "getAiSessionsDistributions",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: Distributions,
-	orgId: (args: DistributionsArgs) => args.orgId,
-	input: ({ startTime, endTime }: DistributionsArgs) => ({ data: { startTime, endTime } }),
-	load: ({ startTime, endTime }: DistributionsArgs) =>
-		warehouseRead(getAiSessionsDistributions({ data: { startTime, endTime } })),
-})
+export const distributionsRead = ({ startTime, endTime }: DistributionsArgs) =>
+	warehouseRead(getAiSessionsDistributions({ data: { startTime, endTime } }))
 
 /** How the window's sessions spread over each range filter's measure. */
 export class GetAiSessionsDistributions extends Query.Service<GetAiSessionsDistributions>()(
@@ -217,7 +181,7 @@ export class GetAiSessionsDistributions extends Query.Service<GetAiSessionsDistr
 		tags: [AgentSessionsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(distributionsRead.fetcher)
+	static readonly layer = this.toLayer(distributionsRead)
 }
 
 const decodeModels = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))

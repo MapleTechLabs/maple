@@ -5,10 +5,10 @@ import {
 	hasConfiguredLimits,
 	type RailwayServiceGroup,
 	type RailwaySync,
-} from "../../../../page/infra-integrations/railway/list-model"
+} from "../../../model/infra-integrations/railway/list-model"
 import type { RailwayEnvironmentStatus } from "@maple/domain/http"
-import { sortRowsByField, type Sort } from "../../../../page/kit/table-sort"
-import type { RailwayServiceRow } from "../../../../page/infra-integrations/railway/model"
+import { sortRowsByField, type Sort } from "../../../model/kit/table-sort"
+import type { RailwayServiceRow } from "../../../model/infra-integrations/railway/model"
 import { Array as Arr, Schema, String as Str } from "effect"
 
 export const SortKey = Schema.Literals([

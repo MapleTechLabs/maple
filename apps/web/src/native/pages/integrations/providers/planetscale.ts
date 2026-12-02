@@ -11,14 +11,14 @@ import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Clock, Stream, String as Str } from "effect"
-import { completedSwitches, toggledSwitches } from "../../../../page/integrations/feature-switches"
+import { completedSwitches, toggledSwitches } from "../../../model/integrations/feature-switches"
 import {
 	isAwaitingFirstMetrics,
 	parsePatternList,
 	type PlanetscaleFeatureFlag,
 	savedPlanetscaleFeatures,
-} from "../../../../page/infra-integrations/planetscale/integration/planetscale"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+} from "../../../model/infra-integrations/planetscale/integration/planetscale"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
 import { ShowToast } from "../../../app-requests"
 import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integrations"
 import { type ProviderCardEvent, ProviderCardEvents, ProviderCardProps } from "../detail/provider-card"

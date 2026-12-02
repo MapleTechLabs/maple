@@ -179,7 +179,7 @@ describe("service map reads", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("Reload re-resolves the window and reads the facets again past the read cache", () =>
+	it("Reload re-resolves the window and reads the facets again", () =>
 		expect(
 			run(
 				Effect.gen(function* () {

@@ -15,7 +15,7 @@ import {
 	componentId,
 	statusPage,
 	statusPageConfig,
-} from "../../../../page/status-pages/shared/test-pages"
+} from "../../../model/status-pages/shared/test-pages"
 import { MEMBER } from "../editor-states"
 import { RetryEditorReads } from "./commands-local"
 import { ApplyEditorConfig } from "./commands-writes"

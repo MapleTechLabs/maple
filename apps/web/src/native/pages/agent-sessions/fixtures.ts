@@ -48,7 +48,7 @@ import {
 } from "../../queries/agent-tool"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { resolveWindow } from "../../../data/time-range"
-import type { DetectedModel } from "../../../page/agent-sessions/kit/detected-models"
+import type { DetectedModel } from "../../model/agent-sessions/kit/detected-models"
 import type { SessionsPage } from "./list/schemas"
 import {
 	type DetailsArgs,

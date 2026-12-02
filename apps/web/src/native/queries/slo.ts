@@ -6,7 +6,7 @@ import { V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"
 import { Command, Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { sloHistory, sloStatus } from "../../page/alerts/shared/slo-commands"
+import { sloHistory, sloStatus } from "../model/alerts/shared/slo-commands"
 import { SlosTag } from "./alerts"
 
 /** An SLO's status read; its Try again reads it alone. */

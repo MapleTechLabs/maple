@@ -19,7 +19,7 @@ import { Spinner } from "@maple/views/kit/Spinner"
 import {
 	type CloudflareIngestPhase,
 	describeCloudflareIngestPhase,
-} from "../../../../page/infra-integrations/cloudflare/ingest-phase"
+} from "../../../model/infra-integrations/cloudflare/ingest-phase"
 import { IntegrationLinkActions, IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
 
 const isWorking = (phase: CloudflareIngestPhase): boolean =>

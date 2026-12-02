@@ -12,7 +12,7 @@ import {
 	completedSteps,
 	DEFAULT_FUNNEL_KEY_BY,
 	DEFAULT_FUNNEL_WINDOW_SECONDS,
-} from "../../../../page/dashboards/kit/funnel-definition"
+} from "../../../model/dashboards/kit/funnel-definition"
 import {
 	compileFunnelStep,
 	compileFunnelSteps,
@@ -28,7 +28,7 @@ import {
 	PRODUCT_EVENTS_PATHS_ENDPOINT,
 } from "@maple/widgets/dashboard"
 import { Option, Schema, Array as Arr, String as Str } from "effect"
-import type { StepDraft } from "../../../../page/kit/funnel-steps"
+import type { StepDraft } from "../../../model/kit/funnel-steps"
 import type { FunnelDraft, PathsDraft } from "./editor-state"
 
 type Widget = DashboardDocument["widgets"][number]

@@ -8,7 +8,7 @@ import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Redacted } from "effect"
 import { describe, expect, it } from "vitest"
-import { statusPage } from "../../../../page/status-pages/shared/test-pages"
+import { statusPage } from "../../../model/status-pages/shared/test-pages"
 import { statusPagesHref } from "../api"
 import { customDomain } from "../editor-states"
 import {

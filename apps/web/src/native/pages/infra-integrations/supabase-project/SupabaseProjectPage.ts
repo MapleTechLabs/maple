@@ -19,11 +19,11 @@ import { AsyncResult } from "effect/reactivity"
 import type {
 	SupabaseProjectRow,
 	SupabaseProjectTimeseriesRow,
-} from "../../../../page/infra-integrations/supabase/model"
+} from "../../../model/infra-integrations/supabase/model"
 import { type HealthStrip as Strip, healthStrip } from "./derive"
-import { projectHealth } from "../../../../page/infra-integrations/supabase/health"
-import { supabaseDashboardHref, supabaseLogsHref } from "../../../../page/infra-integrations/supabase/links"
-import { PROVIDERS } from "../../../../page/kit/providers"
+import { projectHealth } from "../../../model/infra-integrations/supabase/health"
+import { supabaseDashboardHref, supabaseLogsHref } from "../../../model/infra-integrations/supabase/links"
+import { PROVIDERS } from "../../../model/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraSupabaseProjectSearch } from "../../../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"

@@ -1,9 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../../island"
-import { cloudOverviewRead } from "../../../queries/security-cloud"
 import { breadcrumbsOf } from "../sources"
 import { CloudPage, CloudProps } from "./CloudPage"
+import { preloadQuery } from "../../../queries/define"
+import { CloudOverview } from "../../../queries/security-cloud"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const cloudPageSpec: NativePageSpec<"SecurityCloud" | "SecurityCloudFinding", typeof CloudProps.Type> =
@@ -18,7 +19,7 @@ export const cloudPageSpec: NativePageSpec<"SecurityCloud" | "SecurityCloudFindi
 				: { ...envelope, screen: "finding", search: {}, findingSearch: route.search },
 		breadcrumbs: breadcrumbsOf("cloud"),
 		// The rail's Cloud link warms the overview both screens read first.
-		preload: (_route, envelope) => [cloudOverviewRead.preload({ orgId: envelope.context.orgId })],
+		preload: (_route, envelope) => [preloadQuery(CloudOverview, { orgId: envelope.context.orgId })],
 	}
 
 /** `/security/cloud` and its finding detail, in the Security frame. */

@@ -15,7 +15,7 @@ import { ROW_LINK_LIFT, RowLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { formatDurationNs } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr } from "effect"
-import { formatClock } from "../../../page/kit/timezone-zones"
+import { formatClock } from "../../model/kit/timezone-zones"
 import type { SessionData, SessionsData } from "../../queries/mcp"
 import { StatRail, StatRailItem } from "../../kit/StatRail"
 import {

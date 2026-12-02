@@ -4,7 +4,7 @@
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { nextSort, type SortState } from "../../../../page/kit/table-sort"
+import { nextSort, type SortState } from "../../../model/kit/table-sort"
 import { agentFixtureContext, agentFixtureLayer } from "../fixtures"
 import { toolAgentAnswers } from "./fixture-answers"
 import { makeToolPage } from "./ToolPage"

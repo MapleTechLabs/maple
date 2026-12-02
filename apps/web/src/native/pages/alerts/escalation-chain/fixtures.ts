@@ -4,7 +4,7 @@
 import * as Policy from "@maple/domain/policy"
 import { Component } from "@effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
-import { routingTabHref } from "../../../../page/alerts/shared/escalation-chains"
+import { routingTabHref } from "../../../model/alerts/shared/escalation-chains"
 import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"

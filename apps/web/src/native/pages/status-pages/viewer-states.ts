@@ -4,7 +4,7 @@ import type { StatusPagePublicSnapshot } from "@maple/domain/status-page"
 import { makeSnapshot } from "@maple/status-page/fixtures"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
-import { pageId } from "../../../page/status-pages/shared/test-pages"
+import { pageId } from "../../model/status-pages/shared/test-pages"
 import type { PreviewScheme, PreviewState, PreviewWidth } from "./preview-model"
 
 /** The route segment of the fixture page (`stp_…`). */

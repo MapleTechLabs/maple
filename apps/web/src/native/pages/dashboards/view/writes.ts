@@ -23,13 +23,13 @@ import {
 	withAddedWidget,
 	withClone,
 	withoutWidget,
-} from "../../../../page/dashboards/kit/layout"
+} from "../../../model/dashboards/kit/layout"
 import {
 	type DocumentFields,
 	errorMessageOf,
 	mutateDashboard,
 	type WriteSync,
-} from "../../../../page/dashboards/kit/store"
+} from "../../../model/dashboards/kit/store"
 import { presetById } from "./lib/picker-catalog"
 import { deriveDefaultWidgetTitle } from "../widget/drafts"
 import { ViewMessage } from "./messages"

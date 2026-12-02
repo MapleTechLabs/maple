@@ -14,7 +14,7 @@ import { incidentSubline, incidentTitle } from "@maple/web-data/alerts/overview-
 import { Array as Arr, Order } from "effect"
 import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
-import { incidentHref } from "../../../../page/kit/alert-links"
+import { incidentHref } from "../../../model/kit/alert-links"
 import { inboxTab, type InboxAcknowledge } from "./view-inbox"
 import { HubMessage as Message, type InboxSignal, type IncidentStatusFilter } from "./messages"
 import type { View } from "@effect/ui"

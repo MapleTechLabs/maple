@@ -26,7 +26,7 @@ import {
 	SIGNAL_LABEL,
 } from "@maple/web-data/anomalies/format"
 import { Array as Arr } from "effect"
-import { anomalyHref } from "../../page/kit/anomaly-row"
+import { anomalyHref } from "../model/kit/anomaly-row"
 import { AppRoute, hrefOf } from "../../route"
 import { RelativeTime } from "./RelativeTime"
 

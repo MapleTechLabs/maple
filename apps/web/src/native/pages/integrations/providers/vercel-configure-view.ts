@@ -23,9 +23,9 @@ import {
 import { VStack } from "@maple/views/kit/Stack"
 import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr, Option } from "effect"
-import { draftProblem } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
-import { VERCEL_CONFIGURE_DIALOG_ID } from "../../../../page/infra-integrations/vercel/integration/vercel"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+import { draftProblem } from "../../../model/infra-integrations/vercel/integration/vercel-model"
+import { VERCEL_CONFIGURE_DIALOG_ID } from "../../../model/infra-integrations/vercel/integration/vercel"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
 import {
 	FooterNote,
 	isTokenValid,

@@ -7,7 +7,7 @@
 // so it is named by its `aria-label` alone.
 import { componentHtml } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
-import { ORG } from "../../../../page/kit/alert-test-rows"
+import { ORG } from "../../../model/kit/alert-test-rows"
 import { hubFixtureLayer, hubFixtureProps, hubSeed } from "./fixtures"
 import { seededHubPage } from "./HubPage"
 import { HUB_STATES } from "./states"

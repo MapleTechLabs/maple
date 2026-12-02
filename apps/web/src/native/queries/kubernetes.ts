@@ -38,7 +38,7 @@ import {
 import { getServiceDetailOverview } from "@maple/web-data/warehouse/custom-charts"
 import { getServiceWorkloads } from "@maple/web-data/warehouse/service-infra"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
-import { SeriesData } from "../../page/kit/series"
+import { SeriesData } from "../model/kit/series"
 import { Array as Arr, Effect, Order, Schema } from "effect"
 import { InfraTag } from "./infra"
 import { warehouseRead } from "./warehouse"

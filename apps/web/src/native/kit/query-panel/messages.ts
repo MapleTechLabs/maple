@@ -4,12 +4,12 @@
 import { UiSchema } from "@effect/ui"
 import { Operator } from "@maple/domain/where-clause"
 import { Predicate, Schema } from "effect"
-import { AddOnKey, QueryChange, QueryTextField } from "../../../page/kit/query-builder/change"
-import { FieldDrill } from "../../../page/kit/query-builder/condition-fields"
-import { ConditionRow } from "../../../page/kit/query-builder/condition-rows"
-import { QueryDraft } from "../../../page/kit/query-builder/draft"
-import { MetricKeysSchema } from "../../../page/kit/query-builder/metrics-body"
-import type { WhereClauseAutocompleteValues } from "../../../page/kit/query-builder/where-clause-autocomplete"
+import { AddOnKey, QueryChange, QueryTextField } from "../../model/kit/query-builder/change"
+import { FieldDrill } from "../../model/kit/query-builder/condition-fields"
+import { ConditionRow } from "../../model/kit/query-builder/condition-rows"
+import { QueryDraft } from "../../model/kit/query-builder/draft"
+import { MetricKeysSchema } from "../../model/kit/query-builder/metrics-body"
+import type { WhereClauseAutocompleteValues } from "../../model/kit/query-builder/where-clause-autocomplete"
 
 /** How a query's where clause is edited: condition rows, or the text editor. */
 export const WhereMode = Schema.Literals(["builder", "text"])

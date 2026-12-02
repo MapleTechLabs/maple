@@ -7,7 +7,7 @@ import type {
 	Status,
 	WorkerDetail,
 	WorkerRow,
-} from "../../../../page/infra-integrations/cloudflare/data"
+} from "../../../model/infra-integrations/cloudflare/data"
 import type { InfraCloudflareWorkerSearch } from "../../../../route/search"
 import {
 	MAKI_DURABLE_OBJECTS,

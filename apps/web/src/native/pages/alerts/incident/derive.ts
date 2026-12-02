@@ -34,9 +34,9 @@ import {
 	rowToAlertRuleDocument,
 } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option } from "effect"
-import { withAcknowledgement, withResolution } from "../../../../page/alerts/shared/commands"
-import { previewPayload } from "../../../../page/alerts/shared/preview"
-import { matchersForRule } from "../../../../page/alerts/shared/silences"
+import { withAcknowledgement, withResolution } from "../../../model/alerts/shared/commands"
+import { previewPayload } from "../../../model/alerts/shared/preview"
+import { matchersForRule } from "../../../model/alerts/shared/silences"
 import type { Scope } from "../silence-dialog/form"
 
 const MINUTE_MS = 60_000

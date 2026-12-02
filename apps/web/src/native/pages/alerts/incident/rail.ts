@@ -24,8 +24,8 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../../route"
-import { createHref, incidentHref, ruleHref } from "../../../../page/kit/alert-links"
-import { routingTabHref, runView } from "../../../../page/alerts/shared/escalation-chains"
+import { createHref, incidentHref, ruleHref } from "../../../model/kit/alert-links"
+import { routingTabHref, runView } from "../../../model/alerts/shared/escalation-chains"
 
 const GROUP_ROW_LIMIT = 8
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -222,34 +222,32 @@ const RuleSection = <M>(
 					})
 					.children("Edit rule"),
 		[
-			h.div
-				.class("space-y-2")
-				.children(
-					!isManaged &&
-						TextLink(h, {
-							href: ruleHref(rule.id),
-							tone: "inherit",
-							size: "sm",
-							className: "block",
-						}).children(rule.name),
-					!isManaged &&
-						Typography(h, {
-							size: "xs",
-							tone: "muted",
-							as: "p",
-							className: "leading-relaxed",
-						}).children(summary),
-					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						"Fired ",
-						String(recent.length),
-						" ",
-						pluralize(recent.length, "time"),
-						" in 30d",
-						median._tag === "Some"
-							? ` · median ${Math.max(1, Math.round(median.value / 60_000))}m`
-							: "",
-					),
+			h.div.class("space-y-2").children(
+				!isManaged &&
+					TextLink(h, {
+						href: ruleHref(rule.id),
+						tone: "inherit",
+						size: "sm",
+						className: "block",
+					}).children(rule.name),
+				!isManaged &&
+					Typography(h, {
+						size: "xs",
+						tone: "muted",
+						as: "p",
+						className: "leading-relaxed",
+					}).children(summary),
+				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+					"Fired ",
+					String(recent.length),
+					" ",
+					pluralize(recent.length, "time"),
+					" in 30d",
+					median._tag === "Some"
+						? ` · median ${Math.max(1, Math.round(median.value / 60_000))}m`
+						: "",
 				),
+			),
 		],
 	)
 }

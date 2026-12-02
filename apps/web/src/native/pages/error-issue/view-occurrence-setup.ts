@@ -9,7 +9,7 @@ import { DocsLink } from "@maple/views/kit/DocsLink"
 import { HoverCard, HoverCardPortal } from "@maple/views/kit/HoverCard"
 import type { IconName } from "@maple/views/kit/Icon"
 import { stripClass } from "@maple/views/ui/rule"
-import { docsUrl } from "../../../page/kit/docs"
+import { docsUrl } from "../../model/kit/docs"
 import {
 	type ContextItem,
 	contextSetupPrompt,

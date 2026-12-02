@@ -3,7 +3,7 @@
  * both lists are virtualized, so a scroll is a request their Mount carries out.
  */
 import { Array as Arr, Option } from "effect"
-import { emptyWindow } from "../../../../page/agent-sessions/kit/virtualize"
+import { emptyWindow } from "../../../model/agent-sessions/kit/virtualize"
 import type { ListsState, ScrollRequest } from "./messages"
 import type { WaterfallRow } from "./waterfall-rows"
 import type { TranscriptRow } from "@maple/agent-sessions"

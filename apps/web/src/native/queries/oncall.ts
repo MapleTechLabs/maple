@@ -6,8 +6,8 @@ import { V2OnCallOverride, V2OnCallSchedule, V2OnCallShifts } from "@maple/domai
 import { Command, Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { listOverrides, listShifts, retrieveOnCallSchedule } from "../../page/alerts/shared/oncall-schedules"
-import { listOrgMembers, OrgMember } from "../../page/alerts/shared/org-members"
+import { listOverrides, listShifts, retrieveOnCallSchedule } from "../model/alerts/shared/oncall-schedules"
+import { listOrgMembers, OrgMember } from "../model/alerts/shared/org-members"
 import { browserZone } from "../../platform/time-zone"
 
 /** Every query of on-call schedules and their overrides; a schedule write invalidates it. */

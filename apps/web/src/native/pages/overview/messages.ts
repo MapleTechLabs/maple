@@ -7,7 +7,7 @@ import { RELOAD_SPIN } from "@maple/views/data/timing"
 import { LoadChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { Array as Arr, Effect, Schema } from "effect"
 import { currentWindow, TimeWindow } from "../../../data/time-range"
-import { QuickStartState, writeQuickStartState } from "../../../page/onboarding/quick-start-state"
+import { QuickStartState, writeQuickStartState } from "../../model/onboarding/quick-start-state"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import {
 	OverviewFacetsTag,

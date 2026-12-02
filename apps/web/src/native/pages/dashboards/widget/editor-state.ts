@@ -14,10 +14,10 @@ import {
 	QUERY_COMPARISON_MODES,
 } from "@maple/query-model"
 import { Schema } from "effect"
-import { StepDraft } from "../../../../page/kit/funnel-steps"
-import { QueryDraft } from "../../../../page/kit/query-builder/draft"
+import { StepDraft } from "../../../model/kit/funnel-steps"
+import { QueryDraft } from "../../../model/kit/query-builder/draft"
 
-export { QueryDraft } from "../../../../page/kit/query-builder/draft"
+export { QueryDraft } from "../../../model/kit/query-builder/draft"
 
 export const FormulaDraft = Schema.Struct({
 	id: Schema.String,

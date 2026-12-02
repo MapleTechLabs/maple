@@ -8,11 +8,12 @@ import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, Clock, Effect, Option, Record as Rec } from "effect"
 import { lastHourWindow } from "../../../data/infra-surfaces"
-import { loadServicesFacets } from "../../../data/services-facets-probe"
+import { loadServicesFacets } from "../../queries/overview"
 import { SessionTenant } from "../../../data/session-tenant"
-import { listOnCallSchedules } from "../../../page/alerts/shared/oncall-schedules"
-import { SAVE_SHORTCUT_ATTRIBUTE } from "../../../page/kit/save-bar"
-import { loadSources as readSources, sourcesListKey } from "../../../page/sources/kit/data"
+import { listOnCallSchedules } from "../../model/alerts/shared/oncall-schedules"
+import { SAVE_SHORTCUT_ATTRIBUTE } from "../../model/kit/save-bar"
+import { readQuery } from "../../queries/define"
+import { ListSources } from "../../queries/sources"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { clearSessionToken } from "../../../platform/auth-api"
 import { readEffectiveTimeZone } from "../../../platform/time-zone"
@@ -49,7 +50,7 @@ export const loadInfraSurfaces = (orgId: string) =>
 
 /** The org's sources for the top bar's source link; a refresh re-reads past the cache. */
 export const loadSources = (orgId: string, isRefresh: boolean) =>
-	readSources(sourcesListKey(orgId), isRefresh).pipe(
+	readQuery(ListSources, { orgId }, isRefresh).pipe(
 		Effect.map((sources) => ShellMessage.SucceededLoadSources({ orgId, sources })),
 		failed(ShellMessage.FailedLoadSources({ orgId })),
 	)
@@ -62,7 +63,7 @@ export const loadNamespaces = (orgId: string) =>
 			startTime: formatWarehouseDateTime(now - 24 * 60 * 60 * 1000),
 			endTime: formatWarehouseDateTime(now),
 		})
-		const response = yield* loadServicesFacets(range, { orgId })
+		const response = yield* loadServicesFacets(orgId, range)
 		const namespaces = Arr.filter(
 			Arr.map(response.data.namespaces, (facet) => facet.name),
 			(name) => name !== "",

@@ -1,7 +1,7 @@
 import type { SupabaseAdvisorLint, SupabaseLogIssue, SupabaseProjectInsights } from "@maple/domain/http"
 import { formatPercent } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
-import { logSourceLabel, SATURATION } from "../../../../page/infra-integrations/supabase/health"
+import { logSourceLabel, SATURATION } from "../../../model/infra-integrations/supabase/health"
 import { Array as Arr, String as Str } from "effect"
 
 // "Needs attention": advisor findings, recurring error logs and connection saturation, worst first.

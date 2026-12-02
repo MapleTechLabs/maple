@@ -5,8 +5,8 @@ import { Timestamp, type V2AwsConnection, type V2AwsIntegration } from "@maple/d
 import { AwsAccountId, AwsConnectionId } from "@maple/primitives"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
-import type { FleetRead, SparkRead } from "../../../../page/infra-integrations/aws/data"
-import type { TracedService } from "../../../../page/infra-integrations/kit/traced"
+import type { FleetRead, SparkRead } from "../../../model/infra-integrations/aws/data"
+import type { TracedService } from "../../../model/infra-integrations/kit/traced"
 import type { InfraAwsSearch } from "../../../../route/search"
 
 export type AwsSearch = typeof InfraAwsSearch.Type

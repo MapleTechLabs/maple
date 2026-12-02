@@ -15,16 +15,16 @@ import { failureMessage, type LoadFailure } from "@maple/views/data/load-failure
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { String as Str, Array as Arr, Option } from "effect"
-import { BILLING_HREF } from "../../../../page/kit/billing/ai-card-gate"
-import type { MonitorCostNotice } from "../../../../page/kit/billing/uptime-allowance"
-import { LIMIT_REACHED_CODE } from "../../../../page/kit/uptime/commands"
-import { formatMs } from "../../../../page/kit/uptime/derive"
+import { BILLING_HREF } from "../../../model/kit/billing/ai-card-gate"
+import type { MonitorCostNotice } from "../../../model/kit/billing/uptime-allowance"
+import { LIMIT_REACHED_CODE } from "../../../model/kit/uptime/commands"
+import { formatMs } from "../../../model/kit/uptime/derive"
 import {
 	ASSERTION_OPS,
 	type AssertionDraft,
 	type Form,
 	type MonitorKind,
-} from "../../../../page/kit/uptime/form"
+} from "../../../model/kit/uptime/form"
 import { FormSection } from "../../../kit/FormSection"
 import { UptimePanelBody } from "../../../kit/UptimeParts"
 import type { H } from "./fields"

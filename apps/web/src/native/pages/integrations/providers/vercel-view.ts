@@ -22,9 +22,9 @@ import { Array as Arr } from "effect"
 import {
 	type VercelIssue,
 	vercelIssues,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
-import { drainNamesOf } from "../../../../page/infra-integrations/vercel/integration/view-vercel"
-import { providerBrand } from "../../../../page/kit/providers"
+} from "../../../model/infra-integrations/vercel/integration/vercel-model"
+import { drainNamesOf } from "../../../model/infra-integrations/vercel/integration/view-vercel"
+import { providerBrand } from "../../../model/kit/providers"
 import {
 	IntegrationEmpty,
 	IntegrationEmptyCard,
