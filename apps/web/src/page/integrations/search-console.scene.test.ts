@@ -143,6 +143,23 @@ describe("google search console card", () => {
 		)
 	})
 
+	test("a reconnect primes an import, so the kept properties drop the old grant's error now", () => {
+		const revoked = entered(status({ connected: true, enabled: ["sc-domain:acme.dev"] })).model
+		const clicked = pageUpdate(revoked, Message.ClickedConnect()).model
+		const started = pageUpdate(clicked, Message.SucceededStartConnect({ attempt: 1 })).model
+		const returned = pageUpdate(
+			started,
+			Message.ReceivedConnectMessage({
+				provider: "google-search-console",
+				status: "success",
+				message: null,
+			}),
+		)
+		expect(names(returned.commands)).toContain("PrimeSearchConsole")
+		const primed = pageUpdate(returned.model, sc.CompletedPrime())
+		expect(names(primed.commands)).toEqual(["LoadIntegrationsSearchConsoleStatus"])
+	})
+
 	test("a deployment without the OAuth client says so and cannot connect", () => {
 		scene(
 			{ update: pageUpdate, view },
