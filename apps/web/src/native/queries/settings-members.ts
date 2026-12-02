@@ -1,12 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Members tab's reads: the organization's memberships and pending invitations off clerk-js, and its roles. */
-import { RoleListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema } from "effect"
-import { MapleInternalApiClient } from "../../platform/api-clients"
 import {
 	type ClerkInvitationResource,
 	type ClerkMembershipResource,
@@ -15,7 +13,6 @@ import {
 	currentClerkOrganization,
 } from "../../platform/clerk"
 import { memberDisplayName } from "../../page/settings/kit/members"
-import { listRoles } from "../../page/settings/roles/roles"
 
 /** Clerk's default page size for its paginated lists. */
 export const CLERK_PAGE_SIZE = 10
@@ -54,7 +51,6 @@ export type InvitationsPage = typeof InvitationsPage.Type
 /** A membership, an invitation or a role changed: the lists read again. */
 export const MembersTag = Query.Tag("clerkMembers")
 export const InvitationsTag = Query.Tag("clerkInvitations")
-export const RolesTag = Query.Tag("orgRoles")
 
 const memberRow = (member: ClerkMembershipResource, userId: string | null): MemberRow => ({
 	id: member.id,
@@ -155,24 +151,4 @@ export class ListInvitations extends Query.InfiniteService<ListInvitations>()("m
 			}),
 		)
 	})
-}
-
-/** The built-in and custom roles with their member counts. */
-export class ListOrgRoles extends Query.Service<ListOrgRoles>()("maple/ListOrgRoles", {
-	args: { orgId: Schema.String },
-	success: RoleListResponse,
-	error: LoadFailure,
-	staleTime: "30 seconds",
-	tags: [RolesTag],
-}) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			MapleInternalApiClient,
-			(client) => () =>
-				listRoles.pipe(
-					Effect.provideService(MapleInternalApiClient, client),
-					Effect.mapError(toLoadFailure),
-				),
-		),
-	)
 }

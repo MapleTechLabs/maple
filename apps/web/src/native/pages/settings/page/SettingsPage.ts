@@ -19,7 +19,8 @@ import type { PageRails } from "../../../outbox"
 import { ReadSettingsCustomer, ReadSettingsSession } from "../../../queries/settings-session"
 import { GeneralTab, generalTabLayers } from "../general/GeneralTab"
 import { KeysHeaderActions } from "../keys/header"
-import { MembersHeaderActions } from "../members/header"
+import { GatedButton } from "../../../kit/GatedControl"
+import { RolesTab, rolesTabLayers } from "../roles/RolesTab"
 import { MembersTab, membersTabLayers } from "../members/MembersTab"
 import { KeysTab, keysTabLayers } from "../keys/KeysTab"
 import { canCreateApiKey } from "../keys/model"
@@ -51,8 +52,19 @@ export const SettingsPageModel = Schema.Struct({
 	keysCreate: Schema.NullOr(CreatableApiKeyKind),
 	/** The Members tab's invite dialog, opened from the header's button. */
 	isMembersInviteOpen: Schema.Boolean,
+	/** The Roles tab's create dialog, opened (empty) from the header's button. */
+	isRolesCreateOpen: Schema.Boolean,
 })
 export type SettingsPageModel = typeof SettingsPageModel.Type
+
+/** The page as it enters: no denied tab, no header dialog open. */
+export const SETTINGS_PAGE_ENTRY: SettingsPageModel = {
+	nowMs: 0,
+	deniedTab: null,
+	keysCreate: null,
+	isMembersInviteOpen: false,
+	isRolesCreateOpen: false,
+}
 
 export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
@@ -65,6 +77,8 @@ export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ClosedKeysCreate: {},
 	ClickedInviteMember: {},
 	ClosedMembersInvite: {},
+	ClickedCreateRole: {},
+	ClosedRolesCreate: {},
 })
 export type SettingsPageMessage = typeof SettingsPageMessage.Type
 
@@ -117,10 +131,8 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 	}).make({
 		init: ($) =>
 			$.set({
+				...SETTINGS_PAGE_ENTRY,
 				nowMs: entryNowMs,
-				deniedTab: null,
-				keysCreate: null,
-				isMembersInviteOpen: false,
 				...seed,
 			}).run(ReadSettingsClock.make({})),
 		update: {
@@ -152,6 +164,11 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					? $.evolve({ isMembersInviteOpen: true })
 					: $.model,
 			ClosedMembersInvite: ($) => $.evolve({ isMembersInviteOpen: false }),
+			ClickedCreateRole: ($) =>
+				Policy.can(grantsOf(readsOf($)), "roles:manage")
+					? $.evolve({ isRolesCreateOpen: true })
+					: $.model,
+			ClosedRolesCreate: ($) => $.evolve({ isRolesCreateOpen: false }),
 		},
 		subscriptions: ($) => {
 			const reads = readsOf($)
@@ -211,6 +228,14 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedInvite: () => SettingsPageMessage.ClosedMembersInvite() },
 							}),
 						)
+					case "roles":
+						return h.keepAlive((s) =>
+							tabs.roles(s, {
+								key: "roles",
+								props: { orgId, grants, isCreateOpen: model.isRolesCreateOpen },
+								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedRolesCreate() },
+							}),
+						)
 					case "mcp":
 						return h.keepAlive((s) =>
 							tabs.mcp(s, {
@@ -238,6 +263,9 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						return undefined
 				}
 			})()
+			/** A tab's "+ Label" button behind `permission`. */
+			const gated = (permission: Policy.Permission, label: string, onClick: SettingsPageMessage) =>
+				GatedButton(h, { grants, permission, label, onClick })
 			const headerActions = isBare
 				? undefined
 				: active === "keys"
@@ -248,16 +276,15 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							onPickKind: (kind) => SettingsPageMessage.PickedCreateKeyKind({ kind }),
 						})
 					: active === "members"
-						? MembersHeaderActions(h, {
-								grants,
-								onInvite: SettingsPageMessage.ClickedInviteMember(),
-							})
-						: undefined
+						? gated("members:manage", "Invite member", SettingsPageMessage.ClickedInviteMember())
+						: active === "roles"
+							? gated("roles:manage", "Create role", SettingsPageMessage.ClickedCreateRole())
+							: undefined
 			return DashboardPage(
 				h,
 				{
 					title: isBare ? undefined : settingsTabLabels[active],
-					description: isBare ? undefined : tabDescription(ctx, active),
+					description: isBare ? undefined : tabDescription(h, ctx, active),
 					actions: headerActions,
 					width: "settings",
 					titleContent: isLoading ? LoadingTitle(h) : undefined,
@@ -283,6 +310,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 export const SETTINGS_TABS: SettingsTabs = {
 	general: GeneralTab,
 	members: MembersTab,
+	roles: RolesTab,
 	keys: KeysTab,
 	mcp: McpTab,
 }
@@ -295,6 +323,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		ReadSettingsCustomer.layer,
 		...generalTabLayers,
 		...membersTabLayers,
+		...rolesTabLayers,
 		...keysTabLayers,
 		...mcpTabLayers,
 		...appRequestsLayer,

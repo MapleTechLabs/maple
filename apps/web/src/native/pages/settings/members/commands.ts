@@ -21,8 +21,8 @@ import {
 	invitationsPage,
 	MembersTag,
 	membershipsPage,
-	RolesTag,
 } from "../../../queries/settings-members"
+import { RolesTag } from "../../../queries/settings-roles"
 import { MembersTabMessage as Msg, OrgRole, RoleChange } from "./model"
 
 /** The resource behind a row: the list pages are read again until the id turns up. */

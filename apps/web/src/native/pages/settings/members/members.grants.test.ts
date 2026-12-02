@@ -8,7 +8,12 @@ import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { sessionOf, settingsFixtureProps } from "../page/fixtures"
-import { ReadSettingsClock, SettingsPageMessage, SettingsPageNoDeps } from "../page/SettingsPage"
+import {
+	ReadSettingsClock,
+	SETTINGS_PAGE_ENTRY,
+	SettingsPageMessage,
+	SettingsPageNoDeps,
+} from "../page/SettingsPage"
 import { fixtureInvitations, fixtureMembers, fixtureRoles, MEMBERS_NOW, VIEWER_ID } from "./fixture-members"
 import { ShowToast } from "../../../app-requests"
 import { InviteMember } from "./commands"
@@ -26,7 +31,7 @@ const ANALYST = Policy.grantsOf(["org:analyst"])
 const PEOPLE_OPS: ReadonlyArray<Policy.Permission> = [...ANALYST, "members:manage"]
 const ACME = { id: "org_parity", name: "Acme", hasImage: false, region: "us" as const }
 const PLAIN = new BillingCustomer({ id: "org_parity", subscriptions: [] })
-const PAGE_MODEL = { nowMs: 0, deniedTab: null, keysCreate: null, isMembersInviteOpen: false }
+const PAGE_MODEL = SETTINGS_PAGE_ENTRY
 
 const ROLES = [
 	["an admin", ADMIN],

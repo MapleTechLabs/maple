@@ -34,7 +34,9 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 	[
 		"failed",
 		steps(at(ADMIN), [
-			roles(RolesMessage.CompletedFetchRoles({ result: Result.fail(toLoadFailure(new Error("down"))) })),
+			roles(
+				RolesMessage.CompletedFetchRoles({ result: Result.fail(toLoadFailure(new Error("down"))) }),
+			),
 		]),
 	],
 	["admin", admin],
@@ -52,7 +54,9 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 			create(CreateDialog.Message.ChangedName({ value: "On-call responder" })),
 			create(
 				CreateDialog.Message.CompletedCreate({
-					result: Result.fail(toLoadFailure(new Error("A role named On-call responder already exists"))),
+					result: Result.fail(
+						toLoadFailure(new Error("A role named On-call responder already exists")),
+					),
 				}),
 			),
 		]),

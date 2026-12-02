@@ -14,7 +14,12 @@ import { ACME_ORG } from "../general/fixtures"
 import { GeneralTab } from "../general/GeneralTab"
 import { GeneralTabProps } from "../general/model"
 import { sessionOf, seededSettingsPage, settingsFixtureProps } from "./fixtures"
-import { ReadSettingsClock, SettingsPageMessage, SettingsPageNoDeps } from "./SettingsPage"
+import {
+	ReadSettingsClock,
+	SETTINGS_PAGE_ENTRY,
+	SettingsPageMessage,
+	SettingsPageNoDeps,
+} from "./SettingsPage"
 import { activeTabOf, deniedRequestOf, type SettingsReads } from "./state"
 
 const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -53,10 +58,7 @@ describe("/settings grants", () => {
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps())
-					s.given(
-						{ nowMs: 0, deniedTab: null, keysCreate: null, isMembersInviteOpen: false },
-						{ session: sessionOf(grants), customer: PLAIN },
-					)
+					s.given(SETTINGS_PAGE_ENTRY, { session: sessionOf(grants), customer: PLAIN })
 					s.expect(button("General")).toExist()
 					s.expect(button("MCP")).toExist()
 					yield* Effect.forEach(gatedRows(grants), ([name, isShown]) =>
@@ -144,10 +146,7 @@ describe("/settings grants", () => {
 				scene(
 					Effect.gen(function* () {
 						const page = yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps())
-						page.given(
-							{ nowMs: 0, deniedTab: null, keysCreate: null, isMembersInviteOpen: false },
-							{ session: sessionOf(grants), customer: PLAIN },
-						)
+						page.given(SETTINGS_PAGE_ENTRY, { session: sessionOf(grants), customer: PLAIN })
 						const tab = Arr.findFirst(Scene.children(page.view, GeneralTab), () => true)
 						expect(
 							Option.map(tab, (child) =>

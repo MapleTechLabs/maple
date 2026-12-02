@@ -8,7 +8,12 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { sessionOf, settingsFixtureProps } from "../page/fixtures"
-import { ReadSettingsClock, SettingsPageMessage, SettingsPageNoDeps } from "../page/SettingsPage"
+import {
+	ReadSettingsClock,
+	SETTINGS_PAGE_ENTRY,
+	SettingsPageMessage,
+	SettingsPageNoDeps,
+} from "../page/SettingsPage"
 import { apiKeyRowPermissions } from "../../../../page/settings/kit/api-key-permissions"
 import { fixtureKeys, VIEWER_ID } from "./fixture-keys"
 
@@ -20,7 +25,7 @@ const MEMBER = Policy.grantsOf(["org:member"])
 const ANALYST = Policy.grantsOf(["org:analyst"])
 const ENGINEER = [...MEMBER, "api_keys:create_restricted" as const]
 const PLAIN = new BillingCustomer({ id: "org_parity", subscriptions: [] })
-const MODEL = { nowMs: 0, deniedTab: null, keysCreate: null, isMembersInviteOpen: false }
+const MODEL = SETTINGS_PAGE_ENTRY
 
 const canCreateApi = (grants: ReadonlyArray<Policy.Permission>) =>
 	Policy.can(grants, "api_keys:manage") || Policy.can(grants, "api_keys:create_restricted")

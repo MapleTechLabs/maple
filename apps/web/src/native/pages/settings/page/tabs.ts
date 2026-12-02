@@ -5,6 +5,10 @@ import type { SettingsTab } from "../../../../page/settings/nav"
 import type { GeneralTab } from "../general/GeneralTab"
 import type { KeysTab } from "../keys/KeysTab"
 import type { MembersTab } from "../members/MembersTab"
+import type { RolesTab } from "../roles/RolesTab"
+import { RolesDescription } from "../roles/view"
+import type { Html } from "@effect/ui/html"
+import type { View } from "@effect/ui"
 import { MEMBERS_DESCRIPTION } from "../members/view"
 import { KEYS_DESCRIPTION } from "../keys/view"
 import type { McpTab } from "../mcp/McpTab"
@@ -15,6 +19,7 @@ import type { SettingsReads } from "./state"
 export type SettingsTabs = Readonly<{
 	general: typeof GeneralTab
 	members: typeof MembersTab
+	roles: typeof RolesTab
 	keys: typeof KeysTab
 	mcp: typeof McpTab
 }>
@@ -26,10 +31,16 @@ export type TabContext = Readonly<{
 }>
 
 /** The lead tabs' description, shown under the page `<h1>`. */
-export const tabDescription = (_ctx: TabContext, active: SettingsTab): string | undefined => {
+export const tabDescription = <M>(
+	h: Html.H<M>,
+	_ctx: TabContext,
+	active: SettingsTab,
+): View.Content<M> | string | undefined => {
 	switch (active) {
 		case "members":
 			return MEMBERS_DESCRIPTION
+		case "roles":
+			return RolesDescription(h)
 		case "keys":
 			return KEYS_DESCRIPTION
 		case "mcp":

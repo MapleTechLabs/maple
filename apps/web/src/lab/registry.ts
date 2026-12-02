@@ -820,6 +820,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/settings-native-roles",
+		title: "Settings (Effect UI), Roles",
+		description:
+			"The Effect UI /settings page on its Roles tab inside the real shell (`?item=`): an admin, a member, the create dialog and deleting a role people hold.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-dialogs",
 		title: "Settings dialogs",
 		description:

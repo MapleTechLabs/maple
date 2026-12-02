@@ -7,7 +7,8 @@ import { orgRoleNoun, toOrgRole } from "../../../../page/settings/kit/org-member
 import { findRole, type RoleEntry, rolesHref } from "../../../../page/settings/roles/roles"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { ReadClerkOrganization, ReadOrganizationAdmins } from "../../../queries/settings-general"
-import { ListInvitations, ListMembers, ListOrgRoles } from "../../../queries/settings-members"
+import { ListInvitations, ListMembers } from "../../../queries/settings-members"
+import { ListOrgRoles } from "../../../queries/settings-roles"
 import {
 	InviteMember,
 	RemoveMember,

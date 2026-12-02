@@ -8,8 +8,8 @@ import { fixtureKeys, VIEWER_ID } from "../../native/pages/settings/keys/fixture
 import {
 	fixtureInvitations,
 	fixtureMembers,
-	fixtureRoles,
 } from "../../native/pages/settings/members/fixture-members"
+import { fixtureRoleHolders, fixtureRoleList, ON_CALL } from "../../native/pages/settings/roles/fixture-roles"
 import {
 	type SettingsAnswers,
 	type SettingsSeeds,
@@ -41,6 +41,10 @@ const ITEMS = [
 	"members-member",
 	"members-confirm",
 	"members-invite",
+	"roles",
+	"roles-member",
+	"roles-create",
+	"roles-delete",
 ] as const
 type Item = (typeof ITEMS)[number]
 
@@ -62,7 +66,7 @@ const grafana = fixtureKeys()[1] ?? null
 /** The Members tab's reads over `answers`: the cast, two invitations and an on-call custom role. */
 const withMembers = (base: SettingsAnswers): SettingsAnswers => ({
 	...base,
-	roles: Effect.succeed(fixtureRoles()),
+	roles: Effect.succeed(fixtureRoleList()),
 	members: Effect.succeed({ rows: fixtureMembers() }),
 	invitations: Effect.succeed({ rows: fixtureInvitations() }),
 })
@@ -117,6 +121,23 @@ const stateOf = (item: Item): readonly [SettingsTab, SettingsAnswers, SettingsSe
 			return ["members", withMembers(answers(MEMBER)), {}]
 		case "members-confirm":
 			return ["members", withMembers(answers(ADMIN)), { members: { pendingRole: GRACE_TO_ADMIN } }]
+		case "roles":
+			return ["roles", withMembers(answers(ADMIN)), {}]
+		case "roles-member":
+			return ["roles", withMembers(answers(MEMBER)), {}]
+		case "roles-create":
+			return ["roles", withMembers(answers(ADMIN)), { page: { isRolesCreateOpen: true } }]
+		case "roles-delete":
+			return [
+				"roles",
+				{ ...withMembers(answers(ADMIN)), holders: Effect.succeed(fixtureRoleHolders()) },
+				{
+					roles: {
+						deleting: { id: ON_CALL.id, name: ON_CALL.name, memberCount: ON_CALL.memberCount },
+						isDeleteOpen: true,
+					},
+				},
+			]
 		case "members-invite":
 			return ["members", withMembers(answers(ADMIN)), { page: { isMembersInviteOpen: true } }]
 	}

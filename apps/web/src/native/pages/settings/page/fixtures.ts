@@ -45,9 +45,10 @@ import {
 	type InvitationRow,
 	ListInvitations,
 	ListMembers,
-	ListOrgRoles,
 	type MemberRow,
 } from "../../../queries/settings-members"
+import { ListOrgRoles, ListRoleHolders } from "../../../queries/settings-roles"
+import type { RoleMembersResponse } from "@maple/domain/http"
 import { roleList } from "../../../../page/settings/roles/test-roles"
 import {
 	InviteMember,
@@ -59,6 +60,9 @@ import {
 } from "../members/commands"
 import { seededMembersTab } from "../members/MembersTab"
 import type { MembersTabModel } from "../members/model"
+import { CreateRole, DeleteRole, RetryRoles } from "../roles/commands"
+import type { RolesTabModel } from "../roles/model"
+import { seededRolesTab } from "../roles/RolesTab"
 
 export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
 
@@ -76,6 +80,8 @@ export type SettingsAnswers = Readonly<{
 	members?: Answer<ListAnswer<MemberRow>> | undefined
 	invitations?: Answer<ListAnswer<InvitationRow>> | undefined
 	roles?: Answer<RoleListResponse> | undefined
+	/** Who holds the role on the delete dialog; never answers unless given. */
+	holders?: Answer<RoleMembersResponse> | undefined
 }>
 
 /** A Clerk list as the fixtures serve it: the rows, and the total Clerk reports. */
@@ -137,6 +143,10 @@ const fixtureData = (answers: SettingsAnswers) =>
 		RemoveMember.toLayer(() => Effect.never),
 		RevokeInvitation.toLayer(() => Effect.never),
 		ResendInvitation.toLayer(() => Effect.never),
+		ListRoleHolders.toLayer(() => answers.holders ?? Effect.never),
+		CreateRole.toLayer(() => Effect.never),
+		DeleteRole.toLayer(() => Effect.never),
+		RetryRoles.toLayer(() => Effect.void),
 		RollApiKey.toLayer(() => Effect.never),
 	)
 
@@ -166,6 +176,7 @@ export type SettingsSeeds = Readonly<{
 	general?: Partial<GeneralTabModel> | undefined
 	keys?: Partial<KeysTabModel> | undefined
 	members?: Partial<MembersTabModel> | undefined
+	roles?: Partial<RolesTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -174,6 +185,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 		{
 			general: seededGeneralTab(seeds.general ?? {}),
 			members: seededMembersTab(seeds.members ?? {}),
+			roles: seededRolesTab(seeds.roles ?? {}),
 			keys: seededKeysTab(seeds.keys ?? {}),
 			mcp: McpTab,
 		},
