@@ -1,10 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's states around the canvas: loading, not found, blank, banners and the title. */
+import type { DashboardDocument } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
+import { countLabel } from "@maple/ui/lib/format"
+import { DividedList } from "@maple/views/kit/Rule"
 import type { Html } from "@effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { Alert, AlertAction, AlertDescription } from "@maple/views/kit/Alert"
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import {
@@ -179,7 +182,7 @@ export const BoardTitle = <M>(
 				.on("submit", messages.onSubmit, { preventDefault: true })
 				.children(
 					InlineRenameInput(h, { isPageTitle: true, className: "w-full" })
-						.attrs({ value: options.draft, autofocus: true })
+						.attrs({ value: options.draft, autofocus: "" })
 						.on("input", ({ value }) => messages.onDraft(value))
 						.on("blur", messages.onSubmit)
 						.on("keydown", ({ key }) => (key === "Escape" ? messages.onCancel : undefined), {
@@ -201,4 +204,44 @@ export const BoardTitle = <M>(
 		onTitleClick: messages.onClick,
 		onTitleKey: (key) => (key === "Enter" || key === " " ? messages.onClick : undefined),
 	})
+}
+
+const SOURCE_LABEL = { grafana: "Grafana" } as const
+const IMPORT_LIST_ID = "dashboard-import-report-items"
+
+/** "Imported from Grafana: N items need attention", expanding to the list, until dismissed. */
+export const ImportReportNotice = <M>(
+	h: Html.H<M>,
+	document: DashboardDocument,
+	options: Readonly<{ isOpen: boolean; canDismiss: boolean; onToggle: M; onDismiss: M }>,
+) => {
+	const report = document.importReport
+	if (report === undefined || report.items.length === 0) return null
+	const count = report.items.length
+	return Alert(h, { variant: "warn", size: "sm", role: "status", className: "mb-4" }).children(
+		Icon(h, "CircleWarningIcon"),
+		AlertTitle(h).children(
+			`Imported from ${SOURCE_LABEL[report.source]}: ${countLabel(count, "item")} ${count === 1 ? "needs" : "need"} attention`,
+		),
+		options.isOpen &&
+			AlertDescription(h).children(
+				DividedList(h, { as: "ul", bordered: false, className: "mt-1 max-h-72 overflow-y-auto" })
+					.attr("id", IMPORT_LIST_ID)
+					.children(
+						...Arr.map(report.items, (entry) =>
+							h.li
+								.class("py-2 last:pb-0")
+								.children(Typography(h, { size: "sm", tone: "muted" }).children(entry)),
+						),
+					),
+			),
+		// Stays by the title when the list opens below it.
+		AlertAction(h, "sm:self-start").children(
+			Button(h, { size: "sm", variant: "ghost" }, [options.isOpen ? "Hide" : "Show"])
+				.attrs({ "aria-expanded": options.isOpen ? "true" : "false", "aria-controls": IMPORT_LIST_ID })
+				.on("click", options.onToggle),
+			options.canDismiss &&
+				Button(h, { size: "sm", variant: "outline" }, ["Dismiss"]).on("click", options.onDismiss),
+		),
+	)
 }

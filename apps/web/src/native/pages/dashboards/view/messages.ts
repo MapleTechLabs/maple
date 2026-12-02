@@ -3,6 +3,8 @@
 /** The dashboard view's messages, and the Commands and Mounts that only touch the browser. */
 import { Command, Mount, UiSchema } from "@effect/ui"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
+import { WriteSync } from "../../../../page/dashboards/kit/store"
+import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 
 export const ViewMessage = UiSchema.TaggedEnum({
 	/** The live board sat without an answer past the bounded wait. */
@@ -22,6 +24,25 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	/** The persistence banner's Try again: editing comes back, the next write tells whether it holds. */
 	ClickedRetryPersistence: {},
 	CameBackOnline: {},
+	PickedTimeRange: { patch: TimeSearchPatch },
+	PickedRefreshInterval: { seconds: Schema.Number },
+	ClickedToggleEdit: {},
+	ClickedAddWidget: {},
+	PickedMoreAction: { value: Schema.String },
+	/** A tile's menu pick (edit, clone, alert, embed, delete, or a "Move to" value). */
+	PickedWidgetAction: { widgetId: Schema.String, value: Schema.String },
+	ClickedTitle: {},
+	ChangedTitleDraft: { value: Schema.String },
+	SubmittedTitle: {},
+	CancelledTitle: {},
+	ToggledImportReport: {},
+	ClickedDismissImportReport: {},
+	/** A write's outcome: the failure is the message the persistence banner shows. */
+	CompletedWrite: { result: Schema.Result(WriteSync, Schema.String) },
+	/** A drop's write: `generation` says which, so a result for an older drop is ignored. */
+	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
+	/** Export JSON's download: `error` is why it could not be written. */
+	CompletedExport: { error: Schema.NullOr(Schema.String) },
 })
 export type ViewMessage = typeof ViewMessage.Type
 
@@ -39,9 +60,9 @@ export const CompleteViewReloadSpin = Command.make(
 )
 
 /** "Reload page" on a chart tile whose chart code failed to load. */
-export const ReloadViewPage = Command.make("dashboard-view/ReloadPage", {}, () =>
-	Effect.sync(() => window.location.reload()),
-)
+export class ReloadViewPage extends Command.Service<ReloadViewPage>()("dashboard-view/ReloadPage", {}) {
+	static readonly layer = this.toLayer(() => Effect.sync(() => window.location.reload()))
+}
 
 /** The canvas width now and on every resize: the grid tier follows it. */
 export const MeasureViewGrid = Mount.makeStream("MeasureDashboardViewGrid", {}, (element: Element) =>
