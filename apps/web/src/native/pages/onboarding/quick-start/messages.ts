@@ -4,7 +4,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import { ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { load } from "foldkit/navigation"
 import { trackProduct } from "../../../../data/analytics"
 import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../../page/onboarding/onboarding-stack"
@@ -20,6 +20,7 @@ import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 import { loadSignalPresences } from "../../../../page/kit/signal-presence"
 import { loadConnected, sendTestTrace } from "../../../../page/onboarding/quick-start-connect"
+import { pendingOAuthPlatform } from "../../../../page/onboarding/quick-start-drawer"
 import { LiveFindings, readLiveFindings } from "../../../../page/onboarding/quick-start-live"
 import { clerkTry, currentClerkOrganization } from "../../../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../../../platform/region"
@@ -80,6 +81,10 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	LoadedLiveFindings: { result: Schema.Result(LiveFindings, LoadFailure) },
 	/** A picked platform's Set up: its connect flow opens in the drawer. */
 	ClickedSetUp: { platform: Platform },
+	/** An OAuth return is waiting in this tab: the drawer opens on its provider to finish it. */
+	FoundOAuthReturn: { platform: Platform },
+	/** The drawer's close (button, Escape, backdrop): the picked providers are read again. */
+	ClosedConnectDrawer: {},
 	/** The team step showed: its workspace and invitations are read. */
 	RequestedTeam: {},
 	LoadedTeam: { name: Schema.String, canManage: Schema.Boolean, invitations: Schema.Array(Schema.String) },
@@ -254,5 +259,26 @@ export class TrackMemberInvited extends Command.Service<TrackMemberInvited>()(
 ) {
 	static readonly layer = this.toLayer(() =>
 		trackProduct("member_invited", { role: "org:member" }).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** What the drawer tells the root, which fills its flow: the platform opened, and its close. */
+export const QuickStartEvents = UiSchema.TaggedEnum({
+	OpenedConnectDrawer: { platform: Platform },
+	ClosedConnectDrawer: {},
+})
+export type QuickStartEvents = typeof QuickStartEvents.Type
+
+/** A provider's return that landed on `/quick-start` (its popup, or a redirect back). */
+export class PeekOAuthReturn extends Command.Service<PeekOAuthReturn>()("onboarding/PeekOAuthReturn", {
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.map(pendingOAuthPlatform, (maybePlatform) =>
+			Option.match(maybePlatform, {
+				onNone: () => QuickStartMessage.Completed(),
+				onSome: (platform) => QuickStartMessage.FoundOAuthReturn({ platform }),
+			}),
+		),
 	)
 }

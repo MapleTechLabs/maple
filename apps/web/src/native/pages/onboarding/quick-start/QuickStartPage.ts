@@ -25,7 +25,7 @@ import { valueOf } from "../../settings/billing/model"
 import { AgentHandoff } from "./AgentHandoff"
 import type { ConnectKeys } from "./ConnectStep"
 import { TeamPreview, TeamStep } from "./TeamStep"
-import { toggled } from "../../../../page/onboarding/onboarding-stack"
+import { type StackPlatform, toggled } from "../../../../page/onboarding/onboarding-stack"
 import {
 	completeStep,
 	isQuickStartFinished,
@@ -54,7 +54,10 @@ import {
 	LoadTeam,
 	InviteTeammate,
 	TrackMemberInvited,
+	PeekOAuthReturn,
+	QuickStartEvents,
 } from "./messages"
+import { ConnectDrawerFrame } from "./ConnectDrawer"
 import {
 	arrivedState,
 	initialConnect,
@@ -72,7 +75,10 @@ const QuickStartDef = Html.component({
 	props: QuickStartProps,
 	model: QuickStartModel,
 	message: QuickStartMessage,
-	slots: ["account"],
+	events: QuickStartEvents,
+	// `connectFlowHeader` and `connectFlowBody`: the open platform's flow in the drawer (the root's
+	// until `/sources/new` is native, see "Onboarding screens").
+	slots: ["account", "connectFlowHeader", "connectFlowBody"],
 	queries: {
 		// Read once the connect step (or the live screen after it) shows; kept for the visit.
 		keys: {
@@ -123,6 +129,14 @@ const arrived = ($: Step, loaded: QuickStartState, hasPlan: boolean) => {
 	return isLeaving ? next.run(finishOf($.props.redirectUrl)) : next
 }
 
+/** Opens the drawer on `platform`, unless it is already open. */
+const openedDrawer = ($: Step, platform: StackPlatform) =>
+	$.model.drawer?.isOpen === true
+		? $.model
+		: $.evolve({ drawer: { platform, isOpen: true } }).emit(
+				QuickStartEvents.OpenedConnectDrawer({ platform }),
+			)
+
 /** The keys query as the connect step reads it. */
 const keysOf = (result: AsyncResult.AsyncResult<SetupKeys>): ConnectKeys =>
 	valueOf(result) ?? { _tag: "Pending" }
@@ -146,7 +160,8 @@ export const QuickStartPage = QuickStartDef.make({
 			connect: initialConnect,
 			live: AsyncData.Idle(),
 			team: isClerkAuthEnabled ? loadingTeam() : selfHostedTeam(),
-		}).run(LoadQuickStartState.make({ key: storageKeyFor($.props.orgId) })),
+			drawer: null,
+		}).run(LoadQuickStartState.make({ key: storageKeyFor($.props.orgId) }), PeekOAuthReturn.make()),
 	update: {
 		// Someone who already finished is sent straight on; without a plan the gate would send them
 		// back, so they land on the plan step instead.
@@ -251,8 +266,20 @@ export const QuickStartPage = QuickStartDef.make({
 				LoadLiveFindings.make({ timeZone: "UTC" }),
 			),
 		LoadedLiveFindings: ($, { result }) => $.evolve({ live: AsyncData.settle($.model.live, result) }),
-		// TODO(eui/p-quick-start): the connect drawer opens here once its body is native.
-		ClickedSetUp: ($) => $.model,
+		ClickedSetUp: ($, { platform }) => openedDrawer($, platform),
+		FoundOAuthReturn: ($, { platform }) => openedDrawer($, platform),
+		ClosedConnectDrawer: ($) => {
+			const { drawer } = $.model
+			if (drawer === null || !drawer.isOpen) return $.model
+			const platforms = $.model.state?.stack.platforms ?? []
+			return $.evolve({ drawer: { ...drawer, isOpen: false } })
+				.run(
+					...(platforms.length === 0
+						? []
+						: [LoadConnected.make({ orgId: $.props.orgId, platforms })]),
+				)
+				.emit(QuickStartEvents.ClosedConnectDrawer())
+		},
 		RequestedTeam: ($) => $.evolve({ team: loadingTeam() }).run(LoadTeam.make()),
 		LoadedTeam: ($, { name, canManage, invitations }) =>
 			$.evolve({ team: ready(name, invitations, canManage, canManage ? null : ADMIN_ONLY) }),
@@ -349,8 +376,15 @@ export const QuickStartPage = QuickStartDef.make({
 			}),
 			teamStep: TeamStep(h, model.team, props.orgName),
 			teamPreview: TeamPreview(h),
-			// TODO(eui/p-quick-start): the connect drawer, once `/sources/new` is native.
-			drawer: null,
+			drawer:
+				model.drawer === null
+					? null
+					: ConnectDrawerFrame(h, {
+							isOpen: model.drawer.isOpen,
+							onClose: QuickStartMessage.ClosedConnectDrawer(),
+							header: h.slots.connectFlowHeader,
+							body: h.slots.connectFlowBody,
+						}),
 			planStep:
 				step === "plan"
 					? PlanStep(

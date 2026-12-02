@@ -16,7 +16,7 @@ import { TestTrace } from "../../../../page/onboarding/quick-start-connect"
 import { LiveData } from "../../../../page/onboarding/quick-start-live"
 import { Team } from "../../../../page/onboarding/quick-start-team"
 import { Offer } from "../pricing/messages"
-import { RegionChoice, SaveEntry } from "./messages"
+import { Platform, RegionChoice, SaveEntry } from "./messages"
 import type { ScreenStep } from "./Shell"
 
 export const QuickStartProps = Schema.Struct({
@@ -81,6 +81,8 @@ export const QuickStartModel = Schema.Struct({
 	live: LiveData.schema,
 	/** The team step's workspace and invitations, read when the step shows. */
 	team: Team,
+	/** The connect drawer's platform, kept while it animates out; `null` before one is picked. */
+	drawer: Schema.NullOr(Schema.Struct({ platform: Platform, isOpen: Schema.Boolean })),
 })
 export type QuickStartModel = typeof QuickStartModel.Type
 

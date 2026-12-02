@@ -171,7 +171,12 @@ const connectOf = ({ model }: State) => {
 	}
 }
 
-/** The states whose step is ported; the rest stay held by the Foldkit screen alone until their step lands. */
+/**
+ * The states the native screen is held to: all but `connect-drawer-open`, whose body is the
+ * `/sources/new` flow. The native drawer frame (`ConnectDrawer`) takes that flow as the page's
+ * `connectFlowHeader` / `connectFlowBody` slots; the state joins this list when the native connect page
+ * (eui/p-sources-4, `host: "drawer"`) is on eui/phase4 and mounted there.
+ */
 const PORTED = new Set([
 	"region",
 	"region-saving",
