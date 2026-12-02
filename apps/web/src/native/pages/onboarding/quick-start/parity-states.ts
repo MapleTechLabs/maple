@@ -1,6 +1,11 @@
 /** `/quick-start` parity states: each step and its variants as a Foldkit Model and the root's inputs. */
+import { OrgId } from "@maple/domain"
 import { CatalogPlansResponse } from "@maple/domain/http"
+import { Schema } from "effect"
 import { AsyncData } from "foldkit"
+import { labAgentRun } from "../../../../lab/onboarding-agent-fixture"
+import type { PageContext } from "../../../../page/contract"
+import { openDrawer } from "../../../../page/onboarding/quick-start-drawer"
 import { PlansData } from "../../../../page/onboarding/pricing-cards"
 import * as Foldkit from "../../../../page/onboarding/quick-start"
 import {
@@ -50,6 +55,23 @@ const state = (
 	orgName: inputs.orgName ?? "Acme",
 })
 
+const CONTEXT: PageContext = {
+	orgId: Schema.decodeSync(OrgId)("org_parity"),
+	pinnedNamespace: null,
+	timeZone: "UTC",
+}
+
+/** The connect step with an agent hand-off run in `agent`'s state. */
+const withAgent = (agent: "waiting" | "progress" | "completed" | "expired") => ({
+	state: at("connect", { stack: PICKED }),
+	connect: {
+		...BASE.connect,
+		keys: READY_KEYS,
+		isActive: true,
+		agent: { ...BASE.connect.agent, run: labAgentRun(agent), arm: "handoff" as const },
+	},
+})
+
 const plans = PlansData.Success({ data: CatalogPlansResponse.make({ plans: [STARTUP] }) })
 
 export const STATES: ReadonlyArray<State> = [
@@ -94,6 +116,15 @@ export const STATES: ReadonlyArray<State> = [
 	state("connect-languages-only", {
 		state: at("connect", { stack: { languages: ["nodejs"], platforms: [] } }),
 		connect: { ...BASE.connect, keys: READY_KEYS, isActive: true, connected: { nodejs: true } },
+	}),
+	state("connect-agent-waiting", withAgent("waiting")),
+	state("connect-agent-progress", withAgent("progress")),
+	state("connect-agent-completed", withAgent("completed")),
+	state("connect-agent-expired", withAgent("expired")),
+	state("connect-drawer-open", {
+		state: at("connect", { stack: PICKED }),
+		connect: { ...BASE.connect, keys: READY_KEYS, isActive: true },
+		drawer: openDrawer(null, "cloudflare", CONTEXT).drawer,
 	}),
 	state("live-waiting", { state: at("live", { stack: PICKED }), live: AsyncData.Loading() }),
 	state("live-findings", {
