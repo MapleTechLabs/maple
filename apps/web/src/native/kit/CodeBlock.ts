@@ -10,7 +10,8 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { HighlightedCode } from "@maple/views/kit/logs/HighlightedCode"
 import type { Lang } from "@maple/views/lib/highlight"
-import { String as Str } from "effect"
+import { Button } from "@maple/views/kit/Button"
+import { Array as Arr, String as Str } from "effect"
 import { REPLAY_BLOCK_CLASS } from "../../page/kit/replay-privacy"
 
 // A code block (Effect UI), as `page/kit/code-block` for the options the setup guide uses:
@@ -36,9 +37,23 @@ export type CodeBlockOptions<M = never> = Readonly<{
 	secret?: boolean | undefined
 	/** Makes the scrolling body a focusable region with this name, so the keyboard can scroll it. */
 	scrollLabel?: string | undefined
+	/** What Copy writes, when it differs from the code shown (a key masked on screen). */
+	copyValue?: string | undefined
+	/** A long file shown as its first lines until opened; Copy still writes all of it. */
+	fold?: CodeFold<M> | undefined
 }>
 
+/** How a long file folds: open or not, the lines shown folded, and the toggle's message. */
+export type CodeFold<M> = Readonly<{ isOpen: boolean; lines: number; onToggle: M }>
+
+// Folding a file to save three lines or fewer only adds a click.
+const FOLD_SLACK = 3
+
 export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
+	const fold = options.fold
+	const lines = Str.split("\n")(options.code)
+	const isFoldable = fold !== undefined && lines.length > fold.lines + FOLD_SLACK
+	const shown = isFoldable && !fold.isOpen ? Arr.join(Arr.take(lines, fold.lines), "\n") : options.code
 	const isWrapped =
 		options.isPlain === true || (options.fileName === undefined && !Str.includes("\n")(options.code))
 	const hasHeader =
@@ -48,8 +63,8 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
 		options.actions !== undefined
 	const code =
 		options.isPlain === true
-			? h.code.children(options.code)
-			: HighlightedCode(h, options.code, options.lang ?? options.fileName ?? options.language ?? "")
+			? h.code.children(shown)
+			: HighlightedCode(h, shown, options.lang ?? options.fileName ?? options.language ?? "")
 	return h.div
 		.class(cn("relative overflow-clip rounded-md border border-border bg-muted", options.className))
 		.children(
@@ -82,7 +97,7 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
 							: CopyButton(h, {
 									key: options.copyKey,
 									props: {
-										value: options.code,
+										value: options.copyValue ?? options.code,
 										label: "Code",
 										...(options.actions === undefined && { className: "ml-auto" }),
 									},
@@ -108,6 +123,15 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
 					h.pre
 						.class(cn("px-3 text-xs leading-relaxed", !isWrapped && "w-max min-w-full"))
 						.children(isWrapped ? code.class("whitespace-pre-wrap wrap-break-word") : code),
+				),
+			isFoldable &&
+				HStack(h, { align: "center", className: "border-t border-border px-1.5 py-1" }).children(
+					Button(h, { variant: "ghost", size: "xs" }, [
+						Icon(h, fold.isOpen ? "ChevronUpIcon" : "ChevronDownIcon", { size: 12 }),
+						fold.isOpen ? "Show fewer lines" : `Show all ${lines.length} lines`,
+					])
+						.attr("aria-expanded", fold.isOpen ? "true" : "false")
+						.on("click", fold.onToggle),
 				),
 		)
 }
