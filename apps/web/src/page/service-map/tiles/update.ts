@@ -85,7 +85,7 @@ export const OutMessage = defineMessageUnion({
 export type OutMessage = typeof OutMessage.Type
 
 /** The viewer's clock now, in their own time zone. */
-const readClock = (): Clock => clockOf(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone)
+export const readClock = (): Clock => clockOf(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone)
 
 /** The clock the map is lit for: the viewer's own, or theirs with the hour held. */
 export const litClockOf = (model: Pick<Model, "light">, clock: Clock): Clock => ({
@@ -342,7 +342,7 @@ const readInput = (element: Element, memo: InputMemo): Option.Option<SceneInput>
 		command: decodeCommand(element.getAttribute(COMMAND_ATTRIBUTE) ?? ""),
 	}).pipe(Option.map(({ topology, cells, state, command }) => ({ topology, cells, ...state, command })))
 
-type SceneMessage =
+export type SceneMessage =
 	| ReturnType<typeof Message.PickedNode>
 	| ReturnType<typeof Message.PickedUpTile>
 	| ReturnType<typeof Message.PlacedTile>
@@ -351,9 +351,9 @@ type SceneMessage =
 	| ReturnType<typeof Message.PokedLink>
 	| ReturnType<typeof Message.FailedScene>
 
-type StartScene = (canvas: HTMLCanvasElement, initial: SceneInput, events: SceneEvents) => SceneHandle
+export type StartScene = (canvas: HTMLCanvasElement, initial: SceneInput, events: SceneEvents) => SceneHandle
 
-const attach = (
+export const attach = (
 	canvas: HTMLCanvasElement,
 	startScene: StartScene,
 	emit: (message: SceneMessage) => void,

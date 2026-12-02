@@ -18,6 +18,8 @@ export type HeadingOptions = Readonly<{
 	className?: string | undefined
 	/** Tight line height for a dense header bar; `7` for a title that wraps over a card. */
 	leading?: "tight" | "7" | undefined
+	/** Takes the surrounding colour (`text-current`): a heading inside a tinted panel. */
+	inheritsColor?: boolean | undefined
 }>
 
 const element = <M>(h: Html.H<M>, level: HeadingOptions["level"]) => {
@@ -39,6 +41,7 @@ export const Heading = <M>(h: Html.H<M>, options: HeadingOptions) =>
 			HEADING_VARIANT[options.variant],
 			options.prose === true && "font-prose",
 			options.className,
+			options.inheritsColor === true && "text-current",
 			options.leading === "tight" && "leading-tight",
 			options.leading === "7" && "leading-7",
 		),

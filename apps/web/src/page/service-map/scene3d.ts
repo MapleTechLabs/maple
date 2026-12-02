@@ -356,14 +356,14 @@ const withPerspective = (model: Model, perspective: Perspective): Model => ({
 	perspectiveGroup: { ...model.perspectiveGroup, values: [perspective] },
 })
 
-type SceneMessage =
+export type SceneMessage =
 	| ReturnType<typeof Message.PickedNode>
 	| ReturnType<typeof Message.FailedScene>
 	| ReturnType<typeof Message.EditedWorld>
-type StartScene = (canvas: HTMLCanvasElement, initial: SceneInput, events: SceneEvents) => SceneHandle
+export type StartScene = (canvas: HTMLCanvasElement, initial: SceneInput, events: SceneEvents) => SceneHandle
 
 /** Starts the scene and feeds it attribute changes; a topology string that did not change keeps its object. */
-const attach = (
+export const attach = (
 	canvas: HTMLCanvasElement,
 	startScene: StartScene,
 	emit: (message: SceneMessage) => void,
