@@ -16,6 +16,8 @@ import { CloudflareHeaderActions } from "../providers/cloudflare-header"
 import { cloudflareCardLayers } from "../providers/cloudflare-model"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
+import { mountGcpCard } from "../providers/gcp"
+import { gcpCardLayers } from "../providers/gcp-queries"
 import { mountGithubCard } from "../providers/github"
 import { githubCardLayers } from "../providers/github-model"
 import { mountRailwayCard, railwayCardLayers } from "../providers/railway"
@@ -57,6 +59,7 @@ export const PROVIDER_CARDS = {
 	github: mountGithubCard,
 	cloudflare: mountCloudflareCard,
 	aws: mountAwsCard,
+	gcp: mountGcpCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -77,6 +80,7 @@ export const providerCardLayers = [
 	SyncVercel.layer,
 	...githubCardLayers,
 	...cloudflareCardLayers,
+	...gcpCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */

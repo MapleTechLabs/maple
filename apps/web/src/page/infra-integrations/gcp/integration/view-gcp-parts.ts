@@ -1,4 +1,5 @@
 import { countLabel } from "@maple/ui/lib/format"
+import { SMALL } from "./gcp-classes"
 import { cn } from "@maple/ui/lib/utils"
 import { cloudShellUrl } from "../connector-state"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -20,8 +21,9 @@ type H = HtmlBuilder<Message>
 /** A Google Cloud module message, as the hub carries it. */
 export const toHub = (message: GcpMessage): Message => Message.GotGcpMessage({ message })
 
+export { SMALL }
+
 export const GCP_LINK = "underline underline-offset-2 hover:no-underline active:no-underline"
-export const SMALL = "text-xs/5 text-pretty text-muted-foreground"
 export const GCP_TITLE = "text-base/6 font-medium sm:text-sm/5"
 
 export const copyOf = (

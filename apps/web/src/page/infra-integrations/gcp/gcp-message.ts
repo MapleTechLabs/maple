@@ -1,4 +1,5 @@
 import { gcpMessageParts } from "./connector-state"
+import { NOTE_LIST } from "./integration/gcp-classes"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
@@ -67,7 +68,7 @@ export const gcpMessage = <M>(h: HtmlBuilder<M>, text: string): Html => {
 					]
 				: [
 						h.ul(
-							[h.Class("list-disc pl-4 text-pretty text-muted-foreground")],
+							[h.Class(NOTE_LIST)],
 							Arr.map(body, (sentence) => h.li([], linked(h, sentence))),
 						),
 					]),

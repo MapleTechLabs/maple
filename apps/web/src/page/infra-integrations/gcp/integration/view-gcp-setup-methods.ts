@@ -29,7 +29,7 @@ export const gcpValue = (h: H, model: Model, value: GcpStepField["value"], copy 
 		)
 	if (!copy) return typography(h, { tone: "foreground" }, [value])
 	return hstack(h, { gap: "0.5", align: "start", inline: true, as: "span", className: "max-w-full" }, [
-		inlineCode(h, { className: "min-w-0 break-all text-xs/5" }, [value]),
+		inlineCode(h, { size: "xs", className: "min-w-0 break-all" }, [value]),
 		copyOf(h, model, `value-${value}`, value, {
 			label: "value",
 			iconSize: 12,

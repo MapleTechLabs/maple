@@ -1,4 +1,5 @@
 import type { V2GcpConnector, V2GcpIntegration } from "@maple/domain/http/v2"
+import { CLEANUP_PANEL, SMALL } from "./gcp-classes"
 import { countLabel } from "@maple/ui/lib/format"
 import { GCP_CONNECTION_LABEL, GCP_STATE_ORDER, gcpConnectionState, gcpWorstState } from "../connector-state"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -29,7 +30,7 @@ type H = HtmlBuilder<Message>
 /** A removed connection whose cleanup script was never seen to run. */
 const cleanupPanels = (h: H, model: Model): ReadonlyArray<Html> =>
 	Arr.map(model.gcpCard.removed, (entry) =>
-		panel(h, { tone: "warn", edge: "warn", className: "gap-3 px-4 py-3" }, [
+		panel(h, { tone: "warn", edge: "warn", className: CLEANUP_PANEL }, [
 			h.div(
 				[],
 				[
@@ -39,7 +40,7 @@ const cleanupPanels = (h: H, model: Model): ReadonlyArray<Html> =>
 						entry.reported ? "disconnected, may not be cleaned up" : "disconnected",
 					]),
 					h.p(
-						[h.Class("text-xs/5 text-pretty text-muted-foreground")],
+						[h.Class(SMALL)],
 						[
 							entry.reported
 								? "Google Cloud may still hold Maple's resources, billed by Google. Run the cleanup script, or remove them with Terraform, Alchemy or in the console, then dismiss this."

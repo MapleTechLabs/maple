@@ -1,4 +1,5 @@
 import type { V2GcpConnector } from "@maple/domain/http/v2"
+import { FACTS } from "./gcp-classes"
 import { cn } from "@maple/ui/lib/utils"
 import { GCP_SCOPE_NAMES, gcpScopeLabel } from "../connector-state"
 import { gcpRemovalList } from "../setup-steps"
@@ -39,7 +40,7 @@ const quietDisconnect = (h: H, model: Model, connector: V2GcpConnector): Html =>
 		isPending: model.gcpCard.isDisconnecting,
 		children: [
 			h.dl(
-				[h.Class("flex flex-col gap-3 pb-3 text-sm")],
+				[h.Class(FACTS)],
 				[
 					h.div(
 						[],
