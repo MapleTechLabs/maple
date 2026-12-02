@@ -33,6 +33,7 @@ import { AuditLogTab, auditLogTabLayers } from "../audit-log/AuditLogTab"
 import { AiTab, aiTabLayers } from "../ai/AiTab"
 import { RetentionTab, retentionTabLayers } from "../retention/RetentionTab"
 import { SetupHealthTab, setupHealthTabLayers } from "../setup-health/SetupHealthTab"
+import { AutomationTab, automationTabLayers } from "../automation/AutomationTab"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -299,6 +300,19 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "automation":
+						return h.keepAlive((s) =>
+							tabs.automation(s, {
+								key: "automation",
+								props: {
+									orgId,
+									grants,
+									nowMs: model.nowMs,
+									timeZone,
+									isKnownMember: isKnownMember(reads),
+								},
+							}),
+						)
 					case "setup-health":
 						return h.keepAlive((s) =>
 							tabs.setupHealth(s, {
@@ -431,6 +445,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	ai: AiTab,
 	retention: RetentionTab,
 	setupHealth: SetupHealthTab,
+	automation: AutomationTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -451,6 +466,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...aiTabLayers,
 		...retentionTabLayers,
 		...setupHealthTabLayers,
+		...automationTabLayers,
 		...appRequestsLayer,
 	]),
 )

@@ -135,6 +135,26 @@ import {
 	type SourceName,
 } from "../retention/RetentionTab"
 import type { V2RetentionPolicy, V2SetupAudit } from "@maple/domain/http/v2"
+import type {
+	AlertDestinationDocument,
+	GroupingConfigDocument,
+	IssueEscalationAttemptsResponse,
+	IssueEscalationPolicyDocument,
+} from "@maple/domain/http"
+import {
+	type AutomationTabModel,
+	EvaluateEscalationPolicy,
+	RetryAutomationRead,
+	SaveEscalationPolicy,
+	seededAutomationTab,
+} from "../automation/AutomationTab"
+import { type GroupingRulesModel, RefreshGroupingRules, SaveGroupingRules } from "../automation/GroupingRules"
+import {
+	ListRecentEscalations,
+	ReadEscalationDestinations,
+	ReadEscalationPolicy,
+	ReadGroupingRules,
+} from "../../../queries/settings-automation"
 import {
 	ReadSetupAudit,
 	RerunSetupAudit,
@@ -184,6 +204,11 @@ export type SettingsAnswers = Readonly<{
 	retentionSources?: Answer<ReadonlyArray<SourceName>> | undefined
 	/** The setup audit; never answers unless given. */
 	setupAudit?: Answer<V2SetupAudit> | undefined
+	/** The Automation tab's reads; each never answers unless given (the destinations stay syncing). */
+	escalationPolicy?: Answer<IssueEscalationPolicyDocument> | undefined
+	escalationAttempts?: Answer<IssueEscalationAttemptsResponse> | undefined
+	escalationDestinations?: ReadonlyArray<AlertDestinationDocument> | undefined
+	groupingRules?: Answer<GroupingConfigDocument> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -320,6 +345,19 @@ const fixtureData = (answers: SettingsAnswers) =>
 		RetryRetention.toLayer(() => Effect.void),
 		ReadSetupAudit.toLayer(() => answers.setupAudit ?? Effect.never),
 		RerunSetupAudit.toLayer(() => Effect.void),
+		ReadEscalationPolicy.toLayer(() => answers.escalationPolicy ?? Effect.never),
+		ListRecentEscalations.toLayer(() => answers.escalationAttempts ?? Effect.never),
+		ReadEscalationDestinations.toLayer(() =>
+			answers.escalationDestinations === undefined
+				? Stream.never
+				: Stream.make(answers.escalationDestinations),
+		),
+		ReadGroupingRules.toLayer(() => answers.groupingRules ?? Effect.never),
+		SaveEscalationPolicy.toLayer(() => Effect.never),
+		EvaluateEscalationPolicy.toLayer(() => Effect.never),
+		RetryAutomationRead.toLayer(() => Effect.void),
+		SaveGroupingRules.toLayer(() => Effect.never),
+		RefreshGroupingRules.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -356,6 +394,8 @@ export type SettingsSeeds = Readonly<{
 	ai?: Partial<AiTabModel> | undefined
 	retention?: Partial<RetentionTabModel> | undefined
 	setupHealth?: Partial<SetupHealthTabModel> | undefined
+	automation?: Partial<AutomationTabModel> | undefined
+	groupingRules?: Partial<GroupingRulesModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -373,6 +413,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			ai: seededAiTab(seeds.ai ?? {}),
 			retention: seededRetentionTab(seeds.retention ?? {}),
 			setupHealth: seededSetupHealthTab(seeds.setupHealth ?? {}),
+			automation: seededAutomationTab(seeds.automation ?? {}, seeds.groupingRules ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,
