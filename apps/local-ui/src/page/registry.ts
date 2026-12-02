@@ -8,7 +8,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import type { Lane } from "../data/lanes"
 import type { PageContext, PageOutMessage } from "./contract"
 import { NativeIslandMessage, NativeIslandModel, refreshNativePage, updateNativePage } from "../native/island"
-import { nativePageOf, NativeLogsPage, NativeQueryPage } from "../native/pages"
+import { nativePageOf, NativeLogsPage, NativeQueryPage, NativeSessionsPage } from "../native/pages"
 import type { PageViewInputs } from "./kit/inputs"
 import * as Errors from "./errors"
 import * as MetricDetail from "./metric-detail"
@@ -17,7 +17,6 @@ import * as ServiceDetail from "./service-detail"
 import * as ServiceMap from "./service-map"
 import * as Services from "./services"
 import * as SessionDetail from "./session-detail"
-import * as Sessions from "./sessions"
 import * as TraceDetail from "./trace-detail"
 import * as Traces from "./traces"
 
@@ -39,7 +38,6 @@ export const PageModel = Schema.Union([
 	ServiceDetail.Model,
 	ServiceMap.Model,
 	Errors.Model,
-	Sessions.Model,
 	SessionDetail.Model,
 	PlaceholderPage,
 ])
@@ -55,7 +53,6 @@ export const PageMessage = defineMessageUnion({
 	GotServiceDetailMessage: { message: ServiceDetail.Message },
 	GotServiceMapMessage: { message: ServiceMap.Message },
 	GotErrorsMessage: { message: Errors.Message },
-	GotSessionsMessage: { message: Sessions.Message },
 	GotSessionDetailMessage: { message: SessionDetail.Message },
 })
 export type PageMessage = typeof PageMessage.Type
@@ -87,7 +84,6 @@ const toServices = (message: Services.Message) => PageMessage.GotServicesMessage
 const toServiceDetail = (message: ServiceDetail.Message) => PageMessage.GotServiceDetailMessage({ message })
 const toServiceMap = (message: ServiceMap.Message) => PageMessage.GotServiceMapMessage({ message })
 const toErrors = (message: Errors.Message) => PageMessage.GotErrorsMessage({ message })
-const toSessions = (message: Sessions.Message) => PageMessage.GotSessionsMessage({ message })
 const toSessionDetail = (message: SessionDetail.Message) => PageMessage.GotSessionDetailMessage({ message })
 
 export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
@@ -101,7 +97,7 @@ export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 		ServiceDetail: ({ serviceName }) => lift(ServiceDetail.init(context, serviceName), toServiceDetail),
 		ServiceMap: () => lift(ServiceMap.init(context), toServiceMap),
 		Errors: () => lift(Errors.init(context), toErrors),
-		Sessions: () => lift(Sessions.init(context), toSessions),
+		Sessions: () => lift(NativeSessionsPage.init("sessions"), toNative),
 		SessionDetail: ({ sessionId }) => lift(SessionDetail.init(context, sessionId), toSessionDetail),
 		Query: () => lift(NativeQueryPage.init("query"), toNative),
 	})
@@ -136,8 +132,6 @@ export const updatePage = (page: PageModel, message: PageMessage, context: PageC
 				: unchanged,
 		GotErrorsMessage: ({ message: m }) =>
 			page._tag === "ErrorsPage" ? lift(Errors.update(page, m, context), toErrors) : unchanged,
-		GotSessionsMessage: ({ message: m }) =>
-			page._tag === "SessionsPage" ? lift(Sessions.update(page, m, context), toSessions) : unchanged,
 		GotSessionDetailMessage: ({ message: m }) =>
 			page._tag === "SessionDetailPage"
 				? lift(SessionDetail.update(page, m, context), toSessionDetail)
@@ -196,12 +190,6 @@ export const refreshPage = (page: PageModel, context: PageContext): PageReturn =
 			PageMessage.GotErrorsMessage({ message: Errors.Message.ClickedRefresh() }),
 			context,
 		)
-	if (page._tag === "SessionsPage")
-		return updatePage(
-			page,
-			PageMessage.GotSessionsMessage({ message: Sessions.Message.ClickedRefresh() }),
-			context,
-		)
 	if (page._tag === "SessionDetailPage")
 		return updatePage(
 			page,
@@ -224,7 +212,6 @@ export const locationChanged = (page: PageModel, context: PageContext): PageRetu
 		return lift(ServiceDetail.locationChanged(page, context), toServiceDetail)
 	if (page._tag === "ServiceMapPage") return lift(ServiceMap.locationChanged(page, context), toServiceMap)
 	if (page._tag === "ErrorsPage") return lift(Errors.locationChanged(page, context), toErrors)
-	if (page._tag === "SessionsPage") return lift(Sessions.locationChanged(page, context), toSessions)
 	if (page._tag === "SessionDetailPage")
 		return lift(SessionDetail.locationChanged(page, context), toSessionDetail)
 	return { model: page }
@@ -240,7 +227,6 @@ export const lanesOf = (page: PageModel): ReadonlyArray<Lane> => {
 	if (page._tag === "ServiceDetailPage") return ServiceDetail.lanes(page)
 	if (page._tag === "ServiceMapPage") return ServiceMap.lanes(page)
 	if (page._tag === "ErrorsPage") return Errors.lanes(page)
-	if (page._tag === "SessionsPage") return Sessions.lanes(page)
 	if (page._tag === "SessionDetailPage") return SessionDetail.lanes(page)
 	return []
 }
@@ -295,8 +281,6 @@ export const viewPage = <P>(
 		return h.submodel({ ...slot("page:service-map", toServiceMap), model: page, view: ServiceMap.view })
 	if (page._tag === "ErrorsPage")
 		return h.submodel({ ...slot("page:errors", toErrors), model: page, view: Errors.view })
-	if (page._tag === "SessionsPage")
-		return h.submodel({ ...slot("page:sessions", toSessions), model: page, view: Sessions.view })
 	if (page._tag === "SessionDetailPage")
 		return h.submodel({
 			...slot("page:session-detail", toSessionDetail),

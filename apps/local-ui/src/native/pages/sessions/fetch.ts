@@ -1,8 +1,8 @@
 import { CH } from "@maple/query-engine"
-import type { TimeBounds } from "../../lib/time"
+import type { TimeBounds } from "../../../lib/time"
 import type { DateTime } from "effect"
 import { Effect, Option, Array as Arr } from "effect"
-import { localParams, queryRows } from "../../data/local-query"
+import { localParams, queryRows } from "../../../data/local-query"
 import type { SessionFacets, SessionRow } from "./model"
 
 // The sessions list queries as Effects.
