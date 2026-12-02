@@ -1069,14 +1069,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/security",
-		title: "Security Center",
-		description:
-			"Security Center pages still on Foldkit over fixtures: the telemetry tabs (exposure, exposure-empty, runtimes). Pick one with ?state=.",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/security-code",
 		title: "Security code audit",
 		description:
@@ -1137,6 +1129,22 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Security devices",
 		description:
 			"Security > Devices (Effect UI) inside the real shell over Fleet fixtures: a Premium and a Free fleet, two sources, not connected, first sync, token rejected, sync error, all clear (and stale), forbidden, error and loading. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-telemetry",
+		title: "Security telemetry",
+		description:
+			"Security > Exposure and Runtimes (Effect UI) inside the real shell, over the answers their parity baselines are drawn from: a week of scanner traffic, no scanner traffic and the runtimes table (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-dependencies",
+		title: "Security dependencies",
+		description:
+			"Security > Dependencies (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: the matrix, a finding's sheet, one repository, the advisories and repositories tabs, 300 repositories, clean, never scanned, no GitHub, a failed read and loading (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

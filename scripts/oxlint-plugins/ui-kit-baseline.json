@@ -13,7 +13,6 @@
 		"apps/web/src/page/integrations/view-github-repos.ts": 1,
 		"apps/web/src/page/integrations/view-github.ts": 1,
 		"apps/web/src/page/onboarding/create-org-view.ts": 2,
-		"apps/web/src/page/security/dependencies/view-matrix.ts": 4,
 		"apps/web/src/shell/onboarding-checklist-view.ts": 1,
 		"apps/web/src/shell/view-sidebar.ts": 3,
 		"packages/views/src/traces/depth-controls.ts": 1,

@@ -1,4 +1,4 @@
-// Baselines: every Security Center page's HTML per lab state, written while the Foldkit pages
+// Baselines: the Foldkit findings and repo scan pages' HTML per lab state, written while the Foldkit pages
 // still render. Each native page's parity test holds its states to these files.
 import { foldkitHtml } from "@maple/views/parity/render"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -6,11 +6,9 @@ import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Findings from "../../../lab/security-lab/findings-states"
 import * as RepoScan from "../../../lab/security-lab/repo-scan-states"
-import { build, context, SCENARIOS } from "../../../lab/security-lab/scenarios"
-import { view as dependenciesView } from "../../../page/security/dependencies/view"
+import { context } from "../../../lab/security-lab/scenarios"
 import { view as findingsView } from "../../../page/security/findings/view"
 import { view as repoScanView } from "../../../page/security/repo-scan/view"
-import { view as telemetryView } from "../../../page/security/telemetry/view"
 import { SECURITY_NOW_MS } from "./fixtures"
 
 /** A Foldkit page view drawn to HTML, its message type read off the view. */
@@ -20,26 +18,9 @@ const drawView = <Model, Inputs, M>(
 	inputs: Inputs,
 ): Promise<string> => foldkitHtml<M>((h) => view(model, inputs, h))
 
-/** The scenario's page folder and how to draw it. */
-const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, Promise<string>] => {
-	const built = build(scenario, SECURITY_NOW_MS)
-	const inputs = { context }
-	switch (built._tag) {
-		case "Telemetry":
-			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
-		case "Dependencies":
-			return ["dependencies", drawView(dependenciesView, built.step.model, inputs)]
-	}
-}
-
 const file = (folder: string, state: string) => `${folder}/__parity__/${state}.html`
 
 describe("security baselines", () => {
-	it.each(SCENARIOS)("draws %s", async (scenario) => {
-		const [folder, html] = scenarioDraw(scenario)
-		await expect(await html).toMatchFileSnapshot(file(folder, scenario))
-	})
-
 	it.each(Findings.STATES)("draws findings %s", async (state) => {
 		const { model } = Findings.labInit({ nowMs: SECURITY_NOW_MS, state })
 		await expect(await drawView(findingsView, model, { context })).toMatchFileSnapshot(

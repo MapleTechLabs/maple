@@ -82,7 +82,7 @@ export const LinkTabStrip = <M>(
 				options.className,
 			),
 		})
-		.children(Arr.map(tabs, (tab) => TabLink(h, tab, options.isDense === true)))
+		.children(...Arr.map(tabs, (tab) => TabLink(h, tab, options.isDense === true)))
 
 /** One route link of an `underlineTabStrip`: the tab the page shows, and whether the URL holds its search. */
 export type UnderlineTab<M> = Readonly<{
