@@ -177,7 +177,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/incident-actions",
 		title: "Incident actions",
 		description:
-			"The incident page open, acknowledged, asking before a resolve by hand, resolved and locked for an analyst, and a rule's History tab with time to acknowledge (`?state=`).",
+			"A rule's History tab with time to acknowledge; the incident page itself is `/lab/incident`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/incident",
+		title: "Incident",
+		description:
+			"The alert incident page (Effect UI) inside the real shell: open, acknowledged, asking before a resolve, resolved, locked for an analyst, silenced, escalating, paged, an anomaly's evidence and the managed kinds (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
