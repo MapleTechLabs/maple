@@ -6,7 +6,8 @@ import { Locator } from "@effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { CopyStatus } from "../ui/copy-button.helpers"
-import { add, init, Message as ToastMessage, Model as ToastModel, update as toastUpdate } from "../ui/toast"
+import { init, Message as ToastMessage, Model as ToastModel } from "../ui/toast.helpers"
+import { addToast as add, updateToasts as toastUpdate } from "./ToastStack"
 import { ErrorSection } from "./ErrorSection"
 import { SignalEmptyState } from "./SignalEmptyState"
 import { MeasureToast, PortalToasts } from "./Toast"
@@ -15,7 +16,7 @@ import { ToastRegions } from "./ToastView"
 /** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
 const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
-/** A root that owns the toast stack and runs `../ui/toast`'s update, as the app root will. */
+/** A root that owns the toast stack and runs `ToastStack`'s update, as the app root will. */
 const ToastHost = Html.component({
 	name: "ToastHost",
 	model: Schema.Struct({ stack: ToastModel, last: Schema.String }),

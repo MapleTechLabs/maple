@@ -2,14 +2,14 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "@effect/ui"
 import { BrowserHost, Html } from "@effect/ui/html"
-import { Array as Arr, Effect, Fiber, Layer, Schema, Stream } from "effect"
+import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { portalToBody } from "../ui/overlay/portal"
-import { PortalToasts } from "../ui/toast"
+import { pinAboveOverlays } from "../ui/overlay/top-layer"
 import { Dialog } from "./Dialog"
 import { DialogPortal, DialogTitle } from "./DialogView"
 
-// How overlays stack in Chromium: the app's toast region (still Foldkit's `PortalToasts` Mount)
+// How overlays stack in Chromium: the app's toast region (pinned above overlays, as the kit `PortalToasts` mount does)
 // stays above dialogs in the top layer, and a stray Escape closes the dialog opened last.
 
 const DIALOGS = ["early", "late"] as const
@@ -91,8 +91,9 @@ const toastRegion = (id: string) => {
 	return region
 }
 
-/** Runs Foldkit's real toast portal Mount on `region` until the test ends. */
-const mountToasts = (region: Element) => run(Stream.runDrain(PortalToasts().f(region, Stream.empty)))
+/** Pins `region` above overlays, as the kit `PortalToasts` mount does, until the test ends. */
+const mountToasts = (region: Element) =>
+	run(Effect.scoped(Effect.andThen(pinAboveOverlays(region), Effect.never)))
 
 /** Whether `id` is what a pointer at its centre would hit. */
 const isTopmost = (id: string): boolean => {

@@ -5,7 +5,7 @@ import { Html } from "@effect/ui/html"
 import { Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { componentHtml, effectUiHtml, firstDifference } from "../parity/render"
-import { init, Message, type Mode, type Model } from "../ui/combobox"
+import { init, type Mode, type Model } from "../ui/combobox.helpers"
 import { AutocompleteField, AutocompleteView } from "./Autocomplete"
 import { Combobox, type ComboboxViewParts } from "./Combobox"
 import { type ComboboxPickerInputs, ComboboxPickerView } from "./ComboboxPicker"
@@ -271,7 +271,7 @@ describe("autocomplete parity", () => {
 					size: "lg",
 					className: "h-10",
 					hasStartAddon: false,
-					onClear: Message.ClearedSelection(),
+					onClear: "ClearedSelection",
 				},
 			},
 			{

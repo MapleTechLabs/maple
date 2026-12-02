@@ -1,10 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
-import type { HtmlBuilder } from "foldkit/html"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { attributeFilterAction, attributeRow, copyableValue } from "../../ui/attributes/attribute-row"
-import { init, type Message, type Model } from "../../ui/attributes/attributes-panel"
-import { attributesSection, tableView, view } from "../../ui/attributes/attributes-view"
+import { init, type Model } from "../../ui/attributes/attributes-panel.helpers"
 import { AttributeFilterAction, AttributeRow, CopyableValue } from "./AttributeRow"
 import { panelParityDifference } from "./typed-parity"
 import { AttributesPanel, AttributesTable } from "./AttributesPanel"
@@ -16,8 +13,6 @@ const copied = (id: string, status: "copied" | "error"): Model => ({
 	...base,
 	copy: { id, status, generation: 1 },
 })
-
-type Foldkit = HtmlBuilder<Message>
 
 const SHA = "0123456789abcdef0123456789abcdef01234567"
 
@@ -56,9 +51,8 @@ describe("attribute row parity", () => {
 				hasCommitShaValues: row.sha,
 			}
 			expect(
-				await panelParityDifference(
-					(h) => attributeRow(h as Foldkit, context, row.key, row.value, row.displayKey),
-					(h) => AttributeRow(h, context, row.key, row.value, row.displayKey),
+				await panelParityDifference((h) =>
+					AttributeRow(h, context, row.key, row.value, row.displayKey),
 				),
 			).toBeNull()
 		}
@@ -67,19 +61,14 @@ describe("attribute row parity", () => {
 	it("a copyable value in each copy status, and the filter action", async () => {
 		for (const model of [base, copied("v", "copied"), copied("v", "error")]) {
 			expect(
-				await panelParityDifference(
-					(h) =>
-						copyableValue(h as Foldkit, model, { id: "v", value: "abc", className: "x" }, [
-							"abc",
-						]),
-					(h) => CopyableValue(h, model, { id: "v", value: "abc", className: "x" }).children("abc"),
+				await panelParityDifference((h) =>
+					CopyableValue(h, model, { id: "v", value: "abc", className: "x" }).children("abc"),
 				),
 			).toBeNull()
 		}
 		expect(
-			await panelParityDifference(
-				(h) => attributeFilterAction(h, { label: "Filter by a = b", text: "Filter", onClick: "F" }),
-				(h) => AttributeFilterAction(h, { label: "Filter by a = b", text: "Filter" }),
+			await panelParityDifference((h) =>
+				AttributeFilterAction(h, { label: "Filter by a = b", text: "Filter" }),
 			),
 		).toBeNull()
 	})
@@ -102,12 +91,7 @@ describe("attributes view parity", () => {
 		for (const [model, attributes] of sections) {
 			const context = { model, source: "log" as const, canFilter: true, idPrefix: "log" }
 			const options = { attributes, title: "Log Attributes", section: "log", isGrouped: true }
-			expect(
-				await panelParityDifference(
-					(h) => attributesSection(h as Foldkit, context, options),
-					(h) => AttributesSection(h, context, options),
-				),
-			).toBeNull()
+			expect(await panelParityDifference((h) => AttributesSection(h, context, options))).toBeNull()
 		}
 	})
 
@@ -130,21 +114,15 @@ describe("attributes view parity", () => {
 			],
 			[base, { logAttributes: {}, resourceAttributes: {}, canFilter: true }],
 		] as const) {
-			expect(
-				await panelParityDifference(
-					(h) => view(model, inputs, h as Foldkit),
-					(h) => AttributesPanelView(h, model, inputs),
-				),
-			).toBeNull()
+			expect(await panelParityDifference((h) => AttributesPanelView(h, model, inputs))).toBeNull()
 		}
 	})
 
 	it("the bare table", async () => {
 		for (const model of [base, { ...base, search: "nothing" }]) {
 			expect(
-				await panelParityDifference(
-					(h) => tableView(model, { attributes: LOG, title: "Attributes" }, h as Foldkit),
-					(h) => AttributesTableView(h, model, { attributes: LOG, title: "Attributes" }),
+				await panelParityDifference((h) =>
+					AttributesTableView(h, model, { attributes: LOG, title: "Attributes" }),
 				),
 			).toBeNull()
 		}
@@ -152,28 +130,20 @@ describe("attributes view parity", () => {
 
 	it("the components at their first render", async () => {
 		expect(
-			await panelParityDifference(
-				(h) =>
-					view(
-						base,
-						{ logAttributes: LOG, resourceAttributes: RESOURCE, canFilter: true },
-						h as Foldkit,
-					),
-				(h) =>
-					AttributesPanel(h, {
-						props: {
-							id: "panel",
-							logAttributes: LOG,
-							resourceAttributes: RESOURCE,
-							canFilter: true,
-						},
-					}),
+			await panelParityDifference((h) =>
+				AttributesPanel(h, {
+					props: {
+						id: "panel",
+						logAttributes: LOG,
+						resourceAttributes: RESOURCE,
+						canFilter: true,
+					},
+				}),
 			),
 		).toBeNull()
 		expect(
-			await panelParityDifference(
-				(h) => tableView(base, { attributes: LOG, title: "Attributes" }, h as Foldkit),
-				(h) => AttributesTable(h, { props: { id: "panel", attributes: LOG, title: "Attributes" } }),
+			await panelParityDifference((h) =>
+				AttributesTable(h, { props: { id: "panel", attributes: LOG, title: "Attributes" } }),
 			),
 		).toBeNull()
 	})

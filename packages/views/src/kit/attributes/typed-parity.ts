@@ -4,15 +4,14 @@ import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Layer, Schema } from "effect"
 import { AttributesPanelMessage } from "./AttributesPanelMessage"
-import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
-import { componentHtml, firstDifference, foldkitHtml } from "../../parity/render"
+import { baselineHtml } from "../../parity/baseline"
+import { componentHtml, firstDifference } from "../../parity/render"
 
-// Test-only: `parityDifference` for a view typed by its component's message (a row that raises the
+// Test-only: `baselineDifference` for a view typed by its component's message (a row that raises the
 // panel's messages), which an `Html.H<unknown>` cannot draw.
 
-/** The Foldkit view and its Effect UI port, drawn in a probe with the panel's messages: `null` when equal. */
+/** The stored Foldkit markup against the Effect UI port, drawn with the panel's messages: `null` when equal. */
 export const panelParityDifference = async (
-	foldkit: (h: HtmlBuilder<unknown>) => FoldkitHtml,
 	effectUi: (h: Html.H<AttributesPanelMessage>) => View.Content<AttributesPanelMessage>,
 ): Promise<string | null> => {
 	const Probe = Html.component({
@@ -20,6 +19,7 @@ export const panelParityDifference = async (
 		model: Schema.Struct({}),
 		message: AttributesPanelMessage,
 	}).make({ init: () => ({}), update: ($) => $.model, view: (h) => effectUi(h) })
-	const [want, got] = await Promise.all([foldkitHtml(foldkit), componentHtml(Probe, {}, Layer.empty)])
-	return firstDifference(want, got)
+	const want = baselineHtml()
+	const got = componentHtml(Probe, {}, Layer.empty)
+	return firstDifference(await want, await got)
 }

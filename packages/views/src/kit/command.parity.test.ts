@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import * as Combobox from "../ui/combobox"
+import * as Combobox from "../ui/combobox.helpers"
 import {
 	CommandEmpty,
 	CommandFooter,

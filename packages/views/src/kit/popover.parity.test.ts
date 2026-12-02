@@ -5,7 +5,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import * as FoldkitPopover from "../ui/popover"
+import type * as PopoverState from "../ui/popover.helpers"
 import {
 	MountPopover,
 	Popover,
@@ -22,9 +22,9 @@ import {
 
 const ID = "filters"
 
-type PopoverInit = NonNullable<Parameters<typeof FoldkitPopover.init>[1]>
+type PopoverInit = NonNullable<Parameters<typeof PopoverState.init>[1]>
 
-/** Foldkit's init options; the port takes them as props, `isOpen` as its controlled `open`. */
+/** The popover state's init options; the port takes them as props, `isOpen` as its controlled `open`. */
 type Case = Readonly<{ init: PopoverInit; options?: PopoverPortalOptions }>
 
 const propsOf = ({ isOpen, ...rest }: PopoverInit): PopoverProps => ({
