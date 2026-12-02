@@ -8,6 +8,8 @@
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
+import { mountAwsCard } from "../providers/aws"
+import { awsCardLayers } from "../providers/aws-model"
 import { mountChatCard } from "../providers/chat"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
@@ -47,6 +49,7 @@ export const PROVIDER_CARDS = {
 	warpstream: mountPrometheusCard,
 	planetscale: mountPlanetscaleCard,
 	vercel: mountVercelCard,
+	aws: mountAwsCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -63,6 +66,7 @@ export const providerCardLayers = [
 	...prometheusCardLayers,
 	...planetscaleCardLayers,
 	...vercelCardLayers,
+	...awsCardLayers,
 	SyncVercel.layer,
 ] as const
 
