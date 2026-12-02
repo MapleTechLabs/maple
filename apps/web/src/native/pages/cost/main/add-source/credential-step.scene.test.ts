@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import type { CredentialProvider } from "../../shared/providers"
+import { COST_PROVIDERS, type CredentialProvider } from "../../shared/providers"
 import { button, link, run, text } from "../scene"
 import { CredentialStepNoDeps, SaveCostCredential } from "./CredentialStep"
 import { StepEvents } from "./parts"
@@ -16,6 +16,35 @@ const form = (provider: CredentialProvider, isReplacing = false) =>
 	HtmlScene.make(CredentialStepNoDeps, { orgId: "org_acme", open: true, opening: 1, provider, isReplacing })
 
 describe("the credential step", () => {
+	// The tracer exports a Command's args named like an id (`...Id`) and redacts the rest by default:
+	// the save's secret must travel under neither road, and no event of the step carries it.
+	it.each(["openrouter", "cloudflare", "anthropic", "openai", "morph"] as const)(
+		"saving a %s credential sends it under no arg the tracer exports",
+		async (provider) => {
+			await expect(
+				run(
+					Effect.gen(function* () {
+						const s = yield* form(provider)
+						s.type(FIELD, "secret-0f1e2d3c4b5a")
+						s.click(button("Add source")).expectExact(SaveCostCredential)
+						const args = s.pending[0]?.command.args ?? {}
+						expect(Object.keys(args).filter((key) => key.endsWith("Id"))).toEqual([])
+						expect(args).toEqual({ provider, secret: "secret-0f1e2d3c4b5a" })
+						s.emitted(StepEvents.ChangedSaving({ isSaving: true }))
+						s.resolve(SaveCostCredential, { _tag: "SucceededSave" })
+						s.emitted(
+							StepEvents.ChangedSaving({ isSaving: false }),
+							StepEvents.Added({
+								title: `${COST_PROVIDERS[provider].name} added`,
+								description: "The first sync runs within a few minutes.",
+							}),
+						)
+					}),
+				),
+			).resolves.toBeUndefined()
+		},
+	)
+
 	it("a saved key is sent trimmed; a refusal stays under the field until the key changes", async () => {
 		await expect(
 			run(
