@@ -6,7 +6,7 @@ import { CopyButton } from "@maple/views/kit/CopyButton"
 import { Popover, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Popover"
 import { HStack } from "@maple/views/kit/Stack"
 
-// A failed tile's "Details" (Effect UI), as `page/dashboards/kit/error-details`: the card clamps the
+// A failed tile's "Details" (Effect UI): the card clamps the
 // message to two lines; the full SQL or ClickHouse message lives here, with a copy button.
 
 export type ErrorDetailsOptions<M> = Readonly<{

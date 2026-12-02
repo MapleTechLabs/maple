@@ -11,7 +11,7 @@ import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { Duration, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
-import { WIDGET_CHART_TOKENS } from "../../../page/dashboards/kit/chart-tokens"
+import { WIDGET_CHART_TOKENS } from "../dashboards/kit/chart-tokens"
 import {
 	localSectionView,
 	withActiveTab,
