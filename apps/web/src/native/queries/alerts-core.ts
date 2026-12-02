@@ -35,6 +35,7 @@ import { fetchPreview, PreviewFailure } from "../../page/alerts/shared/preview"
 import { listActiveSilences } from "../../page/alerts/shared/silences"
 import { listSlos } from "../../page/alerts/shared/slo-commands"
 import { listMonitors } from "../../page/kit/uptime/commands"
+import { AlertRuleReadsTag } from "./alert-rule"
 import { SlosTag } from "./alerts"
 
 /** Every read of the org's silences; a silence write invalidates it. */
@@ -127,6 +128,8 @@ export class RulePreview extends Query.Service<RulePreview>()("maple/RulePreview
 	success: AlertRulePreviewResponse,
 	error: PreviewFailure,
 	staleTime: "1 minute",
+	// The rule page's Reload reads it again, a custom range included.
+	tags: [AlertRuleReadsTag],
 }) {
 	static readonly layer = this.toLayer(({ payload }) => fetchPreview(payload))
 }
