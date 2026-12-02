@@ -5,6 +5,8 @@ import { nativeLabPage } from "../../native/lab"
 import { unsubscribeFixturePage } from "../../native/pages/onboarding/unsubscribe/fixtures"
 import { ORGS } from "../../native/kit/org-switcher-fixtures"
 import { currentRegion } from "../../platform/region"
+import { ClerkCardPage } from "../../native/pages/onboarding/clerk/ClerkCard"
+import { clerkSignInFixturePage } from "../../native/pages/onboarding/clerk/fixtures"
 import { cliLoginFixturePage } from "../../native/pages/onboarding/cli-login/fixtures"
 import { mcpAuthorizeFixturePage } from "../../native/pages/onboarding/mcp-authorize/fixtures"
 import { Workspace } from "../../native/pages/onboarding/workspace"
@@ -74,6 +76,14 @@ const pages = {
 		userCode: "WDJB-MJHT",
 		region: currentRegion === "us" ? "eu" : "us",
 		workspace: SELF_HOSTED,
+	}),
+	"clerk-sign-in": nativeLabPage("clerk-sign-in", clerkSignInFixturePage(false), { target: null }),
+	"clerk-sign-in-preview": nativeLabPage("clerk-sign-in-preview", clerkSignInFixturePage(true), {
+		target: "/traces",
+	}),
+	"clerk-sign-up": nativeLabPage("clerk-sign-up", ClerkCardPage, {
+		component: "SignUp",
+		target: "/quick-start",
 	}),
 	"mcp-incomplete": nativeLabPage("mcp-incomplete", mcpAuthorizeFixturePage("loading", false), {
 		workspace: SELF_HOSTED,
