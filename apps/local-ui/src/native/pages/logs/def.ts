@@ -27,7 +27,7 @@ import { Clock, Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { boundsForRange, snapToMinute } from "../../../lib/time"
 import { withParams } from "../../../page/contract"
-import { logsQueryOf, paramsOf } from "../../../page/logs/query"
+import { logsQueryOf, paramsOf } from "./query"
 import { queryOf } from "../../../route"
 import { NativePageProps, pageContextOf, rangeOf } from "../../context"
 

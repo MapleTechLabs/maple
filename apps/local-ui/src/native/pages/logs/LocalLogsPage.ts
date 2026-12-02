@@ -190,8 +190,7 @@ export const LocalLogsPageNoDeps = LocalLogsDef.make({
 		ClickedWidenRange: ($) =>
 			$.run(RememberRange.make({ range: WIDEST_RANGE, hash: rangeHash($.props, WIDEST_RANGE) })),
 		ClickedClearFilters: ($) => $.run(navigate(clearedHash($.props))),
-		// Filter tweaks replace the history entry, as the Foldkit explorer's did.
-		ChangedQuery: ($, { query }) => $.run(navigate(hashFor($.props, query), true)),
+		ChangedQuery: ($, { query }) => $.run(navigate(hashFor($.props, query))),
 		OpenedLog: ($, { log, index }) =>
 			$.evolve({
 				sheetLog: log,
