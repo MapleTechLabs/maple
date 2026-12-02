@@ -13,8 +13,8 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str } from "effect"
-import { catalogEntry } from "../../../../page/integrations/catalog"
-import { diagnoseScrapeError } from "../../../../page/integrations/scrape-error-diagnosis"
+import { catalogEntry } from "../../../model/integrations/catalog"
+import { diagnoseScrapeError } from "../../../model/integrations/scrape-error-diagnosis"
 import {
 	connectionTabItem,
 	FlowColumns,

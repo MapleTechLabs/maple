@@ -33,7 +33,7 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { absenceReason } from "../../../../page/infra-integrations/planetscale/branch-selection"
+import { absenceReason } from "../../../model/infra-integrations/planetscale/branch-selection"
 import type {
 	BranchStat,
 	DatabaseList,
@@ -41,18 +41,18 @@ import type {
 	PlanetscaleStatus as Status,
 	QueryInsights,
 	TimeseriesRow,
-} from "../../../../page/infra-integrations/planetscale/data"
+} from "../../../model/infra-integrations/planetscale/data"
 import {
 	activeFilterChips,
 	applyBranchFilters,
 	toggleFilterValue,
-} from "../../../../page/infra-integrations/planetscale/filters"
+} from "../../../model/infra-integrations/planetscale/filters"
 import {
 	derivePlanetScaleSetup,
 	metricsCollectionFailing,
-} from "../../../../page/infra-integrations/planetscale/setup-steps"
-import { PROVIDERS } from "../../../../page/kit/providers"
-import { nextSort, type Sort, sortStateOf } from "../../../../page/kit/table-sort"
+} from "../../../model/infra-integrations/planetscale/setup-steps"
+import { PROVIDERS } from "../../../model/kit/providers"
+import { nextSort, type Sort, sortStateOf } from "../../../model/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraPlanetscaleDatabaseSearch } from "../../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"

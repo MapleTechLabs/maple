@@ -16,8 +16,8 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, Option } from "effect"
-import type { AccountTone, CloudflareAccount } from "../../../../page/infra-integrations/cloudflare/accounts"
-import { heroFieldChipClass } from "../../../../page/infra/kit/hero-chip"
+import type { AccountTone, CloudflareAccount } from "../../../model/infra-integrations/cloudflare/accounts"
+import { heroFieldChipClass } from "../../../model/infra/kit/hero-chip"
 import { HeroFieldChipParts } from "../../../kit/InfraIntegrationParts"
 
 /** The account menu's "All accounts" radio. */
@@ -128,18 +128,14 @@ export const AccountsStrip = <M>(
 							.class("ml-auto text-2xs tabular-nums text-foreground")
 							.children(formatPercentColumn(fraction)),
 					),
-					h.span
-						.class("block h-1 w-full overflow-hidden rounded-full bg-muted")
-						.children(
-							h.span
-								.class("block h-full rounded-full bg-foreground-subtle")
-								.attr(
-									"style",
-									styleText({
-										width: `${Math.max(fraction * 100, fraction > 0 ? 1.5 : 0)}%`,
-									}),
-								),
+					h.span.class("block h-1 w-full overflow-hidden rounded-full bg-muted").children(
+						h.span.class("block h-full rounded-full bg-foreground-subtle").attr(
+							"style",
+							styleText({
+								width: `${Math.max(fraction * 100, fraction > 0 ? 1.5 : 0)}%`,
+							}),
 						),
+					),
 					h.span
 						.class(cn("truncate font-mono text-3xs", TONE_TEXT[account.health.tone]))
 						.children(

@@ -17,8 +17,8 @@ import {
 	type FireLane,
 	headroomTone,
 } from "@maple/web-data/alerts/overview-derive"
-import { HEADROOM_FILL, HEADROOM_TEXT } from "../../../../page/alerts/shared/headroom-tone"
-import { ruleHref } from "../../../../page/kit/alert-links"
+import { HEADROOM_FILL, HEADROOM_TEXT } from "../../../model/alerts/shared/headroom-tone"
+import { ruleHref } from "../../../model/kit/alert-links"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import type { Html } from "@effect/ui/html"

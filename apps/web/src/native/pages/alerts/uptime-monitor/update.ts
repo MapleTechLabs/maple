@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The uptime monitor page's update: retries, pause and resume, Check now, the window and the charts. */
 import * as Chart from "@maple/views/charts/chart"
-import { formatMs } from "../../../../page/kit/uptime/derive"
+import { formatMs } from "../../../model/kit/uptime/derive"
 import { ShowToast } from "../../../app-requests"
 import { RefreshUptimeMonitor, RefreshUptimeStats } from "../../../queries/uptime"
 import { canManage, type UptimeMonitorDef, valueOf } from "./def"

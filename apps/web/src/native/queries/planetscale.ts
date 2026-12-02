@@ -21,7 +21,7 @@ import {
 	QueryInsights,
 	TimeseriesInput,
 	TimeseriesRow,
-} from "../../page/infra-integrations/planetscale/data"
+} from "../model/infra-integrations/planetscale/data"
 import { warehouseRead } from "./warehouse"
 
 export const PlanetscaleStatsTag = Query.Tag("planetscale/stats")

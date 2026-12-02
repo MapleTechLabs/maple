@@ -1,7 +1,7 @@
 import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
 import { Array as Arr, Record as Rec, String as Str, Option } from "effect"
-import type { MetricChart } from "../../../../page/infra-integrations/kit/metric-charts"
-import type { BucketPoint } from "../../../../page/infra-integrations/aws/data"
+import type { MetricChart } from "../../../model/infra-integrations/kit/metric-charts"
+import type { BucketPoint } from "../../../model/infra-integrations/aws/data"
 
 // The resource page's charts and tiles, read off its timeseries.
 

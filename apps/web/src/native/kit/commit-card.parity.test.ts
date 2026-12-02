@@ -4,7 +4,7 @@ import { baselineDifference } from "@maple/views/parity/baseline"
 import { Array as Arr, Cause } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
-import { type CommitDetail, type CommitFailure } from "../../page/kit/commit-card"
+import { type CommitDetail, type CommitFailure } from "../model/kit/commit-card"
 import { CommitAvatar, CommitDetailBody } from "./CommitCard"
 
 const CLOCK = { nowMs: Date.UTC(2026, 9, 1, 12), timeZone: "UTC" }

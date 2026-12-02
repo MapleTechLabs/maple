@@ -1,7 +1,7 @@
 /** The containers list's URL reading: filters, sort, the page index and the reads' args. */
 import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr, Record as Rec, Schema, String as Str } from "effect"
-import type { SortDir } from "../../../../page/kit/table-sort"
+import type { SortDir } from "../../../model/kit/table-sort"
 import type { InfraContainersSearch } from "../../../../route/search"
 
 export type Search = typeof InfraContainersSearch.Type

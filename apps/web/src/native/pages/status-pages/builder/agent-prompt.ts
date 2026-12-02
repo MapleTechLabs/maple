@@ -1,5 +1,5 @@
 import { Array as Arr } from "effect"
-import { claudeCodeCommand } from "../../../../page/kit/mcp-client-config"
+import { claudeCodeCommand } from "../../../model/kit/mcp-client-config"
 
 // `/status-pages/new?setup=agent`: the prompt a coding agent follows to set a status page up
 // through the Maple MCP, or in the repo's Terraform or Alchemy code.

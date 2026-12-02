@@ -28,8 +28,8 @@ import {
 	gcpLogState,
 	gcpMetricsState,
 	gcpScopeLabel,
-} from "../../../../page/infra-integrations/gcp/connector-state"
-import { gcpInfraHref, gcpLogsHref } from "../../../../page/infra-integrations/gcp/integration/update-gcp"
+} from "../../../model/infra-integrations/gcp/connector-state"
+import { gcpInfraHref, gcpLogsHref } from "../../../model/infra-integrations/gcp/integration/update-gcp"
 import { FeatureList } from "../../../kit/FeatureList"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import {

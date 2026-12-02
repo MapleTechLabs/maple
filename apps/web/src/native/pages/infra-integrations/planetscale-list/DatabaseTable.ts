@@ -13,16 +13,16 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
-import { formatWholePercent } from "../../../../page/infra/kit/format"
-import type { DatabaseStat } from "../../../../page/infra-integrations/planetscale/data"
+import { formatWholePercent } from "../../../model/infra/kit/format"
+import type { DatabaseStat } from "../../../model/infra-integrations/planetscale/data"
 import type { SortKey } from "./sort"
 import {
 	abnormalState,
 	lagClass,
 	MISSING,
 	utilizationClass,
-} from "../../../../page/infra-integrations/planetscale/metrics"
-import { type Sort, sortRowsByField } from "../../../../page/kit/table-sort"
+} from "../../../model/infra-integrations/planetscale/metrics"
+import { type Sort, sortRowsByField } from "../../../model/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable, DataTableEmpty, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
 

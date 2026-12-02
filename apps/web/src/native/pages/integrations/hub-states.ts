@@ -1,8 +1,8 @@
 /** The integrations hub's states: the parity test, the scene fixtures and the lab draw them. */
 import * as Policy from "@maple/domain/policy"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import type { HubFilter } from "../../../page/integrations/catalog"
-import type { Statuses } from "../../../page/integrations/model"
+import type { HubFilter } from "../../model/integrations/catalog"
+import type { Statuses } from "../../model/integrations/model"
 import { ABSENT, dataSource, LINEAR_CONNECTED, PROMETHEUS_TARGET } from "./fixture-data"
 
 type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }>

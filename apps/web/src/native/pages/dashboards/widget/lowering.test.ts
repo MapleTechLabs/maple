@@ -15,7 +15,7 @@ import {
 	validationErrorOf,
 	type Widget,
 } from "./lowering"
-import { withRootOnly } from "../../../../page/kit/query-builder/change"
+import { withRootOnly } from "../../../model/kit/query-builder/change"
 import { EDITOR_BOARD } from "../widget-states"
 import { rawSqlDataSourceOf } from "./raw-sql"
 import { storedOf } from "./widget.testing"

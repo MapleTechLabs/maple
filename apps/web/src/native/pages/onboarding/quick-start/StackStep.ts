@@ -14,7 +14,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { eyebrowVariants } from "@maple/views/ui/eyebrow"
 import { Array as Arr, String as Str } from "effect"
-import { ONBOARDING_INTENTS } from "../../../../page/onboarding/onboarding-intent"
+import { ONBOARDING_INTENTS } from "../../../model/onboarding/onboarding-intent"
 import {
 	filledSurfaces,
 	searchLanguages,
@@ -22,8 +22,8 @@ import {
 	STACK_PLATFORM_IDS,
 	STACK_PLATFORMS,
 	type StackItem,
-} from "../../../../page/onboarding/onboarding-stack"
-import type { QuickStartState } from "../../../../page/onboarding/quick-start-state"
+} from "../../../model/onboarding/onboarding-stack"
+import type { QuickStartState } from "../../../model/onboarding/quick-start-state"
 import { PixelGlyph, type PixelGlyphName } from "../../../kit/OptionCard"
 import { QuickStartMessage } from "./messages"
 import { STEP_BODY_CLASS, StepFooter } from "./Shell"

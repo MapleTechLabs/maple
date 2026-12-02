@@ -5,7 +5,7 @@ import type { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AsyncResult } from "effect/reactivity"
-import { hasBringYourOwnCloudAddOn } from "../../../../page/kit/billing/plan-gating"
+import { hasBringYourOwnCloudAddOn } from "../../../model/kit/billing/plan-gating"
 import {
 	resolveActiveSettingsTab,
 	type SettingsTab,

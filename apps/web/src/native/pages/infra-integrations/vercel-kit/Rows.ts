@@ -5,7 +5,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Pressable } from "@maple/views/kit/Pressable"
-import { ROW_CLASS } from "../../../../page/infra-integrations/vercel/view-parts"
+import { ROW_CLASS } from "../../../model/infra-integrations/vercel/view-parts"
 import { ROW_LINK_CLASS } from "../../../kit/DataTable"
 
 /** A row that narrows the page to its value when clicked: whether it is the picked one, and its Message. */

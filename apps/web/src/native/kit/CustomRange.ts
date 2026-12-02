@@ -17,7 +17,7 @@ import {
 	init as initRange,
 	Model as RangeModel,
 	shownMonth,
-} from "../../page/kit/custom-range"
+} from "../model/kit/custom-range"
 
 // The time range picker's custom tab (Effect UI), as `page/kit/custom-range` and its view: a
 // two-month range calendar (en-US, rdp-* classes) and two time inputs in the zone's wall clock.

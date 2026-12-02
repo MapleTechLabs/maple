@@ -11,7 +11,7 @@ import {
 } from "@maple/views/kit/filters/FilterSections"
 import { RangeHistogramEvent } from "@maple/views/kit/filters/RangeHistogram"
 import { Duration, Effect, Schema } from "effect"
-import { VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
+import { VirtualWindow } from "../../../model/agent-sessions/kit/virtualize"
 import { ListFacet } from "./schemas"
 import { RangeKey } from "./schemas"
 import { AgentSessionsSearch } from "../../../../route/search"

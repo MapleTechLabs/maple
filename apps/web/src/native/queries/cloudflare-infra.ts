@@ -25,7 +25,7 @@ import {
 	WorkerRow,
 	ZoneBucket,
 	ZoneRow,
-} from "../../page/infra-integrations/cloudflare/data"
+} from "../model/infra-integrations/cloudflare/data"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead } from "./warehouse"

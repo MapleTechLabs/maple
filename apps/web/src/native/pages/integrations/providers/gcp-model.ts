@@ -13,16 +13,16 @@ import { GcpScopeType } from "@maple/primitives"
 import { FlowSpec } from "../../sources/connect/flow"
 import { GcpLogRuntime } from "@maple/primitives"
 import { Array as Arr, Option, Schema } from "effect"
-import { gcpLogFilterChoice } from "../../../../page/infra-integrations/gcp/connector-state"
-import { flagsOf } from "../../../../page/infra-integrations/gcp/integration/gcp-configure"
+import { gcpLogFilterChoice } from "../../../model/infra-integrations/gcp/connector-state"
+import { flagsOf } from "../../../model/infra-integrations/gcp/integration/gcp-configure"
 import {
 	ApplyOpened,
 	Capability,
 	GcpFlags,
 	LogFilterDraft,
 	SetupMethod,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
-import { RemovedConnector } from "../../../../page/infra-integrations/gcp/integration/gcp-schema"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
+import { RemovedConnector } from "../../../model/infra-integrations/gcp/integration/gcp-schema"
 import { TimeWindow } from "../../../../data/time-range"
 
 export const GcpConfigure = Schema.Struct({

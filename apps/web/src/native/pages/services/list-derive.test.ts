@@ -11,7 +11,7 @@ import {
 	serviceHealthRowKey,
 } from "./list-derive"
 import type { ServiceRow } from "./list-data"
-import type { HealthIncident } from "../../../page/kit/service-health"
+import type { HealthIncident } from "../../model/kit/service-health"
 
 const service = (serviceName: string): ServiceRow => ({
 	serviceName,

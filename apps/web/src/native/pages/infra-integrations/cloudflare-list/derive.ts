@@ -1,13 +1,10 @@
 /** The Cloudflare list's derived data (as the Foldkit `cloudflare/list/derive`): rows, scopes, account shares. */
-import {
-	type CloudflareAccount,
-	zoneAccountIds,
-} from "../../../../page/infra-integrations/cloudflare/accounts"
+import { type CloudflareAccount, zoneAccountIds } from "../../../model/infra-integrations/cloudflare/accounts"
 import {
 	type CloudflareView,
 	mergeWorkerRows,
 	type WorkerListRow,
-} from "../../../../page/infra-integrations/cloudflare/list-model"
+} from "../../../model/infra-integrations/cloudflare/list-model"
 import { CLOUDFLARE_VIEWS } from "../../../../route/search"
 import type {
 	PlatformResources,
@@ -15,7 +12,7 @@ import type {
 	WorkerRow,
 	ZoneBucket,
 	ZoneRow,
-} from "../../../../page/infra-integrations/cloudflare/data"
+} from "../../../model/infra-integrations/cloudflare/data"
 import type { CloudflareSearch } from "./def"
 import { Array as Arr, String as Str, Option } from "effect"
 

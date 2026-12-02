@@ -38,7 +38,7 @@ import type { RangeUnit } from "@maple/views/ui/filters/range-format"
 import type { RangeBucket } from "@maple/views/ui/filters/range-distribution"
 import { Array as Arr, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { DetectedModel } from "../../../../page/agent-sessions/kit/detected-models"
+import type { DetectedModel } from "../../../model/agent-sessions/kit/detected-models"
 import {
 	evaluationOf,
 	evaluationOptionKey,

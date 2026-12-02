@@ -29,7 +29,7 @@ import {
 	gridPages,
 	toEntries,
 } from "./browse-derive"
-import { listKeyAction, listKeys } from "../../../page/kit/list-keys"
+import { listKeyAction, listKeys } from "../../model/kit/list-keys"
 import { AppRoute, hrefOf } from "../../../route"
 import { MetricsSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
@@ -38,8 +38,8 @@ import { DashboardPage } from "../../kit/DashboardPage"
 import { ListToolbar } from "../../kit/ListToolbar"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
-import { PRESET_VALUES } from "../../../page/kit/time-range-picker"
-import type { PresetValue } from "../../../page/kit/time-controls"
+import { PRESET_VALUES } from "../../model/kit/time-range-picker"
+import type { PresetValue } from "../../model/kit/time-controls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { savedViewsLayers, SavedViewsEvents, SavedViewsNoDeps } from "../../kit/SavedViews"
 import {

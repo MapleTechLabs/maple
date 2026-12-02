@@ -25,8 +25,8 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { isExcluded } from "../../../../page/infra-integrations/planetscale/branch-selection"
-import { parsePatternList } from "../../../../page/infra-integrations/planetscale/integration/planetscale"
+import { isExcluded } from "../../../model/infra-integrations/planetscale/branch-selection"
+import { parsePatternList } from "../../../model/infra-integrations/planetscale/integration/planetscale"
 import {
 	type BranchField,
 	PlanetscaleCardMessage as Msg,

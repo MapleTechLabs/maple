@@ -25,12 +25,12 @@ import {
 	settingsPatch,
 	stoppedByDraft,
 	type VercelDraft,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+} from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import {
 	VercelConfigureTarget,
 	VercelDraftSchema,
 	VercelSignal,
-} from "../../../../page/infra-integrations/vercel/integration/vercel-schema"
+} from "../../../model/infra-integrations/vercel/integration/vercel-schema"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 
 export const VercelConfigure = Schema.Struct({

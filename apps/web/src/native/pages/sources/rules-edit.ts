@@ -6,7 +6,7 @@ import {
 	isExpiryChoice,
 	MAX_ATTRIBUTES,
 	type Model as RulesModel,
-} from "../../../page/sources/kit/rules"
+} from "../../model/sources/kit/rules"
 
 const isMode = Schema.is(SourceAttributeMode)
 

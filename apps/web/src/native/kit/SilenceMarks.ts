@@ -6,7 +6,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Typography } from "@maple/views/kit/Typography"
-import { endsAtMs, formatSilenceTime } from "../../page/alerts/shared/silences"
+import { endsAtMs, formatSilenceTime } from "../model/alerts/shared/silences"
 
 // What the alerts pages show of silences (Effect UI), as `page/alerts/shared/silence-view`.
 

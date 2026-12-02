@@ -12,7 +12,7 @@ import type { TriggerAttributes } from "@maple/views/kit/TooltipTrigger"
 import type { IconName } from "@maple/views/ui/icon"
 import { hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import { type DetectedModel, modelTitle } from "../../../page/agent-sessions/kit/detected-models"
+import { type DetectedModel, modelTitle } from "../../model/agent-sessions/kit/detected-models"
 
 /** The "+N" after a first name: a chip with a hover state, naming the hidden rest on hover. */
 export const MoreChip = <M>(

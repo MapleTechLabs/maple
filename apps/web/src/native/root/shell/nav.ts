@@ -1,7 +1,7 @@
-import { KUBERNETES_ROOT, KUBERNETES_VIEWS } from "../../../page/infra/kubernetes/views"
+import { KUBERNETES_ROOT, KUBERNETES_VIEWS } from "../../model/infra/kubernetes/views"
 import { Schema, Array as Arr, String as Str } from "effect"
 import type { IconName } from "@maple/views/ui/icon"
-import { PROVIDERS } from "../../../page/kit/providers"
+import { PROVIDERS } from "../../model/kit/providers"
 
 // The sidebar's nav tree and helpers, with generated icon names.
 

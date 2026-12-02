@@ -5,8 +5,8 @@ import { UiSchema } from "@effect/ui"
 import { type ChatConnectorId, ChatWorkspaceId } from "@maple/primitives"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
-import { chatConnectorOf, integrationOfSearch } from "../../../../page/integrations/catalog"
-import { ChatFeatureFlag } from "../../../../page/integrations/chat"
+import { chatConnectorOf, integrationOfSearch } from "../../../model/integrations/catalog"
+import { ChatFeatureFlag } from "../../../model/integrations/chat"
 import type { ProviderCardProps } from "../detail/provider-card"
 
 export const ChatCardMessage = UiSchema.TaggedEnum({

@@ -228,5 +228,5 @@ export class KnownServices extends Query.Service<KnownServices>()("maple/Investi
 	success: Schema.Array(Schema.String),
 	staleTime: "5 minutes",
 }) {
-	static readonly layer = this.toLayer(() => loadKnownServices)
+	static readonly layer = this.toLayer(({ orgId }) => loadKnownServices(orgId))
 }

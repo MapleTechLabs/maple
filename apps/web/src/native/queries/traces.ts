@@ -3,7 +3,7 @@
 /**
  * The traces pages' reads: the list (facets, paged rows), the advanced filter's span attribute
  * keys, and one trace (its hierarchy, span events, log count, product events and replay). Each
- * warehouse read goes through `ReadCache` under the key the Foldkit traces pages built, so a
+ * warehouse read goes through the app's query cache, so a
  * hovered link and the investigation chips share it.
  */
 import { Command, Query } from "@effect/ui"
@@ -23,11 +23,9 @@ import {
 	type Trace,
 } from "@maple/web-data/warehouse/traces"
 import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { TracesSearch } from "../../route/search"
-import { autocompleteLookup, LookupNames } from "../../page/kit/autocomplete-lookups"
-import { cachedRead } from "./define"
+import { autocompleteLookup, LookupNames } from "../model/kit/autocomplete-lookups"
 import { LogsWindowArgs, ResolvedLogsWindow } from "./logs-list"
 import { warehouseRead } from "./warehouse"
 
@@ -165,20 +163,13 @@ const toRow = (trace: Trace): TraceRow => ({
 export const TracesFacetsArgs = Schema.Struct({ orgId: Schema.String, window: TimeWindow })
 export type TracesFacetsArgs = typeof TracesFacetsArgs.Type
 
-export const tracesFacetsRead = cachedRead({
-	operation: "getTracesFacets",
-	idleTtlMs: IdleTtl.tracesFacets,
-	schema: TracesFacets,
-	orgId: (args: TracesFacetsArgs) => args.orgId,
-	input: (args: TracesFacetsArgs) => ({ data: args.window }),
-	load: ({ window }: TracesFacetsArgs) =>
-		warehouseRead(
-			Effect.map(
-				getTracesFacets({ data: { startTime: window.startTime, endTime: window.endTime } }),
-				(response) => response.data,
-			),
+export const tracesFacetsRead = ({ window }: TracesFacetsArgs) =>
+	warehouseRead(
+		Effect.map(
+			getTracesFacets({ data: { startTime: window.startTime, endTime: window.endTime } }),
+			(response) => response.data,
 		),
-})
+	)
 
 /** The rail's facets over the window; Reload leaves them, as the Foldkit page did. */
 export class ReadTracesFacets extends Query.Service<ReadTracesFacets>()("maple/ReadTracesFacets", {
@@ -187,7 +178,7 @@ export class ReadTracesFacets extends Query.Service<ReadTracesFacets>()("maple/R
 	error: LoadFailure,
 	staleTime: "30 seconds",
 }) {
-	static readonly layer = this.toLayer(tracesFacetsRead.fetcher)
+	static readonly layer = this.toLayer(tracesFacetsRead)
 }
 
 export const ListTracesArgs = Schema.Struct({
@@ -283,15 +274,8 @@ export const HierarchyArgs = Schema.Struct({
 export type HierarchyArgs = typeof HierarchyArgs.Type
 
 /** The span hierarchy, keyed as the investigation's trace chips key it. */
-export const spanHierarchyRead = cachedRead({
-	operation: "getSpanHierarchy",
-	idleTtlMs: IdleTtl.spanHierarchy,
-	schema: TraceData,
-	orgId: (args: HierarchyArgs) => args.orgId,
-	input: ({ traceId, timestamp }: HierarchyArgs) => ({ data: { traceId, timestamp } }),
-	load: ({ traceId, timestamp }: HierarchyArgs) =>
-		warehouseRead(getSpanHierarchy({ data: { traceId, timestamp } })),
-})
+export const spanHierarchyRead = ({ traceId, timestamp }: HierarchyArgs) =>
+	warehouseRead(getSpanHierarchy({ data: { traceId, timestamp } }))
 
 export class ReadSpanHierarchy extends Query.Service<ReadSpanHierarchy>()("maple/ReadSpanHierarchy", {
 	args: HierarchyArgs,
@@ -300,7 +284,7 @@ export class ReadSpanHierarchy extends Query.Service<ReadSpanHierarchy>()("maple
 	staleTime: "1 minute",
 	tags: [TracesTag],
 }) {
-	static readonly layer = this.toLayer(spanHierarchyRead.fetcher)
+	static readonly layer = this.toLayer(spanHierarchyRead)
 }
 
 export const SpanEventsArgs = Schema.Struct({
@@ -313,17 +297,8 @@ export type SpanEventsArgs = typeof SpanEventsArgs.Type
 
 const dataOf = <A extends { readonly orgId: string }>({ orgId: _orgId, ...data }: A) => data
 
-export const spanEventsRead = cachedRead({
-	operation: "getTraceSpanEvents",
-	idleTtlMs: IdleTtl.traceSpanEvents,
-	schema: SpanEvents,
-	orgId: (args: SpanEventsArgs) => args.orgId,
-	input: (args: SpanEventsArgs) => ({ data: dataOf(args) }),
-	load: (args: SpanEventsArgs) =>
-		warehouseRead(
-			Effect.map(getTraceSpanEvents({ data: dataOf(args) }), (events) => Rec.fromEntries(events)),
-		),
-})
+export const spanEventsRead = (args: SpanEventsArgs) =>
+	warehouseRead(Effect.map(getTraceSpanEvents({ data: dataOf(args) }), (events) => Rec.fromEntries(events)))
 
 export class ReadTraceSpanEvents extends Query.Service<ReadTraceSpanEvents>()("maple/ReadTraceSpanEvents", {
 	args: SpanEventsArgs,
@@ -331,7 +306,7 @@ export class ReadTraceSpanEvents extends Query.Service<ReadTraceSpanEvents>()("m
 	error: LoadFailure,
 	staleTime: "1 minute",
 }) {
-	static readonly layer = this.toLayer(spanEventsRead.fetcher)
+	static readonly layer = this.toLayer(spanEventsRead)
 }
 
 /** A correlation read: the trace's span window plus 5 minutes either side, 15 s-snapped. */
@@ -343,17 +318,10 @@ export const CorrelationArgs = Schema.Struct({
 })
 export type CorrelationArgs = typeof CorrelationArgs.Type
 
-export const logsCountRead = cachedRead({
-	operation: "getLogsCount",
-	idleTtlMs: IdleTtl.logsCount,
-	schema: Schema.Number,
-	orgId: (args: CorrelationArgs) => args.orgId,
-	input: (args: CorrelationArgs) => ({ data: dataOf(args) }),
-	load: (args: CorrelationArgs) =>
-		warehouseRead(
-			Effect.map(getLogsCount({ data: dataOf(args) }), (response) => response.data[0]?.total ?? 0),
-		),
-})
+export const logsCountRead = (args: CorrelationArgs) =>
+	warehouseRead(
+		Effect.map(getLogsCount({ data: dataOf(args) }), (response) => response.data[0]?.total ?? 0),
+	)
 
 export class ReadTraceLogsCount extends Query.Service<ReadTraceLogsCount>()("maple/ReadTraceLogsCount", {
 	args: CorrelationArgs,
@@ -361,30 +329,23 @@ export class ReadTraceLogsCount extends Query.Service<ReadTraceLogsCount>()("map
 	error: LoadFailure,
 	staleTime: "1 minute",
 }) {
-	static readonly layer = this.toLayer(logsCountRead.fetcher)
+	static readonly layer = this.toLayer(logsCountRead)
 }
 
-export const productEventsRead = cachedRead({
-	operation: "productEventsForTrace",
-	idleTtlMs: IdleTtl.productEventsForTrace,
-	schema: Schema.Array(ProductEvent),
-	orgId: (args: CorrelationArgs) => args.orgId,
-	input: (args: CorrelationArgs) => ({ data: dataOf(args) }),
-	load: (args: CorrelationArgs) =>
-		warehouseRead(
-			Effect.map(getProductEventsForTrace({ data: dataOf(args) }), (response) =>
-				Arr.map(response.data, (event): ProductEvent => ({
-					eventName: event.eventName,
-					spanId: event.spanId,
-					serviceName: event.serviceName,
-					userId: event.userId,
-					groupId: event.groupId,
-					visitorId: event.visitorId,
-					attributes: event.attributes,
-				})),
-			),
+export const productEventsRead = (args: CorrelationArgs) =>
+	warehouseRead(
+		Effect.map(getProductEventsForTrace({ data: dataOf(args) }), (response) =>
+			Arr.map(response.data, (event): ProductEvent => ({
+				eventName: event.eventName,
+				spanId: event.spanId,
+				serviceName: event.serviceName,
+				userId: event.userId,
+				groupId: event.groupId,
+				visitorId: event.visitorId,
+				attributes: event.attributes,
+			})),
 		),
-})
+	)
 
 export class ReadTraceProductEvents extends Query.Service<ReadTraceProductEvents>()(
 	"maple/ReadTraceProductEvents",
@@ -395,26 +356,19 @@ export class ReadTraceProductEvents extends Query.Service<ReadTraceProductEvents
 		staleTime: "1 minute",
 	},
 ) {
-	static readonly layer = this.toLayer(productEventsRead.fetcher)
+	static readonly layer = this.toLayer(productEventsRead)
 }
 
 export const ReplayArgs = Schema.Struct({ orgId: Schema.String, traceId: TraceId })
 export type ReplayArgs = typeof ReplayArgs.Type
 
-export const replayRead = cachedRead({
-	operation: "getReplaysForTrace",
-	idleTtlMs: IdleTtl.replaysForTrace,
-	schema: Schema.NullOr(Schema.String),
-	orgId: (args: ReplayArgs) => args.orgId,
-	input: ({ traceId }: ReplayArgs) => ({ data: { traceId } }),
-	load: ({ traceId }: ReplayArgs) =>
-		warehouseRead(
-			Effect.map(
-				getReplaysForTrace({ data: { traceId } }),
-				(response) => response.data[0]?.sessionId ?? null,
-			),
+export const replayRead = ({ traceId }: ReplayArgs) =>
+	warehouseRead(
+		Effect.map(
+			getReplaysForTrace({ data: { traceId } }),
+			(response) => response.data[0]?.sessionId ?? null,
 		),
-})
+	)
 
 /** The first session that observed the trace, if any. */
 export class ReadTraceReplay extends Query.Service<ReadTraceReplay>()("maple/ReadTraceReplay", {
@@ -423,7 +377,7 @@ export class ReadTraceReplay extends Query.Service<ReadTraceReplay>()("maple/Rea
 	error: LoadFailure,
 	staleTime: "1 minute",
 }) {
-	static readonly layer = this.toLayer(replayRead.fetcher)
+	static readonly layer = this.toLayer(replayRead)
 }
 
 /** The clock at entry, for "16m ago": read once per page. */

@@ -32,9 +32,9 @@ import {
 	Form,
 	isFormPending,
 	SavedView,
-} from "../../page/kit/saved-views/model"
-import type { Explorer } from "../../page/kit/saved-views/state"
-import { ITEM, viewItem } from "../../page/kit/saved-views/update"
+} from "../model/kit/saved-views/model"
+import type { Explorer } from "../model/kit/saved-views/state"
+import { ITEM, viewItem } from "../model/kit/saved-views/update"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 
 // The Views control an explorer embeds (Effect UI), as `page/kit/saved-views`: the toolbar button,

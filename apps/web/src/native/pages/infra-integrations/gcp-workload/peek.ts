@@ -2,10 +2,10 @@ import {
 	gcpStatementTextPrefix,
 	type GcpStatement,
 	type GcpTracedStatement,
-} from "../../../../page/infra-integrations/gcp/cloud-sql-signals"
+} from "../../../model/infra-integrations/gcp/cloud-sql-signals"
 import type { TimeWindow } from "../../../../data/time-range"
 import { AppRoute, hrefOf } from "../../../../route"
-import type { StatementSpansInput } from "../../../../page/infra-integrations/gcp/data"
+import type { StatementSpansInput } from "../../../model/infra-integrations/gcp/data"
 import { Option, Array as Arr } from "effect"
 
 // The query peek's subject: the statement `search.peek` names, where it sits in the table and what

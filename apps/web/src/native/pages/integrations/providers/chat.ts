@@ -14,20 +14,20 @@ import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { chatManifestOf } from "../../../../page/integrations/catalog"
+import { chatManifestOf } from "../../../model/integrations/catalog"
 import {
 	type ChatCardModel,
 	ChatCardModel as ChatCardModelSchema,
 	connectorStatusOf,
 	initChatCard,
 	savedChatFeatures,
-} from "../../../../page/integrations/chat"
-import { disconnectSpec } from "../../../../page/integrations/disconnect"
+} from "../../../model/integrations/chat"
+import { disconnectSpec } from "../../../model/integrations/disconnect"
 import {
 	completedSwitches,
 	initFeatureSwitches,
 	toggledSwitches,
-} from "../../../../page/integrations/feature-switches"
+} from "../../../model/integrations/feature-switches"
 import { ChatConnectors } from "../../../queries/integrations"
 import { TrackIntegration } from "../detail/detail-commands"
 import { type ProviderCardEvent, ProviderCardEvents, ProviderCardProps } from "../detail/provider-card"

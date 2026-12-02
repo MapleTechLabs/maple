@@ -2,18 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The metrics explorer's reads: the resolved window, the catalog and table list, the type counts and
- * the grid's sparklines. Each warehouse read goes through `ReadCache` under the key the Foldkit
- * metrics page built, so a hovered link warms it.
+ * the grid's sparklines. Each warehouse read goes through the app's query cache, so a hovered link warms it.
  */
 import { Query } from "@effect/ui"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getMetricSparklines, getMetricsSummary, listMetrics } from "@maple/web-data/warehouse/metrics"
 import { Clock, Effect, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { MetricRow } from "../pages/metrics/shared"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** Every metrics read; Try again and Reload invalidate it. */
@@ -70,15 +67,8 @@ export type ListMetricsArgs = typeof ListMetricsArgs.Type
 export const MetricsCatalog = Schema.Array(MetricRow)
 export type MetricsCatalog = typeof MetricsCatalog.Type
 
-export const metricsListRead = cachedRead({
-	operation: "listMetrics",
-	idleTtlMs: IdleTtl.listMetrics,
-	schema: MetricsCatalog,
-	orgId: (args: ListMetricsArgs) => args.orgId,
-	input: (args: ListMetricsArgs) => ({ data: dataOf(args) }),
-	load: (args: ListMetricsArgs) =>
-		warehouseRead(Effect.map(listMetrics({ data: dataOf(args) }), (response) => response.data)),
-})
+export const metricsListRead = (args: ListMetricsArgs) =>
+	warehouseRead(Effect.map(listMetrics({ data: dataOf(args) }), (response) => response.data))
 
 /** The grid's catalog (limit 500) and the table's list (one row past its page). */
 export class ListMetrics extends Query.Service<ListMetrics>()("maple/ListMetrics", {
@@ -88,7 +78,7 @@ export class ListMetrics extends Query.Service<ListMetrics>()("maple/ListMetrics
 	staleTime: "30 seconds",
 	tags: [MetricsTag],
 }) {
-	static readonly layer = this.toLayer(metricsListRead.fetcher)
+	static readonly layer = this.toLayer(metricsListRead)
 }
 
 export const MetricsSummaryRow = Schema.Struct({
@@ -107,15 +97,8 @@ export type SummaryArgs = typeof SummaryArgs.Type
 
 const MetricsSummary = Schema.Array(MetricsSummaryRow)
 
-export const metricsSummaryRead = cachedRead({
-	operation: "getMetricsSummary",
-	idleTtlMs: IdleTtl.metricsSummary,
-	schema: MetricsSummary,
-	orgId: (args: SummaryArgs) => args.orgId,
-	input: (args: SummaryArgs) => ({ data: dataOf(args) }),
-	load: (args: SummaryArgs) =>
-		warehouseRead(Effect.map(getMetricsSummary({ data: dataOf(args) }), (response) => response.data)),
-})
+export const metricsSummaryRead = (args: SummaryArgs) =>
+	warehouseRead(Effect.map(getMetricsSummary({ data: dataOf(args) }), (response) => response.data))
 
 /** The type filter's counts. */
 export class GetMetricsSummary extends Query.Service<GetMetricsSummary>()("maple/GetMetricsSummary", {
@@ -125,7 +108,7 @@ export class GetMetricsSummary extends Query.Service<GetMetricsSummary>()("maple
 	staleTime: "30 seconds",
 	tags: [MetricsTag],
 }) {
-	static readonly layer = this.toLayer(metricsSummaryRead.fetcher)
+	static readonly layer = this.toLayer(metricsSummaryRead)
 }
 
 export const SparklinePoint = Schema.Struct({
@@ -150,15 +133,8 @@ export const SparklinesArgs = Schema.Struct({
 })
 export type SparklinesArgs = typeof SparklinesArgs.Type
 
-export const metricSparklinesRead = cachedRead({
-	operation: "getMetricSparklines",
-	idleTtlMs: IdleTtl.metricSparklines,
-	schema: SparklineSeries,
-	orgId: (args: SparklinesArgs) => args.orgId,
-	input: (args: SparklinesArgs) => ({ data: dataOf(args) }),
-	load: (args: SparklinesArgs) =>
-		warehouseRead(Effect.map(getMetricSparklines({ data: dataOf(args) }), (response) => response.data)),
-})
+export const metricSparklinesRead = (args: SparklinesArgs) =>
+	warehouseRead(Effect.map(getMetricSparklines({ data: dataOf(args) }), (response) => response.data))
 
 /** One grid page's sparklines for one metric type: points by metric name. */
 export class GetMetricSparklines extends Query.Service<GetMetricSparklines>()("maple/GetMetricSparklines", {
@@ -168,5 +144,5 @@ export class GetMetricSparklines extends Query.Service<GetMetricSparklines>()("m
 	staleTime: "30 seconds",
 	tags: [MetricsTag],
 }) {
-	static readonly layer = this.toLayer(metricSparklinesRead.fetcher)
+	static readonly layer = this.toLayer(metricSparklinesRead)
 }

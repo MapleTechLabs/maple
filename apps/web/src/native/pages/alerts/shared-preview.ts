@@ -8,7 +8,7 @@ import {
 	type PreviewFailure,
 	type PreviewState,
 	seriesFailureMessage,
-} from "../../../page/alerts/shared/preview"
+} from "../../model/alerts/shared/preview"
 
 /** The preview's state; `hasPayload` false means the rule is not previewable, `issue` says why. */
 export const previewResultState = (

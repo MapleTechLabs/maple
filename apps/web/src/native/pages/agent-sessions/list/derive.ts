@@ -7,7 +7,7 @@ import type { Types } from "effect"
 import type { TimeWindow } from "../../../../data/time-range"
 import type { AgentSessionsSearch } from "../../../../route/search"
 import type { RangeKey, SessionRow } from "./schemas"
-import { urlSortPatch } from "../../../../page/kit/table-sort"
+import { urlSortPatch } from "../../../model/kit/table-sort"
 
 export type Search = typeof AgentSessionsSearch.Type
 

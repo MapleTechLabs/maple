@@ -10,9 +10,9 @@ import {
 	DEFAULT_WIDGET_WIDTH_PX,
 	maxDataPointsForWidth,
 	toPanelType,
-} from "../../../../page/dashboards/kit/chart-registry"
-import { type OptionsSlots, planVariablesOf } from "../../../../page/dashboards/kit/variables"
-import { planWidget, type WidgetGate } from "../../../../page/dashboards/kit/widget-data"
+} from "../../../model/dashboards/kit/chart-registry"
+import { type OptionsSlots, planVariablesOf } from "../../../model/dashboards/kit/variables"
+import { planWidget, type WidgetGate } from "../../../model/dashboards/kit/widget-data"
 import { timeRangeFromSearch, variableValuesFromSearch } from "../../../../route/dashboard-controls"
 import type { TilePlan, TileSlot, ViewModel, ViewProps } from "./def"
 

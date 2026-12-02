@@ -1,0 +1,253 @@
+import { Virtualizer } from "@tanstack/virtual-core"
+import { Schema, type Stream, Array as Arr, String as Str, Option } from "effect"
+import {
+	batchedOnChange,
+	DOM_OPTIONS,
+	type Instance,
+	pageScrollerOf,
+	scrollMarginOf,
+	splitAttribute,
+	virtualizerStream,
+} from "@maple/views/lib/virtualizer"
+
+// A virtualizer over the page scroller for the agent session list, waterfall and transcript. The list
+// element carries the inputs as attributes, so the Mount sees every change without re-mounting; the window
+// comes back as a Message.
+
+const KEYS = "virtual-keys"
+
+const ESTIMATES = "virtual-estimates"
+
+const SCROLL = "virtual-scroll"
+
+export const VirtualItem = Schema.Struct({ index: Schema.Number, start: Schema.Number, end: Schema.Number })
+
+export type VirtualItem = typeof VirtualItem.Type
+
+export const VirtualWindow = Schema.Struct({
+	items: Schema.Array(VirtualItem),
+	totalSize: Schema.Number,
+	scrollMargin: Schema.Number,
+})
+
+export type VirtualWindow = typeof VirtualWindow.Type
+
+export const emptyWindow: VirtualWindow = { items: [], totalSize: 0, scrollMargin: 0 }
+
+/** A scroll the view asks for; `seq` makes a repeat of the same index a new request. */
+export type ScrollRequest = Readonly<{
+	seq: number
+	index: number
+	align: "auto" | "center"
+	reveal: boolean
+}>
+
+export type VirtualConfig = Readonly<{
+	overscan: number
+	/** Rows are measured; otherwise every row is its estimate. */
+	isMeasured: boolean
+	/** Row transforms and the container height are written here, not rendered. */
+	container?: string
+	/** The mounted rows, relative to the list element. */
+	rows: string
+	isAnimationFrameResize?: boolean
+}>
+
+const keysOf = (list: HTMLElement): ReadonlyArray<string> => splitAttribute(list, KEYS, "\n")
+
+const estimatesOf = (list: HTMLElement): ReadonlyArray<number> =>
+	Arr.map(splitAttribute(list, ESTIMATES, ","), Number)
+
+const sameItems = (
+	a: ReadonlyArray<VirtualItem>,
+	b: ReadonlyArray<VirtualItem>,
+	isIndexOnly: boolean,
+): boolean =>
+	a.length === b.length &&
+	Arr.every(
+		a,
+		(item, i) =>
+			item.index === b[i]?.index &&
+			(isIndexOnly || (item.start === b[i]?.start && item.end === b[i]?.end)),
+	)
+
+const scrollOf = (list: HTMLElement): (ScrollRequest & { raw: string }) | undefined => {
+	const raw = list.getAttribute(`data-${SCROLL}`)
+	if (raw === null) return undefined
+	const [seq, index, align, reveal] = Str.split(":")(raw)
+	return {
+		raw,
+		seq: Number(seq),
+		index: Number(index),
+		align: align === "center" ? "center" : "auto",
+		reveal: reveal === "1",
+	}
+}
+
+type State = {
+	keys: ReadonlyArray<string>
+	estimates: ReadonlyArray<number>
+	scrollMargin: number
+	last: VirtualWindow
+	lastScroll: string
+	lastSize: number
+	positions: WeakMap<HTMLElement, number>
+	isMeasuring: boolean
+}
+
+/** Writes the container's height and each row's offset straight to the DOM. */
+const applyDirect = (instance: Instance, state: State, container: HTMLElement | null) => {
+	if (container === null) return
+	const totalSize = instance.getTotalSize()
+	if (totalSize !== state.lastSize) {
+		state.lastSize = totalSize
+		container.style.height = `${totalSize}px`
+	}
+	Arr.forEach(instance.getVirtualItems(), (item) => {
+		const element = instance.elementsCache.get(item.key)
+		const next = item.start - state.scrollMargin
+		if (element === undefined || state.positions.get(element) === next) return
+		state.positions.set(element, next)
+		element.style.transform = `translate3d(0, ${next}px, 0)`
+	})
+}
+
+const windowOf = (instance: Instance, state: State, isDirect: boolean): VirtualWindow => ({
+	items: Arr.map(instance.getVirtualItems(), (item) => ({
+		index: item.index,
+		start: item.start,
+		end: item.end,
+	})),
+	totalSize: isDirect ? 0 : instance.getTotalSize(),
+	scrollMargin: state.scrollMargin,
+})
+
+const isSameWindow = (a: VirtualWindow, b: VirtualWindow, isDirect: boolean): boolean =>
+	a.totalSize === b.totalSize && a.scrollMargin === b.scrollMargin && sameItems(a.items, b.items, isDirect)
+
+const setUp = (
+	list: HTMLElement,
+	config: VirtualConfig,
+	offer: (window: VirtualWindow) => void,
+): (() => void) => {
+	const scroller = pageScrollerOf(list)
+	const container =
+		config.container === undefined ? null : list.querySelector<HTMLElement>(config.container)
+	const isDirect = container !== null
+	const state: State = {
+		keys: keysOf(list),
+		estimates: estimatesOf(list),
+		scrollMargin: scrollMarginOf(list, scroller),
+		last: emptyWindow,
+		lastScroll: "",
+		lastSize: -1,
+		positions: new WeakMap(),
+		isMeasuring: false,
+	}
+	const emit = (instance: Instance) => {
+		const next = windowOf(instance, state, isDirect)
+		if (isSameWindow(next, state.last, isDirect)) return
+		state.last = next
+		offer(next)
+	}
+	// The re-render a measurement raises is batched to a microtask; a scroll flushes.
+	const batched = batchedOnChange(state, emit)
+	const onChange = (instance: Instance, sync: boolean) => {
+		applyDirect(instance, state, container)
+		batched(instance, sync)
+	}
+	const options = () => ({
+		count: state.keys.length,
+		getItemKey: (index: number) => state.keys[index] ?? String(index),
+		getScrollElement: () => scroller,
+		estimateSize: (index: number) => state.estimates[index] ?? state.estimates[0] ?? 40,
+		overscan: config.overscan,
+		scrollMargin: state.scrollMargin,
+		useAnimationFrameWithResizeObserver: config.isAnimationFrameResize === true,
+		...DOM_OPTIONS,
+		onChange,
+	})
+	const virtualizer: Instance = new Virtualizer<HTMLElement, HTMLElement>(options())
+	const update = () => {
+		virtualizer.setOptions(options())
+		virtualizer._willUpdate()
+		onChange(virtualizer, false)
+	}
+	const measureRows = () => {
+		if (config.isMeasured) {
+			virtualizer.measureElement(null)
+			state.isMeasuring = true
+			list.querySelectorAll<HTMLElement>(config.rows).forEach((node) => {
+				const key = state.keys[Number(node.getAttribute("data-index"))]
+				if (key === undefined || virtualizer.elementsCache.get(key) !== node)
+					virtualizer.measureElement(node)
+			})
+			state.isMeasuring = false
+		}
+		applyDirect(virtualizer, state, container)
+	}
+	const requestScroll = () => {
+		const request = scrollOf(list)
+		if (request === undefined || request.raw === state.lastScroll) return
+		state.lastScroll = request.raw
+		virtualizer.scrollToIndex(request.index, { align: request.align })
+		if (!request.reveal) return
+		// The waterfall's second aim: a frame later the row exists and can say where it is.
+		requestAnimationFrame(() =>
+			Option.map(
+				Arr.findFirst(
+					Array.from(list.querySelectorAll<HTMLElement>(config.rows)),
+					(row) => row.getAttribute("data-index") === String(request.index),
+				),
+				(row) => row.scrollIntoView({ block: "center" }),
+			),
+		)
+	}
+	// One observer for the inputs and the rows: a render that changes both must re-key before it
+	// measures, or the new rows are measured under the old keys.
+	const observer = new MutationObserver((records) => {
+		const isInput = (record: MutationRecord) =>
+			record.target === list &&
+			record.type === "attributes" &&
+			record.attributeName !== `data-${SCROLL}`
+		if (Arr.some(records, isInput)) {
+			state.keys = keysOf(list)
+			state.estimates = estimatesOf(list)
+			update()
+		}
+		if (Arr.some(records, (record) => record.type === "childList")) measureRows()
+		requestScroll()
+	})
+	observer.observe(list, {
+		childList: true,
+		subtree: true,
+		attributes: true,
+		attributeFilter: [`data-${KEYS}`, `data-${ESTIMATES}`, `data-${SCROLL}`],
+	})
+	const resizes = new ResizeObserver(() => {
+		const margin = scrollMarginOf(list, scroller)
+		if (margin === state.scrollMargin) return
+		state.scrollMargin = margin
+		update()
+	})
+	resizes.observe(list)
+	resizes.observe(scroller)
+	const unmount = virtualizer._didMount()
+	virtualizer._willUpdate()
+	measureRows()
+	emit(virtualizer)
+	requestScroll()
+	return () => {
+		observer.disconnect()
+		resizes.disconnect()
+		unmount()
+	}
+}
+
+/** Runs the virtualizer for `list` while it is mounted; every window change becomes `toMessage`. */
+export const virtualize = <A>(
+	list: HTMLElement,
+	config: VirtualConfig,
+	toMessage: (window: VirtualWindow) => A,
+): Stream.Stream<A> =>
+	virtualizerStream<A>((offer) => setUp(list, config, (window) => offer(toMessage(window))))

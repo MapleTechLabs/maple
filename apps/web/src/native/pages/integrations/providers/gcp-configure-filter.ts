@@ -5,7 +5,7 @@
  * `-runtimes`: closed on its current choice; open, keep or replace an existing sink's filter, and
  * forward application output from the runtimes picked.
  */
-import { PRETTY_LINES, SUMMARY_TERM } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { PRETTY_LINES, SUMMARY_TERM } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { GcpLogRuntime } from "@maple/primitives"
 import { cn } from "@maple/ui/lib/utils"
@@ -22,16 +22,16 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
-import { GCP_LOG_RUNTIMES, gcpLogFilterChoice } from "../../../../page/infra-integrations/gcp/connector-state"
+import { GCP_LOG_RUNTIMES, gcpLogFilterChoice } from "../../../model/infra-integrations/gcp/connector-state"
 import {
 	DOCS,
 	FILTER_MODES,
 	OTEL_DOCS,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
 import {
 	filterShort,
 	runtimeLabels,
-} from "../../../../page/infra-integrations/gcp/integration/view-gcp-configure-filter"
+} from "../../../model/infra-integrations/gcp/integration/view-gcp-configure-filter"
 import { ExternalLink, GCP_LINK, LINK_BUTTON_CLASS } from "./gcp-parts"
 import { type GcpConfigure, GcpCardMessage as Msg } from "./gcp-model"
 

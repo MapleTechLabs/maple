@@ -12,7 +12,7 @@ import { CATALOG, fixtureSparklines, MANY, metricRow, SUMMARY } from "./fixture-
 import { METRICS_NOW, METRICS_WINDOW, metricsBrowseFixtureLayer, metricsBrowseFixtureProps } from "./fixtures"
 import type { MetricRow } from "./shared"
 import { MetricsBrowsePageNoDeps } from "./MetricsBrowsePage"
-import { savedView } from "../../../page/kit/saved-views/test-views"
+import { savedView } from "../../model/kit/saved-views/test-views"
 import {
 	explorerOf,
 	initSavedViews,

@@ -14,13 +14,13 @@ import {
 	formatUntil,
 	newScheduleHref,
 	scheduleHref,
-} from "../../../../page/alerts/shared/oncall-schedules"
-import { memberImageOf, memberName } from "../../../../page/alerts/shared/org-members"
-import { coverageGapsText, departedText } from "../../../../page/alerts/shared/schedule-health"
+} from "../../../model/alerts/shared/oncall-schedules"
+import { memberImageOf, memberName } from "../../../model/alerts/shared/org-members"
+import { coverageGapsText, departedText } from "../../../model/alerts/shared/schedule-health"
 import { HubMessage as Message } from "./messages"
 import { type HubState as Model, listOf } from "./state"
 import { DELETE_SCHEDULE_DIALOG_ID, scheduleMenuId } from "./def"
-import { canManageOnCall } from "../../../../page/kit/session-grants"
+import { canManageOnCall } from "../../../model/kit/session-grants"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"

@@ -11,7 +11,7 @@ import { Html } from "@effect/ui/html"
 import type { V2AwsConnection } from "@maple/domain/http/v2"
 import type { AwsConnectionId } from "@maple/primitives"
 import { Array as Arr, Clock, Option, Stream } from "effect"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
 import {
 	decodeCreateRequest,
 	METRIC_SELECTION_HINT,
@@ -20,10 +20,10 @@ import {
 	offeredModule,
 	pendingConnections,
 	selectionOf,
-} from "../../../../page/infra-integrations/aws/integration/aws"
+} from "../../../model/infra-integrations/aws/integration/aws"
 import * as Field from "@maple/views/kit/Field"
-import { isAwsStreaming } from "../../../../page/infra-integrations/aws/integration/update-aws"
-import { disconnectSpec } from "../../../../page/integrations/disconnect"
+import { isAwsStreaming } from "../../../model/infra-integrations/aws/integration/update-aws"
+import { disconnectSpec } from "../../../model/integrations/disconnect"
 import { ShowToast } from "../../../app-requests"
 import { AwsStatus } from "../../../queries/integrations"
 import { TrackIntegration } from "../detail/detail-commands"

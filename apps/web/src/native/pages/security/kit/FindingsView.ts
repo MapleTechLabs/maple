@@ -18,7 +18,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
-import { SEVERITY_FILL } from "../../../../page/kit/issue-severity"
+import { SEVERITY_FILL } from "../../../model/kit/issue-severity"
 import {
 	BUCKET_LABEL,
 	type BucketCounts,

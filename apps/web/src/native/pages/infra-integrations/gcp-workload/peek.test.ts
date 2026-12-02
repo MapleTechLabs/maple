@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest"
 import type {
 	GcpStatement,
 	GcpTracedStatement,
-} from "../../../../page/infra-integrations/gcp/cloud-sql-signals"
+} from "../../../model/infra-integrations/gcp/cloud-sql-signals"
 import { resolveQueryPeek, statementSpansInput, statementTracesHref } from "./peek"
 
 const statement = (queryHash: string, querystring: string): GcpStatement => ({

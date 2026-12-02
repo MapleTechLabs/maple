@@ -4,7 +4,7 @@
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2InvestigationCreateParams } from "@maple/domain/http/v2"
 import { formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
-import { matchersForRule } from "../../../../page/alerts/shared/silences"
+import { matchersForRule } from "../../../model/alerts/shared/silences"
 import type { FixedScope } from "../incident/derive"
 
 /** The rail's cells, as `RuleChartRail` draws them. */

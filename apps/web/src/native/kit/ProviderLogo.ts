@@ -8,7 +8,7 @@ import { ManifestGlyph } from "@maple/views/kit/ManifestGlyph"
 import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { String as Str } from "effect"
-import { brandfetchUrl, destinationProvider } from "../../page/alerts/shared/providers"
+import { brandfetchUrl, destinationProvider } from "../model/alerts/shared/providers"
 
 // `providerLogo` (Effect UI), as `page/alerts/shared/providers`: a destination's brand image, else
 // a monogram plate, else the provider's icon.

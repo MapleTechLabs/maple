@@ -7,6 +7,7 @@
  */
 import { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { Query } from "@effect/ui"
+import { readQuery } from "./define"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -28,14 +29,14 @@ import {
 } from "@maple/web-data/warehouse/services"
 import { outsideSharedBatch } from "@maple/web-data/warehouse/warehouse-services"
 import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema, Stream } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
+import type { TimeWindow } from "../../data/time-range"
 import { retrieveSetupKeys } from "../../data/ingest-keys"
-import { QuickStartState, readQuickStartState } from "../../page/onboarding/quick-start-state"
+import { QuickStartState, readQuickStartState } from "../model/onboarding/quick-start-state"
 import { liveQueryStream } from "../../data/live-query"
-import { collectionLoadFailed } from "../../page/kit/collection-load"
-import { SERVICES_FACETS, ServicesFacetsResponse } from "../../data/services-facets-probe"
+import { collectionLoadFailed } from "../model/kit/collection-load"
+import { ServicesFacetsResponse } from "../../data/services-facets-probe"
 import { MapleApiV2Client } from "../../platform/api-clients"
-import { loadSignalPresences } from "../../page/kit/signal-presence"
+import { loadSignalPresences } from "../model/kit/signal-presence"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 import {
 	SetupServiceRow,
@@ -46,7 +47,6 @@ import {
 	RefinementPoint,
 	Usage,
 } from "../pages/overview/data"
-import { cachedRead } from "./define"
 import { orgLiveQuery } from "./live"
 import { warehouseRead } from "./warehouse"
 
@@ -120,7 +120,7 @@ export class ResolveOverviewClock extends Query.Service<ResolveOverviewClock>()(
 	static readonly layer = this.toLayer(() => Clock.currentTimeMillis)
 }
 
-// --- facets and anomalies, shared with other pages through the read cache -----------------------
+// --- facets and anomalies, shared with other pages through the app's query cache -----------------------
 
 export const FacetsArgs = Schema.Struct({
 	orgId: Schema.String,
@@ -130,18 +130,11 @@ export const FacetsArgs = Schema.Struct({
 export type FacetsArgs = typeof FacetsArgs.Type
 
 /** The facets probe the shell's namespace list reads, under the key the services pages use. */
-export const overviewFacetsRead = cachedRead({
-	operation: SERVICES_FACETS,
-	idleTtlMs: IdleTtl.servicesFacets,
-	schema: ServicesFacetsResponse,
-	orgId: (args: FacetsArgs) => args.orgId,
-	input: (args: FacetsArgs) => ({ data: { startTime: args.startTime, endTime: args.endTime } }),
-	load: (args: FacetsArgs) =>
-		Effect.mapError(
-			getServicesFacets({ data: { startTime: args.startTime, endTime: args.endTime } }),
-			toLoadFailure,
-		),
-})
+export const overviewFacetsRead = (args: FacetsArgs) =>
+	Effect.mapError(
+		getServicesFacets({ data: { startTime: args.startTime, endTime: args.endTime } }),
+		toLoadFailure,
+	)
 
 export class GetOverviewFacets extends Query.Service<GetOverviewFacets>()("maple/GetOverviewFacets", {
 	args: FacetsArgs,
@@ -150,21 +143,20 @@ export class GetOverviewFacets extends Query.Service<GetOverviewFacets>()("maple
 	staleTime: "5 minutes",
 	tags: [OverviewFacetsTag],
 }) {
-	static readonly layer = this.toLayer(overviewFacetsRead.fetcher)
+	static readonly layer = this.toLayer(overviewFacetsRead)
 }
 
+/**
+ * The facets over `window` for a reader outside the overview (the shell's namespace list, the service
+ * map's environments, the chat's known services): one entry per org and window; `refresh` reads again.
+ */
+export const loadServicesFacets = (orgId: string, window: TimeWindow, refresh = false) =>
+	readQuery(GetOverviewFacets, { orgId, startTime: window.startTime, endTime: window.endTime }, refresh)
+
 /** The open anomaly counts per service, under the services list's cache key (`anomaliesKey`). */
-export const openAnomaliesRead = cachedRead({
-	operation: "anomalies.serviceCounts",
-	idleTtlMs: IdleTtl.retainedQuery,
-	schema: Schema.Array(V2AnomalyServiceCount),
-	orgId: (args: { readonly orgId: string }) => args.orgId,
-	input: () => ({ status: "open" }),
-	load: () =>
-		Effect.flatMap(Effect.service(MapleApiV2Client), (client) =>
-			client.anomalies.serviceCounts({ query: { status: "open" } }),
-		).pipe(Effect.mapBoth({ onSuccess: (response) => response.data, onFailure: toLoadFailure })),
-})
+export const openAnomaliesRead = Effect.flatMap(Effect.service(MapleApiV2Client), (client) =>
+	client.anomalies.serviceCounts({ query: { status: "open" } }),
+).pipe(Effect.mapBoth({ onSuccess: (response) => response.data, onFailure: toLoadFailure }))
 
 /** A Reload reads the counts again for every page that shares them. */
 export class ListOpenAnomalies extends Query.Service<ListOpenAnomalies>()("maple/ListOpenAnomalies", {
@@ -174,7 +166,7 @@ export class ListOpenAnomalies extends Query.Service<ListOpenAnomalies>()("maple
 	staleTime: "30 seconds",
 	tags: [OverviewTag, OverviewReadTags.Anomalies],
 }) {
-	static readonly layer = this.toLayer(openAnomaliesRead.fetcher)
+	static readonly layer = this.toLayer(() => openAnomaliesRead)
 }
 
 // --- the warehouse reads ------------------------------------------------------------------------

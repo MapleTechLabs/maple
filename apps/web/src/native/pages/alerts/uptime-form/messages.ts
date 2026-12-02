@@ -10,7 +10,7 @@ import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { trackProduct } from "../../../../data/analytics"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { saveMonitor, testMonitorConfig } from "../../../../page/kit/uptime/commands"
+import { saveMonitor, testMonitorConfig } from "../../../model/kit/uptime/commands"
 import {
 	AssertionType,
 	EveryUnit,
@@ -20,7 +20,7 @@ import {
 	RecordType,
 	ScheduleMode,
 	TextField,
-} from "../../../../page/kit/uptime/form"
+} from "../../../model/kit/uptime/form"
 import { UptimeMonitorsTag } from "../../../queries/alerts"
 
 /** The part of an "Up when" row that changed. */

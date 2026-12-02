@@ -14,8 +14,8 @@ import {
 	gcpScriptOverdue,
 	isGcpProjectId,
 	isGcpResourceNumber,
-} from "../../../../page/infra-integrations/gcp/connector-state"
-import { runConfirmed } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-derive"
+} from "../../../model/infra-integrations/gcp/connector-state"
+import { runConfirmed } from "../../../model/infra-integrations/gcp/integration/gcp-configure-derive"
 import type { FlowSpec, LiveHealth } from "../../sources/connect/flow"
 import type { GcpConfigure, GcpDraft } from "./gcp-model"
 

@@ -1,13 +1,13 @@
 import { AlertRuleId, AnomalyIncidentId, DashboardId, EndUserId, ErrorIssueId } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Schema } from "effect"
-import { defineRouteUnion } from "foldkit/route"
+import { defineTaggedUnion } from "@maple/views/data/tagged-union"
 import * as Search from "./search"
 
 const WorkloadKind = Search.InfraKubernetesWorkloadParams.fields.kind
 
 /** Every user-facing route (minus `/lab`), with its search. */
-export const AppRoute = defineRouteUnion({
+export const AppRoute = defineTaggedUnion({
 	Home: { search: Search.HomeSearch },
 	Account: { search: Search.AccountSearch },
 	CliLogin: { search: Search.CliLoginSearch },

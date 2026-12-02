@@ -19,9 +19,9 @@ import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Option, Schema } from "effect"
 import { TimeWindow } from "../../../../data/time-range"
-import { FleetRead, loadFleet, loadResources } from "../../../../page/infra-integrations/gcp/data"
-import { readLogVolume } from "../../../../page/infra-integrations/gcp/integration/gcp"
-import { LogVolume, RemovedConnector } from "../../../../page/infra-integrations/gcp/integration/gcp-schema"
+import { FleetRead, loadFleet, loadResources } from "../../../model/infra-integrations/gcp/data"
+import { readLogVolume } from "../../../model/infra-integrations/gcp/integration/gcp"
+import { LogVolume, RemovedConnector } from "../../../model/infra-integrations/gcp/integration/gcp-schema"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { GcpStatus } from "../../../queries/integrations"
 

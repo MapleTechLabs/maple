@@ -8,7 +8,7 @@ import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-serv
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Query } from "@effect/ui"
 import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
-import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../../page/dashboards/kit/widget-data"
+import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../model/dashboards/kit/widget-data"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { MetricSeen } from "../pages/dashboards/templates/data"
 import { warehouseRead } from "./warehouse"

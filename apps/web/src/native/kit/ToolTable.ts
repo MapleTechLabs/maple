@@ -10,7 +10,7 @@ import { Meter } from "@maple/views/kit/Meter"
 import { HStack } from "@maple/views/kit/Stack"
 import { SortButton } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
-import type { SortState } from "../../page/kit/table-sort"
+import type { SortState } from "../model/kit/table-sort"
 
 // The tools pages' table chrome (Effect UI), as `page/kit/tools/table`: open, mono, uppercase
 // heads and 38px rows. Each part returns its root's builder; the caller adds the children.

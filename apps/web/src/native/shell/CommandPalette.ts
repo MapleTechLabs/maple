@@ -35,7 +35,6 @@ import {
 import { PALETTE_ID } from "../root/shell/palette"
 import { type Context, shownFor } from "../root/shell/palette"
 import { PinnedDashboardRow } from "../root/shell/dashboards-shape"
-import { cachedRead } from "../queries/define"
 
 // The command palette (Effect UI), as `shell/palette`: a command dialog over an inline autocomplete of the
 // pages, dashboards, services and actions, fuzzy-searched as the Foldkit palette ranks them. The root mounts
@@ -46,15 +45,8 @@ const FacetValues = Schema.Struct({
 })
 const SERVICES_INPUT = { data: { facet: "service" as const } }
 
-/** The services facet, through the read cache under the Foldkit palette's key. */
-export const paletteServicesRead = cachedRead({
-	operation: "getTracesFacetValues",
-	idleTtlMs: 30_000,
-	schema: FacetValues,
-	orgId: ({ orgId }: { readonly orgId: string }) => orgId,
-	input: () => SERVICES_INPUT,
-	load: () => Effect.mapError(getTracesFacetValues(SERVICES_INPUT), toLoadFailure),
-})
+/** The services facet, through the app's query cache under the Foldkit palette's key. */
+const paletteServicesRead = () => Effect.mapError(getTracesFacetValues(SERVICES_INPUT), toLoadFailure)
 
 /** `getTracesFacetValuesResultAtom({ data: { facet: "service" } })`. */
 export class ReadPaletteServices extends Query.Service<ReadPaletteServices>()("shell/ReadPaletteServices", {
@@ -63,7 +55,7 @@ export class ReadPaletteServices extends Query.Service<ReadPaletteServices>()("s
 	error: LoadFailure,
 	staleTime: "30 seconds",
 }) {
-	static readonly layer = this.toLayer(paletteServicesRead.fetcher)
+	static readonly layer = this.toLayer(paletteServicesRead)
 }
 
 export const PaletteMessage = UiSchema.TaggedEnum({

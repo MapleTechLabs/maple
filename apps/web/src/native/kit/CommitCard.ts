@@ -7,9 +7,9 @@ import { cn } from "@maple/ui/lib/utils"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { badgeVariants } from "@maple/views/ui/badge.styles"
 import { copyableBadgeStyles } from "@maple/views/ui/copyable-badge.styles"
-import { Effect, Option, Predicate, Schema, String as Str } from "effect"
+import { Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { CommitDetail, CommitFailure, commitDetailKey, readCommitDetail } from "../../page/kit/commit-card"
+import { CommitDetail, CommitFailure, loadCommitDetail } from "../model/kit/commit-card"
 import { RelativeTime } from "./RelativeTime"
 
 // The commit SHA hover card's body (Effect UI), as `page/kit/commit-card` draws it: the commit
@@ -25,29 +25,7 @@ export class GetCommitDetail extends Query.Service<GetCommitDetail>()("maple/Get
 	error: CommitFailure,
 	staleTime: "5 minutes",
 }) {
-	static readonly layer = this.toLayer(({ orgId, sha }) =>
-		readCommitDetail(commitDetailKey(orgId, sha), sha).pipe(
-			Effect.mapBoth({
-				onSuccess: (commit) => ({
-					provider: commit.provider,
-					sha: commit.sha,
-					message: commit.message,
-					authorName: commit.authorName,
-					authorLogin: commit.authorLogin,
-					authorAvatarUrl: commit.authorAvatarUrl,
-					committedAt: commit.committedAt,
-					htmlUrl: commit.htmlUrl,
-					repoFullName: commit.repoFullName,
-				}),
-				onFailure: (error): CommitFailure => ({
-					tag:
-						Predicate.hasProperty(error, "_tag") && typeof error._tag === "string"
-							? error._tag
-							: "",
-				}),
-			}),
-		),
-	)
+	static readonly layer = this.toLayer(({ orgId, sha }) => loadCommitDetail(orgId, sha))
 }
 
 /** `hrefFromOrigin`: an author or repo path on the commit URL's host. */

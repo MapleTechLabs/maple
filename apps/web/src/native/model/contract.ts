@@ -1,0 +1,109 @@
+import { DashboardWidgetSchema } from "@maple/domain/http"
+import type { AiCardGate } from "@maple/domain/billing"
+import type { OrgId } from "@maple/domain"
+import type { InfraSurfaceLiteral } from "@maple/domain/http"
+import { Schema } from "effect"
+import { defineMessageUnion } from "@maple/views/data/tagged-union"
+import type { IntegrationFlags } from "../../data/infra-surfaces"
+import type { NavAudience, NavSurface } from "../root/shell/nav"
+import { ToastType } from "@maple/views/ui/toast"
+
+/** The page contract: every routed page is a Submodel registered once in `registry.ts`. See docs/foldkit-decisions/s8-pages.md. */
+
+/** Root-owned state every page reads; never copied into a page Model. */
+export interface PageContext {
+	readonly orgId: OrgId
+	/** The org-global namespace pin, applied to queries before keying. */
+	readonly pinnedNamespace: string | null
+	readonly timeZone: string
+	/** The infra surfaces as the shell reads them; absent off the shell (a public page). */
+	readonly infra?: ShellInfraSurfaces
+	/** Who the shell is drawn for, from the same Clerk role; absent means an operator. */
+	readonly audience?: NavAudience
+	/** The org is in the `profiling` rollout, so a service page shows its Profiles tab; absent means it is not. */
+	readonly hasProfiling?: boolean
+	/** The org is in the `securityPosture` rollout: All findings, due dates, tickets, repository scans, Compliance. */
+	readonly hasSecurityPosture?: boolean
+	/** The org is in the `llmEvals` rollout, so Agent sessions shows its Evals tab and session scores; absent means it is not. */
+	readonly hasLlmEvals?: boolean
+	/** Maple AI waits on billing (`getAiCardGate`): its entry points ask for a card; absent means it runs. */
+	readonly aiCardGate?: AiCardGate
+}
+
+/** The sidebar's last-hour presence probe (`null` until it answers) and the integration statuses. */
+export interface ShellInfraSurfaces {
+	readonly presence: ReadonlyArray<InfraSurfaceLiteral> | null
+	/** The probe failed: `presence` stays `null` for good, so readers stop waiting on it. */
+	readonly isPresenceFailed: boolean
+	readonly integrations: IntegrationFlags
+	/** The org's surfaces as of its last visit, until the live answer is complete. */
+	readonly remembered: ReadonlyArray<NavSurface> | undefined
+}
+
+/**
+ * A toast action the root runs itself, so it outlives the page that raised it: a reconnect, or
+ * a dashboard's Undo (the user may have left the board inside the toast's 6 s).
+ */
+export const RootToastAction = Schema.Union([
+	Schema.TaggedStruct("ReconnectOrgCollections", {}),
+	Schema.TaggedStruct("RestoreDashboardWidgets", {
+		orgId: Schema.String,
+		dashboardId: Schema.String,
+		widgets: Schema.Array(DashboardWidgetSchema),
+	}),
+])
+
+export type RootToastAction = typeof RootToastAction.Type
+
+/** A toast raised with a navigation or refresh; no timeout means the toast's default, no `rootAction` no button. */
+export const NavigationToast = Schema.Struct({
+	type: ToastType,
+	title: Schema.String,
+	description: Schema.String,
+	timeoutMs: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+	rootAction: Schema.optionalKey(Schema.Struct({ label: Schema.String, action: RootToastAction })),
+})
+
+/** Facts a page reports to the root; the root owns the URL. */
+export const PageOutMessage = defineMessageUnion({
+	/** The root pushes (or replaces) the URL, which re-enters the route. */
+	RequestedNavigation: {
+		url: Schema.String,
+		isReplace: Schema.Boolean,
+		/** A toast raised with the navigation. */
+		toast: Schema.optionalKey(NavigationToast),
+		/** A second toast after the first (a Perses import's "Imported with N warnings"). */
+		followUpToast: Schema.optionalKey(NavigationToast),
+		/** A confirmed checkout's URL cleanup: the root re-reads the app's customer too. */
+		refreshesCustomer: Schema.optionalKey(Schema.Boolean),
+	},
+	/** The org-global namespace pin (the shell's org menu owns it): set, or cleared with `None`. */
+	RequestedNamespacePin: { maybeNamespace: Schema.Option(Schema.String) },
+	/**
+	 * The sidebar's presence probe and integration statuses. The shell owns those reads; below `md`
+	 * its sidebar is unmounted, so the page is what asks for them.
+	 */
+	RequestedInfraSurfaces: {},
+	/**
+	 * A native page's rail sheet asked to close (its close button, Escape, the backdrop): the shell
+	 * holds which rail sheet is open, as it does for the sheets it draws itself.
+	 */
+	RequestedRailSheetClose: {},
+	/** Recreate the org's synced collections. */
+	RequestedReconnectOrgCollections: {},
+	/** A billing change in a page: the root re-reads the app's customer (plan gate, quota banners). */
+	RequestedCustomerRefresh: { toast: Schema.optionalKey(NavigationToast) },
+	/**
+	 * The root shows it. `action` is the page's own Message for the action button; the root sends
+	 * it back to the page that is open when it is clicked.
+	 */
+	RequestedToast: {
+		...NavigationToast.fields,
+		/** Wins over `rootAction` when both are set. */
+		action: Schema.optionalKey(
+			Schema.NullOr(Schema.Struct({ label: Schema.String, message: Schema.Unknown })),
+		),
+	},
+})
+
+export type PageOutMessage = typeof PageOutMessage.Type

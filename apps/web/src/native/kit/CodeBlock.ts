@@ -12,7 +12,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { HighlightedCode } from "@maple/views/kit/logs/HighlightedCode"
 import type { Lang } from "@maple/views/lib/highlight"
 import { Array as Arr, String as Str } from "effect"
-import { REPLAY_BLOCK_CLASS } from "../../page/kit/replay-privacy"
+import { REPLAY_BLOCK_CLASS } from "../model/kit/replay-privacy"
 
 // A code block (Effect UI), as `page/kit/code-block` for the options the setup guide uses:
 // language eyebrow, copy button, highlighted or plain code. The copy button owns its status.

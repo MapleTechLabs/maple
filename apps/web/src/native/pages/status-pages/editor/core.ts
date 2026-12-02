@@ -7,7 +7,7 @@
 import type { StatusPagePreviewParams } from "@maple/domain/http/v2"
 import { PREVIEW_FIELDS, type PreviewField } from "@maple/status-page"
 import { Array as Arr, Option, Schema } from "effect"
-import { emptyComponentForm } from "../../../../page/status-pages/shared/form"
+import { emptyComponentForm } from "../../../model/status-pages/shared/form"
 import { type SettingsSection, statusPageHref, statusPageViewHref, publicPageLink } from "../api"
 import { OPEN_PREVIEW_VALUE, OPEN_PUBLIC_VALUE } from "../open-page"
 import type { PreviewSelection } from "../preview-model"

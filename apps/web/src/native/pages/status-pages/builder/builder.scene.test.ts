@@ -10,7 +10,7 @@ import {
 	heartbeatMonitor,
 	httpMonitor,
 	monitorId,
-} from "../../../../page/kit/uptime/test-monitors"
+} from "../../../model/kit/uptime/test-monitors"
 import { MEMBER } from "../list-states"
 import { monitorKey } from "../shared/picker"
 import { drawn, entered, KEY, named, run, tcpMonitor } from "./builder-test-kit"

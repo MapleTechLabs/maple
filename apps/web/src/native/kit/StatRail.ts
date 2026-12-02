@@ -10,7 +10,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { rowSelectedClass } from "@maple/views/ui/list-row.styles"
 import { Array as Arr } from "effect"
-import { SPARK_COLOR, VALUE_TONE } from "../../page/kit/severity-tokens"
+import { SPARK_COLOR, VALUE_TONE } from "../model/kit/severity-tokens"
 
 // A rail of stat tiles (Effect UI), as `page/kit/stat-rail`: label, value, delta, spark.
 
@@ -174,7 +174,7 @@ export const MetricGrid = <M>(h: Html.H<M>, options: Readonly<{ isBusy?: boolean
 		),
 	})
 
-export { METRIC_TILE } from "../../page/kit/stat-rail"
+export { METRIC_TILE } from "../model/kit/stat-rail"
 
 export const StatRailItemSkeleton = <M>(h: Html.H<M>, className?: string) =>
 	h.div

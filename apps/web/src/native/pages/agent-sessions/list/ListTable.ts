@@ -23,7 +23,7 @@ import { EmptyValue } from "@maple/views/kit/Values"
 import { styleText } from "@maple/views/kit/style-text"
 import { clickableRowClass } from "@maple/views/ui/table"
 import { Array as Arr, Effect, Option, Queue, Stream } from "effect"
-import { virtualize, type VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
+import { virtualize, type VirtualWindow } from "../../../model/agent-sessions/kit/virtualize"
 import type { DisplayRow, Sort } from "./derive"
 import { cellsOf, type RowContext, sessionHref, trigger } from "./ListCells"
 

@@ -14,10 +14,10 @@ import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, Stream } from "effect"
-import { AgentSurface, handoffPrompt } from "../../../../page/kit/agent-handoff"
-import { agentSetupPrompt, HANDOFF_LINE_LABEL, MASKED_HANDOFF_CODE } from "../../../../page/kit/onboard-skill"
-import { REPLAY_BLOCK_CLASS } from "../../../../page/kit/replay-privacy"
-import { agentRunPollTicks, connectPollTicks } from "../../../../page/onboarding/quick-start-connect"
+import { AgentSurface, handoffPrompt } from "../../../model/kit/agent-handoff"
+import { agentSetupPrompt, HANDOFF_LINE_LABEL, MASKED_HANDOFF_CODE } from "../../../model/kit/onboard-skill"
+import { REPLAY_BLOCK_CLASS } from "../../../model/kit/replay-privacy"
+import { agentRunPollTicks, connectPollTicks } from "../../../model/onboarding/quick-start-connect"
 import { ingestUrl } from "../../../../platform/ingest-url"
 import { AppRoute } from "../../../../route/app-route"
 import { hrefOf } from "../../../../route/routers"
@@ -110,7 +110,7 @@ const MissingKeyNote = <M>(h: Html.H<M>) =>
 
 export type AgentPromptOptions<M> = Readonly<{
 	model: AgentModel
-	surface: typeof AgentSurface.Type
+	surface: AgentSurface
 	/** The org's public key, or "" while it is not loaded (Copy prompt waits for it). */
 	publicKey: string
 	toMessage: (message: AgentMessage) => M

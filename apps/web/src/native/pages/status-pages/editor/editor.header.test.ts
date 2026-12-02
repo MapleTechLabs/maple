@@ -7,7 +7,7 @@ import { TrackColorPicker } from "@maple/views/kit/ColorPicker"
 import { Effect } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
-import { incident, incidentId, statusPage, updateId } from "../../../../page/status-pages/shared/test-pages"
+import { incident, incidentId, statusPage, updateId } from "../../../model/status-pages/shared/test-pages"
 import { PublishEditorPage } from "./commands-writes"
 import {
 	argsOf,

@@ -7,7 +7,6 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Option, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { SecurityAuditLogSearch } from "../../route/search"
-import { cachedRead } from "./define"
 
 export const AUDIT_TRAIL_PAGE_LIMIT = 50
 
@@ -52,18 +51,11 @@ export class ListAuditTrail extends Query.InfiniteService<ListAuditTrail>()("map
 	)
 }
 
-/** Which platforms feed the log, as a `ReadCache` read under the key the Foldkit page built. */
-export const auditSourcesRead = cachedRead({
-	operation: "auditTrail.sources",
-	idleTtlMs: 30_000,
-	schema: AuditTrailSourcesResponse,
-	orgId: ({ orgId }: { readonly orgId: string }) => orgId,
-	input: () => ({}),
-	load: () =>
-		Effect.flatMap(MapleInternalApiClient, (api) => api.auditTrail.sources()).pipe(
-			Effect.mapError(toLoadFailure),
-		),
-})
+/** Which platforms feed the log, as the query reads it. */
+const auditSourcesRead = () =>
+	Effect.flatMap(MapleInternalApiClient, (api) => api.auditTrail.sources()).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
 export class ListAuditSources extends Query.Service<ListAuditSources>()("maple/ListSecurityAuditSources", {
 	args: { orgId: Schema.String },
@@ -72,7 +64,7 @@ export class ListAuditSources extends Query.Service<ListAuditSources>()("maple/L
 	staleTime: "30 seconds",
 	tags: [AuditTrailTag],
 }) {
-	static readonly layer = this.toLayer(auditSourcesRead.fetcher)
+	static readonly layer = this.toLayer(auditSourcesRead)
 }
 
 /** The clock the rows' relative times read at, read again every minute so they move. */

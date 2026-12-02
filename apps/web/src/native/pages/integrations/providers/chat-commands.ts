@@ -8,7 +8,7 @@ import { Command } from "@effect/ui"
 import { ChatConnectorId, ChatWorkspaceId } from "@maple/primitives"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
-import { ChatFeatureFlag } from "../../../../page/integrations/chat"
+import { ChatFeatureFlag } from "../../../model/integrations/chat"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { ChatConnectors } from "../../../queries/integrations"
 

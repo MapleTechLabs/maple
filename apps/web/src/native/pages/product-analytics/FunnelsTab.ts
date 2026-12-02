@@ -35,12 +35,12 @@ import {
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { countryLabel } from "../../../page/analytics/labels"
+import { countryLabel } from "../../model/analytics/labels"
 import {
 	FUNNEL_KEY_BY_OPTIONS,
 	FUNNEL_SESSION_DIMENSIONS,
 	FUNNEL_WINDOW_OPTIONS,
-} from "../../../page/dashboards/kit/funnel-definition"
+} from "../../model/dashboards/kit/funnel-definition"
 import { parseFunnelStepFilter } from "../dashboards/widget/funnel-filters"
 import { type StepDraft, StepBuilder, StepEdit, StepFilterLine } from "../../kit/FunnelSteps"
 import { StatRail, StatRailItem } from "../../kit/StatRail"

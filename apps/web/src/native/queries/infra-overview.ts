@@ -19,7 +19,7 @@ import { Array as Arr, Effect, Option, Schema } from "effect"
 import { loadInfraPresence } from "../../data/infra-surfaces"
 import { IntegrationStatuses } from "../../data/integration-statuses"
 import type { TimeWindow } from "../../data/time-range"
-import { gcpFleet } from "../../page/infra-integrations/gcp/tabs"
+import { gcpFleet } from "../model/infra-integrations/gcp/tabs"
 import { HOST_LIST_LIMIT } from "../pages/infra/kit/host-scopes"
 import { SourceId, SourceReading } from "../pages/infra/overview/sources"
 import { summarizeAws } from "../pages/infra/overview/summarize-aws"
@@ -46,8 +46,8 @@ export class ReadInfraPresence extends Query.Service<ReadInfraPresence>()("maple
 	staleTime: "30 seconds",
 	tags: [InfraTag],
 }) {
-	static readonly layer = this.toLayer(({ orgId, startTime, endTime }) =>
-		Effect.mapError(loadInfraPresence(orgId, { startTime, endTime }), toLoadFailure),
+	static readonly layer = this.toLayer(({ startTime, endTime }) =>
+		Effect.mapError(loadInfraPresence({ startTime, endTime }), toLoadFailure),
 	)
 }
 

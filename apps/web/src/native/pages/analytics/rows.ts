@@ -1,6 +1,6 @@
 // The web analytics page's rows: each read's answer, as the Foldkit page decoded it.
 import { Schema } from "effect"
-import { SortDir } from "../../../page/kit/table-sort"
+import { SortDir } from "../../model/kit/table-sort"
 
 export const AnalyticsEvent = Schema.Struct({
 	name: Schema.String,

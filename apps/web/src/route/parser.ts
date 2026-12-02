@@ -1,0 +1,226 @@
+/**
+ * The app's URL parser: biparsers over path segments and the query string, each parsing a URL into
+ * a value and printing the value back, so one definition per route gives both `urlToAppRoute` and
+ * `hrefOf`. The same model Foldkit's route module had, which this replaces.
+ */
+import { Array as Arr, Effect, flow, Option, pipe, Record as Rec, Schema, String as Str } from "effect"
+import type { Url } from "./url"
+
+/** A URL that does not match, or a value that does not print. Never leaves the parser. */
+export class RouteParseError extends Schema.TaggedError<RouteParseError>()("@maple/web/RouteParseError", {
+	message: Schema.String,
+}) {}
+
+export type ParseResult<A> = readonly [A, ReadonlyArray<string>]
+
+export type PrintState = Readonly<{
+	segments: ReadonlyArray<string>
+	queryParams: URLSearchParams
+}>
+
+export type Biparser<A> = {
+	parse: (
+		segments: ReadonlyArray<string>,
+		search?: string,
+	) => Effect.Effect<ParseResult<A>, RouteParseError>
+	print: (value: A, state: PrintState) => Effect.Effect<PrintState, RouteParseError>
+}
+
+/** A biparser nothing can follow (`query`, a rest-of-path segment). */
+export type TerminalParser<A> = Biparser<A> & { readonly __terminal: true }
+
+export type ExtendableBiparser<A> = Biparser<A> & { readonly __terminal?: never }
+
+export type Parser<A> = {
+	parse: (
+		segments: ReadonlyArray<string>,
+		search?: string,
+	) => Effect.Effect<ParseResult<A>, RouteParseError>
+}
+
+/** `build`'s argument: the route's fields without its tag, optional when it has none. */
+type BuildFn<A> = A extends { _tag: string }
+	? keyof Omit<A, "_tag"> extends never
+		? (value?: Omit<A, "_tag">) => string
+		: (value: Omit<A, "_tag">) => string
+	: never
+
+/** One route: prints a URL from its fields, and parses a URL into the route. */
+export type Router<A> = BuildFn<A> & Parser<A> & { build: BuildFn<A> }
+
+const fail = (message: string) => Effect.fail(new RouteParseError({ message }))
+
+const pathToSegments = flow(Str.split("/"), Arr.filter(Str.isNonEmpty))
+
+/** One fixed segment. */
+export const literal = (segment: string): Biparser<{}> => ({
+	parse: (segments) =>
+		Arr.matchLeft(segments, {
+			onEmpty: () => fail(`Expected '${segment}'`),
+			onNonEmpty: (head, tail): Effect.Effect<ParseResult<{}>, RouteParseError> =>
+				head === segment ? Effect.succeed([{}, tail]) : fail(`Expected '${segment}'`),
+		}),
+	print: (_, state) => Effect.succeed({ ...state, segments: [...state.segments, segment] }),
+})
+
+/** One segment decoded with `schema` into `name`, encoded back when printing. */
+export const schemaSegment = <K extends string, A, I extends string>(
+	name: K,
+	schema: Schema.Codec<A, I>,
+): Biparser<Record<K, A>> => {
+	const decode = Schema.decodeUnknownEffect(schema)
+	const encode = Schema.encodeEffect(schema)
+	return {
+		parse: (segments) =>
+			Arr.matchLeft(segments, {
+				onEmpty: () => fail(`Expected ${name}`),
+				onNonEmpty: (head, tail) =>
+					Effect.mapBoth(decode(head), {
+						onFailure: (error) =>
+							new RouteParseError({ message: `Invalid ${name}: ${error.message}` }),
+						onSuccess: (value): ParseResult<Record<K, A>> => [Rec.singleton(name, value), tail],
+					}),
+			}),
+		print: (value, state) =>
+			Effect.mapBoth(encode(value[name]), {
+				onFailure: (error) =>
+					new RouteParseError({ message: `Couldn't encode ${name}: ${error.message}` }),
+				onSuccess: (segment) => ({ ...state, segments: [...state.segments, segment] }),
+			}),
+	}
+}
+
+/** The bare `/`. */
+export const root: Biparser<{}> = {
+	parse: (segments) =>
+		Arr.isReadonlyArrayEmpty(segments) ? Effect.succeed([{}, []]) : fail("Expected root path"),
+	print: (_, state) => Effect.succeed(state),
+}
+
+/** `parserA` then `parserB` on what it left, their values merged. */
+export function slash<A extends Record<string, unknown>, B extends Record<string, unknown>>(
+	parserB: TerminalParser<A>,
+): (parserA: ExtendableBiparser<B>) => TerminalParser<B & A>
+export function slash<A extends Record<string, unknown>, B extends Record<string, unknown>>(
+	parserB: Biparser<A>,
+): (parserA: ExtendableBiparser<B>) => Biparser<B & A>
+export function slash<A extends Record<string, unknown>, B extends Record<string, unknown>>(
+	parserB: Biparser<A>,
+) {
+	return (parserA: Biparser<B>) => ({
+		parse: (segments: ReadonlyArray<string>, search?: string) =>
+			Effect.flatMap(parserA.parse(segments, search), ([valueA, remainingA]) =>
+				Effect.map(parserB.parse(remainingA, search), ([valueB, remainingB]): ParseResult<B & A> => [
+					{ ...valueA, ...valueB },
+					remainingB,
+				]),
+			),
+		print: (value: B & A, state: PrintState) =>
+			Effect.flatMap(parserA.print(value, state), (next) => parserB.print(value, next)),
+	})
+}
+
+/** The query string decoded with `schema` and merged into the path's value; set back when printing. */
+export const query =
+	<A, I extends Readonly<Record<string, string>>>(schema: Schema.Codec<A, I>) =>
+	<B extends Record<string, unknown>>(parser: Biparser<B>): TerminalParser<B & A> => {
+		const decode = Schema.decodeUnknownEffect(schema)
+		const encode = Schema.encodeEffect(schema)
+		return {
+			__terminal: true,
+			parse: (segments, search) =>
+				Effect.flatMap(parser.parse(segments, search), ([pathValue, remaining]) =>
+					Effect.mapBoth(decode(Rec.fromEntries(new URLSearchParams(search ?? "").entries())), {
+						onFailure: (error) =>
+							new RouteParseError({
+								message: `Query parameter validation failed: ${error.message}`,
+							}),
+						onSuccess: (queryValue): ParseResult<B & A> => [
+							{ ...pathValue, ...queryValue },
+							remaining,
+						],
+					}),
+				),
+			print: (value, state) =>
+				Effect.flatMap(parser.print(value, state), (next) =>
+					Effect.mapBoth(encode(value), {
+						onFailure: (error) =>
+							new RouteParseError({
+								message: `Couldn't encode the query parameters: ${error.message}`,
+							}),
+						onSuccess: (queryValue) => {
+							const params = new URLSearchParams(next.queryParams)
+							Arr.forEach(Rec.toEntries(queryValue), ([key, entry]) => params.set(key, entry))
+							return { ...next, queryParams: params }
+						},
+					}),
+				),
+		}
+	}
+
+/** A parse that used every segment; anything left over is no match. */
+const complete = <A>([value, remaining]: ParseResult<A>): Effect.Effect<ParseResult<A>, RouteParseError> =>
+	Arr.isReadonlyArrayEmpty(remaining)
+		? Effect.succeed([value, remaining])
+		: fail(`Unexpected remaining segments: ${Arr.join(remaining, "/")}`)
+
+type InferParsed<P> = P extends Parser<infer A> ? A : never
+
+/** The first parser that matches the whole path, in order. */
+export function oneOf<Parsers extends ReadonlyArray<Parser<unknown>>>(
+	...parsers: Parsers
+): Parser<InferParsed<Parsers[number]>>
+export function oneOf(...parsers: ReadonlyArray<Parser<unknown>>): Parser<unknown> {
+	return {
+		parse: (segments, search) =>
+			Arr.isReadonlyArrayNonEmpty(parsers)
+				? Effect.firstSuccessOf(
+						Arr.map(parsers, (parser) =>
+							Effect.flatMap(parser.parse(segments, search), complete),
+						),
+					)
+				: fail(`No parsers provided for path: /${Arr.join(segments, "/")}`),
+	}
+}
+
+/** `parser`'s URL as `/a/b?query`. */
+const buildUrl =
+	<A>(parser: Biparser<A>) =>
+	(value: A): string =>
+		parser.print(value, { segments: [], queryParams: new URLSearchParams() }).pipe(
+			Effect.map((state) => {
+				const path = `/${Arr.join(state.segments, "/")}`
+				const search = state.queryParams.toString()
+				return search === "" ? path : `${path}?${search}`
+			}),
+			Effect.runSync,
+		)
+
+/** `parser`'s value made into the route by `constructor`: the route's router. */
+export function mapTo<T>(constructor: { make: () => T }): (parser: Biparser<{}>) => Router<T>
+export function mapTo<A, T>(constructor: { make: (data: A) => T }): (parser: Biparser<A>) => Router<T>
+export function mapTo<A, T>(constructor: { make: (data: A) => T }) {
+	return (parser: Biparser<A>) => {
+		const build = buildUrl(parser)
+		return Object.assign(build, {
+			parse: (segments: ReadonlyArray<string>, search?: string) =>
+				Effect.map(parser.parse(segments, search), ([value, remaining]): ParseResult<T> => [
+					constructor.make(value),
+					remaining,
+				]),
+			build,
+		})
+	}
+}
+
+/** `url` as the route `parser` reads, or `notFound` with its path. */
+export const parseUrlWithFallback =
+	<A, B>(parser: Parser<A>, notFound: { make: (data: { path: string }) => B }) =>
+	(url: Url): A | B =>
+		pipe(
+			parser.parse(pathToSegments(url.pathname), Option.getOrUndefined(url.search)),
+			Effect.flatMap(complete),
+			Effect.map(([value]): A | B => value),
+			Effect.orElseSucceed(() => notFound.make({ path: url.pathname })),
+			Effect.runSync,
+		)

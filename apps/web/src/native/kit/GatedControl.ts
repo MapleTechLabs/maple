@@ -8,7 +8,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Array as Arr } from "effect"
-import { denialReason, denialTooltip, type Grants } from "../../page/kit/session-grants"
+import { denialReason, denialTooltip, type Grants } from "../model/kit/session-grants"
 
 // `GatedControl`, `GatedSwitch` and `GatedLinkButton` (Effect UI), as `page/kit/session-grants`'
 // `gatedControl` and `page/kit/gated-controls`' `gatedSwitch` and `gatedLinkButton`.

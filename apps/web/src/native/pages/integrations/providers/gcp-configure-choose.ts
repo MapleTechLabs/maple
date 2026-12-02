@@ -10,7 +10,7 @@ import {
 	INFO_MARK,
 	TITLE_MARK,
 	WARN_MARK,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+} from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
@@ -30,19 +30,19 @@ import {
 	gcpCollectLock,
 	type GcpDraftEffect,
 	logRouterUrl,
-} from "../../../../page/infra-integrations/gcp/connector-state"
+} from "../../../model/infra-integrations/gcp/connector-state"
 import type {
 	Capability,
 	GcpFlags,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
-import { CONFIGURE_DIALOG_ID } from "../../../../page/infra-integrations/gcp/integration/gcp-configure"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
+import { CONFIGURE_DIALOG_ID } from "../../../model/infra-integrations/gcp/integration/gcp-configure"
 import {
 	CAPABILITIES,
 	CAPABILITY_IDS,
 	LOCK_NOTES,
 	STEPS,
-} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
-import { chooseChanges } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-derive"
+} from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
+import { chooseChanges } from "../../../model/infra-integrations/gcp/integration/gcp-configure-derive"
 import { FeatureList } from "../../../kit/FeatureList"
 import { LogFilter } from "./gcp-configure-filter"
 import { FooterNote, GCP_TITLE, SMALL } from "./gcp-parts"

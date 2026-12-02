@@ -1,33 +1,32 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s Model, messages and the requests that answer them (progress, region, the step flow). */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, type Query, UiSchema } from "@effect/ui"
 import { ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Option, Schema } from "effect"
-import { load } from "foldkit/navigation"
 import { trackProduct } from "../../../../data/analytics"
-import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../../page/onboarding/onboarding-stack"
+import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../model/onboarding/onboarding-stack"
 import {
 	QuickStartState,
 	readQuickStartState,
 	StepIdSchema,
 	writeQuickStartState,
-} from "../../../../page/onboarding/quick-start-state"
+} from "../../../model/onboarding/quick-start-state"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import { loadTeam, runTeamOperation } from "../../../../page/onboarding/quick-start-team"
+import { loadTeam, runTeamOperation } from "../../../model/onboarding/quick-start-team"
 import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
 import { SignalPresences } from "@maple/views/data/signal-presence"
-import { loadSignalPresences } from "../../../../page/kit/signal-presence"
-import { loadConnected, sendTestTrace } from "../../../../page/onboarding/quick-start-connect"
+import { loadSignalPresences } from "../../../model/kit/signal-presence"
+import { loadConnected, sendTestTrace } from "../../../model/onboarding/quick-start-connect"
 import { pendingOAuthPlatform } from "./oauth-return"
-import { LiveFindings, readLiveFindings } from "../../../../page/onboarding/quick-start-live"
+import { LiveFindings, readLiveFindings } from "../../../model/onboarding/quick-start-live"
 import { clerkTry, currentClerkOrganization } from "../../../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../../../platform/region"
 import type { Resources } from "../../../../platform/resources"
 
-/** A request on the app's `Resources` (API clients, read cache, HTTP), captured when its layer is built. */
-const onResources = <Args, A>(run: (args: Args) => Effect.Effect<A, never, Resources>) =>
+/** A request on the app's `Resources` (API clients, HTTP), captured when its layer is built. */
+const onResources = <Args, A>(run: (args: Args) => Effect.Effect<A, never, Resources | Query.Cache>) =>
 	Effect.map(
 		Effect.context<Resources>(),
 		(context) => (args: Args) => run(args).pipe(Effect.provideContext(context)),
@@ -170,7 +169,9 @@ export class FollowChosenRegion extends Command.Service<FollowChosenRegion>()(
 					Effect.ignore,
 					Effect.as(QuickStartMessage.CompletedReloadOrganization()),
 				)
-			: load(`${regionAppUrl(region)}/quick-start`).pipe(Effect.as(QuickStartMessage.Completed())),
+			: Effect.sync(() => window.location.assign(`${regionAppUrl(region)}/quick-start`)).pipe(
+					Effect.as(QuickStartMessage.Completed()),
+				),
 	)
 }
 

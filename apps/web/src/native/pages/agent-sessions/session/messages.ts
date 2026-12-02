@@ -7,7 +7,7 @@ import { Schema } from "effect"
 import { AgentSessionSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { SpanScope } from "../../../queries/agent-session"
-import { VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
+import { VirtualWindow } from "../../../model/agent-sessions/kit/virtualize"
 import { CopyState } from "@maple/views/traces/span-panel/model"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 

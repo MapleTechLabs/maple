@@ -7,13 +7,13 @@ import { Array as Arr, Effect, Layer } from "effect"
 import {
 	CHIP_ORDER,
 	zoneChoicesOf,
-} from "../../../../page/infra-integrations/cloudflare/integration/cloudflare-derive"
-import { savedCloudflareFeatures } from "../../../../page/infra-integrations/cloudflare/integration/update-cloudflare"
+} from "../../../model/infra-integrations/cloudflare/integration/cloudflare-derive"
+import { savedCloudflareFeatures } from "../../../model/infra-integrations/cloudflare/integration/update-cloudflare"
 import {
 	completedSwitches,
 	initFeatureSwitches,
 	toggledSwitches,
-} from "../../../../page/integrations/feature-switches"
+} from "../../../model/integrations/feature-switches"
 import { ShowToast } from "../../../app-requests"
 import { LoadChartRuntime } from "../../../queries/chart-env"
 import { CloudflareStatus } from "../../../queries/integrations"

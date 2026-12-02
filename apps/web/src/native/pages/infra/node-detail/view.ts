@@ -20,7 +20,7 @@ import {
 	formatCoresOfAllocatable,
 	severityLevel,
 } from "../kit/format"
-import type { TimeSearch } from "../../../../page/kit/view-tabs"
+import type { TimeSearch } from "../../../model/kit/view-tabs"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
 import {
 	NoMetricsMessage,

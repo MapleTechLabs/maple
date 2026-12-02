@@ -4,14 +4,14 @@ import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { destinationRow, incidentRow, NOW } from "../../../../page/kit/alert-test-rows"
-import { traceHref } from "../../../../page/kit/uptime/commands"
+import { destinationRow, incidentRow, NOW } from "../../../model/kit/alert-test-rows"
+import { traceHref } from "../../../model/kit/uptime/commands"
 import {
 	downMonitor,
 	heartbeatMonitor,
 	httpMonitor,
 	MONITOR_RULE,
-} from "../../../../page/kit/uptime/test-monitors"
+} from "../../../model/kit/uptime/test-monitors"
 import { ShowToast } from "../../../app-requests"
 import { RefreshUptimeStats } from "../../../queries/uptime"
 import { CheckMonitorNow, ToggleMonitorEnabled, UptimeMonitorMessage as Msg } from "./messages"

@@ -12,12 +12,12 @@ import { ariaSort, DivTableHead, SortButton } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr } from "effect"
-import type { SortDir } from "../../page/kit/table-sort"
+import type { SortDir } from "../model/kit/table-sort"
 
 // A sortable data table (Effect UI), as `page/kit/data-table`: its column heads, the frame, and
 // its empty and skeleton rows.
 
-export { headSort, NUMERIC_CELL, ROW_LINK_CLASS } from "../../page/kit/data-table"
+export { headSort, NUMERIC_CELL, ROW_LINK_CLASS } from "../model/kit/data-table"
 
 export type ColumnHeadOptions<M> = Readonly<{
 	label: string

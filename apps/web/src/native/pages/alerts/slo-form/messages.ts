@@ -9,7 +9,7 @@ import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { trackProduct } from "../../../../data/analytics"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { saveSlo } from "../../../../page/alerts/shared/slo-commands"
+import { saveSlo } from "../../../model/alerts/shared/slo-commands"
 import { SliType, TargetPick, TextField, Tier } from "./form"
 import { SlosTag } from "../../../queries/alerts"
 

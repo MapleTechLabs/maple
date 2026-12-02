@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The SLO page's update: retries, the alerting switch, the delete and the charts. */
 import * as Chart from "@maple/views/charts/chart"
-import { slosTabHref } from "../../../../page/alerts/shared/slo-commands"
+import { slosTabHref } from "../../../model/alerts/shared/slo-commands"
 import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
 import { RefreshSlo, RefreshSloHistory, RefreshSloStatus } from "../../../queries/slo"
 import { canManage, type SloDef, sloIdOf, valueOf } from "./def"

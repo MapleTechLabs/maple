@@ -9,7 +9,7 @@ import {
 	checkoutCalendarFeed,
 	checkoutSchedule,
 	ONCALL_NOW,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
 import { ShowToast } from "../../../app-requests"
 import { RefreshScheduleHeader } from "../../../queries/oncall"
 import { CreateCalendarFeed, ScheduleMessage as Msg } from "./messages"

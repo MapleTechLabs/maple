@@ -5,7 +5,7 @@ import { Command, UiSchema } from "@effect/ui"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { OtpEdit } from "@maple/views/kit/OtpField"
 import { Effect, Redacted, Schema } from "effect"
-import { endpointMessage, localeTimeOf } from "../../../../page/onboarding/request"
+import { endpointMessage, localeTimeOf } from "../../../model/onboarding/request"
 import { MapleApiClient } from "../../../../platform/api-clients"
 
 export const DeviceInfo = Schema.Struct({

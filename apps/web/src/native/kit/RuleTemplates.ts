@@ -17,7 +17,7 @@ import { InlineCode } from "@maple/views/kit/InlineCode"
 import { HStack } from "@maple/views/kit/Stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { ALERT_TEMPLATES } from "../../page/alerts/shared/templates"
+import { ALERT_TEMPLATES } from "../model/alerts/shared/templates"
 import { AppRoute, hrefOf } from "../../route"
 
 // The rule templates picker (Effect UI), as `page/alerts/editor/view-templates`: a tile per

@@ -8,17 +8,17 @@ import {
 	reopenedForPlan,
 	resolveQuickStartStep,
 	storageKeyOf,
-} from "../../../../page/onboarding/quick-start-state"
+} from "../../../model/onboarding/quick-start-state"
 import { Option } from "effect"
 import { SignalPresenceData } from "@maple/views/data/signal-presence"
 import * as AsyncData from "@maple/views/data/async-data"
-import { TestTrace } from "../../../../page/onboarding/quick-start-connect"
-import { LiveData } from "../../../../page/onboarding/quick-start-live"
-import { Team } from "../../../../page/onboarding/quick-start-team"
+import { TestTrace } from "../../../model/onboarding/quick-start-connect"
+import { LiveData } from "../../../model/onboarding/quick-start-live"
+import { Team } from "../../../model/onboarding/quick-start-team"
 import { Offer } from "../pricing/messages"
 import { Platform, RegionChoice, SaveEntry } from "./messages"
 import type { ScreenStep } from "./Shell"
-import type { StackPlatform } from "../../../../page/onboarding/onboarding-stack"
+import type { StackPlatform } from "../../../model/onboarding/onboarding-stack"
 import { NativePageContext } from "../../../context"
 
 /** The drawer's `/sources/new` flow: one per Set up, kept alive while the sheet is dismissed. */

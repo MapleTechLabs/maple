@@ -1,6 +1,6 @@
 import type { OAuthReturnFlow } from "@maple/domain/http"
 import { Clock, Effect, Option } from "effect"
-import type { StackPlatform } from "../../../../page/onboarding/onboarding-stack"
+import type { StackPlatform } from "../../../model/onboarding/onboarding-stack"
 import { browserStorage, peekOAuthReturn } from "../../../../platform/oauth-return-stash"
 
 /** The connect drawer's platform for each OAuth flow that returns into it. */

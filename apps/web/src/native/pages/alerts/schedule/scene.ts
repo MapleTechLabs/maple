@@ -13,9 +13,9 @@ import {
 	checkoutShifts,
 	ONCALL_NOW,
 	oncallMembers,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import type { OrgMember } from "../../../../page/alerts/shared/org-members"
-import { ORG } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import type { OrgMember } from "../../../model/alerts/shared/org-members"
+import { ORG } from "../../../model/kit/alert-test-rows"
 import { ENTRY_MODEL, readRangeOf, type ScheduleModel } from "./def"
 import { scheduleFixtureProps } from "./fixtures"
 import { SchedulePageNoDeps } from "./SchedulePage"

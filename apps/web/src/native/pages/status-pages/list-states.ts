@@ -4,10 +4,10 @@ import type { V2StatusPage, V2StatusPageIncident } from "@maple/domain/http/v2"
 import { makeComponent, makeSnapshot } from "@maple/status-page/fixtures"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr } from "effect"
-import { NOW } from "../../../page/kit/alert-test-rows"
-import { monitorId } from "../../../page/kit/uptime/test-monitors"
-import { type StatusPageSummary, summarizePage } from "../../../page/status-pages/shared/derive"
-import { incident, pageId, statusPage } from "../../../page/status-pages/shared/test-pages"
+import { NOW } from "../../model/kit/alert-test-rows"
+import { monitorId } from "../../model/kit/uptime/test-monitors"
+import { type StatusPageSummary, summarizePage } from "../../model/status-pages/shared/derive"
+import { incident, pageId, statusPage } from "../../model/status-pages/shared/test-pages"
 
 export const LIST_NOW = NOW
 /** A stand-in org key (`statusPageOrgKey` is a digest; any 12 hex digits draw the same). */

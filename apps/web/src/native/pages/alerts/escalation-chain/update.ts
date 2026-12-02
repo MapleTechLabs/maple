@@ -7,7 +7,7 @@ import {
 	CHAIN_IN_USE_CODE,
 	CHAIN_NOT_FOUND_CODE,
 	routingTabHref,
-} from "../../../../page/alerts/shared/escalation-chains"
+} from "../../../model/alerts/shared/escalation-chains"
 import { LeavePage, Navigate } from "../../../app-requests"
 import { RefreshEscalationChain } from "../../../queries/escalation"
 import {

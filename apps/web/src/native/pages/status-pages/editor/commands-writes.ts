@@ -18,7 +18,7 @@ import {
 	V2StatusPageUpdateParams,
 } from "@maple/domain/http/v2"
 import { Effect, Redacted, Schema } from "effect"
-import { saveMonitor } from "../../../../page/kit/uptime/commands"
+import { saveMonitor } from "../../../model/kit/uptime/commands"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { UptimeMonitorsTag } from "../../../queries/alerts"
 import { MonitorsTag } from "../../../queries/alerts-core"

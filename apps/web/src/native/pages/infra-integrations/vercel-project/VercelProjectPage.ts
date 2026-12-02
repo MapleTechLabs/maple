@@ -15,12 +15,9 @@ import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { DEFAULT_PRESET, linkTime } from "../../../../page/infra-integrations/vercel/data"
-import {
-	type VercelProjectRow,
-	vercelProjectRow,
-} from "../../../../page/infra-integrations/vercel/list-model"
-import { pickTimeSearch, type TimeSearch } from "../../../../page/kit/view-tabs"
+import { DEFAULT_PRESET, linkTime } from "../../../model/infra-integrations/vercel/data"
+import { type VercelProjectRow, vercelProjectRow } from "../../../model/infra-integrations/vercel/list-model"
+import { pickTimeSearch, type TimeSearch } from "../../../model/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraVercelProjectSearch, VercelBreakdownBy, type VercelProjectTab } from "../../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"

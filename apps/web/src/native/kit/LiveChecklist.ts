@@ -6,12 +6,12 @@ import { cn } from "@maple/ui/lib/utils"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { Array as Arr } from "effect"
-import type { CheckState } from "../../page/kit/connect-flow"
+import type { CheckState } from "../model/kit/connect-flow"
 
 // Go live's checklist (Effect UI), as `page/kit/connect-flow`'s `liveChecklist`: access works,
 // resources found, first data, and that leaving is safe.
 
-export type { CheckState } from "../../page/kit/connect-flow"
+export type { CheckState } from "../model/kit/connect-flow"
 
 export type CheckRow<M> = Readonly<{
 	state: CheckState

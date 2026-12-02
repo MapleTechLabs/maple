@@ -2,8 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { tracesFacetsRead } from "../../queries/traces"
 import { DEFAULT_PRESET, TracesListPage, TracesListProps } from "./TracesListPage"
+import { preloadQuery } from "../../queries/define"
+import { ReadTracesFacets } from "../../queries/traces"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const tracesListPageSpec: NativePageSpec<"Traces", TracesListProps> = {
@@ -13,7 +14,7 @@ export const tracesListPageSpec: NativePageSpec<"Traces", TracesListProps> = {
 	breadcrumbs: [{ label: "Traces", isPageHeading: true }],
 	// A link warms the rail's facets for the snapped window, as the Foldkit page did.
 	preload: (route, envelope, nowMs) => [
-		tracesFacetsRead.preload({
+		preloadQuery(ReadTracesFacets, {
 			orgId: envelope.context.orgId,
 			window: resolveWindow(
 				{

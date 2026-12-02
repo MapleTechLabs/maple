@@ -29,7 +29,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/ui/icon"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { docsUrl } from "../../../../page/kit/docs"
+import { docsUrl } from "../../../model/kit/docs"
 import {
 	type HealthSegment,
 	healthSegments,

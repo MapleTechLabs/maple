@@ -10,7 +10,7 @@ import {
 	getWhereClauseAutocomplete,
 	type WhereClauseAutocompleteResult,
 	type WhereClauseAutocompleteValues,
-} from "../../page/kit/query-builder/where-clause-autocomplete"
+} from "../model/kit/query-builder/where-clause-autocomplete"
 import {
 	AnchorRect,
 	applied,
@@ -23,9 +23,9 @@ import {
 	placeCaret,
 	syncedCaret,
 	WhereCaret,
-} from "../../page/kit/where-autocomplete"
-import { whereKeyHandler } from "../../page/kit/where-autocomplete-view"
-import type { WhereValuesRequest } from "../../page/kit/where-field-command"
+} from "../model/kit/where-autocomplete"
+import { whereKeyHandler } from "../model/kit/where-autocomplete-view"
+import type { WhereValuesRequest } from "../model/kit/where-field-command"
 import { ReadWhereKeyValues } from "../queries/where-values"
 import { SuggestionListbox, WhereEditorFrame, whereKeyMessage } from "./WhereEditor"
 

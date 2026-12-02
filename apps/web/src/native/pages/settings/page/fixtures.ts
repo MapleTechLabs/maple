@@ -228,10 +228,7 @@ import {
 	ReadMappingAttributeKeys,
 } from "../../../queries/settings-ingestion"
 import { ReadQuickStart } from "../../../queries/overview"
-import {
-	DEFAULT_QUICK_START_STATE,
-	type QuickStartState,
-} from "../../../../page/onboarding/quick-start-state"
+import { DEFAULT_QUICK_START_STATE, type QuickStartState } from "../../../model/onboarding/quick-start-state"
 import type {
 	V2AttributeMapping,
 	V2IngestKeys,

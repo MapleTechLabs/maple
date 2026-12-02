@@ -9,7 +9,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/ui/icon"
-import type { ZoneRow } from "../../../../page/infra-integrations/cloudflare/data"
+import type { ZoneRow } from "../../../model/infra-integrations/cloudflare/data"
 import type { ZoneRailDns, ZoneTab } from "./derive"
 
 const RailLink = <M>(h: Html.H<M>, name: IconName, onClick: M, children: ReadonlyArray<string>) =>

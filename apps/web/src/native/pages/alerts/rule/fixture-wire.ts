@@ -1,7 +1,7 @@
 /** The rule page's wire fixtures: what the API answers for one rule, shared by tests and the lab. */
 import { AlertCheckDocument } from "@maple/domain/http"
 import { Array as Arr, Schema } from "effect"
-import { NOW } from "../../../../page/kit/alert-test-rows"
+import { NOW } from "../../../model/kit/alert-test-rows"
 import { incidentChecks, incidentPreview, incidentSilence } from "../incident/fixture-wire"
 
 const MINUTE = 60_000

@@ -22,16 +22,16 @@ import {
 	setRuleEnabled,
 	testDestination,
 	updateDestination,
-} from "../../../../page/alerts/shared/commands"
-import { deleteEscalationChain } from "../../../../page/alerts/shared/escalation-chains"
+} from "../../../model/alerts/shared/commands"
+import { deleteEscalationChain } from "../../../model/alerts/shared/escalation-chains"
 import {
 	deleteMaintenanceWindow,
 	updateMaintenanceWindow,
-} from "../../../../page/alerts/shared/maintenance-windows"
-import { deleteOnCallSchedule } from "../../../../page/alerts/shared/oncall-schedules"
-import { endSilence } from "../../../../page/alerts/shared/silences"
-import { deleteMonitor, setMonitorEnabled } from "../../../../page/kit/uptime/commands"
-import { dismissSheetUrl, pushSheetUrl } from "../../../../page/kit/sheet-param"
+} from "../../../model/alerts/shared/maintenance-windows"
+import { deleteOnCallSchedule } from "../../../model/alerts/shared/oncall-schedules"
+import { endSilence } from "../../../model/alerts/shared/silences"
+import { deleteMonitor, setMonitorEnabled } from "../../../model/kit/uptime/commands"
+import { dismissSheetUrl, pushSheetUrl } from "../../../model/kit/sheet-param"
 import { MonitorsTag, SilencesTag } from "../../../queries/alerts-core"
 import { UptimeMonitorsTag } from "../../../queries/alerts"
 import { DeliveriesTag, MaintenanceWindowsTag } from "../../../queries/alerts-hub"

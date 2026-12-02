@@ -1,8 +1,8 @@
 /** The AWS resource page's fixture series and states, shared by its baselines, parity, stories and lab. */
 import { AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
 import { Array as Arr } from "effect"
-import type { BucketPoint } from "../../../../page/infra-integrations/aws/data"
-import type { TracedService } from "../../../../page/infra-integrations/kit/traced"
+import type { BucketPoint } from "../../../model/infra-integrations/aws/data"
+import type { TracedService } from "../../../model/infra-integrations/kit/traced"
 import type { InfraAwsResourceSearch } from "../../../../route/search"
 import { type Answer, FAILURE, NOW, orgId } from "../aws-list/fixture-data"
 

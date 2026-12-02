@@ -10,8 +10,8 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Order, Record as Rec } from "effect"
-import { alertsHref, ruleHref } from "../../../page/kit/alert-links"
-import type { HealthIncident } from "../../../page/kit/service-health"
+import { alertsHref, ruleHref } from "../../model/kit/alert-links"
+import type { HealthIncident } from "../../model/kit/service-health"
 
 /** One rule with open incidents: its worst severity and how many of its groups are open. */
 export type FiringRule = Readonly<{

@@ -28,15 +28,9 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { docsUrl } from "../../../../page/kit/docs"
-import { denialReason } from "../../../../page/kit/session-grants"
-import {
-	findRole,
-	memberCountLabel,
-	type RoleEntry,
-	roleHref,
-	tickedPermissions,
-} from "./roles"
+import { docsUrl } from "../../../model/kit/docs"
+import { denialReason } from "../../../model/kit/session-grants"
+import { findRole, memberCountLabel, type RoleEntry, roleHref, tickedPermissions } from "./roles"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { CreateRoleDialog } from "./create-view"
 import {

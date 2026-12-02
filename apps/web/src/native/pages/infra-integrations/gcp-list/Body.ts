@@ -17,8 +17,8 @@ import {
 	type GcpProjectHealth,
 	type RowRules,
 	sortByAttention,
-} from "../../../../page/infra-integrations/gcp/list-model"
-import type { GcpServiceView } from "../../../../page/infra-integrations/gcp/tabs"
+} from "../../../model/infra-integrations/gcp/list-model"
+import type { GcpServiceView } from "../../../model/infra-integrations/gcp/tabs"
 import { SearchToolbar } from "../../../kit/InfraListParts"
 import { type GcpBandSpec, gcpBand } from "./Band"
 import { type GcpListMessage, GcpListMessage as Msg, type H } from "./def"

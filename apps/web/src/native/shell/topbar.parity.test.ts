@@ -6,7 +6,7 @@
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import type { NoCardTrial } from "../../page/kit/billing/plan-gating"
+import type { NoCardTrial } from "../model/kit/billing/plan-gating"
 import type { SourceLink } from "../root/shell/source-link"
 import { type BreadcrumbEntry } from "../breadcrumb"
 import { Topbar } from "./Topbar"

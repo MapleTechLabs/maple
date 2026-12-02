@@ -1,7 +1,7 @@
 import type { CostProvider } from "@maple/domain/cost"
 import type { IconName } from "@maple/views/ui/icon"
 import { Schema } from "effect"
-import { PROVIDERS } from "../../../../page/kit/providers"
+import { PROVIDERS } from "../../../model/kit/providers"
 
 /**
  * A cost provider on the Cost page: its name and mark, and what it bills its customer for one API

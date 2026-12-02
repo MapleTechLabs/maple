@@ -3,7 +3,7 @@
 /** Supabase's card on fixture data, for its parity and behaviour tests and the lab. */
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Layer } from "effect"
-import { featureAcross } from "../../../../page/infra-integrations/supabase/integration/supabase-features"
+import { featureAcross } from "../../../model/infra-integrations/supabase/integration/supabase-features"
 import { ShowToast } from "../../../app-requests"
 import { SupabaseMetrics, SupabaseStatus } from "../../../queries/integrations"
 import type { ProviderCardProps } from "../detail/provider-card"

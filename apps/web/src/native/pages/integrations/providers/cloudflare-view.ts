@@ -21,10 +21,10 @@ import {
 	workerEntryOf,
 	workerServicesOf,
 	zoneEntriesOf,
-} from "../../../../page/infra-integrations/cloudflare/integration/cloudflare-derive"
-import { savedCloudflareFeatures } from "../../../../page/infra-integrations/cloudflare/integration/update-cloudflare"
-import { ingestPhaseOf } from "../../../../page/infra-integrations/cloudflare/ingest"
-import { shownSwitches } from "../../../../page/integrations/feature-switches"
+} from "../../../model/infra-integrations/cloudflare/integration/cloudflare-derive"
+import { savedCloudflareFeatures } from "../../../model/infra-integrations/cloudflare/integration/update-cloudflare"
+import { ingestPhaseOf } from "../../../model/infra-integrations/cloudflare/ingest"
+import { shownSwitches } from "../../../model/integrations/feature-switches"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { IntegrationNotice } from "../../../kit/ConnectFlowParts"
 import { type FeatureRow, FeaturePanel } from "../../../kit/FeatureList"

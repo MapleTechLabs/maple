@@ -20,8 +20,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { eyebrowVariants } from "@maple/views/ui/eyebrow"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { getPlanDescription, getPlanFeatures } from "../../../../page/kit/billing/plans"
-import { ENTERPRISE_CONTACT_URL } from "../../../../page/onboarding/pricing-cards"
+import { getPlanDescription, getPlanFeatures } from "../../../model/kit/billing/plans"
+import { ENTERPRISE_CONTACT_URL } from "../../../model/onboarding/pricing-cards"
 import {
 	ENTERPRISE_DATA_FEATURES,
 	FEATURE_ICONS,
@@ -32,7 +32,7 @@ import {
 	getPlanSlug,
 	getScenario,
 	PLATFORM_FEATURE_ICONS,
-} from "../../../../page/onboarding/pricing-plans"
+} from "../../../model/onboarding/pricing-plans"
 import { ComplianceLine } from "../../../kit/ComplianceLine"
 import { type Offer, PricingMessage, type PricingModel } from "./messages"
 

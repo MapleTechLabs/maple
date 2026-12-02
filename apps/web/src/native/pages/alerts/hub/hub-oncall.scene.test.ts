@@ -8,8 +8,8 @@ import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { chainDestinations } from "../../../../page/alerts/shared/escalation-test-fixtures"
-import { SCHEDULE_IN_USE_CODE } from "../../../../page/alerts/shared/oncall-schedules"
+import { chainDestinations } from "../../../model/alerts/shared/escalation-test-fixtures"
+import { SCHEDULE_IN_USE_CODE } from "../../../model/alerts/shared/oncall-schedules"
 import {
 	checkoutSchedule,
 	formerMemberId,
@@ -19,8 +19,8 @@ import {
 	oncallMembers,
 	populatedSchedules,
 	scheduleUuid,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { incidentRow, ruleRow } from "../../../../page/kit/alert-test-rows"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { incidentRow, ruleRow } from "../../../model/kit/alert-test-rows"
 import type { AlertsTab } from "../../../../route/search"
 import { RefreshHubReads } from "../../../queries/alerts-hub"
 import { scheduleMenuId } from "./def"

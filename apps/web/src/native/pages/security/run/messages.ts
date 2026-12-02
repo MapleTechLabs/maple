@@ -11,7 +11,7 @@ import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/securit
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
-import { ParsedMarkdown, parseMarkdownTexts } from "../../../../page/kit/markdown"
+import { ParsedMarkdown, parseMarkdownTexts } from "../../../model/kit/markdown"
 import { SeverityBucket } from "../kit/findings"
 import { cancelRun, listRunEvents, startRun } from "../kit/api"
 import { MapleAiClient, MapleInternalApiClient } from "../../../../platform/api-clients"

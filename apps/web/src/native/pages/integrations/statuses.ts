@@ -10,8 +10,8 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
-import type { HubState } from "../../../page/integrations/hub-rows"
-import type { Statuses } from "../../../page/integrations/model"
+import type { HubState } from "../../model/integrations/hub-rows"
+import type { Statuses } from "../../model/integrations/model"
 
 type Result<A> = AsyncResult.AsyncResult<A, LoadFailure>
 

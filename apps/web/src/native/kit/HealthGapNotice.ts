@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
-import { type HealthGap, healthGapCopy } from "../../page/kit/health-gap-notice"
+import { type HealthGap, healthGapCopy } from "../model/kit/health-gap-notice"
 
 // The partial-health warning (Effect UI), as `page/kit/health-gap-notice`.
 
-export type { HealthGap } from "../../page/kit/health-gap-notice"
+export type { HealthGap } from "../model/kit/health-gap-notice"
 
 /** The warning above a health summary computed without its alerts or anomalies. */
 export const HealthGapNotice = <M>(h: Html.H<M>, gap: HealthGap, className?: string) =>

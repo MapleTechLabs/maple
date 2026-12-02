@@ -16,7 +16,7 @@ import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { QuickStartState } from "../../../../page/onboarding/quick-start-state"
+import type { QuickStartState } from "../../../model/onboarding/quick-start-state"
 import type { OverviewRow } from "../../../queries/settings-ingestion"
 
 export const IngestionTabProps = Schema.Struct({

@@ -6,7 +6,7 @@ import { ListEmpty } from "../../../kit/ListEmpty"
 import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
 import { nativeOption } from "@maple/views/ui/native-select"
-import { newMonitorHref } from "../../../../page/kit/uptime/commands"
+import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import {
 	displayStatus,
 	formatShare,
@@ -14,7 +14,7 @@ import {
 	type StatusFilter,
 	summarize,
 	type UptimeMonitor,
-} from "../../../../page/kit/uptime/derive"
+} from "../../../model/kit/uptime/derive"
 import { HubMessage as Message } from "./messages"
 import type { UptimeKindFilter } from "./messages"
 import type { HubState as Model } from "./state"

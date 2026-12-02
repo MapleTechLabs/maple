@@ -19,7 +19,7 @@ import {
 	getNoCardTrial,
 	getTrialStatus,
 	type NoCardTrial,
-} from "../../../../page/kit/billing/plan-gating"
+} from "../../../model/kit/billing/plan-gating"
 import { billsStorage, maximumInvoiceCents, uncappedFeatures } from "./controls"
 import { AdminOnlyNotice } from "../../../kit/AccountSkeleton"
 import { GatedControl } from "../../../kit/GatedControl"

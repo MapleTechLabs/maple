@@ -2,7 +2,7 @@
 import type { CloudflareIntegrationStatus, CloudflareUsageResponse } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import type { ZoneSortKey } from "../../../../page/infra-integrations/cloudflare/integration/cloudflare"
+import type { ZoneSortKey } from "../../../model/infra-integrations/cloudflare/integration/cloudflare"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import {
 	CF_ABSENT,

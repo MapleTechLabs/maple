@@ -10,15 +10,15 @@ import type { Html } from "@effect/ui/html"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { zonedDayStart } from "@maple/views/kit/ShiftTimeline"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import type { PreviewNote, PreviewShift, RangeDays } from "../../../../page/alerts/shared/coverage-preview"
-import { memberName, type OrgMember } from "../../../../page/alerts/shared/org-members"
+import type { PreviewNote, PreviewShift, RangeDays } from "../../../model/alerts/shared/coverage-preview"
+import { memberName, type OrgMember } from "../../../model/alerts/shared/org-members"
 import {
 	draftCoverage,
 	layerOnCallAt,
 	previewLayerOf,
 	previewRange,
-} from "../../../../page/alerts/shared/schedule-coverage"
-import { layerStartMs, type LayerDraft } from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/schedule-coverage"
+import { layerStartMs, type LayerDraft } from "../../../model/alerts/shared/schedule-draft"
 import { CoveragePreview } from "../../../kit/CoveragePreview"
 import { type OverridesState, PREVIEW_SCOPE } from "./def"
 import { ScheduleFormMessage as Msg } from "./messages"

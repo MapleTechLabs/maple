@@ -13,6 +13,7 @@ import type { AppRoute, RouteTag } from "../../route"
 import type { BreadcrumbEntry } from "../breadcrumb"
 import type { NativePageEnvelope } from "../context"
 import { Inbox, type IslandEvent, type IslandReport, Outbox } from "../outbox"
+import type { Query } from "@effect/ui"
 import type { NativePreload } from "../queries/define"
 
 /** A report from the page instance named `islandKey`. */
@@ -84,7 +85,7 @@ export interface NativePageEntry {
 		route: AppRoute,
 		envelope: NativePageEnvelope,
 		nowMs: number,
-	) => ReadonlyArray<NativePreload<Resources>>
+	) => ReadonlyArray<NativePreload<Resources | Query.Cache>>
 	/** The page for `route` under `islandKey`; nothing for a route it does not own. */
 	readonly view: <M>(
 		h: Html.H<M>,

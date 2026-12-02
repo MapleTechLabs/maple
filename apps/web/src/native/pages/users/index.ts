@@ -1,12 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { usersFacetsRead, usersRead, userOverviewRead } from "../../queries/users"
 import { DEFAULT_PRESET as DETAIL_DEFAULT_PRESET, detailInputs } from "./detail-search"
 import { DEFAULT_PRESET, facetsInputs, isGrouped, listInputs } from "./list-search"
 import { UserDetailPage, UserDetailProps } from "./UserDetailPage"
 import { UsersListPage, UsersListProps } from "./UsersListPage"
 import { resolveUsersWindow, usersSearch } from "./window"
+import { preloadQuery } from "../../queries/define"
+import { ListUsers } from "../../queries/users"
+import { GetUsersFacets } from "../../queries/users"
+import { GetUserOverview } from "../../queries/users"
 
 /** The window a hovered link warms: the URL's range, snapped, in the viewer's zone. */
 const preloadWindow = (
@@ -44,8 +47,8 @@ export const usersListPageSpec: NativePageSpec<"Users", typeof UsersListProps.Ty
 		return [
 			...(isGrouped(search)
 				? []
-				: [usersRead.preload({ orgId, ...listInputs(search, window, pinnedNamespace) })]),
-			usersFacetsRead.preload({ orgId, ...facetsInputs(window, pinnedNamespace) }),
+				: [preloadQuery(ListUsers, { orgId, ...listInputs(search, window, pinnedNamespace) })]),
+			preloadQuery(GetUsersFacets, { orgId, ...facetsInputs(window, pinnedNamespace) }),
 		]
 	},
 }
@@ -66,7 +69,7 @@ export const userDetailPageSpec: NativePageSpec<"UserDetail", typeof UserDetailP
 		const { orgId, pinnedNamespace, timeZone } = envelope.context
 		const window = preloadWindow(search, DETAIL_DEFAULT_PRESET, timeZone, nowMs)
 		return [
-			userOverviewRead.preload({
+			preloadQuery(GetUserOverview, {
 				orgId,
 				...detailInputs(route.userId, search, window, pinnedNamespace),
 			}),

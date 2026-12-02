@@ -7,14 +7,14 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Array as Arr, Effect, Predicate, type Scope } from "effect"
-import { ORG } from "../../../../page/kit/alert-test-rows"
+import { ORG } from "../../../model/kit/alert-test-rows"
 import {
 	memberId,
 	ONCALL_NOW,
 	oncallMembers,
 	schedulePublicId,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { emptyForm, type Form } from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { emptyForm, type Form } from "../../../model/alerts/shared/schedule-draft"
 import { ENTRY_MODEL, type ScheduleFormModel } from "./def"
 import { addParticipant } from "./edit"
 import { scheduleFormFixtureProps } from "./fixtures"

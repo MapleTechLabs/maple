@@ -9,7 +9,7 @@ import { AvatarFallback } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Typography } from "@maple/views/kit/Typography"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
-import { type ActorIdentity, resolveActorIdentity } from "../../page/kit/issue-actor"
+import { type ActorIdentity, resolveActorIdentity } from "../model/kit/issue-actor"
 
 // Actor avatars (Effect UI), as `page/kit/issue-actor`'s `identityAvatar` and `actorAvatar`.
 

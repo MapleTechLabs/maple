@@ -13,7 +13,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/ui/column"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Schema, String as Str } from "effect"
-import { formatClock } from "../../../page/kit/timezone-zones"
+import { formatClock } from "../../model/kit/timezone-zones"
 import type { ToolPercentile } from "../../kit/tools/model"
 import { durationSeries } from "../../kit/tools/plot"
 import {

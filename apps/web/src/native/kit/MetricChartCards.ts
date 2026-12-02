@@ -11,10 +11,10 @@ import { ChartLoading } from "@maple/views/kit/ChartState"
 import { InfraMetricChart, infraMetricSpec } from "@maple/views/kit/charts/InfraMetricChart"
 import { gridClass } from "@maple/views/ui/grid"
 import { Array as Arr } from "effect"
-import { type MetricChart, metricChartRows } from "../../page/infra-integrations/kit/metric-charts"
+import { type MetricChart, metricChartRows } from "../model/infra-integrations/kit/metric-charts"
 import { ChartCard } from "./ChartCard"
 
-export type { MetricChart, MetricSeries } from "../../page/infra-integrations/kit/metric-charts"
+export type { MetricChart, MetricSeries } from "../model/infra-integrations/kit/metric-charts"
 
 const GRID = gridClass({ cols: 1, lg: 2, gap: "4" })
 

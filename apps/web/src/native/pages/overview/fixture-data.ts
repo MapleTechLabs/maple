@@ -4,7 +4,7 @@ import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Array as Arr } from "effect"
-import type { HealthIncident } from "../../../page/kit/service-health"
+import type { HealthIncident } from "../../model/kit/service-health"
 import type { HealthSnapshot, OverviewFacets, OverviewPoint, RefinementPoint, Usage } from "./data"
 
 export const OVERVIEW_NOW = parseWarehouseDateTime("2026-10-01 12:00:00")

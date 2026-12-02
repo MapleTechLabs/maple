@@ -5,7 +5,7 @@
  * a command to copy, the Cloud Shell and copy-script buttons, the cleanup script block, and the
  * wizard's links, chips and footer note.
  */
-import { FOOTER_NOTE, SMALL } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { FOOTER_NOTE, SMALL } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
@@ -20,7 +20,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
-import { cloudShellUrl } from "../../../../page/infra-integrations/gcp/connector-state"
+import { cloudShellUrl } from "../../../model/infra-integrations/gcp/connector-state"
 import { CodeBlock } from "../../../kit/CodeBlock"
 
 type Children<M> = ReadonlyArray<View.Content<M> | string>

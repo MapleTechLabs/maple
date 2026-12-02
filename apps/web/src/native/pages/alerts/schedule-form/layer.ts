@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr, Option, Schema } from "effect"
-import { memberName, memberOf, type OrgMember } from "../../../../page/alerts/shared/org-members"
+import { memberName, memberOf, type OrgMember } from "../../../model/alerts/shared/org-members"
 import {
 	type LayerDraft,
 	layerErrors,
@@ -23,7 +23,7 @@ import {
 	type RestrictionDraft,
 	type RotationKind,
 	WEEKDAYS,
-} from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/schedule-draft"
 import { PickList } from "../../../kit/PickList"
 import { participantMenuId } from "./def"
 import { type LayerField, ScheduleFormMessage as Msg } from "./messages"

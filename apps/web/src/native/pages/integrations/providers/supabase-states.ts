@@ -2,8 +2,8 @@
 import * as Policy from "@maple/domain/policy"
 import { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { SupabaseProjectRef } from "@maple/primitives"
-import { Schema } from "effect"
-import { SupabaseProjectRow } from "../../../../page/infra-integrations/supabase/model"
+import { Array as Arr, Schema } from "effect"
+import { SupabaseProjectRow } from "../../../model/infra-integrations/supabase/model"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
 
@@ -29,7 +29,7 @@ const project = (
 	logDrainEnabled: fields.logDrainEnabled ?? false,
 	logDrainError: fields.logDrainError ?? null,
 	logDrainSourceId: null,
-	logDrains: (fields.logDrains ?? []).map((drain, index) => ({
+	logDrains: Arr.map(fields.logDrains ?? [], (drain, index) => ({
 		id: `drain_${index}`,
 		name: drain.name,
 		backendType: "otlp",

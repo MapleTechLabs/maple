@@ -9,9 +9,9 @@ import type {
 	Statement,
 	StatementSpan,
 	TraceSide,
-} from "../../../../page/infra-integrations/gcp/data"
-import { gcpMatchStatements } from "../../../../page/infra-integrations/gcp/cloud-sql-signals"
-import { gcpWorkloadSearch } from "../../../../page/infra-integrations/gcp/tabs"
+} from "../../../model/infra-integrations/gcp/data"
+import { gcpMatchStatements } from "../../../model/infra-integrations/gcp/cloud-sql-signals"
+import { gcpWorkloadSearch } from "../../../model/infra-integrations/gcp/tabs"
 import type { InfraGcpResourceSearch } from "../../../../route/search"
 import { FLEET } from "../../../../lab/gcp-infra-fixture"
 import { labStatementSpans, RANGE, WORKLOADS } from "../../../../lab/gcp-workload-fixture"

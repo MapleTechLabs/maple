@@ -12,7 +12,7 @@ import { formatValueWithUnit } from "@maple/views/lib/infra-chart-units"
 import { AsyncResult } from "effect/reactivity"
 import { Array as Arr } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import type { SeriesData } from "../../page/kit/series"
+import type { SeriesData } from "../model/kit/series"
 import { SeriesLegend } from "./SeriesLegend"
 
 // The infra chart cards (Effect UI): `page/kit/k8s-chart`'s Kubernetes metric card and

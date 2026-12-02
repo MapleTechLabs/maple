@@ -6,7 +6,7 @@ import { type LogFixtureAnswers, logFixtureLayer } from "@maple/views/logs/fixtu
 import type { LogRecord } from "@maple/views/ui/logs/log-row-view"
 import { FIXTURE_NOW_MS, FIXTURE_WINDOW } from "@maple/views/logs/fixtures"
 import { Array as Arr, Effect, Layer, Result } from "effect"
-import type { SavedView } from "../../../page/kit/saved-views/model"
+import type { SavedView } from "../../model/kit/saved-views/model"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import {
 	CreateSavedView,

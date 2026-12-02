@@ -17,7 +17,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography, type TypographyTone } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
-import type { Grants } from "../../../../page/kit/session-grants"
+import type { Grants } from "../../../model/kit/session-grants"
 import {
 	GRIP_ATTRIBUTE,
 	GROUP_GRIP_ATTRIBUTE,
@@ -27,13 +27,13 @@ import {
 	LIST_ATTRIBUTE,
 	ROW_ATTRIBUTE,
 	SLOT_ATTRIBUTE,
-} from "../../../../page/status-pages/shared/component-drag"
+} from "../../../model/status-pages/shared/component-drag"
 import {
 	COMPONENT_STATUS_LABEL,
 	COMPONENT_STATUS_OPTIONS,
 	COMPONENT_STATUS_TONE,
-} from "../../../../page/status-pages/shared/derive"
-import type { ComponentForm, ComponentTextField } from "../../../../page/status-pages/shared/form"
+} from "../../../model/status-pages/shared/derive"
+import type { ComponentForm, ComponentTextField } from "../../../model/status-pages/shared/form"
 import { ExpandChevron } from "../../../kit/AuditMarks"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SelectField, TextField } from "./Fields"

@@ -1,6 +1,6 @@
 /** The dashboards list's states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import * as Policy from "@maple/domain/policy"
-import { NOW } from "../../../page/kit/alert-test-rows"
+import { NOW } from "../../model/kit/alert-test-rows"
 import type { DashboardsSearch } from "../../../route/search"
 import type { ListDashboard } from "./list/data"
 

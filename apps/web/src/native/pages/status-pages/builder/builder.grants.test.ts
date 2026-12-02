@@ -4,7 +4,7 @@ import { HtmlLocator } from "@effect/ui/html/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { httpMonitor } from "../../../../page/kit/uptime/test-monitors"
+import { httpMonitor } from "../../../model/kit/uptime/test-monitors"
 import { drawn, entered, named, pendingNames, run } from "./builder-test-kit"
 import { BuilderMessage as Msg } from "./messages"
 

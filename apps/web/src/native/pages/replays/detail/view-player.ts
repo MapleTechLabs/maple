@@ -21,7 +21,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { docsUrl } from "../../../../page/kit/docs"
+import { docsUrl } from "../../../model/kit/docs"
 import {
 	COMPLETE_ATTRIBUTE,
 	CONTROL_ATTRIBUTE,

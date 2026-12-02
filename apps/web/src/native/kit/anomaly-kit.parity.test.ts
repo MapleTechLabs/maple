@@ -7,12 +7,11 @@ import { describe, expect, it } from "vitest"
 import { V2ErrorIssueActor } from "@maple/domain/http/v2"
 import { anomalyIncidentFromV2 } from "../../data/anomaly-incidents"
 import { actorFromV2 } from "../../data/error-issues"
-import { type SeriesLegendItem } from "../../page/kit/series-legend"
 import { anomalyIncident, ANOMALY_NOW, ERROR_SPIKE } from "../pages/anomalies/fixture-wire"
 import { AiCardAction, AiCardNotice } from "./AiCardGate"
 import { AnomalyFingerprintRow, AnomalySummary } from "./AnomalyEvidence"
 import { ActorAvatar } from "./IssueActor"
-import { SeriesLegend } from "./SeriesLegend"
+import { SeriesLegend, type SeriesLegendItem } from "./SeriesLegend"
 
 describe("series legend parity", () => {
 	const items = [
@@ -28,7 +27,7 @@ describe("series legend parity", () => {
 		{ key: "c", label: "Count", value: 12, color: "green" },
 		{ key: "d", label: "Dot", color: "gray", swatch: "dot" },
 		{ key: "e", value: "only a value" },
-	] satisfies ReadonlyArray<SeriesLegendItem>
+	] satisfies ReadonlyArray<SeriesLegendItem<never>>
 	it("every swatch, with and without labels, values and overflow", async () => {
 		for (const options of [{}, { swatch: "dot" as const }, { maxItems: 2, className: "justify-start" }])
 			expect(await baselineDifference((h) => SeriesLegend(h, { items, ...options }))).toBeNull()

@@ -7,7 +7,7 @@ import type {
 } from "@maple/domain/http"
 import { ANOMALY_SIGNALS } from "@maple/web-data/alerts/anomaly-rule"
 import { switchSignalKind } from "@maple/web-data/alerts/rule-modes"
-import { ALERT_TEMPLATES } from "../../../../page/alerts/shared/templates"
+import { ALERT_TEMPLATES } from "../../../model/alerts/shared/templates"
 import { suggestCriticalThreshold } from "./derive"
 import { asFormState, fromFormState, type RuleForm } from "./form"
 import type { SignalKind, TextField, Tier } from "./form"

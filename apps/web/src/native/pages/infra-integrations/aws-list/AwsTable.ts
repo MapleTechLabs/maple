@@ -37,10 +37,10 @@ import {
 	type SparkIndex,
 	sparkPoints,
 	tracedAs,
-} from "../../../../page/infra-integrations/aws/derive"
-import type { SparkWindow } from "../../../../page/infra-integrations/kit/window-sparkline"
-import type { TracedService } from "../../../../page/infra-integrations/kit/traced"
-import { formatUtilizationPercent } from "../../../../page/infra/kit/format"
+} from "../../../model/infra-integrations/aws/derive"
+import type { SparkWindow } from "../../../model/infra-integrations/kit/window-sparkline"
+import type { TracedService } from "../../../model/infra-integrations/kit/traced"
+import { formatUtilizationPercent } from "../../../model/infra/kit/format"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
 import { joinDot, WindowSparkline } from "../../../kit/InfraIntegrationParts"

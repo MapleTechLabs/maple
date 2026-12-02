@@ -12,7 +12,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { CATEGORY_LABELS } from "../../../../page/code-review/kit/code-review-format"
+import { CATEGORY_LABELS } from "../../../model/code-review/kit/code-review-format"
 import { AnalyticsPanel } from "../kit/AnalyticsPanel"
 import { AuthorLink, type LinkScope, RepositoryLink } from "../kit/links"
 

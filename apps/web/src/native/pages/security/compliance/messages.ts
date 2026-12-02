@@ -4,7 +4,7 @@
 import { ComplianceFrameworkId } from "@maple/domain/compliance"
 import { Command, UiSchema } from "@effect/ui"
 import { Clock, Effect, Schema, String as Str } from "effect"
-import { saveFile } from "../../../../page/kit/save-file"
+import { saveFile } from "../../../model/kit/save-file"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ComplianceTag } from "../../../queries/security-compliance"
 

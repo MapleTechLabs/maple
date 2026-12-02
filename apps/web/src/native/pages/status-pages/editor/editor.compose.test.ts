@@ -6,8 +6,8 @@ import { Locator } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { downMonitor } from "../../../../page/kit/uptime/test-monitors"
-import { component, componentId, incident, incidentId } from "../../../../page/status-pages/shared/test-pages"
+import { downMonitor } from "../../../model/kit/uptime/test-monitors"
+import { component, componentId, incident, incidentId } from "../../../model/status-pages/shared/test-pages"
 import { CreateEditorIncident } from "./commands-writes"
 import {
 	argsOf,

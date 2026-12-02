@@ -4,7 +4,7 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Array as Arr } from "effect"
-import { underlineTabClass } from "../../page/kit/underline-tabs"
+import { underlineTabClass } from "../model/kit/underline-tabs"
 
 // A page's tabs as links (Effect UI), as `page/kit/underline-tabs`' `linkTabStrip`: each one a
 // route, the current one underlined.

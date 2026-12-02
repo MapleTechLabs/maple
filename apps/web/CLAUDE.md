@@ -21,16 +21,17 @@ live in `packages/views` too. The design rules are in `docs/design-rules.md`; th
 
 ## Integration providers
 
-Each provider with `/infra` pages lives in `src/page/infra-integrations/<provider>/`: its data and models at the root,
-one folder per `/infra` page, and `integration/` for its part of `/integrations` and `/sources/new`. Names, marks,
-accents, catalog copy and routes come from `src/page/kit/providers.ts`.
+A provider's data and models live in `src/native/model/infra-integrations/<provider>/` (or
+`src/native/model/integrations/`), its `/infra` pages in `src/native/pages/infra-integrations/`, and its part of
+`/integrations` and `/sources/new` in `src/native/pages/integrations/providers/`. Names, marks, accents, catalog copy
+and routes come from `src/native/model/kit/providers.ts`.
 
 To add a provider:
 
 1. Add its id to `ProviderId` and its entry to `PROVIDERS` (name, icon, accent, description, category).
-2. Write a `<provider>-provider.ts` module (`ProviderModule`, `src/page/integrations/provider.ts`).
-3. Give it a card field on the integrations `Model`, a slot in `Statuses` and a `Got<X>Message` wrapper,
-   then mount it in `provider-modules.ts` and point its id at the mount in `MODULE_OF`.
+2. Export a `<PROVIDER>_SUMMARY` (`ProviderSummary`, `src/native/model/integrations/provider.ts`): its status read,
+   header badge and catalog row.
+3. Give it a slot in `Statuses` and map its id to it in `SUMMARY_OF` (`provider-summaries.ts`).
 4. Run `bunx tsrs --noEmit`: it names whatever is still missing.
 
 ## Text and layout

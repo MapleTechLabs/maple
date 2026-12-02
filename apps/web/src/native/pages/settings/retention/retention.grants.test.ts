@@ -5,7 +5,7 @@ import { Locator } from "@effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { READ_ONLY_NOTE } from "../../../../page/kit/retention"
+import { READ_ONLY_NOTE } from "../../../model/kit/retention"
 import { retentionPolicy, retentionSources } from "./fixture-retention"
 import { RetentionTab } from "./RetentionTab"
 

@@ -5,14 +5,14 @@ import { windowDurationSeconds } from "@maple/query-engine"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import { Array as Arr, Option } from "effect"
 import type { TimeWindow } from "../../../../data/time-range"
-import { type GcpBucketPoint, gcpWindowPoints } from "../../../../page/infra-integrations/gcp/charts"
+import { type GcpBucketPoint, gcpWindowPoints } from "../../../model/infra-integrations/gcp/charts"
 import {
 	gcpCloudSqlView,
 	gcpMatchStatements,
 	gcpQueryInsightsUnavailable,
 	type GcpStatement,
 	gcpStatements,
-} from "../../../../page/infra-integrations/gcp/cloud-sql-signals"
+} from "../../../model/infra-integrations/gcp/cloud-sql-signals"
 import type {
 	BucketPoint,
 	FleetRead,
@@ -20,25 +20,25 @@ import type {
 	Resources,
 	Statement,
 	TraceSide,
-} from "../../../../page/infra-integrations/gcp/data"
+} from "../../../model/infra-integrations/gcp/data"
 import {
 	type GcpCloudSqlInstance,
 	gcpCloudSqlInstances,
 	gcpMatchResource,
 	gcpWorkloadTelemetry,
-} from "../../../../page/infra-integrations/gcp/inventory"
+} from "../../../model/infra-integrations/gcp/inventory"
 import {
 	gcpDatabaseRows,
 	type GcpReplica,
 	gcpSqlEngineOf,
 	NO_GCP_SPARKS,
-} from "../../../../page/infra-integrations/gcp/list-model"
-import { gcpWorkload, gcpWorkloadKeys, gcpWorkloadTone } from "../../../../page/infra-integrations/gcp/tabs"
+} from "../../../model/infra-integrations/gcp/list-model"
+import { gcpWorkload, gcpWorkloadKeys, gcpWorkloadTone } from "../../../model/infra-integrations/gcp/tabs"
 import {
 	gcpRailFacts,
 	gcpTraceGap,
 	gcpTracedErrors,
-} from "../../../../page/infra-integrations/gcp/workload-signals"
+} from "../../../model/infra-integrations/gcp/workload-signals"
 import type { InfraGcpResourceSearch } from "../../../../route/search"
 import { type QueryPeek, resolveQueryPeek } from "./peek"
 

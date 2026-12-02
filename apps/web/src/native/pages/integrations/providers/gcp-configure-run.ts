@@ -4,7 +4,7 @@
  * The Set up step with the script, as `view-gcp-configure-run`: what the run applies, the script
  * and who may run it, Maple's view of the run as it reports, and the finished setup.
  */
-import { EDIT_LINK } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
+import { EDIT_LINK } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
@@ -19,11 +19,11 @@ import {
 	gcpLogFilterChoice,
 	gcpScopeRoles,
 	gcpScriptOverdue,
-} from "../../../../page/infra-integrations/gcp/connector-state"
-import { DOCS } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-copy"
-import { runConfirmed } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-derive"
-import type { ApplyOpened } from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
-import { filterShort } from "../../../../page/infra-integrations/gcp/integration/view-gcp-configure-filter"
+} from "../../../model/infra-integrations/gcp/connector-state"
+import { DOCS } from "../../../model/infra-integrations/gcp/integration/gcp-configure-copy"
+import { runConfirmed } from "../../../model/infra-integrations/gcp/integration/gcp-configure-derive"
+import type { ApplyOpened } from "../../../model/infra-integrations/gcp/integration/gcp-configure-schema"
+import { filterShort } from "../../../model/infra-integrations/gcp/integration/view-gcp-configure-filter"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { ConfigureFooter, ConfigureHeader, ConfigurePanel } from "./gcp-configure-choose"
 import { FileCard } from "./gcp-configure-file"

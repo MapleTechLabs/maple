@@ -12,7 +12,7 @@ import {
 	FilterSidebarLoading,
 } from "@maple/views/kit/filters/FilterSidebar"
 import { Array as Arr, Record as Rec } from "effect"
-import type { BranchCandidate } from "../../../../page/infra-integrations/planetscale/branch-selection"
+import type { BranchCandidate } from "../../../model/infra-integrations/planetscale/branch-selection"
 import {
 	BRANCH_ROLE_LABEL,
 	BRANCH_STATE_LABEL,
@@ -21,7 +21,7 @@ import {
 	FILTER_SECTION_LABEL,
 	hasActiveFilters,
 	type PlanetScaleFilters,
-} from "../../../../page/infra-integrations/planetscale/filters"
+} from "../../../model/infra-integrations/planetscale/filters"
 import type { FilterKey } from "./model"
 
 const STATES = ["ready", "provisioning", "excluded", "untracked"] as const

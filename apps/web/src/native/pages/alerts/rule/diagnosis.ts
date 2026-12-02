@@ -30,7 +30,7 @@ import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { alertsHref } from "../../../../page/kit/alert-links"
+import { alertsHref } from "../../../model/kit/alert-links"
 import { RuleMessage as Msg } from "./messages"
 import type { RuleModel } from "./model"
 

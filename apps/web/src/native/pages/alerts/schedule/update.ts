@@ -4,8 +4,8 @@
 import type { OnCallScheduleId } from "@maple/domain/http"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { Option } from "effect"
-import { CALENDAR_FEED_EXISTS_CODE } from "../../../../page/alerts/shared/oncall-schedules"
-import { localInputOf } from "../../../../page/alerts/shared/schedule-draft"
+import { CALENDAR_FEED_EXISTS_CODE } from "../../../model/alerts/shared/oncall-schedules"
+import { localInputOf } from "../../../model/alerts/shared/schedule-draft"
 import { ShowToast } from "../../../app-requests"
 import { FocusCoverageGap } from "../../../kit/CoveragePreview"
 import {

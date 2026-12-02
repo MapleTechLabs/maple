@@ -7,8 +7,8 @@ import { Effect, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ReadWhereKeyValues } from "../queries/where-values"
 import { describe, expect, it } from "vitest"
-import { initWhereCaret, isOpenOf, type WhereCaret } from "../../page/kit/where-autocomplete"
-import type { WhereFieldSpec } from "../../page/kit/where-field-update"
+import { initWhereCaret, isOpenOf, type WhereCaret } from "../model/kit/where-autocomplete"
+import type { WhereFieldSpec } from "../model/kit/where-field-update"
 import { SuggestionListbox, WhereEditor, WhereEditorFrame } from "./WhereEditor"
 import {
 	autocompleteAt,

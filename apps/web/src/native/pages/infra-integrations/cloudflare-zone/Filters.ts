@@ -17,12 +17,12 @@ import {
 import { Popover, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Popover"
 import { CACHE_STATUS_COLORS, STATUS_CLASS_COLORS } from "@maple/views/lib/cloudflare-constants"
 import { Array as Arr, Record as Rec } from "effect"
-import type { ZoneFacets } from "../../../../page/infra-integrations/cloudflare/data"
+import type { ZoneFacets } from "../../../model/infra-integrations/cloudflare/data"
 import {
 	activeFilterChips,
 	type CloudflareFilters,
 	hasActiveFilters,
-} from "../../../../page/infra-integrations/cloudflare/filters"
+} from "../../../model/infra-integrations/cloudflare/filters"
 import { FilterChipRail } from "../../../kit/FilterChipRail"
 import type { FilterKey } from "./def"
 import type { Read } from "./Breakdown"

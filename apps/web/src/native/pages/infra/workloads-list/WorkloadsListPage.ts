@@ -14,8 +14,8 @@ import {
 import { toggledValue } from "@maple/views/ui/filters/facet-lists"
 import { Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { nextSort, SortState } from "../../../../page/kit/table-sort"
-import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../../page/kit/view-tabs"
+import { nextSort, SortState } from "../../../model/kit/table-sort"
+import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../model/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraKubernetesWorkloadsSearch } from "../../../../route/search"
 import {

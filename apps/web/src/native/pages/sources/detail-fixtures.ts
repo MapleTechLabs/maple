@@ -4,7 +4,7 @@
 import { Component } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Effect, Layer, Stream } from "effect"
-import { toPublicSourceId } from "../../../page/sources/kit/shared"
+import { toPublicSourceId } from "../../model/sources/kit/shared"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"

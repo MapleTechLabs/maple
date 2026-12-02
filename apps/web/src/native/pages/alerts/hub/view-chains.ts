@@ -18,13 +18,13 @@ import {
 	chainHref,
 	chainSummary,
 	newChainHref,
-} from "../../../../page/alerts/shared/escalation-chains"
-import { memberName } from "../../../../page/alerts/shared/org-members"
+} from "../../../model/alerts/shared/escalation-chains"
+import { memberName } from "../../../model/alerts/shared/org-members"
 import { HubMessage as Message } from "./messages"
 import { type HubState as Model, listOf } from "./state"
 import { chainInUseMessage, chainRuleNames } from "./chains"
 import { chainMenuId, DELETE_CHAIN_DIALOG_ID } from "./def"
-import { canManageOnCall } from "../../../../page/kit/session-grants"
+import { canManageOnCall } from "../../../model/kit/session-grants"
 import type { Html } from "@effect/ui/html"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

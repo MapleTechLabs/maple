@@ -14,8 +14,8 @@ import type {
 } from "@maple/domain/http/v2"
 import { DEFAULT_STATUS_PAGE_THEME, type StatusPageThemePreset } from "@maple/domain/status-page"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { NOW } from "../../../page/kit/alert-test-rows"
-import { downMonitor, httpMonitor } from "../../../page/kit/uptime/test-monitors"
+import { NOW } from "../../model/kit/alert-test-rows"
+import { downMonitor, httpMonitor } from "../../model/kit/uptime/test-monitors"
 import type {
 	BrandingField,
 	ComponentTextField,
@@ -23,7 +23,7 @@ import type {
 	IncidentTextField,
 	SettingsTextField,
 	ThemeColorField,
-} from "../../../page/status-pages/shared/form"
+} from "../../model/status-pages/shared/form"
 import {
 	component,
 	componentId,
@@ -31,7 +31,7 @@ import {
 	incidentId,
 	statusPage,
 	updateId,
-} from "../../../page/status-pages/shared/test-pages"
+} from "../../model/status-pages/shared/test-pages"
 import { ENGINEER, LIST_ORG_KEY, MEMBER } from "./list-states"
 
 export const EDITOR_NOW = NOW

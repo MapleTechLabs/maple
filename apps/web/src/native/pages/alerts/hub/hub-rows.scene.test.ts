@@ -20,7 +20,7 @@ import {
 	ruleId,
 	ruleRow,
 	stateRow,
-} from "../../../../page/kit/alert-test-rows"
+} from "../../../model/kit/alert-test-rows"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { RefreshHubReads } from "../../../queries/alerts-hub"
 import { destinationMenuId, ruleMenuId } from "./def"

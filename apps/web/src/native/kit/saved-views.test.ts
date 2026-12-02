@@ -11,8 +11,8 @@ import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Record as Rec, Result, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { Delete, Form, type SavedView } from "../../page/kit/saved-views/model"
-import { ITEM, viewItem } from "../../page/kit/saved-views/update"
+import { Delete, Form, type SavedView } from "../model/kit/saved-views/model"
+import { ITEM, viewItem } from "../model/kit/saved-views/update"
 import {
 	CreateSavedView,
 	DeleteSavedView,

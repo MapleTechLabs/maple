@@ -1,7 +1,7 @@
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Order } from "effect"
 import type { Tone } from "@maple/ui/lib/tone"
-import type { DetailPoint } from "../../../page/kit/service-metrics/points"
+import type { DetailPoint } from "../../model/kit/service-metrics/points"
 import { isErrorRateUp, isP95Up } from "./derive-deploys"
 
 // The health strip: each golden signal's latest complete bucket against the window around it.

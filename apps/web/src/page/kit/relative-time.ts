@@ -24,16 +24,3 @@ const FORMAT = {
 
 export const relativeTime = <M>(h: HtmlBuilder<M>, options: RelativeTimeOptions): Html =>
 	timestamp(h, { ...options, format: FORMAT[options.variant ?? "long"] })
-
-/** A list column's relative time. `short` fits narrow columns. */
-export const listRelativeTime = <M>(
-	h: HtmlBuilder<M>,
-	options: Readonly<{
-		value: TimeInput
-		nowMs: number
-		timeZone: string
-		variant?: "long" | "short"
-		mono?: boolean
-		className?: string
-	}>,
-): Html => relativeTime(h, options)

@@ -7,36 +7,26 @@ import { Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { cachedRead } from "./define"
 
 /** Every compliance read; Try again invalidates it. */
 export const ComplianceTag = Query.Tag("securityCompliance")
 
-/** The summary as a `ReadCache` read, under the key the Foldkit page built. */
-export const complianceSummaryRead = cachedRead({
-	operation: "compliance.summary",
-	idleTtlMs: 30_000,
-	schema: ComplianceSummaryResponse,
-	orgId: ({ orgId }: { readonly orgId: string }) => orgId,
-	input: () => ({}),
-	load: () =>
-		Effect.flatMap(MapleInternalApiClient, (api) => api.compliance.summary()).pipe(
-			Effect.mapError(toLoadFailure),
-		),
-})
+/** The summary as the query reads it. */
+const complianceSummaryRead = () =>
+	Effect.flatMap(MapleInternalApiClient, (api) => api.compliance.summary()).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
-/** One framework's controls as a `ReadCache` read. */
-export const complianceControlsRead = cachedRead({
-	operation: "compliance.controls",
-	idleTtlMs: 30_000,
-	schema: ComplianceControlsResponse,
-	orgId: ({ orgId }: { readonly orgId: string; readonly framework: ComplianceFrameworkId }) => orgId,
-	input: ({ framework }) => ({ framework }),
-	load: ({ framework }) =>
-		Effect.flatMap(MapleInternalApiClient, (api) =>
-			api.compliance.controls({ query: { framework } }),
-		).pipe(Effect.mapError(toLoadFailure)),
-})
+/** One framework's controls as the query reads it. */
+export const complianceControlsRead = ({
+	framework,
+}: {
+	readonly orgId: string
+	readonly framework: ComplianceFrameworkId
+}) =>
+	Effect.flatMap(MapleInternalApiClient, (api) => api.compliance.controls({ query: { framework } })).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
 export class ReadComplianceSummary extends Query.Service<ReadComplianceSummary>()(
 	"maple/ReadComplianceSummary",
@@ -48,7 +38,7 @@ export class ReadComplianceSummary extends Query.Service<ReadComplianceSummary>(
 		tags: [ComplianceTag],
 	},
 ) {
-	static readonly layer = this.toLayer(complianceSummaryRead.fetcher)
+	static readonly layer = this.toLayer(complianceSummaryRead)
 }
 
 export class ReadComplianceControls extends Query.Service<ReadComplianceControls>()(
@@ -61,5 +51,5 @@ export class ReadComplianceControls extends Query.Service<ReadComplianceControls
 		tags: [ComplianceTag],
 	},
 ) {
-	static readonly layer = this.toLayer(complianceControlsRead.fetcher)
+	static readonly layer = this.toLayer(complianceControlsRead)
 }

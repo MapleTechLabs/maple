@@ -27,7 +27,7 @@ import {
 } from "@maple/web-data/warehouse/cost"
 import { Clock, Effect, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { readRecentServiceNames } from "../../page/alerts/shared/services"
+import { readRecentServiceNames } from "../model/alerts/shared/services"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { COST_GROUP_BYS } from "../../route/search"
 import { CostFacets, perDimension } from "../pages/cost/shared/derive"

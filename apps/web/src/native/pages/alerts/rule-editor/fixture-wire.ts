@@ -2,8 +2,8 @@
 import { AlertRulePreviewResponse } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Schema } from "effect"
-import { chainUuid } from "../../../../page/alerts/shared/escalation-test-fixtures"
-import { DESTINATION_ID, destinationRow, ruleRow } from "../../../../page/kit/alert-test-rows"
+import { chainUuid } from "../../../model/alerts/shared/escalation-test-fixtures"
+import { DESTINATION_ID, destinationRow, ruleRow } from "../../../model/kit/alert-test-rows"
 
 const MIN = 60_000
 

@@ -15,7 +15,7 @@ import { OutlinedBox } from "../../../kit/ConnectFlowParts"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { catalogEntry } from "../../../../page/integrations/catalog"
+import { catalogEntry } from "../../../model/integrations/catalog"
 import {
 	connectionTabItem,
 	FlowColumns,

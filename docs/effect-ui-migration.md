@@ -139,18 +139,15 @@ baselines, port, parity, tests, register, delete the Foldkit page.
 
 Every helper lives in `apps/web/src/native/queries/`; each pattern has a real query beside it.
 
-- **Reads shared with Foldkit pages** (`define.ts`, `cachedRead`): a read spec (operation, input,
-  idle TTL, schema, org, load) whose `fetcher` goes into `Query.Service.toLayer`. The fetch goes
-  through `ReadCache` under the same `requestKey` a Foldkit page builds, so a Foldkit page, a native
-  page and a hovered link share one request across navigations. Inside one island, a key's first
-  fetch joins or reuses the cached answer; every later fetch of that key (stale, invalidated by a
-  Command's tags, Try again) passes `refresh`, so a write's invalidation never reads a stale cached
-  answer and the refreshed answer reaches other pages too. Example: `ListRecommendations`
-  (`recommendations.ts`).
+- **Reads through the one query cache** (`define.ts`): every page is a component of the native root, so
+  all of them read the root runtime's one Effect UI query cache; a `Query.Service` fetches directly in
+  its `toLayer`. A read outside a watch (another query's fetcher, a Command, the shell's work) is
+  `readQuery(Query, args, refresh)`: it joins or reuses the entry the pages read, and `refresh`
+  invalidates it first. Example: `ListRecommendations` (`recommendations.ts`).
 - **Preload on hover** works for native routes: `defineNativePage` takes `preload`, a list of
-  `cachedRead(...).preload(args)`. The island turns each into a Foldkit Command carrying
-  `args.key`, so the root runs it on link intent and holds the key exactly as for a Foldkit page;
-  the page's first fetch then joins that read. The recommendation route preloads its list.
+  `preloadQuery(Query, args)`. The root runs each on link intent (the query's `get` under its layer),
+  so the entry lands in the same cache and the page's first read reuses it. The recommendation route
+  preloads its list.
 - **Live collections** (`live.ts`): a `Query.StreamService` whose `toLayer` is
   `orgLiveQuery((set) => liveRows((q) => q.from(...)))`. One open live query per entry, shared by
   every watcher; each change replaces the rows and re-renders the instances that read them, and it
@@ -162,8 +159,8 @@ Every helper lives in `apps/web/src/native/queries/`; each pattern has a real qu
   `Resources`). Wrap it in `warehouseRead` (failure becomes `LoadFailure`) and use it as a
   `cachedRead` load; rows are typed by the spec's schema. Never call `fetch`.
 - **Tests and lab fixtures** replace a query with `X.toLayer(() => Effect.succeed(rows))`, or drive
-  it with `Story`'s `loaded(name, value)`; the helpers' own tests use the real `ReadCache`, a local
-  TanStack collection and the real batcher over a fake endpoint.
+  it with `Story`'s `loaded(name, value)`; the helpers' own tests use a real `Query.layer()` cache, a
+  local TanStack collection and the real batcher over a fake endpoint.
 
 ## What we have
 
@@ -921,6 +918,24 @@ Foldkit files, dead 61 (9.3k lines), labs 11 (1.8k, the chart benches), parity 1
 - After merging Z3d: `views/service-map/foldkit` (8 files) lost its last importers with the flow labs and is deleted.
   `views/traces/foldkit` waits on `kit/traces/timeline.parity.test.ts` (Foldkit timeline `update` for fixtures);
   `views/charts/foldkit` on the chart benches and the live infra correlation and Cloudflare boards.
+
+**Z3f status (2026-12-02, `eui/z3f-page`):** Foldkit-importing files 503 on `eui/phase4` to 250 (691 at the lane's
+start, before Z3b and Z3d merged).
+
+- `page/*` split by a name-level tree shake (statement closure per export, from every importer outside `page/`):
+  what native code or a pure test reads moved to `native/model/<same path>` (536 files, 132 tests with them); what
+  only the lab still drew stays in `page/` as a remainder that re-exports its native half (55 files, 8 importing
+  Foldkit: the four chart benches' pieces). Tests of Foldkit code nothing reaches went with it (13). No native file
+  takes Foldkit from `page/` any more; the cuts that made that so: integrations' badge and catalog row read
+  `ProviderSummary`s (`provider-summaries.ts`) instead of the Foldkit provider registry, `@maple/views/lib/dom-events`
+  replaces `Dom` streams, and option types with a Foldkit `Html` field split off their data half.
+- `ReadCache` is gone: queries fetch directly, preloads are `preloadQuery`, reads outside a watch are `readQuery`
+  (above); the commit lookups' "no repository connected" memo is its own service. Not yet run in a browser: a
+  hovered link's preload landing in the page's entry (unit tests cover `readQuery`/`preloadQuery` on a real cache).
+- `route/*` parses on `route/parser.ts` (no `foldkit/route`); `AppRoute` is a Maple tagged union. A property test
+  round-trips generated values of all 147 routes; a one-off differential run against the Foldkit parser agreed.
+- Left: `@foldkit/markdown` (native markdown, Z3g), the lab benches' `page/kit` pieces and `charts/foldkit` (with the
+  benches), `views/ui` (Z3e).
 
 ## Risks
 

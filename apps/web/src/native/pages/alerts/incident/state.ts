@@ -11,7 +11,7 @@ import { AsyncResult } from "effect/reactivity"
 import { RULE_CHART_TOKENS } from "../../../kit/RuleChart"
 import { ANOMALY_CHART_TOKENS } from "../../../kit/AnomalyEvidence"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
-import { ruleHref } from "../../../../page/kit/alert-links"
+import { ruleHref } from "../../../model/kit/alert-links"
 import { type IncidentView, incidentViewOf, patchedRows, type RowPatch } from "./derive"
 
 /** The rule chart's tokens and the anomaly chart's, which an anomaly rule's incident draws instead. */

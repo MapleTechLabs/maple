@@ -29,8 +29,8 @@ import {
 	SEVERITY_LABELS,
 	SEVERITY_TONE,
 	SKIP_LABELS,
-} from "../../../../page/code-review/kit/code-review-format"
-import { paragraphs, ROOT_CLASS } from "../../../../page/kit/message-response"
+} from "../../../model/code-review/kit/code-review-format"
+import { paragraphs, ROOT_CLASS } from "../../../model/kit/message-response"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { BulletList, Section } from "../kit/Parts"

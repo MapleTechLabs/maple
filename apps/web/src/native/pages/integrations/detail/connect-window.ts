@@ -12,13 +12,13 @@ import {
 	currentReturnPath,
 	PROVIDERS,
 	startConnect,
-} from "../../../../page/integrations/connect"
+} from "../../../model/integrations/connect"
 import {
 	type ConnectReturn,
 	openerReturns,
 	relayedReturns,
-} from "../../../../page/integrations/connect-returns"
-import { openPopup } from "../../../../page/integrations/subscription"
+} from "../../../model/integrations/connect-returns"
+import { openPopup } from "../../../model/integrations/subscription"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../../../platform/api-clients"
 
 /** What one attempt's popup reports, in order. */

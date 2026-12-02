@@ -8,7 +8,7 @@ import {
 	type GcpSubscriptionScope,
 	type GcpWorkloadScope,
 	type RowRules,
-} from "../../../../page/infra-integrations/gcp/list-model"
+} from "../../../model/infra-integrations/gcp/list-model"
 import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
 import { Array as Arr } from "effect"
 import type { Html } from "@effect/ui/html"

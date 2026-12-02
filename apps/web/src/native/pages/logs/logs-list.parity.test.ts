@@ -15,7 +15,7 @@ import { FIXTURE_ERROR_LOG, FIXTURE_WINDOW, fixtureLogs } from "@maple/views/log
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
-import { savedView } from "../../../page/kit/saved-views/test-views"
+import { savedView } from "../../model/kit/saved-views/test-views"
 import { type LogsListFixture, logsListFixtureLayer, logsListFixtureProps } from "./fixtures"
 import type { Search } from "./list-search"
 import { initialLogsListModel, type LogsListModel, logsListProbe, LogsListPageNoDeps } from "./LogsListPage"

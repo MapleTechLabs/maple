@@ -15,8 +15,8 @@ import { Effect, Option, Schema, Stream, String as Str } from "effect"
 import {
 	connectedToastOf,
 	unsyncedEnvironments,
-} from "../../../../page/infra-integrations/railway/integration/railway"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+} from "../../../model/infra-integrations/railway/integration/railway"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ShowToast } from "../../../app-requests"
 import { RailwayStatus } from "../../../queries/integrations"

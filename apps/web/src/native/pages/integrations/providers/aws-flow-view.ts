@@ -15,9 +15,9 @@ import {
 	isSelectionSaved,
 	metricsErrorOf,
 	selectionOf,
-} from "../../../../page/infra-integrations/aws/integration/aws"
-import { NAMESPACE_LABEL } from "../../../../page/infra-integrations/aws/integration/view-aws-choose"
-import { awsStreamOf } from "../../../../page/integrations/derive"
+} from "../../../model/infra-integrations/aws/integration/aws"
+import { NAMESPACE_LABEL } from "../../../model/infra-integrations/aws/integration/view-aws-choose"
+import { awsStreamOf } from "../../../model/integrations/derive"
 import { FlowColumns, FlowRail, FoundChips, StatusRow, StepCard } from "../../../kit/ConnectFlow"
 import { type CheckRow, LiveChecklist } from "../../../kit/LiveChecklist"
 import { RelativeTime } from "../../../kit/RelativeTime"

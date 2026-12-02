@@ -3,12 +3,14 @@
 import { requestKey } from "@maple/views/data/request-key"
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { facetsRead, firstPageRead } from "../../queries/replays-list"
-import { entryReads, preloadEntry } from "./detail/commands"
+import { GetReplayDetail, GetReplayManifest, GetReplayTranscript } from "../../queries/replay-detail"
 import { ReplayDetailPage, ReplayDetailProps } from "./detail/ReplayDetailPage"
 import { replayPartitionWindow } from "./recording/replay-window"
 import { DEFAULT_PRESET } from "./list-search"
 import { ReplaysListPage, ReplaysListProps } from "./ReplaysListPage"
+import { preloadQuery } from "../../queries/define"
+import { ListReplays } from "../../queries/replays-list"
+import { GetReplaysFacets } from "../../queries/replays-list"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const replaysListPageSpec: NativePageSpec<"Replays", ReplaysListProps> = {
@@ -30,7 +32,7 @@ export const replaysListPageSpec: NativePageSpec<"Replays", ReplaysListProps> = 
 			nowMs,
 		)
 		const args = { orgId: envelope.context.orgId, search, window }
-		return [firstPageRead.preload(args), facetsRead.preload(args)]
+		return [preloadQuery(ListReplays, args), preloadQuery(GetReplaysFacets, args)]
 	},
 }
 
@@ -47,11 +49,14 @@ export const replayDetailPageSpec: NativePageSpec<"Replay", ReplayDetailProps> =
 	// A link warms the session row, manifest and transcript for the `t` window, under the page's keys.
 	preload: (route, envelope) => {
 		const data = { sessionId: route.sessionId, ...replayPartitionWindow(route.search.t) }
-		const key = (operation: string) => requestKey(envelope.context.orgId, operation, { data })
+		const args = (operation: string) => ({
+			key: requestKey(envelope.context.orgId, operation, { data }),
+			...data,
+		})
 		return [
-			preloadEntry(key("getReplay"), entryReads.detail(data)),
-			preloadEntry(key("getReplayManifest"), entryReads.manifest(data)),
-			preloadEntry(key("getSessionTranscript"), entryReads.transcript(data)),
+			preloadQuery(GetReplayDetail, args("getReplay")),
+			preloadQuery(GetReplayManifest, args("getReplayManifest")),
+			preloadQuery(GetReplayTranscript, args("getSessionTranscript")),
 		]
 	},
 }

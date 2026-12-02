@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { osName } from "../../../../page/kit/platform-label"
+import { osName } from "../../../model/kit/platform-label"
 import { ExpandChevron } from "../../../kit/AuditMarks"
 import { PlatformLabel } from "../../../kit/InfraRowParts"
 import { SectionHeading } from "../../../kit/SectionHeading"

@@ -9,7 +9,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@maple/views/kit/InputGroup"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr } from "effect"
-import { NO_OPTIONS, type OptionsState, optionsSourceOf } from "../../../../page/dashboards/kit/variables"
+import { NO_OPTIONS, type OptionsState, optionsSourceOf } from "../../../model/dashboards/kit/variables"
 import { ViewMessage } from "./messages"
 import { VariableChip, VariableChipEvents, variableComboIdOf } from "./VariableChip"
 

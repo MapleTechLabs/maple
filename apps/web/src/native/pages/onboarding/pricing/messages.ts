@@ -13,7 +13,7 @@ import {
 	buildCheckoutSuccessUrl,
 	CHECKOUT_CONFIRM_POLL_MS,
 	CHECKOUT_CONFIRM_TIMEOUT_MS,
-} from "../../../../page/kit/billing/checkout-return"
+} from "../../../model/kit/billing/checkout-return"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { BillingPlansTag } from "../../../queries/settings-billing"
 

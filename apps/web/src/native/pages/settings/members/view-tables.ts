@@ -18,7 +18,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { denialReason } from "../../../../page/kit/session-grants"
+import { denialReason } from "../../../model/kit/session-grants"
 import { orgRoleLabel, roleChangePrompt } from "./org-membership"
 import type { InvitationRow, MemberRow } from "../../../queries/settings-members"
 import {

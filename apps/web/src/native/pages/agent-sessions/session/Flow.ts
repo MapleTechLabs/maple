@@ -23,7 +23,7 @@ import { Message as CanvasMessage } from "@maple/views/service-map/xyflow/canvas
 import { typographyClass } from "@maple/views/ui/typography"
 import { getSmoothStepPath, Position } from "@xyflow/system"
 import { Array as Arr } from "effect"
-import { shortTarget } from "../../../../page/agent-sessions/kit/span-filters"
+import { shortTarget } from "../../../model/agent-sessions/kit/span-filters"
 import type { SessionData } from "./data"
 import {
 	CANVAS_PADDING,

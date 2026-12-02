@@ -23,9 +23,9 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack } from "@maple/views/kit/Stack"
 import { badgeVariants } from "@maple/views/ui/badge.styles"
 import { Array as Arr, Option, String as Str } from "effect"
-import { QueryChange } from "../../../page/kit/query-builder/change"
-import { unshowableReasonOf } from "../../../page/kit/query-builder/condition-rows"
-import type { QueryDraft } from "../../../page/kit/query-builder/draft"
+import { QueryChange } from "../../model/kit/query-builder/change"
+import { unshowableReasonOf } from "../../model/kit/query-builder/condition-rows"
+import type { QueryDraft } from "../../model/kit/query-builder/draft"
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import {
 	ENTRY_MODEL,

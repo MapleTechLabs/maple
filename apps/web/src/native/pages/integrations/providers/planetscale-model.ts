@@ -14,12 +14,12 @@ import {
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Effect, Schema } from "effect"
-import { FeatureSwitchesModel, initFeatureSwitches } from "../../../../page/integrations/feature-switches"
+import { FeatureSwitchesModel, initFeatureSwitches } from "../../../model/integrations/feature-switches"
 import {
 	PlanetscaleFeatureFlag,
 	PlanetscaleFeatureSwitches,
 	PlanetscaleMetricsMethod,
-} from "../../../../page/infra-integrations/planetscale/integration/planetscale"
+} from "../../../model/infra-integrations/planetscale/integration/planetscale"
 import { FlowSpec } from "../../sources/connect/flow"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integrations"

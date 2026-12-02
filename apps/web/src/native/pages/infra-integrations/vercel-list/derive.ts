@@ -13,16 +13,16 @@ import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { ChartEventMarker } from "@maple/views/charts/event-marker-spec"
 import { Array as Arr } from "effect"
 import type { TimeWindow } from "../../../../data/time-range"
-import { seriesInput } from "../../../../page/infra-integrations/vercel/data"
-import type { DeployRegression } from "../../../../page/infra-integrations/vercel/deploy-signals"
+import { seriesInput } from "../../../model/infra-integrations/vercel/data"
+import type { DeployRegression } from "../../../model/infra-integrations/vercel/deploy-signals"
 import {
 	fillBuckets,
 	type VercelProjectRow,
 	vercelProjectRows,
 	zeroRequestBucket,
-} from "../../../../page/infra-integrations/vercel/list-model"
-import { teamDeploySignals, type Window } from "../../../../page/infra-integrations/vercel/overview-model"
-import type { CommitMarker } from "../../../../page/kit/service-metrics/marker-layout"
+} from "../../../model/infra-integrations/vercel/list-model"
+import { teamDeploySignals, type Window } from "../../../model/infra-integrations/vercel/overview-model"
+import type { CommitMarker } from "../../../model/kit/service-metrics/marker-layout"
 
 export type Overview = Readonly<{
 	status: VercelIntegrationStatus

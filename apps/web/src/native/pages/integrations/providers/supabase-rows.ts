@@ -22,10 +22,10 @@ import {
 	pillOf,
 	type ProjectHealth,
 	projectHealth,
-} from "../../../../page/infra-integrations/supabase/health"
-import type { PendingSupabaseSwitch } from "../../../../page/infra-integrations/supabase/integration/supabase"
-import { projectSwitches } from "../../../../page/infra-integrations/supabase/integration/supabase-features"
-import type { SupabaseProjectRow } from "../../../../page/infra-integrations/supabase/model"
+} from "../../../model/infra-integrations/supabase/health"
+import type { PendingSupabaseSwitch } from "../../../model/infra-integrations/supabase/integration/supabase"
+import { projectSwitches } from "../../../model/infra-integrations/supabase/integration/supabase-features"
+import type { SupabaseProjectRow } from "../../../model/infra-integrations/supabase/model"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../../kit/DataTable"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SupabaseCardMessage as Msg } from "./supabase-model"

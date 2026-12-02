@@ -22,15 +22,15 @@ import { HStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-import { percentOf } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+import { percentOf } from "../../../model/infra-integrations/vercel/integration/vercel-model"
 import {
 	VITAL_EXPLAINERS,
 	type VitalRating,
 	vitalRating,
 	vitalsByKey,
 	WEB_VITALS,
-} from "../../../../page/infra-integrations/vercel/list-model"
-import { LEAD_COLUMN } from "../../../../page/infra-integrations/vercel/view-parts"
+} from "../../../model/infra-integrations/vercel/list-model"
+import { LEAD_COLUMN } from "../../../model/infra-integrations/vercel/view-parts"
 import { ColumnHead, DataTable, DataTableEmpty } from "../../../kit/DataTable"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"

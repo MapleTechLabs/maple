@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The metrics explorer on fixture data, for its tests and lab entries: no API, no writes. */
-import type { SavedView } from "../../../page/kit/saved-views/model"
+import type { SavedView } from "../../model/kit/saved-views/model"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Effect, Layer, Result, Stream } from "effect"

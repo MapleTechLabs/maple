@@ -15,7 +15,7 @@ import { customDomainIssue, normalizeCustomDomain } from "@maple/domain/status-p
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Result } from "effect"
 import { type DraftResult, formatConfig, parseDraft } from "./config-json"
-import { isSameSettings, settingsFormOf } from "../../../../page/status-pages/shared/form"
+import { isSameSettings, settingsFormOf } from "../../../model/status-pages/shared/form"
 import {
 	ApplyEditorConfig,
 	CheckEditorCustomDomain,

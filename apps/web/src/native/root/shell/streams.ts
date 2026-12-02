@@ -5,8 +5,8 @@
  */
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
 import { Clock, Duration, Effect, Result, Stream, String as Str } from "effect"
-import { ONCALL_CHANGED_EVENT } from "../../../page/alerts/shared/oncall-schedules"
-import { SAVE_SHORTCUT_ATTRIBUTE } from "../../../page/kit/save-bar"
+import { ONCALL_CHANGED_EVENT } from "../../model/alerts/shared/oncall-schedules"
+import { SAVE_SHORTCUT_ATTRIBUTE } from "../../model/kit/save-bar"
 import { DASHBOARD_FAVORITES_EVENT, readDashboardFavorites } from "./favorites"
 import { ShellMessage } from "./message"
 import { FILTER_COLLAPSED_QUERY, MOBILE_QUERY, SMALL_QUERY } from "./storage"

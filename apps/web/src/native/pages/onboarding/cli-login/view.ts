@@ -8,7 +8,7 @@ import * as OtpField from "@maple/views/kit/OtpField"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Schema } from "effect"
-import { CODE_FIELD_ID, CODE_LABEL_ID } from "../../../../page/onboarding/cli-login"
+import { CODE_FIELD_ID, CODE_LABEL_ID } from "../../../model/onboarding/cli-login"
 import { apiPublicUrl } from "../../../../platform/api-base-url"
 import { currentRegion, MAPLE_REGION_LABELS, type MapleRegion } from "../../../../platform/region"
 import {

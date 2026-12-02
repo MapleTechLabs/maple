@@ -7,7 +7,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { ORG } from "../../../../page/kit/alert-test-rows"
+import { ORG } from "../../../model/kit/alert-test-rows"
 import {
 	checkoutOverrides,
 	checkoutSchedule,
@@ -15,8 +15,8 @@ import {
 	ONCALL_NOW,
 	oncallMembers,
 	schedulePublicId,
-} from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { emptyForm, type Form } from "../../../../page/alerts/shared/schedule-draft"
+} from "../../../model/alerts/shared/oncall-test-fixtures"
+import { emptyForm, type Form } from "../../../model/alerts/shared/schedule-draft"
 import type { ScheduleFormModel } from "./def"
 import { addLayer, addParticipant, addRestriction, editLayer, editRestriction, swapIndex } from "./edit"
 import {

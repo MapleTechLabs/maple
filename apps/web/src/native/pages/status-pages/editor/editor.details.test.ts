@@ -5,7 +5,7 @@
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { componentId, incident, incidentId } from "../../../../page/status-pages/shared/test-pages"
+import { componentId, incident, incidentId } from "../../../model/status-pages/shared/test-pages"
 import { DeleteEditorIncident, PostEditorIncidentUpdate, SaveEditorIncident } from "./commands-writes"
 import {
 	argsOf,

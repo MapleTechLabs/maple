@@ -12,8 +12,8 @@ import {
 	occurrenceText,
 	scheduleSummary,
 	windowSilencesHref,
-} from "../../../../page/alerts/shared/maintenance-windows"
-import { silenceScopeParts } from "../../../../page/alerts/shared/silences"
+} from "../../../model/alerts/shared/maintenance-windows"
+import { silenceScopeParts } from "../../../model/alerts/shared/silences"
 import { HubMessage as Message } from "./messages"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { type HubState as Model } from "./state"

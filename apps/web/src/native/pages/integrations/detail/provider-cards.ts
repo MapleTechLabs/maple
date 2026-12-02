@@ -16,7 +16,7 @@ import {
 	SelectGithubInstallation,
 	TrackIntegration,
 } from "./detail-commands"
-import type { IntegrationId } from "../../../../page/integrations/catalog"
+import type { IntegrationId } from "../../../model/integrations/catalog"
 import { mountAwsCard } from "../providers/aws"
 import { awsCardLayers } from "../providers/aws-model"
 import { mountChatCard } from "../providers/chat"
@@ -47,8 +47,8 @@ import {
 	SaveSearchConsoleSites,
 } from "../providers/search-console"
 import { SearchConsoleSites } from "../../../queries/integrations"
-import type { Statuses } from "../../../../page/integrations/model"
-import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+import type { Statuses } from "../../../model/integrations/model"
+import { successOf } from "../../../model/infra-integrations/kit/success-of"
 import type * as Policy from "@maple/domain/policy"
 import type { ShowToast } from "../../../app-requests"
 import type { RetryStatuses } from "../hub-messages"

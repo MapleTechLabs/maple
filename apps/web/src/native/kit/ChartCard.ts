@@ -6,12 +6,12 @@ import { cn } from "@maple/ui/lib/utils"
 import { ChartEmpty } from "@maple/views/kit/ChartState"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { vstackClass } from "@maple/views/ui/stack"
-import { CHART_HEIGHT } from "../../page/kit/chart-card"
+import { CHART_HEIGHT } from "../model/kit/chart-card"
 
 // The card a chart sits in (Effect UI), as `page/kit/chart-card`: an optional header (title,
 // legend, scope) over the plot area. Chain `.attrs({...})` for props on the frame.
 
-export { CHART_HEIGHT } from "../../page/kit/chart-card"
+export { CHART_HEIGHT } from "../model/kit/chart-card"
 
 export type ChartCardOptions<M> = Readonly<{
 	/** Omit for a chart that renders its own header. */

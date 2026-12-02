@@ -35,7 +35,7 @@ import {
 	vitalRating,
 	vitalsByKey,
 	WEB_VITALS,
-} from "../../../../page/infra-integrations/vercel/list-model"
+} from "../../../model/infra-integrations/vercel/list-model"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { ThresholdScale } from "../../../kit/ThresholdScale"
 import { DrainNotice } from "../vercel-kit/Parts"

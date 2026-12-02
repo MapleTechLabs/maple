@@ -4,8 +4,8 @@ import { formatNumber } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Result, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
-import { osName } from "../../../../page/kit/platform-label"
-import type { ProviderId } from "../../../../page/kit/providers"
+import { osName } from "../../../model/kit/platform-label"
+import type { ProviderId } from "../../../model/kit/providers"
 import type { DevicesResponse } from "@maple/domain/http"
 
 export type Devices = DevicesResponse

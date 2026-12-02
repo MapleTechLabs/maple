@@ -24,7 +24,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
-import { docsUrl } from "../../../page/kit/docs"
+import { docsUrl } from "../../model/kit/docs"
 import { AppRoute, hrefOf } from "../../../route"
 import { IssueMessage, type IssueModel } from "./messages"
 

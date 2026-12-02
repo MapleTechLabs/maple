@@ -10,7 +10,7 @@ import {
 	Sparkline,
 } from "@maple/views/kit/charts/Sparkline"
 import { resolveColor } from "@maple/views/charts/theme-colors"
-import type { WidgetDataState } from "../../../../page/dashboards/kit/data-state"
+import type { WidgetDataState } from "../../../model/dashboards/kit/data-state"
 import { widgetFrame } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
 import { frame } from "./tiles-frame"

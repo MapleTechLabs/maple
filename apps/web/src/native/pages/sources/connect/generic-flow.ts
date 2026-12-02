@@ -5,8 +5,8 @@
  * Go live, as `page/integrations/flow`'s `genericFlow`. The status reads it follows, per integration.
  */
 import { Array as Arr } from "effect"
-import type { IntegrationOverview } from "../../../../page/integrations/derive"
-import type { StatusName } from "../../../../page/integrations/message"
+import type { IntegrationOverview } from "../../../model/integrations/derive"
+import type { StatusName } from "../../../model/integrations/message"
 import type { DataIntegration } from "../../../../route/data-integrations"
 import { ReadIntegrationsClock } from "../../../queries/integrations"
 import { STATUS_QUERY } from "../../integrations/hub-messages"

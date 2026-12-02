@@ -17,7 +17,7 @@ import { Grid } from "@maple/views/kit/Grid"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { TimeseriesRow } from "../../../../page/infra-integrations/planetscale/data"
+import type { TimeseriesRow } from "../../../model/infra-integrations/planetscale/data"
 import { CHART_HEIGHT, ChartCard, ChartCardMessage } from "../../../kit/ChartCard"
 import { ScopeChip } from "../../../kit/ScopeChip"
 

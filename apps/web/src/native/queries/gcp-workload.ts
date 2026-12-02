@@ -22,7 +22,7 @@ import {
 	Statement,
 	StatementSpan,
 	TraceSide,
-} from "../../page/infra-integrations/gcp/data"
+} from "../model/infra-integrations/gcp/data"
 import { GcpInfraTag } from "./gcp-infra"
 import { warehouseRead } from "./warehouse"
 

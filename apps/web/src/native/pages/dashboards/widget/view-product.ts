@@ -19,8 +19,8 @@ import {
 	FUNNEL_KEY_BY_OPTIONS,
 	FUNNEL_SESSION_DIMENSIONS,
 	FUNNEL_WINDOW_OPTIONS,
-} from "../../../../page/dashboards/kit/funnel-definition"
-import { toPanelType } from "../../../../page/dashboards/kit/chart-registry"
+} from "../../../model/dashboards/kit/funnel-definition"
+import { toPanelType } from "../../../model/dashboards/kit/chart-registry"
 import type { EditorState } from "./editor-state"
 import { parseProductEventsFilterClause } from "./funnel-filters"
 import { isProductEventsFunnel } from "./lowering"
@@ -32,7 +32,7 @@ import {
 	keyBySelectId,
 	windowSelectId,
 } from "./product-selects"
-import type { StepScope } from "../../../../page/kit/funnel-steps"
+import type { StepScope } from "../../../model/kit/funnel-steps"
 import { QueryPanelBar } from "../../../kit/QueryPanelBar"
 import { QueryBadge } from "../../../kit/query-panel/QueryPanel"
 import { WhereField } from "../../../kit/WhereField"

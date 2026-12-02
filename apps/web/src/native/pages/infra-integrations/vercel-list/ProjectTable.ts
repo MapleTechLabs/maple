@@ -18,21 +18,21 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
-import { deployLabel, deployTitle } from "../../../../page/infra-integrations/vercel/deploy-signals"
-import type { VercelProjectRow } from "../../../../page/infra-integrations/vercel/list-model"
+import { deployLabel, deployTitle } from "../../../model/infra-integrations/vercel/deploy-signals"
+import type { VercelProjectRow } from "../../../model/infra-integrations/vercel/list-model"
 import {
 	COLD_START_HEAVY_PERCENT,
 	type ProjectHealth,
 	productionDeployOf,
 	SLOW_P95_MS,
-} from "../../../../page/infra-integrations/vercel/overview-model"
+} from "../../../model/infra-integrations/vercel/overview-model"
 import {
 	type Clock,
 	errorTone,
 	percentText,
 	projectHref,
-} from "../../../../page/infra-integrations/vercel/view-parts"
-import type { TimeSearch } from "../../../../page/kit/view-tabs"
+} from "../../../model/infra-integrations/vercel/view-parts"
+import type { TimeSearch } from "../../../model/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
 import { RelativeTime } from "../../../kit/RelativeTime"

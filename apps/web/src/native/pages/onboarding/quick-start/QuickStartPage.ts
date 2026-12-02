@@ -10,14 +10,14 @@ import { Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { connectPollTicks } from "../../../../page/onboarding/quick-start-connect"
+import { connectPollTicks } from "../../../model/onboarding/quick-start-connect"
 import {
 	ADMIN_ONLY,
 	isAlreadyInvited,
 	loadingTeam,
 	ready,
 	selfHostedTeam,
-} from "../../../../page/onboarding/quick-start-team"
+} from "../../../model/onboarding/quick-start-team"
 import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
 import type { AsyncResult } from "effect/reactivity"
 import { ReadSetupKeys, type SetupKeys } from "../../../queries/overview"
@@ -25,14 +25,14 @@ import { valueOf } from "../../settings/billing/model"
 import { AgentHandoff } from "./AgentHandoff"
 import type { ConnectKeys } from "./ConnectStep"
 import { TeamPreview, TeamStep } from "./TeamStep"
-import { type StackPlatform, toggled } from "../../../../page/onboarding/onboarding-stack"
+import { type StackPlatform, toggled } from "../../../model/onboarding/onboarding-stack"
 import {
 	completeStep,
 	isQuickStartFinished,
 	type QuickStartState,
 	reopenedForPlan,
 	withStack,
-} from "../../../../page/onboarding/quick-start-state"
+} from "../../../model/onboarding/quick-start-state"
 import { AppRoute } from "../../../../route/app-route"
 import { hrefOf } from "../../../../route/routers"
 import { Navigate } from "../../../app-requests"

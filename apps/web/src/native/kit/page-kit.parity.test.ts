@@ -4,8 +4,7 @@ import { effectUiHtml } from "@maple/views/parity/render"
 import { Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { FILTER_SHEET_ID } from "../root/shell/state"
-import { type DashboardPageOptions as FoldkitOptions } from "../../page/kit/dashboard-page"
-import { DashboardPage, RailSheet } from "./DashboardPage"
+import { DashboardPage, type DashboardPageOptions, RailSheet } from "./DashboardPage"
 import { DetailTitle, DetailTitleSkeleton } from "./DetailHeader"
 import { GatedControl } from "./GatedControl"
 import { ListRelativeTime, RelativeTime } from "./RelativeTime"
@@ -15,7 +14,7 @@ import { SectionHeading } from "./SectionHeading"
 const EPOCH = Date.UTC(2026, 10, 6, 14, 2, 31)
 
 type Flags = Pick<
-	FoldkitOptions,
+	DashboardPageOptions<string>,
 	| "filtersWidth"
 	| "filtersLabel"
 	| "title"

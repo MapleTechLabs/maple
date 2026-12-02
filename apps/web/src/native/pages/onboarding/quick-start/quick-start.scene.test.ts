@@ -6,10 +6,7 @@ import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { describe, expect, it } from "vitest"
-import {
-	DEFAULT_QUICK_START_STATE,
-	type QuickStartState,
-} from "../../../../page/onboarding/quick-start-state"
+import { DEFAULT_QUICK_START_STATE, type QuickStartState } from "../../../model/onboarding/quick-start-state"
 import { Navigate } from "../../../app-requests"
 import {
 	ChooseRegion,

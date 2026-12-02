@@ -14,7 +14,7 @@ import { SectionHeading } from "./SectionHeading"
 // A settings tab's titled sections, the stack they sit in, and the admin-only note (Effect UI), as
 // `page/kit/settings-section`.
 
-export { INLINE_LINK_CLASS } from "../../page/kit/settings-section"
+export { INLINE_LINK_CLASS } from "../model/kit/settings-section"
 
 type Children<M, R = never> = ReadonlyArray<View.Content<M, R> | string>
 

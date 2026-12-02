@@ -21,7 +21,7 @@ import { MapleApiV2Client } from "../../../platform/api-clients"
 import { readAllPages as readAll } from "../../../platform/read-all-pages"
 import { AppRoute, hrefOf } from "../../../route"
 import type { StatusPageSetupMethod } from "../../../route/search"
-import { summarizePage } from "../../../page/status-pages/shared/derive"
+import { summarizePage } from "../../model/status-pages/shared/derive"
 
 // The status page reads and writes, as Effects the pages' Commands wrap, and their links.
 

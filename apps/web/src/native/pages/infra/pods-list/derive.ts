@@ -1,8 +1,8 @@
 /** The pods list's scopes, facets, sort and paging: pure, shared by the page, its parts and tests. */
 import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
-import { podKey } from "../../../../page/infra/kubernetes/pod-restarts"
-import type { SortDir } from "../../../../page/kit/table-sort"
+import { podKey } from "../../../model/infra/kubernetes/pod-restarts"
+import type { SortDir } from "../../../model/kit/table-sort"
 import type { InfraKubernetesPodsSearch } from "../../../../route/search"
 import type { PodRow } from "../../../queries/kubernetes"
 import type { PodSortKey as PodSortKeyType } from "../kit/PodTable"
@@ -101,7 +101,7 @@ export const pageIndexOf = (
 ) => (page.resetKey === resetKeyOf(search, debouncedQuery) ? page.index : 0)
 
 /** The search with only its time window. */
-export { pickTimeSearch as windowOnly } from "../../../../page/kit/view-tabs"
+export { pickTimeSearch as windowOnly } from "../../../model/kit/view-tabs"
 
 /** The peeked pod, where it sits in the page and the page's length; a key no row matches is none. */
 export type Peek = Readonly<{ pod: PodRow; index: number; count: number }>

@@ -4,8 +4,8 @@
 // query panels' where editors.
 import * as AsyncData from "@maple/views/data/async-data"
 import { Array as Arr, Record as Rec } from "effect"
-import type { QueryDraft } from "../../../../page/kit/query-builder/draft"
-import type { WhereClauseAutocompleteValues } from "../../../../page/kit/query-builder/where-clause-autocomplete"
+import type { QueryDraft } from "../../../model/kit/query-builder/draft"
+import type { WhereClauseAutocompleteValues } from "../../../model/kit/query-builder/where-clause-autocomplete"
 import {
 	type AutocompleteSlots,
 	autocompleteField,
@@ -13,7 +13,7 @@ import {
 	metricKeysOf,
 	type WhereValueSources,
 	whereValuesOf,
-} from "../../../../page/kit/query-builder/where-values"
+} from "../../../model/kit/query-builder/where-values"
 import type { EditorView } from "./editor"
 
 /** The answered lookups as the slots the shared `whereValuesOf` reads. */

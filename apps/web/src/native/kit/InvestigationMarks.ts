@@ -16,7 +16,7 @@ import type { IconName } from "@maple/views/ui/icon"
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
-import { INVESTIGATION_STATUS, type InvestigationStatus } from "../../page/kit/investigation-status"
+import { INVESTIGATION_STATUS, type InvestigationStatus } from "../model/kit/investigation-status"
 
 // An investigation's marks (Effect UI): its state badge, kind, confidence and the investigate bar,
 // as the Foldkit investigations kit drew them.

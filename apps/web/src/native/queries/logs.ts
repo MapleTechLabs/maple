@@ -1,13 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** One log by its key, for `/logs/$logId`, through the app's `ReadCache`. */
+/** One log by its key, for `/logs/$logId`, through the app's query cache. */
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { LogRecord } from "@maple/views/ui/logs/log-row-view"
 import { getLog } from "@maple/web-data/warehouse/logs"
 import { Effect, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** Every read of one log; the page's Try again invalidates it. */
@@ -24,15 +22,9 @@ type LogKeyArgs = Schema.Struct.Type<typeof LogKeyArgs>
 
 const inputOf = ({ orgId: _, ...key }: LogKeyArgs) => ({ data: key })
 
-/** The log as a `ReadCache` read, keyed as the Foldkit page keyed it. */
-export const logRead = cachedRead({
-	operation: "getLog",
-	idleTtlMs: IdleTtl.logsCount,
-	schema: Schema.NullOr(LogRecord),
-	orgId: (args: LogKeyArgs) => args.orgId,
-	input: inputOf,
-	load: (args: LogKeyArgs) => warehouseRead(Effect.map(getLog(inputOf(args)), (response) => response.data)),
-})
+/** The log as the query reads it, keyed as the Foldkit page keyed it. */
+export const logRead = (args: LogKeyArgs) =>
+	warehouseRead(Effect.map(getLog(inputOf(args)), (response) => response.data))
 
 /** The log, or `null` once it aged out of retention. */
 export class GetLog extends Query.Service<GetLog>()("maple/GetLog", {
@@ -42,5 +34,5 @@ export class GetLog extends Query.Service<GetLog>()("maple/GetLog", {
 	staleTime: "5 minutes",
 	tags: [LogTag],
 }) {
-	static readonly layer = this.toLayer(logRead.fetcher)
+	static readonly layer = this.toLayer(logRead)
 }

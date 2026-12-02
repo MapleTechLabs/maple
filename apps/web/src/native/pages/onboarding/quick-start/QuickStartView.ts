@@ -6,9 +6,9 @@
  */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import type { StackPlatform } from "../../../../page/onboarding/onboarding-stack"
-import type { LiveData } from "../../../../page/onboarding/quick-start-live"
-import type { QuickStartState } from "../../../../page/onboarding/quick-start-state"
+import type { StackPlatform } from "../../../model/onboarding/onboarding-stack"
+import type { LiveData } from "../../../model/onboarding/quick-start-live"
+import type { QuickStartState } from "../../../model/onboarding/quick-start-state"
 import { type ConnectKeys, ConnectPreview, ConnectStep } from "./ConnectStep"
 import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"

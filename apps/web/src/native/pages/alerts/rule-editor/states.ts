@@ -6,11 +6,11 @@ import type { AlertDestinationRow, AlertIncidentRow, AlertRuleRow } from "@maple
 import {
 	defaultAnomalyRuleRow,
 	scopedAnomalyRuleRow,
-} from "../../../../page/alerts/shared/anomaly-test-fixtures"
-import { chainDestinations, populatedChains } from "../../../../page/alerts/shared/escalation-test-fixtures"
+} from "../../../model/alerts/shared/anomaly-test-fixtures"
+import { chainDestinations, populatedChains } from "../../../model/alerts/shared/escalation-test-fixtures"
 import type { RuleCard } from "./form"
 import type { SignalKind, TextField } from "./form"
-import { destinationRow, incidentRow, ruleId, ruleRow } from "../../../../page/kit/alert-test-rows"
+import { destinationRow, incidentRow, ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 import type { AlertsCreateSearch } from "../../../../route/search"
 import { CHAT_DESTINATION, ERROR_RATE_RULE, timedPreview } from "./fixture-wire"
 

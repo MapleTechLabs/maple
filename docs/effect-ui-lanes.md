@@ -51,7 +51,7 @@ All lanes branch from and merge back into `eui/phase4`. Never push to main, neve
   anomalies, errors are complete).
 - Island contract: `apps/web/src/native/island.ts` (`defineNativePage`), `native/context.ts`, `native/outbox.ts`,
   `native/app-requests.ts`, `native/chrome.ts` (`reportBreadcrumbs`, `reportRails`).
-- Data: `native/queries/define.ts` (`cachedRead` shares ReadCache keys with Foldkit pages), `live.ts`
+- Data: `native/queries/define.ts` (`readQuery` and `preloadQuery` over the root's one query cache), `live.ts`
   (`orgLiveQuery`, Electric), `warehouse.ts`, `chart-env.ts` (chart runtime and theme colours as queries).
 - Kit: `packages/views/src/kit` (controls, overlays, charts, traces, logs, filters, attributes) and
   `apps/web/src/native/kit` (page-level pieces). Look there before porting anything.

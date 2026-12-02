@@ -1,8 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { sourcesListRead, sourcesUsageRead } from "../../queries/sources"
 import { SourcesListPage, SourcesListProps } from "./SourcesListPage"
+import { preloadQuery } from "../../queries/define"
+import { ListSources } from "../../queries/sources"
+import { ListSourcesUsage } from "../../queries/sources"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const sourcesListPageSpec: NativePageSpec<"Sources", typeof SourcesListProps.Type> = {
@@ -15,8 +17,8 @@ export const sourcesListPageSpec: NativePageSpec<"Sources", typeof SourcesListPr
 	breadcrumbs: [{ label: "Sources", isPageHeading: true }],
 	// A sources link warms the list and the volumes the page reads.
 	preload: (_route, envelope) => [
-		sourcesListRead.preload({ orgId: envelope.context.orgId }),
-		sourcesUsageRead.preload({ orgId: envelope.context.orgId }),
+		preloadQuery(ListSources, { orgId: envelope.context.orgId }),
+		preloadQuery(ListSourcesUsage, { orgId: envelope.context.orgId }),
 	],
 }
 

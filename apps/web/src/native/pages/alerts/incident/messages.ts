@@ -9,7 +9,7 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import { resolveIncident, setIncidentAcknowledged } from "../../../../page/alerts/shared/commands"
+import { resolveIncident, setIncidentAcknowledged } from "../../../model/alerts/shared/commands"
 import { InvestigationsTag } from "../../../queries/alerts-core"
 
 export const IncidentMessage = UiSchema.TaggedEnum({

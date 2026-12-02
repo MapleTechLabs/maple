@@ -27,7 +27,7 @@ import {
 	ZoneFilters,
 	ZoneRow,
 	ZoneSecurity,
-} from "../../page/infra-integrations/cloudflare/data"
+} from "../model/infra-integrations/cloudflare/data"
 import { CloudflareInfraTag } from "./cloudflare-infra"
 import { warehouseRead } from "./warehouse"
 

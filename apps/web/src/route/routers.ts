@@ -7,8 +7,8 @@ import {
 } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { pipe, Schema, Record as Rec } from "effect"
-import { Route } from "foldkit"
-import { query, schemaSegment, slash } from "foldkit/route"
+import * as Route from "./parser"
+import { query, schemaSegment, slash } from "./parser"
 import { AppRoute } from "./app-route"
 import * as Search from "./search"
 import {

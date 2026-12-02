@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { toExactAttributeFilters } from "@maple/views/lib/where-clause-filters"
 import { formatCompact } from "@maple/views/ui/filters/range-format"
-import { applyWhereClause, type TracesSearchLike } from "../../../page/traces/advanced-filter-sync"
+import { applyWhereClause, type TracesSearchLike } from "../../model/traces/advanced-filter-sync"
 import { String as Str } from "effect"
 import type { Search } from "./list-derive"
 
