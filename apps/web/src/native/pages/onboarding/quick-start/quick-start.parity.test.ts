@@ -5,7 +5,8 @@
 // variants each one branches on. The account cluster is the container's; here it is the bare label.
 import { Html } from "@effect/ui/html"
 import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
+import { AsyncData } from "foldkit"
 import { Submodel } from "foldkit"
 import { describe, expect, it } from "vitest"
 import * as Onboarding from "../../../../page/onboarding"
@@ -18,7 +19,18 @@ import {
 	QuickStartState,
 	resolveQuickStartStep,
 } from "../../../../page/onboarding/quick-start-state"
+import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
+import { ListBillingPlans } from "../../../queries/settings-billing"
+import {
+	AttachOnboardingPlan,
+	Offer,
+	OpenCheckout,
+	RefreshCatalogPlans,
+	TrackCheckout,
+} from "../pricing/messages"
+import { PricingCards } from "../pricing/PricingCards"
 import { QuickStartMessage, RegionChoice } from "./messages"
+import { PlanStep } from "./PlanStep"
 import { QuickStartScreen } from "./QuickStartView"
 import { type State, STATES } from "./parity-states"
 
@@ -61,6 +73,8 @@ const ProbeProps = Schema.Struct({
 	region: RegionChoice,
 	languageQuery: Schema.String,
 	orgName: Schema.String,
+	isCustomerLoading: Schema.Boolean,
+	offer: Offer,
 })
 
 const Probe = Html.component({
@@ -81,7 +95,20 @@ const Probe = Html.component({
 			orgName: props.orgName,
 			hasPlan: props.hasPlan,
 			account: undefined,
-			planStep: undefined,
+			planStep: PlanStep(
+				h,
+				props.isCustomerLoading,
+				props.offer,
+				PricingCards(h, {
+					props: {
+						orgId: "org_acme",
+						offer: props.offer,
+						isCheckoutReturn: false,
+						isPlanActive: false,
+						clearCheckoutUrl: "/quick-start",
+					},
+				}),
+			),
 		})
 	},
 })
@@ -91,6 +118,9 @@ const PORTED = new Set([
 	"region",
 	"region-saving",
 	"region-refused",
+	"plan-customer-loading",
+	"plan",
+	"plan-subscribe",
 	"stack-empty",
 	"stack-picked",
 	"stack-searching",
@@ -106,8 +136,29 @@ const native = (state: State) =>
 			region: state.model.region,
 			languageQuery: state.model.languageQuery,
 			orgName: state.orgName,
+			isCustomerLoading: state.isCustomerLoading,
+			offer: state.offer,
 		},
-		Layer.empty,
+		Layer.mergeAll(
+			// The catalog the state's cards hold, or a read still out.
+			ListBillingPlans.toLayer(() =>
+				AsyncData.match(state.model.pricing.plans, {
+					onIdle: () => Effect.never,
+					onLoading: () => Effect.never,
+					onRefreshing: (response) => Effect.succeed(response.plans),
+					onStale: ({ data }) => Effect.succeed(data.plans),
+					onSuccess: (response) => Effect.succeed(response.plans),
+					onFailure: (failure) => Effect.fail(failure),
+				}),
+			),
+			AttachOnboardingPlan.toLayer(() => Effect.never),
+			RefreshCatalogPlans.toLayer(() => Effect.void),
+			OpenCheckout.toLayer(() => Effect.void),
+			TrackCheckout.toLayer(() => Effect.void),
+			RefreshCustomer.toLayer(() => Effect.void),
+			ShowToast.toLayer(() => Effect.void),
+			Navigate.toLayer(() => Effect.void),
+		),
 	)
 
 describe("quick start parity", () => {

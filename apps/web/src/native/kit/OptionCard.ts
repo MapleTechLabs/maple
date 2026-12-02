@@ -139,7 +139,6 @@ export const PixelGlyph = <M>(h: Html.H<M>, name: PixelGlyphName, isSelected: bo
 			h.svg
 				.attrs({
 					"aria-hidden": "true",
-					focusable: "false",
 					viewBox: "0 0 24 24",
 					width: "24",
 					height: "24",

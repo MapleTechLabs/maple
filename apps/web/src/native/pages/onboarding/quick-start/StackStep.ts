@@ -141,10 +141,13 @@ export const StackStep = (h: H, state: QuickStartState, query: string, hasPlan: 
 			StepFooter(
 				h,
 				[
-					picked === 0 &&
-						h.span
-							.class("hidden text-sm text-muted-foreground sm:inline")
-							.children("Not sure yet? You can skip this."),
+					...(picked === 0
+						? [
+								h.span
+									.class("hidden text-sm text-muted-foreground sm:inline")
+									.children("Not sure yet? You can skip this."),
+							]
+						: []),
 					Button(h, { size: "lg", variant: picked === 0 ? "outline" : "default" }, [
 						picked === 0 ? "Skip for now" : "Continue",
 						Icon(h, "ArrowRightIcon", { size: 16 }),

@@ -191,7 +191,7 @@ const BackButton = (h: H, to: StepId) =>
 /** The step's actions on the right, with a Back button on the left when there is a step before it. */
 export const StepFooter = (
 	h: H,
-	actions: ReadonlyArray<View.Input<QuickStartMessage>>,
+	actions: ReadonlyArray<View.Content<QuickStartMessage>>,
 	back: StepId | null = null,
 ) =>
 	ActionBar(h, {
