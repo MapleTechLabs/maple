@@ -159,11 +159,12 @@ const findableText = (row: LogRowView, variant: string): ReadonlyArray<string> =
 
 // Rows are keyed by index; the slot is `index % 256` so the cache stays bounded
 // (a window never holds 256 rows) while each slot still renders at one position.
-const lazyRow = createKeyedLazy()
+// Pure: the Effect UI stream imports this module's helpers without Foldkit's renderer.
+const lazyRow = /* @__PURE__ */ createKeyedLazy()
 const ROW_SLOTS = 256
 
 /** The logs table for a non-empty stream. */
-export const view = defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const focused = Option.getOrElse(model.focusedIndex, () => -1)
 	const rows = Arr.flatMap(model.window, ({ index, start }) => {
 		const row = model.rows[index]

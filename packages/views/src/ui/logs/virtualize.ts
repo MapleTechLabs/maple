@@ -191,7 +191,7 @@ const virtualize = (scroller: HTMLElement): Stream.Stream<VirtualizeMessage> =>
 		}
 	})
 
-export const VirtualizeLogStream = Mount.defineStream("VirtualizeLogStream", {
+export const VirtualizeLogStream = /* @__PURE__ */ Mount.defineStream("VirtualizeLogStream", {
 	messages: [Message.ChangedVirtualWindow, Message.ChangedScrolledAway, Message.FoundRow],
 	execute: ({ element, viewStateChanges }) => whileLive(element, viewStateChanges, virtualize),
 })
@@ -200,7 +200,7 @@ const scrollerOf = (streamId: string): HTMLElement | null =>
 	document.querySelector<HTMLElement>(`[data-${STREAM_ATTRIBUTE}="${CSS.escape(streamId)}"]`)
 
 /** Keeps a keyboard-focused row in view (`virtualizer.scrollToIndex(index, { align: "auto" })`). */
-export const ScrollStreamToIndex = Command.define("ScrollStreamToIndex", {
+export const ScrollStreamToIndex = /* @__PURE__ */ Command.define("ScrollStreamToIndex", {
 	args: { streamId: Schema.String, index: Schema.Number },
 	messages: [Message.CompletedScroll],
 	execute: ({ streamId, index }) =>
@@ -213,21 +213,21 @@ export const ScrollStreamToIndex = Command.define("ScrollStreamToIndex", {
 /** `useCopy`'s write. A refused clipboard (no permission, no focus) is not an error the stream shows. */
 const copyText = (text: string) => Effect.as(writeClipboard(text), Message.CompletedCopy())
 
-export const CopyText = Command.define("CopyText", {
+export const CopyText = /* @__PURE__ */ Command.define("CopyText", {
 	args: { text: Schema.String },
 	messages: [Message.CompletedCopy],
 	execute: ({ text }) => copyText(text),
 })
 
 /** The row's own log page on this origin. */
-export const CopyLogLink = Command.define("CopyLogLink", {
+export const CopyLogLink = /* @__PURE__ */ Command.define("CopyLogLink", {
 	args: { href: Schema.String },
 	messages: [Message.CompletedCopy],
 	execute: ({ href }) => Effect.suspend(() => copyText(`${window.location.origin}${href}`)),
 })
 
 /** Back to the newest rows. */
-export const ScrollStreamToTop = Command.define("ScrollStreamToTop", {
+export const ScrollStreamToTop = /* @__PURE__ */ Command.define("ScrollStreamToTop", {
 	args: { streamId: Schema.String },
 	messages: [Message.CompletedScroll],
 	execute: ({ streamId }) =>

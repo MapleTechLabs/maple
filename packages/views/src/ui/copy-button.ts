@@ -51,7 +51,7 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const WriteClipboard = Command.define("WriteClipboard", {
+export const WriteClipboard = /* @__PURE__ */ Command.define("WriteClipboard", {
 	args: { text: Schema.String, generation: Schema.Finite },
 	messages: [Message.SucceededCopy, Message.FailedCopy],
 	execute: ({ text, generation }) =>
@@ -60,7 +60,7 @@ export const WriteClipboard = Command.define("WriteClipboard", {
 		),
 })
 
-export const WaitCopyStatus = Command.define("WaitCopyStatus", {
+export const WaitCopyStatus = /* @__PURE__ */ Command.define("WaitCopyStatus", {
 	args: { generation: Schema.Finite },
 	messages: [Message.ElapsedCopyStatus],
 	execute: ({ generation }) => afterCopyStatusHold(Message.ElapsedCopyStatus({ generation })),

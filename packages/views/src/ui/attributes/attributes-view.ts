@@ -302,16 +302,17 @@ const sectionOf = (h: H, model: Model, inputs: PanelInputs, source: AttributeSou
 export type TableInputs = Readonly<{ attributes: Readonly<Record<string, string>>; title: string }>
 
 /** A bare attributes table: ungrouped, unsearched, copy only. */
-export const tableView = Submodel.defineView<Model, Message, TableInputs>((model, inputs, h) =>
-	attributesTable(
-		h,
-		{ model, source: "log", canFilter: false, idPrefix: "table" },
-		{ attributes: inputs.attributes, title: inputs.title, section: "table", isGrouped: false },
-	),
+export const tableView = /* @__PURE__ */ Submodel.defineView<Model, Message, TableInputs>(
+	(model, inputs, h) =>
+		attributesTable(
+			h,
+			{ model, source: "log", canFilter: false, idPrefix: "table" },
+			{ attributes: inputs.attributes, title: inputs.title, section: "table", isGrouped: false },
+		),
 )
 
 /** The log attributes panel: the search box, then the log and resource attribute sections. */
-export const view = Submodel.defineView<Model, Message, PanelInputs>((model, inputs, h) =>
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, PanelInputs>((model, inputs, h) =>
 	h.div(
 		[h.Class(cn("space-y-3"))],
 		[

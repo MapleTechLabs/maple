@@ -61,7 +61,8 @@ export interface FindableLayers<A> {
 }
 
 // Keyed by side and chunk: bounded by the row count / CHUNK.
-const lazyGroup = createKeyedLazy()
+// Pure: a module that only needs the find helpers drops it, and with it Foldkit's renderer.
+const lazyGroup = /* @__PURE__ */ createKeyedLazy()
 
 const standIn = <A, Message>(
 	h: HtmlBuilder<Message>,

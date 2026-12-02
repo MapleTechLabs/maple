@@ -64,7 +64,7 @@ export const OutMessage = defineMessageUnion({
 })
 export type OutMessage = typeof OutMessage.Type
 
-export const WriteAttributeClipboard = Command.define("WriteAttributeClipboard", {
+export const WriteAttributeClipboard = /* @__PURE__ */ Command.define("WriteAttributeClipboard", {
 	args: { text: Schema.String, generation: Schema.Number },
 	messages: [Message.SucceededCopy, Message.FailedCopy],
 	execute: ({ text, generation }) =>
