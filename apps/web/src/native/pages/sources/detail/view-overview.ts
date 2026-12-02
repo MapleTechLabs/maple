@@ -23,7 +23,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { usageRows, usageTotals } from "../../../../page/sources/detail/derive"
+import { usageRows, usageTotals } from "./derive"
 import { platformMeta } from "../../../../page/sources/kit/platforms"
 import {
 	hasToken,

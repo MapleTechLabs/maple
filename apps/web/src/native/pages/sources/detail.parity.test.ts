@@ -4,7 +4,8 @@
 // (`__parity__/detail-<state>.html`, written while both pages rendered the same markup).
 // Intended differences, updated in the baselines: a resource attribute row is an `HStack`, which
 // writes `items-stretch` (flex's default, so the row looks the same); and the Prometheus and AWS
-// cards hold their siblings in one `display: contents` div (an Effect UI view has one root).
+// cards hold their siblings in one `display: contents` div (an Effect UI view has one root); the
+// rules' signal grid is the kit `Grid`, whose classes come in another order (same rules).
 import { componentHtml } from "@maple/views/parity/render"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { Effect } from "effect"

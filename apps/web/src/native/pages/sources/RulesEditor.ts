@@ -10,6 +10,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { CheckboxCard } from "@maple/views/kit/ControlCard"
 import { Field, FieldDescription, FieldLabel } from "@maple/views/kit/Field"
+import { Grid } from "@maple/views/kit/Grid"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
@@ -193,16 +194,14 @@ export const RulesEditor = <M>(h: Html.H<M>, options: RulesEditorOptions<M>) => 
 	return h.fieldset.class("flex min-w-0 flex-col gap-6").children(
 		Field(h, { state: STATIC }).children(
 			FieldLabel(h, { ids: signalsIds, state: STATIC }).children("Signals"),
-			h.div
-				.class("grid gap-2 sm:grid-cols-2")
-				.children(
-					...Arr.map(
-						model.showsProfiles
-							? SIGNALS
-							: Arr.filter(SIGNALS, (signal) => signal.value !== "profiles"),
-						(signal) => SignalCard(h, options, signal),
-					),
+			Grid(h, { sm: 2, gap: "2" }).children(
+				...Arr.map(
+					model.showsProfiles
+						? SIGNALS
+						: Arr.filter(SIGNALS, (signal) => signal.value !== "profiles"),
+					(signal) => SignalCard(h, options, signal),
 				),
+			),
 			FieldDescription(h, { ids: signalsIds, state: STATIC }).children(
 				model.signals.length === 0
 					? "Allow at least one signal."
