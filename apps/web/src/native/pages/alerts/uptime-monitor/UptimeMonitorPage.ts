@@ -1,0 +1,186 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/alerts/uptime/$monitorId`: one monitor's figures, charts, checks and setup. */
+import { Component } from "@effect/ui"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Skeleton } from "@maple/views/kit/Skeleton"
+import { VStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { AsyncResult } from "effect/reactivity"
+import { uptimeTabHref } from "../../../../page/kit/uptime/commands"
+import { displayStatus, requestLine } from "../../../../page/kit/uptime/derive"
+import { appRequestsLayer } from "../../../app-requests"
+import { reportBreadcrumbs } from "../../../chrome"
+import { DashboardPage } from "../../../kit/DashboardPage"
+import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
+import { ResourceNotFound } from "../../../kit/ResourceNotFound"
+import { UptimeStatusChip } from "../../../kit/UptimeParts"
+import { AlertDestinationRows, RetrieveUptimeMonitor } from "../../../queries/alerts"
+import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
+import { AlertIncidentRows } from "../../../queries/overview"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { RefreshUptimeMonitor, RefreshUptimeStats, UptimeCheckStats } from "../../../queries/uptime"
+import {
+	ENTRY_MODEL,
+	grantsOf,
+	monitorIdOf,
+	type Queries,
+	UPTIME_MONITOR_BREADCRUMBS,
+	UptimeMonitorDef,
+	valueOf,
+} from "./def"
+import {
+	CheckMonitorNow,
+	ReadUptimeClock,
+	ToggleMonitorEnabled,
+	UptimeMonitorMessage as Msg,
+} from "./messages"
+import { uptimeMonitorUpdate } from "./update"
+import { ChecksPanel, HeartbeatPanel, LastCheckPanel, SetupPanel } from "./view-checks"
+import { expectation, eyebrowLine, HeaderActions, IncidentBlock, KpiRail } from "./view-header"
+import { PhaseBreakdownPanel, ResponseTimePanel } from "./view-response"
+import { ChecksScatterPanel } from "./view-scatter"
+import type { H, StatsRead, UptimeView } from "./view-shared"
+
+const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>
+	AsyncResult.matchWithError(result, {
+		onInitial: () => null,
+		onError: (failure): LoadFailure | null => failure,
+		onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
+		onSuccess: () => null,
+	})
+
+const statsReadOf = (stats: Queries["stats"]): StatsRead => {
+	const failure = failureOf(stats)
+	if (failure !== null) return { _tag: "Failed", failure }
+	return AsyncResult.isSuccess(stats) ? { _tag: "Loaded", stats: stats.value } : { _tag: "Loading" }
+}
+
+/** The synced rows, `null` until they arrive (or when sync is unavailable). */
+const rowsOf = <A>(
+	live: Readonly<{ _tag: "Rows"; rows: ReadonlyArray<A> }> | Readonly<{ _tag: string }> | null,
+) => (live !== null && "rows" in live ? live.rows : null)
+
+const NotFound = (h: H, rawMonitorId: string) =>
+	DashboardPage(h, {}, [
+		ResourceNotFound(h, {
+			title: "Monitor not found",
+			description: [
+				"No uptime monitor has the id ",
+				h.code.class("font-mono").children(rawMonitorId),
+				".",
+			],
+			back: { href: uptimeTabHref(), label: "Back to uptime" },
+		}),
+	])
+
+const Body = (h: H, v: UptimeView) => {
+	const { monitor } = v
+	return [
+		displayStatus(monitor) === "down" && IncidentBlock(h, v),
+		KpiRail(h, v),
+		h.div
+			.class("grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]")
+			.children(
+				VStack(h, { gap: "4", shrink: true }).children(
+					monitor.heartbeat_url !== null && HeartbeatPanel(h, monitor.heartbeat_url),
+					monitor.kind !== "heartbeat" && ResponseTimePanel(h, v),
+					monitor.config.type === "http" && PhaseBreakdownPanel(h, v),
+					ChecksScatterPanel(h, v),
+					ChecksPanel(h, v),
+				),
+				VStack(h, { gap: "4" }).children(LastCheckPanel(h, v), SetupPanel(h, v)),
+			),
+	]
+}
+
+/** The page's init, update, subscriptions and view; tests make it again over a seeded Model. */
+export const uptimeMonitorImpl: Parameters<typeof UptimeMonitorDef.make>[0] = {
+	init: ($) => $.set(ENTRY_MODEL).run(ReadUptimeClock.make({})),
+	update: uptimeMonitorUpdate,
+	subscriptions: () => [reportBreadcrumbs(UPTIME_MONITOR_BREADCRUMBS)],
+	view: (h, model) => {
+		const props = h.props
+		const page = (() => {
+			if (monitorIdOf(props) === null) return NotFound(h, props.monitorId)
+			const failure = failureOf(h.queries.monitor)
+			if (failure !== null)
+				return failure.code === "uptime_monitor_not_found"
+					? NotFound(h, props.monitorId)
+					: DashboardPage(h, {}, [
+							ErrorState(h, {
+								failure,
+								title: "Couldn't load the monitor",
+								onRetry: Msg.ClickedRetry(),
+							}),
+						])
+			const monitor = valueOf(h.queries.monitor)
+			if (monitor === null)
+				return DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
+					Skeleton(h, { className: "h-40 w-full" }),
+					Skeleton(h, { className: "h-64 w-full" }),
+				])
+			const nowMs = model.nowMs ?? 0
+			const timeZone = props.context.timeZone
+			const theme = valueOf(h.queries.themeColors)
+			const stats = h.queries.stats
+			const v: UptimeView = {
+				model,
+				monitor,
+				nowMs,
+				timeZone,
+				stats: statsReadOf(stats),
+				isStatsRefreshing: AsyncResult.isSuccess(stats) && stats.waiting,
+				destinations: valueOf(h.queries.destinations),
+				incidents: rowsOf(valueOf(h.queries.incidents)),
+				grants: grantsOf(props, h.queries.grants),
+				charts:
+					theme !== null && AsyncResult.isSuccess(h.queries.chartRuntime)
+						? { theme, timeZone, nowMs }
+						: null,
+				isChartRuntimeFailed: AsyncResult.isFailure(h.queries.chartRuntime),
+			}
+			const expects = expectation(monitor)
+			return DashboardPage(
+				h,
+				{
+					titleContent: DetailTitle(h, {
+						kind: [eyebrowLine(monitor)],
+						title: [monitor.name],
+						adornment: UptimeStatusChip(h, monitor, nowMs),
+						meta: [
+							Typography(h, { size: "xs", tone: "muted", mono: true }).children(
+								requestLine(monitor),
+								expects !== null && ` · ${expects}`,
+							),
+						],
+					}),
+					actions: HeaderActions(h, v),
+					gap: "md",
+				},
+				Body(h, v),
+			)
+		})()
+		return h.div.class("contents").children(page)
+	},
+}
+
+export const UptimeMonitorPageNoDeps = UptimeMonitorDef.make(uptimeMonitorImpl)
+
+export const UptimeMonitorPage = UptimeMonitorPageNoDeps.pipe(
+	Component.provide([
+		RetrieveUptimeMonitor.layer,
+		UptimeCheckStats.layer,
+		AlertDestinationRows.layer,
+		AlertIncidentRows.layer,
+		ReadSessionGrants.layer,
+		LoadChartRuntime.layer,
+		ReadThemeColors.layer,
+		RefreshUptimeMonitor.layer,
+		RefreshUptimeStats.layer,
+		ToggleMonitorEnabled.layer,
+		CheckMonitorNow.layer,
+		...appRequestsLayer,
+	]),
+)
