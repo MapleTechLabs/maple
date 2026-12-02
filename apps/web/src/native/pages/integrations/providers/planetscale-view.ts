@@ -30,6 +30,7 @@ import { derivePlanetScaleSetup } from "../../../../page/infra-integrations/plan
 import { providerBrand } from "../../../../page/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route/index"
 import { IntegrationNotice } from "../../../kit/ConnectFlowParts"
+import { ErrorDetail } from "../../../kit/ErrorDetail"
 import { FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import { IntegrationIconPlate } from "../../../kit/IntegrationEmpty"
 import { LiveChecklist } from "../../../kit/LiveChecklist"
@@ -121,11 +122,7 @@ const WebhookStatus = (h: H, props: ProviderCardProps, webhooks: Webhooks) =>
 				),
 				webhooks.state === "failing" &&
 					webhooks.last_error !== null &&
-					h.p
-						.class(
-							"mt-2 break-all rounded-md bg-surface-sunken p-2 font-mono text-xs text-muted-foreground",
-						)
-						.children(webhooks.last_error),
+					ErrorDetail(h, webhooks.last_error),
 			),
 			webhooks.state === "needs_reauthorization" && ItemActions(h).children(ReconnectButton(h, props)),
 		),

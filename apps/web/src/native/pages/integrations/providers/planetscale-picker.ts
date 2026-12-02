@@ -6,11 +6,9 @@
  */
 import type { Html } from "@effect/ui/html"
 import type { V2PlanetScaleDatabaseList, V2PlanetScaleOrganizationList } from "@maple/domain/http/v2"
-import { cn } from "@maple/ui/lib/utils"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
-import { ChoiceCard, choiceCheckClass } from "@maple/views/kit/ChoiceCard"
 import { Dialog } from "@maple/views/kit/Dialog"
 import {
 	DialogDescription,
@@ -34,57 +32,20 @@ import {
 	PlanetscaleCardMessage as Msg,
 	type PlanetscaleCardModel,
 } from "./planetscale-model"
+import { RadioOptionCard } from "../../../kit/RadioOptionCard"
 import { branchNamesOf } from "./planetscale-parts"
 
 type H = Html.H<Msg>
 
 const DIALOG_ID = "planetscale-org-picker"
 
-/** The radio's check, drawn at its end state. */
-const DrawnCheck = (h: H, isChecked: boolean) =>
-	h.span
-		.attrs({
-			"aria-hidden": "true",
-			class: choiceCheckClass(isChecked, true, cn("mt-0.5", !isChecked && "opacity-0")),
-		})
-		.children(
-			h.svg.attrs({ viewBox: "0 0 24 24", class: "size-3", fill: "none" }).children(
-				h.path.attrs({
-					d: "M5.252 12.7 10.2 18.63 18.748 5.37",
-					stroke: "currentColor",
-					"stroke-width": "3",
-					"stroke-linecap": "round",
-					"stroke-linejoin": "round",
-					pathLength: "1",
-					"stroke-dashoffset": "0px",
-					"stroke-dasharray": isChecked ? "1px 1px" : "0px 1px",
-					opacity: isChecked ? "1" : "0",
-				}),
-			),
-		)
-
 const OptionCard = (h: H, name: string, isChecked: boolean) =>
-	ChoiceCard(
-		h,
-		{
-			type: "radio",
-			name: "planetscale-organization",
-			isChecked,
-			label: name,
-			onChange: Msg.SelectedOrganization({ name }),
-			className: "items-start gap-3 p-4",
-		},
-		[
-			h.div
-				.class("min-w-0 flex-1 pt-px")
-				.children(
-					Typography(h, { size: "sm", weight: "medium", className: "block" }).children(
-						Typography(h, { truncate: true }).children(name),
-					),
-				),
-			DrawnCheck(h, isChecked),
-		],
-	)
+	RadioOptionCard(h, {
+		name: "planetscale-organization",
+		title: name,
+		isChecked,
+		onChange: Msg.SelectedOrganization({ name }),
+	})
 
 /** The organizations the grant covers, one to pick. */
 const OrgChoices = (
