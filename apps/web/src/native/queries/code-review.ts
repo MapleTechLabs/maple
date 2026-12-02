@@ -5,13 +5,20 @@
  * through `ReadCache` under the key the Foldkit tabs built, so a tab change (another island) reuses
  * what the last tab read, as the Foldkit page's retained answers did.
  */
-import { CodeReviewAnalytics, CodeReviewAnalyticsQuery } from "@maple/domain/http"
+import {
+	CodeReviewAnalytics,
+	CodeReviewAnalyticsQuery,
+	CodeReviewCiRunsQuery,
+	CodeReviewCiRunsResponse,
+	CodeReviewDetail,
+	PrReviewId,
+} from "@maple/domain/http"
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { getAnalytics } from "../../page/code-review/kit/api"
+import { getAnalytics, getReview, listCiRuns } from "../../page/code-review/kit/api"
 import { cachedRead } from "./define"
 
 /** Every Code Review read; Try again invalidates it. */
@@ -74,4 +81,65 @@ export class GetCodeReviewAnalytics extends Query.Service<GetCodeReviewAnalytics
 	},
 ) {
 	static readonly layer = this.toLayer(analyticsRead.fetcher)
+}
+
+/** The review sheet's reads; its Try again invalidates only them. */
+export const CodeReviewSheetTag = Query.Tag("code-review-sheet")
+export const CodeReviewSheetRunsTag = Query.Tag("code-review-sheet-runs")
+
+const DetailArgs = { orgId: Schema.String, reviewId: PrReviewId }
+type DetailArgs = Readonly<{ orgId: string; reviewId: PrReviewId }>
+
+export const detailRead = cachedRead({
+	operation: "codeReview.getReview",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: CodeReviewDetail,
+	orgId: ({ orgId }: DetailArgs) => orgId,
+	input: ({ reviewId }: DetailArgs) => ({ params: { reviewId } }),
+	load: ({ reviewId }: DetailArgs) => getReview(reviewId),
+})
+
+/** `codeReview.getReview`: one review, its report and its pull request's history. */
+export class GetCodeReviewDetail extends Query.Service<GetCodeReviewDetail>()("maple/GetCodeReviewDetail", {
+	args: DetailArgs,
+	success: CodeReviewDetail,
+	error: LoadFailure,
+	staleTime: "1 minute",
+	tags: [CodeReviewSheetTag],
+}) {
+	static readonly layer = this.toLayer(detailRead.fetcher)
+}
+
+/** The clock the sheet's CI runs window ends at, read once per opened review. */
+export class ReadCodeReviewSheetClock extends Query.Service<ReadCodeReviewSheetClock>()(
+	"maple/ReadCodeReviewSheetClock",
+	{ args: { reviewId: PrReviewId }, success: Schema.Number, staleTime: "Infinity" },
+) {
+	static readonly layer = this.toLayer(() => Clock.currentTimeMillis)
+}
+
+const RunsArgs = { orgId: Schema.String, query: CodeReviewCiRunsQuery }
+type RunsArgs = Readonly<{ orgId: string; query: CodeReviewCiRunsQuery }>
+
+export const ciRunsRead = cachedRead({
+	operation: "codeReview.ciRuns",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: CodeReviewCiRunsResponse,
+	orgId: ({ orgId }: RunsArgs) => orgId,
+	input: ({ query }: RunsArgs) => ({ query }),
+	load: ({ query }: RunsArgs) => listCiRuns(query),
+})
+
+/** `codeReview.ciRuns`: CI runs, here one pull request's latest. */
+export class ListCodeReviewCiRuns extends Query.Service<ListCodeReviewCiRuns>()(
+	"maple/ListCodeReviewCiRuns",
+	{
+		args: RunsArgs,
+		success: CodeReviewCiRunsResponse,
+		error: LoadFailure,
+		staleTime: "1 minute",
+		tags: [CodeReviewSheetRunsTag],
+	},
+) {
+	static readonly layer = this.toLayer(ciRunsRead.fetcher)
 }

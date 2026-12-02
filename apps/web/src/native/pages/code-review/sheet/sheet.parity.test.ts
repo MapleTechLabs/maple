@@ -11,10 +11,10 @@ import { view } from "../../../../page/code-review/kit/review-sheet-view"
 import type { Answer } from "../analytics/states"
 import { NOW, orgId } from "../fixture-data"
 import { REVIEW } from "./fixture-data"
+import { SHEET_ID } from "./fixtures"
 import { SHEET_STATES, type SheetAnswers } from "./states"
 
 const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
-export const SHEET_ID = "code-review-pull-requests-review"
 
 const resultOf = <A>(answer: Answer<A>): Result.Result<A, LoadFailure> =>
 	"ok" in answer ? Result.succeed(answer.ok) : Result.fail(answer.failed)

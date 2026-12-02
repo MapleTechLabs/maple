@@ -1,0 +1,61 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** Code Review's small shared parts (Effect UI), as `page/code-review/kit/parts`. */
+import type { CodeReviewCiRun } from "@maple/domain/http"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { LinkButton } from "@maple/views/kit/Button"
+import { Badge } from "@maple/views/kit/Display"
+import { VStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+import { hstackClass } from "@maple/views/ui/stack"
+import { Array as Arr } from "effect"
+import { ciResultLabel, ciResultTone } from "../../../../page/code-review/kit/ci-format"
+import { traceKept } from "../../../../page/code-review/kit/parts"
+import { AppRoute, hrefOf } from "../../../../route"
+import { SectionHeading } from "../../../kit/SectionHeading"
+
+/** A titled block of a sheet or tab. */
+export const Section = <M>(h: Html.H<M>, title: string, children: ReadonlyArray<View.Content<M> | null>) =>
+	VStack(h, { gap: "2.5", as: "section" }).children(SectionHeading(h, { title, as: "h3" }), ...children)
+
+export const BulletList = <M>(h: Html.H<M>, items: ReadonlyArray<string>) =>
+	VStack(h, {
+		gap: "1",
+		as: "ul",
+		className: "list-disc pl-5 text-sm text-muted-foreground marker:text-foreground-faint",
+	}).children(Arr.map(items, (item) => h.li.children(item)))
+
+/** A run's result; a rerun says which attempt it was. */
+export const CiResultBadge = <M>(h: Html.H<M>, result: string, attempt = 1, className?: string) => {
+	const tone = ciResultTone(result)
+	return h.span
+		.class(cn(hstackClass({ gap: "1.5", inline: true }), className))
+		.children(
+			Badge(h, { size: "sm", variant: tone === "neutral" ? "muted" : tone }).children(
+				ciResultLabel(result),
+			),
+			attempt > 1 ? Typography(h, { size: "xs", tone: "muted" }).children(`attempt ${attempt}`) : null,
+		)
+}
+
+/** The trace page, narrowed to the run's start so the lookup prunes partitions; none once expired. */
+export const TraceLink = <M>(h: Html.H<M>, run: CodeReviewCiRun, nowMs: number, className?: string) =>
+	traceKept(run.startedAt, nowMs)
+		? LinkButton(
+				h,
+				{
+					variant: "ghost",
+					size: "xs",
+					className,
+					href: hrefOf(
+						AppRoute.Trace({
+							traceId: run.traceId,
+							search: { t: new Date(run.startedAt).toISOString() },
+						}),
+					),
+				},
+				["View trace"],
+			)
+		: null
