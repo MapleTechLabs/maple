@@ -44,7 +44,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/combobox-picker.helpers.ts` `triggerIdOf`: The framework-free part of `./combobox-picker`: what Effect UI code takes from it.
 - `packages/views/src/ui/combobox-picker.ts` `comboboxPicker`
 - `packages/views/src/ui/combobox-view.ts` `dismissButton`, `inputAttributes`, `chipsInput`, `hiddenInput`, `listPopup`, `chipsView`, `inputField`, `view`: The combobox's DOM: its input or chip input, the popup list and the hidden form value.
-- `packages/views/src/ui/combobox.ts` `inputId`, `listId`, `itemId`, `filterItems`, `queryOf`, `visibleItems`, `pressesKeepFocus`, `focusLeaves`, `escapeContainedIn`, `escapeContained` (stateful: Model, init, update): Base UI `Combobox` (multiple, with chips) and `Autocomplete` (`@maple/ui/combobox`, `@maple/ui/autocomplete`): an input that filters a listbox.
+- `packages/views/src/ui/combobox.helpers.ts` `inputId`, `listId`, `itemId`, `filterItems`, `pressesKeepFocus`, `focusLeaves`, `escapeContainedIn`, `escapeContained`: The framework-free part of `./combobox`: what Effect UI code takes from it.
+- `packages/views/src/ui/combobox.ts` `queryOf`, `visibleItems` (stateful: Model, init, update): The query the list filters by: a single combobox still reading its value shows every item.
 - `packages/views/src/ui/command-motion.ts` `trackCommandMotion`: The command list's motion, written onto the mounted elements: one highlight pill that slides to the highlighted option (`command-motion.css` draws it), and the list easing to it...
 - `packages/views/src/ui/confirm-dialog.ts` `confirmDialog`: A confirm dialog over the alert-dialog Submodel.
 - `packages/views/src/ui/context-menu.helpers.ts` `itemId`, `subItemId`, `subPopupId`: The framework-free part of `./context-menu`: what Effect UI code takes from it.

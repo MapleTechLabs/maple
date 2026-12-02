@@ -1,21 +1,30 @@
 import * as Animation from "@foldkit/ui/animation"
-import { Array, Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
+import { Array, Option, Schema, Stream } from "effect"
 import { Mount, type Update } from "foldkit"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
 import { anchoredPopup } from "./overlay/anchored"
-import { containEscape, keepFocusOnPress } from "./overlay/portal"
 import { initPopup, makeTransition, PopupState, portalId } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { isRovingKey, nextIndex } from "./overlay/roving"
-
-/**
- * Base UI `Combobox` (multiple, with chips) and `Autocomplete` (`@maple/ui/combobox`,
- * `@maple/ui/autocomplete`): an input that filters a listbox. Focus stays in the input; the
- * highlighted option is its `aria-activedescendant`. The views are in `combobox-view.ts`.
- */
-
-export const Mode = Schema.Literals(["single", "multiple", "autocomplete"])
-export type Mode = typeof Mode.Type
+import {
+	pressesKeepFocus,
+	focusLeaves,
+	filterItems,
+	escapeContainedIn,
+	escapeContained,
+	Mode,
+} from "./combobox.helpers"
+export {
+	pressesKeepFocus,
+	listId,
+	itemId,
+	inputId,
+	focusLeaves,
+	filterItems,
+	escapeContainedIn,
+	escapeContained,
+	Mode,
+} from "./combobox.helpers"
 
 export const Model = Schema.Struct({
 	...PopupState.fields,
@@ -27,10 +36,6 @@ export const Model = Schema.Struct({
 	autoHighlight: Schema.Boolean,
 })
 export type Model = typeof Model.Type
-
-export const inputId = (id: string): string => `${id}-input`
-export const listId = (id: string): string => `${id}-list`
-export const itemId = (id: string, index: number): string => `${inputId(id)}-${index}`
 
 export const init = (
 	id: string,
@@ -44,14 +49,6 @@ export const init = (
 	selected: options.selected ?? [],
 	autoHighlight: options.autoHighlight ?? false,
 })
-
-/** Base UI's default filter: a case-insensitive "contains" on the option's label. */
-export const filterItems = (items: ReadonlyArray<string>, query: string): ReadonlyArray<string> =>
-	Str.trim(query) === ""
-		? items
-		: Array.filter(items, (item) =>
-				Str.includes(Str.toLocaleLowerCase()(Str.trim(query)))(Str.toLocaleLowerCase()(item)),
-			)
 
 /** The query the list filters by: a single combobox still reading its value shows every item. */
 export const queryOf = (model: Model): string =>
@@ -244,48 +241,8 @@ export const MountCombobox = /* @__PURE__ */ Mount.defineStream("MountCombobox",
 			// anchor does not enclose. A field's list instead closes once focus leaves the field.
 			Stream.merge(
 				returnFocusId === undefined
-					? focusLeaves(element, anchorSelector)
+					? focusLeaves(element, anchorSelector).pipe(Stream.map(() => Message.PressedOutside()))
 					: escapeContainedIn(element),
 			),
 		),
 })
-
-type PressedOutside = Extract<Message, { _tag: "PressedOutside" }>
-
-/** Base UI keeps focus in the input while the list is pressed, so typing, Enter and Escape go on working. */
-export const pressesKeepFocus = (root: Element): Stream.Stream<never> =>
-	Stream.callback<never>(() => keepFocusOnPress(root).pipe(Effect.andThen(Effect.never)))
-
-/** Focus moved (Tab) to something outside the field and its list: the list closes, as on a press outside. */
-export const focusLeaves = (
-	root: Pick<Element, "contains">,
-	anchorSelector: string,
-): Stream.Stream<PressedOutside> =>
-	Stream.callback<PressedOutside>((queue) =>
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				const onFocusIn = (event: Event) => {
-					const target = event.target
-					if (!(target instanceof Element)) return
-					if (root.contains(target) || target.closest(anchorSelector) !== null) return
-					Queue.offerUnsafe(queue, Message.PressedOutside())
-				}
-				document.addEventListener("focusin", onFocusIn)
-				return onFocusIn
-			}),
-			(onFocusIn) => Effect.sync(() => document.removeEventListener("focusin", onFocusIn)),
-		).pipe(Effect.andThen(Effect.never)),
-	)
-
-/** Escape typed in the popup's own input stops at the portal, short of an enclosing dialog or page. */
-export const escapeContainedIn = (root: Element): Stream.Stream<never> =>
-	Stream.callback<never>(() => containEscape(root).pipe(Effect.andThen(Effect.never)))
-
-/** While the list is open, Escape in the input closes it and stops short of an enclosing dialog. */
-export const escapeContained = (anchorSelector: string): Stream.Stream<never> =>
-	Stream.callback<never>(() =>
-		Option.match(Option.fromNullishOr(document.querySelector(anchorSelector)), {
-			onNone: () => Effect.never,
-			onSome: (anchor) => containEscape(anchor).pipe(Effect.andThen(Effect.never)),
-		}),
-	)
