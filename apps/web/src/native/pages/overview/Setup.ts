@@ -32,6 +32,7 @@ import { ConnectInstructions, FrameworkPicker } from "../../kit/GuidedSetup"
 import type { SetupKeys } from "../../queries/overview"
 import { SetupServiceRow } from "./data"
 import { OverviewMessage } from "./messages"
+import { KeysNote } from "../../kit/KeysNote"
 
 export const SetupModel = Schema.Struct({
 	/** `maple-onboarding-v6-<org>`, the quick-start state's storage key. */
@@ -135,20 +136,16 @@ type H = Html.H<OverviewMessage>
 
 /** Neither key could be read. */
 const KeysUnavailable = (h: H) =>
-	h.p
-		.class(
-			"rounded-md border border-dashed bg-surface-sunken px-3 py-2 font-prose text-xs text-muted-foreground",
-		)
-		.children(
-			"Couldn't read your ingest keys. Try again in a minute, or ask an engineer or admin to copy one from ",
-			TextLink(h, {
-				href: hrefOf(AppRoute.Settings({ search: { tab: "ingestion" } })),
-				tone: "foreground",
-				weight: "medium",
-				className: "underline hover:no-underline active:no-underline",
-			}).children("Settings → Ingestion"),
-			".",
-		)
+	KeysNote(h).children(
+		"Couldn't read your ingest keys. Try again in a minute, or ask an engineer or admin to copy one from ",
+		TextLink(h, {
+			href: hrefOf(AppRoute.Settings({ search: { tab: "ingestion" } })),
+			tone: "foreground",
+			weight: "medium",
+			className: "underline hover:no-underline active:no-underline",
+		}).children("Settings → Ingestion"),
+		".",
+	)
 
 /** The endpoint and the private key beside the tabs. */
 const Credentials = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<SetupKeys>) => {

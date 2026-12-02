@@ -5,12 +5,11 @@ import type { Html } from "@effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import type { MenuItemEntry, MenuSubmenuEntry } from "@maple/views/kit/MenuView"
-import { Spinner } from "@maple/views/kit/Spinner"
-import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { ALL_NAMESPACES, NAMESPACE_PREFIX, NAMESPACE_SUBMENU } from "../../shell/clerk-org-switcher"
 import { hasNamespaceSearch, namespaceRows } from "../../shell/namespace-search"
+import { MenuLoadingRow } from "./MenuNotes"
 import { OrgSwitcherMessage } from "./org-switcher-messages"
 
 /** The namespace submenu's data: the pin, the namespaces seen lately, and whether they are still read. */
@@ -111,13 +110,7 @@ export const namespaceSubmenu = (
 					}).children("No namespaces match"),
 				]
 			: isLoadingEmpty
-				? [
-						HStack(h, {
-							gap: "1.5",
-							align: "center",
-							className: "px-2 py-1.5 text-xs text-muted-foreground",
-						}).children(Spinner(h, "size-3.5", undefined, true), " Loading namespaces…"),
-					]
+				? [MenuLoadingRow(h, " Loading namespaces…")]
 				: [],
 	}
 }

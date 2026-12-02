@@ -15,7 +15,6 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { IdentityLabel } from "@maple/views/kit/IdentityLabel"
 import { Input } from "@maple/views/kit/Input"
-import { Spinner } from "@maple/views/kit/Spinner"
 import { HStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
@@ -25,6 +24,7 @@ import { popupIdOf } from "../../shell/menus"
 import type { Menu } from "../../shell/message"
 import { hasNamespaceSearch, namespaceRows } from "../../shell/namespace-search"
 import { type NavGroup, type NavSurface, partitionSubItems } from "../../shell/nav"
+import { MenuAccountRow, MenuLoadingRow } from "../kit/MenuNotes"
 import { UserAvatar } from "./ShellAccount"
 
 // The open menu's content (Effect UI), as `shell/view-menus` `menuContent`: the user menu (guest or Clerk),
@@ -176,13 +176,7 @@ const namespaceItem = <M>(
 const NamespaceList = <M>(h: Html.H<M>, menu: Menu, inputs: MenuInputs<M>) => {
 	const { pinned, observed, query } = inputs.namespaces
 	if (inputs.namespaces.isLoading && observed.length === 0)
-		return [
-			HStack(h, {
-				gap: "1.5",
-				align: "center",
-				className: "px-2 py-1.5 text-xs text-muted-foreground",
-			}).children(Spinner(h, "size-3.5", undefined, true), " Loading namespaces…"),
-		]
+		return [MenuLoadingRow(h, " Loading namespaces…")]
 	if (observed.length === 0 && Option.isNone(pinned))
 		return [
 			Typography(h, { size: "xs", tone: "muted", as: "div", className: "px-2 py-1.5" }).children(
@@ -279,7 +273,8 @@ const ClerkUserMenu = <M>(h: Html.H<M>, menu: Menu, inputs: MenuInputs<M>, user:
 	return [
 		MenuGroup(h, labelId, [
 			MenuLabel(h, { id: labelId }, [
-				HStack(h, { gap: "2", align: "center", className: "py-1 text-left text-sm" }).children(
+				MenuAccountRow(
+					h,
 					UserAvatar(h, initialsFrom(user.name), "size-8", {
 						url: user.imageUrl,
 						label: user.name,

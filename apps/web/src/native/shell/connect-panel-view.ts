@@ -21,6 +21,7 @@ import { toneBoxClass } from "@maple/views/kit/ToneBox"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema } from "effect"
 import { claudeCodeCommand, cursorInstallUrl, vscodeInstallUrl } from "../../page/kit/mcp-client-config"
+import { KeysNote } from "../kit/KeysNote"
 import { isOwnService } from "../../page/kit/own-services"
 import { ingestUrl } from "../../platform/ingest-url"
 import { mcpUrl } from "../../platform/mcp-url"
@@ -96,26 +97,22 @@ const settingsHref = (tab: "ingestion" | "mcp") => hrefOf(AppRoute.Settings({ se
 
 /** Members cannot read the org's ingest keys. */
 const KeysUnavailable = <M>(h: Html.H<M>) =>
-	h.p
-		.class(
-			"rounded-md border border-dashed bg-surface-sunken px-3 py-2 font-prose text-xs text-muted-foreground",
-		)
-		.children(
-			"Ask an org admin for your ingest keys, or open ",
-			TextLink(h, {
-				href: settingsHref("ingestion"),
-				tone: "foreground",
-				weight: "medium",
-				className: "underline hover:no-underline active:no-underline",
-			})
-				.attr("aria-label", "Ingestion settings")
-				.children(
-					"Settings",
-					Icon(h, "ArrowRightIcon", { size: 12 }).attr("aria-hidden", "true"),
-					"Ingestion",
-				),
-			".",
-		)
+	KeysNote(h).children(
+		"Ask an org admin for your ingest keys, or open ",
+		TextLink(h, {
+			href: settingsHref("ingestion"),
+			tone: "foreground",
+			weight: "medium",
+			className: "underline hover:no-underline active:no-underline",
+		})
+			.attr("aria-label", "Ingestion settings")
+			.children(
+				"Settings",
+				Icon(h, "ArrowRightIcon", { size: 12 }).attr("aria-hidden", "true"),
+				"Ingestion",
+			),
+		".",
+	)
 
 export type ConnectMessages<M> = Readonly<{ revealPublicKey: M; revealPrivateKey: M }>
 
