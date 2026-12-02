@@ -1,7 +1,7 @@
 import { attributes } from "../worst-case-fixture"
 import type { Html } from "foldkit/html"
 import { toolStandalone } from "../../page/investigations/conversation/kit/view-tool"
-import type { ToolPart } from "../../page/investigations/conversation/kit/ui-message"
+import type { ToolPart } from "../../native/pages/investigations/conversation/ui-message"
 import type * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
 import { tableView as attributesTableView } from "@maple/views/ui/attributes/attributes-view"
 import { listFooterText } from "@maple/views/ui/logs/viewer"

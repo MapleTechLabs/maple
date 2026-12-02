@@ -1,6 +1,6 @@
 import { WIDGET_TYPES } from "@maple/domain/http"
 import { EMPTY_VALUE, countLabel } from "@maple/ui/lib/format"
-import { asArray, asRecord, asString, safeParseJson } from "./approval-parse"
+import { asArray, asRecord, asString, safeParseJson } from "../../../../native/pages/investigations/conversation/approval-parse"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { badge } from "@maple/views/ui/display"
 import { eyebrow } from "@maple/views/ui/eyebrow"

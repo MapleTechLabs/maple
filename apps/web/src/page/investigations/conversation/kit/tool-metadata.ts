@@ -1,4 +1,4 @@
-import { humanize } from "../../humanize"
+import { humanize } from "../../../../native/pages/investigations/humanize"
 import type { IconName } from "@maple/views/ui/icon"
 import { Array as Arr, String as Str } from "effect"
 

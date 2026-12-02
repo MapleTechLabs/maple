@@ -7,7 +7,7 @@ import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Dialog from "@maple/views/ui/dialog"
 import { HighlightedCode } from "./kit/code-highlight"
 import { MinimapState } from "./kit/turn-minimap"
-import { ChatStatus, UIMessage } from "./kit/ui-message"
+import { ChatStatus, UIMessage } from "../../../native/pages/investigations/conversation/ui-message"
 
 /** Why the thread cannot be replied to; `null` is a normal, writable conversation. */
 export const ReadOnly = Schema.NullOr(Schema.Literals(["resolved", "transcript"]))

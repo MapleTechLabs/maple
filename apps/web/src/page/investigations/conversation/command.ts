@@ -6,8 +6,8 @@ import { MapleAiClient } from "../../../platform/api-clients"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { parseMarkdownTexts } from "../../kit/markdown"
-import { abortTurn, loadHistory, postMessage } from "./kit/chat-api"
-import { historyMessageToUIMessage } from "./kit/fold"
+import { abortTurn, loadHistory, postMessage } from "../../../native/pages/investigations/conversation/chat-api"
+import { historyMessageToUIMessage } from "../../../native/pages/investigations/conversation/fold"
 import { Message } from "./message"
 
 const errorText = (error: { readonly message: string }): string => error.message

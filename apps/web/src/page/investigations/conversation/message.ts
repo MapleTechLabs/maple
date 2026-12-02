@@ -7,7 +7,7 @@ import { ParsedMarkdown } from "../../kit/markdown"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Dialog from "@maple/views/ui/dialog"
 import { MinimapMessage } from "./kit/turn-minimap"
-import { UIMessage } from "./kit/ui-message"
+import { UIMessage } from "../../../native/pages/investigations/conversation/ui-message"
 
 export const History = Schema.Struct({
 	messages: Schema.Array(UIMessage),
