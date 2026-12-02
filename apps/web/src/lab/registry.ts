@@ -1144,7 +1144,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-findings",
 		title: "Security findings",
 		description:
-			"Security > All findings over fixtures: every source ranked together, a partial read (Cloud unavailable, Devices not connected), all clear, a filter that matches nothing, not enabled, forbidden, error and loading. Pick one with ?state=.",
+			"Security > All findings (Effect UI) over fixtures: every source ranked together, a partial read (Cloud unavailable, Devices not connected), all clear, a filter that matches nothing, not enabled, forbidden, error and loading. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},

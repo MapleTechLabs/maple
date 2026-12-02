@@ -3,10 +3,8 @@
 import { foldkitHtml } from "@maple/views/parity/render"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import * as Findings from "../../../lab/security-lab/findings-states"
 import { build, context, SCENARIOS } from "../../../lab/security-lab/scenarios"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
-import { view as findingsView } from "../../../page/security/findings/view"
 import { view as telemetryView } from "../../../page/security/telemetry/view"
 import { SECURITY_NOW_MS } from "./fixtures"
 
@@ -35,12 +33,5 @@ describe("security baselines", () => {
 	it.each(SCENARIOS)("draws %s", async (scenario) => {
 		const [folder, html] = scenarioDraw(scenario)
 		await expect(await html).toMatchFileSnapshot(file(folder, scenario))
-	})
-
-	it.each(Findings.STATES)("draws findings %s", async (state) => {
-		const { model } = Findings.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await expect(await drawView(findingsView, model, { context })).toMatchFileSnapshot(
-			file("findings", state),
-		)
 	})
 })
