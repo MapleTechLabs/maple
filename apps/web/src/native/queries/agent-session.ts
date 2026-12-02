@@ -6,6 +6,7 @@
  * session larger than a page, the eval scores on its traces and the clock its header reads.
  */
 import { Query } from "@effect/ui"
+import { MarkdownDocument } from "@foldkit/markdown"
 import {
 	AiEvaluationScore,
 	AiSessionSpan,
@@ -21,6 +22,7 @@ import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { TimeWindow } from "../../data/time-range"
 import { AgentSessionsTag } from "./agent-evals"
+import { parseMarkdownTexts } from "../../page/kit/markdown"
 import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
@@ -189,5 +191,15 @@ export class ResolveAgentSessionClock extends Query.Service<ResolveAgentSessionC
 ) {
 	static readonly layer = this.toLayer(() =>
 		Effect.zipWith(Clock.currentTimeMillis, readLocale, (nowMs, locale) => ({ nowMs, locale })),
+	)
+}
+
+/** A message body's markdown parse; `null` for a text the parser rejected (drawn as plain paragraphs). */
+export class ParseSessionMarkdown extends Query.Service<ParseSessionMarkdown>()(
+	"maple/ParseSessionMarkdown",
+	{ args: { text: Schema.String }, success: Schema.NullOr(MarkdownDocument), staleTime: "Infinity" },
+) {
+	static readonly layer = this.toLayer(({ text }) =>
+		Effect.map(parseMarkdownTexts([text]), (parsed) => parsed[0]?.document ?? null),
 	)
 }

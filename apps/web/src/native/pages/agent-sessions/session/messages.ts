@@ -8,6 +8,7 @@ import { AgentSessionSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { SpanScope } from "../../../queries/agent-session"
 import { VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
+import { CopyState } from "@maple/views/traces/span-panel/model"
 
 export const ScrollRequest = Schema.Struct({
 	seq: Schema.Number,
@@ -47,6 +48,28 @@ export const ViewOption = Schema.Literals([
 export type ViewOption = typeof ViewOption.Type
 
 export const CopyStatus = Schema.Literals(["idle", "copied", "error"])
+
+export const SPAN_DETAIL_TABS = ["details", "messages", "tools", "logs"] as const
+export const SpanDetailTab = Schema.Literals(SPAN_DETAIL_TABS)
+export type SpanDetailTab = typeof SpanDetailTab.Type
+
+/** The open span's copies and disclosures (the trace span panel's), and Try again's count on its detail read. */
+export const SpanPanelState = Schema.Struct({
+	spanId: Schema.NullOr(Schema.String),
+	copies: Schema.Record(Schema.String, CopyState),
+	openIds: Schema.Array(Schema.String),
+	isErrorExpanded: Schema.Boolean,
+	detailAttempt: Schema.Number,
+})
+export type SpanPanelState = typeof SpanPanelState.Type
+
+export const freshSpanPanel = (spanId: string | null): SpanPanelState => ({
+	spanId,
+	copies: {},
+	openIds: [],
+	isErrorExpanded: false,
+	detailAttempt: 0,
+})
 
 /** One background page asked for: its scope, the cursor it reads after, its size and Try again's count. */
 export const MoreRequest = Schema.Struct({
@@ -97,6 +120,15 @@ export const SessionModel = Schema.Struct({
 	/** The URL the window was stamped into, once. */
 	stamped: Schema.NullOr(Schema.String),
 	lists: ListsState,
+	/** Bodies measured as overrunning their clamp. */
+	clampedBodies: Schema.Array(Schema.String),
+	/** The payload copies share one status, for the payload last copied. */
+	payloadCopy: Schema.Struct({ key: Schema.NullOr(Schema.String), status: CopyStatus, generation: Schema.Number }),
+	/** The code block whose Copy shows its check (held 2s), and the hold's generation. */
+	codeCopy: Schema.Struct({ code: Schema.NullOr(Schema.String), generation: Schema.Number }),
+	/** The reader's span tab, held across spans and views; `null` picks by content. */
+	spanTab: Schema.NullOr(SpanDetailTab),
+	spanPanel: SpanPanelState,
 })
 export type SessionModel = typeof SessionModel.Type
 
@@ -137,5 +169,30 @@ export const SessionMessage = UiSchema.TaggedEnum({
 	PressedSpanKey: { key: Schema.Literals(["Next", "Previous", "Open", "Escape"]) },
 	/** The `?span=` landing was drawn: the cursor and scroll it asked for are now the view's own. */
 	SpentLanding: { view: Schema.String, spanId: Schema.String, index: Schema.Number },
+	/** A control that changes nothing (an arrow key on a segment switch, which keeps its tab stop). */
+	Ignored: {},
+	MeasuredClamp: { key: Schema.String, isClamped: Schema.Boolean },
+	PressedBodyView: { key: Schema.String, isRaw: Schema.Boolean },
+	ClickedPayloadCopy: { key: Schema.String, text: Schema.String },
+	CompletedPayloadCopy: { key: Schema.String, generation: Schema.Number, isCopied: Schema.Boolean },
+	ElapsedPayloadCopy: { key: Schema.String, generation: Schema.Number },
+	ClickedCodeAction: {
+		action: Schema.Literals(["copy", "download"]),
+		code: Schema.String,
+		language: Schema.String,
+	},
+	CompletedCodeAction: { code: Schema.String, isCopied: Schema.Boolean },
+	ElapsedCodeCopied: { generation: Schema.Number },
+	/** `null`: the pressed tab clicked again, which keeps it. */
+	PickedSpanTab: { tab: Schema.NullOr(SpanDetailTab) },
+	ClickedCloseSpan: {},
+	/** The popover's "Open in Traces view": close it, cross, and land on the row. */
+	ClickedOpenInTraceView: {},
+	ClickedRetrySpanDetail: {},
+	ClickedPanelCopy: { id: Schema.String, text: Schema.String },
+	CompletedPanelCopy: { id: Schema.String, generation: Schema.Number, isCopied: Schema.Boolean },
+	ElapsedPanelCopy: { id: Schema.String, generation: Schema.Number },
+	ToggledPanelCollapsible: { id: Schema.String },
+	ToggledPanelError: {},
 })
 export type SessionMessage = typeof SessionMessage.Type
