@@ -12,7 +12,13 @@ import { prometheusLayer, prometheusProps } from "../../integrations/providers/p
 import { PrometheusCardDef, prometheusCardImpl } from "../../integrations/providers/prometheus"
 import { prometheusFlowSpec } from "../../integrations/providers/prometheus-flow"
 import { initPrometheusCard, type PrometheusCardModel } from "../../integrations/providers/prometheus-model"
-import type { FlowCase, GcpSeed, PlanetscaleSeed, ScrapeSeed } from "./flow-states"
+import { AwsMetricNamespace } from "@maple/primitives"
+import { AwsCardDef, awsCardImpl } from "../../integrations/providers/aws"
+import { awsLayer, awsProps } from "../../integrations/providers/aws-fixtures"
+import { awsFlowSpec } from "../../integrations/providers/aws-flow"
+import { type AwsCardModel, initAwsCard } from "../../integrations/providers/aws-model"
+import { PENDING, SETUP } from "../../integrations/providers/aws-states"
+import type { AwsSeed, FlowCase, GcpSeed, PlanetscaleSeed, ScrapeSeed } from "./flow-states"
 import { resolveWindow } from "../../../../data/time-range"
 import { gcpCardImpl } from "../../integrations/providers/gcp"
 import { GcpCardDef } from "../../integrations/providers/gcp-def"
@@ -182,29 +188,82 @@ export const gcpFlowCard = (c: GcpCase) => ({
 	}),
 })
 
+type AwsCase = FlowCase & Readonly<{ integration: "aws"; aws: AwsSeed }>
+
+export const isAwsCase = (c: FlowCase): c is AwsCase => c.integration === "aws" && c.aws !== undefined
+
+const decodeNamespace = Schema.decodeUnknownSync(AwsMetricNamespace)
+
+/** The card as the seed left it: the account form, the made connection, its setup, the stream picked. */
+const awsModelFor = (c: AwsCase): AwsCardModel => {
+	const seed = c.aws
+	const flowId = okOf(c.statuses.aws)?.connections.at(-1)?.id ?? null
+	const edited = seed.selection !== undefined || seed.metricsError !== undefined
+	return {
+		...initAwsCard(),
+		isAdding: seed.isAdding === true,
+		accountId: Field.init(seed.accountId ?? ""),
+		isCreating: seed.isCreating === true,
+		createError: seed.createError ?? null,
+		newModules: seed.newModules ?? [],
+		flowId: seed.isMadeLoading === true ? PENDING.id : null,
+		setupId: seed.isSetupOpen === true ? flowId : null,
+		...(edited &&
+			flowId !== null && {
+				metrics: {
+					_tag: "Editing",
+					id: flowId,
+					selection:
+						seed.selection === undefined
+							? null
+							: {
+									id: flowId,
+									regions: seed.selection.regions,
+									namespaces: Arr.map(seed.selection.namespaces, (namespace) =>
+										decodeNamespace(namespace),
+									),
+								},
+					isPanelOpen: false,
+					error: seed.metricsError ?? null,
+				},
+			}),
+	}
+}
+
+export const awsFlowCard = (c: AwsCase) => ({
+	component: AwsCardDef.make({ ...awsCardImpl, init: ($) => $.set(awsModelFor(c)) }),
+	props: { ...awsProps({}), flow: flowOf(c) },
+	layer: awsLayer({
+		...(c.statuses.aws !== undefined && { status: c.statuses.aws }),
+		...(c.aws.isSetupOpen === true && { setup: { id: PENDING.id, answer: { ok: SETUP } } }),
+	}),
+})
+
 /** The spec the card reports in the case's state. */
 export const flowSpecOf = (c: FlowCase): FlowSpec | null =>
-	isGcpCase(c)
-		? gcpFlowSpec({
-				draft: gcpModelFor(c).draft,
-				configure: gcpModelFor(c).configure,
-				connectors: gcpConnectorsOf(c),
-				nowMs: INTEGRATIONS_NOW,
-			})
-		: isPlanetscaleCase(c)
-			? planetscaleFlowSpec({
-					model: psPickedOf(c),
-					status: okOf(c.statuses.planetscale),
-					databases: okOf(c.statuses.planetscaleDatabases),
-					isStarting: c.planetscale.isStarting === true,
+	isAwsCase(c)
+		? awsFlowSpec(awsModelFor(c), okOf(c.statuses.aws), INTEGRATIONS_NOW)
+		: isGcpCase(c)
+			? gcpFlowSpec({
+					draft: gcpModelFor(c).draft,
+					configure: gcpModelFor(c).configure,
+					connectors: gcpConnectorsOf(c),
 					nowMs: INTEGRATIONS_NOW,
 				})
-			: isScrapeCase(c)
-				? prometheusFlowSpec({
-						integration: c.integration,
-						model: scrapeModelOf(c.scrape),
-						targets: targetsOf(c),
-						latest: c.scrape.checks?.[0] ?? null,
-						hasAddedTarget: c.hasAddedTarget === true,
+			: isPlanetscaleCase(c)
+				? planetscaleFlowSpec({
+						model: psPickedOf(c),
+						status: okOf(c.statuses.planetscale),
+						databases: okOf(c.statuses.planetscaleDatabases),
+						isStarting: c.planetscale.isStarting === true,
+						nowMs: INTEGRATIONS_NOW,
 					})
-				: null
+				: isScrapeCase(c)
+					? prometheusFlowSpec({
+							integration: c.integration,
+							model: scrapeModelOf(c.scrape),
+							targets: targetsOf(c),
+							latest: c.scrape.checks?.[0] ?? null,
+							hasAddedTarget: c.hasAddedTarget === true,
+						})
+					: null

@@ -36,6 +36,8 @@ import {
 	ReadGcpRemoved,
 	WriteGcpRemoved,
 } from "../../integrations/providers/gcp-queries"
+import { awsFlowSpec } from "../../integrations/providers/aws-flow"
+import { CreateAwsConnection, initAwsCard } from "../../integrations/providers/aws-model"
 import { prometheusFlowSpec } from "../../integrations/providers/prometheus-flow"
 import { initPrometheusCard } from "../../integrations/providers/prometheus-model"
 import { vercelLayer } from "../../integrations/providers/vercel-fixtures"
@@ -77,6 +79,7 @@ export const connectFixtureData = (c: ConnectCase) => {
 		supabaseLayer(statuses.supabase === undefined ? {} : { status: statuses.supabase }),
 		PlanetscaleOrganizations.toLayer(() => Effect.never),
 		CreateGcpConnector.toLayer(() => Effect.never),
+		CreateAwsConnection.toLayer(() => Effect.never),
 		GcpLogVolume.toLayer(() => Effect.never),
 		GcpFleet.toLayer(() => Effect.never),
 		GcpInventory.toLayer(() => Effect.never),
@@ -207,6 +210,7 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 			connectors: ok(statuses.gcp)?.connectors ?? [],
 			nowMs: INTEGRATIONS_NOW,
 		})
+	if (c.integration === "aws") return awsFlowSpec(initAwsCard(), ok(statuses.aws), INTEGRATIONS_NOW)
 	if (c.integration === "cloudflare")
 		return cloudflareFlowSpec({
 			props: FLOW_CARD_PROPS,

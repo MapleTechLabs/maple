@@ -7,7 +7,9 @@
  */
 import { Command, Query, UiSchema } from "@effect/ui"
 import { AwsMetricStream } from "@maple/domain/aws"
-import { V2AwsConnection, V2AwsIngest, V2AwsSetup } from "@maple/domain/http/v2"
+import { V2AwsConnection, V2AwsCreateConnectionRequest, V2AwsIngest, V2AwsSetup } from "@maple/domain/http/v2"
+import * as Field from "@maple/views/kit/Field"
+import { FlowSpec } from "../../sources/connect/flow"
 import { AwsConnectionId, AwsMetricNamespace, AwsModule } from "@maple/primitives"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -46,6 +48,15 @@ export const AwsCardModel = Schema.Struct({
 	moduleSave: AwsModuleSave,
 	/** The card's clock once a tick or a check has read one; null follows the page's. */
 	clockMs: Schema.NullOr(Schema.Number),
+	/** `/sources/new`'s account form: the ID typed, the create out or refused, the modules ticked. */
+	accountId: Field.Model,
+	isCreating: Schema.Boolean,
+	createError: Schema.NullOr(Schema.String),
+	/** The account form, over the connection the flow would otherwise resume. */
+	isAdding: Schema.Boolean,
+	/** The connection the flow works on: the one made or set up in this visit. */
+	flowId: Schema.NullOr(AwsConnectionId),
+	newModules: Schema.Array(AwsModule),
 })
 export type AwsCardModel = typeof AwsCardModel.Type
 
@@ -60,6 +71,12 @@ export const initAwsCard = (): AwsCardModel => ({
 	metrics: { _tag: "Idle" },
 	moduleSave: { _tag: "Idle" },
 	clockMs: null,
+	accountId: Field.init(),
+	isCreating: false,
+	createError: null,
+	isAdding: false,
+	flowId: null,
+	newModules: [],
 })
 
 export const AwsCardMessage = UiSchema.TaggedEnum({
@@ -67,6 +84,16 @@ export const AwsCardMessage = UiSchema.TaggedEnum({
 	ClickedSetupClose: {},
 	PickedMethod: { method: AwsSetupMethod },
 	PickedStreamMethod: { method: AwsSetupMethod },
+	/** `/sources/new`: the account form, the create, the modules ticked, and where the flow stands. */
+	ChangedAccountId: { value: Schema.String },
+	FocusedAccountId: {},
+	BlurredAccountId: {},
+	SubmittedAccount: {},
+	CompletedCreate: { connection: Schema.NullOr(V2AwsConnection), error: Schema.NullOr(Schema.String) },
+	ClickedAdd: {},
+	ClickedAddCancel: {},
+	ToggledNewModule: { module: AwsModule },
+	ReportedFlow: { spec: FlowSpec },
 	ClickedCheck: { id: AwsConnectionId },
 	/** The background re-check of the open setup's connection, while it waits for its stack. */
 	TickedPending: {},
@@ -251,6 +278,27 @@ export class UpdateAwsModules extends Command.Service<UpdateAwsModules>()("integ
 	)
 }
 
+/** Makes the connect flow's connection; its role stack follows in AWS. */
+export class CreateAwsConnection extends Command.Service<CreateAwsConnection>()(
+	"integrations/CreateAwsConnection",
+	{
+		args: { request: V2AwsCreateConnectionRequest },
+		success: V2AwsConnection,
+		error: Schema.String,
+		invalidates: () => [AwsStatus],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const client = yield* MapleApiV2Client
+			return ({ request }) =>
+				client.awsIntegration
+					.createConnection({ payload: request })
+					.pipe(Effect.mapError(errorText("Couldn't connect AWS.")))
+		}),
+	)
+}
+
 /** Deletes the connection; answers the script that deletes its stack in AWS. */
 export class DeleteAwsConnection extends Command.Service<DeleteAwsConnection>()(
 	"integrations/DeleteAwsConnection",
@@ -300,6 +348,7 @@ export const awsCardLayers = [
 	CheckAwsConnection.layer,
 	UpdateAwsMetricStream.layer,
 	UpdateAwsModules.layer,
+	CreateAwsConnection.layer,
 	DeleteAwsConnection.layer,
 	WriteAwsRemoved.layer,
 ] as const

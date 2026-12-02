@@ -7,7 +7,9 @@ import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { Effect } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import {
+	awsFlowCard,
 	flowSpecOf,
+	isAwsCase,
 	gcpFlowCard,
 	isGcpCase,
 	isPlanetscaleCase,
@@ -23,6 +25,10 @@ beforeAll(() => Effect.runPromise(awaitHighlighter))
 const htmlOf = (c: (typeof FLOW_STATES)[number][1]): Promise<string> | null => {
 	if (isScrapeCase(c)) {
 		const card = scrapeFlowCard(c)
+		return componentHtml(card.component, card.props, card.layer)
+	}
+	if (isAwsCase(c)) {
+		const card = awsFlowCard(c)
 		return componentHtml(card.component, card.props, card.layer)
 	}
 	if (isGcpCase(c)) {

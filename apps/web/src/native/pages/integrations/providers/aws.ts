@@ -13,11 +13,15 @@ import type { AwsConnectionId } from "@maple/primitives"
 import { Array as Arr, Clock, Option, Stream } from "effect"
 import { successOf } from "../../../../page/infra-integrations/kit/success-of"
 import {
+	decodeCreateRequest,
 	METRIC_SELECTION_HINT,
 	metricStreamOf,
+	normalizeAccountId,
+	offeredModule,
 	pendingConnections,
 	selectionOf,
 } from "../../../../page/infra-integrations/aws/integration/aws"
+import * as Field from "@maple/views/kit/Field"
 import { isAwsStreaming } from "../../../../page/infra-integrations/aws/integration/update-aws"
 import { disconnectSpec } from "../../../../page/integrations/disconnect"
 import { ShowToast } from "../../../app-requests"
@@ -38,6 +42,7 @@ import {
 	AwsIngests,
 	AwsSetupRead,
 	CheckAwsConnection,
+	CreateAwsConnection,
 	DeleteAwsConnection,
 	flip,
 	initAwsCard,
@@ -50,6 +55,9 @@ import {
 } from "./aws-model"
 import { ingestSlotOf } from "./aws-ingest"
 import { awsCardView } from "./aws-view"
+import { awsFlowSpec } from "./aws-flow"
+import { AwsFlowView } from "./aws-flow-view"
+import { reportFlow } from "../../sources/connect/flow"
 
 export { AwsCardMessage } from "./aws-model"
 
@@ -160,6 +168,50 @@ const update: Impl["update"] = {
 	ClickedRetrySetup: ($) => $.run(RereadAwsSetup.make({})),
 	PickedMethod: ($, { method }) => $.evolve({ method }),
 	PickedStreamMethod: ($, { method }) => $.evolve({ streamMethod: method }),
+	ChangedAccountId: ($, { value }) => $.evolve({ accountId: Field.changedValue($.model.accountId, value) }),
+	FocusedAccountId: ($) => $.evolve({ accountId: Field.focusedControl($.model.accountId) }),
+	BlurredAccountId: ($) => $.evolve({ accountId: Field.blurredControl($.model.accountId) }),
+	// Only what the org is offered is asked for: the API refuses a module it is not.
+	SubmittedAccount: ($) => {
+		if ($.model.isCreating || !canManageOf($.props)) return $
+		const status = statusOf($.queries)
+		const modules = Arr.filter($.model.newModules, (module) =>
+			Option.isSome(offeredModule(status, module)),
+		)
+		const request = {
+			account_id: normalizeAccountId($.model.accountId.value),
+			...(modules.length > 0 && { modules }),
+		}
+		return Option.match(decodeCreateRequest(request), {
+			onNone: () => $.evolve({ createError: "An AWS account ID is 12 digits." }),
+			onSome: (decoded) =>
+				$.evolve({ isCreating: true, createError: null }).run(
+					CreateAwsConnection.make({ request: decoded }).pipe(
+						Command.match({
+							onSuccess: (connection) => Msg.CompletedCreate({ connection, error: null }),
+							onFailure: (error) => Msg.CompletedCreate({ connection: null, error }),
+						}),
+					),
+				),
+		})
+	},
+	// The new connection's setup opens right away: deploying the stack is the next step.
+	CompletedCreate: ($, { connection, error }) =>
+		connection === null
+			? $.evolve({ isCreating: false, createError: error })
+			: $.evolve({
+					accountId: Field.init(),
+					isCreating: false,
+					isAdding: false,
+					flowId: connection.id,
+					setupId: connection.id,
+					setupWaiting: connection.verified_at === null,
+				}).emit(ProviderCardEvents.WroteSource()),
+	ClickedAdd: ($) => $.evolve({ isAdding: true, createError: null, newModules: [] }),
+	ClickedAddCancel: ($) => $.evolve({ isAdding: false, createError: null, newModules: [] }),
+	ToggledNewModule: ($, { module }) =>
+		$.model.isCreating ? $ : $.evolve({ newModules: flip($.model.newModules, module) }),
+	ReportedFlow: ($, { spec }) => $.emit(ProviderCardEvents.ReportedFlow({ spec })),
 	ClickedCheck: ($, { id }) =>
 		runChecks($, startCheck({ checking: $.model.checking, ids: [] }, id, false), false),
 	// Every connection still waiting for its stack is checked again, without a toast.
@@ -440,6 +492,12 @@ export const awsCardImpl: Impl = {
 	update,
 	subscriptions: ($) => {
 		const status = statusOf($.queries)
+		const flowReport = reportFlow(
+			$.props.flow === undefined
+				? null
+				: awsFlowSpec($.model, status, $.model.clockMs ?? $.props.nowMs),
+			(spec) => Msg.ReportedFlow({ spec }),
+		)
 		const connections = status?.connections ?? []
 		const setupId = $.model.setupId
 		const open =
@@ -450,6 +508,7 @@ export const awsCardImpl: Impl = {
 				? setupId
 				: null
 		return [
+			flowReport,
 			Subscription.make("aws-removed", $.props.orgId, (orgId) =>
 				Stream.fromEffect(readAwsRemoved(orgId)).pipe(
 					Stream.map((removed) => Msg.CompletedReadRemoved({ removed })),
@@ -473,13 +532,23 @@ export const awsCardImpl: Impl = {
 		]
 	},
 	view: (h, model) =>
-		awsCardView(h, model, keyedOf(h.queries.status), {
-			setup: keyedOf(h.queries.setup),
-			ingestOf: (connection) => ingestSlotOf(h.queries.ingests, connection),
-			clock: { nowMs: model.clockMs ?? h.props.nowMs, timeZone: h.props.timeZone },
-			lockReason: manageLockOf(h.props),
-			focusId: h.props.focusId ?? null,
-		}),
+		h.props.flow !== undefined
+			? AwsFlowView(h, {
+					stage: h.props.flow.stage,
+					model,
+					status: statusOf(h.queries),
+					setup: keyedOf(h.queries.setup),
+					clock: { nowMs: model.clockMs ?? h.props.nowMs, timeZone: h.props.timeZone },
+					lockReason: manageLockOf(h.props),
+					ingestOf: (connection) => ingestSlotOf(h.queries.ingests, connection),
+				})
+			: awsCardView(h, model, keyedOf(h.queries.status), {
+					setup: keyedOf(h.queries.setup),
+					ingestOf: (connection) => ingestSlotOf(h.queries.ingests, connection),
+					clock: { nowMs: model.clockMs ?? h.props.nowMs, timeZone: h.props.timeZone },
+					lockReason: manageLockOf(h.props),
+					focusId: h.props.focusId ?? null,
+				}),
 }
 
 export const AwsCard = AwsCardDef.make(awsCardImpl)
