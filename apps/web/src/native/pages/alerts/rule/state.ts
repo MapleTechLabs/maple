@@ -85,12 +85,17 @@ export type PageState = Readonly<{
 	page: ChecksResponse | null
 }>
 
-export const stateOf = ($: StateInputs): PageState => {
-	const rules = rowsOf($.queries.rules)
-	const states = valueOr($.queries.states, null)
-	const incidentRows = rowsOf($.queries.incidents)
-	const ruleId = $.props.ruleId
-	const rule = Option.getOrNull(
+/** The resolved window, once read. */
+export const windowFrom = (read: Read<RuleWindow>): RuleWindow["window"] | null =>
+	AsyncResult.isSuccess(read) ? read.value.window : null
+
+/** This rule's document from the synced rules and states; `null` before they arrive or when it is gone. */
+export const ruleFrom = (
+	ruleId: string,
+	rules: ReadonlyArray<AlertRuleRow> | null,
+	states: ReadonlyArray<AlertRuleStateRow> | null,
+): AlertRuleDocument | null =>
+	Option.getOrNull(
 		Option.flatMap(
 			Arr.findFirst(rules ?? [], (row) => row.id === ruleId),
 			(row) =>
@@ -100,12 +105,26 @@ export const stateOf = ($: StateInputs): PageState => {
 				),
 		),
 	)
+
+/** The rule as its reads stand (for a query's args, which may not read later queries). */
+export const ruleOfReads = (
+	ruleId: string,
+	rules: Live<AlertRuleRow>,
+	states: Read<ReadonlyArray<AlertRuleStateRow>>,
+): AlertRuleDocument | null => ruleFrom(ruleId, rowsOf(rules), valueOr(states, null))
+
+export const stateOf = ($: StateInputs): PageState => {
+	const rules = rowsOf($.queries.rules)
+	const states = valueOr($.queries.states, null)
+	const incidentRows = rowsOf($.queries.incidents)
+	const ruleId = $.props.ruleId
+	const rule = ruleFrom(ruleId, rules, states)
 	return {
 		isUnavailable: isUnavailable($.queries.rules),
 		rules,
 		incidentRows,
 		states,
-		window: AsyncResult.isSuccess($.queries.window) ? $.queries.window.value.window : null,
+		window: windowFrom($.queries.window),
 		rule,
 		incidents: [
 			...rowsToAlertIncidentDocuments(Arr.filter(incidentRows ?? [], (row) => row.rule_id === ruleId)),

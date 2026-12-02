@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/rules/$ruleId`: one alert rule, its diagnosis, signal, checks and incident history. */
 import { AlertRuleId } from "@maple/domain/http"
+import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Option } from "effect"
 import { AlertRuleSearch } from "../../../../route/search"
@@ -13,8 +14,11 @@ import { AlertDestinationRows } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { appRequestsLayer } from "../../../app-requests"
 import { SaveSilence } from "../silence-dialog/messages"
-import { RuleModel } from "./model"
+import { ENTRY_MODEL, RuleModel } from "./model"
+import { ruleInit, ruleSubscriptions, ruleUpdate } from "./update"
+import { RulePageView } from "./view"
 import {
 	FetchBucketChecks,
 	LoadMoreChecks,
@@ -29,7 +33,8 @@ import {
 	isoOf,
 	payloadOf,
 	RULES_LOAD_TIMEOUT_MS,
-	stateOf,
+	ruleOfReads,
+	windowFrom,
 } from "./state"
 
 export const RuleProps = nativePageProps({ ruleId: AlertRuleId, search: AlertRuleSearch })
@@ -74,7 +79,7 @@ export const RuleDef = Html.component({
 		checks: {
 			query: ListRuleChecks,
 			args: ({ props, queries }) => {
-				const window = stateOf({ props, queries }).window
+				const window = windowFrom(queries.window)
 				return window === null
 					? undefined
 					: {
@@ -88,9 +93,9 @@ export const RuleDef = Html.component({
 		preview: {
 			query: RulePreview,
 			args: ({ props, queries }) => {
-				const state = stateOf({ props, queries })
+				const rule = ruleOfReads(props.ruleId, queries.rules, queries.states)
 				return Option.getOrUndefined(
-					Option.map(payloadOf(state.rule, state.window), (payload) => ({
+					Option.map(payloadOf(rule, windowFrom(queries.window)), (payload) => ({
 						orgId: props.context.orgId,
 						payload,
 					})),
@@ -123,3 +128,19 @@ export const ruleDataLayers = [
 	OpenRuleInvestigation.layer,
 	SaveSilence.layer,
 ] as const
+
+/** The page's init, update, subscriptions and view; tests make it again over a seeded Model. */
+export const rulePageImpl: Parameters<typeof RuleDef.make>[0] = {
+	init: ruleInit,
+	update: ruleUpdate,
+	subscriptions: ruleSubscriptions,
+	view: (h, model) => RulePageView(h, model),
+}
+
+export const RulePageNoDeps = RuleDef.make(rulePageImpl)
+
+/** The page entered with `seed` over its entry Model (a lab, parity or test state). */
+export const seededRulePage = (seed: Partial<RuleModel>) =>
+	RuleDef.make({ ...rulePageImpl, init: ($) => $.set({ ...ENTRY_MODEL, ...seed }) })
+
+export const RulePage = RulePageNoDeps.pipe(Component.provide([...ruleDataLayers, ...appRequestsLayer]))

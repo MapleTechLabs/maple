@@ -9,11 +9,12 @@ import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { InfoHint } from "@maple/views/kit/InfoHint"
 import { Meter } from "@maple/views/kit/Meter"
+import { StatusLabel } from "@maple/views/kit/StatusLabel"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { TypographyTone } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { ALERT_SEVERITY_LABEL } from "../../page/alerts/shared/badges"
+import { ALERT_SEVERITY_LABEL, type AlertStatusState } from "../../page/alerts/shared/badges"
 import { budgetTone, formatBudget, NO_DATA_HINT } from "../../page/alerts/shared/slo-derive"
 import { SEVERITY_LABEL, SEVERITY_TEXT } from "../../page/kit/issue-severity"
 import { displayStatus, STATUS_TONE, statusLabel, type UptimeMonitor } from "../../page/kit/uptime/derive"
@@ -26,6 +27,36 @@ export const AlertSeverityBadge = <M>(h: Html.H<M>, severity: AlertSeverity, cla
 	Badge(h, { variant: severity === "critical" ? "crit" : "warn", className }).children(
 		ALERT_SEVERITY_LABEL[severity],
 	)
+
+const ALERT_STATUS = new Map<AlertStatusState, { tone: Tone; strong?: boolean; label: string }>([
+	["firing", { tone: "crit", strong: true, label: "Firing" }],
+	["ok", { tone: "ok", label: "OK" }],
+	["disabled", { tone: "neutral", label: "Disabled" }],
+	["resolved", { tone: "done", label: "Resolved" }],
+	["pending", { tone: "warn", label: "Pending" }],
+	["error", { tone: "crit", strong: true, label: "Error" }],
+	["stale", { tone: "warn", label: "Stale" }],
+	["no-data", { tone: "neutral", label: "No data" }],
+	["held", { tone: "warn", label: "Waiting on data" }],
+])
+
+/** A rule's or an incident's state as a dot and a label (firing, OK, held...). */
+export const AlertStatusBadge = <M>(
+	h: Html.H<M>,
+	state: AlertStatusState,
+	options: Readonly<{ label?: string | undefined; className?: string | undefined }> = {},
+) => {
+	const meta = ALERT_STATUS.get(state) ?? { tone: "neutral" as const, label: state }
+	return StatusLabel(
+		h,
+		{
+			tone: meta.tone,
+			...(meta.strong !== undefined && { strong: meta.strong }),
+			className: options.className,
+		},
+		options.label ?? meta.label,
+	)
+}
 
 /** "No data" with its hint, where a figure would be: the SLO's window counted no events. */
 export const SloNoDataLabel = <M>(h: Html.H<M>, className?: string) =>
