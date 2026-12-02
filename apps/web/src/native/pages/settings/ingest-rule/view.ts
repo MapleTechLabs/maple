@@ -74,7 +74,9 @@ const problemsList = (h: H, problems: ReadonlyArray<string>) =>
 					h.ul
 						.attr("aria-label", "Fix before saving")
 						.children(
-							Arr.map(problems, (problem) => h.li.key(problem).class("text-foreground").children(problem)),
+							Arr.map(problems, (problem) =>
+								h.li.key(problem).class("text-foreground").children(problem),
+							),
 						),
 				),
 			)

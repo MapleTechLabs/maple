@@ -7,10 +7,7 @@ import { V2IngestRuleCreateParams } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
-import {
-	IngestRulesRetryTag,
-	IngestRulesTag,
-} from "../../../queries/settings-ingestion"
+import { IngestRulesRetryTag, IngestRulesTag } from "../../../queries/settings-ingestion"
 import {
 	IngestRuleEstimateTag,
 	IngestRuleImpactTag,

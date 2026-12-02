@@ -3,11 +3,7 @@
 /** The ingest rule editor's props, Model, messages, and the draft as it derives from the rule. */
 import { UiSchema } from "@effect/ui"
 import type { IngestRuleId } from "@maple/domain"
-import type {
-	V2IngestRule,
-	V2IngestRulePreview,
-	V2IngestRuleStats,
-} from "@maple/domain/http/v2"
+import type { V2IngestRule, V2IngestRulePreview, V2IngestRuleStats } from "@maple/domain/http/v2"
 import {
 	IngestParseSource,
 	IngestRuleDetector,

@@ -8,12 +8,7 @@ import {
 	IngestTimestampFormat,
 } from "@maple/domain/ingest-rules"
 import { Checkbox, labelId } from "@maple/views/kit/Checkbox"
-import {
-	type ActionType,
-	STEP_LABELS,
-	StepKind,
-	type StepDraft,
-} from "./form"
+import { type ActionType, STEP_LABELS, StepKind, type StepDraft } from "./form"
 import { IngestRuleMessage as Message } from "./model"
 import { DETECTOR_LABELS } from "./summary"
 import { clause, type H, select, type V } from "./view-form"
@@ -49,36 +44,89 @@ const METHOD_LABELS = {
 const fieldLabel = (h: H, id: string, text: string) => Label(h).attr("for", id).children(text)
 
 const checkboxRow = (h: H, id: string, isChecked: boolean, text: string, onToggle: Message) =>
-	Label(h, { className: "flex items-center gap-2 text-sm font-normal" }).id(labelId(id)).key(id).children(Checkbox(h, { id: `${id}-root`, inputId: id, isChecked, onToggle }), text)
+	Label(h, { className: "flex items-center gap-2 text-sm font-normal" })
+		.id(labelId(id))
+		.key(id)
+		.children(Checkbox(h, { id: `${id}-root`, inputId: id, isChecked, onToggle }), text)
 
 const dropControls = (h: H, v: V) => [
-	VStack(h, { gap: "1.5", className: "max-w-56" }).children(fieldLabel(h, "ingest-rule-keep", "Keep a sample"), InputGroup(h).children(InputGroupInput(h, { id: "ingest-rule-keep" }).attr("inputmode", "numeric").value(v.draft.keepPercent).on("input", ({ value }) => Message.ChangedText({ part: "keepPercent", value })), InputGroupAddon(h, { align: "inline-end" }).children(InputGroupText(h).children("%"))), Typography(h, { size: "xs", tone: "muted", as: "p" }).children("0 drops every match. Sampling follows the trace id, so traces stay whole.")),
+	VStack(h, { gap: "1.5", className: "max-w-56" }).children(
+		fieldLabel(h, "ingest-rule-keep", "Keep a sample"),
+		InputGroup(h).children(
+			InputGroupInput(h, { id: "ingest-rule-keep" })
+				.attr("inputmode", "numeric")
+				.value(v.draft.keepPercent)
+				.on("input", ({ value }) => Message.ChangedText({ part: "keepPercent", value })),
+			InputGroupAddon(h, { align: "inline-end" }).children(InputGroupText(h).children("%")),
+		),
+		Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+			"0 drops every match. Sampling follows the trace id, so traces stay whole.",
+		),
+	),
 ]
 
 const redactControls = (h: H, v: V) => {
 	const draft = v.draft
 	return [
-		VStack(h, { gap: "1.5" }).children(fieldLabel(h, "ingest-rule-keys", "Keys"), Input(h, { id: "ingest-rule-keys" }).attr("placeholder", "*password*, http.request.header.authorization").value(draft.keys).on("input", ({ value }) => Message.ChangedText({ part: "keys", value })), Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Comma-separated. The whole value is replaced. * matches any characters.")),
-		h.fieldset.class(vstackClass({ gap: "2" })).children(h.legend.class("mb-1 text-sm font-medium").children("Detect"), h.div.class("grid gap-2 sm:grid-cols-2").children(Arr.map(IngestRuleDetector.literals, (detector) =>
-						checkboxRow(
-							h,
-							`ingest-rule-detector-${detector}`,
-							draft.detectors.includes(detector),
-							DETECTOR_LABELS[detector],
-							Message.ToggledDetector({ detector }),
+		VStack(h, { gap: "1.5" }).children(
+			fieldLabel(h, "ingest-rule-keys", "Keys"),
+			Input(h, { id: "ingest-rule-keys" })
+				.attr("placeholder", "*password*, http.request.header.authorization")
+				.value(draft.keys)
+				.on("input", ({ value }) => Message.ChangedText({ part: "keys", value })),
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				"Comma-separated. The whole value is replaced. * matches any characters.",
+			),
+		),
+		h.fieldset
+			.class(vstackClass({ gap: "2" }))
+			.children(
+				h.legend.class("mb-1 text-sm font-medium").children("Detect"),
+				h.div
+					.class("grid gap-2 sm:grid-cols-2")
+					.children(
+						Arr.map(IngestRuleDetector.literals, (detector) =>
+							checkboxRow(
+								h,
+								`ingest-rule-detector-${detector}`,
+								draft.detectors.includes(detector),
+								DETECTOR_LABELS[detector],
+								Message.ToggledDetector({ detector }),
+							),
 						),
-					))),
-		VStack(h, { gap: "1.5" }).children(fieldLabel(h, "ingest-rule-patterns", "Custom patterns"), Textarea(h, { id: "ingest-rule-patterns", size: "sm", controlClassName: "font-mono" }).attr("placeholder", "ORD-[0-9]+").value(draft.patterns).on("input", ({ value }) => Message.ChangedText({ part: "patterns", value })), Typography(h, { size: "xs", tone: "muted", as: "p" }).children("One regex per line. Only the matched text is replaced.")),
-		h.fieldset.class(vstackClass({ gap: "2" })).children(h.legend.class("mb-1 text-sm font-medium").children("Look in"), h.div.class("grid gap-2 sm:grid-cols-2").children(Arr.map(IngestRuleScope.literals, (scope) =>
-						checkboxRow(
-							h,
-							`ingest-rule-scope-${scope}`,
-							draft.scopes.includes(scope),
-							SCOPE_LABELS[scope],
-							Message.ToggledScope({ scope }),
+					),
+			),
+		VStack(h, { gap: "1.5" }).children(
+			fieldLabel(h, "ingest-rule-patterns", "Custom patterns"),
+			Textarea(h, { id: "ingest-rule-patterns", size: "sm", controlClassName: "font-mono" })
+				.attr("placeholder", "ORD-[0-9]+")
+				.value(draft.patterns)
+				.on("input", ({ value }) => Message.ChangedText({ part: "patterns", value })),
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				"One regex per line. Only the matched text is replaced.",
+			),
+		),
+		h.fieldset
+			.class(vstackClass({ gap: "2" }))
+			.children(
+				h.legend.class("mb-1 text-sm font-medium").children("Look in"),
+				h.div
+					.class("grid gap-2 sm:grid-cols-2")
+					.children(
+						Arr.map(IngestRuleScope.literals, (scope) =>
+							checkboxRow(
+								h,
+								`ingest-rule-scope-${scope}`,
+								draft.scopes.includes(scope),
+								SCOPE_LABELS[scope],
+								Message.ToggledScope({ scope }),
+							),
 						),
-					))),
-		VStack(h, { gap: "1.5" }).children(Typography(h, { size: "sm", weight: "medium" }).children("Replace with"), SegmentedSelect(h, {
+					),
+			),
+		VStack(h, { gap: "1.5" }).children(
+			Typography(h, { size: "sm", weight: "medium" }).children("Replace with"),
+			SegmentedSelect(h, {
 				size: "sm",
 				ariaLabel: "Redaction method",
 				value: draft.method,
@@ -87,11 +135,15 @@ const redactControls = (h: H, v: V) => {
 					value: method,
 					label: METHOD_LABELS[method],
 				})),
-			}), Typography(h, { size: "xs", tone: "muted", as: "p" }).children(draft.method === "mask"
+			}),
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				draft.method === "mask"
 					? "Key matches become [REDACTED]; detector matches become [REDACTED:email] and the like."
 					: draft.method === "hash"
 						? "Writes hash:<hex16>, a keyed hash that is the same for the same value."
-						: "Deletes attributes matched by key. Detector and pattern matches are masked.")),
+						: "Deletes attributes matched by key. Detector and pattern matches are masked.",
+			),
+		),
 	]
 }
 
@@ -121,7 +173,15 @@ const isFormat = (value: string): value is IngestTimestampFormat =>
 const stepId = (step: StepDraft, part: string) => `ingest-rule-step-${step.id}-${part}`
 
 const stepHeader = (h: H, step: StepDraft, index: number, count: number) =>
-	HStack(h, { gap: "2", justify: "between" }).children(HStack(h, { gap: "2" }).children(Typography(h, { size: "xs", tone: "muted", numeric: true, className: "w-4 text-center" }).children(String(index + 1)), select(h, {
+	HStack(h, { gap: "2", justify: "between" }).children(
+		HStack(h, { gap: "2" }).children(
+			Typography(h, {
+				size: "xs",
+				tone: "muted",
+				numeric: true,
+				className: "w-4 text-center",
+			}).children(String(index + 1)),
+			select(h, {
 				id: stepId(step, "kind"),
 				label: `Step ${index + 1} kind`,
 				value: step.kind,
@@ -129,7 +189,21 @@ const stepHeader = (h: H, step: StepDraft, index: number, count: number) =>
 				entries: Arr.map(StepKind.literals, (kind) => ({ value: kind, label: STEP_LABELS[kind] })),
 				onChange: (value) =>
 					Message.ChangedStepKind({ id: step.id, kind: isStepKind(value) ? value : step.kind }),
-			})), HStack(h, { gap: "0.5" }).children(IconButton(h, { label: `Move step ${index + 1} up`, isDisabled: index === 0 }, [Icon(h, "ArrowUpIcon")]).on("click", Message.MovedStep({ id: step.id, by: -1 })), IconButton(h, { label: `Move step ${index + 1} down`, isDisabled: index === count - 1 }, [Icon(h, "ArrowDownIcon")]).on("click", Message.MovedStep({ id: step.id, by: 1 })), IconButton(h, { label: `Remove step ${index + 1}` }, [Icon(h, "XmarkIcon")]).on("click", Message.RemovedStep({ id: step.id }))))
+			}),
+		),
+		HStack(h, { gap: "0.5" }).children(
+			IconButton(h, { label: `Move step ${index + 1} up`, isDisabled: index === 0 }, [
+				Icon(h, "ArrowUpIcon"),
+			]).on("click", Message.MovedStep({ id: step.id, by: -1 })),
+			IconButton(h, { label: `Move step ${index + 1} down`, isDisabled: index === count - 1 }, [
+				Icon(h, "ArrowDownIcon"),
+			]).on("click", Message.MovedStep({ id: step.id, by: 1 })),
+			IconButton(h, { label: `Remove step ${index + 1}` }, [Icon(h, "XmarkIcon")]).on(
+				"click",
+				Message.RemovedStep({ id: step.id }),
+			),
+		),
+	)
 
 /** A small mono input with its name as a leading addon, so it needs no label above it. */
 const namedInput = (
@@ -143,11 +217,18 @@ const namedInput = (
 		onInput: (value: string) => Message
 	}>,
 ) =>
-	InputGroup(h, { className: "w-56" }).children(InputGroupAddon(h).children(InputGroupText(h).children(options.name)), InputGroupInput(h, { id: options.id, size: "sm", controlClassName: "font-mono" }).attrs({ "aria-label": options.ariaLabel, placeholder: options.placeholder }).value(options.value).on("input", ({ value }) => options.onInput(value)))
+	InputGroup(h, { className: "w-56" }).children(
+		InputGroupAddon(h).children(InputGroupText(h).children(options.name)),
+		InputGroupInput(h, { id: options.id, size: "sm", controlClassName: "font-mono" })
+			.attrs({ "aria-label": options.ariaLabel, placeholder: options.placeholder })
+			.value(options.value)
+			.on("input", ({ value }) => options.onInput(value)),
+	)
 
 // Where the step reads, then what it writes: one wrapping row of same-height controls.
 const stepOptions = (h: H, step: StepDraft, label: string) =>
-	HStack(h, { gap: "2", wrap: true }).children(SegmentedSelect(h, {
+	HStack(h, { gap: "2", wrap: true }).children(
+		SegmentedSelect(h, {
 			size: "sm",
 			ariaLabel: `${label} reads from`,
 			value: step.source,
@@ -156,7 +237,8 @@ const stepOptions = (h: H, step: StepDraft, label: string) =>
 				value: source,
 				label: SOURCE_LABELS[source],
 			})),
-		}), (step.source === "attribute"
+		}),
+		step.source === "attribute"
 			? [
 					namedInput(h, {
 						id: stepId(step, "key"),
@@ -167,7 +249,8 @@ const stepOptions = (h: H, step: StepDraft, label: string) =>
 						onInput: (value) => Message.ChangedStepText({ id: step.id, part: "key", value }),
 					}),
 				]
-			: []), (step.kind === "timestamp"
+			: [],
+		step.kind === "timestamp"
 			? [
 					select(h, {
 						id: stepId(step, "format"),
@@ -185,7 +268,8 @@ const stepOptions = (h: H, step: StepDraft, label: string) =>
 							}),
 					}),
 				]
-			: []), (step.kind === "json" || step.kind === "regex" || step.kind === "grok"
+			: [],
+		step.kind === "json" || step.kind === "regex" || step.kind === "grok"
 			? [
 					namedInput(h, {
 						id: stepId(step, "prefix"),
@@ -196,15 +280,25 @@ const stepOptions = (h: H, step: StepDraft, label: string) =>
 						onInput: (value) => Message.ChangedStepText({ id: step.id, part: "prefix", value }),
 					}),
 				]
-			: []))
+			: [],
+	)
 
 const stepFields = (h: H, step: StepDraft, label: string) => [
 	stepOptions(h, step, label),
 	...(step.kind === "regex" || step.kind === "grok"
 		? [
-				Textarea(h, { id: stepId(step, "pattern"), size: "sm", controlClassName: "font-mono" }).attrs({ "aria-label": `${label} ${step.kind === "grok" ? "grok pattern" : "regex"}`, placeholder: step.kind === "grok"
+				Textarea(h, { id: stepId(step, "pattern"), size: "sm", controlClassName: "font-mono" })
+					.attrs({
+						"aria-label": `${label} ${step.kind === "grok" ? "grok pattern" : "regex"}`,
+						placeholder:
+							step.kind === "grok"
 								? "%{IP:client.address} %{WORD:method} %{NOTSPACE:path}"
-								: "^(?<method>[A-Z]+) (?<path>[^ ]+) (?<status>[0-9]{3})" }).value(step.pattern).on("input", ({ value }) => Message.ChangedStepText({ id: step.id, part: "pattern", value })),
+								: "^(?<method>[A-Z]+) (?<path>[^ ]+) (?<status>[0-9]{3})",
+					})
+					.value(step.pattern)
+					.on("input", ({ value }) =>
+						Message.ChangedStepText({ id: step.id, part: "pattern", value }),
+					),
 			]
 		: []),
 	Typography(h, { size: "xs", tone: "muted", as: "p" }).children(STEP_HINTS[step.kind]),
@@ -215,19 +309,41 @@ const parseControls = (h: H, v: V) => {
 	return [
 		...(steps.length === 0
 			? [
-					Typography(h, { size: "sm", tone: "muted", as: "p" }).children("No steps yet. Add one to say how to parse."),
+					Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+						"No steps yet. Add one to say how to parse.",
+					),
 				]
 			: []),
-		h.ol.class(vstackClass({ gap: "2" })).attr("aria-label", "Steps").children(Arr.map(steps, (step, index) =>
-				h.li.key(String(step.id)).children(BorderedBox(h, { overflow: "hidden", card: true, className: "p-3" }).children(VStack(h, { gap: "2.5" }).children(stepHeader(h, step, index, steps.length), VStack(h, { gap: "2", className: "pl-6" }).children(stepFields(h, step, `Step ${index + 1}`))))),
-			)),
-		HStack(h, { gap: "1.5", wrap: true }).children(Arr.map(StepKind.literals, (kind) =>
+		h.ol
+			.class(vstackClass({ gap: "2" }))
+			.attr("aria-label", "Steps")
+			.children(
+				Arr.map(steps, (step, index) =>
+					h.li
+						.key(String(step.id))
+						.children(
+							BorderedBox(h, { overflow: "hidden", card: true, className: "p-3" }).children(
+								VStack(h, { gap: "2.5" }).children(
+									stepHeader(h, step, index, steps.length),
+									VStack(h, { gap: "2", className: "pl-6" }).children(
+										stepFields(h, step, `Step ${index + 1}`),
+									),
+								),
+							),
+						),
+				),
+			),
+		HStack(h, { gap: "1.5", wrap: true }).children(
+			Arr.map(StepKind.literals, (kind) =>
 				Button(h, { variant: "outline", size: "sm" }, [
-						Icon(h, "PlusIcon", {}).attr("data-icon", "inline-start"),
-						STEP_LABELS[kind],
-					]).on("click", Message.AddedStep({ kind })),
-			)),
-		Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Steps run in order after drop and redact rules, so they read redacted text. A failed step keeps the log and sets maple.parse.error."),
+					Icon(h, "PlusIcon", {}).attr("data-icon", "inline-start"),
+					STEP_LABELS[kind],
+				]).on("click", Message.AddedStep({ kind })),
+			),
+		),
+		Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+			"Steps run in order after drop and redact rules, so they read redacted text. A failed step keeps the log and sets maple.parse.error.",
+		),
 	]
 }
 

@@ -6,12 +6,21 @@
  */
 import { Query } from "@effect/ui"
 import { IngestRuleId } from "@maple/domain"
-import { V2IngestRule, V2IngestRulePreview, V2IngestRulePreviewParams, V2IngestRuleStats } from "@maple/domain/http/v2"
+import {
+	V2IngestRule,
+	V2IngestRulePreview,
+	V2IngestRulePreviewParams,
+	V2IngestRuleStats,
+} from "@maple/domain/http/v2"
 import { QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { executeQueryEngine } from "@maple/web-data/warehouse/effect-utils"
 import { getLogAttributeKeys, getLogsFacets, listLogs } from "@maple/web-data/warehouse/logs"
-import { getResourceAttributeKeys, getSpanAttributeKeys, getTracesFacets } from "@maple/web-data/warehouse/traces"
+import {
+	getResourceAttributeKeys,
+	getSpanAttributeKeys,
+	getTracesFacets,
+} from "@maple/web-data/warehouse/traces"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { currentWindow } from "../../data/time-range"
 import { MapleApiV2Client } from "../../platform/api-clients"
@@ -169,19 +178,24 @@ export class ReadIngestRuleSamples extends Query.Service<ReadIngestRuleSamples>(
 	static readonly layer = this.toLayer(({ signal, service }) =>
 		Effect.gen(function* () {
 			const window = yield* currentWindow({ preset: "1h", snap: true })
-			return signal === "logs" ? yield* recentLogs(window, service) : yield* recentSpans(window, service)
+			return signal === "logs"
+				? yield* recentLogs(window, service)
+				: yield* recentSpans(window, service)
 		}).pipe(Effect.mapError(toLoadFailure)),
 	)
 }
 
 /** The org's rule stats over the window, ending now; the page picks its rule out of them. */
-export class ReadIngestRuleImpact extends Query.Service<ReadIngestRuleImpact>()("maple/ReadIngestRuleImpact", {
-	args: { orgId: Schema.String, window: ImpactWindow },
-	success: V2IngestRuleStats,
-	error: LoadFailure,
-	staleTime: "1 minute",
-	tags: [IngestRuleImpactTag],
-}) {
+export class ReadIngestRuleImpact extends Query.Service<ReadIngestRuleImpact>()(
+	"maple/ReadIngestRuleImpact",
+	{
+		args: { orgId: Schema.String, window: ImpactWindow },
+		success: V2IngestRuleStats,
+		error: LoadFailure,
+		staleTime: "1 minute",
+		tags: [IngestRuleImpactTag],
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleApiV2Client,

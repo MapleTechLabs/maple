@@ -138,7 +138,8 @@ const update: Impl["update"] = {
 	AddedStep: ($, { kind }) => editDraft($, (draft) => addedStep(draft, kind)),
 	RemovedStep: ($, { id }) =>
 		editDraft($, (draft) => ({ ...draft, steps: Arr.filter(draft.steps, (step) => step.id !== id) })),
-	MovedStep: ($, { id, by }) => editDraft($, (draft) => ({ ...draft, steps: moveStep(draft.steps, id, by) })),
+	MovedStep: ($, { id, by }) =>
+		editDraft($, (draft) => ({ ...draft, steps: moveStep(draft.steps, id, by) })),
 	ChangedStepKind: ($, { id, kind }) => editDraft($, (draft) => changedStepKind(draft, id, kind)),
 	ChangedStepSource: ($, { id, source }) =>
 		editDraft($, (draft) => mapStep(draft, id, (step) => ({ ...step, source }))),

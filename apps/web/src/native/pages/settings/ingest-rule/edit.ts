@@ -22,7 +22,9 @@ export const mapCondition = (
 	change: (condition: ConditionDraft) => ConditionDraft,
 ): Draft => ({
 	...draft,
-	conditions: Arr.map(draft.conditions, (condition) => (condition.id === id ? change(condition) : condition)),
+	conditions: Arr.map(draft.conditions, (condition) =>
+		condition.id === id ? change(condition) : condition,
+	),
 })
 
 export const mapStep = (draft: Draft, id: number, change: (step: StepDraft) => StepDraft): Draft => ({
@@ -44,7 +46,9 @@ export const pickAction = (draft: Draft, actionType: ActionType): Draft => {
 				: undefined),
 		}
 	const firstStep =
-		steps.length > 0 ? undefined : { steps: [defaultStep(nextStepId, "json")], nextStepId: nextStepId + 1 }
+		steps.length > 0
+			? undefined
+			: { steps: [defaultStep(nextStepId, "json")], nextStepId: nextStepId + 1 }
 	return { ...draft, actionType, signals: ["logs"], signalsBeforeParse: signals, ...firstStep }
 }
 
@@ -57,7 +61,9 @@ export const moveStep = (steps: ReadonlyArray<StepDraft>, id: number, by: -1 | 1
 				const moving = steps[from]
 				const other = steps[from + by]
 				if (moving === undefined || other === undefined) return steps
-				return Arr.map(steps, (step, index) => (index === from ? other : index === from + by ? moving : step))
+				return Arr.map(steps, (step, index) =>
+					index === from ? other : index === from + by ? moving : step,
+				)
 			},
 		},
 	)

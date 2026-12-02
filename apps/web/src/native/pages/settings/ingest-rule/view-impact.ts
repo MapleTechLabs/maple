@@ -53,13 +53,17 @@ interface Tile {
 /** A figure on its own sunken tile: a readable label, the value, an optional caption. */
 const tile = (h: H, { label, value, unit, caption }: Tile, hero: boolean) =>
 	VStack(h, {
-			gap: "2",
-			className: hero
-				? "col-span-2 rounded-md border bg-surface-sunken p-4"
-				: "rounded-md border bg-surface-sunken p-4",
-		}).children(Typography(h, { size: "ui", tone: "soft", weight: "medium" }).children(label), StatFigure(h, { value, unit: unit ?? "", size: hero ? "lg" : "md" }), (caption === undefined
-				? []
-				: [Typography(h, { size: "ui", tone: "muted", numeric: true }).children(caption)]))
+		gap: "2",
+		className: hero
+			? "col-span-2 rounded-md border bg-surface-sunken p-4"
+			: "rounded-md border bg-surface-sunken p-4",
+	}).children(
+		Typography(h, { size: "ui", tone: "soft", weight: "medium" }).children(label),
+		StatFigure(h, { value, unit: unit ?? "", size: hero ? "lg" : "md" }),
+		caption === undefined
+			? []
+			: [Typography(h, { size: "ui", tone: "muted", numeric: true }).children(caption)],
+	)
 
 /** The rule's main effect, with how much of what it matched that is. */
 const heroTile = (effect: Effect, totals: RuleCounts, window: string): Tile =>
@@ -105,26 +109,42 @@ type Totals = RuleCounts & { readonly signals: V2IngestRuleStats["rules"][number
 
 /** One row per signal: its share of the rule's effect as a meter, then its counts. */
 const signalRows = (h: H, rule: V2IngestRule, effect: Effect, totals: Totals) =>
-	VStack(h, { gap: "3" }).children(Eyebrow(h, {}, ["By signal"]), VStack(h, { gap: "3" }).children(Arr.map(totals.signals, (entry) => {
+	VStack(h, { gap: "3" }).children(
+		Eyebrow(h, {}, ["By signal"]),
+		VStack(h, { gap: "3" }).children(
+			Arr.map(totals.signals, (entry) => {
 				const own = effectKind(rule.action, entry)
 				// Phone: name and counts on one line, the meter full width under them.
-				return h.div.class("grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[5rem_minmax(0,1fr)_16rem]").children(Typography(h, { size: "ui", weight: "medium" }).children(SIGNAL_LABELS[entry.signal]), Meter(h, {
+				return h.div
+					.class(
+						"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[5rem_minmax(0,1fr)_16rem]",
+					)
+					.children(
+						Typography(h, { size: "ui", weight: "medium" }).children(SIGNAL_LABELS[entry.signal]),
+						Meter(h, {
 							value: effectCount(effect, entry),
 							max: Math.max(effectCount(effect, totals), 1),
 							tone: "live",
 							label: `${SIGNAL_LABELS[entry.signal]}: share of the rule's ${EFFECT_UNITS[effect]}`,
 							className: "col-span-2 h-1.5 max-sm:order-last sm:col-span-1",
-						}), HStack(h, { gap: "3", justify: "end" }).children(Typography(h, { size: "ui", numeric: true }).children(headline(own, entry)), (own === "drop"
+						}),
+						HStack(h, { gap: "3", justify: "end" }).children(
+							Typography(h, { size: "ui", numeric: true }).children(headline(own, entry)),
+							own === "drop"
 								? [
 										Typography(h, {
-												size: "ui",
-												tone: "muted",
-												numeric: true,
-												className: "w-16 text-right",
-											}).children(formatStorageBytes(entry.dropped_bytes)),
+											size: "ui",
+											tone: "muted",
+											numeric: true,
+											className: "w-16 text-right",
+										}).children(formatStorageBytes(entry.dropped_bytes)),
 									]
-								: [])))
-			})))
+								: [],
+						),
+					)
+			}),
+		),
+	)
 
 const body = (h: H, v: V, rule: V2IngestRule, stats: V2IngestRuleStats) => {
 	const totals: Totals = Option.getOrElse(
@@ -134,29 +154,58 @@ const body = (h: H, v: V, rule: V2IngestRule, stats: V2IngestRuleStats) => {
 	const window = WINDOW_LABELS[v.model.impactWindow]
 	const effect = effectKind(rule.action, totals)
 	if (totals.matched === 0)
-		return VStack(h, { gap: "1", className: "px-4 pb-6" }).children(Typography(h, { size: "sm", weight: "medium" }).children(`No records matched in the ${window}.`), Typography(h, { size: "ui", tone: "muted" }).children(rule.enabled
+		return VStack(h, { gap: "1", className: "px-4 pb-6" }).children(
+			Typography(h, { size: "sm", weight: "medium" }).children(`No records matched in the ${window}.`),
+			Typography(h, { size: "ui", tone: "muted" }).children(
+				rule.enabled
 					? "The rule applies to new data as it arrives. Counts lag by up to a minute."
-					: "The rule is off, so the gateway skips it."))
+					: "The rule is off, so the gateway skips it.",
+			),
+		)
 	const perBar = v.model.impactWindow === "24h" ? "hour" : "6 hours"
 	const bars = bucketed(
-		hourlySeries(stats, rule.id, IMPACT_HOURS[v.model.impactWindow], (entry) => effectCount(effect, entry)),
+		hourlySeries(stats, rule.id, IMPACT_HOURS[v.model.impactWindow], (entry) =>
+			effectCount(effect, entry),
+		),
 		IMPACT_BAR_HOURS[v.model.impactWindow],
 	)
 	const peak = Arr.reduce(bars, 0, (max, value) => Math.max(max, value))
 	const side = sideTiles(effect, totals, peak, perBar)
-	return VStack(h, { gap: "6", className: "px-4 pb-4" }).children(h.div.class(side.length > 1
-						? "grid grid-cols-2 gap-3 sm:grid-cols-4"
-						: "grid grid-cols-2 gap-3 sm:grid-cols-3").children(tile(h, heroTile(effect, totals, window), true), Arr.map(side, (entry) => tile(h, entry, false))), VStack(h, { gap: "2" }).children(h.div.class("border-b border-border").children(MiniBars(h, {
-						values: bars,
-						floor: 3,
-						floorColor: "var(--input)",
-						gap: 1.2,
-						minHeight: 4,
-						className: "text-primary h-20 w-full",
-						label: `${rule.name}: ${EFFECT_UNITS[effect]} per ${perBar}`,
-					})), HStack(h, { justify: "between" }).children(Typography(h, { size: "xs", tone: "muted" }).children(v.model.impactWindow === "24h" ? "24h ago" : "7d ago"), Typography(h, { size: "xs", tone: "muted" }).children(`Per ${perBar}, UTC`), Typography(h, { size: "xs", tone: "muted" }).children("Now"))), (totals.signals.length > 1
+	return VStack(h, { gap: "6", className: "px-4 pb-4" }).children(
+		h.div
+			.class(
+				side.length > 1
+					? "grid grid-cols-2 gap-3 sm:grid-cols-4"
+					: "grid grid-cols-2 gap-3 sm:grid-cols-3",
+			)
+			.children(
+				tile(h, heroTile(effect, totals, window), true),
+				Arr.map(side, (entry) => tile(h, entry, false)),
+			),
+		VStack(h, { gap: "2" }).children(
+			h.div.class("border-b border-border").children(
+				MiniBars(h, {
+					values: bars,
+					floor: 3,
+					floorColor: "var(--input)",
+					gap: 1.2,
+					minHeight: 4,
+					className: "text-primary h-20 w-full",
+					label: `${rule.name}: ${EFFECT_UNITS[effect]} per ${perBar}`,
+				}),
+			),
+			HStack(h, { justify: "between" }).children(
+				Typography(h, { size: "xs", tone: "muted" }).children(
+					v.model.impactWindow === "24h" ? "24h ago" : "7d ago",
+				),
+				Typography(h, { size: "xs", tone: "muted" }).children(`Per ${perBar}, UTC`),
+				Typography(h, { size: "xs", tone: "muted" }).children("Now"),
+			),
+		),
+		totals.signals.length > 1
 			? [Separator(h, "horizontal", undefined), signalRows(h, rule, effect, totals)]
-			: []))
+			: [],
+	)
 }
 
 /** Shown above the editor for a saved rule; nothing while creating one. */
@@ -183,9 +232,13 @@ export const impactPanel = (h: H, v: V) => {
 				}),
 			},
 			[
-				VStack(h, { className: "pt-4" }).children(matchRead(v.queries.impact, {
+				VStack(h, { className: "pt-4" }).children(
+					matchRead(v.queries.impact, {
 						onEmpty: () =>
-							VStack(h, { gap: "3", className: "px-4 pb-4" }).children(Skeleton(h, { className: "h-24 w-full" }), Skeleton(h, { className: "h-20 w-full" })),
+							VStack(h, { gap: "3", className: "px-4 pb-4" }).children(
+								Skeleton(h, { className: "h-24 w-full" }),
+								Skeleton(h, { className: "h-20 w-full" }),
+							),
 						onFailure: (error) =>
 							ErrorState(h, {
 								failure: error,
@@ -194,9 +247,9 @@ export const impactPanel = (h: H, v: V) => {
 								className: "border-0",
 							}),
 						onData: (stats) => body(h, v, rule, stats),
-					})),
+					}),
+				),
 			],
-		)
-,
+		),
 	]
 }

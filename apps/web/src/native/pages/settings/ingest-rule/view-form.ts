@@ -98,7 +98,12 @@ export const select = (
 ) =>
 	h.div
 		.class(cn(vstackClass({ gap: "1" }), options.className))
-		.key(`${options.id}:${Arr.join(Arr.map(options.entries, (entry) => entry.value), ",")}`)
+		.key(
+			`${options.id}:${Arr.join(
+				Arr.map(options.entries, (entry) => entry.value),
+				",",
+			)}`,
+		)
 		.children(
 			Label(h, { className: "sr-only" }).attr("for", options.id).children(options.label),
 			NativeSelect(
@@ -211,9 +216,15 @@ const conditionRow = (h: H, v: V, condition: ConditionDraft, index: number) =>
 				id: `ingest-rule-field-${condition.id}`,
 				label: `Condition ${condition.id} field`,
 				value: condition.field,
-				entries: Arr.map(fieldsFor(v.draft.signals), (field) => ({ value: field, label: FIELD_LABELS[field] })),
+				entries: Arr.map(fieldsFor(v.draft.signals), (field) => ({
+					value: field,
+					label: FIELD_LABELS[field],
+				})),
 				onChange: (value) =>
-					Message.ChangedConditionField({ id: condition.id, field: isField(value) ? value : "service_name" }),
+					Message.ChangedConditionField({
+						id: condition.id,
+						field: isField(value) ? value : "service_name",
+					}),
 			}),
 			isKeyed(condition.field) ? keyInput(h, v, condition) : null,
 			select(h, {
@@ -221,7 +232,8 @@ const conditionRow = (h: H, v: V, condition: ConditionDraft, index: number) =>
 				label: `Condition ${condition.id} operator`,
 				value: condition.op,
 				entries: Arr.map(opsForField(condition.field), (op) => ({ value: op, label: OP_LABELS[op] })),
-				onChange: (value) => Message.ChangedConditionOp({ id: condition.id, op: isOp(value) ? value : "eq" }),
+				onChange: (value) =>
+					Message.ChangedConditionOp({ id: condition.id, op: isOp(value) ? value : "eq" }),
 			}),
 			operand(h, condition),
 			IconButton(h, { label: `Remove condition ${condition.id}` }, [Icon(h, "XmarkIcon")]).on(
