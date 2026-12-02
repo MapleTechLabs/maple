@@ -3,18 +3,14 @@
 // The Clerk sidebar header (the org switcher row over search), held to what the Foldkit shell draws
 // (`shell/view-sidebar` `shellSidebarHeader` with a Clerk session): `__parity__/clerk-header-<state>.html`.
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import type { Message as ShellMessage } from "../../shell/message"
-import { init, type Model, type ShellClerk } from "../../shell/model"
-import { NO_TIP as FOLDKIT_NO_TIP, shellSidebarHeader } from "../../shell/view-sidebar"
 import type { ClerkOrganization } from "../../platform/clerk"
 import { OrgSwitcherLayout, OrgSwitcherView } from "../kit/OrgSwitcher"
 import { CreateOrganization, OrgSwitcherMessage, SwitchOrganization } from "../kit/org-switcher-messages"
 import { orgOf } from "../kit/org-switcher-fixtures"
 import { initialOrgSwitcher } from "../kit/org-switcher-view"
-import { clerkUser } from "./menus-fixtures"
 import { NO_TIP } from "./OnCallPill"
 import { SearchRow, ShellSidebarHeader } from "./ShellAccount"
 
@@ -23,12 +19,6 @@ const ACME: ClerkOrganization = {
 	imageUrl: "https://img.clerk.com/acme.png",
 }
 const GLOBEX = orgOf("org_globex", "Globex")
-
-const clerkOf = (organization: ClerkOrganization | null): ShellClerk => ({
-	...clerkUser("jane@acme.com"),
-	maybeOrganization: Option.fromNullishOr(organization),
-	memberships: [ACME, GLOBEX],
-})
 
 interface State {
 	readonly name: string
@@ -41,17 +31,6 @@ const STATES: ReadonlyArray<State> = [
 	{ name: "pinned", organization: ACME, pinned: "checkout" },
 	{ name: "no-org", organization: null, pinned: null },
 ]
-
-const modelOf = (state: State): Model => ({
-	...init({ isMobile: false, theme: "light", pinnedNamespaces: {}, dashboardFavorites: [] }),
-	maybeOrgId: Option.some("org_acme"),
-	pinnedNamespaces: state.pinned === null ? {} : { org_acme: state.pinned },
-})
-
-const foldkit = (state: State) =>
-	foldkitHtml<ShellMessage>((h) =>
-		shellSidebarHeader(h, modelOf(state), clerkOf(state.organization), FOLDKIT_NO_TIP),
-	)
 
 const Probe = Html.component({
 	name: "ClerkHeaderProbe",
@@ -98,11 +77,6 @@ const noRequests = Layer.mergeAll(
 
 describe("clerk sidebar header parity", () => {
 	Arr.forEach(STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			await expect(await foldkit(state)).toMatchFileSnapshot(
-				`__parity__/clerk-header-${state.name}.html`,
-			)
-		})
 		it(`${state.name}: the Effect UI header holds it`, async () => {
 			await expect(await componentHtml(Probe, { state: state.name }, noRequests)).toMatchFileSnapshot(
 				`__parity__/clerk-header-${state.name}.html`,

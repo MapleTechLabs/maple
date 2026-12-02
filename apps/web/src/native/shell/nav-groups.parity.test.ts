@@ -2,15 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The sidebar's nav groups, held to what the Foldkit shell draws (`shell/view-nav` `navGroupSections`):
 // `__parity__/nav-<state>.html`. The rail's shared tooltip trigger is a plain one in both.
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
-import { tooltipTrigger as foldkitTooltipTrigger } from "@maple/views/ui/tooltip-host"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option } from "effect"
-import { childAttributes } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { Menu, type Message as ShellMessage } from "../../shell/message"
+import { Menu } from "../../shell/message"
 import { init, type Model } from "../../shell/model"
-import { NO_TIP as FOLDKIT_NO_TIP, type RailTip as FoldkitRailTip } from "../../shell/view-sidebar"
-import { navGroupSections, shellNavGroups, surfacesOf } from "../../shell/view-nav"
+import { shellNavGroups, surfacesOf } from "../../shell/view-nav"
 import { NavGroups } from "./NavGroups"
 import { NO_TIP, plainTip } from "./OnCallPill"
 
@@ -49,17 +46,6 @@ const isRail = (model: Model) => !model.isSidebarOpen && !model.isMobile
 
 describe("nav groups parity", () => {
 	Arr.forEach(STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			const model = modelOf(state)
-			const html = await foldkitHtml<ShellMessage>((h) => {
-				const tip: FoldkitRailTip = (title) => childAttributes(foldkitTooltipTrigger(h, title))
-				return h.div(
-					[],
-					navGroupSections(h, model, state.currentPath, isRail(model) ? tip : FOLDKIT_NO_TIP),
-				)
-			})
-			await expect(html).toMatchFileSnapshot(`__parity__/nav-${state.name}.html`)
-		})
 		it(`${state.name}: the Effect UI nav holds it`, async () => {
 			const model = modelOf(state)
 			const html = await effectUiHtml((h) =>

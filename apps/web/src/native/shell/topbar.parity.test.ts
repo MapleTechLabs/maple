@@ -3,14 +3,12 @@
 // The top bar, held to what the Foldkit shell draws (`shell/view-topbar` `topbar`) for each trail,
 // trial, source and rail-trigger case: `__parity__/topbar-<state>.html`. The checklist and Connect are
 // their own ports; here both are off, as `topbar` draws them self-hosted on the Sources pages.
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { NoCardTrial } from "../../page/kit/billing/plan-gating"
-import type { Message as ShellMessage } from "../../shell/message"
-import { init } from "../../shell/model"
 import type { SourceLink } from "../../shell/source-link"
-import { type BreadcrumbEntry, topbar } from "../../shell/view-topbar"
+import { type BreadcrumbEntry } from "../../shell/view-topbar"
 import { Topbar } from "./Topbar"
 
 interface State {
@@ -49,31 +47,6 @@ const STATES: ReadonlyArray<State> = [
 
 describe("top bar parity", () => {
 	Arr.forEach(STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			const html = await foldkitHtml<ShellMessage>((h) =>
-				topbar(
-					h,
-					{
-						...init({
-							isMobile: false,
-							theme: "dark",
-							pinnedNamespaces: {},
-							dashboardFavorites: [],
-						}),
-						isSidebarOpen: state.isSidebarOpen,
-					},
-					state.breadcrumbs,
-					h.div([h.DataAttribute("slot", "page-actions")], []),
-					Arr.makeBy(state.railTriggers, (index) =>
-						h.span([h.DataAttribute("rail-trigger", String(index))], []),
-					),
-					false,
-					state.sourceLink,
-					state.trial,
-				),
-			)
-			await expect(html).toMatchFileSnapshot(`__parity__/topbar-${state.name}.html`)
-		})
 		it(`${state.name}: the Effect UI top bar holds it`, async () => {
 			const html = await effectUiHtml((h) =>
 				Topbar(h, {

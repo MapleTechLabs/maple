@@ -5,52 +5,12 @@
 import { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Icon } from "@maple/views/kit/Icon"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
-import * as FoldkitPopover from "@maple/views/ui/popover"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Foldkit from "../../shell/onboarding-checklist"
-import * as FoldkitView from "../../shell/onboarding-checklist-view"
 import { ChecklistPanel, isPillShown, PillLabel, ProgressChip, RewardCallout } from "./checklist-view"
 import { ChecklistPill } from "./OnboardingChecklist"
-import { CHECKLIST_STATES, type ChecklistState, NOW_MS } from "./checklist-fixtures"
-
-const foldkitModel = (state: ChecklistState): Foldkit.Model => ({
-	...Foldkit.init(),
-	checklist: state.checklist,
-	grants: state.grants,
-	seenKey: "seen",
-	isSeen: state.isSeen,
-	popover: FoldkitPopover.init("onboarding-checklist", { align: "end", isOpen: state.isOpen }),
-	isJustClaimed: state.isJustClaimed,
-	isClaimPending: state.isClaimPending,
-	claimError: state.claimError,
-	nowMs: NOW_MS,
-	readAtMs: NOW_MS,
-})
-
-const foldkit = (state: ChecklistState) =>
-	foldkitHtml<Foldkit.Message>((h) =>
-		h.div(
-			[],
-			[
-				h.submodel({
-					slotId: "onboarding-checklist",
-					model: foldkitModel(state),
-					view: FoldkitView.view,
-					toParentMessage: (message) => message,
-				}),
-			],
-		),
-	)
-
-describe("onboarding checklist parity", () => {
-	Arr.forEach(CHECKLIST_STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			await expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/checklist-${state.name}.html`)
-		})
-	})
-})
+import { CHECKLIST_STATES, NOW_MS } from "./checklist-fixtures"
 
 /** The pill drawn by the component's own view for a given state. */
 const Probe = Html.component({

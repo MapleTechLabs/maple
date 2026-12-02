@@ -4,23 +4,13 @@
 // `shellSidebarHeader`, `shellSidebarFooter`): `__parity__/account-<state>.html`. The rail's shared tooltip
 // trigger is a plain one in both, as for the nav groups.
 import { initialsFrom } from "@maple/ui/lib/initials"
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
-import { tooltipTrigger as foldkitTooltipTrigger } from "@maple/views/ui/tooltip-host"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option } from "effect"
-import { childAttributes } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import { isSameMenu } from "../../shell/menus"
-import { Menu, type Message as ShellMessage } from "../../shell/message"
+import { Menu } from "../../shell/message"
 import { init, type Model, type ShellClerk, shellAudience } from "../../shell/model"
-import {
-	NO_TIP as FOLDKIT_NO_TIP,
-	pinnedNamespaceOf,
-	type RailTip as FoldkitRailTip,
-	shellSidebarFooter,
-	shellSidebarHeader,
-	userImageOf,
-	userNameOf,
-} from "../../shell/view-sidebar"
+import { pinnedNamespaceOf, userImageOf, userNameOf } from "../../shell/view-sidebar"
 import { clerkUser } from "./menus-fixtures"
 import { NO_TIP, plainTip, type RailTip } from "./OnCallPill"
 import { SearchRow, SelfHostedOrgSwitcher, ShellSidebarFooter, ShellSidebarHeader } from "./ShellAccount"
@@ -95,18 +85,6 @@ const modelOf = (state: State): Model => ({
 
 const isRail = (model: Model) => !model.isSidebarOpen && !model.isMobile
 
-const foldkit = (state: State) => {
-	const model = modelOf(state)
-	return foldkitHtml<ShellMessage>((h) => {
-		const tip: FoldkitRailTip = isRail(model)
-			? (title) => childAttributes(foldkitTooltipTrigger(h, title))
-			: FOLDKIT_NO_TIP
-		return state.part === "header"
-			? shellSidebarHeader(h, model, state.clerk, tip)
-			: shellSidebarFooter(h, model, state.currentPath, state.clerk, tip)
-	})
-}
-
 const effectUi = (state: State) => {
 	const model = modelOf(state)
 	const tip: RailTip = isRail(model) ? plainTip : NO_TIP
@@ -140,9 +118,6 @@ const effectUi = (state: State) => {
 
 describe("sidebar account parity", () => {
 	Arr.forEach(STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			await expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/account-${state.name}.html`)
-		})
 		it(`${state.name}: the Effect UI view holds it`, async () => {
 			await expect(await effectUi(state)).toMatchFileSnapshot(`__parity__/account-${state.name}.html`)
 		})

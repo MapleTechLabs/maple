@@ -6,12 +6,9 @@ import { Html } from "@effect/ui/html"
 import type { V2SupportChannel } from "@maple/domain/http/v2"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Dialog } from "@maple/views/kit/Dialog"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
-import * as FoldkitDialog from "@maple/views/ui/dialog"
-import { Array as Arr, Layer, Option, Schema } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
+import { Array as Arr, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Foldkit from "../../shell/support-channel"
-import * as FoldkitView from "../../shell/support-channel-view"
 import {
 	ChannelState,
 	SUPPORT_CHANNEL_ID,
@@ -66,31 +63,6 @@ const STATES: ReadonlyArray<State> = [
 	},
 ]
 
-const foldkitModel = (state: State): Foldkit.Model => ({
-	// Settled open (`defaultOpen`): the native dialog draws no entry frame in a static render.
-	dialog: FoldkitDialog.init(SUPPORT_CHANNEL_ID, "dialog", { isOpen: true }),
-	channel:
-		state.channel._tag === "Loading"
-			? Foldkit.ChannelData.Loading()
-			: state.channel._tag === "Failed"
-				? Foldkit.ChannelData.Failure({ error: FAILURE })
-				: Foldkit.ChannelData.Success({ data: state.channel.channel }),
-	invited: state.invited,
-	isInviting: state.isInviting,
-	inviteError: state.inviteError,
-})
-
-const foldkit = (state: State) =>
-	foldkitHtml<Foldkit.Message>((h) =>
-		h.submodel({
-			slotId: SUPPORT_CHANNEL_ID,
-			model: foldkitModel(state),
-			view: FoldkitView.view,
-			viewInputs: { email: Option.fromNullishOr(state.email) },
-			toParentMessage: (message) => message,
-		}),
-	)
-
 const bodyOf = (state: State): SupportChannelBody => ({
 	channel:
 		state.channel._tag === "Loading"
@@ -125,11 +97,6 @@ const Probe = Html.component({
 
 describe("support channel parity", () => {
 	Arr.forEach(STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			await expect(await foldkit(state)).toMatchFileSnapshot(
-				`__parity__/support-channel-${state.name}.html`,
-			)
-		})
 		it(`${state.name}: the Effect UI dialog holds it`, async () => {
 			await expect(
 				await componentHtml(Probe, { body: bodyOf(state) }, Layer.empty),

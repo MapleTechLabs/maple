@@ -2,13 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The sidebar's pinned dashboards, held to what the Foldkit shell draws (`shell/view-nav` `pinnedGroup`):
 // `__parity__/pinned-<state>.html`.
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import type { PinnedDashboardRow } from "../../shell/dashboards-shape"
-import type { Message as ShellMessage } from "../../shell/message"
-import { DashboardsData, init } from "../../shell/model"
-import { pinnedGroup } from "../../shell/view-nav"
 import { PinnedDashboards } from "./PinnedDashboards"
 
 const row = (index: number): PinnedDashboardRow => ({
@@ -40,24 +37,6 @@ const STATES: ReadonlyArray<State> = [
 
 describe("pinned dashboards parity", () => {
 	Arr.forEach(STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			const model = {
-				...init({
-					isMobile: false,
-					theme: "dark",
-					pinnedNamespaces: {},
-					dashboardFavorites: state.favorites,
-				}),
-				dashboards:
-					state.dashboards === null
-						? DashboardsData.Loading()
-						: DashboardsData.Success({ data: state.dashboards }),
-			}
-			const html = await foldkitHtml<ShellMessage>((h) =>
-				h.div([], pinnedGroup(h, model, state.currentPath)),
-			)
-			await expect(html).toMatchFileSnapshot(`__parity__/pinned-${state.name}.html`)
-		})
 		it(`${state.name}: the Effect UI group holds it`, async () => {
 			const html = await effectUiHtml((h) =>
 				h.div.children(

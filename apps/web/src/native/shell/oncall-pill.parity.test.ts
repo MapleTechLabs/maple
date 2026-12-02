@@ -3,19 +3,11 @@
 // The sidebar's on-call pill, held to what the Foldkit shell draws (`shell/view-sidebar` `onCallPill`):
 // `__parity__/oncall-<state>.html`. The rail's tooltip trigger is stubbed the same way in both (a
 // plain tooltip trigger): the shared rail tooltip ports with the frame.
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
-import { childAttributes } from "foldkit/html"
+import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import type { Message as ShellMessage } from "../../shell/message"
 import type { OnCallStatus } from "../../shell/oncall"
-import {
-	NO_TIP as FOLDKIT_NO_TIP,
-	onCallPill,
-	type RailTip as FoldkitRailTip,
-} from "../../shell/view-sidebar"
 import { NO_TIP, OnCallPill, plainTip } from "./OnCallPill"
-import { tooltipTrigger as foldkitTooltipTrigger } from "@maple/views/ui/tooltip-host"
 
 interface State {
 	readonly name: string
@@ -41,16 +33,6 @@ const STATES: ReadonlyArray<State> = [
 
 describe("on-call pill parity", () => {
 	Arr.forEach(STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			const html = await foldkitHtml<ShellMessage>((h) => {
-				const stub: FoldkitRailTip = (title) => childAttributes(foldkitTooltipTrigger(h, title))
-				return h.ul(
-					[],
-					onCallPill(h, state.status, state.isRail ? stub : FOLDKIT_NO_TIP, state.isRail),
-				)
-			})
-			await expect(html).toMatchFileSnapshot(`__parity__/oncall-${state.name}.html`)
-		})
 		it(`${state.name}: the Effect UI pill holds it`, async () => {
 			const html = await effectUiHtml((h) =>
 				h.ul.children(

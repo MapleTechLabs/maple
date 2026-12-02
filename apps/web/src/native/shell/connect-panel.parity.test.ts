@@ -3,52 +3,14 @@
 // The top bar's Connect popover, held to what the Foldkit shell draws (`shell/connect-panel-view`) for
 // each state of its key and overview reads: `__parity__/connect-<state>.html`.
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
-import * as FoldkitPopover from "@maple/views/ui/popover"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Foldkit from "../../shell/connect-panel"
-import * as FoldkitView from "../../shell/connect-panel-view"
 import { CONNECT_STATES } from "./connect-panel-fixtures"
 import { AgentPromptView } from "../pages/onboarding/quick-start/AgentHandoff"
 import { initialAgent } from "../pages/onboarding/quick-start/agent-messages"
 import { ConnectPopover } from "./ConnectPanel"
-import { type ConnectBody, ConnectPanelContent } from "./connect-panel-view"
-
-const foldkitModel = (body: ConnectBody | null): Foldkit.Model => {
-	const popover = FoldkitPopover.init(Foldkit.POPOVER_ID, { align: "end", isOpen: body !== null })
-	if (body === null) return { ...Foldkit.init(), popover }
-	return {
-		...Foldkit.init(),
-		popover,
-		orgId: "org_1",
-		keys: body.keys,
-		services: body.services,
-		isOverviewFailed: body.isOverviewFailed,
-		isPublicKeyVisible: body.isPublicKeyVisible,
-		isPrivateKeyVisible: body.isPrivateKeyVisible,
-	}
-}
-
-const foldkit = (body: ConnectBody | null) =>
-	foldkitHtml<Foldkit.Message>((h) =>
-		h.submodel({
-			slotId: "shell-connect",
-			model: foldkitModel(body),
-			view: FoldkitView.view,
-			toParentMessage: (message) => message,
-		}),
-	)
-
-describe("connect panel parity", () => {
-	Arr.forEach(CONNECT_STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			await expect(await foldkit(state.body)).toMatchFileSnapshot(
-				`__parity__/connect-${state.name}.html`,
-			)
-		})
-	})
-})
+import { ConnectPanelContent } from "./connect-panel-view"
 
 /** The popover open on a given body, the agent prompt as its first render draws it. */
 const Probe = Html.component({

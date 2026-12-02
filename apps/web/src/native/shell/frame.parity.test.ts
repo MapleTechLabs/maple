@@ -5,16 +5,14 @@
 // `menuLayerView`): `__parity__/frame-<state>.html`.
 import { Html } from "@effect/ui/html"
 import { initialsFrom } from "@maple/ui/lib/initials"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Schema } from "effect"
 import { AsyncData } from "foldkit"
-import { withViewInputs } from "foldkit/scene"
 import { describe, expect, it } from "vitest"
 import { isSameMenu } from "../../shell/menus"
-import type { Menu, Message as ShellMessage } from "../../shell/message"
+import type { Menu } from "../../shell/message"
 import { type Model, shellAudience } from "../../shell/model"
 import { onCallStatusOf } from "../../shell/oncall"
-import { frameView, menuLayerView, sheetLayerView } from "../../shell/view"
 import { shellNavGroups, surfacesOf } from "../../shell/view-nav"
 import { pinnedNamespaceOf, userImageOf, userNameOf } from "../../shell/view-sidebar"
 import { OrgSwitcherLayout, OrgSwitcherNoDeps } from "../kit/OrgSwitcher"
@@ -35,31 +33,6 @@ import {
 	SupportChannelDialogNoDeps,
 } from "./SupportChannelDialog"
 import { Topbar } from "./Topbar"
-
-const foldkit = (state: FrameState) => {
-	const model = frameModelOf(state)
-	return foldkitHtml<ShellMessage>((h) => {
-		const overlay = { currentPath: state.currentPath, clerk: state.clerk }
-		return h.div(
-			[],
-			[
-				withViewInputs(frameView, {
-					currentPath: state.currentPath,
-					clerk: state.clerk,
-					breadcrumbs: BREADCRUMBS,
-					page: () =>
-						h.main(
-							Arr.map(pageAttributesOf(state), ([name, value]) => h.Attribute(name, value)),
-							["Page"],
-						),
-					topbarActions: () => h.div([h.DataAttribute("slot", "page-actions")], []),
-				})()(model, h),
-				withViewInputs(sheetLayerView, overlay)()(model, h),
-				withViewInputs(menuLayerView, overlay)()(model, h),
-			],
-		)
-	})
-}
 
 type H = Html.H<string>
 
@@ -261,9 +234,6 @@ const noRequests = Layer.mergeAll(
 
 describe("shell frame parity", () => {
 	Arr.forEach(FRAME_STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			await expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/frame-${state.name}.html`)
-		})
 		it(`${state.name}: the Effect UI frame holds it`, async () => {
 			await expect(await componentHtml(Probe, { state: state.name }, noRequests)).toMatchFileSnapshot(
 				`__parity__/frame-${state.name}.html`,

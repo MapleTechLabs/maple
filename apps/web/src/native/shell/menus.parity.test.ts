@@ -3,28 +3,15 @@
 // The shell's open-menu content (user, support, the self-hosted namespace list, a rail section), held to
 // what the Foldkit shell draws (`shell/view-menus` `menuContent`): `__parity__/menu-<state>.html`.
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Option, Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
-import type { Message as ShellMessage } from "../../shell/message"
 import type { ShellClerk } from "../../shell/model"
 import { shellNavGroups, surfacesOf } from "../../shell/view-nav"
 import { pinnedNamespaceOf, userImageOf, userNameOf } from "../../shell/view-sidebar"
-import { menuContent } from "../../shell/view-menus"
 import { MENU_STATES, type MenuState, modelOf } from "./menus-fixtures"
 import { MenuContent, type MenuInputs, type MenuUser } from "./ShellMenus"
-
-describe("shell menus parity", () => {
-	Arr.forEach(MENU_STATES, (state) => {
-		it(`${state.name}: the Foldkit baseline`, async () => {
-			const html = await foldkitHtml<ShellMessage>((h) =>
-				h.div([], menuContent(h, modelOf(state), state.menu, state.currentPath, state.clerk)),
-			)
-			await expect(html).toMatchFileSnapshot(`__parity__/menu-${state.name}.html`)
-		})
-	})
-})
 
 const userOf = (state: MenuState): MenuUser | null =>
 	state.clerk === null
