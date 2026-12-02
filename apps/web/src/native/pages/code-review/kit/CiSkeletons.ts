@@ -6,15 +6,15 @@ import { Grid } from "@maple/views/kit/Grid"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SectionHeading } from "../../../kit/SectionHeading"
-import { Busy, type SkeletonColumn, TableSkeleton } from "./ListSkeletons"
-import { Bar, BusyPage, ChartCardSkeleton, HeadlineSkeleton } from "./Skeletons"
+import { Busy, shownFrom, type SkeletonColumn, TableSkeleton } from "./ListSkeletons"
+import { Bar, BusyPage, CHIP_BAR, ChartCardSkeleton, HeadlineSkeleton } from "./Skeletons"
 
 const RUN_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	{
 		label: "Result",
 		head: "w-24 px-3 sm:w-36 sm:px-4",
 		cell: "px-3 py-2.5 align-top sm:px-4",
-		bar: "h-5 w-16 rounded-md",
+		bar: CHIP_BAR,
 	},
 	{ label: "Run", head: "px-3", cell: "px-3 py-2.5", lead: true },
 	{
@@ -41,10 +41,14 @@ const RUN_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	},
 ]
 
-const figure = (breakpoint: "lg" | "md" | "xl", label: string, edge = "px-3"): SkeletonColumn => ({
+const figure = (
+	breakpoint: "lg" | "md" | "xl",
+	label: string,
+	edge: "px-3" | "px-4" = "px-3",
+): SkeletonColumn => ({
 	label,
 	head: `hidden ${edge} ${breakpoint}:table-cell ${breakpoint}:w-24`,
-	cell: `hidden ${edge} ${breakpoint}:table-cell`,
+	cell: shownFrom(breakpoint, edge),
 	align: "right",
 })
 
@@ -58,7 +62,7 @@ const WORKFLOW_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	{
 		label: "Last run",
 		head: "hidden px-4 sm:table-cell sm:w-44",
-		cell: "hidden px-4 sm:table-cell",
+		cell: shownFrom("sm", "px-4"),
 		bar: "h-3 w-24",
 	},
 ]
@@ -70,7 +74,7 @@ const JOB_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	{
 		label: "Retried",
 		head: "hidden px-3 md:table-cell md:w-20",
-		cell: "hidden px-3 md:table-cell",
+		cell: shownFrom("md"),
 		bar: "h-3 w-6",
 		align: "right",
 	},

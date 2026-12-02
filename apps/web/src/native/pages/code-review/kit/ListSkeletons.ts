@@ -32,6 +32,10 @@ export type SkeletonColumn = Readonly<{
 	align?: "right"
 }>
 
+/** A column's cell class when it shows only from `breakpoint` up, with its edge padding. */
+export const shownFrom = (breakpoint: "sm" | "md" | "lg" | "xl", edge: "px-3" | "px-4" = "px-3") =>
+	`hidden ${edge} ${breakpoint}:table-cell`
+
 const CellBars = <M>(h: Html.H<M>, column: SkeletonColumn, index: number) =>
 	column.lead === true
 		? [
@@ -126,7 +130,7 @@ const REVIEW_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	{
 		label: "Reviewed",
 		head: "hidden w-28 px-4 sm:table-cell",
-		cell: "hidden px-4 text-right sm:table-cell",
+		cell: shownFrom("sm", "px-4"),
 		bar: "h-3 w-14",
 		align: "right",
 	},
