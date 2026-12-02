@@ -19,7 +19,8 @@ import { EditorMessage as Msg, PickedFile } from "./messages"
 /** How long the preview waits after the last change before it reads the monitors' history again. */
 export const PREVIEW_DEBOUNCE_MS = 400
 
-export const ReadEditorClock = Command.make("statusPageEditor/ReadClock", {}, () =>
+/** The clock; only the newest reading matters. */
+export const ReadEditorClock = Command.make("statusPageEditor/ReadClock", { mode: "switch" }, () =>
 	Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.ReadClock({ nowMs })),
 )
 
@@ -132,6 +133,7 @@ export class FetchEditorPreview extends Command.Service<FetchEditorPreview>()("s
 
 /** Try again: every read of the page and the monitors. */
 export class RetryEditorReads extends Command.Service<RetryEditorReads>()("statusPageEditor/Retry", {
+	mode: "switch",
 	invalidates: () => [StatusPagesTag, MonitorsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -139,6 +141,7 @@ export class RetryEditorReads extends Command.Service<RetryEditorReads>()("statu
 
 /** Reads the page's parts again after a write: its revision, components, incidents and domain. */
 export class RefreshEditorReads extends Command.Service<RefreshEditorReads>()("statusPageEditor/Refresh", {
+	mode: "switch",
 	invalidates: () => [StatusPagesTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
