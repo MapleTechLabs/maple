@@ -23,7 +23,7 @@ import {
 	type RestrictionDraft,
 	type RotationKind,
 	WEEKDAYS,
-} from "../../../../page/alerts/schedule-form/form"
+} from "../../../../page/alerts/shared/schedule-draft"
 import { PickList } from "../../../kit/PickList"
 import { participantMenuId } from "./def"
 import { type LayerField, ScheduleFormMessage as Msg } from "./messages"

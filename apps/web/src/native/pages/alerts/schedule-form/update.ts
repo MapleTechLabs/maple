@@ -3,7 +3,7 @@
 /** The schedule form's update: each message's edit of the draft, the preview and the save. */
 import { Array as Arr, Option } from "effect"
 import { scheduleHref } from "../../../../page/alerts/shared/oncall-schedules"
-import { type Form, payloadOf } from "../../../../page/alerts/schedule-form/form"
+import { type Form, payloadOf } from "../../../../page/alerts/shared/schedule-draft"
 import { Navigate } from "../../../app-requests"
 import { FocusCoverageGap } from "../../../kit/CoveragePreview"
 import { RefreshOnCallSchedule, RefreshScheduleOverrides } from "../../../queries/oncall"

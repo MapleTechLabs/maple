@@ -14,7 +14,7 @@ import {
 	oncallMembers,
 	schedulePublicId,
 } from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { emptyForm, type Form } from "../../../../page/alerts/schedule-form/form"
+import { emptyForm, type Form } from "../../../../page/alerts/shared/schedule-draft"
 import { ENTRY_MODEL, type ScheduleFormModel } from "./def"
 import { addParticipant } from "./edit"
 import { scheduleFormFixtureProps } from "./fixtures"

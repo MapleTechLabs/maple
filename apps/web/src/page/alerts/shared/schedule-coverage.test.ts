@@ -2,7 +2,7 @@ import { onCallAt } from "@maple/alerting-core/oncall"
 import { OnCallOverride, UserId } from "@maple/domain/http"
 import { Array as Arr, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { emptyLayer, type Form, type LayerDraft } from "../schedule-form/form"
+import { emptyLayer, type Form, type LayerDraft } from "./schedule-draft"
 import {
 	draftConfigOf,
 	draftCoverage,

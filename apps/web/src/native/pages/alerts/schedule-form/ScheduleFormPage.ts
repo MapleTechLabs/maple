@@ -12,7 +12,7 @@ import { failureMessage, type LoadFailure, toLoadFailure } from "@maple/views/da
 import { Clock, Effect, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { oncallTabHref, scheduleHref } from "../../../../page/alerts/shared/oncall-schedules"
-import { formIssues } from "../../../../page/alerts/schedule-form/form"
+import { formIssues } from "../../../../page/alerts/shared/schedule-draft"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"

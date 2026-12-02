@@ -1,12 +1,12 @@
-// Baselines: the Foldkit schedule form's HTML per state, written while it still renders.
-import { OrgId } from "@maple/domain"
-import { UserId } from "@maple/domain/http"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each state's HTML is held to the baseline the Foldkit schedule form drew before it was removed
+// (`__parity__/<state>.html`, written while both pages rendered the same markup).
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Result, Schema } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
+import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import type { PageContext } from "../../../../page/contract"
 import { ORG } from "../../../../page/kit/alert-test-rows"
 import {
 	checkoutOverrides,
@@ -16,174 +16,191 @@ import {
 	oncallMembers,
 	schedulePublicId,
 } from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { Message } from "../../../../page/alerts/schedule-form/message"
-import type { Model } from "../../../../page/alerts/schedule-form/model"
-import { init, update } from "../../../../page/alerts/schedule-form/update"
-import { view } from "../../../../page/alerts/schedule-form/view"
+import { emptyForm, type Form } from "../../../../page/alerts/shared/schedule-draft"
+import type { ScheduleFormModel } from "./def"
+import { addLayer, addParticipant, addRestriction, editLayer, editRestriction, swapIndex } from "./edit"
+import {
+	type ScheduleFormAnswers,
+	scheduleFormFixtureLayer,
+	scheduleFormFixtureProps,
+	seededScheduleForm,
+} from "./fixtures"
 
-const context: PageContext = { orgId: Schema.decodeSync(OrgId)(ORG), pinnedNamespace: null, timeZone: "UTC" }
 const failure = toLoadFailure(new Error("The API is down"))
 const ENGINEER = Policy.grantsOf(["org:engineer"])
 const MEMBER = Policy.grantsOf(["org:member"])
 const ZONES = ["UTC", "Europe/Berlin", "America/New_York"]
-
-type Step = (model: Model) => Message
-const send =
-	(message: Message): Step =>
-	() =>
-		message
-const defaults = send(Message.ReadDefaults({ timeZone: "Europe/Berlin", nowMs: ONCALL_NOW, zones: ZONES }))
-const members = send(Message.CompletedFetchMembers({ result: Result.succeed(oncallMembers) }))
-const session = (grants: ReadonlyArray<Policy.Permission>) =>
-	send(Message.CompletedFetchSession({ orgId: ORG, grants }))
-const existing =
-	(result: Result.Result<ReturnType<typeof checkoutSchedule>, typeof failure>): Step =>
-	(model) =>
-		Message.CompletedFetchExisting({ key: model.existing.key ?? "", result })
-const overrides =
-	(result: Result.Result<ReturnType<typeof checkoutOverrides>, typeof failure>): Step =>
-	(model) =>
-		Message.CompletedFetchOverrides({ key: model.overrides.key ?? "", result })
-const addPerson = (key: string, index: number) =>
-	send(
-		Message.GotParticipantMenuMessage({
-			key,
-			message: { _tag: "ClickedItem", index, item: { kind: "Item", value: memberId(index) } },
-		}),
-	)
-const layerText = (key: string, field: "name" | "handoffTime" | "lengthHours" | "startsAt", value: string) =>
-	send(Message.ChangedLayerText({ key, field, value }))
-
-const loaded: ReadonlyArray<Step> = [defaults, members, session(ENGINEER)]
-const named: ReadonlyArray<Step> = [...loaded, send(Message.ChangedName({ value: "Checkout primary" }))]
-const staffed: ReadonlyArray<Step> = [...named, addPerson("l0", 0), addPerson("l0", 1), addPerson("l0", 2)]
 const SAVED = checkoutSchedule(ONCALL_NOW)
 const EDIT = { scheduleId: schedulePublicId(1) }
-const edited: ReadonlyArray<Step> = [...loaded, existing(Result.succeed(SAVED))]
 
-type Search = Model["search"]
+const loaded: ScheduleFormAnswers = {
+	zone: "Europe/Berlin",
+	zones: ZONES,
+	members: Effect.succeed(oncallMembers),
+	grants: ENGINEER,
+}
+const clock: Partial<ScheduleFormModel> = { nowMs: ONCALL_NOW, openedAtMs: ONCALL_NOW }
 
-/** Each state: its name, the route's search and the steps from entry. */
-const STATES: ReadonlyArray<readonly [string, Search, ReadonlyArray<Step>]> = [
-	["entry", {}, []],
-	["new", {}, loaded],
+type Edit = (form: Form) => Form
+const formOf = (...edits: ReadonlyArray<Edit>): Form =>
+	Arr.reduce(edits, emptyForm("Europe/Berlin", ONCALL_NOW), (form, edit) => edit(form))
+const person =
+	(key: string, index: number): Edit =>
+	(form) =>
+		addParticipant(form, key, memberId(index))
+const layer =
+	(key: string, edit: (layer: Form["layers"][number]) => Form["layers"][number]): Edit =>
+	(form) =>
+		editLayer(form, key, edit)
+const window =
+	(restrictionKey: string, edit: Parameters<typeof editRestriction>[3]): Edit =>
+	(form) =>
+		editRestriction(form, "l0", restrictionKey, edit)
+
+const named: Edit = (form) => ({ ...form, name: "Checkout primary" })
+const STAFFED = formOf(named, person("l0", 0), person("l0", 1), person("l0", 2))
+const seed = (form: Form, fields: Partial<ScheduleFormModel> = {}) => ({ ...clock, form, ...fields })
+
+type State = Readonly<{
+	answers: ScheduleFormAnswers
+	search?: { readonly scheduleId?: string }
+	seed?: Partial<ScheduleFormModel>
+}>
+
+const STATES: ReadonlyArray<readonly [string, State]> = [
+	["entry", { answers: {} }],
+	["new", { answers: loaded, seed: clock }],
+	["members-failed", { answers: { ...loaded, members: Effect.fail("Clerk is down") }, seed: clock }],
 	[
-		"members-failed",
-		{},
-		[
-			defaults,
-			session(ENGINEER),
-			send(Message.CompletedFetchMembers({ result: Result.fail("Clerk is down") })),
-		],
+		"errors",
+		{
+			answers: loaded,
+			seed: seed(
+				formOf(
+					layer("l0", (draft) => ({ ...draft, startsAt: "1969-01-01T09:00", startsAtMs: null })),
+				),
+				{ isShowingErrors: true },
+			),
+		},
 	],
-	["errors", {}, [...loaded, layerText("l0", "startsAt", "1969-01-01T09:00"), send(Message.ClickedSave())]],
-	["staffed", {}, staffed],
+	["staffed", { answers: loaded, seed: seed(STAFFED) }],
 	[
 		"moved",
-		{},
-		[
-			...staffed,
-			send(
-				Message.ClickedMoveParticipant({
-					key: "l0",
-					userId: Schema.decodeSync(UserId)(memberId(2)),
-					direction: "up",
-				}),
+		{
+			answers: loaded,
+			seed: seed(
+				editLayer(STAFFED, "l0", (draft) => ({
+					...draft,
+					participants: swapIndex(draft.participants, (id) => id === memberId(2), "up"),
+				})),
 			),
-		],
+		},
 	],
 	[
 		"two-layers",
-		{},
-		[
-			...staffed,
-			send(Message.ClickedAddLayer()),
-			layerText("l1", "name", "Weekend backup"),
-			send(Message.PickedRotation({ key: "l1", rotation: "custom" })),
-			layerText("l1", "lengthHours", "12"),
-			addPerson("l1", 3),
-			send(Message.PickedRotation({ key: "l0", rotation: "daily" })),
-		],
+		{
+			answers: loaded,
+			seed: seed(
+				Arr.reduce(
+					[
+						(form: Form) => addLayer(form, ONCALL_NOW),
+						layer("l1", (draft) => ({
+							...draft,
+							name: "Weekend backup",
+							rotation: "custom",
+							lengthHours: "12",
+						})),
+						person("l1", 3),
+						layer("l0", (draft) => ({ ...draft, rotation: "daily" })),
+					],
+					STAFFED,
+					(form, edit) => edit(form),
+				),
+			),
+		},
 	],
 	[
 		"windows",
-		{},
-		[
-			...staffed,
-			send(Message.ClickedAddRestriction({ key: "l0" })),
-			send(Message.ClickedAddRestriction({ key: "l0" })),
-			send(Message.ClickedAddRestriction({ key: "l0" })),
-			send(
-				Message.ChangedRestrictionTime({
-					key: "l0",
-					restrictionKey: "r1",
-					edge: "end",
-					value: "06:00",
-				}),
+		{
+			answers: loaded,
+			seed: seed(
+				Arr.reduce(
+					[
+						(form: Form) => addRestriction(form, "l0"),
+						(form: Form) => addRestriction(form, "l0"),
+						(form: Form) => addRestriction(form, "l0"),
+						window("r1", (restriction) => ({ ...restriction, endTime: "06:00" })),
+						window("r2", (restriction) => ({ ...restriction, endTime: "18:00" })),
+						window("r3", (restriction) => ({ ...restriction, startTime: "1" })),
+						window("r1", (restriction) => ({
+							...restriction,
+							weekdays: [...restriction.weekdays, "sat"],
+						})),
+					],
+					STAFFED,
+					(form, edit) => edit(form),
+				),
 			),
-			send(
-				Message.ChangedRestrictionTime({
-					key: "l0",
-					restrictionKey: "r2",
-					edge: "end",
-					value: "18:00",
-				}),
-			),
-			send(
-				Message.ChangedRestrictionTime({
-					key: "l0",
-					restrictionKey: "r3",
-					edge: "start",
-					value: "1",
-				}),
-			),
-			send(Message.ToggledRestrictionDay({ key: "l0", restrictionKey: "r1", weekday: "sat" })),
-		],
+		},
 	],
-	[
-		"preview-moved",
-		{},
-		[...staffed, send(Message.ClickedPreviewNext()), send(Message.PickedPreviewRange({ days: "28" }))],
-	],
-	["saving", {}, [...staffed, send(Message.ClickedSave())]],
+	["preview-moved", { answers: loaded, seed: seed(STAFFED, { previewWeekOffset: 1, previewRange: "28" }) }],
+	["saving", { answers: loaded, seed: seed(STAFFED, { isSaving: true, isShowingErrors: true }) }],
 	[
 		"save-failed",
-		{},
-		[
-			...staffed,
-			send(Message.ClickedSave()),
-			send(Message.CompletedSave({ result: Result.fail(failure) })),
-		],
+		{ answers: loaded, seed: seed(STAFFED, { saveFailure: failure, isShowingErrors: true }) },
 	],
-	["member", {}, [defaults, session(MEMBER)]],
-	["edit-loading", EDIT, loaded],
-	["edit-failed", EDIT, [...loaded, existing(Result.fail(failure))]],
-	["edit-loaded", EDIT, [...edited, overrides(Result.succeed(checkoutOverrides(ONCALL_NOW)))]],
-	["edit-overrides-loading", EDIT, edited],
-	["edit-overrides-failed", EDIT, [...edited, overrides(Result.fail(failure))]],
+	["member", { answers: { ...loaded, grants: MEMBER }, seed: clock }],
+	["edit-loading", { answers: loaded, search: EDIT, seed: clock }],
+	["edit-failed", { answers: { ...loaded, existing: Effect.fail(failure) }, search: EDIT, seed: clock }],
+	[
+		"edit-loaded",
+		{
+			answers: {
+				...loaded,
+				existing: Effect.succeed(SAVED),
+				overrides: Effect.succeed(checkoutOverrides(ONCALL_NOW)),
+			},
+			search: EDIT,
+			seed: clock,
+		},
+	],
+	[
+		"edit-overrides-loading",
+		{ answers: { ...loaded, existing: Effect.succeed(SAVED) }, search: EDIT, seed: clock },
+	],
+	[
+		"edit-overrides-failed",
+		{
+			answers: { ...loaded, existing: Effect.succeed(SAVED), overrides: Effect.fail(failure) },
+			search: EDIT,
+			seed: clock,
+		},
+	],
 	[
 		"edit-save-failed",
-		EDIT,
-		[
-			...edited,
-			overrides(Result.succeed([])),
-			send(Message.ClickedSave()),
-			send(Message.CompletedSave({ result: Result.fail(failure) })),
-		],
+		{
+			answers: { ...loaded, existing: Effect.succeed(SAVED), overrides: Effect.succeed([]) },
+			search: EDIT,
+			seed: { ...clock, saveFailure: failure, isShowingErrors: true },
+		},
 	],
-	["edit-member", EDIT, [defaults, members, session(MEMBER), existing(Result.succeed(SAVED))]],
+	[
+		"edit-member",
+		{
+			answers: { ...loaded, grants: MEMBER, existing: Effect.succeed(SAVED) },
+			search: EDIT,
+			seed: clock,
+		},
+	],
 ]
 
-const modelOf = (search: Search, list: ReadonlyArray<Step>): Model =>
-	Arr.reduce(
-		list,
-		init({ _tag: "AlertsScheduleNew", search }, context).model,
-		(model, step) => update(model, step(model), context).model,
-	)
-
-describe("schedule form baselines", () => {
-	it.each(STATES)("draws %s", async (name, search, list) => {
-		const html = await foldkitHtml<Message>((h) => view(modelOf(search, list), { context }, h))
+describe("schedule form parity", () => {
+	it.each(STATES)("draws %s", async (name, state) => {
+		const html = await componentHtml(
+			seededScheduleForm(state.seed ?? {}),
+			scheduleFormFixtureProps(ORG, state.search ?? {}, state.answers),
+			scheduleFormFixtureLayer(state.answers),
+		)
 		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 })

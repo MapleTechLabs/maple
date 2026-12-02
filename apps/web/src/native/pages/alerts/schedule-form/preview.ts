@@ -18,7 +18,7 @@ import {
 	previewLayerOf,
 	previewRange,
 } from "../../../../page/alerts/shared/schedule-coverage"
-import { layerStartMs, type LayerDraft } from "../../../../page/alerts/schedule-form/form"
+import { layerStartMs, type LayerDraft } from "../../../../page/alerts/shared/schedule-draft"
 import { CoveragePreview } from "../../../kit/CoveragePreview"
 import { type OverridesState, PREVIEW_SCOPE } from "./def"
 import { ScheduleFormMessage as Msg } from "./messages"

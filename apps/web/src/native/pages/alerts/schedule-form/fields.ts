@@ -17,7 +17,7 @@ import {
 	MAX_ONCALL_LAYERS,
 	nameError,
 	zoneError,
-} from "../../../../page/alerts/schedule-form/form"
+} from "../../../../page/alerts/shared/schedule-draft"
 import { FormSection } from "../../../kit/FormSection"
 import { ZONE_PICKER_ID } from "./def"
 import { type LayerContext, LayerBlock } from "./layer"

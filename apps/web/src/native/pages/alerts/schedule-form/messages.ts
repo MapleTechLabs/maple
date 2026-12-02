@@ -9,7 +9,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { RangeDays } from "../../../../page/alerts/shared/coverage-preview"
 import { saveOnCallSchedule } from "../../../../page/alerts/shared/oncall-schedules"
-import { RotationKind } from "../../../../page/alerts/schedule-form/form"
+import { RotationKind } from "../../../../page/alerts/shared/schedule-draft"
 import { OnCallSchedulesTag } from "../../../queries/oncall"
 
 export const Direction = Schema.Literals(["up", "down"])

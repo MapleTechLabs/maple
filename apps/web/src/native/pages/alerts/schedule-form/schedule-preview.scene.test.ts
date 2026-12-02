@@ -9,7 +9,7 @@ import {
 	checkoutSchedule,
 	ONCALL_NOW,
 } from "../../../../page/alerts/shared/oncall-test-fixtures"
-import { formFromSchedule } from "../../../../page/alerts/schedule-form/form"
+import { formFromSchedule } from "../../../../page/alerts/shared/schedule-draft"
 import { FocusCoverageGap } from "../../../kit/CoveragePreview"
 import { RefreshScheduleOverrides } from "../../../queries/oncall"
 import { addRestriction, editLayer } from "./edit"

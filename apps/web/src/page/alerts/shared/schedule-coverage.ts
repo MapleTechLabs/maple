@@ -12,7 +12,7 @@ import type { UserId } from "@maple/primitives"
 import { zonedDateParts } from "@maple/query-engine/datetime"
 import { zonedDayStart } from "@maple/views/ui/shift-timeline"
 import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
-import { layerStartMs, restrictionError, type Form, type LayerDraft } from "../schedule-form/form"
+import { layerStartMs, restrictionError, type Form, type LayerDraft } from "./schedule-draft"
 
 // Coverage preview: the draft rendered with the server's own `renderOnCall`, so the preview
 // and paging agree, plus the gaps where nobody is on call.

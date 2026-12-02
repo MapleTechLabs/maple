@@ -9,7 +9,7 @@ import {
 	MAX_ONCALL_LAYERS,
 	MAX_ONCALL_RESTRICTIONS,
 	type RestrictionDraft,
-} from "../../../../page/alerts/schedule-form/form"
+} from "../../../../page/alerts/shared/schedule-draft"
 import type { Direction } from "./messages"
 
 /** Swaps an item with its neighbour; at either end the list stays as it is. */

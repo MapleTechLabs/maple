@@ -7,7 +7,7 @@ import {
 	localInputMs,
 	localInputOf,
 	payloadOf,
-} from "../../../../page/alerts/schedule-form/form"
+} from "../../../../page/alerts/shared/schedule-draft"
 import { zoneItems } from "./def"
 import { addRestriction, editLayer, editRestriction, swapIndex, withZone } from "./edit"
 import { NEW_FORM, withPeople } from "./scene"
