@@ -1,135 +1,169 @@
-// Baselines: the Foldkit Cost page's HTML per state, written while it still renders.
-import { PlanetScaleCostStatus, VercelCostStatus } from "@maple/domain/http"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each state's HTML is held to the baseline the Foldkit Cost page drew (`__parity__/<state>.html`).
+//
+// Intended differences, each kept to its element:
+// - a dialog the Foldkit page opened was drawn on its first entry frame (`data-starting-style`); a
+//   server render draws it open and settled, so the baselines drop that attribute;
+// - `link-service`, `link-saving` and `link-failed` typed into the service autocomplete, whose open
+//   list a static render cannot draw: `link-dialog.scene.test.ts` holds those states on a scene.
+//
+// A dialog step that holds what was typed or refused (a component of its own) is drawn alone over
+// its seeded Model and put where the page drew it fresh, so the page around it is held too.
 import { awaitHighlighter } from "@maple/views/lib/highlight"
-import { foldkitHtml } from "@maple/views/parity/render"
-import * as Field from "@maple/views/ui/field"
-import { Array as Arr, Effect, Result } from "effect"
+import * as Field from "@maple/views/kit/Field"
+import { componentHtml, firstDifference } from "@maple/views/parity/render"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
-import { init as labInit } from "../../../../lab/cost-lab"
-import { LAB_PLANETSCALE_ORGANIZATION, LAB_VERCEL_TEAM } from "../../../../lab/cost-fixture"
-import { LAB_CONTEXT } from "../../../../lab/gcp-host"
-import * as LinkDialog from "../../../../page/cost/link-dialog"
-import { Message } from "../../../../page/cost/message"
-import type { Model } from "../../../../page/cost/model"
-import { update } from "../../../../page/cost/update"
-import { view } from "../../../../page/cost/view"
-import { type CostAnswer, type CostEdit, COST_STATES, type CostState } from "./states"
+import { CredentialStepDef, credentialStepImpl } from "./add-source/CredentialStep"
+import { GcpStepDef, gcpStepImpl } from "./add-source/GcpStep"
+import { GithubStepDef, githubStepImpl } from "./add-source/GithubStep"
+import { PlanetScaleStepDef, planetScaleStepImpl } from "./add-source/PlanetScaleStep"
+import { RequestStepDef, requestStepImpl } from "./add-source/RequestStep"
+import { VercelStepDef, vercelStepImpl } from "./add-source/VercelStep"
+import { COST_ORG, costFixtureLayer, costFixtureProps, costSeed, seededCostPage } from "./fixtures"
+import { type NativeState, nativeStateOf, type StepSeed, typed } from "./native-states"
+import { COST_STATES } from "./states"
 
-const step = (model: Model, message: Message): Model => update(model, message, LAB_CONTEXT).model
+const BASELINES: Readonly<Record<string, string>> = import.meta.glob("./__parity__/*.html", {
+	query: "?raw",
+	import: "default",
+	eager: true,
+})
 
-const answered = (model: Model, answer: CostAnswer): Model => {
-	switch (answer._tag) {
-		case "GrantsUnread":
-			return { ...model, grants: null }
-		case "SourcesFailed":
-			return step(
-				model,
-				Message.CompletedLoadSources({
-					key: model.sources.key ?? "",
-					result: Result.fail(toLoadFailure("The sources could not be read")),
-				}),
-			)
-		case "Vercel":
-			return step(
-				model,
-				Message.CompletedLoadVercelStatus({
-					key: model.vercel.key ?? "",
-					result:
-						answer.status === "failed"
-							? Result.fail(toLoadFailure("Vercel could not be read"))
-							: Result.succeed(
-									new VercelCostStatus({
-										team: answer.status.hasTeam ? LAB_VERCEL_TEAM : null,
-										authFailed: answer.status.authFailed,
-										added: answer.status.added,
-									}),
-								),
-				}),
-			)
-		case "PlanetScale":
-			return step(
-				model,
-				Message.CompletedLoadPlanetScaleStatus({
-					key: model.planetscale.key ?? "",
-					result: Result.succeed(
-						new PlanetScaleCostStatus({
-							organization: LAB_PLANETSCALE_ORGANIZATION,
-							invoiceAccess: answer.status.invoiceAccess,
-							added: answer.status.added,
-						}),
-					),
-				}),
-			)
-	}
-}
+const STARTING_STYLE = / data-starting-style=""/g
 
-const edited = (model: Model, edit: CostEdit): Model => {
-	switch (edit._tag) {
-		case "Submit":
-			return step(
-				step(
-					model,
-					Message.GotCredentialDraftMessage({
-						message: Field.Message.ChangedValue({ value: edit.secret }),
-					}),
-				),
-				Message.SubmittedCredential(),
-			)
-		case "ConfirmRemove":
-			return step(model, Message.ClickedConfirmRemove())
-		case "OpenStep":
-			return step(
-				model,
-				edit.step === "vercel"
-					? Message.ClickedAddVercel()
-					: edit.step === "planetscale"
-						? Message.ClickedAddPlanetScale()
-						: Message.ClickedAddGcp(),
-			)
-		case "AddGithub": {
-			const installations = model.githubInstallations
-			const first =
-				installations._tag === "Success"
-					? Arr.findFirst(installations.data.installations, (row) => row.state === "available")
-					: undefined
-			return first === undefined || first._tag === "None"
-				? model
-				: step(
-						model,
-						Message.ClickedAddGithubInstallation({ installationId: first.value.installationId }),
-					)
-		}
-		case "LinkSave":
-			return step(model, Message.GotLinkDialogMessage({ message: LinkDialog.Message.ClickedSave() }))
-		case "LinkSaveFailed":
-			return step(
-				model,
-				Message.GotLinkDialogMessage({
-					message: LinkDialog.Message.CompletedSave({
-						result: Result.fail({ ...toLoadFailure("refused"), message: edit.message }),
-					}),
-				}),
-			)
-		case "Reloading":
-			return { ...model, isReloading: true }
-	}
-}
+const baseline = (state: string) =>
+	Str.replace(STARTING_STYLE, "")(BASELINES[`./__parity__/${state}.html`] ?? "")
 
-const modelOf = (state: CostState): Model => {
-	const start = labInit({ state: state.start }).model.cost
-	// Edits first: an answer may be to the read an edit sent (a step opened, then its status failed).
-	const withEdits = Arr.reduce(state.edits ?? [], start, edited)
-	return Arr.reduce(state.answers ?? [], withEdits, answered)
-}
+/** Held on a scene instead: the autocomplete's open list after typing. */
+const SCENE_ONLY = ["link-service", "link-saving", "link-failed"]
 
 // The GCP step's commands are drawn highlighted, once the highlighter loaded.
 beforeAll(() => Effect.runPromise(awaitHighlighter))
 
-describe("cost page baselines", () => {
-	it.each(COST_STATES)("draws %s", async (name, state) => {
-		const model = modelOf(state)
-		const html = await foldkitHtml<Message>((h) => view(model, { context: LAB_CONTEXT }, h))
-		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
+const STEP_PROPS = { orgId: COST_ORG, open: true, opening: 1 }
+
+/** The step drawn fresh and drawn over its seed, under the state's fixture. */
+const stepRenders = (state: NativeState, step: StepSeed): Promise<ReadonlyArray<string>> => {
+	const layer = costFixtureLayer(state.answers)
+	switch (step._tag) {
+		case "Credential": {
+			const props = { ...STEP_PROPS, provider: step.provider, isReplacing: false }
+			return Promise.all([
+				componentHtml(CredentialStepDef.make(credentialStepImpl), props, layer),
+				componentHtml(
+					CredentialStepDef.make({
+						...credentialStepImpl,
+						init: ($) =>
+							$.set({ draft: typed(step.draft), error: step.error, isSaving: step.isSaving }),
+					}),
+					props,
+					layer,
+				),
+			])
+		}
+		case "Github":
+			return Promise.all([
+				componentHtml(GithubStepDef.make(githubStepImpl), STEP_PROPS, layer),
+				componentHtml(
+					GithubStepDef.make({
+						...githubStepImpl,
+						init: ($) => $.set({ read: 0, adding: step.adding, refusal: step.refusal }),
+					}),
+					STEP_PROPS,
+					layer,
+				),
+			])
+		case "Vercel":
+			return Promise.all([
+				componentHtml(VercelStepDef.make(vercelStepImpl), STEP_PROPS, layer),
+				componentHtml(
+					VercelStepDef.make({
+						...vercelStepImpl,
+						init: ($) => $.set({ read: 0, isSaving: false, error: step.error }),
+					}),
+					STEP_PROPS,
+					layer,
+				),
+			])
+		case "PlanetScale":
+			return Promise.all([
+				componentHtml(PlanetScaleStepDef.make(planetScaleStepImpl), STEP_PROPS, layer),
+				componentHtml(
+					PlanetScaleStepDef.make({
+						...planetScaleStepImpl,
+						init: ($) => $.set({ read: 0, isSaving: false, error: step.error }),
+					}),
+					STEP_PROPS,
+					layer,
+				),
+			])
+		case "Gcp":
+			return Promise.all([
+				componentHtml(GcpStepDef.make(gcpStepImpl), STEP_PROPS, layer),
+				componentHtml(
+					GcpStepDef.make({
+						...gcpStepImpl,
+						init: ($) =>
+							$.set({
+								read: 0,
+								connectorId: null,
+								table: typed(step.table),
+								error: step.error,
+								isSaving: false,
+							}),
+					}),
+					STEP_PROPS,
+					layer,
+				),
+			])
+		case "Request": {
+			const props = { ...STEP_PROPS, subject: step.subject }
+			return Promise.all([
+				componentHtml(RequestStepDef.make(requestStepImpl), props, layer),
+				componentHtml(
+					RequestStepDef.make({
+						...requestStepImpl,
+						init: ($) =>
+							$.set({
+								subject: Field.init(step.subject),
+								note: step.note,
+								isSending: false,
+								error: null,
+							}),
+					}),
+					props,
+					layer,
+				),
+			])
+		}
+		case "Link":
+			return Promise.resolve(["", ""])
+	}
+}
+
+/** The page's HTML, with the seeded step in place of the fresh one. */
+const nativeHtml = async (state: NativeState): Promise<string> => {
+	const page = await componentHtml(
+		seededCostPage(costSeed(state.seed)),
+		costFixtureProps(state.answers),
+		costFixtureLayer(state.answers),
+	)
+	if (state.step === undefined) return page
+	const [fresh = "", seeded = ""] = await stepRenders(state, state.step)
+	// The page draws the step once: split around it and put the seeded one between.
+	const [before, ...after] = Str.split(fresh)(page)
+	return after.length !== 1
+		? `the fresh step is not in the page once`
+		: `${before ?? ""}${seeded}${after[0] ?? ""}`
+}
+
+const STATIC_STATES = Arr.filter(COST_STATES, ([name]) => !Arr.contains(SCENE_ONLY, name))
+
+describe("cost page parity", () => {
+	it.each(STATIC_STATES)("%s matches the Foldkit page", async (name, state) => {
+		const html = await nativeHtml(nativeStateOf(state))
+		expect(firstDifference(baseline(name), html)).toBeNull()
 	})
 })

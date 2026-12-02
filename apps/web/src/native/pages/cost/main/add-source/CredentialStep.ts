@@ -115,7 +115,7 @@ const CredentialStepModel = Schema.Struct({
 	isSaving: Schema.Boolean,
 })
 
-const CredentialStepDef = Html.component({
+export const CredentialStepDef = Html.component({
 	name: "CostCredentialStep",
 	props: CredentialStepProps,
 	model: CredentialStepModel,
@@ -130,7 +130,8 @@ const IDS: Field.FieldIds = {
 	description: "cost-source-credential-description",
 }
 
-export const CredentialStepNoDeps = CredentialStepDef.make({
+/** The CredentialStep init, update and view; tests make it again over a seeded Model. */
+export const credentialStepImpl: Parameters<typeof CredentialStepDef.make>[0] = {
 	init: ($) => $.set({ draft: Field.init(), error: null, isSaving: false }),
 	update: {
 		// A save in flight keeps the field as it was sent.
@@ -194,7 +195,9 @@ export const CredentialStepNoDeps = CredentialStepDef.make({
 					DialogPanel(h, "dialog", ADD_DIALOG_ID).children(
 						Field.Field(h, { state }).children(
 							Field.FieldLabel(h, { ids: IDS, state }).children(copy.field.label),
-							Field.FieldInput(h, { ids: IDS, state, isDisabled: model.isSaving })
+							Field.FieldInput(h, { ids: IDS, state })
+								// Disabled as the Foldkit form disabled it: the attribute alone, no `data-disabled`.
+								.disabled(model.isSaving)
 								.attrs({
 									type: "password",
 									autocomplete: "off",
@@ -241,6 +244,8 @@ export const CredentialStepNoDeps = CredentialStepDef.make({
 			],
 		})
 	},
-})
+}
+
+export const CredentialStepNoDeps = CredentialStepDef.make(credentialStepImpl)
 
 export const CredentialStep = CredentialStepNoDeps.pipe(Component.provide([SaveCostCredential.layer]))

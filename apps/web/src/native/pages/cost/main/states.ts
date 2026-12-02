@@ -1,5 +1,5 @@
 /** The Cost page's states: a `/lab/cost` start, then what the viewer did that was not answered yet. */
-import type { LabState } from "../../../../lab/cost-lab"
+import { Array as Arr, Schema } from "effect"
 
 /** A click or edit after the start, left unanswered (a save in flight, a status being read). */
 export type CostEdit =
@@ -22,12 +22,13 @@ export type CostAnswer =
 	| Readonly<{ _tag: "PlanetScale"; status: Readonly<{ invoiceAccess: boolean; added: boolean }> }>
 
 export type CostState = Readonly<{
-	start: LabState
+	start: CostStart
 	answers?: ReadonlyArray<CostAnswer>
 	edits?: ReadonlyArray<CostEdit>
 }>
 
-const LAB_STATES: ReadonlyArray<LabState> = [
+/** Where a state starts, as `/lab/cost?state=` names it. */
+export const CostStart = Schema.Literals([
 	"populated",
 	"filtered",
 	"sources",
@@ -83,10 +84,11 @@ const LAB_STATES: ReadonlyArray<LabState> = [
 	"remove-planetscale",
 	"member",
 	"member-onramp",
-]
+])
+export type CostStart = typeof CostStart.Type
 
 export const COST_STATES: ReadonlyArray<readonly [string, CostState]> = [
-	...LAB_STATES.map((start) => [start, { start }] as const),
+	...Arr.map(CostStart.literals, (start) => [start, { start }] as const),
 	["grants-unread", { start: "populated", answers: [{ _tag: "GrantsUnread" }] }],
 	["onramp-grants-unread", { start: "onramp", answers: [{ _tag: "GrantsUnread" }] }],
 	["sources-failed", { start: "loading", answers: [{ _tag: "SourcesFailed" }] }],

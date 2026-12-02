@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's frame: the on-ramp, the first-sync wait or the window's cost, and its dialogs. */
+import type { View } from "@effect/ui"
 import { CostProvider } from "@maple/domain/cost"
 import type { CostSourceSummary } from "@maple/domain/http"
 import { failureKey, type LoadFailure } from "@maple/views/data/load-failure"
@@ -366,12 +367,12 @@ export const RemoveSourceDialog = (h: H, v: CostView) =>
 	})
 
 /** The page around its body, with the rail once there is cost to filter. */
-export const CostFrame = (
+export const CostFrame = <const C extends View.Children<CostMessage>>(
 	h: H,
 	v: CostView,
 	sources: Read<unknown>,
 	rails: RailSheets<CostMessage>,
-	dialogs: ReadonlyArray<ReturnType<typeof RemoveSourceDialog>>,
+	dialogs: C,
 ) =>
 	h.div.class("contents").children(
 		DashboardPage(

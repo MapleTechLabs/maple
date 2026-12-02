@@ -92,7 +92,7 @@ export class AddPlanetScaleCostSource extends Command.Service<AddPlanetScaleCost
 	)
 }
 
-const PlanetScaleStepDef = Html.component({
+export const PlanetScaleStepDef = Html.component({
 	name: "CostPlanetScaleStep",
 	props: Schema.Struct(StepPropsFields),
 	model: Schema.Struct({
@@ -183,7 +183,8 @@ const primary = (isSaving: boolean, step: PlanetScaleStepState): ConnectionStepA
 	}
 }
 
-export const PlanetScaleStepNoDeps = PlanetScaleStepDef.make({
+/** The PlanetScaleStep init, update and view; tests make it again over a seeded Model. */
+export const planetScaleStepImpl: Parameters<typeof PlanetScaleStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, isSaving: false, error: null }),
 	update: {
 		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1, error: null }),
@@ -234,7 +235,9 @@ export const PlanetScaleStepNoDeps = PlanetScaleStepDef.make({
 					isBusy: model.isSaving,
 				}),
 		}),
-})
+}
+
+export const PlanetScaleStepNoDeps = PlanetScaleStepDef.make(planetScaleStepImpl)
 
 export const PlanetScaleStep = PlanetScaleStepNoDeps.pipe(
 	Component.provide([ReadPlanetScaleCostStatus.layer, AddPlanetScaleCostSource.layer]),

@@ -82,7 +82,7 @@ export class AddGithubCostSource extends Command.Service<AddGithubCostSource>()(
 	)
 }
 
-const GithubStepDef = Html.component({
+export const GithubStepDef = Html.component({
 	name: "CostGithubStep",
 	props: Schema.Struct(StepPropsFields),
 	model: Schema.Struct({
@@ -191,7 +191,8 @@ const Installations = (h: H, model: StepModel, installations: ReadonlyArray<Gith
 				),
 			]
 
-export const GithubStepNoDeps = GithubStepDef.make({
+/** The GithubStep init, update and view; tests make it again over a seeded Model. */
+export const githubStepImpl: Parameters<typeof GithubStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, adding: null, refusal: null }),
 	update: {
 		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1 }),
@@ -238,7 +239,9 @@ export const GithubStepNoDeps = GithubStepDef.make({
 					isBusy: model.adding !== null,
 				}),
 		}),
-})
+}
+
+export const GithubStepNoDeps = GithubStepDef.make(githubStepImpl)
 
 export const GithubStep = GithubStepNoDeps.pipe(
 	Component.provide([ListGithubCostInstallations.layer, AddGithubCostSource.layer]),

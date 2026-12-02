@@ -83,7 +83,7 @@ export class AddVercelCostSource extends Command.Service<AddVercelCostSource>()(
 	)
 }
 
-const VercelStepDef = Html.component({
+export const VercelStepDef = Html.component({
 	name: "CostVercelStep",
 	props: Schema.Struct(StepPropsFields),
 	model: Schema.Struct({
@@ -172,7 +172,8 @@ const primary = (isSaving: boolean, step: VercelStepState): ConnectionStepAction
 	}
 }
 
-export const VercelStepNoDeps = VercelStepDef.make({
+/** The VercelStep init, update and view; tests make it again over a seeded Model. */
+export const vercelStepImpl: Parameters<typeof VercelStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, isSaving: false, error: null }),
 	update: {
 		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1, error: null }),
@@ -224,7 +225,9 @@ export const VercelStepNoDeps = VercelStepDef.make({
 					isBusy: model.isSaving,
 				}),
 		}),
-})
+}
+
+export const VercelStepNoDeps = VercelStepDef.make(vercelStepImpl)
 
 export const VercelStep = VercelStepNoDeps.pipe(
 	Component.provide([ReadVercelCostStatus.layer, AddVercelCostSource.layer]),

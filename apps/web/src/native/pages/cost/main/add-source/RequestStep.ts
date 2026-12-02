@@ -95,7 +95,7 @@ const RequestStepModel = Schema.Struct({
 })
 type RequestStepModel = typeof RequestStepModel.Type
 
-const RequestStepDef = Html.component({
+export const RequestStepDef = Html.component({
 	name: "CostRequestStep",
 	props: RequestStepProps,
 	model: RequestStepModel,
@@ -120,7 +120,8 @@ const NOTE_IDS: Field.FieldIds = {
 	description: `${ID_PREFIX}-note-description`,
 }
 
-export const RequestStepNoDeps = RequestStepDef.make({
+/** The RequestStep init, update and view; tests make it again over a seeded Model. */
+export const requestStepImpl: Parameters<typeof RequestStepDef.make>[0] = {
 	init: ($) =>
 		$.set({ subject: Field.init(Str.trim($.props.subject)), note: "", isSending: false, error: null }),
 	update: {
@@ -177,11 +178,9 @@ export const RequestStepNoDeps = RequestStepDef.make({
 								Field.FieldLabel(h, { ids: SUBJECT_IDS, state: subjectState }).children(
 									"Provider",
 								),
-								Field.FieldInput(h, {
-									ids: SUBJECT_IDS,
-									state: subjectState,
-									isDisabled: model.isSending,
-								})
+								Field.FieldInput(h, { ids: SUBJECT_IDS, state: subjectState })
+									// Disabled as the Foldkit form disabled it: the attribute alone, no `data-disabled`.
+									.disabled(model.isSending)
 									.attrs({
 										placeholder: "Hetzner, Datadog, Snowflake…",
 										autocomplete: "off",
@@ -229,6 +228,8 @@ export const RequestStepNoDeps = RequestStepDef.make({
 			],
 		})
 	},
-})
+}
+
+export const RequestStepNoDeps = RequestStepDef.make(requestStepImpl)
 
 export const RequestStep = RequestStepNoDeps.pipe(Component.provide([SendCostSourceRequest.layer]))

@@ -14,6 +14,7 @@ import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { COST_GROUP_BYS } from "../../../../route/search"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { CredentialProvider } from "../shared/providers"
+import { PickedStep } from "./add-source/PickStep"
 import { LinkTarget } from "./link-dialog/target"
 
 const GroupBy = Schema.Literals(COST_GROUP_BYS)
@@ -45,6 +46,12 @@ export const CostMessage = UiSchema.TaggedEnum({
 	ClickedAddSource: {},
 	/** Opens the dialog on the provider's form, for the source that exists. */
 	ClickedReplaceCredential: { provider: CredentialProvider },
+	ChangedProviderSearch: { value: Schema.String },
+	/** A provider card: the dialog turns to its form or its connection's step. */
+	PickedStep: { step: PickedStep },
+	/** Turns the dialog to the request form, its provider filled from the search. */
+	ClickedRequestProvider: {},
+	ClickedBackToProviders: {},
 	/** The dialog asked to close (Escape, Close, outside); refused while a save is in flight. */
 	ClosedAddDialog: {},
 	/** A save in the dialog started or ended. */

@@ -209,7 +209,8 @@ const ServiceField = (
 	})
 }
 
-export const LinkDialogNoDeps = LinkDialogDef.make({
+/** The LinkDialog init, update and view; tests make it again over a seeded Model. */
+export const linkDialogImpl: Parameters<typeof LinkDialogDef.make>[0] = {
 	init: ($) => $.set({ draft: $.props.target?.link?.serviceName ?? "", write: "Idle", error: null }),
 	update: {
 		ChangedService: ($, { value }) => $.evolve({ draft: value }),
@@ -282,7 +283,9 @@ export const LinkDialogNoDeps = LinkDialogDef.make({
 			fields: [ServiceField(h, model, props, h.queries.services)],
 		})
 	},
-})
+}
+
+export const LinkDialogNoDeps = LinkDialogDef.make(linkDialogImpl)
 
 export const LinkDialog = LinkDialogNoDeps.pipe(
 	Component.provide([ListRecentServiceNames.layer, PutCostServiceLink.layer, RemoveCostServiceLink.layer]),

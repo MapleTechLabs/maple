@@ -76,7 +76,7 @@ export class AddGcpCostSource extends Command.Service<AddGcpCostSource>()("cost/
 	)
 }
 
-const GcpStepDef = Html.component({
+export const GcpStepDef = Html.component({
 	name: "CostGcpStep",
 	props: Schema.Struct(StepPropsFields),
 	model: Schema.Struct({
@@ -133,7 +133,9 @@ const TableField = (h: H, model: StepModel) => {
 	const state = Field.stateOf(model.table, model.error !== null)
 	return Field.Field(h, { state }).children(
 		Field.FieldLabel(h, { ids: TABLE_IDS, state }).children("Billing export table"),
-		Field.FieldInput(h, { ids: TABLE_IDS, state, isDisabled: model.isSaving })
+		Field.FieldInput(h, { ids: TABLE_IDS, state })
+			// Disabled as the Foldkit form disabled it: the attribute alone, no `data-disabled`.
+			.disabled(model.isSaving)
 			.attrs({
 				autocomplete: "off",
 				spellcheck: "false",
@@ -229,7 +231,8 @@ const primary = (model: StepModel, status: GcpCostStatus): ConnectionStepAction<
 	}
 }
 
-export const GcpStepNoDeps = GcpStepDef.make({
+/** The GcpStep init, update and view; tests make it again over a seeded Model. */
+export const gcpStepImpl: Parameters<typeof GcpStepDef.make>[0] = {
 	init: ($) => $.set({ read: 0, connectorId: null, table: Field.init(), error: null, isSaving: false }),
 	update: {
 		ClickedRetry: ($) => $.evolve({ read: $.model.read + 1 }),
@@ -284,7 +287,9 @@ export const GcpStepNoDeps = GcpStepDef.make({
 					isBusy: model.isSaving,
 				}),
 		}),
-})
+}
+
+export const GcpStepNoDeps = GcpStepDef.make(gcpStepImpl)
 
 export const GcpStep = GcpStepNoDeps.pipe(
 	Component.provide([ReadGcpCostStatus.layer, AddGcpCostSource.layer]),
