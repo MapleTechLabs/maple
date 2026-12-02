@@ -1,5 +1,5 @@
 import { DashboardDocument } from "@maple/domain/http"
-import { dataSourceTransform, makeRouteDataSource } from "@maple/widgets/dashboard"
+import { dataSourceQuerySet, dataSourceTransform, makeRouteDataSource } from "@maple/widgets/dashboard"
 import { Schema, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
 import { setPanelType } from "./edits"
@@ -15,7 +15,10 @@ import {
 	validationErrorOf,
 	type Widget,
 } from "./lowering"
+import { withRootOnly } from "../../../../page/kit/query-builder/change"
+import { EDITOR_BOARD } from "../widget-states"
 import { rawSqlDataSourceOf } from "./raw-sql"
+import { storedOf } from "./widget.testing"
 
 const widgetOf = (visualization: string, display: Readonly<Record<string, unknown>>): Widget => {
 	const document = Schema.decodeUnknownSync(DashboardDocument)({
@@ -201,5 +204,38 @@ describe("widget editor lowering", () => {
 		expect(statValueFieldOf(disabledFirst)).toBe("B")
 		const stale = { ...state, statValueField: "C" }
 		expect(dataSourceTransform(buildDataSource(stale))?.reduceToValue?.field).toBe("A")
+	})
+})
+
+describe("widget lowering of a stored chart", () => {
+	const stored = storedOf(EDITOR_BOARD, "throughput")
+
+	test("an unchanged state lowers back to the stored display and query set", () => {
+		const state = toInitialState(stored)
+		const display = buildDisplay(stored, state)
+		expect(display.title).toBe("Throughput by Service")
+		expect(display.chartPresentation?.legend).toBe("visible")
+		expect(display.stacked).toBe(true)
+		expect(dataSourceQuerySet(stored.dataSource)?.queries[0]?.groupBy).toEqual(state.queries[0]?.groupBy)
+	})
+
+	test("an untitled chart takes a title derived from its first query", () => {
+		const state = { ...toInitialState(stored), title: "  " }
+		expect(buildDisplay(stored, state).title).toBe("Count of traces by service.name")
+	})
+
+	test("a chart switched to a note lowers to a static note with its body, and nothing to validate", () => {
+		const note = setPanelType({ ...toInitialState(stored), markdownContent: "## Runbook" }, "markdown")
+		expect(buildDataSource(note)).toEqual({ kind: "static" })
+		const display = buildDisplay(stored, note)
+		expect(display.markdown).toEqual({ content: "## Runbook" })
+		expect(display.stacked).toBeUndefined()
+		expect(validationErrorOf(note)).toBeNull()
+	})
+
+	test("the spans select rewrites root_only in the where clause", () => {
+		expect(withRootOnly('service.name = "api"', true)).toBe('service.name = "api" AND root_only = true')
+		expect(withRootOnly('service.name = "api" AND root_only = true', false)).toBe('service.name = "api"')
+		expect(withRootOnly("", true)).toBe("root_only = true")
 	})
 })
