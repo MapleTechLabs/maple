@@ -12,7 +12,7 @@ import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-token
 import { DashboardSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { DashboardBoardSnapshot, LiveDashboardBoard } from "../../../queries/dashboard-view"
+import { DashboardBoardSnapshot, LiveDashboardBoard, ReadDashboardShares } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ViewMessage } from "./messages"
 
@@ -49,6 +49,8 @@ export const ViewModel = Schema.Struct({
 	/** Menus a state starts open (the lab and parity); a menu keeps its own open state after. */
 	initialWidgetMenu: Schema.NullOr(Schema.String),
 	isMoreMenuInitiallyOpen: Schema.Boolean,
+	/** Keys the share links read: a share write reads them again. */
+	sharesGeneration: Schema.Number,
 })
 export type ViewModel = typeof ViewModel.Type
 
@@ -66,6 +68,7 @@ export const entryModel: ViewModel = {
 	isImportReportOpen: false,
 	initialWidgetMenu: null,
 	isMoreMenuInitiallyOpen: false,
+	sharesGeneration: 0,
 }
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }
@@ -101,6 +104,11 @@ export const ViewDef = Html.component({
 			query: ReadSessionGrants,
 			args: ({ props }: { readonly props: ViewProps }) =>
 				props.context.requiresSession ? { orgId: props.context.orgId } : undefined,
+		},
+		// Once read, every widget menu offers "Embed chart"; the share dialog reads them too.
+		shares: {
+			query: ReadDashboardShares,
+			args: ({ props, model }: Args) => ({ dashboardId: props.dashboardId, generation: model.sharesGeneration }),
 		},
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: WIDGET_CHART_TOKENS }) },
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },

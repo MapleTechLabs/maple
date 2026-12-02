@@ -12,7 +12,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { DashboardBoardSnapshot, LiveDashboardBoard } from "../../../queries/dashboard-view"
+import { DashboardBoardSnapshot, LiveDashboardBoard, ReadDashboardShares } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import {
@@ -79,7 +79,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 				isEdit: gate.isEditing,
 				grants: gate.grants,
 				sections: gate.isEditing ? (document.sections ?? []) : [],
-				isSharesLoaded: false,
+				isSharesLoaded: AsyncResult.isSuccess(queries.shares),
 				nowMs: model.nowMs,
 				timeZone: props.context.timeZone,
 				themeColors,
@@ -233,6 +233,7 @@ export const seededViewPage = (seed: Partial<ViewModel>) =>
 export const viewPageLayers = [
 	LiveDashboardBoard.layer,
 	DashboardBoardSnapshot.layer,
+	ReadDashboardShares.layer,
 	ReadSessionGrants.layer,
 	ReadThemeColors.layer,
 	LoadChartRuntime.layer,
