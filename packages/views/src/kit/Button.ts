@@ -28,6 +28,8 @@ export type ButtonOptions = VariantProps<typeof buttonVariants> &
 		isFloating?: boolean | undefined
 		/** A page's one call to action (onboarding's Create): a title-size semibold label. */
 		isProminent?: boolean | undefined
+		/** A popover trigger that keeps the strong fill while its popup is open. */
+		isOpenFilled?: boolean | undefined
 	}>
 
 // Every variant dims to the same 64% when disabled; a loading button stays solid so its spinner shows.
@@ -41,6 +43,7 @@ const buttonClasses = (
 			isFloating?: boolean | undefined
 			textSize?: "2xs" | undefined
 			isProminent?: boolean | undefined
+			isOpenFilled?: boolean | undefined
 		}>,
 ) =>
 	cn(
@@ -51,6 +54,7 @@ const buttonClasses = (
 			shape: options.shape,
 		}),
 		STATE_CLASSES,
+		options.isOpenFilled === true && "data-[popup-open]:bg-surface-strong",
 		options.className,
 		options.isProminent === true && "text-title font-semibold",
 		options.weight === "normal" && "font-normal",
