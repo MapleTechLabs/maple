@@ -280,3 +280,7 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["dialog-edit-window", { ...MAINTENANCE, open: "edit-window" }],
 	["dialog-silence", { ...SILENCES, open: "silence" }],
 ]
+
+/** The answers of one named state; a lab entry picks its items from them. */
+export const stateOf = (name: string): HubAnswers =>
+	HUB_STATES.find(([state]) => state === name)?.[1] ?? LOADED

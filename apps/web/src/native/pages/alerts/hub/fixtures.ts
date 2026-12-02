@@ -6,7 +6,9 @@ import { Effect, Layer, Option, Stream } from "effect"
 import { defaultDestinationForm, destinationToFormState } from "@maple/web-data/alerts/form-utils"
 import { rowToAlertDestinationDocument } from "@maple/web-data/collections/alerts"
 import { hubAt, NOW } from "../../../../page/kit/alert-test-rows"
-import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { Component } from "@effect/ui"
+import { seededHubPage } from "./HubPage"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { destinationFixtureLayer } from "../../../kit/destination-dialog/fixtures"
@@ -183,3 +185,18 @@ export const hubSeed = (answers: HubAnswers, nowMs = NOW): HubModel => ({
 	...openedOf(answers),
 	openings: answers.open === undefined ? 0 : 1,
 })
+
+/** The page on fixtures with the real app requests and a frozen clock, for the shell lab's island. */
+export const hubIslandFixturePage = (answers: HubAnswers) =>
+	seededHubPage(hubSeed(answers), { isClockFrozen: true }).pipe(
+		Component.provide([
+			destinationFixtureLayer({ form: defaultDestinationForm() }),
+			SupportedTimeZones.toLayer(() => Effect.succeed(LAB_ZONES)),
+			SaveMaintenanceWindow.toLayer(() => Effect.never),
+			hubFixtureData(answers),
+			hubFixtureWrites,
+			...appRequestsLayer,
+		]),
+	)
+
+const LAB_ZONES = ["Europe/Berlin", "Europe/London", "America/New_York", "Asia/Tokyo", "UTC"]

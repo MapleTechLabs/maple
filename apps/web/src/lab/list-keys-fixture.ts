@@ -2,14 +2,12 @@ import * as Policy from "@maple/domain/policy"
 import { V2Investigation } from "@maple/domain/http/v2"
 import { Array as Arr, Result, Schema } from "effect"
 import type { PageContext } from "../page/contract"
-import * as Hub from "../page/alerts/hub/update"
-import { Message as HubMessage } from "../page/alerts/hub/message"
 import * as Dashboards from "../page/dashboards/list/update"
 import { Message as DashboardsMessage } from "../page/dashboards/list/message"
 import type { ListDashboard } from "../page/dashboards/list/model"
 import * as Investigations from "../page/investigations/list/update"
 import { Message as InvestigationsMessage } from "../page/investigations/list/message"
-import { hubAt, incidentRow, NOW, ORG, ruleId, ruleRow, stateRow } from "../page/kit/alert-test-rows"
+import { NOW } from "../page/kit/alert-test-rows"
 import { VERDICT_LAB_CASES } from "./verdict-fixture"
 
 // `/lab/list-keys`: each list page's Model as its reads would leave it, over a handful of fixture rows.
@@ -93,33 +91,3 @@ export const dashboardsFixture = (context: PageContext) => {
 	])
 }
 
-const incident = (n: number, rule_name: string, fields: Parameters<typeof incidentRow>[0] = {}) =>
-	incidentRow({
-		id: `0199a003-0000-7000-8000-00000000000${n}`,
-		rule_id: ruleId(n),
-		incident_key: `rule-${n}:all`,
-		dedupe_key: `rule-${n}:all`,
-		rule_name,
-		...fields,
-	})
-
-export const alertsFixture = (context: PageContext) => {
-	const step = (model: Parameters<typeof Hub.update>[0], message: HubMessage) =>
-		Hub.update(model, message, context)
-	return fold(Hub.init(hubAt({}), context).model, step, () => [
-		HubMessage.ReadClock({ nowMs: NOW }),
-		HubMessage.UpdatedRules({ orgId: ORG, rows: Arr.map([1, 2, 3, 4], (n) => ruleRow(n)) }),
-		HubMessage.UpdatedRuleStates({ orgId: ORG, rows: Arr.map([1, 2, 3, 4], (n) => stateRow(n)) }),
-		HubMessage.UpdatedIncidents({
-			orgId: ORG,
-			rows: [
-				incident(1, "Payment p95 latency"),
-				incident(2, "Checkout p95 latency", { severity: "warning", last_observed_value: 912 }),
-				incident(3, "Search p95 latency", { severity: "warning", last_observed_value: 860 }),
-				incident(4, "Orders p95 latency", { hold_reason: "no_data" }),
-			],
-		}),
-		HubMessage.UpdatedDestinations({ orgId: ORG, rows: [] }),
-		HubMessage.CompletedFetchSession({ orgId: ORG, grants: Policy.grantsOf(["org:engineer"]) }),
-	])
-}

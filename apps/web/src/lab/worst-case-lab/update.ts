@@ -1,12 +1,8 @@
-import * as Policy from "@maple/domain/policy"
 import { Clock, Effect, Option, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import { replaceUrl } from "foldkit/navigation"
-import * as AlertsHub from "../../page/alerts/hub/update"
-import type { PageContext } from "../../page/contract"
 import { nextSort } from "../../page/kit/table-sort"
 import type { Resources } from "../../platform/resources"
-import { OrgId } from "@maple/domain"
 import * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
 import * as LogsStream from "@maple/views/ui/logs/logs-stream"
 import { foldLabToasts, initLabToasts } from "../toasts"
@@ -27,12 +23,6 @@ export const worstCaseFlags: Effect.Effect<Flags> = Effect.all({
 	),
 })
 
-/** The rules tab runs against a hub Model; its org is a fixture's, its admin rights on. */
-const LAB_CONTEXT: PageContext = {
-	orgId: Schema.decodeSync(OrgId)("org_lab_worst_case"),
-	pinnedNamespace: null,
-	timeZone: "UTC",
-}
 
 /** Replace the URL's `data` search with the mode. */
 export const ReplaceModeUrl = Command.define("ReplaceModeUrl", {
@@ -71,7 +61,6 @@ const boxes = (mode: WorstCaseMode) => {
 
 export const init = (flags: Flags): Return => {
 	const { commands, ...traceBoxes } = boxes(flags.mode)
-	const hub = AlertsHub.init({ _tag: "Alerts", search: {} }, LAB_CONTEXT).model
 	return {
 		model: {
 			mode: flags.mode,
@@ -80,7 +69,6 @@ export const init = (flags: Flags): Return => {
 			...traceBoxes,
 			hostSort: { key: "cpuPct", dir: "desc" },
 			hiddenSeries: [],
-			hub: { ...hub, grants: Policy.allPermissions, nowMs: flags.nowMs },
 			logs: LogsStream.init("wc-logs", logRows(flags.mode, flags.timeZone)),
 			attributes: AttributesPanel.init("wc-attributes"),
 			openTools: [],
@@ -90,16 +78,6 @@ export const init = (flags: Flags): Return => {
 	}
 }
 
-/** Only the rules tab's own state moves: the search, show-all, row menus and broken logos. */
-const isRulesLocal = (message: Message & { _tag: "GotRulesMessage" }): boolean => {
-	const inner = message.message
-	return (
-		inner._tag === "ChangedRulesQuery" ||
-		inner._tag === "ClickedShowAllRules" ||
-		inner._tag === "FailedLoadProviderLogo" ||
-		(inner._tag === "GotRowMenuMessage" && inner.message._tag !== "ClickedItem")
-	)
-}
 
 const toggled = (list: ReadonlyArray<string>, key: string): ReadonlyArray<string> =>
 	list.includes(key) ? Arr.filter(list, (entry) => entry !== key) : [...list, key]
@@ -161,17 +139,6 @@ export const update = (model: Model, message: Message): Return =>
 		ClickedHostSort: ({ key }) => ({
 			model: { ...model, hostSort: nextSort(model.hostSort, key, { stringKeys: ["hostName"] }) },
 		}),
-		// The row's selection, focus and picker handlers are no-ops.
-		GotRulesMessage: (got) => {
-			if (!isRulesLocal(got)) return { model }
-			const next = AlertsHub.update(model.hub, got.message, LAB_CONTEXT)
-			return {
-				model: { ...model, hub: next.model },
-				commands: Command.mapMessages(next.commands ?? [], (child) =>
-					Message.GotRulesMessage({ message: child }),
-				),
-			}
-		},
 		// A log click does nothing and the attribute card has no filters, so out-messages are dropped.
 		GotLogsMessage: ({ message: inner }) => {
 			const next = LogsStream.update(model.logs, inner)

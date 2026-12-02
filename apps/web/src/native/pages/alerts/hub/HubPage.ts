@@ -4,7 +4,7 @@
 import { Component, Subscription } from "@effect/ui"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { popupId } from "@maple/views/ui/overlay/popup-state"
-import { Clock, Duration, Effect, Stream } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Stream } from "effect"
 import { pollTicks } from "../../../../data/poll"
 import { listKeys } from "../../../../page/kit/list-keys"
 import { appRequestsLayer } from "../../../app-requests"
@@ -123,8 +123,18 @@ export { HubProps } from "./def"
 
 export const HubPageNoDeps = HubDef.make(hubPageImpl)
 
-/** The page entered with `seed` over its entry Model (a lab, parity or test state). */
-export const seededHubPage = (seed: Partial<HubModel>) =>
-	HubDef.make({ ...hubPageImpl, init: ($) => $.set({ ...ENTRY_MODEL, ...seed }) })
+/**
+ * The page entered with `seed` over its entry Model (a lab, parity or test state). A lab freezes
+ * the clock at the seed's: its fixtures are dated against it.
+ */
+export const seededHubPage = (seed: Partial<HubModel>, options: Readonly<{ isClockFrozen?: boolean }> = {}) =>
+	HubDef.make({
+		...hubPageImpl,
+		init: ($) => $.set({ ...ENTRY_MODEL, ...seed }),
+		subscriptions:
+			options.isClockFrozen === true
+				? ($) => Arr.filter(hubSubscriptions($), (subscription) => subscription !== clockTicks)
+				: hubSubscriptions,
+	})
 
 export const HubPage = HubPageNoDeps.pipe(Component.provide([...hubDataLayers, ...appRequestsLayer]))
