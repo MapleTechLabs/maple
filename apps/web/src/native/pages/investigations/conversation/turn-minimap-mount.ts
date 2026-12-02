@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Mount } from "@effect/ui"
-import { Effect, Queue, Stream, Array as Arr } from "effect"
+import { Effect, Queue, Schema, Stream, Array as Arr } from "effect"
 
 // The rail's DOM side: its width, which rows intersect the viewport, the pointer and keyboard
 // preview, and the jump itself (smooth, row at the top).
@@ -24,10 +24,12 @@ const scrollToRow = (viewport: Element | null, id: string): void => {
 }
 
 /** What the rail reports: its width, the rows in view, the turn the pointer or keys preview. */
-export type MinimapEvent =
-	| Readonly<{ _tag: "MeasuredMinimapRail"; width: number }>
-	| Readonly<{ _tag: "ChangedVisibleRows"; ids: ReadonlyArray<string> }>
-	| Readonly<{ _tag: "PreviewedTurn"; index: number | null }>
+export const MinimapEvent = Schema.Union([
+	Schema.TaggedStruct("MeasuredMinimapRail", { width: Schema.Number }),
+	Schema.TaggedStruct("ChangedVisibleRows", { ids: Schema.Array(Schema.String) }),
+	Schema.TaggedStruct("PreviewedTurn", { index: Schema.NullOr(Schema.Number) }),
+])
+export type MinimapEvent = typeof MinimapEvent.Type
 
 /** Wires the rail on `element`; returns its teardown. */
 export const attachMinimap = (element: Element, emit: (event: MinimapEvent) => void): (() => void) => {
