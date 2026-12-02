@@ -8,11 +8,7 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
-import {
-	DEFAULT_QUICK_START_STATE as DEFAULT_STATE,
-	QuickStartState,
-	resolveQuickStartStep,
-} from "../../../../page/onboarding/quick-start-state"
+import { QuickStartState, resolveQuickStartStep } from "../../../../page/onboarding/quick-start-state"
 import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
 import { ListBillingPlans } from "../../../queries/settings-billing"
 import {
@@ -40,7 +36,8 @@ import {
 } from "../../sources/connect/connect-fixtures"
 import { CONNECT_SOURCES } from "../../sources/connect/connect-states"
 import { ALL_ABSENT } from "../../integrations/hub-states"
-import { type State, STATES } from "./parity-states"
+import { PlansData } from "../../../../page/onboarding/pricing-cards"
+import STATE_FILE from "./__parity__/states.json"
 
 const ProbeProps = Schema.Struct({
 	state: QuickStartState,
@@ -131,36 +128,15 @@ const Probe = Html.component({
 	},
 })
 
-/** The Foldkit connect state as the native screen reads it. */
-const connectOf = ({ model }: State) => {
-	const { agent } = model.connect
-	return {
-		connect: {
-			testTrace: model.connect.testTrace,
-			presence: model.connect.presence,
-			connected: model.connect.connected,
-			setupTab: model.connect.setupTabs.selected,
-			packageTab: model.connect.packageTabs.selected,
-		},
-		keys: model.connect.keys,
-		agent: {
-			copyStatus: agent.copy.status,
-			generation: agent.copy.generation,
-			isMinting: agent.isMinting,
-			copiedPrompt: agent.copiedPrompt,
-			isCopyFailed: agent.isCopyFailed,
-			isPromptShown: agent.isPromptShown,
-			isTrackingUnavailable: agent.isTrackingUnavailable,
-			run: agent.run,
-			isRunMissing: agent.isRunMissing,
-			arm: agent.arm,
-		},
-		live: model.live,
-		invited: model.team.invited.length,
-		team: model.team,
-		isDrawerOpen: model.drawer !== null,
-	}
-}
+/**
+ * Each state as the native screen's props and the catalog read its plan cards get, frozen from the
+ * Foldkit screen's Models (`__parity__/states.json`) when that screen was deleted.
+ */
+const StateFile = Schema.Array(
+	Schema.Struct({ name: Schema.String, props: ProbeProps, plans: PlansData.schema }),
+)
+const STATES = Schema.decodeUnknownSync(StateFile)(STATE_FILE)
+type State = (typeof STATES)[number]
 
 /**
  * The states the native screen is held to: all of them. `connect-drawer-open` draws the native
@@ -198,21 +174,11 @@ const PORTED = new Set([
 const native = (state: State) =>
 	componentHtml(
 		Probe,
-		{
-			state: state.model.state ?? DEFAULT_STATE,
-			needsRegion: state.needsRegion,
-			hasPlan: state.hasPlan,
-			region: state.model.region,
-			languageQuery: state.model.languageQuery,
-			orgName: state.orgName,
-			isCustomerLoading: state.isCustomerLoading,
-			offer: state.offer,
-			...connectOf(state),
-		},
+		state.props,
 		Layer.mergeAll(
 			// The catalog the state's cards hold, or a read still out.
 			ListBillingPlans.toLayer(() =>
-				AsyncData.match(state.model.pricing.plans, {
+				AsyncData.match(state.plans, {
 					onIdle: () => Effect.never,
 					onLoading: () => Effect.never,
 					onRefreshing: (response) => Effect.succeed(response.plans),

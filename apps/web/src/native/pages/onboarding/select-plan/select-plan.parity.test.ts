@@ -6,12 +6,10 @@
 import { Html } from "@effect/ui/html"
 import { CatalogPlan } from "@maple/domain/http"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
-import { AsyncData, Submodel } from "foldkit"
+import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
-import * as Onboarding from "../../../../page/onboarding"
-import * as Foldkit from "../../../../page/onboarding/select-plan"
 import { hasLapsedPlan } from "../../../../page/kit/billing/plan-gating"
 import { ListBillingPlans } from "../../../queries/settings-billing"
 import {
@@ -26,18 +24,6 @@ import { PricingCardsView } from "../pricing/PricingCardsView"
 import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
 import { type State, STATES } from "./parity-states"
 import { SelectPlanPageNoDeps, SelectPlanView } from "./SelectPlanPage"
-
-const foldkit = (state: State) =>
-	foldkitHtml<Onboarding.Message>((h) =>
-		h.submodel({
-			slotId: "onboarding:SelectPlan",
-			model: state.model,
-			view: Submodel.defineView<Foldkit.Model, Foldkit.Message>((model, inner) =>
-				Foldkit.view(inner, model, state.customer),
-			),
-			toParentMessage: Onboarding.toSelectPlan,
-		}),
-	)
 
 const CatalogState = Schema.Union([
 	Schema.TaggedStruct("Loading", {}),
@@ -94,14 +80,6 @@ export const noRequests = Layer.mergeAll(
 )
 
 describe("select plan parity", () => {
-	it("the Foldkit screen draws each state's baseline", async () => {
-		await Promise.all(
-			Arr.map(STATES, async (state) =>
-				expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
-			),
-		)
-	})
-
 	it("the Effect UI screen draws each state's baseline", async () => {
 		await Promise.all(
 			Arr.map(STATES, async (state) =>

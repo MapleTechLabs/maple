@@ -4,7 +4,7 @@ import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option } from "effect"
 import type { NativePageEntry } from "../native/root/pages"
 import type { AppRoute } from "../route"
-import type { ShellClerk } from "../shell"
+import type { ShellClerk } from "../native/root/shell/state"
 import type { LabEntry } from "./define"
 import { type LabData, type ShellLabState, shellLabHref } from "./lab-state"
 

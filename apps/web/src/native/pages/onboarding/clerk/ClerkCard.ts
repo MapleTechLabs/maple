@@ -8,11 +8,7 @@
 import { Component, Mount } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Effect, Schema } from "effect"
-import {
-	ClerkComponent,
-	mountClerkComponent,
-	unmountClerkComponent,
-} from "../../../../page/onboarding/clerk-card"
+import { ClerkComponent, mountClerkComponent, unmountClerkComponent } from "./clerk-mount"
 import { AccountLayout } from "../../../kit/AccountLayout"
 
 /** clerk-js mounts its card into the node (`mountSignIn`, `mountSignUp`, the task cards) and unmounts it as the node goes. */

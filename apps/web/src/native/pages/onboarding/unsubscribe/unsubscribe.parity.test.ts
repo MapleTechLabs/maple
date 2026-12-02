@@ -2,10 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML is held to the baseline the Foldkit unsubscribe view draws (`__parity__/<state>.html`).
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Foldkit from "../../../../page/onboarding/unsubscribe"
 import { UnsubscribeEmail, UnsubscribeMessage, UnsubscribeState } from "./messages"
 import { UnsubscribeModel, UnsubscribePageNoDeps, UnsubscribeView } from "./UnsubscribePage"
 
@@ -28,19 +27,6 @@ const STATES: ReadonlyArray<State> = [
 	{ name: "done", token: "digest.abc", state: "done" },
 ]
 
-const foldkitModel = (state: State): Foldkit.Model => ({
-	_tag: "Unsubscribe",
-	token: state.token,
-	state:
-		state.state === "idle"
-			? Foldkit.State.Idle()
-			: state.state === "pending"
-				? Foldkit.State.Pending()
-				: state.state === "done"
-					? Foldkit.State.Done()
-					: Foldkit.State.Failed({ message: FAILURE }),
-})
-
 const nativeModel = (state: State): UnsubscribeModel => ({
 	token: state.token,
 	state:
@@ -52,8 +38,6 @@ const nativeModel = (state: State): UnsubscribeModel => ({
 					? UnsubscribeState.Done()
 					: UnsubscribeState.Failed({ message: FAILURE }),
 })
-
-const foldkit = (state: State) => foldkitHtml<Foldkit.Message>((h) => Foldkit.view(h, foldkitModel(state)))
 
 const UnsubscribeProbe = Html.component({
 	name: "UnsubscribeProbe",
@@ -69,14 +53,6 @@ const UnsubscribeProbe = Html.component({
 const noRequest = UnsubscribeEmail.toLayer(() => Effect.never)
 
 describe("unsubscribe parity", () => {
-	it("the Foldkit view draws each state's baseline", async () => {
-		await Promise.all(
-			Arr.map(STATES, async (state) =>
-				expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
-			),
-		)
-	})
-
 	it("the Effect UI screen draws each state's baseline", async () => {
 		await Promise.all(
 			Arr.map(STATES, async (state) =>

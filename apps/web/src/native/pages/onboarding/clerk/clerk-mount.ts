@@ -1,13 +1,10 @@
-import { clerkAuthCardAppearance } from "../../platform/clerk-appearance"
-import { clearAdClickCookies, readAdClick } from "../../platform/ad-click"
 import { Effect, Option, Schema } from "effect"
-import { Mount } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { Message } from "./index"
+import { clearAdClickCookies, readAdClick } from "../../../../platform/ad-click"
+import { clerkAuthCardAppearance } from "../../../../platform/clerk-appearance"
 
-// A `data-clerk-component` node that clerk-js mounts its
-// prebuilt card into (`mountSignIn` / `mountSignUp`), unmounted when the node goes. The task cards
-// (`mountTaskResetPassword` / `mountTaskSetupMFA`) finish a pending session, then go to `redirectUrlComplete`.
+// A `data-clerk-component` node that clerk-js mounts its prebuilt card into (`mountSignIn` /
+// `mountSignUp`), unmounted when the node goes. The task cards (`mountTaskResetPassword` /
+// `mountTaskSetupMFA`) finish a pending session, then go to `redirectUrlComplete`.
 
 export const ClerkComponent = Schema.Literals(["SignIn", "SignUp", "TaskResetPassword", "TaskSetupMFA"])
 export type ClerkComponent = typeof ClerkComponent.Type
@@ -52,22 +49,3 @@ export const unmountClerkComponent = (element: Element, component: ClerkComponen
 		else if (component === "TaskResetPassword") clerk.unmountTaskResetPassword(element)
 		else clerk.unmountTaskSetupMFA(element)
 	})
-
-export const MountClerkCard = Mount.define("MountClerkCard", {
-	args: { component: ClerkComponent, forceRedirectUrl: Schema.NullOr(Schema.String) },
-	messages: [Message.CompletedMountClerkCard],
-	execute: ({ element, component, forceRedirectUrl }) =>
-		Effect.acquireRelease(mountClerkComponent(element, component, forceRedirectUrl), () =>
-			unmountClerkComponent(element, component),
-		).pipe(Effect.as(Message.CompletedMountClerkCard())),
-})
-
-export const clerkCard = (
-	h: HtmlBuilder<Message>,
-	component: ClerkComponent,
-	forceRedirectUrl: string | null,
-): Html =>
-	h.div([
-		h.DataAttribute("clerk-component", component),
-		h.OnMount(MountClerkCard({ component, forceRedirectUrl })),
-	])

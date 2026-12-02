@@ -1,10 +1,9 @@
-import { Effect, Layer, Queue, Ref, Result, Schema, Stream } from "effect"
+import { Effect, Layer, Queue, Ref, Schema, Stream } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import { describe, expect, test } from "vitest"
 import type { Presence } from "../../data/poll"
-import * as QuickStart from "./quick-start"
 import {
 	closeConnect,
 	ConnectMessage,
@@ -16,7 +15,6 @@ import {
 	updateConnect,
 } from "./quick-start-connect"
 import { ingestUrl } from "../../platform/ingest-url"
-import { DEFAULT_QUICK_START_STATE } from "./quick-start-state"
 import { labAgentRun } from "../../lab/onboarding-agent-fixture"
 
 const { onboardingConnectPoll, onboardingAgentRunPoll } = connectSubscriptions
@@ -127,33 +125,6 @@ describe("onboarding connect poll", () => {
 				expect(updateConnect(closed, ConnectMessage.ElapsedPoll(), "org_1", []).commands).toEqual([])
 			}),
 		))
-
-	test("going back from the live screen to the connect step keeps the one poll running", () => {
-		const atConnect: QuickStart.Model = {
-			...QuickStart.init("maple-onboarding-v6-org_1", false, false, "/", "org_1").model,
-			state: {
-				...DEFAULT_QUICK_START_STATE,
-				activeStep: "connect",
-				completedSteps: { stack: true },
-				stack: { languages: ["nodejs"], platforms: ["cloudflare"] },
-			},
-		}
-		const update = (model: QuickStart.Model, message: QuickStart.Message) =>
-			QuickStart.update(model, message, true).model
-		const live = update(atConnect, QuickStart.Message.ClickedContinue({ step: "connect" }))
-		// One update closes and reopens the step: the poll's dependencies hold, so foldkit keeps its stream.
-		const back = update(live, QuickStart.Message.ClickedBack({ to: "connect" }))
-		expect(onboardingConnectPoll.modelToDependencies(live.connect)).toEqual({ isActive: true })
-		expect(onboardingConnectPoll.modelToDependencies(back.connect)).toEqual({ isActive: true })
-		// A read that lands schedules no poll of its own beside the subscription's.
-		const loaded = updateConnect(
-			back.connect,
-			ConnectMessage.LoadedPresence({ result: Result.succeed({}) }),
-			"org_1",
-			["cloudflare"],
-		)
-		expect(loaded.commands).toEqual([])
-	})
 })
 
 describe("send test trace request", () => {

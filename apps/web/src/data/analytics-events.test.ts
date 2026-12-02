@@ -6,8 +6,6 @@ import type { PageContext } from "../native/page-context"
 import { Message as IntegrationsMessage } from "../page/integrations/message"
 import { init as initIntegrations, update as updateIntegrations } from "../page/integrations/update"
 import * as PricingCards from "../page/onboarding/pricing-cards"
-import * as QuickStart from "../page/onboarding/quick-start"
-import { DEFAULT_QUICK_START_STATE } from "../page/onboarding/quick-start-state"
 import { loadingTeam, TeamMessage, updateTeam } from "../page/onboarding/quick-start-team"
 import type { ClerkSnapshot } from "../platform/clerk"
 import { identityOf, isSameIdentity } from "../platform/session-identity"
@@ -45,25 +43,6 @@ describe("product events", () => {
 			context,
 		)
 		expect(tracked(failed, "TrackIntegrationConnected")).toBeUndefined()
-	})
-
-	test("a completed quick-start step is onboarding_step_completed", () => {
-		const loaded = {
-			...QuickStart.init("maple-onboarding-v6-org_1").model,
-			state: DEFAULT_QUICK_START_STATE,
-		}
-		const picked = QuickStart.update(
-			loaded,
-			QuickStart.Message.ToggledLanguage({ language: "nodejs" }),
-			true,
-		)
-		expect(tracked(picked, "TrackOnboardingStepCompleted")).toBeUndefined()
-		const next = QuickStart.update(
-			picked.model,
-			QuickStart.Message.ClickedContinue({ step: "stack" }),
-			true,
-		)
-		expect(tracked(next, "TrackOnboardingStepCompleted")).toEqual({ step: "stack" })
 	})
 
 	test("a checkout return that times out is plan_checkout_returned, unconfirmed", () => {
