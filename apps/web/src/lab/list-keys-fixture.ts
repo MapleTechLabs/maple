@@ -1,14 +1,10 @@
 import * as Policy from "@maple/domain/policy"
-import { V2Investigation } from "@maple/domain/http/v2"
-import { Array as Arr, Result, Schema } from "effect"
+import { Array as Arr } from "effect"
 import type { PageContext } from "../page/contract"
 import * as Dashboards from "../page/dashboards/list/update"
 import { Message as DashboardsMessage } from "../page/dashboards/list/message"
 import type { ListDashboard } from "../page/dashboards/list/model"
-import * as Investigations from "../page/investigations/list/update"
-import { Message as InvestigationsMessage } from "../page/investigations/list/message"
 import { NOW } from "../page/kit/alert-test-rows"
-import { VERDICT_LAB_CASES } from "./verdict-fixture"
 
 // `/lab/list-keys`: each list page's Model as its reads would leave it, over a handful of fixture rows.
 
@@ -18,43 +14,6 @@ const fold = <Model, Message>(
 	update: (model: Model, message: Message) => { readonly model: Model },
 	messages: (model: Model) => ReadonlyArray<Message>,
 ): Model => Arr.reduce(messages(entered), entered, (model, message) => update(model, message).model)
-
-const BASE_INVESTIGATION = Arr.getUnsafe(VERDICT_LAB_CASES, 0).investigation
-const decodeInvestigationId = Schema.decodeSync(V2Investigation.fields.id)
-
-/** A diagnosed investigation; a later `minute` lists it higher. */
-const investigation = (n: number, title: string, minute: number): V2Investigation => ({
-	...BASE_INVESTIGATION,
-	id: decodeInvestigationId(`${n}${n}${n}${n}${n}${n}${n}${n}-1111-4111-8111-111111111111`),
-	snapshot: { ...BASE_INVESTIGATION.snapshot, title },
-	updated_at: `2026-10-01T11:${minute}:00.000Z`,
-})
-
-const INVESTIGATIONS = [
-	investigation(4, "TimeoutError: payment capture exceeded 30s", 52),
-	investigation(5, "Checkout p95 latency doubled after deploy 4f2c1a", 41),
-	investigation(6, "Search index lag over 5 minutes", 30),
-	investigation(7, "Export job retries exhausted", 18),
-]
-
-export const investigationsFixture = (context: PageContext) => {
-	const step = (model: Parameters<typeof Investigations.update>[0], message: InvestigationsMessage) =>
-		Investigations.update(model, message, context)
-	return fold(Investigations.init({ search: {} }, context).model, step, (model) => [
-		InvestigationsMessage.ReadClock({ nowMs: NOW }),
-		InvestigationsMessage.CompletedReadGrants({
-			orgId: context.orgId,
-			grants: Policy.grantsOf(["org:engineer"]),
-		}),
-		InvestigationsMessage.CompletedFetchFirstPage({
-			key: model.firstPage.key ?? "",
-			result: Result.succeed({ data: INVESTIGATIONS, hasMore: false, nextCursor: null }),
-		}),
-		InvestigationsMessage.CompletedLoadSignalPresence({
-			result: Result.succeed({ traces: { status: "present", lastSeenMs: null } }),
-		}),
-	])
-}
 
 const dashboard = (id: string, name: string, description: string, day: number): ListDashboard => ({
 	id,

@@ -8,24 +8,19 @@ import { Model as DashboardsModel } from "../page/dashboards/list/model"
 import { subscriptions as dashboardsSubscriptions } from "../page/dashboards/list/subscription"
 import { update as dashboardsUpdate } from "../page/dashboards/list/update"
 import { view as dashboardsView } from "../page/dashboards/list/view"
-import { Message as InvestigationsMessage } from "../page/investigations/list/message"
-import { Model as InvestigationsModel } from "../page/investigations/list/model"
-import { subscriptions as investigationsSubscriptions } from "../page/investigations/list/subscription"
-import { update as investigationsUpdate } from "../page/investigations/list/update"
-import { view as investigationsView } from "../page/investigations/list/view"
 import type { PageContext } from "../page/contract"
 import { ORG } from "../page/kit/alert-test-rows"
 import type { Resources } from "../platform/resources"
 import { readEffectiveTimeZone } from "../platform/time-zone"
-import { dashboardsFixture, investigationsFixture } from "./list-keys-fixture"
+import { dashboardsFixture } from "./list-keys-fixture"
 
-// `/lab/list-keys`: the list pages that take the row keys (J / K / arrows, Enter, Escape), each
-// mounted over fixture rows with its own key subscription. `?page=` picks one: investigations,
-// dashboards; the alerts Inbox's keys are in `/lab/alerts-hub`, the services and metrics tables' in
-// `/lab/services` and `/lab/metrics?item=table`.
+// `/lab/list-keys`: the dashboards list over fixture rows with its own key subscription (J / K /
+// arrows, Enter, Escape). The investigations list is native (`/lab/investigations`), the alerts
+// Inbox's keys are in `/lab/alerts-hub`, the services and metrics tables' in `/lab/services` and
+// `/lab/metrics?item=table`.
 // Reads, writes and URL changes are dropped, so Enter and the filters go nowhere here.
 
-export const LabPage = Schema.Literals(["investigations", "dashboards"])
+export const LabPage = Schema.Literals(["dashboards"])
 export type LabPage = typeof LabPage.Type
 
 export const Flags = Schema.Struct({ page: LabPage, timeZone: Schema.String })
@@ -34,7 +29,7 @@ export type Flags = typeof Flags.Type
 export const flags: Effect.Effect<Flags> = Effect.map(readEffectiveTimeZone, (timeZone) => ({
 	page: Option.getOrElse(
 		Schema.decodeUnknownOption(LabPage)(new URLSearchParams(window.location.search).get("page")),
-		(): LabPage => "investigations",
+		(): LabPage => "dashboards",
 	),
 	timeZone,
 }))
@@ -42,7 +37,6 @@ export const flags: Effect.Effect<Flags> = Effect.map(readEffectiveTimeZone, (ti
 export const Model = Schema.Struct({
 	page: LabPage,
 	timeZone: Schema.String,
-	investigations: InvestigationsModel,
 	dashboards: DashboardsModel,
 })
 export type Model = typeof Model.Type
@@ -51,7 +45,6 @@ export type Model = typeof Model.Type
 const DashboardsMessageValue = Schema.declare(Schema.is(DashboardsMessage))
 
 export const Message = defineMessageUnion({
-	GotInvestigationsMessage: { message: InvestigationsMessage },
 	GotDashboardsMessage: { message: DashboardsMessageValue },
 })
 export type Message = typeof Message.Type
@@ -74,7 +67,6 @@ const keepLocal = <M, Lifted>(
 		lift,
 	)
 
-const toInvestigations = (message: InvestigationsMessage) => Message.GotInvestigationsMessage({ message })
 const toDashboards = (message: DashboardsMessage) => Message.GotDashboardsMessage({ message })
 
 export const init = (flags: Flags): Return => {
@@ -83,7 +75,6 @@ export const init = (flags: Flags): Return => {
 		model: {
 			page: flags.page,
 			timeZone: flags.timeZone,
-			investigations: investigationsFixture(context),
 			dashboards: dashboardsFixture(context),
 		},
 	}
@@ -92,13 +83,6 @@ export const init = (flags: Flags): Return => {
 export const update = (model: Model, message: Message): Return => {
 	const context = contextOf(model.timeZone)
 	return Message.match<Return>(message, {
-		GotInvestigationsMessage: ({ message: inner }) => {
-			const next = investigationsUpdate(model.investigations, inner, context)
-			return {
-				model: { ...model, investigations: next.model },
-				commands: keepLocal(next.commands, toInvestigations),
-			}
-		},
 		GotDashboardsMessage: ({ message: inner }) => {
 			const next = dashboardsUpdate(model.dashboards, inner, context)
 			return {
@@ -110,7 +94,6 @@ export const update = (model: Model, message: Message): Return => {
 }
 
 const LABEL = {
-	investigations: "Investigations",
 	dashboards: "Dashboards",
 } satisfies Record<LabPage, string>
 
@@ -122,14 +105,6 @@ export const currentPath = (model: Model): string => `/${model.page}`
 export const view = (model: Model, h: HtmlBuilder<Message>): Html => {
 	const viewInputs = { context: contextOf(model.timeZone) }
 	switch (model.page) {
-		case "investigations":
-			return h.submodel({
-				slotId: "lab-list-keys-investigations",
-				model: model.investigations,
-				view: investigationsView,
-				viewInputs,
-				toParentMessage: toInvestigations,
-			})
 		case "dashboards":
 			return h.submodel({
 				slotId: "lab-list-keys-dashboards",
@@ -149,10 +124,6 @@ const shown = <PageModel>(model: Model, page: LabPage, pageModel: PageModel) =>
 
 /** Only each page's key stream: its live collections have nothing to sync here. */
 export const subscriptions = Subscription.aggregate<Model, Message, Resources>()(
-	Subscription.lift({ investigationsKeys: investigationsSubscriptions.listKeys })<Model, Message>({
-		read: (model) => shown(model, "investigations", model.investigations),
-		toParentMessage: toInvestigations,
-	}),
 	Subscription.lift({ dashboardsKeys: dashboardsSubscriptions.listKeys })<Model, Message>({
 		read: (model) => shown(model, "dashboards", model.dashboards),
 		toParentMessage: toDashboards,

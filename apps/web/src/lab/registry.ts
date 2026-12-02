@@ -73,7 +73,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/list-keys",
 		title: "List keys",
 		description:
-			"The investigations and dashboards lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=investigations|dashboards`; the alerts Inbox is `/lab/alerts-hub`, the services table `/lab/services`, the metrics table `/lab/metrics?item=table`).",
+			"The dashboards list over fixture rows, taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (the investigations list is `/lab/investigations`, the alerts Inbox `/lab/alerts-hub`, the services table `/lab/services`, the metrics table `/lab/metrics?item=table`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -426,6 +426,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "MCP",
 		description:
 			"The MCP page (Effect UI) beside the settings nav, one state at a time (`?item=`): loaded, loading, failed, empty, the revoke confirm, the create-key dialog and a created key in the snippets.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/investigations",
+		title: "Investigations",
+		description:
+			"The `/investigations` list (Effect UI) inside the real shell, one state at a time (`?item=`): loaded, history, the first run with and without traces, the card gate, an analyst, the paused triage budget, more pages, a filtered empty, loading and failed, over demo or worst-case fixtures (`?data=worst`). The list keys work on the loaded states.",
 		kind: "lab",
 		session: "none",
 	},

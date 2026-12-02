@@ -48,7 +48,7 @@ const shown = (options: Options) =>
 		const rows = options.rows ?? LIST_ROWS
 		s.loaded("pages", FIRST, listPage(rows))
 		// The rows' click stream runs while the list shows.
-		if (rows.length > 0) s.expectMount(MountInvestigationRows)
+		if (rows.length > 0) s.expectMount(MountInvestigationRows({}))
 		return s
 	})
 
