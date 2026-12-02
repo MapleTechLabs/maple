@@ -14,18 +14,15 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import { modifyFields } from "foldkit/struct"
 import * as Chart from "@maple/views/charts/chart"
-import {
-	ChartRuntime,
-	ChartRuntimeMessage,
-	isChartRuntimeReady,
-	LoadChartRuntime,
-} from "@maple/views/charts/chart-runtime"
+import { ChartRuntime, ChartRuntimeMessage, isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
+import { LoadChartRuntime } from "@maple/views/charts/foldkit/chart-runtime"
 import * as AreaChart from "@maple/views/charts/area-chart"
 import * as BarChart from "@maple/views/charts/bar-chart"
 import * as HeatmapChart from "@maple/views/charts/heatmap-chart"
 import * as HistogramChart from "@maple/views/charts/histogram-chart"
 import * as PieChart from "@maple/views/charts/pie-chart"
-import { ResolveThemeColors, ThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
+import { ThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
+import { ResolveThemeColors } from "@maple/views/charts/foldkit/theme-colors"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { emptyMetricsGrid } from "../charts/empty-metrics-grid"
 import { inlineCode } from "@maple/views/ui/inline-code"
