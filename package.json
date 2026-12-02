@@ -95,6 +95,7 @@
 		"oxfmt": "^0.80.0",
 		"oxlint": "1.95.0",
 		"oxlint-tsgolint": "7.0.2009",
+		"playwright-core": "1.65.1",
 		"portless": "^0.18.1",
 		"tsrs": "7.1.0-beta.tsrs5",
 		"turbo": "^2.11.13",
