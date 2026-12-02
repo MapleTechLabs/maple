@@ -11,6 +11,7 @@ import type { IntegrationId } from "../../../../page/integrations/catalog"
 import { mountChatCard } from "../providers/chat"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
+import { mountRailwayCard, railwayCardLayers } from "../providers/railway"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
 import {
 	mountSearchConsoleCard,
@@ -23,6 +24,7 @@ import type { ProviderCardEvent, ProviderCardProps } from "./provider-card"
 
 export const PROVIDER_CARDS = {
 	chat: mountChatCard,
+	railway: mountRailwayCard,
 	linear: mountLinearCard,
 	fleet: mountFleetCard,
 	"google-search-console": mountSearchConsoleCard,
@@ -37,6 +39,7 @@ export const providerCardLayers = [
 	PrimeSearchConsole.layer,
 	RetrySearchConsoleSites.layer,
 	...chatCardLayers,
+	...railwayCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
