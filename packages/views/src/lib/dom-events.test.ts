@@ -1,4 +1,4 @@
-import { Effect, Fiber, Option, Stream } from "effect"
+import { Array as Arr, Effect, Fiber, Option, Stream } from "effect"
 import { describe, expect, test } from "vitest"
 import { eventsFilterMap, eventsFilterMapPreventDefault } from "./dom-events"
 
@@ -78,5 +78,72 @@ describe("DOM event streams", () => {
 		)
 		ping(target, "ping")
 		expect(calls).toBe(2)
+	})
+
+	test("a cancel in the mapper is seen by the code that dispatched", async () => {
+		const target = new EventTarget()
+		const results: Array<boolean> = []
+		await collect(
+			eventsFilterMap({
+				target,
+				type: "click",
+				filterMapEvent: (event) => {
+					event.preventDefault()
+					return Option.some(event.type)
+				},
+			}),
+			() => {
+				results.push(target.dispatchEvent(new Event("click", { cancelable: true })))
+				results.push(target.dispatchEvent(new Event("click", { cancelable: true })))
+			},
+		)
+		expect(results).toEqual([false, false])
+	})
+
+	test("the same cancel in a stage after Stream.fromEventListener comes after the dispatch", async () => {
+		const target = new EventTarget()
+		const results: Array<boolean> = []
+		const events: Array<Event> = []
+		await collect(
+			Stream.fromEventListener<Event>(target, "click").pipe(
+				Stream.map((event) => {
+					// oxlint-disable-next-line maple/no-late-event-cancel -- the late form this test proves wrong
+					event.preventDefault()
+					return event.type
+				}),
+			),
+			() => {
+				const event = new Event("click", { cancelable: true })
+				events.push(event, new Event("click", { cancelable: true }))
+				results.push(target.dispatchEvent(event))
+				results.push(event.defaultPrevented)
+				target.dispatchEvent(events[1] ?? event)
+			},
+		)
+		// The dispatch reported "not cancelled"; the cancel landed later, once the consumer ran.
+		expect(results).toEqual([true, false])
+		expect(Arr.map(events, (event) => event.defaultPrevented)).toEqual([true, true])
+	})
+
+	test("a capture-phase stopImmediatePropagation keeps the event from later listeners", async () => {
+		const target = new EventTarget()
+		const heard: Array<string> = []
+		await collect(
+			eventsFilterMap({
+				target,
+				type: "click",
+				options: { capture: true },
+				filterMapEvent: (event) => {
+					event.stopImmediatePropagation()
+					return Option.some(event.type)
+				},
+			}),
+			() => {
+				target.addEventListener("click", () => heard.push("after"))
+				ping(target, "click")
+				ping(target, "click")
+			},
+		)
+		expect(heard).toEqual([])
 	})
 })
