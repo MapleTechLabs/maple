@@ -7,7 +7,6 @@ import { Button } from "@maple/views/kit/Button"
 import { FieldError } from "@maple/views/kit/Field"
 import { HStack } from "@maple/views/kit/Stack"
 import { Schema } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { SwitchRow } from "../../../kit/SwitchRow"
@@ -20,6 +19,7 @@ import {
 	ReadAccountUser,
 	stateFor,
 	successToast,
+	userOf,
 } from "./shared"
 import type { AccountUser } from "./user"
 
@@ -101,9 +101,6 @@ export const PasswordTabDef = Html.component({
 
 type H = Html.H<PasswordMessage>
 type Impl = Parameters<typeof PasswordTabDef.make>[0]
-
-export const userOf = (queries: { readonly user: AsyncResult.AsyncResult<AccountUser | null, never> }) =>
-	AsyncResult.isSuccess(queries.user) ? queries.user.value : null
 
 const PasswordInput = (
 	h: H,

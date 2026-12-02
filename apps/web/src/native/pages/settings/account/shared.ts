@@ -5,6 +5,7 @@ import { Query } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Field, FieldInput, FieldLabel, type FieldIds, type FieldState } from "@maple/views/kit/Field"
 import { Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import type { View } from "@effect/ui"
 import { REVERIFICATION_CANCELLED } from "../../../../platform/clerk"
 import { ShowToast } from "../../../app-requests"
@@ -74,3 +75,7 @@ export const successToast = (title: string, description = "") =>
 /** Clerk's failure text as an error toast; a dismissed re-verification challenge is not an error. */
 export const failureToasts = (error: string) =>
 	error === REVERIFICATION_CANCELLED ? [] : [ShowToast.make({ type: "error", title: error, description: "" })]
+
+/** The user once read; `null` until then, and signed out. */
+export const userOf = (queries: { readonly user: AsyncResult.AsyncResult<AccountUser | null, never> }) =>
+	AsyncResult.isSuccess(queries.user) ? queries.user.value : null
