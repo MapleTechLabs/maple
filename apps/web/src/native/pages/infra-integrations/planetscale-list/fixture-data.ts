@@ -2,7 +2,7 @@
 import { OrgId } from "@maple/domain"
 import type { V2PlanetScaleDatabase } from "@maple/domain/http/v2"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import type {
 	DatabaseList,
 	DatabaseStat,
@@ -58,7 +58,7 @@ export const database = (
 	state,
 	region,
 	plan: "scaler_pro",
-	branches: branches.map((branch, index) => ({
+	branches: Arr.map(branches, (branch, index) => ({
 		id: `branch/${name}-${branch}`,
 		name: branch,
 		production: index === 0,
