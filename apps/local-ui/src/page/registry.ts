@@ -17,11 +17,11 @@ import {
 	NativeErrorsPage,
 	NativeMetricsPage,
 	NativeMetricDetailPage,
+	NativeServicesPage,
 } from "../native/pages"
 import type { PageViewInputs } from "./kit/inputs"
 import * as ServiceDetail from "./service-detail"
 import * as ServiceMap from "./service-map"
-import * as Services from "./services"
 import * as TraceDetail from "./trace-detail"
 import * as Traces from "./traces"
 
@@ -37,7 +37,6 @@ export const PageModel = Schema.Union([
 	Traces.Model,
 	TraceDetail.Model,
 	NativeIslandModel,
-	Services.Model,
 	ServiceDetail.Model,
 	ServiceMap.Model,
 	PlaceholderPage,
@@ -48,7 +47,6 @@ export const PageMessage = defineMessageUnion({
 	GotTracesMessage: { message: Traces.Message },
 	GotTraceDetailMessage: { message: TraceDetail.Message },
 	GotNativeMessage: { message: NativeIslandMessage },
-	GotServicesMessage: { message: Services.Message },
 	GotServiceDetailMessage: { message: ServiceDetail.Message },
 	GotServiceMapMessage: { message: ServiceMap.Message },
 })
@@ -75,7 +73,6 @@ const lift = <M>(
 const toTraces = (message: Traces.Message) => PageMessage.GotTracesMessage({ message })
 const toTraceDetail = (message: TraceDetail.Message) => PageMessage.GotTraceDetailMessage({ message })
 const toNative = (message: NativeIslandMessage) => PageMessage.GotNativeMessage({ message })
-const toServices = (message: Services.Message) => PageMessage.GotServicesMessage({ message })
 const toServiceDetail = (message: ServiceDetail.Message) => PageMessage.GotServiceDetailMessage({ message })
 const toServiceMap = (message: ServiceMap.Message) => PageMessage.GotServiceMapMessage({ message })
 
@@ -86,7 +83,7 @@ export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 		Logs: () => lift(NativeLogsPage.init("logs"), toNative),
 		Metrics: () => lift(NativeMetricsPage.init("metrics"), toNative),
 		MetricDetail: ({ metricName }) => lift(NativeMetricDetailPage.init(metricName), toNative),
-		Services: () => lift(Services.init(context), toServices),
+		Services: () => lift(NativeServicesPage.init("services"), toNative),
 		ServiceDetail: ({ serviceName }) => lift(ServiceDetail.init(context, serviceName), toServiceDetail),
 		ServiceMap: () => lift(ServiceMap.init(context), toServiceMap),
 		Errors: () => lift(NativeErrorsPage.init("errors"), toNative),
@@ -107,8 +104,6 @@ export const updatePage = (page: PageModel, message: PageMessage, context: PageC
 				: unchanged,
 		GotNativeMessage: ({ message: m }) =>
 			page._tag === "NativePage" ? lift(updateNativePage(page, m), toNative) : unchanged,
-		GotServicesMessage: ({ message: m }) =>
-			page._tag === "ServicesPage" ? lift(Services.update(page, m, context), toServices) : unchanged,
 		GotServiceDetailMessage: ({ message: m }) =>
 			page._tag === "ServiceDetailPage"
 				? lift(ServiceDetail.update(page, m, context), toServiceDetail)
@@ -135,12 +130,6 @@ export const refreshPage = (page: PageModel, context: PageContext): PageReturn =
 			PageMessage.GotTraceDetailMessage({ message: TraceDetail.Message.ClickedRefresh() }),
 			context,
 		)
-	if (page._tag === "ServicesPage")
-		return updatePage(
-			page,
-			PageMessage.GotServicesMessage({ message: Services.Message.ClickedRefresh() }),
-			context,
-		)
 	if (page._tag === "ServiceDetailPage")
 		return updatePage(
 			page,
@@ -161,7 +150,6 @@ export const locationChanged = (page: PageModel, context: PageContext): PageRetu
 	if (page._tag === "TracesPage") return lift(Traces.locationChanged(page, context), toTraces)
 	if (page._tag === "TraceDetailPage")
 		return lift(TraceDetail.locationChanged(page, context), toTraceDetail)
-	if (page._tag === "ServicesPage") return lift(Services.locationChanged(page, context), toServices)
 	if (page._tag === "ServiceDetailPage")
 		return lift(ServiceDetail.locationChanged(page, context), toServiceDetail)
 	if (page._tag === "ServiceMapPage") return lift(ServiceMap.locationChanged(page, context), toServiceMap)
@@ -172,7 +160,6 @@ export const locationChanged = (page: PageModel, context: PageContext): PageRetu
 export const lanesOf = (page: PageModel): ReadonlyArray<Lane> => {
 	if (page._tag === "TracesPage") return Traces.lanes(page)
 	if (page._tag === "TraceDetailPage") return TraceDetail.lanes(page)
-	if (page._tag === "ServicesPage") return Services.lanes(page)
 	if (page._tag === "ServiceDetailPage") return ServiceDetail.lanes(page)
 	if (page._tag === "ServiceMapPage") return ServiceMap.lanes(page)
 	return []
@@ -208,8 +195,6 @@ export const viewPage = <P>(
 					view: native.value.view,
 				})
 	}
-	if (page._tag === "ServicesPage")
-		return h.submodel({ ...slot("page:services", toServices), model: page, view: Services.view })
 	if (page._tag === "ServiceDetailPage")
 		return h.submodel({
 			...slot("page:service-detail", toServiceDetail),

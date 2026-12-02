@@ -10,6 +10,7 @@ import { LocalSessionDetailPage } from "./pages/session-detail/LocalSessionDetai
 import { LocalErrorsPage } from "./pages/errors/LocalErrorsPage"
 import { LocalMetricsPage } from "./pages/metrics/LocalMetricsPage"
 import { LocalMetricDetailPage } from "./pages/metric-detail/LocalMetricDetailPage"
+import { LocalServicesPage } from "./pages/services/LocalServicesPage"
 
 export const NativeLogsPage = defineNativePage("logs", LocalLogsPage)
 export const NativeQueryPage = defineNativePage("query", LocalQueryPage)
@@ -18,6 +19,7 @@ export const NativeSessionDetailPage = defineNativePage("session-detail", LocalS
 export const NativeErrorsPage = defineNativePage("errors", LocalErrorsPage)
 export const NativeMetricsPage = defineNativePage("metrics", LocalMetricsPage)
 export const NativeMetricDetailPage = defineNativePage("metric-detail", LocalMetricDetailPage)
+export const NativeServicesPage = defineNativePage("services", LocalServicesPage)
 
 const NATIVE_PAGES: ReadonlyArray<NativePage> = [
 	NativeLogsPage,
@@ -27,6 +29,7 @@ const NATIVE_PAGES: ReadonlyArray<NativePage> = [
 	NativeErrorsPage,
 	NativeMetricsPage,
 	NativeMetricDetailPage,
+	NativeServicesPage,
 ]
 
 /** The native page registered under `id`. */
