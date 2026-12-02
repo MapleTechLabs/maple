@@ -1,6 +1,8 @@
 # Foldkit to Effect UI migration plan
 
-Status: draft plan, 2026-12-01. Nothing built yet. Measured on `origin/main` `edcfec22d2`.
+Status: **done 2026-12-02** (Z3g, branch `eui/z3g-remove`): no file imports `foldkit` or `@foldkit/*`,
+and neither is a dependency. The rest of this document is the plan as it ran (first written
+2026-12-01, measured on `origin/main` `edcfec22d2`).
 
 Foldkit is frozen ("Foldkit Joins Effect", 2026-11-19). Its successor is Effect UI (`Effect-TS/ui`,
 `@effect/ui`), which is active upstream (devtools with time travel, `ui-kit`, `ui-native`) but
@@ -419,11 +421,11 @@ matching app page (kit galleries, chart prototypes, benches) go in the kit lanes
 
 ### Phase 4: swap and removal (serial)
 
-| Lane | Work                                                                                                                                                                     |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Z1   | Drop the Foldkit hole: the root owns everything `update.ts` did. `PageOutMessage`, `page/contract.ts`, `page/registry.ts` go                                             |
-| Z2   | Landing islands on Effect UI SSR + hydrate (`HtmlServer`, `HtmlHydrate`); email templates on Effect UI's server render                                                   |
-| Z3   | Remove `foldkit`, `@foldkit/*`, the patch, the Vite plugin, the Foldkit lint rules, devtools MCP relay. Update CLAUDE.md, `apps/web/CLAUDE.md`, `docs/foldkit-decisions` |
+| Lane | Work                                                                                                                                                                           |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Z1   | Drop the Foldkit hole: the root owns everything `update.ts` did. `PageOutMessage`, `page/contract.ts`, `page/registry.ts` go                                                   |
+| Z2   | Landing islands on Effect UI SSR + hydrate (`HtmlServer`, `HtmlHydrate`); email templates on Effect UI's server render                                                         |
+| Z3   | Done. Remove `foldkit`, `@foldkit/*`, the patch, the Vite plugin, the Foldkit lint rules, devtools MCP relay. Update CLAUDE.md, `apps/web/CLAUDE.md`, `docs/foldkit-decisions` |
 
 ### Z2: landing islands and emails (branch `eui/z2-landing-email`, plan 2026-12-02)
 
@@ -971,6 +973,55 @@ files to 383; dead 61 (9.3k lines) to 1 (the patch guard), labs 11 to 2, parity 
 - The Combobox "never finishes its first render": it is headless, its view is the caller's `view` callback, so a
   bare mount (the Combobox as the mounted root) has no view and fails with `Combobox failed in view`. Mount it
   inside a component. `/lab/kit/forms` now draws a Combobox and the (already Effect UI) OTP field.
+
+**Z3g status (2026-12-02, `eui/z3g-remove`): done.** Survey on `eui/phase4` `c952d52b09`: 167 Foldkit files,
+dead 107 (11.7k lines), labs 0, parity 13 (1.7k), live 47 (7.3k); now 0. 448 files changed, +1.9k / -23.5k
+lines, 197 files deleted.
+
+- Dead: the 107 deleted in one round (stable on re-survey), then `page/kit/{series,marker-layout}`
+  they alone imported. `gatedEntries`' test moved onto the native `GatedMenuEntries`.
+- Live, ui models: native models still held Foldkit popup state (`Dialog.Model`, `Menu.Model`,
+  `Select.Model`, `Popover.Model`, `Combobox.Model`, `CopyButton.Model`, toggle group, radio group,
+  tab messages). Their `Model`/`init` (same shape) moved into the `ui/*.helpers.ts` files, with
+  `PopupState`, `initPopup` and the transition state (`AnimationState`, `initAnimation`, mirroring
+  `@foldkit/ui/animation`'s Model) in `overlay/popup-state.helpers`. The toggle group's `update`
+  there is pure (the scene's fold already ignored its focus Command). The Foldkit ui views and their
+  scene tests this left unreached went in two more dead rounds (about 50 files).
+- Parity: the attributes parity cases read their Foldkit markup from a stored baseline
+  (`kit/attributes/__parity__/attributes.parity.foldkit.json`, recorded once; an edited baseline
+  fails its case). Combobox, command and popover fixtures come from the helpers; the toast tests
+  run the native `ToastStack`; the overlay-stack browser test pins its region as the kit
+  `PortalToasts` does. `parity/render` lost `foldkitHtml` and `parityDifference`; `probe.test`
+  checks the normaliser. Foldkit-only tests went (menu item tooltip, tooltip focus, tooltip escape
+  and combobox exit browser tests).
+- Markdown: `@foldkit/markdown` is replaced by `native/model/kit/markdown-document` (the same
+  document Schema and encoding) and `markdown-parse` (the same unified pipeline: remark-parse,
+  frontmatter, gfm, directive; mdast mapped into the document, `Option.none()` where the old parser
+  threw: raw HTML, references, footnotes, task items, frontmatter, inline directives, unsafe URL
+  schemes). A differential run over 182 inputs (fixtures, edge cases, docs and blog markdown, raw and
+  escaped) matched the old parser on every one. The parser stays a lazily imported chunk.
+- Removed: `foldkit`, `@foldkit/ui`, `@foldkit/markdown`, `@foldkit/vite-plugin` (apps/web, views),
+  `patches/foldkit@0.171.0.patch` and its `patchedDependencies` entry (its guard test was dead),
+  the Vite plugin (and with it the DevTools MCP relay), the Scene matcher setup files and the
+  vitest `deps.inline` entries, `scripts/effect-ui-codemod` (it only read Foldkit input),
+  `scripts/foldkit-survey.ts` (nothing left to survey). `lint:foldkit` is `lint:ui`. The kit lint
+  rules (`scripts/oxlint-plugins`) read Effect UI only and name kit components that exist.
+- Telemetry: the root already ran on `MapleEffectUi.make`; lab mounts took exceptions through an
+  unused `MapleFoldkit` client and now use an Effect UI one (built on first use). The
+  `foldkit:urlchange` event the sheet param dispatched had no listener and is gone.
+- `INDEX.md` now indexes the Effect UI kit (`packages/views/src/kit`, both apps' `native/kit`).
+- Kept: `@maple-dev/effect-sdk/foldkit` (the customer adapter, see Risks; it has no `foldkit`
+  dependency), the landing's Foldkit blog post and its figures, the `.foldkit.json` baseline files
+  (the stored markup of the Foldkit originals) and comments that record what an original drew.
+
+### Foldkit decision records (archived)
+
+`docs/foldkit-decisions/` (S1 to S8, 2026-10-17, the React to Foldkit spikes) is deleted with
+Foldkit; git history keeps it. What carried over: one program with no route splitting (S2), charts
+on `@tanstack/charts` without React (S3), virtualized tables on a framework-free virtualizer (S4),
+the xyflow canvases on `@xyflow/system` (S5), data through typed Commands with no change on the wire
+(S6), overlays on the shared positioning and portal code (S7), and a page as a component the root
+mounts once per route (S8, now `native/root/registry.ts`).
 
 ## Risks
 

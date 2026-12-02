@@ -1,3 +1,5 @@
+// The prompt an error issue hands a coding agent: the error, its counts and top frame, and the Maple tools to use.
+
 import type { ErrorIssueDocument } from "@maple/domain/http"
 import { Array as Arr } from "effect"
 

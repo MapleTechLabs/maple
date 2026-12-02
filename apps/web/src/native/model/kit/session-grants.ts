@@ -1,3 +1,5 @@
+// What the session's permissions allow, and the denial a control without one shows.
+
 import * as Policy from "@maple/domain/policy"
 
 export type Grants = Readonly<{ grants: ReadonlyArray<Policy.Permission> }>

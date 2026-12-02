@@ -1,3 +1,5 @@
+// The underline tab strip's tab class.
+
 import { cn } from "@maple/ui/lib/utils"
 
 export const underlineTabClass = (isActive: boolean): string =>

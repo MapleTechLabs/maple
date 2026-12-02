@@ -21,8 +21,8 @@ The reusable machinery lives in two workspace libraries:
   `awaitTxIdEffect`. The backoff `onError` also dispatches window events:
   `collection:auth-error` (401), `collection:schema-error` (post-deploy schema
   drift) and `collection:sync-failed` (retries exhausted).
-- `apps/web/src/data/live-query.ts`: turns a TanStack DB live query into a
-  Foldkit Subscription stream for the dashboards and alerts lists. Mutations use
+- `apps/web/src/data/live-query.ts`: turns a TanStack DB live query into an
+  Effect `Stream` for the dashboards and alerts lists. Mutations use
   the typed API write paths.
 
 ## How it fits together

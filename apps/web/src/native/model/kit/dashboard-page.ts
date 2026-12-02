@@ -1,3 +1,5 @@
+// A dashboard page's width and gap presets, and the body class that unpins it below `md`.
+
 export const UNPINNED_BODY = "max-md:flex-none max-md:overflow-visible"
 
 // Every capped width is left-aligned on the page gutter, so the header, body and top bar share one edge.

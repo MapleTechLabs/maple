@@ -8,7 +8,7 @@ import type { IntegrationFlags } from "../../data/infra-surfaces"
 import type { NavAudience, NavSurface } from "../root/shell/nav"
 import { ToastType } from "@maple/views/ui/toast.helpers"
 
-/** The page contract: every routed page is a Submodel registered once in `registry.ts`. See docs/foldkit-decisions/s8-pages.md. */
+/** The page contract: every routed page is a Submodel registered once in `registry.ts`. See docs/effect-ui-migration.md. */
 
 /** Root-owned state every page reads; never copied into a page Model. */
 export interface PageContext {

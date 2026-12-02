@@ -1,3 +1,5 @@
+// Where an infra correlation links to, and the link's class.
+
 import { type InfraCorrelation } from "./correlations"
 import { AppRoute, hrefOf } from "../../../../route/index"
 

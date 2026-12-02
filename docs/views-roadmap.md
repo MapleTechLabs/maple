@@ -1,8 +1,8 @@
 # @maple/views roadmap
 
-`packages/views` holds the Foldkit kit (`ui/`), charts and the service map. `apps/web` and
-`apps/local-ui` import it as `@maple/views/*`; the goal is that a view is built once and every
-Foldkit surface (dashboard, Maple Local, marketing site) uses it.
+`packages/views` holds the Effect UI kit (`kit/`, with its framework-free helpers in `ui/`), charts
+and the service map. `apps/web` and `apps/local-ui` import it as `@maple/views/*`; the goal is that a
+view is built once and every surface (dashboard, Maple Local, marketing site) uses it.
 
 ## Shape of a shared view
 
@@ -44,5 +44,5 @@ Sessions, errors and the app shell stay separate (Postgres-backed issues, Clerk)
 
 ## Marketing site (`apps/landing`) off React: done
 
-Every island runs on Foldkit or plain Astro; `@astrojs/react`, `react` and the React half of
+Every island runs on Effect UI or plain Astro; `@astrojs/react`, `react` and the React half of
 `packages/ui` (with `@base-ui/react`, `@xyflow/react`, `@testing-library/*`) are deleted.

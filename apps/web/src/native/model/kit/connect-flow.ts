@@ -1,3 +1,5 @@
+// The connect flow's shared data: status tones, rail items and check states.
+
 import { type IconName } from "@maple/views/ui/icon.helpers"
 
 export type StatusTone = "idle" | "working" | "ok" | "error"

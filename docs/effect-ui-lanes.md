@@ -1,7 +1,10 @@
 # Effect UI migration lanes
 
-How one lane moves one area of the dashboard from Foldkit to Effect UI. Read with
+How one lane moved one area of the dashboard from Foldkit to Effect UI. Read with
 `docs/effect-ui-migration.md` (plan, island contract, data in native pages, rails below `lg`).
+
+The migration is done (Z3g, 2026-12-02): Foldkit is out of the repo. The recipe below is kept as the
+record of how lanes ran; the repo rules and the verify list still apply to Effect UI work.
 
 All lanes branch from and merge back into `eui/phase4`. Never push to main, never open a PR to main.
 
@@ -60,8 +63,8 @@ All lanes branch from and merge back into `eui/phase4`. Never push to main, neve
   (`orgLiveQuery`, Electric), `warehouse.ts`, `chart-env.ts` (chart runtime and theme colours as queries).
 - Kit: `packages/views/src/kit` (controls, overlays, charts, traces, logs, filters, attributes) and
   `apps/web/src/native/kit` (page-level pieces). Look there before porting anything.
-- Charts: a chart port is a view function `X(h, { model, onMessage, ...inputs })`; the page keeps the Foldkit
-  chart Model and folds its messages with `update`.
+- Charts: a chart is a view function `X(h, { model, onMessage, ...inputs })`; the page keeps the plain
+  chart Model (`@maple/views/charts/chart`) and folds its messages with `update`.
 
 ## Verify before reporting
 

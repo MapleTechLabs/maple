@@ -1,13 +1,13 @@
 # CLAUDE.md
 
-Maple is an OpenTelemetry observability platform: a Foldkit (Vite) dashboard + Effect on the
+Maple is an OpenTelemetry observability platform: an Effect UI (Vite) dashboard + Effect on the
 backend, ClickHouse/Tinybird as the warehouse, PlanetScale Postgres for relational state.
 
 ## Workspace layout
 
 - `apps/*`: deployables (web, api, ai, ingest, alerting, cli, landing, sandbox, ...).
 - `packages/*`: shared code that knows Maple (`domain`, `query-engine`, `backend`, `ui`, `db`, ...).
-  `views` is the Foldkit kit, charts and service map that `apps/web` and `apps/local-ui` share.
+  `views` is the Effect UI kit, charts and service map that `apps/web` and `apps/local-ui` share.
 - `lib/*`: zero Maple knowledge, could ship as a standalone OSS library. A `lib/` package that
   imports `@maple/domain` must move to `packages/`. New packages default to `packages/`.
 
@@ -144,7 +144,7 @@ truthiness.
   spans. Custom attributes use `maple.*`.
 - **Self-tracing:** the API traces itself through ingest; keep the `TracerDisabledWhen` filters (`apps/api/src/http/api-observability.ts`) and avoid
   spans on hot paths like token validation.
-- **UI:** the dashboard (`apps/web`) and Maple Local (`apps/local-ui`) are Foldkit + `@foldkit/ui` +
+- **UI:** the dashboard (`apps/web`) and Maple Local (`apps/local-ui`) are Effect UI (`@effect/ui`) +
   Tailwind 4, Nucleo icons. Dashboard pages are built from the kit only; read `apps/web/CLAUDE.md`
   before UI work (find the component in `packages/views/src/ui/INDEX.md`, build missing ones in the kit).
   Add icons to `packages/views/src/ui/icons.generated.ts` (element trees) from the local Nucleo DB:

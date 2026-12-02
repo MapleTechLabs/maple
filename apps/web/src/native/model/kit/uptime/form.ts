@@ -1,3 +1,5 @@
+// The uptime monitor form's state: schedule, assertions, text fields and their defaults.
+
 import { AlertDestinationId } from "@maple/domain/http"
 import { Schema } from "effect"
 import { UptimeMonitorKind } from "@maple/primitives"
