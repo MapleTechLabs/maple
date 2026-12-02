@@ -16,6 +16,24 @@ export type PlanetScaleStats = Effect.Success<ReturnType<typeof getServiceMapPla
 export type DbSummary = Effect.Success<ReturnType<typeof getServiceDbQuerySummary>>
 export type BranchStats = Effect.Success<ReturnType<typeof getPlanetScaleBranchStats>>
 
+// Boxed for the queries' `success` Schemas, as the Foldkit Model boxed them: opaque values.
+
+export class MapBundleBox {
+	constructor(readonly value: MapBundle) {}
+}
+export class CloudflareStatsBox {
+	constructor(readonly value: CloudflareStats) {}
+}
+export class PlanetScaleStatsBox {
+	constructor(readonly value: PlanetScaleStats) {}
+}
+export class DbSummaryBox {
+	constructor(readonly value: DbSummary) {}
+}
+export class BranchStatsBox {
+	constructor(readonly value: BranchStats) {}
+}
+
 /** `planetscaleIntegration.databases`, as the map keys it (lowercased name → identity). */
 export const PlanetScaleDatabase = Schema.Struct({
 	name: Schema.String,
