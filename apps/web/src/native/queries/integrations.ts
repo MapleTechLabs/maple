@@ -34,9 +34,9 @@ import { AWS_STATUS_READ } from "../../page/infra-integrations/aws/integration/a
 import { CLOUDFLARE_STATUS_READ } from "../../page/infra-integrations/cloudflare/integration/cloudflare"
 import { GCP_STATUS_READ } from "../../page/infra-integrations/gcp/integration/gcp"
 import { PLANETSCALE_STATUS_READ } from "../../page/infra-integrations/planetscale/integration/planetscale"
-import { RAILWAY } from "../../page/infra-integrations/railway/integration/railway-provider"
+import { RAILWAY_SUMMARY } from "../../page/infra-integrations/railway/integration/railway-provider"
 import { loadSupabaseProjects } from "../../page/infra-integrations/supabase/data"
-import { SUPABASE } from "../../page/infra-integrations/supabase/integration/supabase-provider"
+import { SUPABASE_SUMMARY } from "../../page/infra-integrations/supabase/integration/supabase-provider"
 import { SupabaseProjectRow } from "../../page/infra-integrations/supabase/model"
 import { VERCEL_STATUS_READ } from "../../page/infra-integrations/vercel/integration/vercel"
 import { CHAT_STATUS_READ } from "../../page/integrations/chat"
@@ -87,7 +87,7 @@ export class RailwayStatus extends Query.Service<RailwayStatus>()("maple/Integra
 	success: RailwayIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
-	static readonly layer = this.toLayer(statusFetcher(RAILWAY.statusRead.read))
+	static readonly layer = this.toLayer(statusFetcher(RAILWAY_SUMMARY.statusRead.read))
 }
 
 export class VercelStatus extends Query.Service<VercelStatus>()("maple/IntegrationsVercelStatus", {
@@ -138,7 +138,7 @@ export class SupabaseStatus extends Query.Service<SupabaseStatus>()("maple/Integ
 	success: SupabaseIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
-	static readonly layer = this.toLayer(statusFetcher(SUPABASE.statusRead.read))
+	static readonly layer = this.toLayer(statusFetcher(SUPABASE_SUMMARY.statusRead.read))
 }
 
 export class LinearStatus extends Query.Service<LinearStatus>()("maple/IntegrationsLinearStatus", {

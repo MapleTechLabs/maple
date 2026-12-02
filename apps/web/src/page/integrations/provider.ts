@@ -111,7 +111,8 @@ export type StatusContext = Readonly<{ id: IntegrationId; nowMs: number; statuse
 /** A provider step outside its own messages (a hub event). */
 export type ProviderHook<S, M, Msg> = (model: M, env: ProviderEnv<S>) => ProviderReturn<M, Msg>
 
-export type ProviderModule<S, M, Msg> = Readonly<{
+/** A provider's status read and what the header badge and catalog row read from it. */
+export type ProviderSummary<S> = Readonly<{
 	/** Names the module; `MODULE_OF` (`provider-modules.ts`) routes page ids to it. */
 	id: string
 	/** The status read the hub keeps for the provider (`Statuses`), shared with the sidebar and headers. */
@@ -120,83 +121,87 @@ export type ProviderModule<S, M, Msg> = Readonly<{
 		name: string
 		read: (refresh: boolean) => Effect.Effect<S, unknown, Resources>
 	}>
-	init: () => M
-	update: (model: M, message: Msg, env: ProviderEnv<S>) => ProviderUpdate<M, Msg, S>
-	/** The card mounted: the reads it shows. */
-	onEnter?: ProviderHook<S, M, Msg>
-	/** The session's grants were read: the reads only a manager may make. */
-	onSession?: ProviderHook<S, M, Msg>
-	/** The page's clock was read. */
-	onClock?: ProviderHook<S, M, Msg>
-	/** The status read answered (`env.status` already holds the answer). */
-	onStatus?: (model: M, env: ProviderEnv<S>, answer: StatusAnswer<S>) => ProviderReturn<M, Msg>
-	/** A new OAuth connect attempt starts. */
-	onConnectStart?: ProviderHook<S, M, Msg>
-	/** A step in flight that a new connect attempt, of any provider, would race. */
-	blocksConnect?: (model: M) => boolean
-	/** The connect start succeeded and its popup is out. */
-	onConnectOpened?: ProviderHook<S, M, Msg>
-	/** A successful OAuth return carried accounts to choose from (GitHub's installations). */
-	onConnectPayload?: (
-		model: M,
-		payload: GithubInstallationSelection,
-		env: ProviderEnv<S>,
-	) => ProviderReturn<M, Msg>
-	/** An OAuth connect came back successful. */
-	onConnected?: ProviderHook<S, M, Msg>
-	/** `onConnected` and `onRelayedConnect` re-read the status themselves, in place of the hub. */
-	replacesConnectedRead?: boolean
-	/** The connect popup closed; replaces the hub's status re-read. */
-	onPopupClosed?: ProviderHook<S, M, Msg>
-	/** The hub's disconnect of this provider succeeded. */
-	onDisconnected?: ProviderHook<S, M, Msg>
-	/** Another tab finished a successful connect (`RELAY_CHANNEL`); its side effects already ran there. */
-	onRelayedConnect?: ProviderHook<S, M, Msg>
-	/** The shared disconnect dialog's confirm, when the module runs its own removal. */
-	onConfirmDisconnect?: ProviderHook<S, M, Msg>
-	/** The module's own removal is in flight: the shared dialog ignores its messages. */
-	isDisconnecting?: (model: M) => boolean
-	/** Each a tick every `everyMs` while `isActive`, answered by `tick`; `fast` ticks come first. */
-	subscriptions?: ReadonlyArray<
-		Readonly<{
-			everyMs: number
-			fast?: Readonly<{ everyMs: number; ticks: number }>
-			isActive: (model: M, env: Omit<ProviderEnv<S>, "context">) => boolean
-			/** The ticks start over when this changes while active (the selected scrape target). */
-			restartKey?: (model: M) => string
-			tick: Msg
-		}>
-	>
-	/** One-shot: `afterMs` after `versionOf` turns to a version, once the tab is back, `fire` sends. */
-	delayed?: Readonly<{
-		afterMs: number
-		versionOf: (model: M) => number | null
-		fire: (version: number) => ReadonlyArray<Msg>
-	}>
-	/** The source page's card, under the integration's header; `focusId`: the one source shown. */
-	card: (
-		h: HtmlBuilder<Message>,
-		model: Model,
-		timeZone: string,
-		focusId: string | null,
-		/** The page's id, for a module that `owns` several. */
-		integration: IntegrationId,
-	) => ReadonlyArray<Html>
-	/** The connected header's actions. */
-	headerActions?: (h: HtmlBuilder<Message>, model: Model) => ReadonlyArray<Html>
-	/** The connected header's line under the title, in place of the overview's. */
-	headerStatus?: (h: HtmlBuilder<Message>, model: Model, timeZone: string) => Html | undefined
-	/** Where the provider stands in `/sources/new`'s flow, and the step's view; the generic flow without. */
-	flow?: (model: Model, integration: IntegrationId, context: FlowContext) => FlowSpec
-	flowView?: (
-		h: HtmlBuilder<Message>,
-		model: Model,
-		stage: FlowStage,
-		timeZone: string,
-		integration: IntegrationId,
-	) => Html
 	/** The header badge; `null` while loading. */
 	cardStatus: (status: Keyed.Keyed<S, LoadFailure>, context: StatusContext) => CardStatus | null
 	/** The catalog row's overview. */
 	overview: (status: Keyed.Keyed<S, LoadFailure>, context: StatusContext) => IntegrationOverview
 }>
+
+export type ProviderModule<S, M, Msg> = ProviderSummary<S> &
+	Readonly<{
+		init: () => M
+		update: (model: M, message: Msg, env: ProviderEnv<S>) => ProviderUpdate<M, Msg, S>
+		/** The card mounted: the reads it shows. */
+		onEnter?: ProviderHook<S, M, Msg>
+		/** The session's grants were read: the reads only a manager may make. */
+		onSession?: ProviderHook<S, M, Msg>
+		/** The page's clock was read. */
+		onClock?: ProviderHook<S, M, Msg>
+		/** The status read answered (`env.status` already holds the answer). */
+		onStatus?: (model: M, env: ProviderEnv<S>, answer: StatusAnswer<S>) => ProviderReturn<M, Msg>
+		/** A new OAuth connect attempt starts. */
+		onConnectStart?: ProviderHook<S, M, Msg>
+		/** A step in flight that a new connect attempt, of any provider, would race. */
+		blocksConnect?: (model: M) => boolean
+		/** The connect start succeeded and its popup is out. */
+		onConnectOpened?: ProviderHook<S, M, Msg>
+		/** A successful OAuth return carried accounts to choose from (GitHub's installations). */
+		onConnectPayload?: (
+			model: M,
+			payload: GithubInstallationSelection,
+			env: ProviderEnv<S>,
+		) => ProviderReturn<M, Msg>
+		/** An OAuth connect came back successful. */
+		onConnected?: ProviderHook<S, M, Msg>
+		/** `onConnected` and `onRelayedConnect` re-read the status themselves, in place of the hub. */
+		replacesConnectedRead?: boolean
+		/** The connect popup closed; replaces the hub's status re-read. */
+		onPopupClosed?: ProviderHook<S, M, Msg>
+		/** The hub's disconnect of this provider succeeded. */
+		onDisconnected?: ProviderHook<S, M, Msg>
+		/** Another tab finished a successful connect (`RELAY_CHANNEL`); its side effects already ran there. */
+		onRelayedConnect?: ProviderHook<S, M, Msg>
+		/** The shared disconnect dialog's confirm, when the module runs its own removal. */
+		onConfirmDisconnect?: ProviderHook<S, M, Msg>
+		/** The module's own removal is in flight: the shared dialog ignores its messages. */
+		isDisconnecting?: (model: M) => boolean
+		/** Each a tick every `everyMs` while `isActive`, answered by `tick`; `fast` ticks come first. */
+		subscriptions?: ReadonlyArray<
+			Readonly<{
+				everyMs: number
+				fast?: Readonly<{ everyMs: number; ticks: number }>
+				isActive: (model: M, env: Omit<ProviderEnv<S>, "context">) => boolean
+				/** The ticks start over when this changes while active (the selected scrape target). */
+				restartKey?: (model: M) => string
+				tick: Msg
+			}>
+		>
+		/** One-shot: `afterMs` after `versionOf` turns to a version, once the tab is back, `fire` sends. */
+		delayed?: Readonly<{
+			afterMs: number
+			versionOf: (model: M) => number | null
+			fire: (version: number) => ReadonlyArray<Msg>
+		}>
+		/** The source page's card, under the integration's header; `focusId`: the one source shown. */
+		card: (
+			h: HtmlBuilder<Message>,
+			model: Model,
+			timeZone: string,
+			focusId: string | null,
+			/** The page's id, for a module that `owns` several. */
+			integration: IntegrationId,
+		) => ReadonlyArray<Html>
+		/** The connected header's actions. */
+		headerActions?: (h: HtmlBuilder<Message>, model: Model) => ReadonlyArray<Html>
+		/** The connected header's line under the title, in place of the overview's. */
+		headerStatus?: (h: HtmlBuilder<Message>, model: Model, timeZone: string) => Html | undefined
+		/** Where the provider stands in `/sources/new`'s flow, and the step's view; the generic flow without. */
+		flow?: (model: Model, integration: IntegrationId, context: FlowContext) => FlowSpec
+		flowView?: (
+			h: HtmlBuilder<Message>,
+			model: Model,
+			stage: FlowStage,
+			timeZone: string,
+			integration: IntegrationId,
+		) => Html
+	}>

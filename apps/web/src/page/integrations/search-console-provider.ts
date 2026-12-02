@@ -15,7 +15,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "./overview"
-import type { ProviderModule } from "./provider"
+import type { ProviderModule, ProviderSummary } from "./provider"
 import {
 	initSearchConsoleCard,
 	SEARCH_CONSOLE_STATUS_READ,
@@ -27,23 +27,9 @@ import { searchConsoleCard } from "./view-search-console"
 
 // Google Search Console's part of `/integrations`: the Google grant and the properties it imports.
 
-export const SEARCH_CONSOLE: ProviderModule<
-	SearchConsoleIntegrationStatus,
-	SearchConsoleCardModel,
-	SearchConsoleMessage
-> = {
+export const SEARCH_CONSOLE_SUMMARY: ProviderSummary<SearchConsoleIntegrationStatus> = {
 	id: "google-search-console",
 	statusRead: SEARCH_CONSOLE_STATUS_READ,
-	init: initSearchConsoleCard,
-	update,
-	onEnter: (model, env) => requestSites(model, env, "Load"),
-	// The grants may answer after the status did, and only then is the viewer known to manage.
-	onSession: (model, env) => requestSites(model, env, "Load"),
-	onStatus: statusAnswered,
-	// A reconnect as the same account keeps the grant key, so its property list is re-read outright.
-	onConnected: (model, env) => requestSites(model, env, "Supersede"),
-	onRelayedConnect: (model, env) => requestSites(model, env, "Supersede"),
-	card: (h, model) => [searchConsoleCard(h, model)],
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -93,4 +79,22 @@ export const SEARCH_CONSOLE: ProviderModule<
 			},
 			unavailableOverview,
 		),
+}
+
+export const SEARCH_CONSOLE: ProviderModule<
+	SearchConsoleIntegrationStatus,
+	SearchConsoleCardModel,
+	SearchConsoleMessage
+> = {
+	...SEARCH_CONSOLE_SUMMARY,
+	init: initSearchConsoleCard,
+	update,
+	onEnter: (model, env) => requestSites(model, env, "Load"),
+	// The grants may answer after the status did, and only then is the viewer known to manage.
+	onSession: (model, env) => requestSites(model, env, "Load"),
+	onStatus: statusAnswered,
+	// A reconnect as the same account keeps the grant key, so its property list is re-read outright.
+	onConnected: (model, env) => requestSites(model, env, "Supersede"),
+	onRelayedConnect: (model, env) => requestSites(model, env, "Supersede"),
+	card: (h, model) => [searchConsoleCard(h, model)],
 }

@@ -8,7 +8,7 @@ import {
 	PrometheusMessage,
 	SCRAPE_TARGETS_STATUS_READ,
 } from "./prometheus"
-import type { ProviderModule } from "./provider"
+import type { ProviderModule, ProviderSummary } from "./provider"
 import { scrapeOverview, scrapeStatus } from "./scrape-overview"
 import { update } from "./update-prometheus"
 import { prometheusFlowView } from "./view-flow-prometheus"
@@ -20,13 +20,23 @@ import { scrapeIntro, scrapeTargetsSection } from "./view-prometheus"
 const scrapeIntegrationOf = (id: IntegrationId): ScrapeIntegration =>
 	id === "warpstream" ? "warpstream" : "prometheus"
 
+export const PROMETHEUS_SUMMARY: ProviderSummary<ReadonlyArray<V2ScrapeTarget>> = {
+	id: "prometheus",
+	statusRead: SCRAPE_TARGETS_STATUS_READ,
+	cardStatus: (_slot, { id, statuses }) =>
+		id === "warpstream"
+			? { label: "Via Prometheus", variant: "outline" }
+			: scrapeStatus(statuses, "prometheus"),
+	overview: (_slot, { id, statuses }) =>
+		id === "warpstream" ? SET_UP : scrapeOverview(statuses, "prometheus"),
+}
+
 export const PROMETHEUS: ProviderModule<
 	ReadonlyArray<V2ScrapeTarget>,
 	PrometheusCardModel,
 	PrometheusMessage
 > = {
-	id: "prometheus",
-	statusRead: SCRAPE_TARGETS_STATUS_READ,
+	...PROMETHEUS_SUMMARY,
 	init: initPrometheusCard,
 	update,
 	subscriptions: [
@@ -52,10 +62,4 @@ export const PROMETHEUS: ProviderModule<
 	flow: (model, integration, context) => prometheusFlow(model, scrapeIntegrationOf(integration), context),
 	flowView: (h, model, stage, timeZone, integration) =>
 		prometheusFlowView(h, model, scrapeIntegrationOf(integration), stage, timeZone),
-	cardStatus: (_slot, { id, statuses }) =>
-		id === "warpstream"
-			? { label: "Via Prometheus", variant: "outline" }
-			: scrapeStatus(statuses, "prometheus"),
-	overview: (_slot, { id, statuses }) =>
-		id === "warpstream" ? SET_UP : scrapeOverview(statuses, "prometheus"),
 }

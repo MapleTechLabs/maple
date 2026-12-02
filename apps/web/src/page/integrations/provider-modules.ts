@@ -1,5 +1,5 @@
 import type { GithubInstallationSelection } from "@maple/domain/http"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 import { Command as FoldkitCommand } from "foldkit"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -10,7 +10,8 @@ import { RAILWAY } from "../infra-integrations/railway/integration/railway-provi
 import { SUPABASE } from "../infra-integrations/supabase/integration/supabase-provider"
 import * as Dialog from "@maple/views/ui/dialog"
 import type { ProviderId } from "../kit/providers"
-import { type ChatIntegrationId, type IntegrationId, integrationOfSearch } from "./catalog"
+import { type IntegrationId, integrationOfSearch } from "./catalog"
+import { isChatIntegration } from "./provider-summaries"
 import { SEARCH_CONSOLE } from "./search-console-provider"
 import { LINEAR } from "./linear-provider"
 import { VERCEL } from "../infra-integrations/vercel/integration/vercel-provider"
@@ -438,8 +439,6 @@ export const PROVIDER_MODULES: ReadonlyArray<MountedProvider> = Arr.dedupeWith(
 	Rec.values(MODULE_OF),
 	(a, b) => a === b,
 )
-
-const isChatIntegration = (id: IntegrationId): id is ChatIntegrationId => Str.startsWith("chat-")(id)
 
 export const providerModuleOf = (id: IntegrationId): MountedProvider =>
 	MODULE_OF[isChatIntegration(id) ? "chat" : id]

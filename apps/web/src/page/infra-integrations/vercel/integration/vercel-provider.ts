@@ -12,7 +12,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "../../../integrations/overview"
-import type { ProviderModule } from "../../../integrations/provider"
+import type { ProviderModule, ProviderSummary } from "../../../integrations/provider"
 import { update } from "./update-vercel"
 import {
 	initVercelCard,
@@ -29,26 +29,9 @@ import { vercelCard, vercelHeaderActions, vercelHeaderStatus } from "./view-verc
 
 const STATE_LABEL = { attention: "Needs attention", pending: "Syncing", healthy: "Healthy" } as const
 
-export const VERCEL: ProviderModule<VercelIntegrationStatus, VercelCardModel, VercelMessage> = {
+export const VERCEL_SUMMARY: ProviderSummary<VercelIntegrationStatus> = {
 	id: "vercel",
 	statusRead: VERCEL_STATUS_READ,
-	init: initVercelCard,
-	update,
-	// Re-reads the status (and the clock that ends the window) while a fresh connection settles.
-	subscriptions: [
-		{
-			everyMs: VERCEL_SETTLING_REFRESH_MS,
-			isActive: (_model, env) =>
-				env.isShown &&
-				Option.exists(AsyncData.getData(env.status.data), (status) =>
-					isVercelSettling(status, env.nowMs),
-				),
-			tick: VercelMessage.TickedSettle(),
-		},
-	],
-	card: vercelCard,
-	headerActions: vercelHeaderActions,
-	headerStatus: vercelHeaderStatus,
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -85,4 +68,25 @@ export const VERCEL: ProviderModule<VercelIntegrationStatus, VercelCardModel, Ve
 			},
 			unavailableOverview,
 		),
+}
+
+export const VERCEL: ProviderModule<VercelIntegrationStatus, VercelCardModel, VercelMessage> = {
+	...VERCEL_SUMMARY,
+	init: initVercelCard,
+	update,
+	// Re-reads the status (and the clock that ends the window) while a fresh connection settles.
+	subscriptions: [
+		{
+			everyMs: VERCEL_SETTLING_REFRESH_MS,
+			isActive: (_model, env) =>
+				env.isShown &&
+				Option.exists(AsyncData.getData(env.status.data), (status) =>
+					isVercelSettling(status, env.nowMs),
+				),
+			tick: VercelMessage.TickedSettle(),
+		},
+	],
+	card: vercelCard,
+	headerActions: vercelHeaderActions,
+	headerStatus: vercelHeaderStatus,
 }

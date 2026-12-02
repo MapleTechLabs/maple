@@ -16,7 +16,13 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "../../../integrations/overview"
-import { HubRequest, type ProviderModule, type ProviderUpdate, steps } from "../../../integrations/provider"
+import {
+	HubRequest,
+	type ProviderModule,
+	type ProviderSummary,
+	type ProviderUpdate,
+	steps,
+} from "../../../integrations/provider"
 import { GCP_STATUS_READ, type GcpCardModel, GcpMessage, initGcpCard } from "./gcp"
 import { gcpFlow } from "./flow-gcp"
 import * as Gcp from "./update-gcp"
@@ -110,50 +116,9 @@ const update = (
 		}),
 	})
 
-export const GCP: ProviderModule<Status, GcpCardModel, GcpMessage> = {
+export const GCP_SUMMARY: ProviderSummary<Status> = {
 	id: "gcp",
 	statusRead: GCP_STATUS_READ,
-	init: initGcpCard,
-	update,
-	// The band's reads wait on the status and the clock.
-	onEnter: (model, env) =>
-		steps(model, [(next) => Gcp.enterGcp(next, env), (next) => Gcp.requestBand(next, env)]),
-	onClock: Gcp.requestBand,
-	onStatus: (model, env, { isCurrent }) =>
-		Gcp.requestBand(
-			isCurrent && AsyncData.isSuccess(env.status.data) ? Configure.statusArrived(model, env) : model,
-			env,
-		),
-	subscriptions: [
-		{
-			everyMs: 10_000,
-			isActive: (_model, env) =>
-				env.isShown && Gcp.connectorsIn(env.status).length > 0 && isSettling(env.status, env.nowMs),
-			tick: GcpMessage.TickedGcpRefresh(),
-		},
-		{
-			everyMs: 60_000,
-			isActive: (_model, env) =>
-				env.isShown && Gcp.connectorsIn(env.status).length > 0 && !isSettling(env.status, env.nowMs),
-			tick: GcpMessage.TickedGcpRefresh(),
-		},
-		// While the cleanup dialog is open.
-		{
-			everyMs: 10_000,
-			isActive: (model) => model.disconnectDialog.isOpen && model.disconnectDialog.kind === "dialog",
-			tick: GcpMessage.TickedGcpRefresh(),
-		},
-		// Until the wizard's run is confirmed.
-		{
-			everyMs: 10_000,
-			isActive: (model, env) => Configure.isAwaitingRun(model, env.status, env.nowMs),
-			tick: GcpMessage.TickedGcpRefresh(),
-		},
-	],
-	card: (h, model, timeZone, focusId) => [gcpCard(h, model, timeZone, focusId)],
-	headerStatus: (h, model) => gcpHeaderStatus(h, model),
-	flow: (model) => gcpFlow(model),
-	flowView: (h, model, stage, timeZone) => gcpFlowView(h, model, stage, timeZone),
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -216,4 +181,49 @@ export const GCP: ProviderModule<Status, GcpCardModel, GcpMessage> = {
 			},
 			unavailableOverview,
 		),
+}
+
+export const GCP: ProviderModule<Status, GcpCardModel, GcpMessage> = {
+	...GCP_SUMMARY,
+	init: initGcpCard,
+	update,
+	// The band's reads wait on the status and the clock.
+	onEnter: (model, env) =>
+		steps(model, [(next) => Gcp.enterGcp(next, env), (next) => Gcp.requestBand(next, env)]),
+	onClock: Gcp.requestBand,
+	onStatus: (model, env, { isCurrent }) =>
+		Gcp.requestBand(
+			isCurrent && AsyncData.isSuccess(env.status.data) ? Configure.statusArrived(model, env) : model,
+			env,
+		),
+	subscriptions: [
+		{
+			everyMs: 10_000,
+			isActive: (_model, env) =>
+				env.isShown && Gcp.connectorsIn(env.status).length > 0 && isSettling(env.status, env.nowMs),
+			tick: GcpMessage.TickedGcpRefresh(),
+		},
+		{
+			everyMs: 60_000,
+			isActive: (_model, env) =>
+				env.isShown && Gcp.connectorsIn(env.status).length > 0 && !isSettling(env.status, env.nowMs),
+			tick: GcpMessage.TickedGcpRefresh(),
+		},
+		// While the cleanup dialog is open.
+		{
+			everyMs: 10_000,
+			isActive: (model) => model.disconnectDialog.isOpen && model.disconnectDialog.kind === "dialog",
+			tick: GcpMessage.TickedGcpRefresh(),
+		},
+		// Until the wizard's run is confirmed.
+		{
+			everyMs: 10_000,
+			isActive: (model, env) => Configure.isAwaitingRun(model, env.status, env.nowMs),
+			tick: GcpMessage.TickedGcpRefresh(),
+		},
+	],
+	card: (h, model, timeZone, focusId) => [gcpCard(h, model, timeZone, focusId)],
+	headerStatus: (h, model) => gcpHeaderStatus(h, model),
+	flow: (model) => gcpFlow(model),
+	flowView: (h, model, stage, timeZone) => gcpFlowView(h, model, stage, timeZone),
 }

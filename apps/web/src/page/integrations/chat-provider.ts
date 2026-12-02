@@ -13,7 +13,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "./overview"
-import type { ProviderModule } from "./provider"
+import type { ProviderModule, ProviderSummary } from "./provider"
 import { confirmedDisconnect, isDisconnecting, statusAnswered, update } from "./update-chat"
 import { chatCard } from "./view-chat-card"
 
@@ -23,15 +23,9 @@ import { chatCard } from "./view-chat-card"
 const workspacesOf = (response: V2ChatConnectorList, id: string) =>
 	Arr.findFirst(response.data, (entry) => chatIntegrationId(entry.id) === id)
 
-export const CHAT: ProviderModule<V2ChatConnectorList, ChatCardModel, ChatMessage> = {
+export const CHAT_SUMMARY: ProviderSummary<V2ChatConnectorList> = {
 	id: "chat",
 	statusRead: CHAT_STATUS_READ,
-	init: initChatCard,
-	update,
-	onStatus: statusAnswered,
-	onConfirmDisconnect: (model) => confirmedDisconnect(model),
-	isDisconnecting,
-	card: (h, model, timeZone) => [chatCard(h, model, timeZone)],
 	cardStatus: (slot, { id }) =>
 		fold(
 			slot,
@@ -79,4 +73,14 @@ export const CHAT: ProviderModule<V2ChatConnectorList, ChatCardModel, ChatMessag
 			},
 			unavailableOverview,
 		),
+}
+
+export const CHAT: ProviderModule<V2ChatConnectorList, ChatCardModel, ChatMessage> = {
+	...CHAT_SUMMARY,
+	init: initChatCard,
+	update,
+	onStatus: statusAnswered,
+	onConfirmDisconnect: (model) => confirmedDisconnect(model),
+	isDisconnecting,
+	card: (h, model, timeZone) => [chatCard(h, model, timeZone)],
 }

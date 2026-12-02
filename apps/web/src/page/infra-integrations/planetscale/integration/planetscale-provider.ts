@@ -12,7 +12,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "../../../integrations/overview"
-import type { ProviderModule } from "../../../integrations/provider"
+import type { ProviderModule, ProviderSummary } from "../../../integrations/provider"
 import { scrapeOverview, scrapeStatus } from "../../../integrations/scrape-overview"
 import { metricsAuthOf, metricsLastCollectedAt, metricsLastError } from "../setup-steps"
 import { planetscaleFlow } from "./flow-planetscale"
@@ -37,10 +37,64 @@ import { planetscaleCard } from "./view-planetscale"
 // PlanetScale's part of `/integrations` and `/sources/new`: the OAuth grant, the organization
 // picker, branch metrics (API or service token) and the watch for the first metrics.
 
+export const PLANETSCALE_SUMMARY: ProviderSummary<V2PlanetScaleIntegration> = {
+	id: "planetscale",
+	statusRead: PLANETSCALE_STATUS_READ,
+	cardStatus: (slot, { statuses }) =>
+		fold(
+			slot,
+			(status): CardStatus | null =>
+				status.connected
+					? {
+							label: status.organization ?? "Connected",
+							variant: metricsLastError(status) !== null ? "warn" : "ok",
+						}
+					: scrapeStatus(statuses, "planetscale"),
+			unavailableStatus,
+		),
+	overview: (slot, { statuses }) => {
+		const dbCount = fold(
+			statuses.planetscaleDatabases,
+			(response): number | null => response.databases.length,
+			() => null,
+		)
+		return fold(
+			slot,
+			(status): IntegrationOverview => {
+				if (!status.connected) return scrapeOverview(statuses, "planetscale")
+				const issue = status.pending_org_selection
+					? "Finish org selection"
+					: metricsLastError(status) !== null
+						? metricsAuthOf(status) === "api"
+							? "Metrics polling failing"
+							: "Scrape failing"
+						: status.last_inventory_error != null
+							? "Inventory failing"
+							: null
+				return {
+					kind: "connected",
+					...attentionOr(issue),
+					context: status.organization,
+					stat:
+						dbCount !== null && dbCount > 0
+							? `${countLabel(dbCount, "database")} tracked`
+							: metricsAuthOf(status) === "api" || status.scrape_target?.enabled === true
+								? "Branch metrics on"
+								: null,
+					lastSync: lastSyncOf(
+						maxMs(Arr.map([metricsLastCollectedAt(status), status.last_inventory_at], isoMs)),
+					),
+					issue,
+				}
+			},
+			unavailableOverview,
+		)
+	},
+}
+
 export const PLANETSCALE: ProviderModule<V2PlanetScaleIntegration, PlanetscaleCardModel, PlanetscaleMessage> =
 	{
-		id: "planetscale",
-		statusRead: PLANETSCALE_STATUS_READ,
+		...PLANETSCALE_SUMMARY,
 		init: initPlanetscaleCard,
 		update,
 		onEnter: enterPlanetscale,
@@ -60,54 +114,4 @@ export const PLANETSCALE: ProviderModule<V2PlanetScaleIntegration, PlanetscaleCa
 		card: (h, model, timeZone) => [planetscaleCard(h, model, timeZone)],
 		flow: planetscaleFlow,
 		flowView: (h, model, stage) => planetscaleFlowView(h, model, stage),
-		cardStatus: (slot, { statuses }) =>
-			fold(
-				slot,
-				(status): CardStatus | null =>
-					status.connected
-						? {
-								label: status.organization ?? "Connected",
-								variant: metricsLastError(status) !== null ? "warn" : "ok",
-							}
-						: scrapeStatus(statuses, "planetscale"),
-				unavailableStatus,
-			),
-		overview: (slot, { statuses }) => {
-			const dbCount = fold(
-				statuses.planetscaleDatabases,
-				(response): number | null => response.databases.length,
-				() => null,
-			)
-			return fold(
-				slot,
-				(status): IntegrationOverview => {
-					if (!status.connected) return scrapeOverview(statuses, "planetscale")
-					const issue = status.pending_org_selection
-						? "Finish org selection"
-						: metricsLastError(status) !== null
-							? metricsAuthOf(status) === "api"
-								? "Metrics polling failing"
-								: "Scrape failing"
-							: status.last_inventory_error != null
-								? "Inventory failing"
-								: null
-					return {
-						kind: "connected",
-						...attentionOr(issue),
-						context: status.organization,
-						stat:
-							dbCount !== null && dbCount > 0
-								? `${countLabel(dbCount, "database")} tracked`
-								: metricsAuthOf(status) === "api" || status.scrape_target?.enabled === true
-									? "Branch metrics on"
-									: null,
-						lastSync: lastSyncOf(
-							maxMs(Arr.map([metricsLastCollectedAt(status), status.last_inventory_at], isoMs)),
-						),
-						issue,
-					}
-				},
-				unavailableOverview,
-			)
-		},
 	}

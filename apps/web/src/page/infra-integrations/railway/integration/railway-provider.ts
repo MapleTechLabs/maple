@@ -13,7 +13,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "../../../integrations/overview"
-import type { ProviderModule } from "../../../integrations/provider"
+import type { ProviderModule, ProviderSummary } from "../../../integrations/provider"
 import { railwayFlow } from "./flow-railway"
 import {
 	initRailwayCard,
@@ -28,30 +28,9 @@ import { railwayCard } from "./view-railway"
 
 // Railway's part of `/integrations` and `/sources/new`: a token, then its environments.
 
-export const RAILWAY: ProviderModule<RailwayIntegrationStatus, RailwayCardModel, RailwayMessage> = {
+export const RAILWAY_SUMMARY: ProviderSummary<RailwayIntegrationStatus> = {
 	id: "railway",
 	statusRead: RAILWAY_STATUS_READ,
-	init: initRailwayCard,
-	update,
-	subscriptions: [
-		{
-			everyMs: 15_000,
-			isActive: (_model, env) => {
-				const status = Option.getOrNull(AsyncData.getData(env.status.data))
-				return (
-					env.isShown &&
-					status !== null &&
-					status.connected &&
-					!status.authFailed &&
-					unsyncedEnvironments(status) > 0
-				)
-			},
-			tick: RailwayMessage.TickedSettle(),
-		},
-	],
-	card: (h, model, timeZone) => [railwayCard(h, model, timeZone)],
-	flow: railwayFlow,
-	flowView: railwayFlowView,
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -88,4 +67,29 @@ export const RAILWAY: ProviderModule<RailwayIntegrationStatus, RailwayCardModel,
 			},
 			unavailableOverview,
 		),
+}
+
+export const RAILWAY: ProviderModule<RailwayIntegrationStatus, RailwayCardModel, RailwayMessage> = {
+	...RAILWAY_SUMMARY,
+	init: initRailwayCard,
+	update,
+	subscriptions: [
+		{
+			everyMs: 15_000,
+			isActive: (_model, env) => {
+				const status = Option.getOrNull(AsyncData.getData(env.status.data))
+				return (
+					env.isShown &&
+					status !== null &&
+					status.connected &&
+					!status.authFailed &&
+					unsyncedEnvironments(status) > 0
+				)
+			},
+			tick: RailwayMessage.TickedSettle(),
+		},
+	],
+	card: (h, model, timeZone) => [railwayCard(h, model, timeZone)],
+	flow: railwayFlow,
+	flowView: railwayFlowView,
 }

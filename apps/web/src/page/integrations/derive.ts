@@ -7,7 +7,7 @@ import type { IntegrationId } from "./catalog"
 import { hasBringYourOwnCloudAddOn } from "../kit/billing/plan-gating"
 import type { Visibility } from "../../native/pages/settings/page/nav"
 import type { Model, Statuses } from "./model"
-import { providerModuleOf } from "./provider-modules"
+import { providerSummaryOf } from "./provider-summaries"
 import { type CardStatus, type IntegrationOverview, isoMs, type LastSync } from "./overview"
 
 export {
@@ -86,11 +86,11 @@ export const lastSyncText = (lastSync: LastSync, nowMs: number): string =>
 
 /** The header badge per integration; `null` while loading. */
 export const cardStatusOf = (statuses: Statuses, id: IntegrationId, nowMs: number): CardStatus | null =>
-	providerModuleOf(id).cardStatus(statuses, { id, nowMs })
+	providerSummaryOf(id).cardStatus(statuses, { id, nowMs })
 
 /** One integration's overview; `null` while its status loads. */
 export const overviewOf = (statuses: Statuses, nowMs: number, id: IntegrationId): IntegrationOverview =>
-	providerModuleOf(id).overview(statuses, { id, nowMs })
+	providerSummaryOf(id).overview(statuses, { id, nowMs })
 
 /** `useVisibleSettingsSections()` on `/integrations`: the session's admin flag and the BYOC add-on. */
 export const settingsNavVisibility = (

@@ -10,7 +10,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "../overview"
-import type { ProviderModule } from "../provider"
+import type { ProviderModule, ProviderSummary } from "../provider"
 import { FLEET_STATUS_READ, type FleetCardModel, FleetMessage, fleetNameOf, initFleetCard } from "./fleet"
 import { onStatus, update } from "./update-fleet"
 import { fleetCard } from "./view-fleet"
@@ -20,13 +20,9 @@ import { fleetCard } from "./view-fleet"
 const issueOf = (status: FleetIntegrationStatus): string | null =>
 	status.authFailed ? "Token rejected" : status.lastError !== null ? "Sync failing" : null
 
-export const FLEET: ProviderModule<FleetIntegrationStatus, FleetCardModel, FleetMessage> = {
+export const FLEET_SUMMARY: ProviderSummary<FleetIntegrationStatus> = {
 	id: "fleet",
 	statusRead: FLEET_STATUS_READ,
-	init: initFleetCard,
-	update,
-	onStatus: (model, env) => onStatus(model, env),
-	card: (h, model, timeZone) => [fleetCard(h, model, timeZone)],
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -57,4 +53,12 @@ export const FLEET: ProviderModule<FleetIntegrationStatus, FleetCardModel, Fleet
 			},
 			unavailableOverview,
 		),
+}
+
+export const FLEET: ProviderModule<FleetIntegrationStatus, FleetCardModel, FleetMessage> = {
+	...FLEET_SUMMARY,
+	init: initFleetCard,
+	update,
+	onStatus: (model, env) => onStatus(model, env),
+	card: (h, model, timeZone) => [fleetCard(h, model, timeZone)],
 }

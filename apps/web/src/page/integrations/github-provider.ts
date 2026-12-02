@@ -15,7 +15,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "./overview"
-import type { ProviderModule } from "./provider"
+import type { ProviderModule, ProviderSummary } from "./provider"
 import { isPolling, openedPopup, receivedSelection, statusAnswered, update } from "./update-github"
 import { githubFlowView } from "./view-flow-github"
 import { githubCard } from "./view-github"
@@ -26,34 +26,9 @@ import { githubCard } from "./view-github"
 /** A branch change that queued a backfill re-reads every 3 s for this long. */
 const FORCE_POLL_WINDOW_MS = 10_000
 
-export const GITHUB: ProviderModule<GithubIntegrationStatus, GithubCardModel, GithubMessage> = {
+export const GITHUB_SUMMARY: ProviderSummary<GithubIntegrationStatus> = {
 	id: "github",
 	statusRead: GITHUB_STATUS_READ,
-	init: initGithubCard,
-	update,
-	onStatus: statusAnswered,
-	blocksConnect: (model) => model.selectingInstallation !== null,
-	onConnectOpened: openedPopup,
-	onConnectPayload: receivedSelection,
-	subscriptions: [
-		{
-			everyMs: 3_000,
-			isActive: isPolling,
-			tick: GithubMessage.TickedGithubPoll(),
-		},
-	],
-	// The window ends on its own, with one last read once the tab is back.
-	delayed: {
-		afterMs: FORCE_POLL_WINDOW_MS,
-		versionOf: (model) => (model.isForcePolling ? model.forcePollVersion : null),
-		fire: (version) => [
-			GithubMessage.TickedGithubPoll(),
-			GithubMessage.EndedGithubForcePoll({ version }),
-		],
-	},
-	card: (h, model, timeZone) => githubCard(h, model, timeZone),
-	flow: githubFlow,
-	flowView: (h, model, stage) => githubFlowView(h, model, stage),
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -104,4 +79,33 @@ export const GITHUB: ProviderModule<GithubIntegrationStatus, GithubCardModel, Gi
 			},
 			unavailableOverview,
 		),
+}
+
+export const GITHUB: ProviderModule<GithubIntegrationStatus, GithubCardModel, GithubMessage> = {
+	...GITHUB_SUMMARY,
+	init: initGithubCard,
+	update,
+	onStatus: statusAnswered,
+	blocksConnect: (model) => model.selectingInstallation !== null,
+	onConnectOpened: openedPopup,
+	onConnectPayload: receivedSelection,
+	subscriptions: [
+		{
+			everyMs: 3_000,
+			isActive: isPolling,
+			tick: GithubMessage.TickedGithubPoll(),
+		},
+	],
+	// The window ends on its own, with one last read once the tab is back.
+	delayed: {
+		afterMs: FORCE_POLL_WINDOW_MS,
+		versionOf: (model) => (model.isForcePolling ? model.forcePollVersion : null),
+		fire: (version) => [
+			GithubMessage.TickedGithubPoll(),
+			GithubMessage.EndedGithubForcePoll({ version }),
+		],
+	},
+	card: (h, model, timeZone) => githubCard(h, model, timeZone),
+	flow: githubFlow,
+	flowView: (h, model, stage) => githubFlowView(h, model, stage),
 }

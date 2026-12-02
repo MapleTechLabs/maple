@@ -19,7 +19,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "../../../integrations/overview"
-import type { ProviderModule } from "../../../integrations/provider"
+import type { ProviderModule, ProviderSummary } from "../../../integrations/provider"
 import { AWS_STATUS_READ, type AwsCardModel, AwsMessage, initAwsCard } from "./aws"
 import { awsFlow } from "./flow-aws"
 import { enterAws, isAwsPending, isAwsStreaming, statusArrived, update } from "./update-aws"
@@ -52,29 +52,9 @@ const worstAwsCondition = (connections: ReadonlyArray<V2AwsConnection>, nowMs: n
 	)
 }
 
-export const AWS: ProviderModule<V2AwsIntegration, AwsCardModel, AwsMessage> = {
+export const AWS_SUMMARY: ProviderSummary<V2AwsIntegration> = {
 	id: "aws",
 	statusRead: AWS_STATUS_READ,
-	init: initAwsCard,
-	update,
-	onEnter: enterAws,
-	onStatus: statusArrived,
-	subscriptions: [
-		// Connections still waiting for their stack are checked again while one's setup is open.
-		{
-			everyMs: 10_000,
-			isActive: (model, env) => env.isShown && isAwsPending(model, env.status),
-			tick: AwsMessage.TickedAwsPending(),
-		},
-		{
-			everyMs: AWS_WATCH_MS,
-			isActive: (_model, env) => env.isShown && isAwsStreaming(env.status),
-			tick: AwsMessage.TickedAwsWatch(),
-		},
-	],
-	card: (h, model, timeZone, focusId) => [awsCard(h, model, timeZone, focusId)],
-	flow: (model) => awsFlow(model),
-	flowView: (h, model, stage, timeZone) => awsFlowView(h, model, stage, timeZone),
 	cardStatus: (slot, { nowMs }) =>
 		fold(
 			slot,
@@ -134,4 +114,28 @@ export const AWS: ProviderModule<V2AwsIntegration, AwsCardModel, AwsMessage> = {
 			},
 			unavailableOverview,
 		),
+}
+
+export const AWS: ProviderModule<V2AwsIntegration, AwsCardModel, AwsMessage> = {
+	...AWS_SUMMARY,
+	init: initAwsCard,
+	update,
+	onEnter: enterAws,
+	onStatus: statusArrived,
+	subscriptions: [
+		// Connections still waiting for their stack are checked again while one's setup is open.
+		{
+			everyMs: 10_000,
+			isActive: (model, env) => env.isShown && isAwsPending(model, env.status),
+			tick: AwsMessage.TickedAwsPending(),
+		},
+		{
+			everyMs: AWS_WATCH_MS,
+			isActive: (_model, env) => env.isShown && isAwsStreaming(env.status),
+			tick: AwsMessage.TickedAwsWatch(),
+		},
+	],
+	card: (h, model, timeZone, focusId) => [awsCard(h, model, timeZone, focusId)],
+	flow: (model) => awsFlow(model),
+	flowView: (h, model, stage, timeZone) => awsFlowView(h, model, stage, timeZone),
 }

@@ -11,7 +11,7 @@ import {
 	unavailableStatus,
 } from "./overview"
 import { initLinearCard, type LinearCardModel, type LinearMessage } from "./linear"
-import type { ProviderModule } from "./provider"
+import type { ProviderModule, ProviderSummary } from "./provider"
 import { statusAnswered, update } from "./update-linear"
 import { linearCard } from "./view-linear"
 
@@ -25,13 +25,9 @@ export const LINEAR_STATUS_READ = {
 		Effect.flatMap(MapleInternalApiClient, (client) => client.integrations.linearStatus()),
 }
 
-export const LINEAR: ProviderModule<LinearIntegrationStatus, LinearCardModel, LinearMessage> = {
+export const LINEAR_SUMMARY: ProviderSummary<LinearIntegrationStatus> = {
 	id: "linear",
 	statusRead: LINEAR_STATUS_READ,
-	init: initLinearCard,
-	update,
-	onStatus: statusAnswered,
-	card: (h, model) => [linearCard(h, model)],
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -76,4 +72,12 @@ export const LINEAR: ProviderModule<LinearIntegrationStatus, LinearCardModel, Li
 						: CONNECT,
 			unavailableOverview,
 		),
+}
+
+export const LINEAR: ProviderModule<LinearIntegrationStatus, LinearCardModel, LinearMessage> = {
+	...LINEAR_SUMMARY,
+	init: initLinearCard,
+	update,
+	onStatus: statusAnswered,
+	card: (h, model) => [linearCard(h, model)],
 }

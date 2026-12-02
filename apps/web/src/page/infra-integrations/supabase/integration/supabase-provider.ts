@@ -14,7 +14,7 @@ import {
 	unavailableOverview,
 	unavailableStatus,
 } from "../../../integrations/overview"
-import type { ProviderModule } from "../../../integrations/provider"
+import type { ProviderModule, ProviderSummary } from "../../../integrations/provider"
 import { supabaseFlow } from "./flow-supabase"
 import { initSupabaseCard, SUPABASE_STATUS_READ, type SupabaseCardModel, SupabaseMessage } from "./supabase"
 import {
@@ -29,28 +29,9 @@ import { supabaseCard } from "./view-supabase"
 
 // Supabase's part of `/integrations` and `/sources/new`: an organization's projects and their switches.
 
-export const SUPABASE: ProviderModule<SupabaseIntegrationStatus, SupabaseCardModel, SupabaseMessage> = {
+export const SUPABASE_SUMMARY: ProviderSummary<SupabaseIntegrationStatus> = {
 	id: "supabase",
 	statusRead: SUPABASE_STATUS_READ,
-	init: initSupabaseCard,
-	update,
-	onEnter: (model, env) => requestMetricsRows(model, env, "Load"),
-	onClock: (model, env) => requestMetricsRows(model, env, "Load"),
-	// Any answer to the current read retires saved flips; a failed one shows the last known value.
-	onStatus: (model, env, { isCurrent }) =>
-		requestMetricsRows(isCurrent ? settledStatus(model) : model, env, "Load"),
-	// The callback no longer discovers projects; a sync now lists them instead of the hourly cron.
-	onConnected: (model) => clickedSync(model),
-	subscriptions: [
-		{
-			everyMs: 60_000,
-			isActive: (_model, env) => env.isShown && isSupabaseConnected(env),
-			tick: SupabaseMessage.TickedClock(),
-		},
-	],
-	card: (h, model, timeZone) => [supabaseCard(h, model, timeZone)],
-	flow: supabaseFlow,
-	flowView: supabaseFlowView,
 	cardStatus: (slot) =>
 		fold(
 			slot,
@@ -87,4 +68,27 @@ export const SUPABASE: ProviderModule<SupabaseIntegrationStatus, SupabaseCardMod
 			},
 			unavailableOverview,
 		),
+}
+
+export const SUPABASE: ProviderModule<SupabaseIntegrationStatus, SupabaseCardModel, SupabaseMessage> = {
+	...SUPABASE_SUMMARY,
+	init: initSupabaseCard,
+	update,
+	onEnter: (model, env) => requestMetricsRows(model, env, "Load"),
+	onClock: (model, env) => requestMetricsRows(model, env, "Load"),
+	// Any answer to the current read retires saved flips; a failed one shows the last known value.
+	onStatus: (model, env, { isCurrent }) =>
+		requestMetricsRows(isCurrent ? settledStatus(model) : model, env, "Load"),
+	// The callback no longer discovers projects; a sync now lists them instead of the hourly cron.
+	onConnected: (model) => clickedSync(model),
+	subscriptions: [
+		{
+			everyMs: 60_000,
+			isActive: (_model, env) => env.isShown && isSupabaseConnected(env),
+			tick: SupabaseMessage.TickedClock(),
+		},
+	],
+	card: (h, model, timeZone) => [supabaseCard(h, model, timeZone)],
+	flow: supabaseFlow,
+	flowView: supabaseFlowView,
 }
