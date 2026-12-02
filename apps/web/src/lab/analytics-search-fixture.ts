@@ -6,7 +6,7 @@ import type {
 	SearchConsoleQueryRow,
 } from "@maple/domain/http"
 import { Array as Arr, String as Str } from "effect"
-import type { SearchMetrics } from "../page/analytics/search-metrics"
+import type { SearchMetrics } from "../native/pages/analytics/search-metrics"
 
 type QueryRow = typeof SearchConsoleQueryRow.Type
 type Point = typeof SearchConsolePoint.Type

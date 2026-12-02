@@ -1,19 +1,21 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { styleText } from "@maple/views/kit/style-text"
 import {
 	type AnalyticsMetricDescriptor,
 	type AnalyticsMetricKey,
 	type AnalyticsMetricSource,
 	findMetric,
 } from "@maple/views/lib/analytics-metrics"
-import { Option, Array as Arr, String as Str } from "effect"
-import { Submodel } from "foldkit"
-import type { Html } from "foldkit/html"
-import { bucketTooltipBody } from "@maple/views/charts/bucket-tooltip"
-import type { Message, Model } from "@maple/views/charts/chart"
+import { Array as Arr, String as Str } from "effect"
+import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
+import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
+import type { Html } from "@effect/ui/html"
+import type { Message as ChartMessage, Model } from "@maple/views/charts/chart"
 import type { ChartSpec } from "@maple/views/charts/chart-spec"
-import { plotFrame } from "@maple/views/charts/plot-frame"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
-import { CHART_HEIGHT, chartCard, chartCardMessage } from "../kit/chart-card"
-import { seriesLegend } from "../kit/series-legend"
+import { CHART_HEIGHT, ChartCard, ChartCardMessage } from "../../kit/ChartCard"
+import { SeriesLegend } from "../../kit/SeriesLegend"
 
 // The definition is `packages/views/src/charts/definitions/analytics-traffic.ts`.
 
@@ -88,7 +90,12 @@ const trafficData = (inputs: Resolved) => {
 const sum = (points: ReadonlyArray<{ readonly value: number }>) =>
 	Arr.reduce(points, 0, (total, point) => total + point.value)
 
-export const trafficChart = Submodel.defineView<Model, Message, TrafficInputs>((model, raw, h): Html => {
+export const TrafficChart = <M>(
+	h: Html.H<M>,
+	model: Model,
+	raw: TrafficInputs,
+	onMessage: (message: ChartMessage) => M,
+) => {
 	const inputs = {
 		...raw,
 		metric: findMetric(raw.metricKey),
@@ -115,7 +122,7 @@ export const trafficChart = Submodel.defineView<Model, Message, TrafficInputs>((
 	const legend =
 		companion === undefined
 			? undefined
-			: seriesLegend(h, {
+			: SeriesLegend(h, {
 					items: Arr.map(series, (entry) => ({
 						key: entry.key,
 						label: entry.descriptor.label,
@@ -123,7 +130,8 @@ export const trafficChart = Submodel.defineView<Model, Message, TrafficInputs>((
 						value: entry.descriptor.format(entry.total),
 					})),
 				})
-	return chartCard(
+
+	return ChartCard(
 		h,
 		{
 			title:
@@ -134,28 +142,21 @@ export const trafficChart = Submodel.defineView<Model, Message, TrafficInputs>((
 		},
 		[
 			points.length === 0
-				? chartCardMessage(h, CHART_EMPTY_MESSAGE)
-				: h.div(
-						[
-							h.Class("w-full"),
-							h.Style({ height: `${CHART_HEIGHT}px` }),
-							h.DataAttribute("linked-cursor-chart", `analytics-${inputs.metric.label}`),
-						],
-						[
-							plotFrame(h, {
+				? ChartCardMessage(h, CHART_EMPTY_MESSAGE)
+				: h.div
+						.class("w-full")
+						.attr("data-linked-cursor-chart", `analytics-${inputs.metric.label}`)
+						.attr("style", styleText({ height: `${CHART_HEIGHT}px` }))
+						.children(
+							PlotFrame(h, {
 								chartId: "analytics-traffic",
 								spec,
 								ariaLabel: inputs.metric.label,
 								className: "h-full w-full",
-								tooltipBody: (portal) =>
-									Option.flatMap(model.tooltip, (tooltip) =>
-										tooltip._tag === "Bucket"
-											? Option.some(bucketTooltipBody(h, tooltip, portal))
-											: Option.none(),
-									),
+								onMessage,
+								tooltipBody: BucketTooltipOf(h, model.tooltip),
 							}),
-						],
-					),
+						),
 		],
 	)
-})
+}

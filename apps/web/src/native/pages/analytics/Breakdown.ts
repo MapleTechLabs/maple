@@ -1,27 +1,32 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { styleText } from "@maple/views/kit/style-text"
 import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { linkButton } from "@maple/views/ui/button"
 import { stripClass } from "@maple/views/ui/rule"
-import { emptyMessage } from "@maple/views/ui/empty"
-import { icon } from "@maple/views/ui/icon"
-import { panel } from "@maple/views/ui/panel"
-import { pressable } from "@maple/views/ui/pressable"
-import { searchInput } from "@maple/views/ui/search-input"
-import { controlledView as controlledToggleGroup } from "@maple/views/ui/toggle-group"
-import { columnHead, dataTable, dataTableEmpty } from "../kit/data-table"
-import { expandTableFooter } from "../kit/expand-table-footer"
-import { sortRowsByField } from "../kit/table-sort"
-import { type FilterKey, Message } from "./message"
-import type { Model, PanelState } from "./model"
-import { panelOf } from "./update"
-import { analyticsRowIcon, dimensionHasIcons } from "./view-icons"
+import { ColumnHead, DataTable, DataTableEmpty } from "../../kit/DataTable"
+import { ExpandTableFooter } from "../../kit/ExpandTableFooter"
+import { sortRowsByField } from "../../../page/kit/table-sort"
+import { AnalyticsMessage as Message, type FilterKey } from "./messages"
+import type { PanelState } from "./rows"
+import type { Model } from "./Parts"
+import { panelOf } from "./Parts"
+import { analyticsRowIcon, dimensionHasIcons } from "./RowIcons"
 import { typographyClass } from "@maple/views/ui/typography"
-import { hstack } from "@maple/views/ui/stack"
 import { columnClass } from "@maple/views/ui/column"
 import { Array as Arr, String as Str, Option } from "effect"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { LinkButton } from "@maple/views/kit/Button"
+import { EmptyMessage } from "@maple/views/kit/Empty"
+import { Icon } from "@maple/views/kit/Icon"
+import { Panel } from "@maple/views/kit/Panel"
+import { Pressable } from "@maple/views/kit/Pressable"
+import { SearchInput } from "@maple/views/kit/SearchInput"
+import { HStack } from "@maple/views/kit/Stack"
+import { ControlledToggleGroup } from "@maple/views/kit/ToggleGroup"
 
-type H = HtmlBuilder<Message>
+type H = Html.H<Message>
 type SortKey = "name" | "count" | "views"
 
 export type BreakdownRow = Readonly<{ name: string; count: number; views?: number; secondary?: string }>
@@ -32,13 +37,13 @@ export type BreakdownDimension = Readonly<{
 	filterKey: FilterKey
 	noun: string
 	nounPlural: string
-	emptyMessage?: (h: H) => ReadonlyArray<Html | string>
+	emptyMessage?: (h: H) => ReadonlyArray<View.Content<Message> | string>
 	formatValue?: (name: string) => string
-	renderIcon?: (h: H, row: BreakdownRow) => Html
+	renderIcon?: (h: H, row: BreakdownRow) => View.Content<Message>
 	viewsLabel?: string
 	countLabel?: string
 	/** A line under the table that leads on from these rows (the referrers' way to the Search tab). */
-	note?: ((h: H) => Html) | undefined
+	note?: ((h: H) => View.Content<Message>) | undefined
 }>
 
 export type BreakdownCard = Readonly<{
@@ -103,8 +108,8 @@ export const dimensionTabs = (
 	cardId: string,
 	dimensions: ReadonlyArray<BreakdownDimension>,
 	activeTab: number,
-): Html =>
-	controlledToggleGroup(h, {
+) =>
+	ControlledToggleGroup(h, {
 		label: "Breakdown dimension",
 		size: "sm",
 		className: "flex-wrap gap-1",
@@ -125,8 +130,8 @@ export const panelFilterInput = (
 	className: string,
 	idSuffix = "",
 	isAutoFocus = false,
-): Html =>
-	searchInput(h, {
+) =>
+	SearchInput(h, {
 		id: `analytics-${cardId}-filter${idSuffix}`,
 		size: "sm",
 		value,
@@ -134,7 +139,8 @@ export const panelFilterInput = (
 		onInput: (next) => Message.ChangedPanelQuery({ panel: cardId, value: next }),
 		onClear: Message.ChangedPanelQuery({ panel: cardId, value: "" }),
 		className,
-		attributes: [h.AriaLabel(`Filter ${nounPlural}`), ...(isAutoFocus ? [h.Autofocus(true)] : [])],
+		ariaLabel: `Filter ${nounPlural}`,
+		autoFocus: isAutoFocus,
 	})
 
 const sortHead = (cardId: string, view: PanelView, key: SortKey) => ({
@@ -156,7 +162,7 @@ export const breakdownTable = (
 		selected: string | undefined
 		isWaiting: boolean
 	}>,
-): Html => {
+) => {
 	const { dimension, hasViews, label } = view
 	const isRanked = options.isRanked
 	const showShare = isRanked || !hasViews
@@ -167,16 +173,16 @@ export const breakdownTable = (
 			: Message.ToggledFilter({ key: dimension.filterKey, value: name })
 	const head = [
 		...(isRanked
-			? [columnHead(h, { label: "#", width: "w-6", align: "right", hidden: "max-sm:hidden" })]
+			? [ColumnHead(h, { label: "#", width: "w-6", align: "right", hidden: "max-sm:hidden" })]
 			: []),
-		columnHead(h, {
+		ColumnHead(h, {
 			label: columnLabel(dimension.noun),
 			width: columnClass({ min: "0" }),
 			sort: sortHead(cardId, view, "name"),
 		}),
 		...(hasViews
 			? [
-					columnHead(h, {
+					ColumnHead(h, {
 						label: dimension.viewsLabel ?? "Views",
 						width: isRanked ? "w-16 sm:w-24" : "w-16",
 						align: "right",
@@ -184,7 +190,7 @@ export const breakdownTable = (
 					}),
 				]
 			: []),
-		columnHead(h, {
+		ColumnHead(h, {
 			label: dimension.countLabel ?? "Sessions",
 			width: isRanked ? "w-16 sm:w-24" : hasViews ? "w-20" : "w-24",
 			align: "right",
@@ -193,7 +199,7 @@ export const breakdownTable = (
 		}),
 		...(showShare
 			? [
-					columnHead(h, {
+					ColumnHead(h, {
 						label: "Share",
 						width: "w-16",
 						align: "right",
@@ -204,7 +210,7 @@ export const breakdownTable = (
 	]
 	const rows =
 		view.rows.length === 0
-			? [dataTableEmpty(h, [`No ${dimension.noun} matches that filter`])]
+			? [DataTableEmpty(h, [`No ${dimension.noun} matches that filter`])]
 			: Arr.map(view.rows, (row, index) => {
 					const isSelected = options.selected === row.name
 					const rowIcon =
@@ -213,112 +219,99 @@ export const breakdownTable = (
 							: hasIcons
 								? analyticsRowIcon(h, model, dimension.filterKey, row.name)
 								: undefined
-					return pressable(
-						h,
-						{
-							onClick: onSelect(row.name),
-							isSelected,
-							selectedLane: isSelected,
-							className: cn(
-								stripClass(
-									"row",
-									"group flex w-full items-center gap-3 px-3 text-left @min-[420px]/panel:gap-4 @min-[420px]/panel:px-4",
-								),
-								"hover:bg-foreground/[0.06] active:bg-foreground/[0.06] focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
+					return Pressable(h, {
+						isSelected,
+						selectedLane: isSelected,
+						className: cn(
+							stripClass(
+								"row",
+								"group flex w-full items-center gap-3 px-3 text-left @min-[420px]/panel:gap-4 @min-[420px]/panel:px-4",
 							),
-							attributes: [
-								h.Key(row.secondary ? `${row.secondary}${row.name}` : row.name),
-								h.Style(shareBarStyle(row.share)),
-							],
-						},
-						[
-							...(isRanked
+							"hover:bg-foreground/[0.06] active:bg-foreground/[0.06] focus-visible:bg-foreground/[0.06] focus-visible:outline-none",
+						),
+					})
+						.key(row.secondary ? `${row.secondary}${row.name}` : row.name)
+						.attr("style", styleText(shareBarStyle(row.share)))
+						.on("click", onSelect(row.name))
+						.children(
+							isRanked
 								? [
-										h.span(
-											[
-												h.Class(
-													"w-6 text-right text-2xs tabular-nums text-foreground-subtle max-sm:hidden",
-												),
-											],
-											[String(index + 1)],
-										),
+										h.span
+											.class(
+												"w-6 text-right text-2xs tabular-nums text-foreground-subtle max-sm:hidden",
+											)
+											.children(String(index + 1)),
 									]
-								: []),
-							hstack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0" }, [
-								...(rowIcon !== undefined
+								: [],
+							HStack(h, {
+								gap: "2",
+								shrink: true,
+								grow: true,
+								as: "span",
+								className: "w-0",
+							}).children(
+								rowIcon !== undefined
 									? [rowIcon]
 									: hasIcons
-										? [h.span([h.Class("size-4 shrink-0"), h.AriaHidden(true)], [])]
-										: []),
-								h.span(
-									[
-										h.Class(
-											cn(
-												"min-w-0 truncate text-xs",
-												isSelected
-													? typographyClass({
-															tone: "foreground",
-															weight: "medium",
-														})
-													: "text-foreground-soft group-hover:text-foreground",
-											),
-										),
-										h.Title(
-											row.secondary ? `${row.secondary}${row.name}` : label(row.name),
-										),
-									],
-									[label(row.name)],
-								),
-							]),
-							...(hasViews
-								? [
-										h.span(
-											[
-												h.Class(
-													cn(
-														"text-right text-2xs tabular-nums",
-														isRanked ? "w-16 sm:w-24" : "w-16",
-													),
-												),
-											],
-											[formatNumber(row.views ?? 0)],
-										),
-									]
-								: []),
-							h.span(
-								[
-									h.Class(
+										? [h.span.class("size-4 shrink-0").attr("aria-hidden", "true")]
+										: [],
+								h.span
+									.class(
 										cn(
-											"text-right text-2xs tabular-nums",
-											isRanked ? "w-16 sm:w-24" : hasViews ? "w-20" : "w-24",
-											hasViews && !isRanked && "text-muted-foreground",
-											!isRanked && hasViews && "hidden @min-[380px]/panel:inline-block",
+											"min-w-0 truncate text-xs",
+											isSelected
+												? typographyClass({
+														tone: "foreground",
+														weight: "medium",
+													})
+												: "text-foreground-soft group-hover:text-foreground",
 										),
-									),
-								],
-								[formatNumber(row.count)],
+									)
+									.attr(
+										"title",
+										row.secondary ? `${row.secondary}${row.name}` : label(row.name),
+									)
+									.children(label(row.name)),
 							),
-							...(showShare
+							hasViews
 								? [
-										h.span(
-											[
-												h.Class(
-													cn(
-														"w-16 text-right text-2xs tabular-nums text-muted-foreground",
-														isRanked
-															? "max-sm:hidden"
-															: "hidden @min-[380px]/panel:inline-block",
-													),
+										h.span
+											.class(
+												cn(
+													"text-right text-2xs tabular-nums",
+													isRanked ? "w-16 sm:w-24" : "w-16",
 												),
-											],
-											[formatPercent(row.share)],
-										),
+											)
+											.children(formatNumber(row.views ?? 0)),
 									]
-								: []),
-						],
-					)
+								: [],
+							h.span
+								.class(
+									cn(
+										"text-right text-2xs tabular-nums",
+										isRanked ? "w-16 sm:w-24" : hasViews ? "w-20" : "w-24",
+										hasViews && !isRanked && "text-muted-foreground",
+										!isRanked && hasViews && "hidden @min-[380px]/panel:inline-block",
+									),
+								)
+								.children(formatNumber(row.count)),
+							showShare
+								? [
+										h.span
+											.class(
+												cn(
+													"w-16 text-right text-2xs tabular-nums text-muted-foreground",
+													isRanked
+														? "max-sm:hidden"
+														: "hidden @min-[380px]/panel:inline-block",
+												),
+											)
+											.children(formatPercent(row.share)),
+									]
+								: [],
+						)
 				})
-	return dataTable(
+	return DataTable(
 		h,
 		{
 			ariaLabel: `${dimension.tab} breakdown`,
@@ -337,46 +330,34 @@ export const breakdownPanel = (
 	model: Model,
 	card: BreakdownCard,
 	options: Readonly<{ selectedOf: (key: FilterKey) => string | undefined; isWaiting: boolean }>,
-): Html | null => {
+) => {
 	const state = panelOf(model, card.id)
 	const view = panelView(state, card.dimensions)
 	if (view === null) return null
 	const { dimension } = view
-	return panel(h, { className: "@container/panel" }, [
-		hstack(
-			h,
-			{
-				align: "center",
-				justify: "between",
-				wrap: true,
-				className: "gap-x-3 gap-y-2 px-3 pt-2.5 pb-2",
-			},
-			[
-				dimensionTabs(h, card.id, card.dimensions, view.activeTab),
-				hstack(h, { gap: "2", className: "min-w-24 flex-1 justify-end" }, [
-					...(card.link === undefined
-						? []
-						: [
-								linkButton(h, { variant: "ghost", size: "xs", href: card.link.href }, [
-									card.link.label,
-									icon(h, "ArrowRightIcon"),
-								]),
+	return Panel(h, { className: "@container/panel" }).children(
+		HStack(h, {
+			align: "center",
+			justify: "between",
+			wrap: true,
+			className: "gap-x-3 gap-y-2 px-3 pt-2.5 pb-2",
+		}).children(
+			dimensionTabs(h, card.id, card.dimensions, view.activeTab),
+			HStack(h, { gap: "2", className: "min-w-24 flex-1 justify-end" }).children(
+				card.link === undefined
+					? []
+					: [
+							LinkButton(h, { variant: "ghost", size: "xs", href: card.link.href }, [
+								card.link.label,
+								Icon(h, "ArrowRightIcon"),
 							]),
-					panelFilterInput(
-						h,
-						card.id,
-						state.query,
-						dimension.nounPlural,
-						"min-w-24 max-w-40 flex-1",
-					),
-				]),
-			],
+						],
+				panelFilterInput(h, card.id, state.query, dimension.nounPlural, "min-w-24 max-w-40 flex-1"),
+			),
 		),
-		...(dimension.rows.length === 0
+		dimension.rows.length === 0
 			? [
-					emptyMessage(
-						h,
-						{ className: "py-10" },
+					EmptyMessage(h, { className: "py-10" }).children(
 						dimension.emptyMessage?.(h) ?? [`No ${dimension.noun} data in this window`],
 					),
 				]
@@ -389,10 +370,10 @@ export const breakdownPanel = (
 						isWaiting: options.isWaiting,
 					}),
 					...(dimension.note === undefined ? [] : [dimension.note(h)]),
-					expandTableFooter(h, {
+					ExpandTableFooter(h, {
 						onClick: Message.ClickedExpandPanel({ panel: card.id }),
 						count: `${formatNumber(dimension.rows.length)} ${pluralize(dimension.rows.length, dimension.noun, dimension.nounPlural)}`,
 					}),
-				]),
-	])
+				],
+	)
 }

@@ -160,6 +160,22 @@ export const StatRailItem = <M>(h: Html.H<M>, options: StatRailItemOptions<M>) =
 		.children(body)
 }
 
+/**
+ * `StatRail`'s grid for a page with a filter rail: two or four columns by the page's width. Each
+ * tile rules its own inner edges per column count. Its tiles take `METRIC_TILE`.
+ */
+export const MetricGrid = <M>(h: Html.H<M>, options: Readonly<{ isBusy?: boolean | undefined }> = {}) =>
+	h.div.attrs({
+		"aria-busy": options.isBusy === true ? "true" : undefined,
+		class: cn(
+			"grid grid-cols-2 overflow-hidden rounded-md border bg-card @min-[880px]/page:grid-cols-4",
+			"[&>*]:border-border [&>*:nth-child(odd)]:border-r @min-[880px]/page:[&>*:not(:nth-child(4n))]:border-r",
+			"@max-[879px]/page:[&>*:nth-child(n+3)]:border-t @min-[880px]/page:[&>*:nth-child(n+5)]:border-t",
+		),
+	})
+
+export { METRIC_TILE } from "../../page/kit/stat-rail"
+
 export const StatRailItemSkeleton = <M>(h: Html.H<M>, className?: string) =>
 	h.div
 		.class(cn("px-5 py-4", className))

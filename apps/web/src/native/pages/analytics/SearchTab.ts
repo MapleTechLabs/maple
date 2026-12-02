@@ -1,3 +1,6 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { styleText } from "@maple/views/kit/style-text"
 import {
 	searchConsoleSiteLabel,
 	type SearchConsoleIntegrationStatus,
@@ -11,61 +14,66 @@ import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/l
 import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, Order, Record as Rec, String as Str } from "effect"
 import { AsyncData } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { AppRoute, hrefOf } from "../../route"
-import { alert, alertDescription, alertTitle } from "@maple/views/ui/alert"
-import { button, linkButton } from "@maple/views/ui/button"
-import { delta } from "@maple/views/ui/delta"
-import {
-	empty,
-	emptyContent,
-	emptyDescription,
-	emptyHeader,
-	emptyMedia,
-	emptyMessage,
-	emptyTitle,
-} from "@maple/views/ui/empty"
-import { errorState } from "@maple/views/ui/error-state"
-import { heading } from "@maple/views/ui/heading"
-import { icon } from "@maple/views/ui/icon"
-import { nativeOption, nativeSelect } from "@maple/views/ui/native-select"
-import { revealIcon } from "@maple/views/ui/reveal-icon"
+import { AppRoute, hrefOf } from "../../../route"
+
+import { nativeOption } from "@maple/views/ui/native-select"
 import { stripClass } from "@maple/views/ui/rule"
-import { emptyActions } from "@maple/views/ui/signal-empty-state"
-import { skeleton } from "@maple/views/ui/skeleton"
-import { hstack, vstack } from "@maple/views/ui/stack"
-import { rowLink } from "@maple/views/ui/table"
-import { typography, typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography"
 import { columnClass } from "@maple/views/ui/column"
-import { columnHead, dataTable, dataTableEmpty, skeletonRows } from "../kit/data-table"
+import { ColumnHead, DataTable, DataTableEmpty, SkeletonRows } from "../../kit/DataTable"
 import {
-	integrationEmpty,
-	integrationEmptyCard,
-	integrationEmptyFeatures,
-	integrationEmptyFooter,
-	integrationEmptyHint,
-	integrationEmptyMedia,
-} from "../kit/integration-empty"
-import { providerBrand } from "../kit/providers"
-import { sectionHeading } from "../kit/section-heading"
-import { sortRows } from "../kit/table-sort"
-import { METRIC_TILE, metricGrid, statRailItem, statRailItemSkeleton } from "../kit/stat-rail"
-import { Message } from "./message"
-import { type Model, SearchTable } from "./model"
-import { filtersOf, searchSiteOf, searchSortOf } from "./requests"
+	IntegrationEmpty,
+	IntegrationEmptyCard,
+	IntegrationEmptyFeatures,
+	IntegrationEmptyFooter,
+	IntegrationEmptyHint,
+	IntegrationEmptyMedia,
+} from "../../kit/IntegrationEmpty"
+import { providerBrand } from "../../../page/kit/providers"
+import { sortRows } from "../../../page/kit/table-sort"
+import { METRIC_TILE, MetricGrid, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
+import { AnalyticsMessage as Message } from "./messages"
+import { SearchTable } from "./rows"
+import type { Model } from "./Parts"
+import { filtersOf, searchSiteOf } from "./reads"
 import { SEARCH_METRICS, searchMetricOf, type SearchMetrics } from "./search-metrics"
-import { panelOf, SEARCH_DATA_SLOTS } from "./update"
-import { columnLabel, panelFilterInput, shareBarStyle } from "./view-breakdown"
-import { analyticsPanel, CARD_SURFACE, DIALOG_SURFACE } from "./view-panel"
-import { searchTrendChart, searchTrendHeading, type SearchTrendInputs } from "./view-search-chart"
-import { chartCard } from "../kit/chart-card"
+import { panelOf, SEARCH_DATA_SLOTS, searchSortOf } from "./Parts"
+import { columnLabel, panelFilterInput, shareBarStyle } from "./Breakdown"
+import { analyticsPanel, CARD_SURFACE, DIALOG_SURFACE } from "./AnalyticsPanel"
+import { SearchTrendChart, searchTrendHeading, type SearchTrendInputs } from "./SearchTrendChart"
+import { ChartCard } from "../../kit/ChartCard"
 import * as Keyed from "@maple/views/data/keyed"
 import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { SectionHeading } from "@/native/kit/SectionHeading"
+import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
+import { Button, LinkButton } from "@maple/views/kit/Button"
+import { Delta } from "@maple/views/kit/Delta"
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@maple/views/kit/Empty"
+import { EmptyMessage } from "@maple/views/kit/Empty"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Heading } from "@maple/views/kit/Heading"
+import { Icon } from "@maple/views/kit/Icon"
+import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { RevealIcon } from "@maple/views/kit/RevealIcon"
+import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
+import { Skeleton } from "@maple/views/kit/Skeleton"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { RowLink } from "@maple/views/kit/Table"
+import { Typography } from "@maple/views/kit/Typography"
 
 // The Search tab: Google Search Console performance for one property, beside Maple's own
 // sessions on the same pages.
 
-type H = HtmlBuilder<Message>
+type H = Html.H<Message>
 
 const dataOf = <A>(slot: { readonly data: AsyncData.AsyncData<A, unknown> }): A | undefined =>
 	Option.getOrUndefined(AsyncData.getData(slot.data))
@@ -102,23 +110,23 @@ const FEATURES = [
 const searchCard = (
 	h: H,
 	options: Readonly<{ title: string; hint: string; action?: string; footer?: string }>,
-): Html =>
-	integrationEmptyCard(h, [
-		integrationEmptyMedia(h, BRAND),
-		heading(h, { level: 2, variant: "section" }, [options.title]),
-		integrationEmptyHint(h, [options.hint]),
+) =>
+	IntegrationEmptyCard(h).children([
+		IntegrationEmptyMedia(h, BRAND),
+		Heading(h, { level: 2, variant: "section" }).children(options.title),
+		IntegrationEmptyHint(h, [options.hint]),
 		...(options.action === undefined
 			? []
 			: [
-					linkButton(h, { href: integrationsHref }, [
+					LinkButton(h, { href: integrationsHref }, [
 						options.action,
-						icon(h, "ArrowRightIcon", { size: 14 }),
+						Icon(h, "ArrowRightIcon", { size: 14 }),
 					]),
 				]),
-		...(options.footer === undefined ? [] : [integrationEmptyFooter(h, [options.footer])]),
+		...(options.footer === undefined ? [] : [IntegrationEmptyFooter(h, [options.footer])]),
 	])
 
-const notConnected = (h: H, status: SearchConsoleIntegrationStatus): Html =>
+const notConnected = (h: H, status: SearchConsoleIntegrationStatus) =>
 	status.revoked
 		? searchCard(h, {
 				title: "Reconnect Google Search Console",
@@ -131,46 +139,44 @@ const notConnected = (h: H, status: SearchConsoleIntegrationStatus): Html =>
 					hint: "Search Console is connected, but no property is selected. Choose the sites to import.",
 					action: "Choose properties",
 				})
-			: integrationEmpty(
-					h,
-					[
-						integrationEmptyFeatures(h, FEATURES),
-						searchCard(h, {
-							title: "See what people search before they land here",
-							hint: "Connect Google Search Console to line up Google's clicks and rankings with how those visits behave on your site.",
-							action: "Connect Search Console",
-							footer: "Read-only access · the last two weeks arrive within about 15 minutes.",
-						}),
-					],
-					// Where the features stack (a phone), the way to connect comes first.
-					"@max-2xl/page:flex-col-reverse",
-				)
+			: // Where the features stack (a phone), the way to connect comes first.
+				IntegrationEmpty(h, "@max-2xl/page:flex-col-reverse").children([
+					IntegrationEmptyFeatures(h, FEATURES),
+					searchCard(h, {
+						title: "See what people search before they land here",
+						hint: "Connect Google Search Console to line up Google's clicks and rankings with how those visits behave on your site.",
+						action: "Connect Search Console",
+						footer: "Read-only access · the last two weeks arrive within about 15 minutes.",
+					}),
+				])
 
-const importing = (h: H): Html =>
+const importing = (h: H) =>
 	searchCard(h, {
 		title: "Importing from Search Console",
 		hint: "The first import brings in the last two weeks and lands within about 15 minutes. Older days fill in after that.",
 		footer: "This page updates on its own when the first days are in.",
 	})
 
-const importError = (h: H, message: string, isBlocking: boolean): Html =>
-	alert(h, { variant: isBlocking ? "crit" : "warn", size: "sm" }, [
-		icon(h, "AlertWarningIcon"),
-		alertTitle(h, [isBlocking ? "Couldn't import from Search Console" : "The latest import failed"]),
-		alertDescription(h, [message]),
-	])
+const importError = (h: H, message: string, isBlocking: boolean) =>
+	Alert(h, { variant: isBlocking ? "crit" : "warn", size: "sm" }).children(
+		Icon(h, "AlertWarningIcon"),
+		AlertTitle(h).children(
+			isBlocking ? "Couldn't import from Search Console" : "The latest import failed",
+		),
+		AlertDescription(h).children(message),
+	)
 
 /** The window or its comparison period reaches before the imported history. */
-const historyImporting = (h: H, backfillDate: string | null): Html =>
-	alert(h, { variant: "info", size: "sm" }, [
-		icon(h, "ClockIcon"),
-		alertTitle(h, [
+const historyImporting = (h: H, backfillDate: string | null) =>
+	Alert(h, { variant: "info", size: "sm" }).children(
+		Icon(h, "ClockIcon"),
+		AlertTitle(h).children(
 			backfillDate === null
 				? "History is still importing"
 				: `History before ${formatDay(backfillDate)} is still importing`,
-		]),
-		alertDescription(h, ["Changes against the previous period show once those days are in."]),
-	])
+		),
+		AlertDescription(h).children("Changes against the previous period show once those days are in."),
+	)
 
 /** The property and how fresh its data is; with several properties the picker is the title. */
 const propertyHeading = (
@@ -178,27 +184,22 @@ const propertyHeading = (
 	status: SearchConsoleIntegrationStatus,
 	site: SearchConsoleSiteStatus,
 	through: string,
-): Html => {
+) => {
 	const hint = `Data through ${formatDay(through)}. Google's latest days are preliminary and can still change.`
 	const enabled = Arr.filter(status.sites, (candidate) => candidate.enabled)
-	if (enabled.length < 2) return sectionHeading(h, { title: searchConsoleSiteLabel(site.siteUrl), hint })
-	return hstack(h, { gap: "3", wrap: true, className: "gap-y-2" }, [
-		nativeSelect(
+	if (enabled.length < 2) return SectionHeading(h, { title: searchConsoleSiteLabel(site.siteUrl), hint })
+	return HStack(h, { gap: "3", wrap: true, className: "gap-y-2" }).children(
+		NativeSelect(
 			h,
-			{
-				size: "sm",
-				defaultValue: site.siteUrl,
-				attributes: [
-					h.AriaLabel("Search Console property"),
-					h.OnChange((siteUrl) => Message.PickedSearchSite({ siteUrl })),
-				],
-			},
+			{ size: "sm", defaultValue: site.siteUrl },
 			Arr.map(enabled, (candidate) =>
 				nativeOption(candidate.siteUrl, searchConsoleSiteLabel(candidate.siteUrl)),
 			),
-		),
-		typography(h, { size: "xs", tone: "muted" }, [hint]),
-	])
+		)
+			.attr("aria-label", "Search Console property")
+			.on("change", ({ value: siteUrl }) => Message.PickedSearchSite({ siteUrl })),
+		Typography(h, { size: "xs", tone: "muted" }).children(hint),
+	)
 }
 
 /**
@@ -212,21 +213,19 @@ const kpis = (
 	overview: SearchConsoleOverview,
 	spark: ReadonlyArray<SearchMetrics>,
 	isComparable: boolean,
-): Html => {
+) => {
 	const hasDeltas = overview.impressions > 0 && isComparable
 	const picked = searchMetricOf(model.searchMetric)
-	return metricGrid(
-		h,
-		{},
+	return MetricGrid(h, {}).children(
 		Arr.map(SEARCH_METRICS, (metric) => {
 			const previous = overview.previous[metric.key]
 			const isCompared = hasDeltas && previous !== 0
-			return statRailItem(h, {
+			return StatRailItem(h, {
 				eyebrow: metric.label,
 				value: metric.format(overview),
 				spark: Arr.map(spark, (point) => point[metric.key]),
 				delta: isCompared
-					? delta(h, { current: overview[metric.key], previous, invert: metric.isInverted })
+					? Delta(h, { current: overview[metric.key], previous, invert: metric.isInverted })
 					: undefined,
 				subline: isCompared ? `vs ${metric.format(overview.previous)} before` : undefined,
 				isSelected: metric.key === picked.key,
@@ -238,13 +237,13 @@ const kpis = (
 }
 
 /** The picked metric's chart; a failed read shows its error and retry, not an empty window. */
-const trend = (h: H, model: Model, points: SearchTrendInputs["points"], isNarrow: boolean): Html | null => {
+const trend = (h: H, model: Model, points: SearchTrendInputs["points"], isNarrow: boolean) => {
 	const heading = searchTrendHeading(model.searchMetric)
 	return AsyncData.matchData(model.searchTimeseries.data, {
-		onEmpty: () => chartCard(h, heading, [skeleton(h, "m-4 h-40")]),
+		onEmpty: () => ChartCard(h, heading, [Skeleton(h, { className: "m-4 h-40" })]),
 		onFailure: (failure) =>
-			chartCard(h, heading, [
-				errorState(h, {
+			ChartCard(h, heading, [
+				ErrorState(h, {
 					failure,
 					variant: "row",
 					title: "Couldn't load the search trend",
@@ -254,18 +253,17 @@ const trend = (h: H, model: Model, points: SearchTrendInputs["points"], isNarrow
 		onData: () =>
 			model.themeColors === null
 				? null
-				: h.submodel({
-						slotId: "analytics-search-chart",
-						model: model.chart,
-						view: searchTrendChart,
-						viewInputs: {
+				: SearchTrendChart(
+						h,
+						model.chart,
+						{
 							metric: searchMetricOf(model.searchMetric).key,
 							points,
 							theme: model.themeColors,
 							isNarrow,
 						},
-						toParentMessage: (message) => Message.GotChartMessage({ message }),
-					}),
+						(message) => Message.GotChartMessage({ message }),
+					),
 	})
 }
 
@@ -363,7 +361,7 @@ type TableSpec<Row extends SearchMetrics> = Readonly<{
 	name: (row: Row) => string
 	/** What the filter matches, when a row is found by more than its name shows. */
 	search?: (row: Row) => string
-	nameCell: (h: H, row: Row) => ReadonlyArray<Html | string>
+	nameCell: (h: H, row: Row) => ReadonlyArray<View.Content<Message> | string>
 	key: (row: Row) => string
 	/** Where the row leads, in a new tab; a row without one is plain. */
 	href?: (row: Row) => string
@@ -389,7 +387,7 @@ const searchTable = <Row extends SearchMetrics>(
 	spec: TableSpec<Row>,
 	rows: ReadonlyArray<Row>,
 	options: Readonly<{ isStale: boolean; surface: keyof typeof SURFACES }>,
-): Html => {
+) => {
 	const sort = searchSortOf(model, spec.table)
 	const isDialog = options.surface === "dialog"
 	const sortKey = sort.key
@@ -417,7 +415,7 @@ const searchTable = <Row extends SearchMetrics>(
 	const head = [
 		...(isDialog
 			? [
-					columnHead(h, {
+					ColumnHead(h, {
 						label: "#",
 						width: "w-6",
 						align: "right",
@@ -426,14 +424,14 @@ const searchTable = <Row extends SearchMetrics>(
 					}),
 				]
 			: []),
-		columnHead(h, {
+		ColumnHead(h, {
 			label: columnLabel(spec.noun),
 			width: nameColumn,
 			sort: sortHead("name"),
 			isTable: true,
 		}),
 		...Arr.map(spec.columns, (column) =>
-			columnHead(h, {
+			ColumnHead(h, {
 				label: column.label,
 				width: column.width,
 				className: cn("shrink-0", column.isOwnStart === true && OWN_START),
@@ -445,64 +443,55 @@ const searchTable = <Row extends SearchMetrics>(
 			}),
 		),
 	]
-	const nameOf = (row: Row): Html => {
+	const nameOf = (row: Row) => {
 		const name = spec.name(row)
 		const href = spec.href?.(row)
 		const text = { size: "xs", tone: "soft", truncate: true } as const
 		return href === undefined
-			? typography(h, { ...text, attributes: [h.Title(name)] }, spec.nameCell(h, row))
-			: rowLink(
-					h,
-					{
-						href,
-						label: `${name}, opens in a new tab`,
-						className: typographyClass({ ...text, className: "group-hover:text-foreground" }),
-						attributes: [h.Title(name), h.Target("_blank"), h.Rel("noopener noreferrer")],
-					},
-					spec.nameCell(h, row),
-				)
+			? Typography(h, { ...text })
+					.attr("title", name)
+					.children(spec.nameCell(h, row))
+			: RowLink(h, {
+					href,
+					label: `${name}, opens in a new tab`,
+					className: typographyClass({ ...text, className: "group-hover:text-foreground" }),
+				})
+					.attrs({ title: name, target: "_blank", rel: "noopener noreferrer" })
+					.children(spec.nameCell(h, row))
 	}
-	const cells = (row: Row, rank: number): ReadonlyArray<Html> => [
+	const cells = (row: Row, rank: number): ReadonlyArray<View.Content<Message>> => [
 		...(isDialog
 			? [
-					typography(
-						h,
-						{
-							size: "2xs",
-							numeric: true,
-							tone: "subtle",
-							className: "w-6 shrink-0 text-right max-sm:hidden",
-							attributes: [h.Role("cell")],
-						},
-						[String(rank)],
-					),
+					Typography(h, {
+						size: "2xs",
+						numeric: true,
+						tone: "subtle",
+						className: "w-6 shrink-0 text-right max-sm:hidden",
+					})
+						.attr("role", "cell")
+						.children(String(rank)),
 				]
 			: []),
-		hstack(h, { gap: "2", grow: true, as: "span", className: nameColumn, attributes: [h.Role("cell")] }, [
-			nameOf(row),
-			...(spec.href === undefined ? [] : [revealIcon(h, "ExternalLinkIcon", { size: 12 })]),
-		]),
-		...Arr.map(spec.columns, (column) =>
-			typography(
-				h,
-				{
-					size: "xs",
-					numeric: true,
-					tone: column.isQuiet(row)
-						? "subtle"
-						: column.sortKey === sortKey
-							? "foreground"
-							: "muted",
-					className: cn(
-						"shrink-0 text-right",
-						column.width,
-						column.isOwnStart === true && OWN_START,
-						hiddenBelow(column)?.cell,
-					),
-					attributes: [h.Role("cell")],
-				},
-				[column.text(row)],
+		HStack(h, { gap: "2", grow: true, as: "span", className: nameColumn })
+			.attr("role", "cell")
+			.children(
+				nameOf(row),
+				spec.href === undefined ? [] : [RevealIcon(h, "ExternalLinkIcon", { size: 12 })],
 			),
+		...Arr.map(spec.columns, (column) =>
+			Typography(h, {
+				size: "xs",
+				numeric: true,
+				tone: column.isQuiet(row) ? "subtle" : column.sortKey === sortKey ? "foreground" : "muted",
+				className: cn(
+					"shrink-0 text-right",
+					column.width,
+					column.isOwnStart === true && OWN_START,
+					hiddenBelow(column)?.cell,
+				),
+			})
+				.attr("role", "cell")
+				.children(column.text(row)),
 		),
 	]
 	// A linked row tints under the pointer; its link is stretched over it, so it needs a frame.
@@ -512,23 +501,15 @@ const searchTable = <Row extends SearchMetrics>(
 	)
 	const body =
 		visible.length === 0
-			? [dataTableEmpty(h, [`No ${spec.noun} matches that filter`])]
+			? [DataTableEmpty(h, [`No ${spec.noun} matches that filter`])]
 			: Arr.map(visible, (row, index) =>
-					hstack(
-						h,
-						{
-							gap: "4",
-							className: rowClass,
-							attributes: [
-								h.Key(spec.key(row)),
-								h.Role("row"),
-								h.Style(shareBarStyle(top > 0 ? row[barKey] / top : 0, "quiet")),
-							],
-						},
-						cells(row, index + 1),
-					),
+					HStack(h, { gap: "4", className: rowClass })
+						.attr("role", "row")
+						.key(spec.key(row))
+						.attr("style", styleText(shareBarStyle(top > 0 ? row[barKey] / top : 0, "quiet")))
+						.children(cells(row, index + 1)),
 				)
-	return dataTable(
+	return DataTable(
 		h,
 		{
 			ariaLabel: spec.title,
@@ -593,7 +574,9 @@ const pagesSpec = (
 		search: (row) => `${row.host}${row.path}`,
 		// Only a page on another host (a docs or status subdomain) says which.
 		nameCell: (h, row) =>
-			row.host === commonHost ? [row.path] : [typography(h, { tone: "subtle" }, [row.host]), row.path],
+			row.host === commonHost
+				? [row.path]
+				: [Typography(h, { tone: "subtle" }).children(row.host), row.path],
 		key: (row) => `${row.host}${row.path}`,
 		href: (row) => row.page,
 	}
@@ -604,19 +587,20 @@ const tableFallback = <Row extends SearchMetrics>(
 	h: H,
 	slot: Keyed.Keyed<ReadonlyArray<Row>, LoadFailure>,
 	spec: TableSpec<Row>,
-): Html | null =>
+) =>
 	AsyncData.matchData(slot.data, {
 		onEmpty: () =>
-			h.div(
-				[h.AriaBusy(true)],
-				skeletonRows(h, 8, () => [
-					skeleton(h, "h-3 w-0 flex-1"),
-					skeleton(h, "h-3 w-10"),
-					skeleton(h, "h-3 w-14"),
-				]),
-			),
+			h.div
+				.attr("aria-busy", "true")
+				.children(
+					SkeletonRows(h, 8, () => [
+						Skeleton(h, { className: "h-3 w-0 flex-1" }),
+						Skeleton(h, { className: "h-3 w-10" }),
+						Skeleton(h, { className: "h-3 w-14" }),
+					]),
+				),
 		onFailure: (failure) =>
-			errorState(h, {
+			ErrorState(h, {
 				failure,
 				variant: "row",
 				title: `Couldn't load ${spec.nounPlural}`,
@@ -624,7 +608,7 @@ const tableFallback = <Row extends SearchMetrics>(
 			}),
 		onData: (rows) =>
 			rows.length === 0
-				? emptyMessage(h, { className: "py-10" }, [`No ${spec.nounPlural} in this window`])
+				? EmptyMessage(h, { className: "py-10" }).children(`No ${spec.nounPlural} in this window`)
 				: null,
 	})
 
@@ -636,7 +620,7 @@ const tableCard = <Row extends SearchMetrics>(
 	model: Model,
 	slot: Keyed.Keyed<ReadonlyArray<Row>, LoadFailure>,
 	specOf: SpecOf<Row>,
-): Html => {
+) => {
 	const rows = dataOf(slot) ?? []
 	const spec = specOf(rows)
 	const panelId = panelIdOf(spec.table)
@@ -668,7 +652,12 @@ export const searchDialogTable = (
 	h: H,
 	model: Model,
 	panelId: string,
-): Readonly<{ title: string; hint: string; filter: Html; table: Html }> | null => {
+): Readonly<{
+	title: string
+	hint: string
+	filter: View.Content<Message>
+	table: View.Content<Message>
+}> | null => {
 	const dialog = <Row extends SearchMetrics>(
 		slot: Keyed.Keyed<ReadonlyArray<Row>, LoadFailure>,
 		specOf: SpecOf<Row>,
@@ -739,45 +728,45 @@ const isQuietWindow = (model: Model): boolean =>
  * One explanation instead of four empty cards. Google's days arrive 2 to 3 days late, so a short
  * window carried over from another tab is the usual cause, and a month is the way out.
  */
-const quietWindow = (h: H, model: Model): Html => {
+const quietWindow = (h: H, model: Model) => {
 	const isShort = model.search.startTime !== undefined || !MONTH_OR_LONGER.has(model.search.timePreset)
-	return empty(h, [
-		emptyHeader(h, [
-			emptyMedia(h, { variant: "icon" }, [icon(h, "MagnifierIcon")]),
-			emptyTitle(h, ["No search data in this window"]),
-			emptyDescription(h, [
+	return Empty(h).children(
+		EmptyHeader(h).children(
+			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "MagnifierIcon")),
+			EmptyTitle(h).children("No search data in this window"),
+			EmptyDescription(h).children(
 				isShort
 					? "Google's numbers arrive 2 to 3 days late, so a short or recent window can be empty."
 					: "Google reported no impressions for this property in this window.",
-			]),
-		]),
-		...(isShort
+			),
+		),
+		isShort
 			? [
-					emptyContent(h, [
-						emptyActions(h, [
-							button(
-								h,
-								{
-									variant: "outline",
-									size: "sm",
-									attributes: [h.OnClick(Message.ClickedWidenSearchRange())],
-								},
-								["Show the last month"],
+					EmptyContent(h).children(
+						EmptyActions(h).children(
+							Button(h, { variant: "outline", size: "sm" }, ["Show the last month"]).on(
+								"click",
+								Message.ClickedWidenSearchRange(),
 							),
-						]),
-					]),
+						),
+					),
 				]
-			: []),
-	])
+			: [],
+	)
 }
 
-const content = (h: H, model: Model, isNarrow: boolean, isComparable: boolean): ReadonlyArray<Html> => {
+const content = (
+	h: H,
+	model: Model,
+	isNarrow: boolean,
+	isComparable: boolean,
+): ReadonlyArray<View.Content<Message>> => {
 	const points = dataOf(model.searchTimeseries) ?? []
 	if (isQuietWindow(model)) return [quietWindow(h, model)]
 	const shared = sharedFailure(model)
 	if (shared !== undefined)
 		return [
-			errorState(h, {
+			ErrorState(h, {
 				failure: shared,
 				title: "Couldn't load search data",
 				onRetry: Message.ClickedRetrySearch(),
@@ -786,13 +775,11 @@ const content = (h: H, model: Model, isNarrow: boolean, isComparable: boolean): 
 	return [
 		AsyncData.matchData(model.searchOverview.data, {
 			onEmpty: () =>
-				metricGrid(
-					h,
-					{ isBusy: true },
-					Arr.map(SEARCH_METRICS, () => statRailItemSkeleton(h, METRIC_TILE.className)),
+				MetricGrid(h, { isBusy: true }).children(
+					Arr.map(SEARCH_METRICS, () => StatRailItemSkeleton(h, METRIC_TILE.className)),
 				),
 			onFailure: (failure) =>
-				errorState(h, {
+				ErrorState(h, {
 					failure,
 					variant: "row",
 					title: "Couldn't load search totals",
@@ -800,17 +787,17 @@ const content = (h: H, model: Model, isNarrow: boolean, isComparable: boolean): 
 				}),
 			onData: (overview) => kpis(h, model, overview, points, isComparable),
 		}),
-		...Arr.filter([trend(h, model, points, isNarrow)], (node): node is Html => node !== null),
+		...Arr.fromNullishOr(trend(h, model, points, isNarrow)),
 		tableCard(h, model, model.searchQueries, () => QUERIES),
 		tableCard(h, model, model.searchLanding, (rows) => pagesSpec(model, rows)),
 	]
 }
 
-export const searchTab = (h: H, model: Model, isNarrow: boolean): Html =>
+export const SearchTab = (h: H, model: Model, isNarrow: boolean) =>
 	AsyncData.matchData(model.searchStatus.data, {
-		onEmpty: () => skeleton(h, "h-64 w-full"),
+		onEmpty: () => Skeleton(h, { className: "h-64 w-full" }),
 		onFailure: (failure) =>
-			errorState(h, {
+			ErrorState(h, {
 				failure,
 				title: "Couldn't load Search Console",
 				onRetry: Message.ClickedRetrySearch(),
@@ -831,11 +818,11 @@ export const searchTab = (h: H, model: Model, isNarrow: boolean): Html =>
 							today,
 						)
 			const isComparable = coverage === undefined || (coverage.current && coverage.previous)
-			return vstack(h, { gap: "4" }, [
+			return VStack(h, { gap: "4" }).children(
 				propertyHeading(h, status, site, through),
-				...(site.lastError === null ? [] : [importError(h, site.lastError, false)]),
-				...(isComparable ? [] : [historyImporting(h, site.backfillDate)]),
-				...content(h, model, isNarrow, isComparable),
-			])
+				site.lastError === null ? [] : [importError(h, site.lastError, false)],
+				isComparable ? [] : [historyImporting(h, site.backfillDate)],
+				content(h, model, isNarrow, isComparable),
+			)
 		},
 	})

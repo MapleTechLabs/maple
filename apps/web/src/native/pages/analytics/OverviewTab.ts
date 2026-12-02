@@ -1,4 +1,12 @@
-import { countryLabel, isGoogleSearchHost, languageLabel, referrerLabel, utmLabel } from "./labels"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import {
+	countryLabel,
+	isGoogleSearchHost,
+	languageLabel,
+	referrerLabel,
+	utmLabel,
+} from "../../../page/analytics/labels"
 import {
 	ANALYTICS_METRICS,
 	type AnalyticsMetricDescriptor,
@@ -8,41 +16,45 @@ import {
 	metricDelta,
 } from "@maple/views/lib/analytics-metrics"
 import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { timestamp } from "@maple/views/ui/timestamp"
 import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { AppRoute, hrefOf } from "../../route"
-import { chartLoading } from "@maple/views/ui/chart-state"
+import { AppRoute, hrefOf } from "../../../route"
 import { isSameFailure } from "@maple/views/data/load-failure"
-import { errorState } from "@maple/views/ui/error-state"
-import { icon } from "@maple/views/ui/icon"
-import { delta } from "@maple/views/ui/delta"
-import { listRow } from "@maple/views/ui/list-row"
-import { panel, panelHeader } from "@maple/views/ui/panel"
-import { skeleton } from "@maple/views/ui/skeleton"
-import { truncatedId } from "@maple/views/ui/truncated-id"
-import { sectionHeading } from "../kit/section-heading"
-import { docsLink } from "../kit/signal-empty-state"
-import { METRIC_TILE, metricGrid, statRailItem, statRailItemSkeleton } from "../kit/stat-rail"
-import { Message } from "./message"
-import type { Model, Summary } from "./model"
-import { filtersOf, searchSiteOf } from "./requests"
-import { type BreakdownCard, breakdownPanel } from "./view-breakdown"
-import { trafficChart } from "./view-chart"
-import { favicon } from "./view-icons"
-import { hstack } from "@maple/views/ui/stack"
-import { typography } from "@maple/views/ui/typography"
-import { dividedList, stripClass } from "@maple/views/ui/rule"
-import { textLink } from "@maple/views/ui/text-link"
+import { DocsLink } from "@maple/views/kit/DocsLink"
+import { docsUrl } from "../../../page/kit/docs"
+import { METRIC_TILE, MetricGrid, StatRailItem, StatRailItemSkeleton } from "../../kit/StatRail"
+import { AnalyticsMessage as Message } from "./messages"
+import type { Summary } from "./rows"
+import type { Model } from "./Parts"
+import { filtersOf, searchSiteOf } from "./reads"
+import { type BreakdownCard, breakdownPanel } from "./Breakdown"
+import { TrafficChart } from "./TrafficChart"
+import { favicon } from "./RowIcons"
+import { stripClass } from "@maple/views/ui/rule"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { SectionHeading } from "@/native/kit/SectionHeading"
+import { ChartLoading } from "@maple/views/kit/ChartState"
+import { Delta } from "@maple/views/kit/Delta"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { Icon } from "@maple/views/kit/Icon"
+import { ListRow } from "@maple/views/kit/ListRow"
+import { Panel, PanelHeader } from "@maple/views/kit/Panel"
+import { DividedList } from "@maple/views/kit/Rule"
+import { Skeleton } from "@maple/views/kit/Skeleton"
+import { HStack } from "@maple/views/kit/Stack"
+import { TextLink } from "@maple/views/kit/TextLink"
+import { Timestamp } from "@maple/views/kit/Timestamp"
+import { TruncatedId } from "@maple/views/kit/TruncatedId"
+import { Typography } from "@maple/views/kit/Typography"
 
-type H = HtmlBuilder<Message>
+type H = Html.H<Message>
 
 const dataOf = <A>(slot: { readonly data: AsyncData.AsyncData<A, unknown> }): A | undefined =>
 	Option.getOrUndefined(AsyncData.getData(slot.data))
 
 /** Shown once bots are at least 5% of the window's sessions. */
-const botNotice = (h: H, mix: Summary, traffic: string | undefined): Html | null => {
+const botNotice = (h: H, mix: Summary, traffic: string | undefined) => {
 	if (mix.botShare === null || mix.botShare < 0.05) return null
 	const excluded =
 		traffic === "bots"
@@ -50,28 +62,21 @@ const botNotice = (h: H, mix: Summary, traffic: string | undefined): Html | null
 			: traffic === "all"
 				? "counted in every number below"
 				: "excluded from every number below"
-	return panel(
-		h,
-		{
-			className:
-				"flex-row flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-sm text-muted-foreground",
-		},
-		[
-			icon(h, "FaceRobotIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
-			typography(h, { tone: "foreground" }, [
+	// The notice's type rides on a `contents` Typography, so the panel keeps its layout classes only.
+	return Panel(h, { className: "flex-row flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2" }).children(
+		Typography(h, { size: "sm", tone: "muted", className: "contents" }).children(
+			Icon(h, "FaceRobotIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
+			Typography(h, { tone: "foreground" }).children(
 				formatPercent(mix.botShare),
 				" of recorded sessions are bots",
-			]),
-			h.span(
-				[],
-				[
-					formatNumber(mix.botSessions),
-					" of ",
-					formatNumber(mix.sessions),
-					` sessions came from crawlers or automated browsers, and are ${excluded}. Change that under Traffic in the sidebar.`,
-				],
 			),
-		],
+			h.span(
+				formatNumber(mix.botSessions),
+				" of ",
+				formatNumber(mix.sessions),
+				` sessions came from crawlers or automated browsers, and are ${excluded}. Change that under Traffic in the sidebar.`,
+			),
+		),
 	)
 }
 
@@ -80,22 +85,20 @@ const metricStrip = (
 	source: AnalyticsMetricSource,
 	previous: AnalyticsMetricSource | undefined,
 	selected: string,
-): Html =>
-	metricGrid(
-		h,
-		{},
+) =>
+	MetricGrid(h, {}).children(
 		Arr.map(ANALYTICS_METRICS, (metric) => {
 			const isAvailable = isMetricAvailable(metric, source)
 			const value = metric.value(source)
 			const change = isAvailable ? metricDelta(metric, source, previous) : null
-			return statRailItem(h, {
+			return StatRailItem(h, {
 				eyebrow: metric.label,
 				value: isAvailable && value !== null ? metric.format(value) : EMPTY_VALUE,
 				spark: isAvailable ? Arr.map(metric.series(source), (point) => point.value) : undefined,
 				delta:
 					change === null
 						? undefined
-						: delta(h, {
+						: Delta(h, {
 								ratio: change,
 								...(metric.invertDelta !== undefined && { invert: metric.invertDelta }),
 							}),
@@ -115,18 +118,21 @@ const pairedCompanion = (metric: AnalyticsMetricDescriptor, source: AnalyticsMet
 	return isMetricAvailable(companion, source) ? companion : undefined
 }
 
-const summarySection = (h: H, model: Model, timeZone: string, isNarrow: boolean): ReadonlyArray<Html> =>
+const summarySection = (
+	h: H,
+	model: Model,
+	timeZone: string,
+	isNarrow: boolean,
+): ReadonlyArray<View.Content<Message>> =>
 	AsyncData.matchData(model.summary.data, {
 		onEmpty: () => [
-			metricGrid(
-				h,
-				{ isBusy: true },
-				Arr.map(ANALYTICS_METRICS, () => statRailItemSkeleton(h, METRIC_TILE.className)),
+			MetricGrid(h, { isBusy: true }).children(
+				Arr.map(ANALYTICS_METRICS, () => StatRailItemSkeleton(h, METRIC_TILE.className)),
 			),
-			chartLoading(h, { variant: "area", height: 224 }),
+			ChartLoading(h, { variant: "area", height: 224 }),
 		],
 		onFailure: (failure) => [
-			errorState(h, {
+			ErrorState(h, {
 				failure,
 				title: "Couldn't load analytics summary",
 				onRetry: Message.ClickedRetrySummary(),
@@ -159,7 +165,7 @@ const summarySection = (h: H, model: Model, timeZone: string, isNarrow: boolean)
 				),
 				() => findMetric("visitors"),
 			)
-			const mix = dataOf(model.mix) ?? (model.mix.key === model.summary.key ? summary : undefined)
+			const mix = dataOf(model.mix) ?? (model.mixIsSummary ? summary : undefined)
 			const notice = mix === undefined ? null : botNotice(h, mix, filtersOf(model.search).traffic)
 			return [
 				...(notice === null ? [] : [notice]),
@@ -167,11 +173,10 @@ const summarySection = (h: H, model: Model, timeZone: string, isNarrow: boolean)
 				...(model.themeColors === null
 					? []
 					: [
-							h.submodel({
-								slotId: "analytics-traffic-chart",
-								model: model.chart,
-								view: trafficChart,
-								viewInputs: {
+							TrafficChart(
+								h,
+								model.chart,
+								{
 									metricKey: metric.key,
 									companionKey: pairedCompanion(metric, source)?.key,
 									source,
@@ -179,8 +184,8 @@ const summarySection = (h: H, model: Model, timeZone: string, isNarrow: boolean)
 									timeZone,
 									isNarrow,
 								},
-								toParentMessage: (message) => Message.GotChartMessage({ message }),
-							}),
+								(message) => Message.GotChartMessage({ message }),
+							),
 						]),
 			]
 		},
@@ -197,28 +202,22 @@ const googleSearchNote = (model: Model, referrers: ReadonlyArray<{ name: string;
 	)
 	if (status === undefined || sessions === 0) return undefined
 	const isImported = searchSiteOf(model.search, status) !== undefined
-	return (h: H): Html =>
-		hstack(
-			h,
-			{
-				justify: "between",
-				wrap: true,
-				className: stripClass("row", "gap-x-3 gap-y-1 text-2xs text-muted-foreground"),
-			},
-			[
-				hstack(h, { gap: "2", as: "span" }, [
-					icon(h, "GoogleIcon", { size: 12, className: "shrink-0" }),
-					`${formatNumber(sessions)} ${pluralize(sessions, "session")} from Google Search`,
-				]),
-				textLink(
-					h,
-					{ href: hrefOf(AppRoute.Analytics({ search: { ...model.search, tab: "search" } })) },
-					[
-						isImported ? "See what they searched" : "Connect Search Console",
-						icon(h, "ArrowRightIcon", { size: 12 }),
-					],
-				),
-			],
+	return (h: H) =>
+		HStack(h, {
+			justify: "between",
+			wrap: true,
+			className: stripClass("row", "gap-x-3 gap-y-1 text-2xs text-muted-foreground"),
+		}).children(
+			HStack(h, { gap: "2", as: "span" }).children(
+				Icon(h, "GoogleIcon", { size: 12, className: "shrink-0" }),
+				`${formatNumber(sessions)} ${pluralize(sessions, "session")} from Google Search`,
+			),
+			TextLink(h, {
+				href: hrefOf(AppRoute.Analytics({ search: { ...model.search, tab: "search" } })),
+			}).children(
+				isImported ? "See what they searched" : "Connect Search Console",
+				Icon(h, "ArrowRightIcon", { size: 12 }),
+			),
 		)
 }
 
@@ -249,9 +248,12 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 				viewsLabel: "Events",
 				emptyMessage: (h: H) => [
 					'No custom events in this window. Send one with track("name", props) from the browser SDK.',
-					hstack(h, { align: "stretch", justify: "center", as: "span", className: "mt-2" }, [
-						docsLink(h, "productEventsApi"),
-					]),
+					HStack(h, {
+						align: "stretch",
+						justify: "center",
+						as: "span",
+						className: "mt-2",
+					}).children(DocsLink(h, docsUrl("productEventsApi"))),
 				],
 			},
 		],
@@ -327,9 +329,12 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 					}),
 					emptyMessage: (h: H) => [
 						"No page views in this window",
-						hstack(h, { align: "stretch", justify: "center", as: "span", className: "mt-2" }, [
-							docsLink(h, "webAnalytics"),
-						]),
+						HStack(h, {
+							align: "stretch",
+							justify: "center",
+							as: "span",
+							className: "mt-2",
+						}).children(DocsLink(h, docsUrl("webAnalytics"))),
 					],
 				},
 				{
@@ -410,84 +415,81 @@ export const overviewCards = (model: Model): ReadonlyArray<BreakdownCard & { rea
 }
 
 /** The traces behind a filtered event, when it came from a span. */
-const traceSamples = (h: H, model: Model, eventName: string, timeZone: string): Html | null => {
-	const header = panelHeader(h, {
+const traceSamples = (h: H, model: Model, eventName: string, timeZone: string) => {
+	const header = PanelHeader(h, {
 		className: "justify-start gap-2 px-3 py-2",
-		children: [
-			icon(h, "ChartBarTrendUpIcon", { className: "size-3.5 text-muted-foreground" }),
-			sectionHeading(h, { title: `Traces behind “${eventName}”` }),
+		content: [
+			Icon(h, "ChartBarTrendUpIcon", { className: "size-3.5 text-muted-foreground" }),
+			SectionHeading(h, { title: `Traces behind “${eventName}”` }),
 		],
 	})
 	return AsyncData.matchData(model.traceSamples.data, {
 		onEmpty: () => null,
 		onFailure: (failure) =>
-			panel(h, {}, [
+			Panel(h).children(
 				header,
-				errorState(h, {
+				ErrorState(h, {
 					failure,
 					title: "Couldn't load traces for this event",
 					variant: "inline",
 					className: "px-3 py-2",
 				}),
-			]),
+			),
 		onData: (samples) =>
 			samples.length === 0
 				? null
-				: panel(h, {}, [
+				: Panel(h).children(
 						header,
-						dividedList(
-							h,
-							{ as: "ul", bordered: false },
+						DividedList(h, { as: "ul", bordered: false }).children(
 							Arr.map(samples, (sample, index) =>
-								h.li(
-									[h.Key(`${index}:${sample.traceId}:${sample.spanId}`)],
-									[
-										listRow(h, {
-											density: "compact",
-											className: "gap-2 py-2",
-											href: hrefOf(
-												AppRoute.Trace({
-													traceId: sample.traceId,
-													search: { spanId: sample.spanId, t: sample.timestamp },
-												}),
-											),
-											leading: truncatedId(h, { value: sample.traceId, kind: "trace" }),
-											title: typography(h, { weight: "normal" }, [
-												sample.serviceName,
-												...(sample.userId || sample.visitorId
-													? [
-															typography(h, { tone: "muted" }, [
-																sample.serviceName === "" ? "" : " ",
-																"· ",
-																sample.userId || sample.visitorId,
-															]),
-														]
-													: []),
-											]),
-											trailing: timestamp(h, {
-												value: sample.timestamp,
-												timeZone,
-												nowMs: model.nowMs,
-												className: "text-muted-foreground",
+								h.li.key(`${index}:${sample.traceId}:${sample.spanId}`).children(
+									ListRow(h, {
+										density: "compact",
+										className: "gap-2 py-2",
+										href: hrefOf(
+											AppRoute.Trace({
+												traceId: sample.traceId,
+												search: { spanId: sample.spanId, t: sample.timestamp },
 											}),
+										),
+										leading: TruncatedId(h, { value: sample.traceId, kind: "trace" }),
+										title: Typography(h, { weight: "normal" }).children(
+											sample.serviceName,
+											sample.userId || sample.visitorId
+												? [
+														Typography(h, { tone: "muted" }).children(
+															sample.serviceName === "" ? "" : " ",
+															"· ",
+															sample.userId || sample.visitorId,
+														),
+													]
+												: [],
+										),
+										trailing: Timestamp(h, {
+											value: sample.timestamp,
+											timeZone,
+											nowMs: model.nowMs,
+											className: "text-muted-foreground",
 										}),
-									],
+									}),
 								),
 							),
 						),
-					]),
+					),
 	})
 }
 
-const breakdownSection = (h: H, model: Model, timeZone: string): Html =>
+const breakdownSection = (h: H, model: Model, timeZone: string) =>
 	AsyncData.matchData(model.breakdowns.data, {
 		onEmpty: () =>
-			h.div(
-				[h.Class("grid gap-4 @min-[880px]/page:grid-cols-2")],
-				[skeleton(h, "h-72 w-full"), skeleton(h, "h-72 w-full")],
-			),
+			h.div
+				.class("grid gap-4 @min-[880px]/page:grid-cols-2")
+				.children(
+					Skeleton(h, { className: "h-72 w-full" }),
+					Skeleton(h, { className: "h-72 w-full" }),
+				),
 		onFailure: (failure) =>
-			errorState(h, {
+			ErrorState(h, {
 				failure,
 				title: "Couldn't load breakdowns",
 				onRetry: Message.ClickedRetryBreakdowns(),
@@ -497,27 +499,19 @@ const breakdownSection = (h: H, model: Model, timeZone: string): Html =>
 			const isWaiting = AsyncData.isRefreshing(model.breakdowns.data)
 			const samples =
 				filters.eventName === undefined ? null : traceSamples(h, model, filters.eventName, timeZone)
-			return h.div(
-				[h.Class("grid items-start gap-4 @min-[880px]/page:grid-cols-2")],
-				[
-					...Arr.map(overviewCards(model), (card) =>
-						h.div(
-							[
-								h.Key(card.id),
-								...(card.isWide === true ? [h.Class("@min-[880px]/page:col-span-2")] : []),
-							],
-							[
-								breakdownPanel(h, model, card, {
-									selectedOf: (key) => filters[key],
-									isWaiting,
-								}) ?? h.div([], []),
-							],
+			return h.div.class("grid items-start gap-4 @min-[880px]/page:grid-cols-2").children(
+				Arr.map(overviewCards(model), (card) =>
+					h.div
+						.class(card.isWide === true ? "@min-[880px]/page:col-span-2" : undefined)
+						.key(card.id)
+						.children(
+							breakdownPanel(h, model, card, {
+								selectedOf: (key) => filters[key],
+								isWaiting,
+							}) ?? h.div,
 						),
-					),
-					...(samples === null
-						? []
-						: [h.div([h.Class("@min-[880px]/page:col-span-2")], [samples])]),
-				],
+				),
+				samples === null ? [] : [h.div.class("@min-[880px]/page:col-span-2").children(samples)],
 			)
 		},
 	})
@@ -531,14 +525,13 @@ export const sharedPageFailure = (model: Model) => {
 		: undefined
 }
 
-export const overviewContent = (h: H, model: Model, timeZone: string, isNarrow: boolean): Html => {
+export const overviewContent = (h: H, model: Model, timeZone: string, isNarrow: boolean) => {
 	const shared = sharedPageFailure(model)
-	return h.div(
-		[h.Class("space-y-6")],
+	return h.div.class("space-y-6").children(
 		shared === undefined
 			? [...summarySection(h, model, timeZone, isNarrow), breakdownSection(h, model, timeZone)]
 			: [
-					errorState(h, {
+					ErrorState(h, {
 						failure: shared,
 						title: "Couldn't load analytics",
 						onRetry: Message.ClickedRetrySummaryAndBreakdowns(),

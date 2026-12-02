@@ -1,25 +1,28 @@
-import { activeFilterChips, FILTER_SECTION_LABEL } from "./filters"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { activeFilterChips, FILTER_SECTION_LABEL } from "../../../page/analytics/filters"
 import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { filterSection } from "@maple/views/ui/filters/filter-section"
-import {
-	filterSidebarBody,
-	filterSidebarEmpty,
-	filterSidebarError,
-	filterSidebarFrame,
-	filterSidebarHeader,
-	filterSidebarLoading,
-} from "@maple/views/ui/filters/filter-sidebar"
 import { presenceOf } from "@maple/views/data/signal-presence"
-import { analyticsFilterRail } from "../kit/analytics-filter-rail"
-import { Message } from "./message"
-import type { Model } from "./model"
-import { filtersOf, searchSiteOf, tabOf } from "./requests"
+import { AnalyticsFilterRail } from "../../kit/AnalyticsFilterRail"
+import { AnalyticsMessage as Message } from "./messages"
+import type { Model } from "./Parts"
+import { filtersOf, searchSiteOf, tabOf } from "./reads"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { FilterSection } from "@maple/views/kit/filters/FilterSection"
+import {
+	FilterSidebarBody,
+	FilterSidebarEmpty,
+	FilterSidebarError,
+	FilterSidebarFrame,
+	FilterSidebarHeader,
+	FilterSidebarLoading,
+} from "@maple/views/kit/filters/FilterSidebar"
 
 // The page's filter rail: the kit's, with the Traffic group and the Event section.
 
-type H = HtmlBuilder<Message>
+type H = Html.H<Message>
 
 /** The overview's breakdown cards render (not the AI tab, not the no-sessions setup state). */
 export const showsBreakdownCards = (model: Model): boolean =>
@@ -30,8 +33,8 @@ export const showsBreakdownCards = (model: Model): boolean =>
 	)
 
 // The breakdown cards show this same read's failure in full; when they are not drawn, the rail explains it.
-export const filtersRail = (h: H, model: Model): Html =>
-	analyticsFilterRail(h, {
+export const filtersRail = (h: H, model: Model) =>
+	AnalyticsFilterRail(h, {
 		id: "analytics-filters",
 		breakdowns: model.breakdowns.data,
 		filters: filtersOf(model.search),
@@ -42,7 +45,7 @@ export const filtersRail = (h: H, model: Model): Html =>
 		showsFailureElsewhere: showsBreakdownCards(model),
 		sections: model.filterSections,
 		failedFavicons: model.failedFavicons,
-		onSections: (message) => Message.GotFilterSectionsMessage({ message }),
+		onSections: (message) => Message.GotFilterSections({ message }),
 		onToggle: (key, value) => Message.ToggledFilter({ key, value }),
 		onChange: (key, value) => Message.ChangedFilter({ key, value }),
 		traffic: { onToggle: (which, isOn) => Message.ToggledTraffic({ which, isOn }) },
@@ -55,7 +58,7 @@ export const filtersRail = (h: H, model: Model): Html =>
  * It arrives with the tables, once the status names an imported property: until then there is
  * nothing to filter, and a rail that flashes in and out moves the whole page.
  */
-export const searchEventRail = (h: H, model: Model): Html | undefined => {
+export const searchEventRail = (h: H, model: Model): View.Content<Message> | undefined => {
 	const status = Option.getOrUndefined(AsyncData.getData(model.searchStatus.data))
 	const site = searchSiteOf(model.search, status)
 	if (site === undefined || site.watermarkDate === null) return undefined
@@ -63,29 +66,29 @@ export const searchEventRail = (h: H, model: Model): Html | undefined => {
 	// No Search panel shows this read, so the rail carries its failure and the retry.
 	if (AsyncData.isFailure(model.events.data))
 		return Option.match(AsyncData.getError(model.events.data), {
-			onNone: () => filterSidebarEmpty(h),
-			onSome: (failure) => filterSidebarError(h, failure, Message.ClickedRetryEvents()),
+			onNone: () => FilterSidebarEmpty(h),
+			onSome: (failure) => FilterSidebarError(h, failure, Message.ClickedRetryEvents()),
 		})
 	const events = Option.getOrElse(AsyncData.getData(model.events.data), () => [])
 	if (events.length === 0 && eventName === undefined)
-		return AsyncData.isLoading(model.events.data) ? filterSidebarLoading(h, 1) : filterSidebarEmpty(h)
-	return filterSidebarFrame(h, { isWaiting: AsyncData.isRefreshing(model.events.data) }, [
-		filterSidebarHeader(
+		return AsyncData.isLoading(model.events.data) ? FilterSidebarLoading(h, 1) : FilterSidebarEmpty(h)
+	return FilterSidebarFrame(h, { isWaiting: AsyncData.isRefreshing(model.events.data) }).children(
+		FilterSidebarHeader(
 			h,
 			eventName === undefined
 				? {}
 				: { onClear: Message.ChangedFilter({ key: "eventName", value: undefined }) },
 		),
-		...filterSidebarBody(h, "analytics-search-filters", [
-			filterSection(h, {
+		FilterSidebarBody(h, "analytics-search-filters", [
+			FilterSection(h, {
 				title: FILTER_SECTION_LABEL.eventName,
 				options: Arr.map(events, (event) => ({ name: event.name, count: event.sessions })),
 				selected: eventName === undefined ? [] : [eventName],
 				isSearchable: true,
 				sections: model.filterSections,
-				toSectionsMessage: (message) => Message.GotFilterSectionsMessage({ message }),
+				toSectionsMessage: (message) => Message.GotFilterSections({ message }),
 				onToggle: (name) => Message.ToggledFilter({ key: "eventName", value: name }),
 			}),
 		]),
-	])
+	)
 }
