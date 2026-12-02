@@ -6,7 +6,7 @@ import { Locator, Story } from "@effect/ui/testing"
 import type { V2IngestRule, V2IngestRulePreview, V2IngestRuleStats } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import type { IngestRuleNewSearch } from "../../../../route/search"
 import { ingestRuleFixtureProps } from "./fixtures"
 import { IngestRulePageNoDeps } from "./IngestRulePage"
@@ -150,3 +150,20 @@ export const story = (options: Given = {}) =>
 export const argsOf = (s: {
 	readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }>
 }) => s.pending[0]?.command.args
+
+const encodeArgs = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+type EditorStory = Effect.Success<ReturnType<typeof story>>
+
+/** Sends `message`, keeping pending the reads its edit moved to new args (the preview and the count). */
+export const edit = (s: EditorStory, message: Parameters<EditorStory["send"]>[0]) => {
+	const before = { samples: queryArgs(s, "samples"), estimate: queryArgs(s, "estimate") }
+	s.send(message)
+	const moved = (name: "samples" | "estimate") => {
+		const now = queryArgs(s, name)
+		return now !== undefined && encodeArgs(now) !== encodeArgs(before[name] ?? null)
+	}
+	if (moved("samples")) s.keepPending("samples")
+	if (moved("estimate")) s.keepPending("estimate")
+	return s
+}
