@@ -21,8 +21,10 @@ import { ORG as ALERT_ORG } from "../../../../page/kit/alert-test-rows"
 import { component, statusPage, statusPageConfig } from "../../../../page/status-pages/shared/test-pages"
 import { ADMIN, customDomain, EDITOR_NOW } from "../editor-states"
 import { ComputeEditorOrgKey, ReadEditorClock } from "./commands-local"
+import { Navigate } from "../../../app-requests"
 import { EditorPageNoDeps } from "./EditorPage"
 import { EDITOR_MONITORS, editorFixtureProps } from "./fixtures"
+import { resolveView } from "./location"
 import { EditorMessage as Msg } from "./messages"
 import type { EditorModel } from "./model"
 
@@ -89,7 +91,9 @@ export const entered = (fixture: Fixture = {}) => {
 			s.loadFailed("config", toLoadFailure(new Error("config unavailable")))
 		else s.loaded("config", fixture.config ?? statusPageConfig(page, components))
 	}
-	return s
+	// The location subscription's first reading, as at mount.
+	const location = resolveView(propsOf(fixture).search)
+	return s.send(Msg.ReadLocation({ tab: location.tab, section: location.section }))
 }
 
 export type Cursor = ReturnType<typeof entered>
@@ -173,3 +177,7 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 
 /** A story's Model drawn over the same reads. */
 export const drawnStory = (s: Cursor, fixture: Fixture = {}) => drawn(s.model, fixture)
+
+/** A navigation asked for is the root's to carry out: acknowledged, it no longer holds the story. */
+export const acknowledgeNavigations = (s: Cursor) =>
+	Arr.some(s.pending, (pending) => pending.command.name === "app/Navigate") ? s.keepPending(Navigate) : s
