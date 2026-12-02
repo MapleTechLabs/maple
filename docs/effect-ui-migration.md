@@ -65,14 +65,22 @@ root's `Resources` (log and trace sources, HTTP client, query cache) provided to
 
 Per page, shared in `packages/views` or Local's own port:
 
-| Local page    | Dashboard page                                    | Decision                                                                                                                       |
-| ------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| logs          | `native/pages/logs` (composes `@maple/views/logs`) | Shared already: the rail, volume, chips, stream and sheet components read `LogSource`. Local composes them in its frame.      |
-| trace-detail  | `native/pages/traces/TracePage`                   | Local port on the shared trace kit (`kit/traces`: waterfall, timeline, span panel) over `TraceSource`. The dashboard frame (alerts, AI, infra tabs) stays in web. |
-| traces        | `native/pages/traces/TracesListPage`              | Local port: the dashboard list reads web-only warehouse reads and saved views; a shared `TraceListSource` is a follow-up.     |
-| service-map   | `native/pages/service-map`                        | Local port on `kit/service-map` (the Foldkit map in `src/service-map` goes when this lands).                                  |
-| services, service-detail, metrics, metric-detail, errors | same names under `native/pages` | Local port. The dashboard pages carry deploys, uptime, alerts, dashboards, issues and saved views that Local cannot back; moving them behind sources means a source service per area with most methods optional, larger than the Local pages themselves. Revisit once the dashboard lanes settle. |
-| sessions, session-detail, query | none in the dashboard (agent sessions is another lane's) | Local port.                                                                                                 |
+| Local page                                               | Dashboard page                                           | Decision                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| logs                                                     | `native/pages/logs` (composes `@maple/views/logs`)       | Shared already: the rail, volume, chips, stream and sheet components read `LogSource`. Local composes them in its frame.                                                                                                                                                                          |
+| trace-detail                                             | `native/pages/traces/TracePage`                          | Local port on the shared trace kit (`kit/traces`: waterfall, timeline, span panel) over `TraceSource`. The dashboard frame (alerts, AI, infra tabs) stays in web.                                                                                                                                 |
+| traces                                                   | `native/pages/traces/TracesListPage`                     | Local port: the dashboard list reads web-only warehouse reads and saved views; a shared `TraceListSource` is a follow-up.                                                                                                                                                                         |
+| service-map                                              | `native/pages/service-map`                               | Local port on `kit/service-map` (the Foldkit map in `src/service-map` goes when this lands).                                                                                                                                                                                                      |
+| services, service-detail, metrics, metric-detail, errors | same names under `native/pages`                          | Local port. The dashboard pages carry deploys, uptime, alerts, dashboards, issues and saved views that Local cannot back; moving them behind sources means a source service per area with most methods optional, larger than the Local pages themselves. Revisit once the dashboard lanes settle. |
+| sessions, session-detail, query                          | none in the dashboard (agent sessions is another lane's) | Local port.                                                                                                                                                                                                                                                                                       |
+
+Status (2026-12-02): the island (`src/native/island.ts`, `outbox.ts`, `context.ts`, `pages.ts`), the
+native kit (`src/native/kit`: page shell with its own Filters drawer, toolbar, signal empty state with
+the connect guide) and `/logs` are done. The logs page is held to its 8 Foldkit baselines (`empty`
+updated: the shared stream area's `gap-4`), its scene tests are Story tests, and the Foldkit page is
+deleted. Known gaps: the stale-data notice's Try again re-probes but does not refetch a native page
+(no inbox yet); the Foldkit logs explorer in `packages/views/src/logs/explorer` (`explorer.ts`,
+`update.ts`, `view*.ts`) has no app caller left and can go with its tests.
 
 Order, smallest first: island, logs, query, sessions, session-detail, errors, metrics,
 metric-detail, services, service-detail, traces, trace-detail, service-map. Each page: Foldkit
@@ -399,17 +407,17 @@ session (plan refreshes, the customer read). The ports live in `native/pages/onb
 its Foldkit view's HTML per state and shown at `/lab/onboarding-screens`; the Foldkit screens stay until
 Z1, which mounts the component for the screen key and drops `page/onboarding`'s container.
 
-| Screen (key)                                 | Component          | The root gives it                                                 |
-| -------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
-| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                    |
-| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                          |
-| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                 |
-| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)               |
-| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
-| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
-| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
+| Screen (key)                                 | Component          | The root gives it                                                            |
+| -------------------------------------------- | ------------------ | ---------------------------------------------------------------------------- |
+| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                               |
+| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                                     |
+| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                            |
+| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)                          |
+| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                                        |
+| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs            |
+| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)                   |
 | `/select-plan` (`SelectPlan`)                | `SelectPlanPage`   | `orgId`, `isReactivating`, `isCheckoutReturn`, `isPlanActive`, `redirectUrl` |
-| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props, the `account` and drawer slots, its events       |
+| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props, the `account` and drawer slots, its events                 |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
