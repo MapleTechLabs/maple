@@ -24,7 +24,7 @@ import {
 	CLIENT_ERROR_NOTABLE,
 	MIN_RATED_REQUESTS,
 } from "../../../../page/infra-integrations/cloudflare/list-model"
-import type { ZoneSortKey } from "../../../../page/infra-integrations/cloudflare/list/model"
+import type { ZoneSortKey } from "./def"
 import { type Sort, sortRowsByField } from "../../../../page/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import {

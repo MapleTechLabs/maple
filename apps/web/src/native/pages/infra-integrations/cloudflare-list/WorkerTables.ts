@@ -20,7 +20,7 @@ import {
 	type WorkerListRow,
 	workerRowKey,
 } from "../../../../page/infra-integrations/cloudflare/list-model"
-import type { QueueSortKey } from "../../../../page/infra-integrations/cloudflare/list/model"
+import type { QueueSortKey } from "./def"
 import { type Sort, sortRowsByField } from "../../../../page/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import { ColumnHead, DataTable, DataTableEmpty, NUMERIC_CELL, ROW_LINK_CLASS } from "../../../kit/DataTable"

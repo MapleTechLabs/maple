@@ -4,19 +4,12 @@ import {
 	CloudflareConnectedAccountStatus,
 	CloudflareIntegrationStatus,
 } from "@maple/domain/http"
-import { cloudflareAccounts } from "../../page/infra-integrations/cloudflare/accounts"
-import { mergeWorkerRows } from "../../page/infra-integrations/cloudflare/list-model"
 import {
-	DEMO_ACCOUNT_STATUSES,
-	DEMO_DURABLE_OBJECTS,
 	DEMO_NOW,
-	DEMO_WORKERS,
 	MAKI_ACCOUNT_ID,
 	MAKI_DURABLE_OBJECTS,
 	MAKI_QUEUES,
 	MAKI_WORKERS,
-	MAKI_ZONE_SPARKS,
-	MAKI_ZONES,
 	MAPLE_API_DETAIL,
 	MAPLE_API_RELEASES,
 	MAPLE_DEV_CACHE,
@@ -29,7 +22,6 @@ import { AsyncData, type Command } from "foldkit"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { PageContext } from "../../page/contract"
 import type { Resources } from "../../platform/resources"
-import type { ListFrame } from "../../page/infra-integrations/cloudflare/list/view"
 import type { Model as WorkerModel } from "../../page/infra-integrations/cloudflare/worker/model"
 import type { Model as ZoneModel } from "../../page/infra-integrations/cloudflare/zone/model"
 
@@ -48,27 +40,6 @@ export const ACCOUNT_NAME = "Maki Account"
 const WINDOW = { startTime: "2026-10-14 00:00:00", endTime: "2026-10-14 12:00:00" }
 
 const loaded = <A, E>(data: A): Keyed<A, E> => ({ key: null, data: AsyncData.Success({ data }) })
-
-/** `ListPage`'s props: one account, or the three-account demo split. */
-export const listFrame = (multiAccount: boolean): ListFrame => ({
-	data: {
-		zones: MAKI_ZONES,
-		sparks: MAKI_ZONE_SPARKS,
-		workerRows: multiAccount
-			? mergeWorkerRows(DEMO_WORKERS, DEMO_DURABLE_OBJECTS)
-			: mergeWorkerRows(MAKI_WORKERS, MAKI_DURABLE_OBJECTS),
-		platform: {
-			queues: multiAccount
-				? Arr.map(MAKI_QUEUES, (q) => ({ ...q, accountId: "acct-maple" }))
-				: MAKI_QUEUES,
-			durableObjects: [],
-		},
-	},
-	accounts: multiAccount ? cloudflareAccounts(DEMO_ACCOUNT_STATUSES, DEMO_NOW) : [],
-	singleAccountName: ACCOUNT_NAME,
-	banner: null,
-	inPlaceViews: true,
-})
 
 /** One account holding maple.dev: the zone page's plain "account" chip and rail name. */
 const ZONE_STATUS = new CloudflareIntegrationStatus({

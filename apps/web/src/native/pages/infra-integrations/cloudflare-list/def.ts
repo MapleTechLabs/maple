@@ -6,7 +6,6 @@ import { Html } from "@effect/ui/html"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { QueueSortKey, ZoneSortKey } from "../../../../page/infra-integrations/cloudflare/list/model"
 import { sortStateOf } from "../../../../page/kit/table-sort"
 import { InfraCloudflareSearch, WORKER_SCOPES, ZONE_SCOPES, CLOUDFLARE_VIEWS } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
@@ -27,6 +26,25 @@ export const DEFAULT_PRESET = "12h"
 
 /** The sparkline reads `--chart-2`; the chart runtime is shared with every infra chart. */
 export const THEME_TOKENS = ["--chart-2"]
+
+export const ZoneSortKey = Schema.Literals([
+	"zoneName",
+	"requests",
+	"errorRate",
+	"clientErrorRate",
+	"cacheHitRate",
+	"bytes",
+	"ttfbP99Ms",
+])
+export type ZoneSortKey = typeof ZoneSortKey.Type
+
+export const QueueSortKey = Schema.Literals([
+	"queueName",
+	"backlogMessages",
+	"backlogMessagesMax",
+	"consumerConcurrency",
+])
+export type QueueSortKey = typeof QueueSortKey.Type
 
 export const CloudflareListProps = nativePageProps({ search: InfraCloudflareSearch })
 export type CloudflareListProps = typeof CloudflareListProps.Type

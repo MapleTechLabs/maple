@@ -24,7 +24,7 @@ import {
 	zoneHealth,
 	zoneInScope,
 } from "../../../../page/infra-integrations/cloudflare/list-model"
-import type { QueueSortKey, ZoneSortKey } from "../../../../page/infra-integrations/cloudflare/list/model"
+import type { QueueSortKey, ZoneSortKey } from "./def"
 import { docsUrl } from "../../../../page/kit/docs"
 import type { Sort } from "../../../../page/kit/table-sort"
 import { WORKER_SCOPES, ZONE_SCOPES } from "../../../../route/search"
