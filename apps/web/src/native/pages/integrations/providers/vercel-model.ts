@@ -107,6 +107,9 @@ export const VercelCardMessage = UiSchema.TaggedEnum({
 		error: Schema.NullOr(Schema.String),
 	},
 	PickedTeam: { id: Schema.String },
+	/** An arrow key in the team list: pick that team and focus its radio. */
+	MovedTeam: { id: Schema.String, itemId: Schema.String },
+	FocusedTeam: {},
 	SubmittedTeam: {},
 	ClickedConfigureBack: {},
 	ToggledSignal: { signal: VercelSignal },
