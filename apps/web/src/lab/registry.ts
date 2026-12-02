@@ -720,7 +720,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/agent-session",
 		title: "Agent session detail",
 		description:
-			"The session detail page's Overview, Trace and Flow views over a fourteen-turn fixture that ends in a context-window failure.",
+			"The session detail page (Effect UI) in the real shell over a fourteen-turn fixture that ends in a context-window failure: every view, the open span popover, the clean and capture-off sessions, and the loading, failed, too-large and not-found frames. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
@@ -881,14 +881,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Agent evaluator",
 		description:
 			"The faithfulness evaluator's page (Effect UI) in the real shell: regressing with eval errors, its failing scores, no scores in the window, loading and failed. Pick one with ?item=.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/agent-session-scores",
-		title: "Agent session scores",
-		description:
-			"A session's Scores group over the evals fixture: a failing judge, a passing one and a label-only human review.",
 		kind: "lab",
 		session: "none",
 	},

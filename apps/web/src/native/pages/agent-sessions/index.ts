@@ -20,6 +20,10 @@ import { ListProps } from "./list/messages"
 import { firstSessionsPageRead } from "../../queries/agent-sessions-list"
 import { effectiveSearch } from "./list/derive"
 import { AGENT_SESSIONS_CRUMB, DEFAULT_AGENT_PRESET, EVALS_CRUMB, type TimeSearch } from "./Parts"
+import { resolveWindow as resolveSessionWindow } from "@maple/agent-sessions"
+import { firstSpansPageRead } from "../../queries/agent-session"
+import { SessionProps } from "./session/messages"
+import { SessionPage } from "./session/SessionPage"
 
 /** The window a link's search resolves to, as the page resolves it on entry. */
 const linkWindow = (search: TimeSearch, timeZone: string, nowMs: number) =>
@@ -132,3 +136,23 @@ export const agentSessionsPageSpec: NativePageSpec<"AgentSessions", ListProps> =
 
 /** `/agent-sessions`: one instance per org; search changes arrive as props. */
 export const agentSessionsPage = defineNativePage("AgentSessionsList", ListPage, agentSessionsPageSpec)
+
+export const agentSessionPageSpec: NativePageSpec<"AgentSession", SessionProps> = {
+	routes: ["AgentSession"],
+	// One instance per session, as the Foldkit page kept; a view or span change arrives as props.
+	key: (route) => `AgentSession:${route.sessionId}`,
+	propsSchema: SessionProps,
+	props: (route, envelope) => ({ sessionId: route.sessionId, search: route.search, ...envelope }),
+	breadcrumbs: [AGENT_SESSIONS_CRUMB],
+	// A link warms the first page of spans, the read every view waits on.
+	preload: (route, envelope) => [
+		firstSpansPageRead.preload({
+			orgId: envelope.context.orgId,
+			sessionId: route.sessionId,
+			window: resolveSessionWindow(route.search.t, route.search.end) ?? null,
+		}),
+	],
+}
+
+/** `/agent-sessions/$sessionId`: one session's Overview, Traces, Flow and Transcript. */
+export const sessionPage = defineNativePage("AgentSession", SessionPage, agentSessionPageSpec)
