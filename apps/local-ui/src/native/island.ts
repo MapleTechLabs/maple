@@ -212,6 +212,8 @@ export const defineNativePage = <const Id extends string, Name extends string, M
 				model.pageId === id
 					? h.div(
 							[
+								// Keyed, so another native page (or another id) gets a new element and mount.
+								h.Key(model.islandKey),
 								h.Class("contents"),
 								h.DataAttribute("native-page", id),
 								h.DataAttribute("native-props", islandPropsJson(inputs)),
