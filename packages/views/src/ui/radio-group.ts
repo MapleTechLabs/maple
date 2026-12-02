@@ -17,14 +17,14 @@ export type Model = typeof Model.Type
 
 export const init = (value?: string): Model => ({ maybeValue: Option.fromNullishOr(value) })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	SelectedRadio: { value: Schema.String },
 	PressedArrowKey: { value: Schema.String, id: Schema.String },
 	CompletedFocusRadio: {},
 })
 export type Message = typeof Message.Type
 
-export const FocusRadio = Command.define("FocusRadio", {
+export const FocusRadio = /* @__PURE__ */ Command.define("FocusRadio", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusRadio],
 	execute: ({ id }) =>

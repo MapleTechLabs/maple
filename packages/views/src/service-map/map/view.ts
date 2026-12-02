@@ -14,10 +14,10 @@ import { serviceMapToolbar } from "./toolbar"
 import { typography } from "../../ui/typography"
 import { hstack, vstack } from "../../ui/stack"
 
-const nodesSlot = createLazy()
-const edgesSlot = createLazy()
-const rectsSlot = createLazy()
-const particlesSlot = createLazy()
+const nodesSlot = /* @__PURE__ */ createLazy()
+const edgesSlot = /* @__PURE__ */ createLazy()
+const rectsSlot = /* @__PURE__ */ createLazy()
+const particlesSlot = /* @__PURE__ */ createLazy()
 
 export type MapViewOptions = Readonly<{
 	/** The side panel for the selected node. */

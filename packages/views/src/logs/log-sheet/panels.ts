@@ -112,7 +112,7 @@ export const mergeLogContext = (
 }
 
 /** The logs on one side of this one. */
-export const FetchContext = Command.define("FetchLogContext", {
+export const FetchContext = /* @__PURE__ */ Command.define("FetchLogContext", {
 	args: { key: Schema.String, side: Side, request: LogsRequest },
 	messages: [Message.CompletedFetchContext],
 	execute: ({ key, side, request }) =>
@@ -123,7 +123,7 @@ export const FetchContext = Command.define("FetchLogContext", {
 })
 
 /** Up to 200 logs of the trace, within the trace's window around `timestamp`. */
-export const FetchTraceLogs = Command.define("FetchLogTraceLogs", {
+export const FetchTraceLogs = /* @__PURE__ */ Command.define("FetchLogTraceLogs", {
 	args: {
 		key: Schema.String,
 		traceId: TraceId,
@@ -139,7 +139,7 @@ export const FetchTraceLogs = Command.define("FetchLogTraceLogs", {
 })
 
 /** `getSpanHierarchyResultAtom({ traceId, timestamp })`: span names and the trace's start. */
-export const FetchTraceSpans = Command.define("FetchLogTraceSpans", {
+export const FetchTraceSpans = /* @__PURE__ */ Command.define("FetchLogTraceSpans", {
 	args: { key: Schema.String, traceId: TraceId, timestamp: Schema.String },
 	messages: [Message.CompletedFetchTraceSpans],
 	execute: ({ key, traceId, timestamp }) =>

@@ -227,48 +227,56 @@ export const isNodeDim = (
 	hover !== node.id &&
 	!Arr.some(links, (link) => isLit(link) && (link.source === node.id || link.target === node.id))
 
-export const view = Submodel.defineView<Model, Message, PathsChartInputs>((model, inputs, h) => {
-	const { nodes, links } = toGraph(inputs.data)
-	const { containerWidth: width, containerHeight: height } = model
-	const reverse = inputs.direction === "before"
-	const graph = width > 0 && height > 0 ? layoutPaths(nodes, links, width, height, reverse) : undefined
-	const foundAnchor = Arr.findFirst(nodes, (node) => node.column === 0)
-	if (Option.isNone(foundAnchor) || foundAnchor.value.count <= 0) {
-		return chartNoData(h, { className: inputs.className })
-	}
-	const anchor = foundAnchor.value
-	const labels = pathsLabels(graph, width)
-	const hover = Option.getOrNull(model.activeKey)
-	const hoveredNode = hover === null ? undefined : graph?.nodes.get(hover)
-	const isLit = (link: PathLink) => hover !== null && (link.source === hover || link.target === hover)
-	return h.div(
-		[
-			h.Class(chartFrameClass("plot", inputs.className)),
-			h.OnMount(MeasureChartContainer()),
-			h.OnMouseLeave(Message.LeftChart()),
-			h.DataAttribute("slot", "paths-chart"),
-		],
-		[
-			...(graph === undefined
-				? []
-				: [
-						h.svg(
-							[
-								h.Attribute("viewBox", `0 0 ${width} ${height}`),
-								h.Class("block h-full w-full overflow-visible"),
-							],
-							[
-								...columnHeaders(h, graph, reverse),
-								...ribbons(h, graph, isLit, hover),
-								...Arr.map([...graph.nodes.values()], (node) =>
-									nodeGroup(h, node, reverse, isNodeDim(node, hover, links, isLit), labels),
-								),
-							],
-						),
-					]),
-			...(hoveredNode !== undefined && graph !== undefined
-				? [pathsTooltip(h, { node: hoveredNode, anchor, graph, links, width, height, reverse })]
-				: []),
-		],
-	)
-})
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, PathsChartInputs>(
+	(model, inputs, h) => {
+		const { nodes, links } = toGraph(inputs.data)
+		const { containerWidth: width, containerHeight: height } = model
+		const reverse = inputs.direction === "before"
+		const graph = width > 0 && height > 0 ? layoutPaths(nodes, links, width, height, reverse) : undefined
+		const foundAnchor = Arr.findFirst(nodes, (node) => node.column === 0)
+		if (Option.isNone(foundAnchor) || foundAnchor.value.count <= 0) {
+			return chartNoData(h, { className: inputs.className })
+		}
+		const anchor = foundAnchor.value
+		const labels = pathsLabels(graph, width)
+		const hover = Option.getOrNull(model.activeKey)
+		const hoveredNode = hover === null ? undefined : graph?.nodes.get(hover)
+		const isLit = (link: PathLink) => hover !== null && (link.source === hover || link.target === hover)
+		return h.div(
+			[
+				h.Class(chartFrameClass("plot", inputs.className)),
+				h.OnMount(MeasureChartContainer()),
+				h.OnMouseLeave(Message.LeftChart()),
+				h.DataAttribute("slot", "paths-chart"),
+			],
+			[
+				...(graph === undefined
+					? []
+					: [
+							h.svg(
+								[
+									h.Attribute("viewBox", `0 0 ${width} ${height}`),
+									h.Class("block h-full w-full overflow-visible"),
+								],
+								[
+									...columnHeaders(h, graph, reverse),
+									...ribbons(h, graph, isLit, hover),
+									...Arr.map([...graph.nodes.values()], (node) =>
+										nodeGroup(
+											h,
+											node,
+											reverse,
+											isNodeDim(node, hover, links, isLit),
+											labels,
+										),
+									),
+								],
+							),
+						]),
+				...(hoveredNode !== undefined && graph !== undefined
+					? [pathsTooltip(h, { node: hoveredNode, anchor, graph, links, width, height, reverse })]
+					: []),
+			],
+		)
+	},
+)

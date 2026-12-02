@@ -37,7 +37,7 @@ export const sectionOf = (model: Model, key: string, defaultOpen = true): Sectio
 		search: "",
 	}))
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	CompletedReadRemembered: { remembered: Remembered },
 	ToggledSection: { key: Schema.String, defaultOpen: Schema.Boolean },
 	ClickedShowMore: { key: Schema.String },
@@ -47,7 +47,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** Read before the rail renders its sections, on page entry. */
-export const ReadRemembered = Command.define("ReadRememberedFilterSections", {
+export const ReadRemembered = /* @__PURE__ */ Command.define("ReadRememberedFilterSections", {
 	messages: [Message.CompletedReadRemembered],
 	execute: Effect.sync(() =>
 		Message.CompletedReadRemembered({
@@ -59,7 +59,7 @@ export const ReadRemembered = Command.define("ReadRememberedFilterSections", {
 	),
 })
 
-const SaveRemembered = Command.define("SaveRememberedFilterSections", {
+const SaveRemembered = /* @__PURE__ */ Command.define("SaveRememberedFilterSections", {
 	args: { key: Schema.String, isOpen: Schema.Boolean },
 	messages: [Message.CompletedSaveRemembered],
 	execute: ({ key, isOpen }) =>

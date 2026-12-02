@@ -181,7 +181,7 @@ const toastRoot = (h: HtmlBuilder<Message>, model: Model, toast: Toast, placemen
 }
 
 /** `Toast.Portal` + `Toast.Viewport`: the bottom-right "Notifications" region and its toasts. */
-export const region = Submodel.defineView<Model, Message>((model, h) => {
+export const region = /* @__PURE__ */ Submodel.defineView<Model, Message>((model, h) => {
 	const frontmost = Option.flatMapNullishOr(Array.head(model.toasts), (toast) => toast.height)
 	return h.div(
 		[
@@ -218,7 +218,7 @@ export const region = Submodel.defineView<Model, Message>((model, h) => {
 })
 
 /** The region for toasts pinned to an element (none are anchored yet). */
-const anchoredRegion = Submodel.defineView<Model, Message>((model, h) =>
+const anchoredRegion = /* @__PURE__ */ Submodel.defineView<Model, Message>((model, h) =>
 	h.div(
 		[
 			h.DataAttribute("base-ui-portal", ""),

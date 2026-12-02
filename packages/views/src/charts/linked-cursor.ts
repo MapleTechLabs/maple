@@ -39,7 +39,7 @@ const DAY_MS = 86_400_000
 /** A click this soon after a drag's release is the drag's own. */
 const CLICK_AFTER_DRAG_MS = 50
 
-export const LinkedCursorMessage = defineMessageUnion({
+export const LinkedCursorMessage = /* @__PURE__ */ defineMessageUnion({
 	CompletedMountLinkedCursor: {},
 	/** A drag across a time chart ended on this span, in epoch ms. */
 	SelectedChartRange: { startMs: Schema.Number, endMs: Schema.Number },
@@ -403,13 +403,13 @@ const listenForDrags = <A>(
 }
 
 /** `linkedCursorStream` as a Mount resolving `CompletedMountLinkedCursor`. */
-export const MountLinkedCursor = Mount.defineStream("MountLinkedCursor", {
+export const MountLinkedCursor = /* @__PURE__ */ Mount.defineStream("MountLinkedCursor", {
 	messages: [LinkedCursorMessage.CompletedMountLinkedCursor],
 	execute: ({ element }) => linkedCursorStream(element, LinkedCursorMessage.CompletedMountLinkedCursor()),
 })
 
 /** `MountLinkedCursor` for a group whose charts zoom: a drag across one resolves `SelectedChartRange`. */
-export const MountLinkedZoom = Mount.defineStream("MountLinkedZoom", {
+export const MountLinkedZoom = /* @__PURE__ */ Mount.defineStream("MountLinkedZoom", {
 	args: { timeZone: Schema.String },
 	messages: [LinkedCursorMessage.CompletedMountLinkedCursor, LinkedCursorMessage.SelectedChartRange],
 	execute: ({ element, timeZone }) =>

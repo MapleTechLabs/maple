@@ -15,7 +15,7 @@ export const triggerIdOf = (id: string): string => `${id}-trigger`
 export const popupIdOf = (id: string): string => `${id}-popup`
 
 /** What the picker's Mount sends: once when mounted, then each picked colour. */
-export const ColorPickerMessage = defineMessageUnion({
+export const ColorPickerMessage = /* @__PURE__ */ defineMessageUnion({
 	CompletedMountColorPicker: {},
 	PickedColor: { hex: Schema.String },
 })
@@ -273,7 +273,7 @@ export const colorPickerInput = (
 }
 
 /** Pointer drags, keys, the hex field and placement under the swatch while open. */
-export const MountColorPicker = Mount.defineStream("MountColorPicker", {
+export const MountColorPicker = /* @__PURE__ */ Mount.defineStream("MountColorPicker", {
 	args: { triggerId: Schema.String },
 	messages: [ColorPickerMessage.CompletedMountColorPicker, ColorPickerMessage.PickedColor],
 	execute: ({ element, triggerId }) =>

@@ -162,20 +162,22 @@ export const histogramSpecOf = (
 	}
 }
 
-export const view = Submodel.defineView<Model, Message, HistogramChartInputs>((model, inputs, h) => {
-	const { color, spec } = histogramSpecOf(inputs)
-	return Option.match(spec, {
-		onNone: () => chartNoData(h, { className: inputs.className }),
-		onSome: (drawn) =>
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				className: inputs.className,
-				ariaLabel: "Value distribution",
-				spec: drawn,
-				tooltipBody: (portal) =>
-					Option.flatMap(model.tooltip, (tooltip) =>
-						histogramTooltipBody(h, tooltip, color, inputs.unit, portal),
-					),
-			}),
-	})
-})
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, HistogramChartInputs>(
+	(model, inputs, h) => {
+		const { color, spec } = histogramSpecOf(inputs)
+		return Option.match(spec, {
+			onNone: () => chartNoData(h, { className: inputs.className }),
+			onSome: (drawn) =>
+				plotFrame(h, {
+					chartId: inputs.chartId,
+					className: inputs.className,
+					ariaLabel: "Value distribution",
+					spec: drawn,
+					tooltipBody: (portal) =>
+						Option.flatMap(model.tooltip, (tooltip) =>
+							histogramTooltipBody(h, tooltip, color, inputs.unit, portal),
+						),
+				}),
+		})
+	},
+)

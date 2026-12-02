@@ -16,7 +16,7 @@ export const ChartRuntime = defineTaggedUnion({
 })
 export type ChartRuntime = typeof ChartRuntime.Type
 
-export const ChartRuntimeMessage = defineMessageUnion({
+export const ChartRuntimeMessage = /* @__PURE__ */ defineMessageUnion({
 	CompletedLoadChartRuntime: {},
 	FailedLoadChartRuntime: { reason: Schema.String },
 })
@@ -27,7 +27,7 @@ export class ChartRuntimeLoadError extends Schema.TaggedError<ChartRuntimeLoadEr
 	{ message: Schema.String, cause: Schema.Defect() },
 ) {}
 
-export const LoadChartRuntime = Command.define("LoadChartRuntime", {
+export const LoadChartRuntime = /* @__PURE__ */ Command.define("LoadChartRuntime", {
 	messages: [ChartRuntimeMessage.CompletedLoadChartRuntime, ChartRuntimeMessage.FailedLoadChartRuntime],
 	execute: Effect.tryPromise({
 		try: () => import("./chart-host"),

@@ -72,7 +72,7 @@ export const init = (id: string, options: InitOptions = {}): Model => {
 	}
 }
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	EnteredTrigger: { triggerId: Schema.String },
 	LeftTrigger: {},
 	EnteredCard: {},
@@ -86,7 +86,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** The open or close delay; a newer pointer move bumps the generation and drops this one. */
-export const WaitHoverDelay = Command.define("WaitHoverDelay", {
+export const WaitHoverDelay = /* @__PURE__ */ Command.define("WaitHoverDelay", {
 	args: { generation: Schema.Number, isOpening: Schema.Boolean, delayMs: Schema.Number },
 	messages: [Message.ElapsedHoverDelay],
 	execute: ({ generation, isOpening, delayMs }) =>
@@ -146,7 +146,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 	})
 
 /** Portal and placement only: a preview card neither marks the page nor moves focus. */
-export const MountHoverCard = Mount.defineStream("MountHoverCard", {
+export const MountHoverCard = /* @__PURE__ */ Mount.defineStream("MountHoverCard", {
 	args: {
 		id: Schema.String,
 		triggerId: Schema.String,
@@ -200,7 +200,7 @@ export type ViewInputs = Readonly<{
 	className?: string
 }>
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const state = stateAttributes(h, model.isOpen, model.animation)
 	const placement = [h.DataAttribute("align", model.align)]
 	const side = [h.DataAttribute("side", model.side)]

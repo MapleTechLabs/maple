@@ -43,7 +43,7 @@ const ROW_CLASS = "flex w-full items-center gap-2 px-2 py-1"
 const QUIET_SEVERITIES = new Set(["DEBUG", "TRACE"])
 
 /** The selected row centred inside its list only (never scrolling the page). */
-export const CenterContextRow = Mount.define("CenterLogContextRow", {
+export const CenterContextRow = /* @__PURE__ */ Mount.define("CenterLogContextRow", {
 	messages: [Message.PositionedLogRow],
 	execute: ({ element }) =>
 		Effect.sync(() => {
@@ -55,7 +55,7 @@ export const CenterContextRow = Mount.define("CenterLogContextRow", {
 })
 
 /** `scrollIntoView({ block: "nearest" })` on the timeline's current log. */
-const RevealTimelineRow = Mount.define("RevealLogTimelineRow", {
+const RevealTimelineRow = /* @__PURE__ */ Mount.define("RevealLogTimelineRow", {
 	messages: [Message.PositionedLogRow],
 	execute: ({ element }) =>
 		Effect.sync(() => {

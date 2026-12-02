@@ -188,8 +188,8 @@ const chartBody = (h: HtmlBuilder<Message>, model: Model, inputs: InfraMetricCha
 }
 
 /** The infra metric chart over a built spec. */
-export const view = Submodel.defineView<Model, Message, InfraMetricChartInputs>((model, inputs, h) =>
-	chartBody(h, model, inputs),
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, InfraMetricChartInputs>(
+	(model, inputs, h) => chartBody(h, model, inputs),
 )
 
 export type MetricChartInputs = Readonly<
@@ -201,19 +201,21 @@ export type MetricChartInputs = Readonly<
 >
 
 /** `InfraMetricChart` over raw rows: the spec and the header's series info derived here. */
-export const metricView = Submodel.defineView<Model, Message, MetricChartInputs>((model, inputs, h) => {
-	const { header, ...rest } = inputs
-	const { spec, info } = infraMetricModel({
-		...rest,
-		unit: asChartUnit(inputs.unit),
-		gradientPrefix: `infra-${inputs.chartId}`,
-	})
-	return chartBody(h, model, {
-		...rest,
-		spec,
-		...(header === undefined ? undefined : { header: header(h, info) }),
-	})
-})
+export const metricView = /* @__PURE__ */ Submodel.defineView<Model, Message, MetricChartInputs>(
+	(model, inputs, h) => {
+		const { header, ...rest } = inputs
+		const { spec, info } = infraMetricModel({
+			...rest,
+			unit: asChartUnit(inputs.unit),
+			gradientPrefix: `infra-${inputs.chartId}`,
+		})
+		return chartBody(h, model, {
+			...rest,
+			spec,
+			...(header === undefined ? undefined : { header: header(h, info) }),
+		})
+	},
+)
 
 type SeriesHeader = (h: HtmlBuilder<Message>, info: InfraSeriesInfo) => Html
 

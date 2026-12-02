@@ -129,8 +129,8 @@ const renderEdges = <M>(
 	)
 }
 
-const nodesSlot = createLazy()
-const edgesSlot = createLazy()
+const nodesSlot = /* @__PURE__ */ createLazy()
+const edgesSlot = /* @__PURE__ */ createLazy()
 
 const minimapColor = (graph: FlowGraph) => {
 	const byId = new Map(Arr.map(graph.nodes, (node) => [node.id, node.data.span]))

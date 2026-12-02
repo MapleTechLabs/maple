@@ -21,20 +21,21 @@ export interface FixedMetricChartInputs {
 	readonly reportPlot?: boolean
 }
 
-export const view = Submodel.defineView<Model, Message, FixedMetricChartInputs>((model, inputs, h) =>
-	plotFrame(h, {
-		chartId: inputs.chartId,
-		spec: inputs.spec,
-		ariaLabel: inputs.ariaLabel,
-		className: inputs.className,
-		legend: inputs.legend,
-		overlay: inputs.overlay,
-		reportPlot: inputs.reportPlot,
-		tooltipBody: (portal) =>
-			Option.flatMap(model.tooltip, (tooltip) =>
-				tooltip._tag === "Bucket"
-					? Option.some(bucketTooltipBody(h, tooltip, portal))
-					: Option.none(),
-			),
-	}),
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, FixedMetricChartInputs>(
+	(model, inputs, h) =>
+		plotFrame(h, {
+			chartId: inputs.chartId,
+			spec: inputs.spec,
+			ariaLabel: inputs.ariaLabel,
+			className: inputs.className,
+			legend: inputs.legend,
+			overlay: inputs.overlay,
+			reportPlot: inputs.reportPlot,
+			tooltipBody: (portal) =>
+				Option.flatMap(model.tooltip, (tooltip) =>
+					tooltip._tag === "Bucket"
+						? Option.some(bucketTooltipBody(h, tooltip, portal))
+						: Option.none(),
+				),
+		}),
 )

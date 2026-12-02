@@ -76,7 +76,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type
 
 /** What the explorer asks of its host: it never touches the URL, the clock or a toast itself. */
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	/** A filter, column or mode changed: the host writes `query` into its URL. */
 	ChangedQuery: { query: LogsQuery, isReplace: Schema.Boolean },
 	/** A drag across the volume strip: the host makes it the window. */

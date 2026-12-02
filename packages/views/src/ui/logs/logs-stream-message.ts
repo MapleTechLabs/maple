@@ -10,7 +10,7 @@ export type VirtualRow = typeof VirtualRow.Type
 export const NavigationKey = Schema.Literals(["Next", "Previous", "Open", "Expand", "Collapse", "Clear"])
 export type NavigationKey = typeof NavigationKey.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	/** The virtualizer's window moved or a row was measured. */
 	ChangedVirtualWindow: { rows: Schema.Array(VirtualRow), totalSize: Schema.Number },
 	/** The browser's find in page matched a row that was not rendered. */

@@ -39,7 +39,7 @@ export const init = (id: string, options: Readonly<{ isOpen?: boolean; point?: P
 	subHighlighted: null,
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	PressedTriggerPointer: { point: Point },
 	OpenedContextMenu: {},
 	PressedOutside: {},
@@ -60,14 +60,14 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	SelectedItem: { index: Schema.Number },
 	SelectedSubItem: { submenu: Schema.Number, index: Schema.Number },
 })
 export type OutMessage = typeof OutMessage.Type
 
 /** Pointer highlight moves focus to the item, as Base UI's menu does. */
-export const FocusMenuItem = Command.define("FocusMenuItem", {
+export const FocusMenuItem = /* @__PURE__ */ Command.define("FocusMenuItem", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusMenuItem],
 	execute: ({ id }) =>
@@ -139,7 +139,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 	})
 
 /** Portal, `aria-hidden` on the page, scroll lock, focus on the menu, placement at the pointer. */
-export const MountContextMenu = Mount.defineStream("MountContextMenu", {
+export const MountContextMenu = /* @__PURE__ */ Mount.defineStream("MountContextMenu", {
 	args: { id: Schema.String, point: Point },
 	messages: [Message.CompletedMountContextMenu, Message.ChangedPlacement, Message.PressedOutside],
 	execute: ({ element, id, point }) =>
@@ -178,7 +178,7 @@ export const MountContextMenu = Mount.defineStream("MountContextMenu", {
 })
 
 /** A submenu beside its trigger (`ContextMenuSubContent`, side right); presses in it are inside. */
-export const MountContextSubmenu = Mount.defineStream("MountContextSubmenu", {
+export const MountContextSubmenu = /* @__PURE__ */ Mount.defineStream("MountContextSubmenu", {
 	args: { id: Schema.String, triggerId: Schema.String },
 	messages: [Message.CompletedMountSubmenu],
 	execute: ({ element, id, triggerId }) =>

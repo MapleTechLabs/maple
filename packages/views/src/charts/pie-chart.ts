@@ -278,52 +278,54 @@ export const pieValueLabel = fmtValue
 export const PIE_LEGEND_LABEL = LEGEND_LABEL
 export const PIE_CHIP_STRIP_CLASS = CHIP_STRIP_CLASS
 
-export const view = Submodel.defineView<Model, Message, PieChartInputs>((model, inputs, h) => {
-	const { unit } = inputs
-	const { isEmpty, total, tableLegend, chipLegend, tableLegendW, legendState, spec } = pieViewModel(
-		model,
-		inputs,
-	)
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, PieChartInputs>(
+	(model, inputs, h) => {
+		const { unit } = inputs
+		const { isEmpty, total, tableLegend, chipLegend, tableLegendW, legendState, spec } = pieViewModel(
+			model,
+			inputs,
+		)
 
-	if (isEmpty) {
-		return chartNoData(h, {
-			className: inputs.className,
-			attributes: [h.OnMount(MeasureChartContainer())],
-		})
-	}
+		if (isEmpty) {
+			return chartNoData(h, {
+				className: inputs.className,
+				attributes: [h.OnMount(MeasureChartContainer())],
+			})
+		}
 
-	const statsTable = h.div(
-		[h.Style({ width: `${tableLegendW}px`, "max-width": "100%" })],
-		Option.toArray(statsLegend(h, legendState)),
-	)
-	const legend = tableLegend
-		? statsTable
-		: chipLegend
-			? legendRow(h, legendState, CHIP_STRIP_CLASS)
-			: undefined
+		const statsTable = h.div(
+			[h.Style({ width: `${tableLegendW}px`, "max-width": "100%" })],
+			Option.toArray(statsLegend(h, legendState)),
+		)
+		const legend = tableLegend
+			? statsTable
+			: chipLegend
+				? legendRow(h, legendState, CHIP_STRIP_CLASS)
+				: undefined
 
-	return h.div(
-		[
-			h.Class(cn("flex h-full w-full flex-col select-none", inputs.className)),
-			h.OnMount(MeasureChartContainer()),
-		],
-		[
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				className: "min-h-12 min-w-0 flex-1",
-				ariaLabel: LEGEND_LABEL,
-				spec,
-				legend,
-				legendPlacement: tableLegend ? "right" : "bottom",
-				...(inputs.donut === true
-					? {
-							reportPlot: true,
-							overlay: donutCenterTotal(h, model, total, unit, inputs.innerRadius),
-						}
-					: undefined),
-				tooltipBody: (portal) =>
-					Option.flatMap(model.tooltip, (tooltip) => tooltipBody(h, tooltip, unit, portal)),
-			}),
-		],
-	)
-})
+		return h.div(
+			[
+				h.Class(cn("flex h-full w-full flex-col select-none", inputs.className)),
+				h.OnMount(MeasureChartContainer()),
+			],
+			[
+				plotFrame(h, {
+					chartId: inputs.chartId,
+					className: "min-h-12 min-w-0 flex-1",
+					ariaLabel: LEGEND_LABEL,
+					spec,
+					legend,
+					legendPlacement: tableLegend ? "right" : "bottom",
+					...(inputs.donut === true
+						? {
+								reportPlot: true,
+								overlay: donutCenterTotal(h, model, total, unit, inputs.innerRadius),
+							}
+						: undefined),
+					tooltipBody: (portal) =>
+						Option.flatMap(model.tooltip, (tooltip) => tooltipBody(h, tooltip, unit, portal)),
+				}),
+			],
+		)
+	},
+)

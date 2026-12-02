@@ -21,7 +21,7 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedToggle: { spanId: Schema.String },
 	ClickedRow: { spanId: Schema.String },
 	ClickedCollapseOneLevel: {},
@@ -33,7 +33,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** What the page reacts to: a row was picked (the page owns the selection). */
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	SelectedSpan: { spanId: Schema.String },
 })
 export type OutMessage = typeof OutMessage.Type

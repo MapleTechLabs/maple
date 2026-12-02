@@ -43,7 +43,7 @@ export type Model = typeof Model.Type
 
 export const init = (): Model => ({ status: "idle", generation: 0 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedCopy: { text: Schema.String },
 	SucceededCopy: { generation: Schema.Finite },
 	FailedCopy: { generation: Schema.Finite },

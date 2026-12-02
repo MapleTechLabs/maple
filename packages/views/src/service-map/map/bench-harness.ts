@@ -7,7 +7,7 @@ import { Viewport } from "../xyflow/geometry"
 // `window.__smBench` for the service map bench: readiness, idle and pan runs, camera pin and fit. Camera
 // moves go through the Model as Messages, so a pan frame costs update, view and patch.
 
-export const HarnessMessage = defineMessageUnion({
+export const HarnessMessage = /* @__PURE__ */ defineMessageUnion({
 	RequestedCamera: { viewport: Viewport },
 	RequestedFit: {},
 })
@@ -149,7 +149,7 @@ const install = (root: Element, emit: (message: HarnessMessage) => void) => {
 }
 
 /** Installs `window.__smBench` on the bench root; its camera requests return as Messages. */
-export const AttachBenchHarness = Mount.defineStream("AttachBenchHarness", {
+export const AttachBenchHarness = /* @__PURE__ */ Mount.defineStream("AttachBenchHarness", {
 	messages: [HarnessMessage.RequestedCamera, HarnessMessage.RequestedFit],
 	execute: ({ element }) =>
 		Stream.callback<HarnessMessage>((queue) =>

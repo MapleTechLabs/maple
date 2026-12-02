@@ -38,7 +38,7 @@ export const init = (config: {
 	highlightedIndex: 0,
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedItem: { value: Schema.String, index: Schema.Finite },
 	PressedArrowKey: { index: Schema.Finite },
 	CompletedFocusItem: {},
@@ -48,7 +48,7 @@ export type Message = typeof Message.Type
 const itemSelector = (label: string, index: number) =>
 	`[data-slot="toggle-group"][aria-label="${label}"] > :nth-child(${index + 1})`
 
-export const FocusItem = Command.define("FocusToggleGroupItem", {
+export const FocusItem = /* @__PURE__ */ Command.define("FocusToggleGroupItem", {
 	args: { selector: Schema.String },
 	messages: [Message.CompletedFocusItem],
 	execute: ({ selector }) =>

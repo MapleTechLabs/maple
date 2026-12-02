@@ -421,7 +421,7 @@ export const attachFlowCanvas = (
  * The imperative half of `<ReactFlow>` on `.react-flow__renderer`: d3-zoom gestures, pane size and
  * node measurement. Everything it learns returns as canvas Messages; the view renders the camera.
  */
-export const AttachFlowCanvas = Mount.defineStream("AttachFlowCanvas", {
+export const AttachFlowCanvas = /* @__PURE__ */ Mount.defineStream("AttachFlowCanvas", {
 	args: { minZoom: Schema.Number, maxZoom: Schema.Number, gestures: FlowGestures },
 	messages: [
 		Message.ChangedViewport,

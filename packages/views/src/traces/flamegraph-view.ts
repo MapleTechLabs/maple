@@ -220,7 +220,7 @@ type Trigger = (id: string) => ReadonlyArray<ChildAttribute>
  * which trigger is open (a lazy key below), and its handlers by the frame, which the lazy checks.
  */
 const triggers = new Map<string, { current: Trigger }>()
-const barsSlot = createKeyedLazy()
+const barsSlot = /* @__PURE__ */ createKeyedLazy()
 
 const barsLayer = <M>(
 	h: HtmlBuilder<M>,

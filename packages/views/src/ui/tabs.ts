@@ -50,7 +50,7 @@ export const panelId = (model: Model): string => `base-ui-_r_${model.idBase + mo
 export const TabKey = Schema.Literals(["ArrowLeft", "ArrowRight", "Home", "End"])
 export type TabKey = typeof TabKey.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedTab: { index: Schema.Number },
 	PressedTabKey: { key: TabKey },
 	MeasuredIndicator: { rect: IndicatorRect },
@@ -58,7 +58,7 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const FocusTab = Command.define("FocusTab", {
+export const FocusTab = /* @__PURE__ */ Command.define("FocusTab", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusTab],
 	execute: ({ id }) =>
@@ -195,7 +195,7 @@ const observeIndicator = (list: HTMLElement): Stream.Stream<MeasuredIndicator> =
 	)
 
 /** On the tab list: reports the indicator rect on mount, on resize and when the selection moves. */
-export const MeasureTabIndicator = Mount.defineStream("MeasureTabIndicator", {
+export const MeasureTabIndicator = /* @__PURE__ */ Mount.defineStream("MeasureTabIndicator", {
 	messages: [Message.MeasuredIndicator],
 	execute: ({ element, viewStateChanges }) =>
 		viewStateChanges.pipe(

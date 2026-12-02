@@ -156,7 +156,7 @@ export const init = (id: string, options: Tooltip.InitOptions = {}): Model => ({
 	closeGeneration: 0,
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	EnteredTrigger: { triggerId: Schema.String, shown: Shown },
 	FocusedTrigger: { triggerId: Schema.String, shown: Shown },
 	/** A shown trigger's text changed under it (Copy, then Copied). */
@@ -200,7 +200,7 @@ const remember = (model: Model, triggerId: string, shown: Shown): Model => {
 	}
 }
 
-const WaitWarmWindow = Command.define("WaitTooltipWarmWindow", {
+const WaitWarmWindow = /* @__PURE__ */ Command.define("WaitTooltipWarmWindow", {
 	args: { generation: Schema.Number },
 	messages: [Message.ElapsedWarmWindow],
 	execute: ({ generation }) =>
@@ -209,7 +209,7 @@ const WaitWarmWindow = Command.define("WaitTooltipWarmWindow", {
 		),
 })
 
-const WaitCloseGrace = Command.define("WaitTooltipCloseGrace", {
+const WaitCloseGrace = /* @__PURE__ */ Command.define("WaitTooltipCloseGrace", {
 	args: { generation: Schema.Number },
 	messages: [Message.ElapsedCloseGrace],
 	execute: ({ generation }) =>

@@ -170,7 +170,7 @@ const content = (
 ]
 
 /** The sheet's portal while it is open or closing, else nothing. */
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const { log } = model
 	if (log === null) return null
 	return h.submodel({
@@ -192,52 +192,55 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 })
 
 /** `/logs/$logId`'s body: hero and meta as one card, attributes beside trace, context and raw. */
-export const pageView = Submodel.defineView<Model, Message, MetaInputs>((model, inputs, h) => {
-	const { log } = model
-	if (log === null) return null
-	const trace = traceTimeline(h, model, log)
-	return h.div(
-		[h.Class("contents")],
-		[
-			panel(h, { tone: "background" }, [
-				withTooltip(h, model, (tooltip) => [
-					heroHeader(h, model, log, null),
-					metaStrip(h, model, log, inputs, tooltip, false),
-					...(showsErrorBanner(log) ? [errorBanner(h, model, log, tooltip)] : []),
+export const pageView = /* @__PURE__ */ Submodel.defineView<Model, Message, MetaInputs>(
+	(model, inputs, h) => {
+		const { log } = model
+		if (log === null) return null
+		const trace = traceTimeline(h, model, log)
+		return h.div(
+			[h.Class("contents")],
+			[
+				panel(h, { tone: "background" }, [
+					withTooltip(h, model, (tooltip) => [
+						heroHeader(h, model, log, null),
+						metaStrip(h, model, log, inputs, tooltip, false),
+						...(showsErrorBanner(log) ? [errorBanner(h, model, log, tooltip)] : []),
+					]),
 				]),
-			]),
-			h.div(
-				[h.Class(LOG_PAGE_GRID_CLASS)],
-				[
-					panel(h, {}, [
-						panelHeader(h, { title: "Attributes" }),
-						panelBody(
-							h,
-							[
-								h.submodel({
-									slotId: `${model.id}-attributes-panel`,
-									model: model.attributes,
-									view: AttributesView.view,
-									viewInputs: {
-										logAttributes: log.logAttributes,
-										resourceAttributes: log.resourceAttributes,
-										canFilter: false,
-									},
-									toParentMessage: (message) => Message.GotAttributesMessage({ message }),
-								}),
-							],
-							"p-3",
-						),
-					]),
-					vstack(h, { gap: "3" }, [
-						...(trace === null ? [] : [panel(h, { padded: "sm" }, [trace])]),
-						panel(h, { padded: "sm" }, [
-							contextPanel(h, model, log, inputs.timeZone, "max-h-[420px] flex-none"),
+				h.div(
+					[h.Class(LOG_PAGE_GRID_CLASS)],
+					[
+						panel(h, {}, [
+							panelHeader(h, { title: "Attributes" }),
+							panelBody(
+								h,
+								[
+									h.submodel({
+										slotId: `${model.id}-attributes-panel`,
+										model: model.attributes,
+										view: AttributesView.view,
+										viewInputs: {
+											logAttributes: log.logAttributes,
+											resourceAttributes: log.resourceAttributes,
+											canFilter: false,
+										},
+										toParentMessage: (message) =>
+											Message.GotAttributesMessage({ message }),
+									}),
+								],
+								"p-3",
+							),
 						]),
-						panel(h, { padded: "sm" }, [rawPanel(h, model, log)]),
-					]),
-				],
-			),
-		],
-	)
-})
+						vstack(h, { gap: "3" }, [
+							...(trace === null ? [] : [panel(h, { padded: "sm" }, [trace])]),
+							panel(h, { padded: "sm" }, [
+								contextPanel(h, model, log, inputs.timeZone, "max-h-[420px] flex-none"),
+							]),
+							panel(h, { padded: "sm" }, [rawPanel(h, model, log)]),
+						]),
+					],
+				),
+			],
+		)
+	},
+)

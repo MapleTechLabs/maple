@@ -425,53 +425,58 @@ export const dropoffLayout = (
 	return { visible, hidden: steps.length - visible.length, hovered, hoveredPrev, tipLeft, ctx }
 }
 
-export const view = Submodel.defineView<Model, Message, FunnelChartInputs>((model, inputs, h) => {
-	const { steps, legend } = toSteps(inputs.data, pickValueField(inputs.data))
-	if (steps.length === 0 || (steps[0]?.value ?? 0) <= 0)
-		return chartNoData(h, { className: inputs.className })
-	const width = model.containerWidth
-	const hover = Option.match(model.activeKey, { onNone: () => null, onSome: Number })
-	const { visible, hidden, hovered, hoveredPrev, tipLeft, ctx } = dropoffLayout(
-		steps,
-		legend.length > 0,
-		width,
-		hover,
-		inputs,
-	)
-	const isGrouped = ctx.isGrouped
-	const showPercent = ctx.showPercent
-	return h.div(
-		[
-			h.Class(
-				cn("relative flex h-full w-full flex-col overflow-hidden px-1 select-none", inputs.className),
-			),
-			h.OnMount(MeasureChartContainer()),
-			h.OnMouseLeave(Message.LeftChart()),
-			h.DataAttribute("slot", "funnel-dropoff"),
-		],
-		[
-			header(h, steps, legend, showPercent, inputs.unit),
-			h.div(
-				[
-					h.Class("grid min-h-0 flex-1"),
-					h.Style({
-						"grid-template-columns": `repeat(${visible.length}, minmax(0, 1fr))`,
-						"column-gap": `${DROPOFF_STEP_GAP}px`,
-					}),
-				],
-				Arr.map(visible, (step, index) => column(h, ctx, step, index)),
-			),
-			...(hidden > 0
-				? [
-						h.div(
-							[h.Class("shrink-0 pt-1 text-3xs leading-none text-muted-foreground")],
-							[`+${hidden} more`],
-						),
-					]
-				: []),
-			...(hovered !== undefined && hoveredPrev !== undefined && !isGrouped
-				? [tooltip(h, hovered, hoveredPrev, tipLeft, inputs.unit)]
-				: []),
-		],
-	)
-})
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, FunnelChartInputs>(
+	(model, inputs, h) => {
+		const { steps, legend } = toSteps(inputs.data, pickValueField(inputs.data))
+		if (steps.length === 0 || (steps[0]?.value ?? 0) <= 0)
+			return chartNoData(h, { className: inputs.className })
+		const width = model.containerWidth
+		const hover = Option.match(model.activeKey, { onNone: () => null, onSome: Number })
+		const { visible, hidden, hovered, hoveredPrev, tipLeft, ctx } = dropoffLayout(
+			steps,
+			legend.length > 0,
+			width,
+			hover,
+			inputs,
+		)
+		const isGrouped = ctx.isGrouped
+		const showPercent = ctx.showPercent
+		return h.div(
+			[
+				h.Class(
+					cn(
+						"relative flex h-full w-full flex-col overflow-hidden px-1 select-none",
+						inputs.className,
+					),
+				),
+				h.OnMount(MeasureChartContainer()),
+				h.OnMouseLeave(Message.LeftChart()),
+				h.DataAttribute("slot", "funnel-dropoff"),
+			],
+			[
+				header(h, steps, legend, showPercent, inputs.unit),
+				h.div(
+					[
+						h.Class("grid min-h-0 flex-1"),
+						h.Style({
+							"grid-template-columns": `repeat(${visible.length}, minmax(0, 1fr))`,
+							"column-gap": `${DROPOFF_STEP_GAP}px`,
+						}),
+					],
+					Arr.map(visible, (step, index) => column(h, ctx, step, index)),
+				),
+				...(hidden > 0
+					? [
+							h.div(
+								[h.Class("shrink-0 pt-1 text-3xs leading-none text-muted-foreground")],
+								[`+${hidden} more`],
+							),
+						]
+					: []),
+				...(hovered !== undefined && hoveredPrev !== undefined && !isGrouped
+					? [tooltip(h, hovered, hoveredPrev, tipLeft, inputs.unit)]
+					: []),
+			],
+		)
+	},
+)

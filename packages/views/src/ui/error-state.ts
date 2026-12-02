@@ -177,7 +177,7 @@ const kindChip = <M>(h: HtmlBuilder<M>, kind: FailureKind, isRow: boolean): Html
 // override, which would contradict the role.
 const alertRegion = <M>(h: HtmlBuilder<M>) => [h.Role("alert"), h.AriaAtomic(true)]
 
-const AutoRetryMessage = defineMessageUnion({ ElapsedAutoRetry: {} })
+const AutoRetryMessage = /* @__PURE__ */ defineMessageUnion({ ElapsedAutoRetry: {} })
 
 /** One backoff per page and retry Message, shared by every mount that retries the same thing. */
 const budgets = new Map<string, RetryBudget>()
@@ -237,7 +237,7 @@ export const networkAutoRetryProbes = <A>(retryKey: string, probe: () => A): Str
 	)
 
 /** Network auto-retry: the probes as a Foldkit mount. */
-export const MountNetworkAutoRetry = Mount.defineStream("MountNetworkAutoRetry", {
+export const MountNetworkAutoRetry = /* @__PURE__ */ Mount.defineStream("MountNetworkAutoRetry", {
 	args: { retryKey: Schema.String },
 	messages: [AutoRetryMessage.ElapsedAutoRetry],
 	execute: ({ retryKey }) => networkAutoRetryProbes(retryKey, () => AutoRetryMessage.ElapsedAutoRetry()),

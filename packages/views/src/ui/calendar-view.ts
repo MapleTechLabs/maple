@@ -125,7 +125,7 @@ const weekdayHeader = (h: HtmlBuilder<Message>, name: string): Html =>
 		[Str.slice(0, 2)(name)],
 	)
 
-export const view = defineView<Model, Message, CalendarViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ defineView<Model, Message, CalendarViewInputs>((model, inputs, h) => {
 	const caption = `${MONTH_NAMES[model.viewMonth - 1] ?? ""} ${model.viewYear}`
 	const tabbable = tabbableDay(model)
 	const flagsOf = (date: CalendarDate): DayFlags => ({

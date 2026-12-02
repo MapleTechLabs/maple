@@ -99,7 +99,7 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	GotCanvasMessage: { message: Canvas.Message },
 	SucceededElkLayout: { signature: Schema.String, positions: Positions },
 	FailedElkLayout: { signature: Schema.String },
@@ -157,7 +157,7 @@ export class ElkLayoutError extends Schema.TaggedError<ElkLayoutError>()("@maple
 }) {}
 
 /** ELK in its worker (`layoutServiceMapWithElk`); the module and elkjs load on first use. */
-export const RunElkLayout = Command.define("RunElkLayout", {
+export const RunElkLayout = /* @__PURE__ */ Command.define("RunElkLayout", {
 	args: { signature: Schema.String, graph: EffectiveGraphSchema, previous: Schema.Option(Positions) },
 	messages: [Message.SucceededElkLayout, Message.FailedElkLayout],
 	execute: ({ signature, graph, previous }) =>
@@ -183,7 +183,7 @@ export const RunElkLayout = Command.define("RunElkLayout", {
 })
 
 /** The 2 s after which the synchronous layout is revealed if ELK has not answered. */
-export const WaitLayoutGrace = Command.define("WaitLayoutGrace", {
+export const WaitLayoutGrace = /* @__PURE__ */ Command.define("WaitLayoutGrace", {
 	args: { signature: Schema.String },
 	messages: [Message.ElapsedLayoutGrace],
 	execute: ({ signature }) =>
@@ -191,7 +191,7 @@ export const WaitLayoutGrace = Command.define("WaitLayoutGrace", {
 })
 
 /** Two frames: the bridge's patch, then the paint that shows it. */
-export const WaitBridgePaint = Command.define("WaitServiceMapBridgePaint", {
+export const WaitBridgePaint = /* @__PURE__ */ Command.define("WaitServiceMapBridgePaint", {
 	args: { signature: Schema.String },
 	messages: [Message.PaintedBridge],
 	execute: ({ signature }) =>
@@ -207,7 +207,7 @@ export const WaitBridgePaint = Command.define("WaitServiceMapBridgePaint", {
 })
 
 /** Coalesces a burst of camera changes into one write (`VIEWPORT_PERSIST_DEBOUNCE_MS`). */
-export const WaitCameraWrite = Command.define("WaitServiceMapCameraWrite", {
+export const WaitCameraWrite = /* @__PURE__ */ Command.define("WaitServiceMapCameraWrite", {
 	args: { version: Schema.Number },
 	messages: [Message.ElapsedCameraWrite],
 	execute: ({ version }) =>

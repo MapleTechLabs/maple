@@ -184,7 +184,7 @@ export const virtualize = <A>(scroller: HTMLElement, report: WindowReport<A>): S
 		return attach(scroller, { state, virtualizer, emitWindow, options, measure, runScrollEffect })
 	})
 
-export const VirtualizeWaterfall = Mount.defineStream("VirtualizeWaterfall", {
+export const VirtualizeWaterfall = /* @__PURE__ */ Mount.defineStream("VirtualizeWaterfall", {
 	messages: [Message.ChangedVirtualWindow],
 	execute: ({ element, viewStateChanges }) =>
 		whileLive(element, viewStateChanges, (scroller) =>

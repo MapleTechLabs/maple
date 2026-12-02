@@ -48,7 +48,7 @@ const alignedStrip = (h: H, spacerClass: string, rowClass: string, cellClass: st
 	)
 
 // Keyed by `index % 256`, not span id: keys are never evicted, and a window never holds 256 rows.
-const rowSlots = createKeyedLazy()
+const rowSlots = /* @__PURE__ */ createKeyedLazy()
 const ROW_SLOTS = 256
 
 // Primitive args so an unchanged row reuses its VNode; `top` is an arg, so a reused row never moves.
@@ -191,7 +191,7 @@ const body = (
 	])
 }
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	if (model.rootSpans.length === 0)
 		return emptyMessage(h, { bordered: true, className: "p-8" }, ["No spans found for this trace"])
 	const sidebarWidth = effectiveSidebarWidth(model)

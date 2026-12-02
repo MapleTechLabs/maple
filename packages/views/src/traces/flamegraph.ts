@@ -27,7 +27,7 @@ export const init = (id: string): Model => ({
 /** The id a bar's tooltip trigger carries. */
 export const barTriggerId = (flamegraphId: string, spanId: string): string => `${flamegraphId}-bar-${spanId}`
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedBar: { spanId: Schema.String, isShift: Schema.Boolean },
 	ClickedReset: {},
 	PointedMinimap: { percent: Schema.Finite },
@@ -35,7 +35,7 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	SelectedSpan: { spanId: Schema.String },
 })
 export type OutMessage = typeof OutMessage.Type
@@ -90,7 +90,7 @@ const percentOf = (track: Element, clientX: number): number => {
  * Foldkit's click carries no modifier keys, so the flamegraph listens for a bar's click and Shift
  * itself; it also drives the minimap, where a press or a drag moves the zoom.
  */
-export const MountFlamegraph = Mount.defineStream("MountFlamegraph", {
+export const MountFlamegraph = /* @__PURE__ */ Mount.defineStream("MountFlamegraph", {
 	messages: [Message.ClickedBar, Message.PointedMinimap],
 	execute: ({ element }) =>
 		Stream.callback<typeof Message.ClickedBar.Type | typeof Message.PointedMinimap.Type>((queue) =>

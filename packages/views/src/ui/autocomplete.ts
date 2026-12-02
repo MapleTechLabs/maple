@@ -150,7 +150,7 @@ export type ViewInputs = Readonly<{
 	toView: (parts: Readonly<{ field: Html; rest: ReadonlyArray<Html> }>) => Html
 }>
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) =>
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) =>
 	inputs.toView({
 		field: autocompleteField(
 			h,

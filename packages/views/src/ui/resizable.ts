@@ -43,7 +43,7 @@ export const init = (id: string, orientation: Orientation, layout: ReadonlyArray
 	focusedHandle: null,
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	StartedDrag: { handleIndex: Schema.Number },
 	Dragged: { deltaPercent: Schema.Number },
 	EndedDrag: {},
@@ -169,7 +169,7 @@ export const resizeDrags = (element: Element, orientation: Orientation): Stream.
 	)
 
 /** `resizeDrags` on the group element. */
-export const MountResizeGroup = Mount.defineStream("MountResizeGroup", {
+export const MountResizeGroup = /* @__PURE__ */ Mount.defineStream("MountResizeGroup", {
 	args: { orientation: Orientation },
 	messages: [Message.StartedDrag, Message.Dragged, Message.EndedDrag],
 	execute: ({ element, orientation }) => resizeDrags(element, orientation),
@@ -185,7 +185,7 @@ export type ViewInputs = Readonly<{
 
 export const HANDLE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"])
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const panels = inputs.toPanels()
 	const isHorizontal = model.orientation === "horizontal"
 	const touchAction = isHorizontal ? "pan-y" : "pan-x"

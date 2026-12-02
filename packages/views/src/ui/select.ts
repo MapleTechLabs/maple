@@ -39,7 +39,7 @@ export const init = (
 	scrollArrows: { up: false, down: false },
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedTrigger: { selectedIndex: Schema.NullOr(Schema.Number) },
 	PressedEscape: {},
 	PressedOutside: {},
@@ -55,10 +55,10 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const OutMessage = defineMessageUnion({ ChangedValue: { value: Schema.String } })
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({ ChangedValue: { value: Schema.String } })
 export type OutMessage = typeof OutMessage.Type
 
-export const FocusSelectItem = Command.define("FocusSelectItem", {
+export const FocusSelectItem = /* @__PURE__ */ Command.define("FocusSelectItem", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusSelectItem],
 	execute: ({ id }) =>
@@ -217,7 +217,7 @@ export const cutOutTrigger = (backdrop: Element | null, trigger: HTMLElement | n
  * Portal, inert marker, scroll lock, focus on the selected item, and the first placement over
  * the trigger (`alignItemWithTrigger`); later updates keep it there, or anchor below on fallback.
  */
-export const MountSelect = Mount.defineStream("MountSelect", {
+export const MountSelect = /* @__PURE__ */ Mount.defineStream("MountSelect", {
 	args: {
 		id: Schema.String,
 		/** Base UI `alignItemWithTrigger={false}`: the popup opens below the trigger, never over it. */
