@@ -1,6 +1,7 @@
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { BAR_CHART_TOKENS } from "@maple/views/charts/bar-chart"
+import { delta, relativeChange } from "@maple/views/ui/delta"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { panel, panelBody, panelHeader } from "@maple/views/ui/panel"
 
@@ -30,3 +31,14 @@ export const chartFrame = <M>(h: HtmlBuilder<M>, isEmpty: boolean, chart: () => 
 export const seriesTokens = (names: ReadonlyArray<string>): ReadonlyArray<string> => [
 	...new Set([...BAR_CHART_TOKENS, ...resolveSeriesColors(names).values()]),
 ]
+
+/** Change against the previous window; nothing when there is no baseline to compare with. */
+export const changeOf = <M>(
+	h: HtmlBuilder<M>,
+	current: number | null,
+	previous: number | null,
+	invert = false,
+): Html | undefined => {
+	const ratio = current === null || previous === null ? null : relativeChange(current, previous)
+	return ratio === null ? undefined : delta(h, { ratio, invert })
+}

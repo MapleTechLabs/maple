@@ -2,7 +2,6 @@ import { Option } from "effect"
 import { Submodel, Subscription } from "foldkit"
 import type { Resources } from "../../platform/resources"
 import { definePage, type PageSubscriptionInput, type PageViewInputs } from "../contract"
-import { view as analyticsView } from "./analytics/view"
 import { view as ciView } from "./ci/view"
 import { view as issuesView } from "./issues/view"
 import { subscriptions as pullRequestsSubscriptions } from "./pull-requests/subscription"
@@ -16,14 +15,6 @@ import { breadcrumbs, contextChanged, init, routeChanged, update } from "./tabs-
 const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) => {
 	const { tab } = model
 	switch (tab._tag) {
-		case "Analytics":
-			return h.submodel({
-				slotId: "code-review-analytics",
-				model: tab.model,
-				view: analyticsView,
-				viewInputs: inputs,
-				toParentMessage: (message) => Message.GotAnalyticsMessage({ message }),
-			})
 		case "PullRequests":
 			return h.submodel({
 				slotId: "code-review-pull-requests",
@@ -75,7 +66,8 @@ const subscriptions = Subscription.lift(pullRequestsSubscriptions)<PageSubscript
 }) satisfies Subscription.Subscriptions<PageSubscriptionInput<Model>, Message, Resources>
 
 /**
- * `/code-review` and its tabs (Analytics, Pull requests, CI, Team, Issues, Settings) as one instance per
+ * The `/code-review` tabs still on Foldkit (Pull requests, CI, Team, Issues, Settings; Analytics is
+ * the native `native/pages/code-review/analytics`) as one instance per
  * org: a tab change keeps the instance, so what one tab read serves the next. Filters and windows
  * are search params; each tab's own update handles them.
  */
@@ -84,7 +76,6 @@ export const page = definePage(
 	{ Model, Message },
 	{
 		routes: [
-			"CodeReview",
 			"CodeReviewPullRequests",
 			"CodeReviewCi",
 			"CodeReviewTeam",

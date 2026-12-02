@@ -1,9 +1,6 @@
 import { Command, Update } from "foldkit"
 import type { AppRoute } from "../../route"
 import type { PageContext, PageReturn } from "../contract"
-import type * as AnalyticsMessage from "./analytics/message"
-import type * as AnalyticsTab from "./analytics/model"
-import * as Analytics from "./analytics/update"
 import type * as CiTab from "./ci/model"
 import type * as IssuesTab from "./issues/model"
 import type * as PullRequestsTab from "./pull-requests/model"
@@ -25,7 +22,6 @@ export type CodeReviewRoute = Extract<
 	AppRoute,
 	{
 		readonly _tag:
-			| "CodeReview"
 			| "CodeReviewPullRequests"
 			| "CodeReviewCi"
 			| "CodeReviewTeam"
@@ -49,14 +45,12 @@ const lift = <M, Inner>(
 		result.outMessage,
 	)
 
-const toAnalytics = (model: AnalyticsTab.Model): Tab => ({ _tag: "Analytics", model })
 const toPullRequests = (model: PullRequestsTab.Model): Tab => ({ _tag: "PullRequests", model })
 const toCi = (model: CiTab.Model): Tab => ({ _tag: "Ci", model })
 const toTeam = (model: TeamTab.Model): Tab => ({ _tag: "Team", model })
 const toIssues = (model: IssuesTab.Model): Tab => ({ _tag: "Issues", model })
 const toSettings = (model: SettingsTab.Model): Tab => ({ _tag: "Settings", model })
 
-const wrapAnalytics = (message: AnalyticsMessage.Message) => Message.GotAnalyticsMessage({ message })
 const wrapPullRequests = (message: PullRequestsTab.Message) => Message.GotPullRequestsMessage({ message })
 const wrapCi = (message: CiTab.Message) => Message.GotCiMessage({ message })
 const wrapTeam = (message: TeamTab.Message) => Message.GotTeamMessage({ message })
@@ -66,8 +60,6 @@ const wrapSettings = (message: SettingsTab.Message) => Message.GotSettingsMessag
 /** The tab a route shows. */
 const tabTagOf = (route: CodeReviewRoute): Tab["_tag"] => {
 	switch (route._tag) {
-		case "CodeReview":
-			return "Analytics"
 		case "CodeReviewPullRequests":
 			return "PullRequests"
 		case "CodeReviewCi":
@@ -85,8 +77,6 @@ const tabTagOf = (route: CodeReviewRoute): Tab["_tag"] => {
 const enter = (base: Omit<Model, "tab">, route: CodeReviewRoute, context: PageContext): Return => {
 	const carried: Carried = { retained: base.retained, nowMs: base.nowMs }
 	switch (route._tag) {
-		case "CodeReview":
-			return lift(base, Analytics.init(route, context, carried), toAnalytics, wrapAnalytics)
 		case "CodeReviewPullRequests":
 			return lift(base, PullRequests.init(route, context, carried), toPullRequests, wrapPullRequests)
 		case "CodeReviewCi":
@@ -104,11 +94,6 @@ const enter = (base: Omit<Model, "tab">, route: CodeReviewRoute, context: PageCo
 const leaving = (model: Model): Readonly<{ retained: Retained; nowMs: number }> => {
 	const { tab } = model
 	switch (tab._tag) {
-		case "Analytics":
-			return {
-				retained: mergeRetained(model.retained, Analytics.retainedOf(tab.model)),
-				nowMs: tab.model.frame.nowMs,
-			}
 		case "PullRequests":
 			return {
 				retained: mergeRetained(model.retained, PullRequests.retainedOf(tab.model)),
@@ -145,10 +130,6 @@ export const routeChanged = (model: Model, route: CodeReviewRoute, context: Page
 	const { tab } = model
 	if (tabTagOf(route) !== tab._tag) return enter(leaving(model), route, context)
 	switch (route._tag) {
-		case "CodeReview":
-			return tab._tag === "Analytics"
-				? lift(model, Analytics.routeChanged(tab.model, route, context), toAnalytics, wrapAnalytics)
-				: { model }
 		case "CodeReviewPullRequests":
 			return tab._tag === "PullRequests"
 				? lift(
@@ -178,8 +159,6 @@ export const routeChanged = (model: Model, route: CodeReviewRoute, context: Page
 export const contextChanged = (model: Model, context: PageContext): Return => {
 	const { tab } = model
 	switch (tab._tag) {
-		case "Analytics":
-			return lift(model, Analytics.contextChanged(tab.model, context), toAnalytics, wrapAnalytics)
 		case "PullRequests":
 			return lift(
 				model,
@@ -202,10 +181,6 @@ export const contextChanged = (model: Model, context: PageContext): Return => {
 export const update = (model: Model, message: Message, context: PageContext): Return => {
 	const { tab } = model
 	return Message.match<Return>(message, {
-		GotAnalyticsMessage: ({ message: inner }) =>
-			tab._tag === "Analytics"
-				? lift(model, Analytics.update(tab.model, inner, context), toAnalytics, wrapAnalytics)
-				: { model },
 		GotPullRequestsMessage: ({ message: inner }) =>
 			tab._tag === "PullRequests"
 				? lift(
@@ -233,7 +208,6 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 }
 
 const BREADCRUMB_TAB = {
-	Analytics: "analytics",
 	PullRequests: "pull-requests",
 	Ci: "ci",
 	Team: "team",

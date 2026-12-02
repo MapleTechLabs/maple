@@ -2,17 +2,15 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { chartSkeleton } from "@maple/views/ui/chart-skeleton"
 import * as DialogView from "@maple/views/ui/dialog-view"
-import { icon } from "@maple/views/ui/icon"
 import { listRow } from "@maple/views/ui/list-row"
 import { panel, panelHeader } from "@maple/views/ui/panel"
-import { skeleton, skeletonMeterClass, skeletonSlowNote } from "@maple/views/ui/skeleton"
+import { skeleton, skeletonSlowNote } from "@maple/views/ui/skeleton"
 import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
 import { sectionHeading } from "../../kit/section-heading"
 import { statRail, statRailItem, type StatRailColumns } from "../../kit/stat-rail"
 import { analyticsPanel } from "./analytics-panel"
 import { section } from "./parts"
 import { SHEET_STAT_LABELS } from "./review-sheet-sections"
-import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"
 import { grid } from "@maple/views/ui/grid"
 import { Array as Arr, Record as Rec } from "effect"
@@ -339,106 +337,6 @@ const chartCard = <M>(
 		},
 		[h.div([h.Class("h-56 w-full")], [chartSkeleton(h, variant)])],
 	)
-
-/** `repositoryList` under a chart: its real caption and the top five rows. */
-const repositoryRows = <M>(h: HtmlBuilder<M>, title: string): Html =>
-	vstack(h, { gap: "2" }, [
-		typography(h, { size: "xs", tone: "muted" }, [title]),
-		vstack(
-			h,
-			{ as: "ul" },
-			rows(5, (index) =>
-				hstack(h, { gap: "2.5", align: "center", as: "li", className: "h-8 py-1.5" }, [
-					bar(h, "size-4 shrink-0 rounded-full"),
-					h.span([h.Class("min-w-0 flex-1")], [bar(h, cn("h-3", pick(TITLE_WIDTHS, index + 1)))]),
-					bar(h, "h-3 w-6"),
-				]),
-			),
-		),
-	])
-
-/** `barList`: a label and count over a meter, per row. */
-const barListCard = <M>(h: HtmlBuilder<M>, title: string): Html =>
-	analyticsPanel(h, { title }, [
-		vstack(
-			h,
-			{ gap: "2.5", as: "ul" },
-			rows(4, (index) =>
-				vstack(h, { gap: "1", as: "li" }, [
-					hstack(
-						h,
-						{ gap: "2", align: "center", justify: "between", as: "span", className: "h-5" },
-						[bar(h, cn("h-3", pick(META_WIDTHS, index))), bar(h, "h-3 w-6")],
-					),
-					bar(h, skeletonMeterClass()),
-				]),
-			),
-		),
-	])
-
-const authorsCardSkeleton = <M>(h: HtmlBuilder<M>): Html =>
-	analyticsPanel(h, { title: "Top authors" }, [
-		table(h, { size: "sm", variant: "bare" }, [
-			tableHeader(h, [
-				tableRow(h, [
-					tableHead(h, ["Author"], "pl-0"),
-					tableHead(h, ["PRs"], "text-right"),
-					tableHead(h, ["Issues"], "pr-0 text-right"),
-				]),
-			]),
-			tableBody(
-				h,
-				rows(4, (index) =>
-					tableRow(h, [
-						tableCell(h, [line(h, "h-5", cn("h-3", pick(TITLE_WIDTHS, index)))], "pl-0"),
-						tableCell(h, [line(h, "h-5 justify-end", "h-3 w-6")]),
-						tableCell(h, [line(h, "h-5 justify-end", "h-3 w-6")], "pr-0"),
-					]),
-				),
-			),
-		]),
-	])
-
-/** The analytics tab before its first answer and while the charts load, under the tab's own stat labels. */
-export const analyticsSkeleton = <M>(
-	h: HtmlBuilder<M>,
-	labels: Readonly<{ headline: ReadonlyArray<string>; secondary: ReadonlyArray<string> }>,
-): Html =>
-	busyPage(h, "Loading review analytics", [
-		headlineSkeleton(h, labels.headline),
-		grid(h, { lg: 2, gap: "6" }, [
-			chartCard(h, "Pull requests reviewed", "bar", {
-				control: true,
-				footer: repositoryRows(h, "Top repositories by reviews"),
-			}),
-			chartCard(h, "Issues caught", "bar", {
-				control: true,
-				footer: vstack(h, { gap: "3" }, [
-					repositoryRows(h, "Repositories with the most issues"),
-					hstack(
-						h,
-						{
-							gap: "1",
-							align: "center",
-							inline: true,
-							as: "span",
-							className: "self-center text-sm text-muted-foreground",
-						},
-						["See all issues caught", icon(h, "ArrowRightIcon", { size: 14 })],
-					),
-				]),
-			}),
-		]),
-		h.div(
-			[h.Class("grid gap-6 lg:grid-cols-3")],
-			[barListCard(h, "Issues by category"), barListCard(h, "Review outcomes"), authorsCardSkeleton(h)],
-		),
-		headlineSkeleton(h, labels.secondary, {
-			columns: 4,
-			className: "xl:grid-cols-7",
-			size: "secondary",
-		}),
-	])
 
 const tablePanel = <M>(h: HtmlBuilder<M>, title: string, columns: ReadonlyArray<SkeletonColumn>): Html =>
 	panel(h, {}, [panelHeader(h, { title }), tableSkeleton(h, columns, { count: 4 })])

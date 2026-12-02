@@ -10,7 +10,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { Grid } from "@maple/views/kit/Grid"
 import { Icon } from "@maple/views/kit/Icon"
-import { Skeleton, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
+import { Skeleton, SkeletonSlowNoteBelow } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
@@ -37,8 +37,6 @@ export const Line = <M>(h: Html.H<M>, lineClass: string, barClass: string, class
 /** A bar that sits inline in a text slot (a stat value, a subline). */
 const InlineBar = <M>(h: Html.H<M>, className: string) => Bar(h, cn("inline-block align-middle", className))
 
-const SlowNote = <M>(h: Html.H<M>) => SkeletonSlowNote(h, "absolute inset-x-0 top-full mt-1")
-
 /** A busy page: the slow-load note sits under its first block, where a reader is looking. */
 export const BusyPage = <M, R>(
 	h: Html.H<M>,
@@ -47,7 +45,7 @@ export const BusyPage = <M, R>(
 ) =>
 	VStack(h, { gap: "6" })
 		.attrs({ "aria-busy": "true", "aria-label": label })
-		.children(h.div.class("relative").children(first, SlowNote(h)), ...rest)
+		.children(h.div.class("relative").children(first, SkeletonSlowNoteBelow(h)), ...rest)
 
 /** A `StatRail` with its real labels and a bar for each value. */
 export const HeadlineSkeleton = <M>(

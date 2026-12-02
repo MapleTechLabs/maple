@@ -47,6 +47,10 @@ export const SkeletonSlowNote = <M>(h: Html.H<M>, className?: string) =>
 		})
 		.children("Still loading. This is taking longer than usual.")
 
+/** The slow-load note in the gap under a busy block, so it takes no space until it shows. */
+export const SkeletonSlowNoteBelow = <M>(h: Html.H<M>) =>
+	SkeletonSlowNote(h, "absolute inset-x-0 top-full mt-1")
+
 export type SkeletonListOptions<M> = Readonly<{
 	rows?: number | undefined
 	rowClassName?: string | undefined

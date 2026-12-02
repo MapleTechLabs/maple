@@ -24,8 +24,7 @@ import { analyticsFixtureProps } from "./fixtures"
 import { failure } from "./states"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-const text = (value: string | RegExp) =>
-	typeof value === "string" ? Locator.text(value, { exact: false }) : Locator.text(value)
+const text = (value: string) => Locator.text(value, { exact: false })
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 
 type Given = Readonly<{
@@ -135,7 +134,7 @@ describe("code review analytics", () => {
 					const s = yield* given({ analytics: failure })
 					s.expect(text("Couldn't load review analytics")).toExist()
 					s.expect(button("Reload")).toBeAbsent()
-					s.expectMount(NetworkAutoRetry)
+					s.expectMount(NetworkAutoRetry({ retryKey: JSON.stringify(Msg.ClickedRetry()) }))
 					s.click(button("Try again")).expectExact(RefreshCodeReview)
 					s.resolve(RefreshCodeReview, Component.noop)
 				}),

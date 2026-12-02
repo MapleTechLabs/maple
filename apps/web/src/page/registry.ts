@@ -42,6 +42,7 @@ import * as DashboardTemplates from "./dashboards/templates"
 import * as DashboardView from "./dashboards/view"
 import * as DashboardWidget from "./dashboards/widget"
 import * as CodeReview from "./code-review"
+import * as CodeReviewAnalytics from "../native/pages/code-review/analytics"
 import * as SecurityAuditLog from "./security/audit-log"
 import * as SecurityDetectionNew from "./security/detection-form"
 import * as SecurityDetections from "./security/detections"
@@ -180,6 +181,7 @@ export const pages = [
 	DashboardView.page,
 	DashboardTemplates.page,
 	DashboardWidget.page,
+	CodeReviewAnalytics.page,
 	CodeReview.page,
 	SecurityTabs.page,
 	SecurityTelemetry.page,
