@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Components under Settings > Monitors: their order, grips and rows, as the Foldkit scene tests drove them.
+import { Component } from "@effect/ui"
 import { Locator } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
@@ -17,7 +18,7 @@ import { canvasDocument } from "./view-canvas"
 
 const MONITORS = { tab: "settings", section: "monitors" } as const
 
-type Drawn = Effect.Effect.Success<ReturnType<typeof drawn>>
+type Drawn = Effect.Success<ReturnType<typeof drawn>>
 
 /** The rows' grips, top to bottom. */
 const gripOrder = (s: Drawn): ReadonlyArray<string> =>
@@ -120,7 +121,7 @@ describe("components under Settings > Monitors: the order", () => {
 				Effect.gen(function* () {
 					const s = yield* drawn(entered(MONITORS).model, MONITORS)
 					s.keydown(role("button", { name: "Reorder Component 1" }), "ArrowDown")
-					s.resolve(FocusEditorElement, undefined)
+					s.resolve(FocusEditorElement, Component.noop)
 					s.click(role("button", { name: "Discard" }))
 					s.expectNone()
 					expect(gripOrder(s)).toEqual([
@@ -271,7 +272,7 @@ describe("components under Settings > Monitors: the order", () => {
 						"Reorder Component 1",
 						"Reorder Component 3",
 					])
-					s.resolve(FocusEditorElement, undefined)
+					s.resolve(FocusEditorElement, Component.noop)
 					s.click(role("button", { name: "Save" }))
 					s.expectExact(
 						ReorderEditorComponents.make({
@@ -280,7 +281,7 @@ describe("components under Settings > Monitors: the order", () => {
 						}),
 					)
 					s.resolve(ReorderEditorComponents, Msg.SucceededReorder())
-					s.resolve(RefreshEditorReads, undefined)
+					s.resolve(RefreshEditorReads, Component.noop)
 					// The saved order reads back as shown.
 					expect(gripOrder(s)).toEqual([
 						"Reorder Component 2",
@@ -321,7 +322,7 @@ describe("components under Settings > Monitors: the order", () => {
 					s.expect(role("combobox", { name: "Group: Core" })).toExist()
 					s.expect(text("Degraded, set under Override status.")).toExist()
 					s.click(role("button", { name: /^API/u }))
-					s.resolve(FocusEditorElement, undefined)
+					s.resolve(FocusEditorElement, Component.noop)
 					s.expect(role("textbox", { name: "Shown as" })).toBeAbsent()
 					s.expect(role("button", { name: /^API/u })).toHaveAttribute("aria-expanded", "false")
 				}),
