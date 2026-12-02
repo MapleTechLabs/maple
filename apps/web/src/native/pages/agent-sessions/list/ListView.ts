@@ -244,45 +244,43 @@ export const ListView = (h: H, model: ListModel, props: ListProps, reads: ListRe
 	const nowMs = window?.nowMs ?? 0
 	const tabSessions = valueOf(reads.tabTotals)?.allSessions
 	const isListed = AsyncResult.isSuccess(reads.list)
-	return h.div.class("contents").children(
-		DashboardPage(
-			h,
-			{
-				title: "Agent sessions",
-				description: "Conversations your AI agents ran, with their model calls, tools and cost.",
-				filters: h.div.class("contents").children(
-					FiltersRail(
-						h,
-						{
-							search,
-							hasEvals,
-							sections: model.filterSections,
-							rangeDrafts: model.rangeDrafts,
-							histogramHover: model.histogramHover,
-							histogramDrag: model.histogramDrag,
-							detect: detectOf(reads),
-							distributions: valueOf(reads.distributions),
-							evaluators: valueOf(reads.evaluators) ?? [],
-						},
-						reads.facets,
-						failureOf(reads.list),
-					),
+	return DashboardPage(
+		h,
+		{
+			title: "Agent sessions",
+			description: "Conversations your AI agents ran, with their model calls, tools and cost.",
+			filters: h.div.class("contents").children(
+				FiltersRail(
+					h,
+					{
+						search,
+						hasEvals,
+						sections: model.filterSections,
+						rangeDrafts: model.rangeDrafts,
+						histogramHover: model.histogramHover,
+						histogramDrag: model.histogramDrag,
+						detect: detectOf(reads),
+						distributions: valueOf(reads.distributions),
+						evaluators: valueOf(reads.evaluators) ?? [],
+					},
+					reads.facets,
+					failureOf(reads.list),
 				),
-				tabs: AgentSessionsTabs(h, {
-					active: "sessions",
-					hasEvals,
-					counts: { sessions: tabSessions, tools: valueOf(reads.tabBreakdowns)?.tools.length },
-				}),
-				sticky: Toolbar(h, model, search, {
-					sessionCount: isListed ? displayedRows(reads).length : undefined,
-					totalCount: tabSessions,
-					isWaiting: reads.list.waiting || AsyncResult.isInitial(reads.list),
-					isFailed: AsyncResult.isFailure(reads.list),
-				}),
-				scrollClassName: "pt-0",
-				rails: railSheetsOf(props, Msg.ClosedRailSheet()),
-			},
-			[ListArea(h, model, props, reads, nowMs)],
-		),
+			),
+			tabs: AgentSessionsTabs(h, {
+				active: "sessions",
+				hasEvals,
+				counts: { sessions: tabSessions, tools: valueOf(reads.tabBreakdowns)?.tools.length },
+			}),
+			sticky: Toolbar(h, model, search, {
+				sessionCount: isListed ? displayedRows(reads).length : undefined,
+				totalCount: tabSessions,
+				isWaiting: reads.list.waiting || AsyncResult.isInitial(reads.list),
+				isFailed: AsyncResult.isFailure(reads.list),
+			}),
+			scrollClassName: "pt-0",
+			rails: railSheetsOf(props, Msg.ClosedRailSheet()),
+		},
+		[ListArea(h, model, props, reads, nowMs)],
 	)
 }

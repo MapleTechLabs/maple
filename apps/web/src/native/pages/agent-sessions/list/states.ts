@@ -9,6 +9,8 @@ import type { DetectedModel } from "../../../../page/agent-sessions/kit/detected
 import type { Distributions, Facets, SessionRow } from "../../../../page/agent-sessions/list/model"
 import type { AgentSessionsSearch } from "../../../../route/search"
 import { failure } from "../evals/states"
+import { toolsFixtureOf, toolsTotalsOf } from "../tools/states"
+import { toolSelection } from "../../../../page/kit/tools/model"
 
 export { failure }
 
@@ -57,9 +59,10 @@ export const LIST_DISTRIBUTIONS: Distributions = {
 	toolCalls: spread([1, 4, 16, 64, 256, 1_024], 12, 400),
 }
 
-/** The tab counts: the window's sessions and the tools called in it. */
-export const TAB_SESSIONS = 1_742
-export const TAB_TOOLS = 23
+/** The tab counts: the Tools tab's fixture over the bare week (its sessions and its tools). */
+export const TAB_SELECTION = toolSelection({}, LIST_TAB_WINDOW)
+export const TAB_SESSIONS = toolsTotalsOf(TAB_SELECTION).allSessions
+export const TAB_TOOLS = toolsFixtureOf(TAB_SELECTION).tools.length
 
 /** Each row's details: every span of its traces, so the counts grow past the index's. */
 export const detailsOf = (row: SessionRow): AiSessionDetailsItem => ({

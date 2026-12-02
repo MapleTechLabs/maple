@@ -208,8 +208,12 @@ const isSessionCheck = (evaluator: { readonly sources: ReadonlyArray<string> }) 
 	Arr.contains(evaluator.sources, "maple_check")
 
 /** The evaluation score options: each evaluator once per verdict it gave, counted in scores. */
-const evaluationOptions = (evaluators: ReadonlyArray<AiEvaluatorSummary>) =>
-	Arr.flatMap(Arr.sort(evaluators, Order.mapInput(Order.Boolean, isSessionCheck)), (evaluator) => [
+const evaluationOptions = (evaluators: ReadonlyArray<AiEvaluatorSummary>) => {
+	const sorted: ReadonlyArray<AiEvaluatorSummary> = Arr.sort(
+		evaluators,
+		Order.mapInput(Order.Boolean, isSessionCheck),
+	)
+	return Arr.flatMap(sorted, (evaluator) => [
 		...(evaluator.filterableFailCount > 0
 			? [
 					{
@@ -227,6 +231,7 @@ const evaluationOptions = (evaluators: ReadonlyArray<AiEvaluatorSummary>) =>
 				]
 			: []),
 	])
+}
 
 /** An option's label: the evaluator's name and the verdict, e.g. "Context window: fail". */
 const evaluationOptionLabel = (key: string): string => {

@@ -78,9 +78,16 @@ const answer = (command: Command, answers: ListAnswers): ReadonlyArray<Message> 
 						}),
 					]
 				case "FetchAgentSessionsDistributions":
-					return [Message.CompletedFetchDistributions({ key, result: Result.succeed(LIST_DISTRIBUTIONS) })]
+					return [
+						Message.CompletedFetchDistributions({
+							key,
+							result: Result.succeed(LIST_DISTRIBUTIONS),
+						}),
+					]
 				case "FetchAgentSessionsEvaluators":
-					return [Message.CompletedFetchEvaluators({ key, result: Result.succeed(LIST_EVALUATORS) })]
+					return [
+						Message.CompletedFetchEvaluators({ key, result: Result.succeed(LIST_EVALUATORS) }),
+					]
 				case "FetchAgentSessionsTabSessions":
 					return [Message.CompletedFetchTabSessions({ key, result: Result.succeed(TAB_SESSIONS) })]
 				case "FetchAgentSessionsTabTools":

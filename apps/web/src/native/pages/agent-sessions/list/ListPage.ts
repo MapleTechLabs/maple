@@ -195,7 +195,6 @@ const detailPages = (pages: ReadonlyArray<SessionsPage>) =>
 		(rows) => rows.length > 0,
 	)
 
-type H = Html.H<Msg>
 const searchHref = (search: Search) => hrefOf(AppRoute.AgentSessions({ search }))
 const navigate = (search: Search) => Navigate.make({ url: searchHref(search), isReplace: false })
 
@@ -360,7 +359,20 @@ export const listProbe = (model: ListModel, queries: Partial<ListReads> = {}) =>
 	ListDef.make({
 		init: () => model,
 		update: ($) => $.model,
-		view: (h: H, current) => ListView(h, current, h.props, { ...h.queries, ...queries }),
+		view: (h, current) =>
+			ListView(h, current, h.props, {
+				window: h.queries.window,
+				list: queries.list ?? h.queries.list,
+				details: h.queries.details,
+				facets: h.queries.facets,
+				distributions: h.queries.distributions,
+				evaluators: h.queries.evaluators,
+				tabTotals: h.queries.tabTotals,
+				tabBreakdowns: h.queries.tabBreakdowns,
+				presence: h.queries.presence,
+				railModels: h.queries.railModels,
+				rowModels: h.queries.rowModels,
+			}),
 	})
 
 export const listDataLayers = [

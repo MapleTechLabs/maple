@@ -78,7 +78,7 @@ export const ErrorChip = <M>(
 	}>,
 ) =>
 	ErrorCountPill(h, {
-		iconName: options.iconName,
+		...(options.iconName === undefined ? {} : { iconName: options.iconName }),
 		count: options.count,
 		noun: options.noun,
 		tone: options.tone,
