@@ -1,12 +1,24 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
+import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option } from "effect"
 import type { NativePageEntry } from "../native/root/pages"
 import type { AppRoute } from "../route"
 import type { ShellClerk } from "../native/root/shell/state"
 import type { LabEntry } from "./define"
 import { type LabData, type ShellLabState, shellLabHref } from "./lab-state"
+
+/** A signed-in analyst with nothing else read yet: all the shell needs to pick their sidebar. */
+export const ANALYST_CLERK: ShellClerk = {
+	maybeUserId: Option.none(),
+	maybeUser: Option.none(),
+	maybeOrganization: Option.none(),
+	memberships: [],
+	customer: undefined,
+	customerReadAtMs: 0,
+	maybeGrants: Option.some(Policy.grantsOf(["org:analyst"])),
+}
 
 /** What the lab needs of a page definition: its native entry (`defineNativePage`). */
 export interface NativeShellLabPage {

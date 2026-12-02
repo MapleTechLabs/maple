@@ -1269,14 +1269,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/kit/overlays",
-		title: "Kit: overlays",
-		description:
-			"One @maple/ui overlay rendered open per ?item= (dialog, sheet, menus, popovers, pickers, command palette, each toast type).",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/kit/display",
 		title: "Kit: display",
 		description:
@@ -1289,14 +1281,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Kit: content",
 		description:
 			"Page header, eyebrow, breadcrumb, avatar, spinner, marker, message, bubble, trace, truncation, setting rows, scroll area and calendar.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/kit/navigation",
-		title: "Kit: navigation",
-		description:
-			"The sidebar expanded and collapsed with groups, badges and sub menus, resizable panels and the navigation menu.",
 		kind: "lab",
 		session: "none",
 	},

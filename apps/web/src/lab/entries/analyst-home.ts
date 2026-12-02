@@ -8,8 +8,7 @@ import { analystIslandFixturePage } from "../../native/pages/overview/analyst-fi
 import { LOADED, overviewIslandFixturePage } from "../../native/pages/overview/fixtures"
 import { makeOverviewPage } from "../../native/pages/overview/OverviewPage"
 import { AppRoute } from "../../route"
-import { nativeShellLab } from "../native-shell-lab"
-import { ANALYST_CLERK } from "../shell-frame"
+import { ANALYST_CLERK, nativeShellLab } from "../native-shell-lab"
 
 // `/lab/analyst-home?item=<state>`: the Overview an analyst gets (Effect UI), inside the analyst's
 // shell, with nothing wrong, with incidents and failing checks, with nothing set up, loading and
