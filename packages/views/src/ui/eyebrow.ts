@@ -17,6 +17,10 @@ export interface EyebrowOptions<Message> {
 	readonly size?: keyof typeof eyebrowSizeStyles
 	readonly as?: "span" | "div" | "p" | "ul" | "h2" | "h3" | "h4" | "h5"
 	readonly className?: string | undefined
+	/** `tight`: a label beside a glyph that may wrap to two lines. */
+	readonly leading?: "tight" | undefined
+	/** `overline`: the wide tracking of a column heading. */
+	readonly tracking?: "overline" | undefined
 	readonly attributes?: ReadonlyArray<Attribute<Message>>
 	/** A glyph before the label, for a group whose kind reads faster as a picture. */
 	readonly icon?: IconName

@@ -1,6 +1,6 @@
 import { Clock, Effect, Schema, Stream } from "effect"
 import type { MapleSyncHttpClient } from "../../../platform/api-clients"
-import { tailEvents } from "./kit/chat-api"
+import { tailEvents } from "../../../native/pages/investigations/conversation/chat-api"
 import { Message } from "./message"
 import type { Model } from "./model"
 

@@ -14,16 +14,16 @@ import {
 	traceTitle,
 } from "@maple/views/ui/trace"
 import { dotLoader } from "./dot-loader"
-import { toolActivity, toolIcon, toolLabel } from "./tool-metadata"
+import { toolActivity, toolIcon, toolLabel } from "../../../../native/pages/investigations/conversation/tool-metadata"
 import {
 	extractOutputText,
 	extractStructuredData,
 	inputRecord,
 	type StructuredPayload,
 	toolSummary,
-} from "./tool-output"
-import { deriveToolStatus, type ToolStatus } from "./transcript-rows"
-import type { ToolPart } from "./ui-message"
+} from "../../../../native/pages/investigations/conversation/tool-output"
+import { deriveToolStatus, type ToolStatus } from "../../../../native/pages/investigations/conversation/transcript-rows"
+import type { ToolPart } from "../../../../native/pages/investigations/conversation/ui-message"
 import { hstack } from "@maple/views/ui/stack"
 import { typography } from "@maple/views/ui/typography"
 

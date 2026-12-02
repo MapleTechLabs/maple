@@ -9,12 +9,12 @@ import type { Resources } from "../../../platform/resources"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Dialog from "@maple/views/ui/dialog"
 import { taskSheetId } from "./kit/view-task"
-import { applyChatEvent, finalizeStreamingText, taskOf } from "./kit/fold"
-import { transcriptMarkdown } from "./kit/rich-text"
+import { applyChatEvent, finalizeStreamingText, taskOf } from "../../../native/pages/investigations/conversation/fold"
+import { transcriptMarkdown } from "../../../native/pages/investigations/conversation/rich-text"
 import { initMinimap, updateMinimap } from "./kit/turn-minimap"
-import { TextPart } from "./kit/ui-message"
+import { TextPart } from "../../../native/pages/investigations/conversation/ui-message"
 import { isHighlighterReady } from "@maple/views/lib/highlight"
-import { highlight, highlightedFences, highlightKey } from "./kit/code-highlight"
+import { highlight, highlightedFences, highlightKey } from "../../../native/pages/investigations/conversation/code-highlight"
 import {
 	AbortTurn,
 	CopyCode,

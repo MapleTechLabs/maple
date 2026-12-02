@@ -8,7 +8,7 @@ import { icon } from "@maple/views/ui/icon"
 import { inputGroup, inputGroupAddon, inputGroupButton } from "@maple/views/ui/input-group"
 import { textarea } from "@maple/views/ui/textarea"
 import { dotLoader } from "./dot-loader"
-import type { ChatStatus } from "./ui-message"
+import type { ChatStatus } from "../../../../native/pages/investigations/conversation/ui-message"
 
 // The prompt input and the failure notices. The textarea's text lives
 // in the host's Model.

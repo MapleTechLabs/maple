@@ -7,7 +7,7 @@ import { icon } from "@maple/views/ui/icon"
 import { subtleSeparator } from "@maple/views/ui/display"
 import { iconButton } from "@maple/views/ui/icon-button"
 import { pressable } from "@maple/views/ui/pressable"
-import { isMachineTurn, messageText, type TranscriptRow } from "./transcript-rows"
+import { isMachineTurn, messageText, type TranscriptRow } from "../../../../native/pages/investigations/conversation/transcript-rows"
 import { typography } from "@maple/views/ui/typography"
 
 // The turn minimap: one marker per human turn down the transcript's gutter, lit while its turn

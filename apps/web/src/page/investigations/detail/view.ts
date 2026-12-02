@@ -18,7 +18,7 @@ import {
 } from "../conversation/message"
 import { conversationView, emptyNotice } from "../conversation/view"
 import { MountMessageScroller } from "../conversation/kit/scroller"
-import { findDiagnosisMessageId } from "../conversation/kit/transcript-rows"
+import { findDiagnosisMessageId } from "../../../native/pages/investigations/conversation/transcript-rows"
 import { contextOf, placeholderOf, suggestionsOf } from "./conversation"
 import { investigationNoun } from "./investigation-context"
 import { diagnosisReportCard, reportOfDiagnosis } from "./view-diagnosis-card"

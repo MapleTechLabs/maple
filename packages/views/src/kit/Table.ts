@@ -105,9 +105,14 @@ export const TableHead = <M>(
 	h: Html.H<M>,
 	children: ReadonlyArray<View.Content<M> | string>,
 	className?: string,
+	/** `xs`: a compact head for a dense table (the chat's). */
+	size?: "xs",
 ) =>
 	h.th
-		.attrs({ class: cn(tableHeadStyles, className), "data-slot": "table-head" })
+		.attrs({
+			class: cn(tableHeadStyles, className, size === "xs" && "text-xs"),
+			"data-slot": "table-head",
+		})
 		.children(Arr.flatMap(children, (child) => WithHint(h, child)))
 
 export const TableCell = <M>(h: Html.H<M>, className?: string) =>
