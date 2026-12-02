@@ -7,6 +7,7 @@
  */
 import { UiSchema, type View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import { GithubInstallationSelection } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
 import { StatusName } from "../../../../page/integrations/message"
@@ -29,6 +30,13 @@ export const ProviderCardProps = Schema.Struct({
 	disconnect: Schema.Struct({ open: Schema.Boolean, isPending: Schema.Boolean }),
 	/** Successful connects of this provider seen by the page: a change is a fresh connection. */
 	connectedVersion: Schema.Number,
+	/** GitHub's account picker as the page holds it (absent: closed); only GitHub's card reads it. */
+	picker: Schema.optionalKey(
+		Schema.Struct({
+			selection: Schema.NullOr(GithubInstallationSelection),
+			selecting: Schema.NullOr(Schema.String),
+		}),
+	),
 })
 export type ProviderCardProps = typeof ProviderCardProps.Type
 
@@ -36,6 +44,10 @@ export type ProviderCardProps = typeof ProviderCardProps.Type
 export const ProviderCardEvents = UiSchema.TaggedEnum({
 	/** Connect or Reconnect: a new popup attempt. */
 	ClickedConnect: {},
+	/** GitHub: a new attempt on the App's install page instead of authorization. */
+	ClickedInstallApp: {},
+	/** GitHub: a picker account's Connect. */
+	ClickedSelectInstallation: { installationId: Schema.String },
 	/** Opens the shared disconnect dialog. */
 	ClickedDisconnect: {},
 	ClosedDisconnect: {},

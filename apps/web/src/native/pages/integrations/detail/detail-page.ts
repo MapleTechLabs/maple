@@ -15,7 +15,12 @@ import { Navigate, ShowToast } from "../../../app-requests"
 import { type IntegrationsHubMessage, IntegrationsHubMessage as Msg, RetryStatuses } from "../hub-messages"
 import type { DetailEffect, DetailState } from "./connect-flow"
 import { ConnectWindow, type PopupEvent } from "./connect-window"
-import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail-commands"
+import {
+	CompleteOAuthReturn,
+	DisconnectIntegration,
+	SelectGithubInstallation,
+	TrackIntegration,
+} from "./detail-commands"
 import { ConnectButton, IntegrationHeader } from "./IntegrationHeader"
 import { ProviderCardEvents, type ProviderCardEvent } from "./provider-card"
 import { mountProviderCard, providerHeaderSlots } from "./provider-cards"
@@ -44,6 +49,17 @@ const commandOf = (effect: DetailEffect) => {
 						Msg.CompletedDisconnect({ integration: effect.integration, failure }),
 				}),
 			)
+		case "SelectInstallation": {
+			const { state, installationId } = effect
+			return SelectGithubInstallation.make({ state, installationId }).pipe(
+				Command.match({
+					onSuccess: () =>
+						Msg.CompletedSelectInstallation({ state, installationId, failure: null }),
+					onFailure: (failure) =>
+						Msg.CompletedSelectInstallation({ state, installationId, failure }),
+				}),
+			)
+		}
 	}
 }
 
@@ -112,6 +128,7 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 									provider: callback.provider,
 									status: callback.status,
 									message: callback.message,
+									...(callback.github !== undefined && { github: callback.github }),
 								}),
 							),
 						),
@@ -126,6 +143,7 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 							provider: relay.provider,
 							status: relay.status,
 							message: relay.message ?? "",
+							...(relay.github !== undefined && { github: relay.github }),
 						}),
 					),
 				),
@@ -138,6 +156,8 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 export const cardMessage = (event: ProviderCardEvent): PageMsg =>
 	ProviderCardEvents.match(event, {
 		ClickedConnect: () => Msg.ClickedConnect(),
+		ClickedInstallApp: () => Msg.ClickedOpenGithubInstallPage(),
+		ClickedSelectInstallation: ({ installationId }) => Msg.ClickedSelectInstallation({ installationId }),
 		ClickedDisconnect: () => Msg.ClickedDisconnect(),
 		ClosedDisconnect: () => Msg.ClosedDisconnect(),
 		ConfirmedDisconnect: () => Msg.ConfirmedDisconnect(),
@@ -187,6 +207,7 @@ export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
 				isAttemptOut: inputs.state.connect.active?.provider === inputs.entry.id,
 				disconnect: inputs.state.disconnect,
 				connectedVersion: inputs.state.connected[inputs.entry.id] ?? 0,
+				picker: inputs.state.picker,
 			},
 			cardMessage,
 		),

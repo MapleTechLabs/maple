@@ -11,6 +11,8 @@ import type { IntegrationId } from "../../../../page/integrations/catalog"
 import { mountChatCard } from "../providers/chat"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
+import { mountGithubCard } from "../providers/github"
+import { githubCardLayers } from "../providers/github-model"
 import { mountRailwayCard, railwayCardLayers } from "../providers/railway"
 import { mountSupabaseCard, supabaseCardLayers } from "../providers/supabase"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
@@ -47,6 +49,7 @@ export const PROVIDER_CARDS = {
 	warpstream: mountPrometheusCard,
 	planetscale: mountPlanetscaleCard,
 	vercel: mountVercelCard,
+	github: mountGithubCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -64,6 +67,7 @@ export const providerCardLayers = [
 	...planetscaleCardLayers,
 	...vercelCardLayers,
 	SyncVercel.layer,
+	...githubCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
