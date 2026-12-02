@@ -1,0 +1,65 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The agent sessions pages on fixture data, for their tests and lab entries: no API, no writes. */
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { Effect, Layer } from "effect"
+import { EVALS_NOW_MS, EVALS_WINDOW } from "../../../lab/agent-evals-fixture"
+import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
+import { Outbox } from "../../outbox"
+import {
+	type EvaluatorArgs,
+	type EvaluatorDetail,
+	type Evaluators,
+	type EvaluatorsArgs,
+	GetAiEvaluator,
+	ListAiEvaluators,
+	ResolveAgentWindow,
+} from "../../queries/agent-evals"
+import { RefreshAgentSessions } from "./Parts"
+
+/** One read's answer for its args; `Effect.never` is a read still out. */
+export type Answer<Args, A> = (args: Args) => Effect.Effect<A, LoadFailure>
+
+export type AgentAnswers = Readonly<{
+	evaluators?: Answer<EvaluatorsArgs, Evaluators> | undefined
+	evaluator?: Answer<EvaluatorArgs, EvaluatorDetail> | undefined
+}>
+
+const pending = () => Effect.never
+
+/** The URL's own range when it names one, the fixture week otherwise. */
+const fixtureWindow = ResolveAgentWindow.toLayer(({ startTime, endTime }) =>
+	Effect.succeed({
+		window: startTime !== undefined && endTime !== undefined ? { startTime, endTime } : EVALS_WINDOW,
+		nowMs: EVALS_NOW_MS,
+	}),
+)
+
+const agentData = (answers: AgentAnswers) =>
+	Layer.mergeAll(
+		fixtureWindow,
+		ListAiEvaluators.toLayer(answers.evaluators ?? pending),
+		GetAiEvaluator.toLayer(answers.evaluator ?? pending),
+		RefreshAgentSessions.toLayer(() => Effect.void),
+	)
+
+/** Every app request dropped: no root to answer them. */
+const silentRequests = Layer.mergeAll(
+	ShowToast.toLayer(() => Effect.void),
+	Navigate.toLayer(() => Effect.void),
+	PinNamespace.toLayer(() => Effect.void),
+	Outbox.silent,
+)
+
+/** Every service an agent sessions page needs, app requests dropped. */
+export const agentFixtureLayer = (answers: AgentAnswers) => Layer.mergeAll(agentData(answers), silentRequests)
+
+/** The pages' reads with the real app requests, for the shell lab's island. */
+export const agentIslandLayers = (answers: AgentAnswers) => [agentData(answers), ...appRequestsLayer] as const
+
+/** An agent sessions page's props in `orgId` at UTC, on a desktop viewport, in the `llmEvals` rollout. */
+export const agentFixtureContext = (orgId: string) => ({
+	context: { ...fixtureNativeContext({ orgId, timeZone: "UTC" }), hasLlmEvals: true },
+	media: DESKTOP_MEDIA,
+})

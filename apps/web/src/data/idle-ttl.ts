@@ -47,6 +47,8 @@ export const IdleTtl = {
 	metricSparklines: 30_000,
 	/** `/mcp-servers`: the server list, a server's overview, a tool, the sessions and one session. */
 	mcp: 30_000,
+	/** `/agent-sessions/*`: the evaluators, an evaluator, the tools and a tool. */
+	agentSessions: 30_000,
 	/** `/code-review/*`: a tab's reads, which the next tab reuses within a minute. */
 	codeReview: 60_000,
 	/** Retained queries, such as the open anomaly counts. */

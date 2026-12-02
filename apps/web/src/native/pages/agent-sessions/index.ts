@@ -1,0 +1,55 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { resolveWindow } from "../../../data/time-range"
+import { defineNativePage, type NativePageSpec } from "../../island"
+import { evaluatorRead, evaluatorsRead } from "../../queries/agent-evals"
+import { EvalsPage, EvalsProps } from "./evals/EvalsPage"
+import { EvaluatorPage, evaluatorArgs, EvaluatorProps } from "./evaluator/EvaluatorPage"
+import { scoresWindow } from "./evals-data"
+import { AGENT_SESSIONS_CRUMB, DEFAULT_AGENT_PRESET, EVALS_CRUMB, type TimeSearch } from "./Parts"
+
+/** The window a link's search resolves to, as the page resolves it on entry. */
+const linkWindow = (search: TimeSearch, timeZone: string, nowMs: number) =>
+	resolveWindow(
+		{
+			startTime: search.startTime,
+			endTime: search.endTime,
+			preset: search.timePreset ?? DEFAULT_AGENT_PRESET,
+			snap: true,
+			timeZone,
+		},
+		nowMs,
+	)
+
+/** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
+export const agentEvalsPageSpec: NativePageSpec<"AgentSessionEvals", EvalsProps> = {
+	routes: ["AgentSessionEvals"],
+	propsSchema: EvalsProps,
+	props: (route, envelope) => ({ search: route.search, ...envelope }),
+	breadcrumbs: [AGENT_SESSIONS_CRUMB, { label: "Evals" }],
+	// A link warms the evaluators.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = scoresWindow(linkWindow(route.search, timeZone, nowMs), nowMs, route.search)
+		return [evaluatorsRead.preload({ orgId, ...window })]
+	},
+}
+
+/** `/agent-sessions/evals`: one instance per org; search changes arrive as props. */
+export const evalsPage = defineNativePage("AgentSessionEvals", EvalsPage, agentEvalsPageSpec)
+
+export const agentEvaluatorPageSpec: NativePageSpec<"AgentSessionEvaluator", EvaluatorProps> = {
+	routes: ["AgentSessionEvaluator"],
+	propsSchema: EvaluatorProps,
+	props: (route, envelope) => ({ name: route.name, search: route.search, ...envelope }),
+	breadcrumbs: [AGENT_SESSIONS_CRUMB, EVALS_CRUMB],
+	// A link warms the evaluator's read.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = linkWindow(route.search, timeZone, nowMs)
+		return [evaluatorRead.preload(evaluatorArgs(orgId, route.name, route.search, window, nowMs))]
+	},
+}
+
+/** `/agent-sessions/evals/$name`: one instance across evaluators; route changes arrive as props. */
+export const evaluatorPage = defineNativePage("AgentSessionEvaluator", EvaluatorPage, agentEvaluatorPageSpec)

@@ -712,7 +712,23 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/agent-evals",
 		title: "Agent evals",
 		description:
-			"The `/agent-sessions/evals` tab, the faithfulness evaluator's page (regressing, with eval errors) and a session's Scores group over a fixture week (?view=list|empty|detail|failing|session).",
+			"The `/agent-sessions/evals` tab (Effect UI) in the real shell: four evaluators over a fixture week, none yet, loading and failed. Pick one with ?item=, and ?data=worst for thirty long-named evaluators.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/agent-evaluator",
+		title: "Agent evaluator",
+		description:
+			"The faithfulness evaluator's page (Effect UI) in the real shell: regressing with eval errors, its failing scores, no scores in the window, loading and failed. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/agent-session-scores",
+		title: "Agent session scores",
+		description:
+			"A session's Scores group over the evals fixture: a failing judge, a passing one and a label-only human review.",
 		kind: "lab",
 		session: "none",
 	},
