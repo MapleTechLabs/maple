@@ -430,7 +430,14 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
   drawer tests are `sources/connect/drawer.scene.test.ts`, the page's `quick-start-drawer.scene.test.ts`.
 - What the root swap (Z1) changes for `/quick-start`: mount `QuickStartPage` for the `QuickStart` key
   with the props above and `Component.provide` of its services, then delete `page/onboarding/quick-start*`
-  and with it the last importer of the Foldkit `/sources/new` flow (`page/sources/new/embed`).
+  and with it the last importer of the Foldkit `/sources/new` flow (`page/sources/new/embed`), plus its
+  root plumbing (`onboardingConnectFlow` in `subscription.ts`, `fromConnectFlow` in `page/onboarding`).
+  That leaves with no importer, to delete in the same change: all of `page/sources/new/*` (13 files) and
+  `page/integrations/{embed,view,view-hub,view-flow}.ts`, with the Foldkit tests that only draw
+  `page/integrations/view` (`page/integrations/*.scene.test.ts`, `provider-modules.test.ts`,
+  `subscription.test.ts`, `page/infra-integrations/*/integration/*.scene.test.ts`). No
+  `page/infra-integrations/*/integration` module loses its last importer; `page/integrations/view-header`
+  stays for the Vercel lab.
 - The Foldkit screens stay until Z1. Their scene tests are ported (`quick-start*.scene.test.ts`, 39 tests);
   `account-cluster.scene.test.ts` stays with the root's account cluster, which the shell port owns.
 
