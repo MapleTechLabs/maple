@@ -193,27 +193,28 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 }
 
 /** The page in the case's state: its form, the created source, the step and the reported flow. */
-export const seededConnectPage = (c: ConnectCase) =>
-	ConnectDef.make({
-		...connectImpl,
-		init: ($) =>
-			$.set({
-				search: c.search ?? "",
-				name: c.name ?? (c.platform === undefined ? "" : defaultSourceName(c.platform)),
-				isAdvancedOpen: c.isAdvancedOpen === true,
-				rules: Rules.init(null, false),
-				isSaving: c.isSaving === true,
-				created: Option.getOrNull(
-					Option.map(Option.fromNullishOr(c.created), () => {
-						const { secret, ...source } = createdSource(false)
-						return { source, secret }
-					}),
-				),
-				spec: reportedSpecOf(c),
-				stage: c.stage ?? "connect",
-				hasAddedTarget: c.hasAddedTarget === true,
-			}),
-	})
+export const seededConnectImpl = (c: ConnectCase): typeof connectImpl => ({
+	...connectImpl,
+	init: ($) =>
+		$.set({
+			search: c.search ?? "",
+			name: c.name ?? (c.platform === undefined ? "" : defaultSourceName(c.platform)),
+			isAdvancedOpen: c.isAdvancedOpen === true,
+			rules: Rules.init(null, false),
+			isSaving: c.isSaving === true,
+			created: Option.getOrNull(
+				Option.map(Option.fromNullishOr(c.created), () => {
+					const { secret, ...source } = createdSource(false)
+					return { source, secret }
+				}),
+			),
+			spec: reportedSpecOf(c),
+			stage: c.stage ?? "connect",
+			hasAddedTarget: c.hasAddedTarget === true,
+		}),
+})
+
+export const seededConnectPage = (c: ConnectCase) => ConnectDef.make(seededConnectImpl(c))
 
 /** The page on fixture data with the real app requests, for the shell lab, which mounts it as an island. */
 export const connectIslandFixturePage = (c: ConnectCase) =>

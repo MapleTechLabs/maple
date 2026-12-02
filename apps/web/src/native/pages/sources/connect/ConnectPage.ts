@@ -29,6 +29,7 @@ import {
 	ScrollFlowToTop,
 } from "./messages"
 import { integrationMeta } from "./PickerView"
+import { DrawerView } from "./DrawerView"
 import { ConnectView } from "./view"
 
 type Impl = Parameters<typeof ConnectDef.make>[0]
@@ -119,7 +120,9 @@ export const connectImpl: Impl = {
 							description: failure?.message ?? "",
 						}),
 					)
-				: $.evolve({ isSaving: false, created }).run(ScrollFlowToTop.make({})),
+				: $.evolve({ isSaving: false, created })
+						.run(ScrollFlowToTop.make({}))
+						.emit(ConnectEvents.Created()),
 		ClickedBack: exited,
 		ClickedDone: exited,
 		ClickedContinue: ($) => {
@@ -139,7 +142,7 @@ export const connectImpl: Impl = {
 			const wasConnected = ($.model.spec?.connected ?? null) !== null
 			const next = $.evolve({ spec })
 			return !wasConnected && spec.connected !== null
-				? next.run(RetrySources.make({ usage: false }))
+				? next.run(RetrySources.make({ usage: false })).emit(ConnectEvents.Connected())
 				: next
 		},
 		WroteSource: ($, { added }) =>
@@ -163,7 +166,10 @@ export const connectImpl: Impl = {
 			),
 		]
 	},
-	view: (h, model) => ConnectView(h, h.props, model, h.queries),
+	view: (h, model) =>
+		h.props.host === "drawer"
+			? DrawerView(h, h.props, model, h.queries)
+			: ConnectView(h, h.props, model, h.queries),
 }
 
 export const ConnectPageNoDeps = ConnectDef.make(connectImpl)

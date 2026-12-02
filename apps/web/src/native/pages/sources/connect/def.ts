@@ -25,8 +25,11 @@ export const ConnectProps = nativePageProps({
 })
 export type ConnectProps = typeof ConnectProps.Type
 
-/** What the flow tells its host: leaving it (its first step's Back, the drawer's Done). */
-export const ConnectEvents = UiSchema.TaggedEnum({ Exited: {} })
+/**
+ * What the flow tells its host: leaving it (its first step's Back, the drawer's Done), a push source
+ * made (its one-time token is on screen) and an integration connected.
+ */
+export const ConnectEvents = UiSchema.TaggedEnum({ Exited: {}, Created: {}, Connected: {} })
 
 type Args = { readonly props: ConnectProps; readonly model: ConnectModel }
 
