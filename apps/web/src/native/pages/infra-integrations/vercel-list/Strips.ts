@@ -7,7 +7,13 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
-import { EMPTY_VALUE, formatErrorRate, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
+import {
+	EMPTY_VALUE,
+	formatErrorRate,
+	formatLatency,
+	formatNumber,
+	formatPercent,
+} from "@maple/ui/lib/format"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type * as Chart from "@maple/views/kit/charts/Chart"
@@ -56,7 +62,8 @@ const Summary = <M>(
 ]
 
 const requestStrips = <M>(h: H<M>, o: Overview): ReadonlyArray<StripSeries<M>> => {
-	const sum = (pick: (b: Overview["buckets"][number]) => number) => Arr.reduce(o.buckets, 0, (n, b) => n + pick(b))
+	const sum = (pick: (b: Overview["buckets"][number]) => number) =>
+		Arr.reduce(o.buckets, 0, (n, b) => n + pick(b))
 	const requests = sum((b) => b.requests)
 	const requests5xx = sum((b) => b.requests5xx)
 	const lookups = sum((b) => b.cacheLookups)
@@ -123,7 +130,9 @@ const latencyStrip = <M>(h: H<M>, latency: NonNullable<Overview["latency"]>): St
 }
 
 const Loading = <M>(h: H<M>) =>
-	Panel(h, { padded: true }).attrs({ "aria-busy": "true" }).children(Skeleton(h, { className: "h-72 w-full" }))
+	Panel(h, { padded: true })
+		.attrs({ "aria-busy": "true" })
+		.children(Skeleton(h, { className: "h-72 w-full" }))
 
 export type StripsOptions<M> = Readonly<{
 	overview: Overview
@@ -183,7 +192,12 @@ export const OverviewStrips = <M>(h: H<M>, options: StripsOptions<M>): ReadonlyA
 		CorrelationStrips(h, {
 			strips,
 			xDomain: Arr.sort(
-				[...new Set([...Arr.map(o.buckets, (b) => b.bucket), ...Arr.map(latency ?? [], (b) => b.bucket)])],
+				[
+					...new Set([
+						...Arr.map(o.buckets, (b) => b.bucket),
+						...Arr.map(latency ?? [], (b) => b.bucket),
+					]),
+				],
 				Order.String,
 			),
 			markers: o.markers,

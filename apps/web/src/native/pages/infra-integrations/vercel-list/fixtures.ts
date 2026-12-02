@@ -58,10 +58,12 @@ const listData = (answers: VercelAnswers, isLab: boolean) =>
 	)
 
 /** Every service the Vercel list needs, app requests dropped. */
-export const vercelListFixtureLayer = (answers: VercelAnswers) => Layer.mergeAll(listData(answers, false), silentRequests)
+export const vercelListFixtureLayer = (answers: VercelAnswers) =>
+	Layer.mergeAll(listData(answers, false), silentRequests)
 
 /** The reads with the real chart env and app requests, for the shell lab's island. */
-export const vercelListIslandLayers = (answers: VercelAnswers) => [listData(answers, true), ...appRequestsLayer] as const
+export const vercelListIslandLayers = (answers: VercelAnswers) =>
+	[listData(answers, true), ...appRequestsLayer] as const
 
 /** The page's props for the answers' search, in UTC, on a desktop viewport. */
 export const vercelListFixtureProps = (orgId: string, answers: VercelAnswers) => ({

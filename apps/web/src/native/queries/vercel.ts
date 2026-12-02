@@ -23,7 +23,7 @@ import {
 	getVercelSpeedInsights,
 	getVercelWebAnalytics,
 } from "@maple/web-data/warehouse/vercel-infra"
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Schema } from "effect"
 import { DEPLOYMENTS_LIMIT, SeriesInput, WindowInput } from "../../page/infra-integrations/vercel/data"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { IntegrationStatusTag } from "./integrations"
@@ -64,7 +64,7 @@ const SLOT_TAGS = {
 /** Try again on one read, or the empty page's poll over several: only those slots refetch. */
 export class RetryVercel extends Command.Service<RetryVercel>()("vercel/Retry", {
 	args: { slots: Schema.Array(VercelSlot) },
-	invalidates: ({ slots }) => slots.map((slot) => SLOT_TAGS[slot]),
+	invalidates: ({ slots }) => Arr.map(slots, (slot) => SLOT_TAGS[slot]),
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -96,20 +96,32 @@ export class ListVercelProjects extends Query.Service<ListVercelProjects>()("map
 /** The request series from the logs drain: the team's, or one project's. */
 export class ReadVercelRequestSeries extends Query.Service<ReadVercelRequestSeries>()(
 	"maple/ReadVercelRequestSeries",
-	{ ...read("buckets"), args: { ...ORG, ...SeriesInput.fields }, success: Schema.Array(VercelInfraRequestBucket) },
+	{
+		...read("buckets"),
+		args: { ...ORG, ...SeriesInput.fields },
+		success: Schema.Array(VercelInfraRequestBucket),
+	},
 ) {
 	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
-		warehouseRead(Effect.map(getVercelRequestTimeseries({ data: input }), (response) => response.buckets)),
+		warehouseRead(
+			Effect.map(getVercelRequestTimeseries({ data: input }), (response) => response.buckets),
+		),
 	)
 }
 
 /** Edge latency, invocations and cold starts per bucket, from the traces drain. */
 export class ReadVercelLatencySeries extends Query.Service<ReadVercelLatencySeries>()(
 	"maple/ReadVercelLatencySeries",
-	{ ...read("latency"), args: { ...ORG, ...SeriesInput.fields }, success: Schema.Array(VercelInfraLatencyBucket) },
+	{
+		...read("latency"),
+		args: { ...ORG, ...SeriesInput.fields },
+		success: Schema.Array(VercelInfraLatencyBucket),
+	},
 ) {
 	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
-		warehouseRead(Effect.map(getVercelLatencyTimeseries({ data: input }), (response) => response.buckets)),
+		warehouseRead(
+			Effect.map(getVercelLatencyTimeseries({ data: input }), (response) => response.buckets),
+		),
 	)
 }
 
@@ -125,7 +137,11 @@ export class ReadVercelAiGateway extends Query.Service<ReadVercelAiGateway>()("m
 
 export class ReadVercelSpeedInsights extends Query.Service<ReadVercelSpeedInsights>()(
 	"maple/ReadVercelSpeedInsights",
-	{ ...read("speedInsights"), args: { ...ORG, ...WindowInput.fields }, success: VercelSpeedInsightsResponse },
+	{
+		...read("speedInsights"),
+		args: { ...ORG, ...WindowInput.fields },
+		success: VercelSpeedInsightsResponse,
+	},
 ) {
 	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
 		warehouseRead(getVercelSpeedInsights({ data: input })),
@@ -163,8 +179,10 @@ export class ReadVercelDeployments extends Query.Service<ReadVercelDeployments>(
 									: { projectId, limit: DEPLOYMENTS_LIMIT },
 						})
 						.pipe(
-							Effect.map((response) => response.deployments),
-							Effect.mapError(toLoadFailure),
+							Effect.mapBoth({
+								onSuccess: (response) => response.deployments,
+								onFailure: toLoadFailure,
+							}),
 						),
 		),
 	)

@@ -10,7 +10,13 @@ import type {
 	VercelWebVital,
 } from "@maple/domain/http"
 import { formatCost } from "@maple/agent-sessions"
-import { EMPTY_VALUE, formatErrorRate, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
+import {
+	EMPTY_VALUE,
+	formatErrorRate,
+	formatLatency,
+	formatNumber,
+	formatPercent,
+} from "@maple/ui/lib/format"
 import { columnClass } from "@maple/views/ui/column"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { EmptyMessage } from "@maple/views/kit/Empty"
@@ -56,7 +62,14 @@ const ReadBody = <A, M>(
 	options: Readonly<{ failure: string; onRetry: M; body: (value: A) => ReadonlyArray<View.Content<M>> }>,
 ): ReadonlyArray<View.Content<M>> => {
 	if (read.failure !== null)
-		return [ErrorState(h, { failure: read.failure, title: options.failure, onRetry: options.onRetry, variant: "row" })]
+		return [
+			ErrorState(h, {
+				failure: read.failure,
+				title: options.failure,
+				onRetry: options.onRetry,
+				variant: "row",
+			}),
+		]
 	return read.value === null ? [Skeleton(h, { className: "h-20 w-full" })] : options.body(read.value)
 }
 
@@ -69,7 +82,10 @@ const AiGatewayBody = <M>(h: H<M>, data: VercelAiGatewayResponse): ReadonlyArray
 	const models = Arr.take(
 		Arr.sort(
 			data.models,
-			Order.mapInput(Order.flip(Order.Number), (m: VercelAiGatewayResponse["models"][number]) => m.costUsd),
+			Order.mapInput(
+				Order.flip(Order.Number),
+				(m: VercelAiGatewayResponse["models"][number]) => m.costUsd,
+			),
 		),
 		MODEL_ROWS,
 	)
@@ -94,7 +110,10 @@ const AiGatewayBody = <M>(h: H<M>, data: VercelAiGatewayResponse): ReadonlyArray
 				size: "sm",
 				eyebrow: "p95",
 				value: summary.p95DurationMs === null ? EMPTY_VALUE : formatLatency(summary.p95DurationMs),
-				subline: summary.p50DurationMs === null ? undefined : `p50 ${formatLatency(summary.p50DurationMs)}`,
+				subline:
+					summary.p50DurationMs === null
+						? undefined
+						: `p50 ${formatLatency(summary.p50DurationMs)}`,
 			}),
 		),
 		PanelBody(h).children(
@@ -102,12 +121,18 @@ const AiGatewayBody = <M>(h: H<M>, data: VercelAiGatewayResponse): ReadonlyArray
 				...Arr.map(models, (model) =>
 					HStack(h, { gap: "3" }).children(
 						VStack(h, { gap: "0.5", className: columnClass({ min: "0" }) }).children(
-							Typography(h, { size: "xs", tone: "foreground", mono: true, truncate: true }).children(
-								model.model,
-							),
-							Typography(h, { size: "3xs", tone: "muted", mono: true, truncate: true }).children(
-								`${model.provider} · ${formatNumber(model.requests)} requests`,
-							),
+							Typography(h, {
+								size: "xs",
+								tone: "foreground",
+								mono: true,
+								truncate: true,
+							}).children(model.model),
+							Typography(h, {
+								size: "3xs",
+								tone: "muted",
+								mono: true,
+								truncate: true,
+							}).children(`${model.provider} · ${formatNumber(model.requests)} requests`),
 						),
 						Meter(h, { value: model.costUsd, max: maxCost, className: "w-24 shrink-0" }),
 						Typography(h, {
@@ -135,7 +160,13 @@ export const AiGatewayPanel = <M>(
 					onRetry: options.onRetry,
 					body: (data) => AiGatewayBody(h, data),
 				})
-			: [DrainOff(h, "AI Gateway is off.", "Turn on its drain to see model spend, tokens and errors.")]),
+			: [
+					DrainOff(
+						h,
+						"AI Gateway is off.",
+						"Turn on its drain to see model spend, tokens and errors.",
+					),
+				]),
 	)
 
 // Real users
@@ -150,7 +181,8 @@ const RATING_LABEL = {
 	poor: "poor",
 } as const satisfies Record<VitalRating, string>
 
-const vitalText = (metric: VercelWebVital, p75: number) => (metric === "CLS" ? p75.toFixed(2) : formatLatency(p75))
+const vitalText = (metric: VercelWebVital, p75: number) =>
+	metric === "CLS" ? p75.toFixed(2) : formatLatency(p75)
 
 const AnalyticsStats = <M>(h: H<M>, data: VercelWebAnalyticsResponse) => {
 	const top = data.pages[0]
@@ -231,12 +263,24 @@ export const RealUsersPanel = <M>(h: H<M>, options: RealUsersOptions<M>) =>
 					onRetry: options.webAnalytics.onRetry,
 					body: (data) => [AnalyticsStats(h, data)],
 				})
-			: [DrainOff(h, "Web Analytics is off.", "Turn on its drain to see page views, visitors and top pages.")]),
+			: [
+					DrainOff(
+						h,
+						"Web Analytics is off.",
+						"Turn on its drain to see page views, visitors and top pages.",
+					),
+				]),
 		...(options.speedInsights.isEnabled
 			? ReadBody(h, options.speedInsights.read, {
 					failure: "Couldn't load Speed Insights",
 					onRetry: options.speedInsights.onRetry,
 					body: (data) => VitalRows(h, data),
 				})
-			: [DrainOff(h, "Speed Insights is off.", "Turn on its drain to see Core Web Vitals from real visits.")]),
+			: [
+					DrainOff(
+						h,
+						"Speed Insights is off.",
+						"Turn on its drain to see Core Web Vitals from real visits.",
+					),
+				]),
 	)

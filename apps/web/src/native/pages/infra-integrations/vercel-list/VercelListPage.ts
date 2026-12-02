@@ -152,7 +152,13 @@ const VercelListDef = Html.component({
 		},
 		deployments: {
 			query: ReadVercelDeployments,
-			args: ({ props, queries }) => gated(props, queries, () => true, () => ({})),
+			args: ({ props, queries }) =>
+				gated(
+					props,
+					queries,
+					() => true,
+					() => ({}),
+				),
 		},
 		speedInsights: {
 			query: ReadVercelSpeedInsights,
@@ -165,7 +171,8 @@ const VercelListDef = Html.component({
 	},
 })
 
-const navigate = (search: Search) => Navigate.make({ url: hrefOf(AppRoute.InfraVercel({ search })), isReplace: false })
+const navigate = (search: Search) =>
+	Navigate.make({ url: hrefOf(AppRoute.InfraVercel({ search })), isReplace: false })
 
 const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> => ({
 	value: valueOf(result),
@@ -175,7 +182,8 @@ const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> => 
 export const VercelListPageNoDeps = VercelListDef.make({
 	init: ($) => $.set({ charts: {}, ...initFrame() }),
 	update: {
-		ChangedSearch: ($, { value }) => $.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
+		ChangedSearch: ($, { value }) =>
+			$.run(navigate({ ...$.props.search, q: value === "" ? undefined : value })),
 		ClickedClearSearch: ($) => $.run(navigate({ ...$.props.search, q: undefined })),
 		ClickedScope: ($, { scope }) => $.run(navigate({ ...$.props.search, scope })),
 		ClickedClearFilters: ($) => $.run(navigate({ ...$.props.search, q: undefined, scope: undefined })),
@@ -191,7 +199,13 @@ export const VercelListPageNoDeps = VercelListDef.make({
 		ClickedResetTimeRange: ($) => $.run(navigate(resetSearch($.props.search, DEFAULT_PRESET))),
 		PickedTimeRange: ($, { patch }) => $.run(navigate(pickedSearch($.props.search, patch))),
 		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
+			$.run(
+				ShowToast.make({
+					type: "error",
+					title: rejectedRangeTitle(maxRangeSeconds),
+					description: "",
+				}),
+			),
 		ClickedRetryStatus: ($) => $.run(RefreshVercelStatus.make({})),
 		ClickedRetry: ($, { slot }) => $.run(RetryVercel.make({ slots: [slot] })),
 		TickedEmptyRefresh: ($) => $.run(RetryVercel.make({ slots: ["projects", "buckets", "latency"] })),
@@ -209,10 +223,15 @@ export const VercelListPageNoDeps = VercelListDef.make({
 		const projects = valueOf($.queries.projects)
 		// With neither drain on, an empty page has nothing on the way worth polling for.
 		const isEmpty =
-			projects !== null && projects.length === 0 && status !== null && (status.logsEnabled || status.tracesEnabled)
+			projects !== null &&
+			projects.length === 0 &&
+			status !== null &&
+			(status.logsEnabled || status.tracesEnabled)
 		return [
 			Subscription.make("vercel-empty-refresh", isEmpty, (empty) =>
-				empty ? pollTicks(EMPTY_REFRESH).pipe(Stream.map(() => Msg.TickedEmptyRefresh())) : Stream.empty,
+				empty
+					? pollTicks(EMPTY_REFRESH).pipe(Stream.map(() => Msg.TickedEmptyRefresh()))
+					: Stream.empty,
 			),
 		]
 	},
@@ -259,7 +278,10 @@ export const VercelListPageNoDeps = VercelListDef.make({
 					overview.status.logsEnabled ? null : TracesOnlyNotice(h),
 					...OverviewStrips(h, {
 						overview,
-						buckets: { isLoaded: valueOf(queries.buckets) !== null, failure: failureOf(queries.buckets) },
+						buckets: {
+							isLoaded: valueOf(queries.buckets) !== null,
+							failure: failureOf(queries.buckets),
+						},
 						latencyFailure: failureOf(queries.latency),
 						theme,
 						timeZone,
@@ -300,7 +322,10 @@ export const VercelListPageNoDeps = VercelListDef.make({
 				]
 			}
 			return h.div
-				.attrs({ class: cn("space-y-6", refreshingClass(waiting)), "aria-busy": waiting ? "true" : undefined })
+				.attrs({
+					class: cn("space-y-6", refreshingClass(waiting)),
+					"aria-busy": waiting ? "true" : undefined,
+				})
 				.children(...content())
 		}
 		const body =
@@ -333,7 +358,8 @@ export const VercelListPageNoDeps = VercelListDef.make({
 						onPick: (patch) => Msg.PickedTimeRange({ patch }),
 						onReject: (maxRangeSeconds) => Msg.RejectedTimeRange({ maxRangeSeconds }),
 					}),
-					rightPanel: o === null ? undefined : OverviewRail(h, o, valueOf(queries.deployments), clock),
+					rightPanel:
+						o === null ? undefined : OverviewRail(h, o, valueOf(queries.deployments), clock),
 				},
 				[body],
 			),

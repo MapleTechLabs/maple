@@ -65,7 +65,9 @@ const columns = <M>(h: H<M>) => [
 
 const DeployCell = <M>(h: H<M>, deployment: VercelDeploymentSummary | null, clock: Clock) => {
 	if (deployment === null)
-		return Typography(h, { size: "2xs", tone: "muted", className: DEPLOY }).children("no deploys recorded")
+		return Typography(h, { size: "2xs", tone: "muted", className: DEPLOY }).children(
+			"no deploys recorded",
+		)
 	const failed = Str.toUpperCase(deployment.state) === "ERROR"
 	const title = deployTitle(deployment)
 	const label = deployLabel(deployment)
@@ -101,7 +103,9 @@ const DeployCell = <M>(h: H<M>, deployment: VercelDeploymentSummary | null, cloc
 /** 2xx-ish (everything not 4xx or 5xx), 4xx and 5xx shares, captioned with the share that matters. */
 const StatusMix = <M>(h: H<M>, row: VercelProjectRow) => {
 	if (row.requests === 0)
-		return Typography(h, { size: "2xs", tone: "muted", mono: true, className: MIX }).children("no requests")
+		return Typography(h, { size: "2xs", tone: "muted", mono: true, className: MIX }).children(
+			"no requests",
+		)
 	const other = Math.max(0, row.requests - row.requests4xx - row.requests5xx)
 	const tone = errorTone(row.errorPercent)
 	return HStack(h, { gap: "2.5", className: MIX }).children(
@@ -184,7 +188,9 @@ const Row = <M>(h: H<M>, view: VercelProjectRow, health: ProjectHealth, time: Ti
 				view.coldStartPercent !== null && view.coldStartPercent >= COLD_START_HEAVY_PERCENT
 					? "text-severity-warn"
 					: "text-foreground-soft",
-				view.coldStartPercent === null ? "No function invocations traced" : "Cold starts of invocations",
+				view.coldStartPercent === null
+					? "No function invocations traced"
+					: "Cold starts of invocations",
 			),
 		)
 
@@ -209,9 +215,9 @@ const Footer = <M>(h: H<M>, notForwarded: ReadonlyArray<string>) =>
 				: `${notForwarded.length} ${notForwarded.length === 1 ? "project" : "projects"} not forwarded · ${Arr.join(notForwarded, ", ")}`,
 		),
 		Typography(h, { size: "2xs", className: "shrink-0" }).children(
-			TextLink(h, { href: hrefOf(AppRoute.Integrations({ search: { integration: "vercel" } })) }).children(
-				"Manage scope",
-			),
+			TextLink(h, {
+				href: hrefOf(AppRoute.Integrations({ search: { integration: "vercel" } })),
+			}).children("Manage scope"),
 		),
 	)
 
@@ -244,7 +250,9 @@ export const ProjectTable = <M>(h: H<M>, options: ProjectTableOptions<M>) =>
 					h,
 					{ ariaLabel: "Vercel projects", className: "border-y-0" },
 					columns(h),
-					Arr.map(options.rows, ({ row, health }) => Row(h, row, health, options.time, options.clock)),
+					Arr.map(options.rows, ({ row, health }) =>
+						Row(h, row, health, options.time, options.clock),
+					),
 				),
 		Footer(h, options.notForwarded),
 	)

@@ -11,7 +11,10 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Order, String as Str } from "effect"
 import { deployLabel } from "../../../../page/infra-integrations/vercel/deploy-signals"
-import { drainState, VERCEL_DRAINS } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+import {
+	drainState,
+	VERCEL_DRAINS,
+} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
 import { buildDurationMs } from "../../../../page/infra-integrations/vercel/list-model"
 import type { Clock } from "../../../../page/infra-integrations/vercel/view-parts"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -44,7 +47,12 @@ const TeamGroup = <M>(h: H<M>, o: Overview, clock: Clock) => {
 		status.lastSuccessAt === null
 			? null
 			: DetailRailRow(h, { label: "Last sync" }).children(
-					RelativeTime(h, { value: status.lastSuccessAt, ...clock, mono: true, className: "text-xs" }),
+					RelativeTime(h, {
+						value: status.lastSuccessAt,
+						...clock,
+						mono: true,
+						className: "text-xs",
+					}),
 				),
 	)
 }
@@ -92,7 +100,13 @@ const deployMeta = (
 	return { text: Arr.join(parts, " · "), warn: regressed }
 }
 
-const DeployItem = <M>(h: H<M>, o: Overview, deployment: VercelDeploymentSummary, regressed: boolean, clock: Clock) => {
+const DeployItem = <M>(
+	h: H<M>,
+	o: Overview,
+	deployment: VercelDeploymentSummary,
+	regressed: boolean,
+	clock: Clock,
+) => {
 	const meta = deployMeta(deployment, regressed)
 	return VStack(h, { gap: "0.5", className: "py-1" }).children(
 		HStack(h, { gap: "2" }).children(
@@ -106,13 +120,20 @@ const DeployItem = <M>(h: H<M>, o: Overview, deployment: VercelDeploymentSummary
 		),
 		deployment.commitMessage === null
 			? null
-			: Typography(h, { size: "2xs", tone: "soft", truncate: true, as: "p", className: "pl-3.5" }).children(
-					deployment.commitMessage,
-				),
+			: Typography(h, {
+					size: "2xs",
+					tone: "soft",
+					truncate: true,
+					as: "p",
+					className: "pl-3.5",
+				}).children(deployment.commitMessage),
 		HStack(h, { gap: "1", className: "pl-3.5" }).children(
-			Typography(h, { size: "3xs", tone: meta.warn ? "warning" : "muted", mono: true, truncate: true }).children(
-				`${meta.text} ·`,
-			),
+			Typography(h, {
+				size: "3xs",
+				tone: meta.warn ? "warning" : "muted",
+				mono: true,
+				truncate: true,
+			}).children(`${meta.text} ·`),
 			RelativeTime(h, {
 				value: deployment.createdAt,
 				...clock,

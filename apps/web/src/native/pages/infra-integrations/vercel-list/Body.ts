@@ -9,7 +9,10 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Array as Arr, String as Str } from "effect"
-import { drainState, VERCEL_DRAINS } from "../../../../page/infra-integrations/vercel/integration/vercel-model"
+import {
+	drainState,
+	VERCEL_DRAINS,
+} from "../../../../page/infra-integrations/vercel/integration/vercel-model"
 import {
 	inScope,
 	type ProjectHealth,
@@ -92,7 +95,8 @@ export const Band = <M>(
 	onScope: (scope: VercelProjectScope | undefined) => M,
 ) => {
 	const healths = Arr.map(rows, (row) => projectHealth(row, o.window))
-	const scoped = (scope: VercelProjectScope) => Arr.filter(rows, (row) => inScope(row, scope, o.window)).length
+	const scoped = (scope: VercelProjectScope) =>
+		Arr.filter(rows, (row) => inScope(row, scope, o.window)).length
 	const erroring = count(healths, "erroring")
 	const failed = count(healths, "failedDeploy")
 	const idle = count(healths, "idle")
@@ -110,7 +114,13 @@ export const Band = <M>(
 			{ key: "idle", count: idle, className: TONE_FILL.neutral },
 		],
 		cells: [
-			{ scope: "erroring", label: "Serving 5xx", hint: "≥ 1% of requests", value: scoped("erroring"), tone: "crit" },
+			{
+				scope: "erroring",
+				label: "Serving 5xx",
+				hint: "≥ 1% of requests",
+				value: scoped("erroring"),
+				tone: "crit",
+			},
 			{
 				scope: "failedDeploys",
 				label: "Failed deploys",
@@ -143,7 +153,12 @@ export type TableOptions<M> = Readonly<{
 	onClearFilters: M
 }>
 
-export const Table = <M>(h: H<M>, o: Overview, rows: NonNullable<Overview["rows"]>, options: TableOptions<M>) => {
+export const Table = <M>(
+	h: H<M>,
+	o: Overview,
+	rows: NonNullable<Overview["rows"]>,
+	options: TableOptions<M>,
+) => {
 	const query = options.search.q ?? ""
 	const q = Str.toLowerCase(Str.trim(query))
 	const scope = options.search.scope
@@ -151,7 +166,8 @@ export const Table = <M>(h: H<M>, o: Overview, rows: NonNullable<Overview["rows"
 		problemsFirst(rows, o.window),
 		(row) =>
 			(scope === undefined || inScope(row, scope, o.window)) &&
-			(q === "" || Str.includes(q)(Str.toLowerCase(`${row.name} ${row.framework ?? ""} ${row.projectId}`))),
+			(q === "" ||
+				Str.includes(q)(Str.toLowerCase(`${row.name} ${row.framework ?? ""} ${row.projectId}`))),
 	)
 	return ProjectTable(h, {
 		rows: Arr.map(shown, (row) => ({ row, health: projectHealth(row, o.window) })),
