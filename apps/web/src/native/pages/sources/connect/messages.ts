@@ -60,8 +60,8 @@ export const ConnectMessage = UiSchema.TaggedEnum({
 	/** The drawer's way out on the last step, where the page links to the source instead. */
 	ClickedDone: {},
 	ReportedFlow: { spec: FlowSpec },
-	/** The flow added a source (WarpStream's target). */
-	WroteSource: {},
+	/** The flow changed the sources; `added`: a new target (WarpStream's step). */
+	WroteSource: { added: Schema.Boolean },
 	/** The first-data poll's tick. */
 	TickedPoll: {},
 })

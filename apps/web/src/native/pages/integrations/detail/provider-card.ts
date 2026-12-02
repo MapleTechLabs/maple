@@ -73,6 +73,8 @@ export const ProviderCardEvents = UiSchema.TaggedEnum({
 	},
 	/** A write that changes what a source shows (a toggle, an edit, a check): a source page reads it again. */
 	WroteSource: {},
+	/** A write that added a record (a new scrape target): the connect flow counts it as this visit's. */
+	AddedTarget: {},
 	/** The focused record was removed: a source page standing for it is gone. */
 	RemovedFocus: {},
 	/** The removal `requestsRemoval` asked for is open. */

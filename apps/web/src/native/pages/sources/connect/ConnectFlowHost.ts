@@ -45,8 +45,8 @@ export type ConnectFlowHostProps = typeof ConnectFlowHostProps.Type
 export const ConnectFlowHostEvents = UiSchema.TaggedEnum({
 	/** Where the flow stands, each time it changes. */
 	Reported: { spec: FlowSpec },
-	/** A write that adds a source (WarpStream's target): the page reads the sources again. */
-	Wrote: {},
+	/** A write that changes the sources (`added`: a new target, WarpStream's step): the page reads them again. */
+	Wrote: { added: Schema.Boolean },
 })
 
 const Msg = UiSchema.TaggedEnum({
@@ -142,8 +142,8 @@ export const connectFlowHostImpl: Impl = {
 		Card: ($, { event }) =>
 			event._tag === "ReportedFlow"
 				? $.emit(ConnectFlowHostEvents.Reported({ spec: event.spec }))
-				: event._tag === "WroteSource"
-					? $.emit(ConnectFlowHostEvents.Wrote())
+				: event._tag === "WroteSource" || event._tag === "AddedTarget"
+					? $.emit(ConnectFlowHostEvents.Wrote({ added: event._tag === "AddedTarget" }))
 					: $,
 		ReportedGeneric: ($, { spec }) => $.emit(ConnectFlowHostEvents.Reported({ spec })),
 	},
@@ -163,7 +163,8 @@ export const connectFlowHostImpl: Impl = {
 
 /** A card event: the flow's report is the host's, the rest the hub's messages. */
 const onCardEvent = (event: ProviderCardEvent): Msg | undefined => {
-	if (event._tag === "ReportedFlow" || event._tag === "WroteSource") return Msg.Card({ event })
+	if (event._tag === "ReportedFlow" || event._tag === "WroteSource" || event._tag === "AddedTarget")
+		return Msg.Card({ event })
 	const message = cardMessage(event)
 	return message === undefined ? undefined : hub(message)
 }

@@ -181,6 +181,7 @@ export const cardMessage = (event: ProviderCardEvent): PageMsg | undefined =>
 		ClickedRetryStatus: ({ name }) => Msg.ClickedRetryStatus({ name }),
 		RequestedToast: ({ type, title, description }) => Msg.RequestedToast({ type, title, description }),
 		WroteSource: () => undefined,
+		AddedTarget: () => undefined,
 		RemovedFocus: () => undefined,
 		OpenedRemoval: () => undefined,
 		ReportedFlow: () => undefined,

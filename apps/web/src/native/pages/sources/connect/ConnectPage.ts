@@ -142,9 +142,9 @@ export const connectImpl: Impl = {
 				? next.run(RetrySources.make({ usage: false }))
 				: next
 		},
-		WroteSource: ($) =>
+		WroteSource: ($, { added }) =>
 			$.evolve({
-				hasAddedTarget: integrationOf($.props) === "warpstream" || $.model.hasAddedTarget,
+				hasAddedTarget: (added && integrationOf($.props) === "warpstream") || $.model.hasAddedTarget,
 			}).run(RetrySources.make({ usage: false })),
 		TickedPoll: ($) => $.run(PollCreatedSource.make({})),
 	},

@@ -215,7 +215,7 @@ const update: Impl["update"] = {
 				reread,
 				...Arr.map(probes, probe),
 			)
-			.emit(ProviderCardEvents.WroteSource())
+			.emit(isEdit ? ProviderCardEvents.WroteSource() : ProviderCardEvents.AddedTarget())
 	},
 	ClosedDelete: ($) => ($.model.isDeleting ? $ : $.evolve({ isDeleteOpen: false })),
 	ConfirmedTargetDelete: ($) => {

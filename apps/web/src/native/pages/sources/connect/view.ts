@@ -136,7 +136,7 @@ const IntegrationStep = (
 			onEmit: (event) =>
 				ConnectFlowHostEvents.match(event, {
 					Reported: ({ spec: next }) => Msg.ReportedFlow({ spec: next }),
-					Wrote: () => Msg.WroteSource(),
+					Wrote: ({ added }) => Msg.WroteSource({ added }),
 				}),
 		}),
 		spec === null

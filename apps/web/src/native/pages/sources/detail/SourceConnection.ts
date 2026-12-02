@@ -151,6 +151,7 @@ export const sourceConnectionImpl: Impl = {
 		Card: ($, { event }) =>
 			ProviderCardEvents.match(event, {
 				WroteSource: () => $.emit(ConnectionEvent.Wrote()),
+				AddedTarget: () => $.emit(ConnectionEvent.Wrote()),
 				RemovedFocus: () =>
 					$.emit(
 						ConnectionEvent.Gone({
@@ -191,7 +192,10 @@ export const sourceConnectionImpl: Impl = {
 /** A card event: the source's own asks are handled here, the rest as the hub's messages. */
 const onCardEvent = (event: ProviderCardEvent): Msg | undefined => {
 	const handled =
-		event._tag === "WroteSource" || event._tag === "RemovedFocus" || event._tag === "OpenedRemoval"
+		event._tag === "WroteSource" ||
+		event._tag === "AddedTarget" ||
+		event._tag === "RemovedFocus" ||
+		event._tag === "OpenedRemoval"
 	if (handled) return Msg.Card({ event })
 	const message = cardMessage(event)
 	return message === undefined ? undefined : hub(message)
