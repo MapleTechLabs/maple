@@ -170,14 +170,17 @@ const NavRow = <M>(
 	const hasActiveChild = isOpen && activeSubHrefOf(subItems, currentPath) !== undefined
 	const preview = isOpen || allSubItems === undefined ? undefined : navPreview(item, allSubItems)
 	return SidebarMenuItem(h, className).children(
-		SidebarMenuButton(h, {
-			rail: isOpen ? "lane" : "active",
-			isActive,
-			hasActiveChild,
-			link: { href: item.href, currentPath },
-			hasTooltip: true,
-		})
-			.attrs(inputs.tip(item.title))
+		inputs
+			.tip(
+				SidebarMenuButton(h, {
+					rail: isOpen ? "lane" : "active",
+					isActive,
+					hasActiveChild,
+					link: { href: item.href, currentPath },
+					hasTooltip: true,
+				}),
+				item.title,
+			)
 			.children(
 				Icon(h, item.icon, { size: 18 }),
 				h.span.class("flex-1 truncate").children(item.title),

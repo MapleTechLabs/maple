@@ -28,7 +28,7 @@ const Host = Html.component({
 		h.ul.children(
 			OnCallPill(h, {
 				status: onCallStatusOf(h.props.snapshot, h.props.nowMs),
-				tip: h.props.isRail ? (title) => ({ "data-rail-tip": title }) : NO_TIP,
+				tip: h.props.isRail ? (builder, title) => builder.attrs({ "data-rail-tip": title }) : NO_TIP,
 				isRail: h.props.isRail,
 			}),
 		),

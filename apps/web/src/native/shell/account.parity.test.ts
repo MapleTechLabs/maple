@@ -4,7 +4,6 @@
 // `shellSidebarHeader`, `shellSidebarFooter`): `__parity__/account-<state>.html`. The rail's shared tooltip
 // trigger is a plain one in both, as for the nav groups.
 import { initialsFrom } from "@maple/ui/lib/initials"
-import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
 import { tooltipTrigger as foldkitTooltipTrigger } from "@maple/views/ui/tooltip-host"
 import { Array as Arr, Option } from "effect"
@@ -23,7 +22,7 @@ import {
 	userNameOf,
 } from "../../shell/view-sidebar"
 import { clerkUser } from "./menus-fixtures"
-import { NO_TIP, type RailTip } from "./OnCallPill"
+import { NO_TIP, plainTip, type RailTip } from "./OnCallPill"
 import { SearchRow, SelfHostedOrgSwitcher, ShellSidebarFooter, ShellSidebarHeader } from "./ShellAccount"
 
 interface State {
@@ -110,7 +109,7 @@ const foldkit = (state: State) => {
 
 const effectUi = (state: State) => {
 	const model = modelOf(state)
-	const tip: RailTip = isRail(model) ? (title) => tooltipTrigger(title) : NO_TIP
+	const tip: RailTip = isRail(model) ? plainTip : NO_TIP
 	const trigger = {
 		isOpen: (menu: Menu) => Option.exists(model.openMenu, (open) => isSameMenu(open.menu, menu)),
 		onToggle: (menu: Menu) => menu._tag,

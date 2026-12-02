@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The sidebar's nav groups, held to what the Foldkit shell draws (`shell/view-nav` `navGroupSections`):
 // `__parity__/nav-<state>.html`. The rail's shared tooltip trigger is a plain one in both.
-import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
 import { tooltipTrigger as foldkitTooltipTrigger } from "@maple/views/ui/tooltip-host"
 import { Array as Arr, Option } from "effect"
@@ -13,7 +12,7 @@ import { init, type Model } from "../../shell/model"
 import { NO_TIP as FOLDKIT_NO_TIP, type RailTip as FoldkitRailTip } from "../../shell/view-sidebar"
 import { navGroupSections, shellNavGroups, surfacesOf } from "../../shell/view-nav"
 import { NavGroups } from "./NavGroups"
-import { NO_TIP } from "./OnCallPill"
+import { NO_TIP, plainTip } from "./OnCallPill"
 
 interface State {
 	readonly name: string
@@ -73,7 +72,7 @@ describe("nav groups parity", () => {
 						collapsedNavGroups: model.collapsedNavGroups,
 						surfaces: surfacesOf(model),
 						alertsInboxCount: model.alertsInboxCount,
-						tip: isRail(model) ? (title) => tooltipTrigger(title) : NO_TIP,
+						tip: isRail(model) ? plainTip : NO_TIP,
 						openSectionMenu: Option.match(model.openMenu, {
 							onNone: () => null,
 							onSome: ({ menu }) => (menu._tag === "NavSection" ? menu.title : null),

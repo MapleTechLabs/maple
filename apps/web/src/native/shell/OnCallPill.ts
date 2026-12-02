@@ -1,11 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { SidebarMenuButton, SidebarMenuItem } from "@maple/views/kit/Sidebar"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { tooltipTrigger, type TriggerAttributes } from "@maple/views/kit/TooltipTrigger"
 import { oncallTabHref } from "../../page/alerts/shared/oncall-schedules"
 import { isPillShown, onCallDetail, onCallLabel, type OnCallStatus } from "../../shell/oncall"
 
@@ -13,10 +14,24 @@ import { isPillShown, onCallDetail, onCallLabel, type OnCallStatus } from "../..
 // a status dot and "On call until Mon 09:00" (or a muted "Not on call") linking to the schedules. On the
 // collapsed rail it is a calendar glyph, badged with the dot while on call.
 
-/** The collapsed rail's tooltip trigger for a row titled `title`; `NO_TIP` on the open sidebar. */
-export type RailTip = (title: string) => TriggerAttributes
+/**
+ * Makes a row the collapsed rail's tooltip trigger, named `title` (the shared rail `Tooltip`'s part);
+ * `NO_TIP` on the open sidebar and the mobile sheet.
+ */
+export type RailTip = <B extends RailTipTarget<B>>(builder: B, title: string) => B
 
-export const NO_TIP: RailTip = () => ({})
+/** A row's builder, as a rail tooltip trigger part takes it. */
+export interface RailTipTarget<Self> extends View.PartTarget<"button" | "a"> {
+	attrs(attributes: Readonly<Record<string, string | undefined>>): Self
+}
+
+export const NO_TIP: RailTip = (builder) => builder
+
+/** A row with the app's delegated tooltip (`tooltipTrigger`): the open sidebar's extra detail. */
+const delegatedTip: RailTip = (builder, title) => builder.attrs(tooltipTrigger(title, { side: "right" }))
+
+/** A plain delegated tooltip naming the row: the rail's stand-in where no shared `Tooltip` is mounted. */
+export const plainTip: RailTip = (builder, title) => builder.attrs(tooltipTrigger(title))
 
 export interface OnCallPillInputs {
 	readonly status: OnCallStatus
@@ -36,11 +51,14 @@ export const OnCallPill = <M>(h: Html.H<M>, inputs: OnCallPillInputs) => {
 	const dot = (className?: string) =>
 		StatusDot(h, { tone: isOnCall ? "ok" : "neutral", size: "lg", className })
 	// The rail's tooltip names the glyph; the open sidebar's adds what the row leaves out.
-	const tooltip = isRail ? tip(detail) : detail === label ? {} : tooltipTrigger(detail, { side: "right" })
+	const tooltip = isRail ? tip : detail === label ? NO_TIP : delegatedTip
 	return [
 		SidebarMenuItem(h).children(
-			SidebarMenuButton(h, isOnCall ? BUTTON : { ...BUTTON, className: "text-muted-foreground" })
-				.attrs({ ...tooltip, "aria-label": isRail || detail !== label ? detail : undefined })
+			tooltip(
+				SidebarMenuButton(h, isOnCall ? BUTTON : { ...BUTTON, className: "text-muted-foreground" }),
+				detail,
+			)
+				.attrs({ "aria-label": isRail || detail !== label ? detail : undefined })
 				.children(
 					...(isRail
 						? [

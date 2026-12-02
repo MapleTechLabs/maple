@@ -14,8 +14,7 @@ import {
 	onCallPill,
 	type RailTip as FoldkitRailTip,
 } from "../../shell/view-sidebar"
-import { NO_TIP, OnCallPill } from "./OnCallPill"
-import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
+import { NO_TIP, OnCallPill, plainTip } from "./OnCallPill"
 import { tooltipTrigger as foldkitTooltipTrigger } from "@maple/views/ui/tooltip-host"
 
 interface State {
@@ -57,7 +56,7 @@ describe("on-call pill parity", () => {
 				h.ul.children(
 					OnCallPill(h, {
 						status: state.status,
-						tip: state.isRail ? (title) => tooltipTrigger(title) : NO_TIP,
+						tip: state.isRail ? plainTip : NO_TIP,
 						isRail: state.isRail,
 					}),
 				),

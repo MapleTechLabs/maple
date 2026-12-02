@@ -88,12 +88,14 @@ export const SelfHostedOrgSwitcher = <M>(h: Html.H<M>, pinned: string | null, tr
 export const SearchRow = <M>(h: Html.H<M>, tip: RailTip, onSearch: M) =>
 	SidebarMenu(h).children(
 		SidebarMenuItem(h).children(
-			SidebarMenuButton(h, {
-				className:
-					"border border-sidebar-border bg-background text-muted-foreground hover:bg-background active:bg-background hover:text-foreground active:text-foreground",
-				hasTooltip: true,
-			})
-				.attrs(tip("Search"))
+			tip(
+				SidebarMenuButton(h, {
+					className:
+						"border border-sidebar-border bg-background text-muted-foreground hover:bg-background active:bg-background hover:text-foreground active:text-foreground",
+					hasTooltip: true,
+				}),
+				"Search",
+			)
 				.on("click", onSearch)
 				.children(
 					Icon(h, "MagnifierIcon", { size: 16 }),
@@ -122,17 +124,18 @@ const FooterNavRow = <M>(
 	tip: RailTip,
 ) =>
 	SidebarMenuItem(h).children(
-		SidebarMenuButton(h, {
-			rail: "active",
-			isActive: Arr.some(
-				[options.href, ...(options.alsoActive === undefined ? [] : [options.alsoActive])],
-				(path) => currentPath === path || Str.startsWith(`${path}/`)(currentPath),
-			),
-			link: { href: options.href, currentPath },
-			hasTooltip: true,
-		})
-			.attrs(tip(options.title))
-			.children(Icon(h, options.icon, { size: 18 }), h.span.children(options.title)),
+		tip(
+			SidebarMenuButton(h, {
+				rail: "active",
+				isActive: Arr.some(
+					[options.href, ...(options.alsoActive === undefined ? [] : [options.alsoActive])],
+					(path) => currentPath === path || Str.startsWith(`${path}/`)(currentPath),
+				),
+				link: { href: options.href, currentPath },
+				hasTooltip: true,
+			}),
+			options.title,
+		).children(Icon(h, options.icon, { size: 18 }), h.span.children(options.title)),
 	)
 
 /** The avatar and name (the user menu) beside the support menu's trigger. */
