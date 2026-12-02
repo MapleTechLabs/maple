@@ -5,7 +5,7 @@
 import { Command, Component } from "@effect/ui"
 import { Story } from "@effect/ui/testing"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../app-requests"
 import { MAP_RUNTIMES_BUNDLE } from "../../../lab/service-map-runtimes-fixture"
@@ -64,9 +64,7 @@ const withMap = (s: Steps, bundle = MAP_RUNTIMES_BUNDLE) => {
 		.loaded("planetscaleInventory", [])
 		.loaded("hyperdrives", [])
 		.loaded("stored", FIXTURE_STORED)
-	const key = Option.getOrThrow(
-		Arr.findFirst(s.subscriptions, (active) => active.startsWith("service-map-source:")),
-	)
+	const key = Option.getOrThrow(Arr.findFirst(s.subscriptions, Str.startsWith("service-map-source:")))
 	const rows = Option.getOrThrow(Option.fromNullishOr(scopedRows(bundle, null)))
 	return s.subscription(
 		key,
