@@ -4,7 +4,7 @@ import { type DataSourceKind, MARKS_PERSONAL_DATA_BY_KIND } from "@maple/domain/
 import { Option } from "effect"
 import { SettingsSection } from "../../../kit/SettingsSection"
 import { SwitchRow } from "../../../kit/SwitchRow"
-import { draftErrors } from "../../../../page/settings/data-sources/draft"
+import { draftErrors } from "./draft"
 import { type DraftField, type DsCtx, DataSourcesTabMessage as Msg, sourceById } from "./model"
 import { connectionFields } from "./view-form-connection"
 import { describedByOf, ids, stateOf, textField } from "./view-field"

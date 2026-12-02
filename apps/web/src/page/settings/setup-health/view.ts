@@ -26,7 +26,7 @@ import {
 	resolvedChecks,
 	type SetupHealthAction,
 	setupHealthAction,
-} from "./derive"
+} from "../../../native/pages/settings/setup-health/derive"
 import { Message, type Model } from "./model"
 import { linkButton } from "@maple/views/ui/button"
 import { typography } from "@maple/views/ui/typography"

@@ -38,7 +38,12 @@ import * as RetentionView from "./retention/view"
 import * as SetupHealthView from "./setup-health/view"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { type SettingsTab, settingsTabLabels, visibleSections, visibleTabs } from "./nav"
+import {
+	type SettingsTab,
+	settingsTabLabels,
+	visibleSections,
+	visibleTabs,
+} from "../../native/pages/settings/page/nav"
 import { activeTabOf, isKnownMember, isSettingsLoading, visibilityOf } from "./update"
 
 type H = HtmlBuilder<Message>

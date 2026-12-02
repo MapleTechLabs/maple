@@ -26,7 +26,7 @@ import { clerkTry, currentClerkOrganization } from "../../../platform/clerk"
 import { buildCheckoutSuccessUrl } from "../../kit/billing/checkout-return"
 import { trackProduct } from "../../../data/analytics"
 import { PageOutMessage, type PageReturn } from "../../contract"
-import { memberDisplayName } from "../kit/members"
+import { memberDisplayName } from "../../../native/pages/settings/shared/members"
 import { normalizeDomain } from "../domains/update"
 import { revisitData } from "../kit/revisit"
 import {

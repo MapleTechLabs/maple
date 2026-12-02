@@ -10,7 +10,7 @@ import {
 	linkedAuditEntryId,
 	parseAuditLogSearch,
 	parseAuditLookup,
-} from "../kit/audit-log-filters"
+} from "../../../native/pages/settings/audit-log/audit-log-filters"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine/datetime"
 import * as CustomRange from "../../kit/custom-range"
 import { Clock, DateTime, Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
@@ -19,7 +19,7 @@ import { settleTo } from "@maple/views/data/load-failure"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { clerkTry, currentClerkOrganization } from "../../../platform/clerk"
-import { memberDisplayName } from "../kit/members"
+import { memberDisplayName } from "../../../native/pages/settings/shared/members"
 import { AppRoute, hrefOf } from "../../../route"
 import type { SettingsSearch as SettingsSearchSchema } from "../../../route/search"
 import * as CopyButton from "@maple/views/ui/copy-button"

@@ -4,7 +4,7 @@
 import { Html } from "@effect/ui/html"
 import { Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import * as Draft from "../../../../page/settings/kit/draft"
+import * as Draft from "../shared/draft"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { checkImageFile } from "../../../kit/ImageDropzone"
 import { ReadClerkOrganization, ReadOrganizationAdmins } from "../../../queries/settings-general"

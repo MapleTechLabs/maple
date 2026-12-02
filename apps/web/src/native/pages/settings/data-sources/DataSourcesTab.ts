@@ -14,13 +14,7 @@ import {
 } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
-import {
-	createParamsOf,
-	draftOf,
-	emptyDraft,
-	isDraftValid,
-	updateParamsOf,
-} from "../../../../page/settings/data-sources/draft"
+import { createParamsOf, draftOf, emptyDraft, isDraftValid, updateParamsOf } from "./draft"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { ShowToast } from "../../../app-requests"
 import {

@@ -3,7 +3,7 @@ import { AI_CREDITS_FEATURE_ID } from "@maple/domain/billing"
 import { formatCurrency } from "@maple/domain/format"
 import type { BillingCustomer } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
-import { capApplies, parseCapInput, spendLimitFor } from "./controls"
+import { capApplies, parseCapInput, spendLimitFor } from "../../../native/pages/settings/billing/controls"
 import {
 	FEATURE_COLORS,
 	type FeatureSpend,
@@ -12,7 +12,7 @@ import {
 	SPEND_FEATURES,
 	type SpendModel,
 	usageMeter,
-} from "./spend"
+} from "../../../native/pages/settings/billing/spend"
 import { formatCount, formatCredits, formatUsage, formatUsageAgainst } from "../../kit/billing/usage"
 import { AppRoute, hrefOf } from "../../../route"
 import { textLink } from "@maple/views/ui/text-link"

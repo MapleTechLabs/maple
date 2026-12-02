@@ -15,7 +15,7 @@ import {
 	settingsIslandFixturePage,
 } from "../../native/pages/settings/page/fixtures"
 import { settingsPageSpec } from "../../native/pages/settings/page"
-import type { SettingsTab } from "../../page/settings/nav"
+import type { SettingsTab } from "../../native/pages/settings/page/nav"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

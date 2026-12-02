@@ -12,7 +12,7 @@ import {
 	schemaApplyPlan,
 	type SchemaDiffStatus,
 	schemaDiffCounts,
-} from "../kit/schema-apply-plan"
+} from "../../../native/pages/settings/data-platform/schema-apply-plan"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"

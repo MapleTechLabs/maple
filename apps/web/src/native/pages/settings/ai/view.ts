@@ -37,12 +37,7 @@ import { vstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Option, String as Str } from "effect"
 import { denialReason } from "../../../../page/kit/session-grants"
-import {
-	limitsUpdate,
-	PASSES_PER_DAY_LIMITS,
-	parseDailyLimit,
-	RUNS_PER_DAY_LIMITS,
-} from "../../../../page/settings/kit/ai-triage-limits"
+import { limitsUpdate, PASSES_PER_DAY_LIMITS, parseDailyLimit, RUNS_PER_DAY_LIMITS } from "./ai-triage-limits"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SaveBar } from "../../../kit/SaveBar"
 import { AdminOnlyNote, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"

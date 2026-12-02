@@ -17,7 +17,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { groupMcpTools, type McpToolGroup } from "../../../../page/settings/kit/mcp-tool-groups"
+import { groupMcpTools, type McpToolGroup } from "./mcp-tool-groups"
 import { SectionNote, SettingsSection } from "../../../kit/SettingsSection"
 import { McpTabMessage, type McpTabModel } from "./McpTab"
 

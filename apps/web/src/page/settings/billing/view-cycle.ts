@@ -11,7 +11,7 @@ import {
 	FEATURE_LABELS,
 	SPEND_FEATURES,
 	type SpendModel,
-} from "./spend"
+} from "../../../native/pages/settings/billing/spend"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import { Option, Array as Arr, Record as Rec } from "effect"
 import { AsyncData, Submodel } from "foldkit"

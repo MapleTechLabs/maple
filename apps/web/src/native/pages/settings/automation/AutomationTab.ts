@@ -18,7 +18,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { SEVERITY_ORDER } from "../../../../page/kit/issue-severity"
-import { ConfidenceChoice, PolicyDraft, type RuleDraft } from "../../../../page/settings/automation/model"
+import { ConfidenceChoice, PolicyDraft, type RuleDraft } from "./policy-draft"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ShowToast } from "../../../app-requests"
 import {

@@ -14,7 +14,7 @@ import {
 	SettingsPageMessage,
 	SettingsPageNoDeps,
 } from "../page/SettingsPage"
-import { apiKeyRowPermissions } from "../../../../page/settings/kit/api-key-permissions"
+import { apiKeyRowPermissions } from "./api-key-permissions"
 import { fixtureKeys, VIEWER_ID } from "./fixture-keys"
 
 const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))

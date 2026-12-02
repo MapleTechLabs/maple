@@ -11,7 +11,7 @@ import {
 	type AuditDateRange,
 	type AuditLogFilters,
 	auditLogKindOf,
-} from "../../../../page/settings/kit/audit-log-filters"
+} from "./audit-log-filters"
 import { SettingsSearch } from "../../../../route/search"
 import { CustomRangeSeed } from "../../../kit/CustomRange"
 import type { LiveApiKeys } from "../../../queries/settings-keys"

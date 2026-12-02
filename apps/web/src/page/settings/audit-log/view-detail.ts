@@ -6,7 +6,10 @@ import {
 	type V2AuditLogEntry,
 } from "@maple/domain/http/v2"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
-import { auditActorName, type AuditResourceLink } from "../kit/audit-log-resource"
+import {
+	auditActorName,
+	type AuditResourceLink,
+} from "../../../native/pages/settings/audit-log/audit-log-resource"
 import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
@@ -17,7 +20,7 @@ import { inlineCode } from "@maple/views/ui/inline-code"
 import { keyValue, keyValueList } from "@maple/views/ui/key-value"
 import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
 import { Message, type Model } from "./model"
-import { OUTCOME_ICONS, SOURCE_ICONS } from "./icons"
+import { OUTCOME_ICONS, SOURCE_ICONS } from "../../../native/pages/settings/audit-log/icons"
 import { actorBadge, deniedBadge, SOURCE_LABELS } from "./view"
 import { icon } from "@maple/views/ui/icon"
 import { typography } from "@maple/views/ui/typography"

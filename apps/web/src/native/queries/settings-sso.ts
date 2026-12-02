@@ -5,7 +5,7 @@ import { Query } from "@effect/ui"
 import { EnterpriseSsoDocument } from "@maple/domain/http"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
-import { memberDisplayName } from "../../page/settings/kit/members"
+import { memberDisplayName } from "../pages/settings/shared/members"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { clerkTry, currentClerkOrganization } from "../../platform/clerk"
 

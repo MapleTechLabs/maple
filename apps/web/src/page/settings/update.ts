@@ -42,7 +42,7 @@ import {
 	visibleSections,
 	visibleTabs,
 	type Visibility,
-} from "./nav"
+} from "../../native/pages/settings/page/nav"
 
 type Return = PageReturn<Model, Message>
 type SettingsRoute = Extract<AppRoute, { readonly _tag: "Settings" }>

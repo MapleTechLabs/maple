@@ -37,7 +37,7 @@ import {
 	FEATURE_LABELS,
 	SPEND_FEATURES,
 	type SpendModel,
-} from "../../../../page/settings/billing/spend"
+} from "./spend"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SeriesLegend } from "../../../kit/SeriesLegend"
 import { type BillingCtx, BillingTabMessage as Msg, failureOf, valueOf } from "./model"

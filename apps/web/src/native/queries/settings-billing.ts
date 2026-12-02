@@ -17,7 +17,7 @@ import { Query } from "@effect/ui"
 import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Cause, Clock, DateTime, Duration, Effect, Schema, String as Str } from "effect"
-import { SPEND_FEATURES } from "../../page/settings/billing/spend"
+import { SPEND_FEATURES } from "../pages/settings/billing/spend"
 import { MapleApiClient, MapleApiV2Client, MapleInternalApiClient } from "../../platform/api-clients"
 import { currentClerkUser } from "../../platform/clerk"
 

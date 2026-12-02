@@ -3,7 +3,7 @@
 /** The Members tab: the organization's members and pending invitations, invites, role changes and removals. */
 import { Html } from "@effect/ui/html"
 import { Array as Arr, Option, String as Str } from "effect"
-import { orgRoleNoun, toOrgRole } from "../../../../page/settings/kit/org-membership"
+import { orgRoleNoun, toOrgRole } from "./org-membership"
 import { findRole, type RoleEntry, rolesHref } from "../../../../page/settings/roles/roles"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { ReadClerkOrganization, ReadOrganizationAdmins } from "../../../queries/settings-general"

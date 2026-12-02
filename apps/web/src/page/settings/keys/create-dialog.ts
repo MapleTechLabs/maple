@@ -1,7 +1,10 @@
 import { CreatableApiKeyKind } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { V2ApiKeyCreateParams, V2ApiKeyWithSecret, type V2Scope } from "@maple/domain/http/v2"
-import { type ApiKeyCreateOptions, buildApiKeyCreatePayload } from "../kit/api-key-create-payload"
+import {
+	type ApiKeyCreateOptions,
+	buildApiKeyCreatePayload,
+} from "../../../native/pages/settings/keys/api-key-create-payload"
 import { Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Command, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"

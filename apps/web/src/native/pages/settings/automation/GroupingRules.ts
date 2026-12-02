@@ -38,7 +38,7 @@ import {
 	RuleDraft,
 	RuleField,
 	SaveRefusal,
-} from "../../../../page/settings/automation/grouping-rules"
+} from "./rule-drafts"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { ShowToast } from "../../../app-requests"
 import { GatedControl } from "../../../kit/GatedControl"

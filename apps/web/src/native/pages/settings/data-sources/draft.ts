@@ -6,7 +6,7 @@ import type {
 	V2DataSourceUpdateParams,
 } from "@maple/domain/http/v2"
 import { Array as Arr, Option, String as Str } from "effect"
-import { type Draft, DraftField } from "./model"
+import { type Draft, DraftField } from "./schemas"
 
 // The connect form's rules, and the draft as the v2 API takes it.
 

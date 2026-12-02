@@ -5,7 +5,7 @@ import { grid } from "@maple/views/ui/grid"
 import { separator } from "@maple/views/ui/display"
 import { vstack } from "@maple/views/ui/stack"
 import { typography } from "@maple/views/ui/typography"
-import { clerkInstanceOf } from "./draft"
+import { clerkInstanceOf } from "../../../native/pages/settings/data-sources/draft"
 import type { DraftField, Message, Model } from "./model"
 import { textField } from "./view-field"
 

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Each `/settings` tab as a kept child, with the header copy and actions the page shows for it. */
-import type { SettingsTab } from "../../../../page/settings/nav"
+import type { SettingsTab } from "./nav"
 import type { GeneralTab } from "../general/GeneralTab"
 import type { KeysTab } from "../keys/KeysTab"
 import type { MembersTab } from "../members/MembersTab"

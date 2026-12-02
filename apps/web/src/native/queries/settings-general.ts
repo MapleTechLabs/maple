@@ -6,7 +6,7 @@ import { Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { listAdmins, otherAdminName } from "../../page/settings/kit/members"
+import { listAdmins, otherAdminName } from "../pages/settings/shared/members"
 
 export const OrgInfo = Schema.Struct({
 	id: Schema.String,

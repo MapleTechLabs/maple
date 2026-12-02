@@ -31,13 +31,9 @@ import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, DateTime, Option, Predicate, String as Str } from "effect"
 import { dayKey } from "../../../../page/kit/day-label"
-import { ACTOR_ICONS, auditActionIcon, SOURCE_ICONS } from "../../../../page/settings/audit-log/icons"
-import {
-	auditLogKindOf,
-	hasAuditLogFilters,
-	parseAuditLogSearch,
-} from "../../../../page/settings/kit/audit-log-filters"
-import { auditActorName, auditResourceDisplay } from "../../../../page/settings/kit/audit-log-resource"
+import { ACTOR_ICONS, auditActionIcon, SOURCE_ICONS } from "./icons"
+import { auditLogKindOf, hasAuditLogFilters, parseAuditLogSearch } from "./audit-log-filters"
+import { auditActorName, auditResourceDisplay } from "./audit-log-resource"
 import { DayEyebrow, ExpandChevron } from "../../../kit/AuditMarks"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SettingsSection } from "../../../kit/SettingsSection"

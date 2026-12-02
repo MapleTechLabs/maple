@@ -6,7 +6,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { draftOf as ruleDraftOf } from "../../../../page/settings/automation/grouping-rules"
+import { draftOf as ruleDraftOf } from "./rule-drafts"
 import {
 	type SettingsAnswers,
 	type SettingsSeeds,

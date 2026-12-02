@@ -37,7 +37,7 @@ import {
 	resolvedChecks,
 	type SetupHealthAction,
 	setupHealthAction,
-} from "../../../../page/settings/setup-health/derive"
+} from "./derive"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { AffectedChips } from "../../../kit/AffectedChips"
 import { RelativeTime } from "../../../kit/RelativeTime"

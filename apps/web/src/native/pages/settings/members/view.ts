@@ -14,7 +14,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { orgRoleLabel } from "../../../../page/settings/kit/org-membership"
+import { orgRoleLabel } from "./org-membership"
 import { AccountSectionSkeleton, AdminOnlyNotice, NoOrganization } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import {

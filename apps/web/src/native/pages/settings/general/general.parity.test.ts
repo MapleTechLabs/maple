@@ -7,7 +7,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/parity/render"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Draft from "../../../../page/settings/kit/draft"
+import * as Draft from "../shared/draft"
 import type { SettingsSearch } from "../../../../route/search"
 import {
 	type SettingsAnswers,

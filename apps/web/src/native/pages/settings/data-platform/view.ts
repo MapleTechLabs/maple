@@ -43,7 +43,7 @@ import {
 	schemaApplyPlan,
 	type SchemaDiffStatus,
 	schemaDiffCounts,
-} from "../../../../page/settings/kit/schema-apply-plan"
+} from "./schema-apply-plan"
 import type { WarehouseTotals } from "../../../queries/settings-data-platform"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"

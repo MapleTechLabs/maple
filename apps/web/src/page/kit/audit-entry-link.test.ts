@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { parseAuditLogSearch, linkedAuditEntryId } from "../settings/kit/audit-log-filters"
+import {
+	parseAuditLogSearch,
+	linkedAuditEntryId,
+} from "../../native/pages/settings/audit-log/audit-log-filters"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { Option } from "effect"
 import { fromString } from "foldkit/url"

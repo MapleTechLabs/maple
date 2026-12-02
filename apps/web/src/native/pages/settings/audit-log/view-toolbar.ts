@@ -20,12 +20,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/ui/icon"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
-import { ACTION_ICON, ACTOR_ICONS, OUTCOME_ICONS } from "../../../../page/settings/audit-log/icons"
-import {
-	AUDIT_RANGE_PRESETS,
-	type AuditDateRange,
-	type AuditLogFilters,
-} from "../../../../page/settings/kit/audit-log-filters"
+import { ACTION_ICON, ACTOR_ICONS, OUTCOME_ICONS } from "./icons"
+import { AUDIT_RANGE_PRESETS, type AuditDateRange, type AuditLogFilters } from "./audit-log-filters"
 import { CustomRange, CustomRangeEvents } from "../../../kit/CustomRange"
 import { ANY, ANYONE, type AuditCtx, AuditLogTabMessage as Msg, apiKeysOf, membersOf } from "./model"
 

@@ -4,7 +4,7 @@ import { AsyncData } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Combobox from "@maple/views/ui/combobox"
-import { DraftState } from "../../kit/draft"
+import { DraftState } from "../../../../native/pages/settings/shared/draft"
 
 // The Email preferences tab: the weekly ops and web analytics digests this user gets for
 // the active organization.

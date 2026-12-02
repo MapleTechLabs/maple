@@ -8,14 +8,8 @@ import { V2CatalogEntry, V2DataSource as V2DataSourceSchema, V2SavedDataSource }
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	Draft,
-	DraftField,
-	EntryDraft,
-	Screen,
-	TestOutcome,
-} from "../../../../page/settings/data-sources/model"
-import { emptyDraft } from "../../../../page/settings/data-sources/draft"
+import { Draft, DraftField, EntryDraft, Screen, TestOutcome } from "./schemas"
+import { emptyDraft } from "./draft"
 
 export { Draft, DraftField, EntryDraft, Screen }
 

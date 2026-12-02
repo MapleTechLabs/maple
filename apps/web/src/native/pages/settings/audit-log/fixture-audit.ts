@@ -2,7 +2,7 @@
 import type { V2AuditLogEntry } from "@maple/domain/http/v2"
 import { Option } from "effect"
 import { fromString } from "foldkit/url"
-import { entryHref } from "../../../../page/settings/audit-log/view-detail"
+import { entryHref } from "./entry-href"
 import { urlToAppRoute } from "../../../../route"
 import type { SettingsSearch } from "../../../../route/search"
 

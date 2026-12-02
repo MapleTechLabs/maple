@@ -7,7 +7,7 @@ import { loadServicesFacets } from "../../../../data/services-facets-probe"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import * as Combobox from "@maple/views/ui/combobox"
 import { PageOutMessage, type PageReturn } from "../../../contract"
-import * as Draft from "../../kit/draft"
+import * as Draft from "../../../../native/pages/settings/shared/draft"
 import { DigestDraft, Message, type Model, type ScheduleField } from "./model"
 
 type Return = PageReturn<Model, Message>

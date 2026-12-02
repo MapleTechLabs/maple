@@ -1,5 +1,9 @@
 import type { BillingCustomer } from "@maple/domain/http"
-import { billsStorage, maximumInvoiceCents, uncappedFeatures } from "./controls"
+import {
+	billsStorage,
+	maximumInvoiceCents,
+	uncappedFeatures,
+} from "../../../native/pages/settings/billing/controls"
 import {
 	getLegacyPlanInfo,
 	getNoCardTrial,

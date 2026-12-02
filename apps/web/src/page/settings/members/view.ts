@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { cn } from "@maple/ui/lib/utils"
-import { orgRoleLabel, roleChangePrompt } from "../kit/org-membership"
+import { orgRoleLabel, roleChangePrompt } from "../../../native/pages/settings/members/org-membership"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"

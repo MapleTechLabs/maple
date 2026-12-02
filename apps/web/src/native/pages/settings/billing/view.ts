@@ -20,11 +20,7 @@ import {
 	getTrialStatus,
 	type NoCardTrial,
 } from "../../../../page/kit/billing/plan-gating"
-import {
-	billsStorage,
-	maximumInvoiceCents,
-	uncappedFeatures,
-} from "../../../../page/settings/billing/controls"
+import { billsStorage, maximumInvoiceCents, uncappedFeatures } from "./controls"
 import { AdminOnlyNotice } from "../../../kit/AccountSkeleton"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SectionHeading } from "../../../kit/SectionHeading"

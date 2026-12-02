@@ -13,7 +13,7 @@ import {
 	type Visibility,
 	visibleSections,
 	visibleTabs,
-} from "../../../../page/settings/nav"
+} from "./nav"
 import type { SettingsSession } from "../../../queries/settings-session"
 
 export type SettingsReads = Readonly<{

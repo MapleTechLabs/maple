@@ -8,9 +8,9 @@ import { clerkTry, currentClerkOrganization, currentClerkUser, switchAwayFrom } 
 import * as Dialog from "@maple/views/ui/dialog"
 import { PageOutMessage, type PageReturn } from "../../contract"
 import { revisitData } from "../kit/revisit"
-import * as Draft from "../kit/draft"
+import * as Draft from "../../../native/pages/settings/shared/draft"
 import { checkImage, clickFileInput } from "../../kit/image-dropzone"
-import { listAdmins, otherAdminName } from "../kit/members"
+import { listAdmins, otherAdminName } from "../../../native/pages/settings/shared/members"
 import { canManage, AdminsInfo, Message, type Model, OrgInfo } from "./model"
 
 type Return = PageReturn<Model, Message>

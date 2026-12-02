@@ -12,8 +12,17 @@ import {
 import { OrgId } from "@maple/domain"
 import { buildCheckoutSuccessUrl } from "../../kit/billing/checkout-return"
 import { hasPaidPlan } from "../../kit/billing/plan-gating"
-import { parseCapInput, spendLimitFor, uncappedFeatures, updateFeatureControls } from "./controls"
-import { buildSpendModel, SPEND_FEATURES, type SpendModel } from "./spend"
+import {
+	parseCapInput,
+	spendLimitFor,
+	uncappedFeatures,
+	updateFeatureControls,
+} from "../../../native/pages/settings/billing/controls"
+import {
+	buildSpendModel,
+	SPEND_FEATURES,
+	type SpendModel,
+} from "../../../native/pages/settings/billing/spend"
 import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import {
 	Cause,

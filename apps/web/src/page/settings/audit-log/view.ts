@@ -18,12 +18,15 @@ import {
 	auditLogKindOf,
 	hasAuditLogFilters,
 	parseAuditLogSearch,
-} from "../kit/audit-log-filters"
+} from "../../../native/pages/settings/audit-log/audit-log-filters"
 import { compactSearchInput } from "@maple/views/ui/compact-search-input"
 import { removableChip } from "@maple/views/ui/removable-chip"
 import type { Message as SelectMessage } from "@maple/views/ui/select"
 import * as CustomRangeView from "../../kit/custom-range-view"
-import { auditActorName, auditResourceDisplay } from "../kit/audit-log-resource"
+import {
+	auditActorName,
+	auditResourceDisplay,
+} from "../../../native/pages/settings/audit-log/audit-log-resource"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -48,7 +51,13 @@ import { relativeTime } from "../../kit/relative-time"
 import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { settingsSection } from "../../kit/settings-section"
 import { Message, type Model } from "./model"
-import { ACTION_ICON, ACTOR_ICONS, auditActionIcon, OUTCOME_ICONS, SOURCE_ICONS } from "./icons"
+import {
+	ACTION_ICON,
+	ACTOR_ICONS,
+	auditActionIcon,
+	OUTCOME_ICONS,
+	SOURCE_ICONS,
+} from "../../../native/pages/settings/audit-log/icons"
 import { ANY, ANYONE, entryRowId } from "./update"
 import { auditDetail, memberName, resourceHref } from "./view-detail"
 import { typography, typographyClass } from "@maple/views/ui/typography"

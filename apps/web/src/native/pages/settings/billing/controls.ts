@@ -5,7 +5,7 @@ import {
 	UpdateBillingSpendLimit as UpdateBillingSpendLimitClass,
 } from "@maple/domain/http"
 
-import type { SpendFeatureId as CapFeatureId } from "./model"
+import type { SpendFeatureId as CapFeatureId } from "./spend-feature"
 import type { FeatureSpend, SpendFeatureId, SpendModel } from "./spend"
 import { Array as Arr, Option, String as Str } from "effect"
 

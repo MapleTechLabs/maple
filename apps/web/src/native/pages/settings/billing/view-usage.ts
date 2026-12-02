@@ -26,7 +26,7 @@ import {
 	formatUsage,
 	formatUsageAgainst,
 } from "../../../../page/kit/billing/usage"
-import { capApplies, parseCapInput, spendLimitFor } from "../../../../page/settings/billing/controls"
+import { capApplies, parseCapInput, spendLimitFor } from "./controls"
 import {
 	FEATURE_COLORS,
 	type FeatureSpend,
@@ -35,7 +35,7 @@ import {
 	SPEND_FEATURES,
 	type SpendModel,
 	usageMeter,
-} from "../../../../page/settings/billing/spend"
+} from "./spend"
 import { AppRoute, hrefOf } from "../../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { type BillingCtx, BillingTabMessage as Msg, CAP_INPUT_ID, SpendFeatureId, valueOf } from "./model"

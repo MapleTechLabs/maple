@@ -6,7 +6,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/parity/render"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { draftOf, emptyDraft } from "../../../../page/settings/data-sources/draft"
+import { draftOf, emptyDraft } from "./draft"
 import type { SettingsSearch } from "../../../../route/search"
 import {
 	type SettingsAnswers,

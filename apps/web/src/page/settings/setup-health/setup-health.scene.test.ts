@@ -2,7 +2,12 @@ import { V2SetupAudit } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { AsyncData } from "foldkit"
 import { describe, expect, test } from "vitest"
-import { healthSegments, orderFindings, resolvedChecks, setupHealthAction } from "./derive"
+import {
+	healthSegments,
+	orderFindings,
+	resolvedChecks,
+	setupHealthAction,
+} from "../../../native/pages/settings/setup-health/derive"
 import { Message } from "./model"
 import { init, update } from "./update"
 import { view } from "./view"

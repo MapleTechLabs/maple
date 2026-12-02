@@ -21,8 +21,8 @@ import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { SpendFeatureId } from "../../../../page/settings/billing/model"
-import { buildSpendModel, type SpendModel } from "../../../../page/settings/billing/spend"
+import { SpendFeatureId } from "./spend-feature"
+import { buildSpendModel, type SpendModel } from "./spend"
 import type { OrgChoice, ProfileFailure } from "../../../queries/settings-billing"
 
 export { SpendFeatureId }

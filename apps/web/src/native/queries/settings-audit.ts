@@ -6,7 +6,7 @@ import { AuditActorType, AuditOutcome } from "@maple/domain/http"
 import { V2AuditLogEntry } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Clock, DateTime, Effect, Option, Schema } from "effect"
-import { memberDisplayName } from "../../page/settings/kit/members"
+import { memberDisplayName } from "../pages/settings/shared/members"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { clerkTry, currentClerkOrganization } from "../../platform/clerk"
 

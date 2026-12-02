@@ -8,7 +8,7 @@ import { UiSchema } from "@effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { orgRoleKeys, toOrgRole } from "../../../../page/settings/kit/org-membership"
+import { orgRoleKeys, toOrgRole } from "./org-membership"
 import {
 	builtInEntries,
 	builtInKeyOf,

@@ -12,7 +12,7 @@ import {
 	clerkTry,
 	currentClerkOrganization,
 } from "../../platform/clerk"
-import { memberDisplayName } from "../../page/settings/kit/members"
+import { memberDisplayName } from "../pages/settings/shared/members"
 
 /** Clerk's default page size for its paginated lists. */
 export const CLERK_PAGE_SIZE = 10

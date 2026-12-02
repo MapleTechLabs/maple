@@ -21,13 +21,8 @@ import { hstackClass, vstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { DateTime, Option, Array as Arr, String as Str } from "effect"
 import { denialReason } from "../../../../page/kit/session-grants"
-import { apiKeyRowPermissions } from "../../../../page/settings/kit/api-key-permissions"
-import {
-	KEY_TYPE_LABELS,
-	keyAccessSummary,
-	type KeyRow,
-	type KeyType,
-} from "../../../../page/settings/kit/keys-table"
+import { apiKeyRowPermissions } from "./api-key-permissions"
+import { KEY_TYPE_LABELS, keyAccessSummary, type KeyRow, type KeyType } from "./keys-table"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatusBadge } from "../../../kit/StatusBadge"

@@ -1,7 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import { Array, Option } from "effect"
-import type { NavShellRow, NavShellSection } from "../kit/nav-shell"
-import type { settingsTabValues } from "../../route/search"
+import type { NavShellRow, NavShellSection } from "../../../../page/kit/nav-shell"
+import type { settingsTabValues } from "../../../../route/search"
 
 // The tab set, labels, nav groups and their visibility.
 

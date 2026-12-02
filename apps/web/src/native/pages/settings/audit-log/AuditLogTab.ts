@@ -15,7 +15,7 @@ import {
 	linkedAuditEntryId,
 	parseAuditLogSearch,
 	parseAuditLookup,
-} from "../../../../page/settings/kit/audit-log-filters"
+} from "./audit-log-filters"
 import { AppRoute, hrefOf } from "../../../../route"
 import { Navigate } from "../../../app-requests"
 import { AuditEntriesTag, ListAuditEntries, ListAuditMembers } from "../../../queries/settings-audit"

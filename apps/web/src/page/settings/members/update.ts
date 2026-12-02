@@ -1,7 +1,7 @@
 import { RoleRef } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { UserId } from "@maple/primitives"
-import { orgRoleKeys, orgRoleNoun, toOrgRole } from "../kit/org-membership"
+import { orgRoleKeys, orgRoleNoun, toOrgRole } from "../../../native/pages/settings/members/org-membership"
 import { Array, Effect, Option, Record as Rec, Result, Schema, String as Str } from "effect"
 import { AsyncData, Command } from "foldkit"
 import { failureMessage, settleTo, toLoadFailure } from "@maple/views/data/load-failure"
@@ -18,7 +18,7 @@ import * as Menu from "@maple/views/ui/menu"
 import * as Select from "@maple/views/ui/select"
 import { PageOutMessage, type PageReturn } from "../../contract"
 import { revisitData } from "../kit/revisit"
-import { listAdmins, memberDisplayName, otherAdminName } from "../kit/members"
+import { listAdmins, memberDisplayName, otherAdminName } from "../../../native/pages/settings/shared/members"
 import {
 	builtInEntries,
 	builtInKeyOf,

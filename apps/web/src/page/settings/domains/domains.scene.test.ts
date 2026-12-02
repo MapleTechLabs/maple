@@ -3,7 +3,7 @@ import { Array as Arr, Result } from "effect"
 import { describe, expect, test } from "vitest"
 import * as Field from "@maple/views/ui/field"
 import * as Select from "@maple/views/ui/select"
-import { visibleTabs, visibleSections } from "../nav"
+import { visibleTabs, visibleSections } from "../../../native/pages/settings/page/nav"
 import { type DomainRow, Message, type Model } from "./model"
 import { init, isOnDomain, normalizeDomain, update } from "./update"
 

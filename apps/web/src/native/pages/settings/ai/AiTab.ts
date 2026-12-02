@@ -10,7 +10,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema, Stream, String as Str } from "effect"
 import { trackProduct } from "../../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../../page/kit/billing/checkout-return"
-import { limitsUpdate } from "../../../../page/settings/kit/ai-triage-limits"
+import { limitsUpdate } from "./ai-triage-limits"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { RefreshCustomer, ShowToast } from "../../../app-requests"
 import {

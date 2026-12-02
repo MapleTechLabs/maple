@@ -14,7 +14,7 @@ import { expect as expectView, scene, given, role, selector, text, withViewInput
 import { describe, expect, test } from "vitest"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { listSources } from "./command"
-import { clerkInstanceOf, draftErrors } from "./draft"
+import { clerkInstanceOf, draftErrors } from "../../../native/pages/settings/data-sources/draft"
 import { Message, type Model } from "./model"
 import { init, revisit, update } from "./update"
 import { view as tabView } from "./view"

@@ -2,8 +2,13 @@ import * as Policy from "@maple/domain/policy"
 import type { V2ApiKey } from "@maple/domain/http/v2"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { apiKeyRowPermissions } from "../kit/api-key-permissions"
-import { KEY_TYPE_LABELS, keyAccessSummary, type KeyRow, type KeyType } from "../kit/keys-table"
+import { apiKeyRowPermissions } from "../../../native/pages/settings/keys/api-key-permissions"
+import {
+	KEY_TYPE_LABELS,
+	keyAccessSummary,
+	type KeyRow,
+	type KeyType,
+} from "../../../native/pages/settings/keys/keys-table"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import { DateTime, Option, Array as Arr, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"

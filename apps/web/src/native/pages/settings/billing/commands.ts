@@ -18,7 +18,7 @@ import {
 	CHECKOUT_CONFIRM_POLL_MS,
 	CHECKOUT_CONFIRM_TIMEOUT_MS,
 } from "../../../../page/kit/billing/checkout-return"
-import { updateFeatureControls } from "../../../../page/settings/billing/controls"
+import { updateFeatureControls } from "./controls"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { AiCreditUsageTag } from "../../../queries/ai-credits"
 import {

@@ -6,7 +6,7 @@ import { UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import * as Draft from "../../../../page/settings/kit/draft"
+import * as Draft from "../shared/draft"
 import type { AdminsInfo, OrgInfo } from "../../../queries/settings-general"
 
 export const LOGO_INPUT_ID = "org-logo-input"

@@ -23,12 +23,9 @@ export const kindLabel = (kind: DataSourceKind): string => DATA_SOURCE_KIND_ENTR
 
 export const kindIcon = (kind: DataSourceKind): IconName => DATA_SOURCE_KIND_ENTRY[kind].icon
 
-export const ENVIRONMENT_LABEL = {
-	production: "Production",
-	staging: "Staging",
-	development: "Development",
-	other: "Other",
-} as const satisfies Record<DataSourceEnvironment, string>
+import { ENVIRONMENT_LABEL } from "./schemas"
+
+export { ENVIRONMENT_LABEL }
 
 const STATUS = {
 	ok: { tone: "ok", label: "Connected" },

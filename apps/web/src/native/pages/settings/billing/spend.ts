@@ -17,8 +17,8 @@ import {
 	type PlanLike,
 } from "@maple/domain/billing"
 import { spendLimitFor } from "./controls"
-import { sentenceCasePlanName } from "../../kit/billing/plans"
-import { formatQuoteUnits, quoteUnits } from "../../kit/billing/usage"
+import { sentenceCasePlanName } from "../../../../page/kit/billing/plans"
+import { formatQuoteUnits, quoteUnits } from "../../../../page/kit/billing/usage"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 

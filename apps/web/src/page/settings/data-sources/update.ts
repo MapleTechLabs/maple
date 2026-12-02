@@ -5,7 +5,13 @@ import { AsyncData } from "foldkit"
 import * as Dialog from "@maple/views/ui/dialog"
 import { revisitData } from "../kit/revisit"
 import { CreateSource, FetchCatalog, FetchSources, TestSource, UpdateSource } from "./command"
-import { createParamsOf, draftOf, emptyDraft, isDraftValid, updateParamsOf } from "./draft"
+import {
+	createParamsOf,
+	draftOf,
+	emptyDraft,
+	isDraftValid,
+	updateParamsOf,
+} from "../../../native/pages/settings/data-sources/draft"
 import { Message, type Model } from "./model"
 import { type Return, sourceById, toast, withSource } from "./state"
 import { updateCatalog } from "./update-catalog"
