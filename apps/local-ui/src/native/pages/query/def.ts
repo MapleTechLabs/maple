@@ -8,11 +8,9 @@ import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { executeLocalQuery } from "@maple/query-engine/local"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Clock, Duration, Effect, Option, Schema } from "effect"
+import { Duration, Effect, Schema } from "effect"
 import { HttpClient } from "effect/http"
-import { cachedAs, readCached, recordCached } from "../../../data/cached"
 import { localFailure } from "../../../data/local-query"
-import { LocalQueryCache } from "../../../data/query-cache"
 import { describeQueryError, parseTables, TABLES_SQL, toCsv, toJson } from "../../../lib/query-console"
 import { withParams } from "../../../page/contract"
 import { queryOf } from "../../../route"
@@ -62,9 +60,7 @@ export class QueryRunFailed extends Schema.TaggedError<QueryRunFailed>()(
 export const QueryRunResult = Schema.Struct({ rows: Schema.Array(ResultRow), elapsedMs: Schema.Number })
 export type QueryRunResult = typeof QueryRunResult.Type
 
-const TABLES_KEY = ["local", "query-console", "tables"]
-
-/** The sidebar's `system.tables` read (no retry), answered by a fresh cached list first. */
+/** The sidebar's `system.tables` read (no retry), kept for the session by the query cache. */
 export class ReadQueryTables extends Query.Service<ReadQueryTables>()("local/ReadQueryTables", {
 	args: { apiBase: Schema.String },
 	success: Schema.Array(LocalTable),
@@ -72,24 +68,17 @@ export class ReadQueryTables extends Query.Service<ReadQueryTables>()("local/Rea
 	staleTime: Duration.infinity,
 }) {
 	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const http = yield* HttpClient.HttpClient
-			const cache = yield* LocalQueryCache
-			return ({ apiBase }: { readonly apiBase: string }) =>
-				Effect.gen(function* () {
-					const cached = yield* readCached(TABLES_KEY, cachedAs(Schema.Array(LocalTable)))
-					if (Option.isSome(cached) && cached.value.isFresh) return cached.value.data
-					const rows = yield* executeLocalQuery(TABLES_SQL, apiBase)
-					const tables = parseTables(rows)
-					const fetchedAtMs = yield* Clock.currentTimeMillis
-					yield* recordCached(TABLES_KEY, tables, fetchedAtMs)
-					return tables
-				}).pipe(
-					Effect.mapError((error) => localFailure({ message: describeQueryError(error).detail })),
-					Effect.provideService(HttpClient.HttpClient, http),
-					Effect.provideService(LocalQueryCache, cache),
-				)
-		}),
+		Effect.map(
+			HttpClient.HttpClient,
+			(http) =>
+				({ apiBase }: { readonly apiBase: string }) =>
+					Effect.map(executeLocalQuery(TABLES_SQL, apiBase), parseTables).pipe(
+						Effect.mapError((error) =>
+							localFailure({ message: describeQueryError(error).detail }),
+						),
+						Effect.provideService(HttpClient.HttpClient, http),
+					),
+		),
 	)
 }
 

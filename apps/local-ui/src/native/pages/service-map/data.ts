@@ -6,10 +6,8 @@ import type {
 	ServicePlatform,
 } from "@maple/views/service-map/graph/service-map-types"
 import { Schema, Array as Arr } from "effect"
-import { cachedAs } from "../../../data/cached"
 
-// The service map's data as Schemas, so the map
-// goes through the result cache like the other pages. Each mirrors the shared row type it decodes.
+// The service map's data as Schemas, each mirroring the shared row type it decodes.
 
 export const EdgeRow = Schema.Struct({
 	sourceService: Schema.String,
@@ -106,6 +104,3 @@ export const graphRowsOf = (
 	runtimes: new Map(data.runtimes),
 	identities: new Map(data.identities),
 })
-
-/** The saved map as this build reads it, or none for an older build's shape. */
-export const mapFromCached = cachedAs(LocalServiceMapData)

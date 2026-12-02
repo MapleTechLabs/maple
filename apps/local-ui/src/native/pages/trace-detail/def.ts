@@ -18,9 +18,8 @@ import { LogRecord } from "@maple/views/ui/logs/log-row-view"
 import { Array as Arr, Duration, Effect, Option, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
-import { LocalQueryCache } from "../../../data/query-cache"
 import { fetchTrace } from "../../../data/trace-fetch"
-import { cachedSpanLogRecords, fetchSpanLogRecords } from "../../../data/trace-source"
+import { fetchSpanLogRecords } from "../../../data/trace-source"
 import { type LocalLog, logKey, toLogRecord } from "../../../lib/log-shape"
 import { withParams } from "../../../page/contract"
 import { parseRoute, queryOf } from "../../../route"
@@ -97,8 +96,8 @@ export const CompleteTraceDetailReloadSpin = Command.make(
 )
 
 /**
- * A Logs-tab row's whole log: from the cache the panel's read filled, else read again. None when
- * the source no longer has it (or the read failed).
+ * A Logs-tab row's whole log, read again (the panel's read keeps only its rows). None when the
+ * source no longer has it (or the read failed).
  */
 export class ReadSpanLog extends Command.Service<ReadSpanLog>()("local/ReadSpanLog", {
 	args: {
@@ -114,23 +113,18 @@ export class ReadSpanLog extends Command.Service<ReadSpanLog>()("local/ReadSpanL
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
-			Effect.context<LocalQueryCache | HttpClient.HttpClient>(),
+			Effect.context<HttpClient.HttpClient>(),
 			(context) =>
-				({ key, apiBase, ...request }) => {
-					const find = (logs: ReadonlyArray<LocalLog>) =>
-						Arr.findFirst(logs, (log) => logKey(log) === key)
-					return Effect.gen(function* () {
-						const hit = yield* cachedSpanLogRecords(request)
-						const cached = Option.flatMap(hit, (found) => find(found.data))
-						const log = Option.isSome(cached)
-							? cached
-							: yield* Effect.map(fetchSpanLogRecords(request, apiBase), find)
-						return Option.match(log, { onNone: () => null, onSome: toLogRecord })
-					}).pipe(
+				({ key, apiBase, ...request }) =>
+					Effect.map(fetchSpanLogRecords(request, apiBase), (logs) =>
+						Option.match(
+							Arr.findFirst(logs, (log: LocalLog) => logKey(log) === key),
+							{ onNone: () => null, onSome: toLogRecord },
+						),
+					).pipe(
 						Effect.orElseSucceed(() => null),
 						Effect.provide(context),
-					)
-				},
+					),
 		),
 	)
 }
