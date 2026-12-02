@@ -1,5 +1,5 @@
 import { definePage } from "../../contract"
-import { ingestionHref } from "./hrefs"
+import { ingestionHref } from "../../../native/pages/settings/ingest-rule/hrefs"
 import { Message } from "./message"
 import { Model } from "./model"
 import { init, update } from "./update"

@@ -14,7 +14,7 @@ import {
 	clerkTry,
 	currentClerkOrganization,
 } from "../../../../platform/clerk"
-import { setMemberRole } from "../../../../page/settings/roles/roles"
+import { setMemberRole } from "../roles/roles"
 import {
 	CLERK_PAGE_SIZE,
 	InvitationsTag,

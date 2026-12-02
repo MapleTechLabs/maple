@@ -32,18 +32,11 @@ import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr, Option, Order } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { denialReason } from "../../../../page/kit/session-grants"
-import { newRuleHref } from "../../../../page/settings/ingest-rule/hrefs"
-import {
-	detail,
-	EFFECT_UNITS,
-	effectCount,
-	effectKind,
-	headline,
-	hourlySeries,
-} from "../../../../page/settings/ingest-rule/impact"
-import { SEVERITY_BELOW, suggestedRuleHref } from "../../../../page/settings/ingest-rule/suggested"
-import { SIGNAL_LABELS, summaryParts } from "../../../../page/settings/ingest-rule/summary"
-import { TEMPLATE_IDS, TEMPLATES } from "../../../../page/settings/ingest-rule/templates"
+import { newRuleHref } from "../ingest-rule/hrefs"
+import { detail, EFFECT_UNITS, effectCount, effectKind, headline, hourlySeries } from "../ingest-rule/impact"
+import { SEVERITY_BELOW, suggestedRuleHref } from "../ingest-rule/suggested"
+import { SIGNAL_LABELS, summaryParts } from "../ingest-rule/summary"
+import { TEMPLATE_IDS, TEMPLATES } from "../ingest-rule/templates"
 import { SettingsSection } from "../../../kit/SettingsSection"
 import { canManageRules, failureOf, type IngestionCtx, IngestionTabMessage as Msg } from "./model"
 import { listSkeleton } from "./view-mappings"

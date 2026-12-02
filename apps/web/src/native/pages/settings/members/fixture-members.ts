@@ -1,5 +1,5 @@
 /** The Members tab's fixture people, invitations and roles, shared by its baselines and parity tests. */
-import { roleList, ON_CALL } from "../../../../page/settings/roles/test-roles"
+import { roleList, ON_CALL } from "../roles/test-roles"
 
 export const MEMBERS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
 const DAY = 86_400_000

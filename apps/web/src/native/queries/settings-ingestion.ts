@@ -13,7 +13,7 @@ import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { getResourceAttributeKeys, getSpanAttributeKeys } from "@maple/web-data/warehouse/traces"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { resolveWindow } from "../../data/time-range"
-import { hourWindow } from "../../page/settings/ingest-rule/impact"
+import { hourWindow } from "../pages/settings/ingest-rule/impact"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { warehouseRead } from "./warehouse"
 

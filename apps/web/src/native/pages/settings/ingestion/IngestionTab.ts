@@ -16,7 +16,7 @@ import {
 	storageKeyOf,
 	writeQuickStartState,
 } from "../../../../page/onboarding/quick-start-state"
-import { ruleHref } from "../../../../page/settings/ingest-rule/hrefs"
+import { ruleHref } from "../ingest-rule/hrefs"
 import { moved } from "./rules"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { Navigate, ShowToast } from "../../../app-requests"

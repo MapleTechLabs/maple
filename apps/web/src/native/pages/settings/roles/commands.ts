@@ -7,7 +7,7 @@ import { Command } from "@effect/ui"
 import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import { createRole, deleteRole, RoleDraft } from "../../../../page/settings/roles/roles"
+import { createRole, deleteRole, RoleDraft } from "./roles"
 import { RolesTag } from "../../../queries/settings-roles"
 import { RolesTabMessage as Msg } from "./model"
 

@@ -5,7 +5,7 @@ import {
 	roleList,
 	roleMembers,
 	STATUS_EDITOR,
-} from "../../../../page/settings/roles/test-roles"
+} from "./test-roles"
 
 export const fixtureRoleList = () => roleList([CHECKOUT_TEAM, ON_CALL, STATUS_EDITOR])
 

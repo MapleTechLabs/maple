@@ -15,7 +15,7 @@ import {
 	isValidRoleName,
 	type RoleEntry,
 	roleEntries,
-} from "../../../../page/settings/roles/roles"
+} from "./roles"
 
 export const RolesTabProps = Schema.Struct({
 	orgId: Schema.String,

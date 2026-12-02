@@ -16,10 +16,15 @@ import { inputGroup, inputGroupAddon, inputGroupInput, inputGroupText } from "@m
 import { label } from "@maple/views/ui/label"
 import { segmentedSelect } from "@maple/views/ui/segmented-select"
 import { textarea } from "@maple/views/ui/textarea"
-import { type ActionType, STEP_LABELS, StepKind, type StepDraft } from "./form"
+import {
+	type ActionType,
+	STEP_LABELS,
+	StepKind,
+	type StepDraft,
+} from "../../../native/pages/settings/ingest-rule/form"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { DETECTOR_LABELS } from "./summary"
+import { DETECTOR_LABELS } from "../../../native/pages/settings/ingest-rule/summary"
 import { clause, type H, select } from "./view-form"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"

@@ -15,7 +15,7 @@ import {
 	findRole,
 	type RoleEntry,
 	roleEntries,
-} from "../../../../page/settings/roles/roles"
+} from "../roles/roles"
 import type { AdminsInfo, OrgInfo } from "../../../queries/settings-general"
 import {
 	InvitationRow,

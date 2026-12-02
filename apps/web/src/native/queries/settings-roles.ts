@@ -1,13 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The organization's roles (the Roles and Members tabs) and who holds one, through the internal API. */
-import { RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
+import { RoleKey, RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema } from "effect"
+import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
+import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { listRoleMembers, listRoles } from "../../page/settings/roles/roles"
+import { listRoleMembers, listRoles } from "../pages/settings/roles/roles"
+import { overviewFacetsRead } from "./overview"
 
 /** A role was created, changed, deleted or given to someone: the list (and its counts) reads again. */
 export const RolesTag = Query.Tag("orgRoles")
@@ -49,6 +51,55 @@ export class ListRoleHolders extends Query.Service<ListRoleHolders>()("maple/Lis
 						Effect.provideService(MapleInternalApiClient, client),
 						Effect.mapError(toLoadFailure),
 					),
+		),
+	)
+}
+
+/** Who holds a role, built-in or custom: the role editor's Members tab. */
+export class ListRoleMembers extends Query.Service<ListRoleMembers>()("maple/ListRoleMembers", {
+	args: { roleId: RoleKey },
+	success: RoleMembersResponse,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [RolesTag],
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(client) =>
+				({ roleId }: { readonly roleId: RoleKey }) =>
+					listRoleMembers(roleId).pipe(
+						Effect.provideService(MapleInternalApiClient, client),
+						Effect.mapError(toLoadFailure),
+					),
+		),
+	)
+}
+
+const NAMESPACE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+
+/** The namespaces the organization reported under in the last week, for a role's namespace limit. */
+export class ListRecentNamespaces extends Query.Service<ListRecentNamespaces>()(
+	"maple/ListRecentNamespaces",
+	{
+		args: { orgId: Schema.String },
+		success: Schema.Array(Schema.String),
+		error: LoadFailure,
+		staleTime: "5 minutes",
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			overviewFacetsRead.fetcher,
+			(read) =>
+				({ orgId }: { readonly orgId: string }) =>
+					Effect.flatMap(Clock.currentTimeMillis, (now) => {
+						const window = snapRangeForCache({
+							startTime: formatWarehouseDateTime(now - NAMESPACE_WINDOW_MS),
+							endTime: formatWarehouseDateTime(now),
+						})
+						return read({ orgId, startTime: window.startTime, endTime: window.endTime })
+					}).pipe(Effect.map((response) => Arr.map(response.data.namespaces, (item) => item.name))),
 		),
 	)
 }
