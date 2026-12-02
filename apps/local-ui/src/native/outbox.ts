@@ -4,8 +4,8 @@
  * What a native Local page tells the Foldkit root: the `PageOutMessage`s a Foldkit page returns.
  * Island phase only: after the root swap the root's providers answer the same Commands.
  */
-import { Command } from "@effect/ui"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Command, Subscription } from "@effect/ui"
+import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
 import { PageOutMessage } from "../page/contract"
 
 export class Outbox extends Context.Service<
@@ -19,6 +19,38 @@ export class Outbox extends Context.Service<
 	/** An outbox that drops every report: tests and labs that do not look at it. */
 	static readonly silent: Layer.Layer<Outbox> = Outbox.make(() => undefined)
 }
+
+/** What the root tells a mounted native page. */
+export const IslandEvent = Schema.Union([
+	/** The stale-data notice's Try again: refetch the page's reads, as its own Refresh does. */
+	Schema.TaggedStruct("RequestedRefresh", {}),
+])
+export type IslandEvent = typeof IslandEvent.Type
+
+export class Inbox extends Context.Service<Inbox, { readonly events: Stream.Stream<IslandEvent> }>()(
+	"@maple/local-ui/native/Inbox",
+) {
+	/** An inbox over a PubSub the island publishes to. */
+	static readonly fromPubSub = (pubsub: PubSub.PubSub<IslandEvent>): Layer.Layer<Inbox> =>
+		Layer.succeed(Inbox, { events: Stream.fromPubSub(pubsub) })
+
+	/** An inbox that never delivers: tests and labs. */
+	static readonly empty: Layer.Layer<Inbox> = Layer.succeed(Inbox, { events: Stream.never })
+}
+
+/** The root's refresh requests as the page's `message`, for as long as the page is mounted. */
+export const onRefreshRequested = <Msg>(message: Msg) =>
+	Subscription.make(
+		"island-refresh",
+		Stream.unwrap(
+			Effect.map(Effect.service(Inbox), (inbox) =>
+				inbox.events.pipe(
+					Stream.filter((event) => event._tag === "RequestedRefresh"),
+					Stream.as(message),
+				),
+			),
+		),
+	)
 
 const outbox = Effect.service(Outbox)
 

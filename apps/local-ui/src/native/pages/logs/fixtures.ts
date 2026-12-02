@@ -6,7 +6,7 @@ import { FIXTURE_NOW_MS } from "@maple/views/logs/fixtures"
 import { Effect, Layer } from "effect"
 import { boundsForRange, snapToMinute } from "../../../lib/time"
 import type { NativeContext, NativePageProps } from "../../context"
-import { Navigate, Outbox, RefetchedInPlace, RememberRange, RequestPresence } from "../../outbox"
+import { Inbox, Navigate, Outbox, RefetchedInPlace, RememberRange, RequestPresence } from "../../outbox"
 import { ResolveLocalLogsWindow } from "./def"
 
 const RANGE = "12h"
@@ -41,4 +41,5 @@ export const localLogsFixtureLayer = (answers: LogFixtureAnswers = {}) =>
 		RefetchedInPlace.toLayer(() => Effect.void),
 		RequestPresence.toLayer(() => Effect.void),
 		Outbox.silent,
+		Inbox.empty,
 	)

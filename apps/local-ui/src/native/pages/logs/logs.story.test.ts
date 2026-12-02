@@ -130,6 +130,24 @@ describe("local logs", () => {
 			}),
 		))
 
+	it("the stale-data notice's Try again refetches as Refresh does", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				assert.include(s.subscriptions, "island-refresh")
+				s.subscription("island-refresh", LocalLogsMessage.ClickedRefresh()).expectExact(
+					RefreshLogs,
+					RefetchedInPlace,
+					CompleteLocalLogsReloadSpin,
+				)
+				assert.deepInclude(argsOf(s, "window"), { refreshVersion: 1 })
+				s.resolve(RefreshLogs, Component.noop)
+				s.resolve(RefetchedInPlace, Component.noop)
+				s.resolve(CompleteLocalLogsReloadSpin, LocalLogsMessage.CompletedReloadSpin({ version: 1 }))
+				s.keepPending("window")
+			}),
+		))
+
 	it("Refresh reads the clock again, refetches every log read and tells the root", () =>
 		story(
 			Effect.gen(function* () {

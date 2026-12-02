@@ -7,7 +7,7 @@ import { AppRoute } from "../route"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { Lane } from "../data/lanes"
 import type { PageContext, PageOutMessage } from "./contract"
-import { NativeIslandMessage, NativeIslandModel, updateNativePage } from "../native/island"
+import { NativeIslandMessage, NativeIslandModel, refreshNativePage, updateNativePage } from "../native/island"
 import { nativePageOf, NativeLogsPage } from "../native/pages"
 import type { PageViewInputs } from "./kit/inputs"
 import * as Errors from "./errors"
@@ -153,6 +153,7 @@ export const updatePage = (page: PageModel, message: PageMessage, context: PageC
 
 /** The notice's Try again: the open page's own refresh, where it has one. */
 export const refreshPage = (page: PageModel, context: PageContext): PageReturn => {
+	if (page._tag === "NativePage") return lift(refreshNativePage(page), toNative)
 	if (page._tag === "TracesPage")
 		return updatePage(
 			page,
