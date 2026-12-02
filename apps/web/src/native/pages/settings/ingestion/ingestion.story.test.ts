@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "@effect/ui"
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
@@ -11,6 +12,7 @@ import { Navigate, ShowToast } from "../../../app-requests"
 import * as fx from "./fixture-ingestion"
 import {
 	ApplyRecommendation,
+	DeleteIngestRule,
 	DeleteMapping,
 	IngestionTab,
 	MoveIngestRules,
@@ -18,6 +20,7 @@ import {
 	RollIngestKey,
 	SaveQuickStartFramework,
 	ToggleIngestRule,
+	ToggleMapping,
 	TriageRecommendation,
 } from "./IngestionTab"
 import {
@@ -313,4 +316,113 @@ describe("Mapping dialog", () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
+})
+
+describe("Ingestion tab, from the Foldkit scene tests", () => {
+	it("a failed regenerate closes the dialog with an error toast", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ClickedRegenerateKey({ kind: "private" }))
+				expect(s.model.isRollOpen).toBe(true)
+				s.send(Msg.ClickedConfirmRoll()).expectExact(RollIngestKey)
+				s.resolve(RollIngestKey, Msg.FailedRoll({ error: "The API is down" }))
+				expect(argsOf(s)).toMatchObject({ type: "error", title: "Couldn't regenerate the key" })
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.isRollOpen).toBe(false)
+			}),
+		))
+
+	it("reveal toggles one key at a time", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ToggledKeyReveal({ kind: "public" }))
+				expect(s.model.revealedKeys).toEqual(["public"])
+				s.send(Msg.ToggledKeyReveal({ kind: "private" }))
+				s.send(Msg.ToggledKeyReveal({ kind: "public" }))
+				expect(s.model.revealedKeys).toEqual(["private"])
+			}),
+		))
+
+	it("a toggle flips the mapping once until its answer lands", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				const mapping = fx.attributeMapping()
+				s.send(Msg.ToggledMapping({ id: mapping.id })).expectExact(ToggleMapping)
+				expect(argsOf(s)).toEqual({ id: mapping.id, isEnabled: !mapping.enabled })
+				s.keepPending(ToggleMapping).send(Msg.ToggledMapping({ id: mapping.id }))
+				expect(s.pending).toHaveLength(1)
+				s.resolve(ToggleMapping, Msg.ToggledMappingDone({ id: mapping.id }))
+				s.resolve(RefreshIngestion, Component.noop)
+				expect(s.model.pendingMappings).toEqual([])
+			}),
+		))
+
+	it("delete asks first, then removes the rule and says so", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				if (FIRST === undefined) return yield* Effect.die("no fixture rule")
+				s.send(Msg.PickedRuleAction({ id: FIRST.id, value: "delete" })).expectNone()
+				expect(s.model.isRuleDeleteOpen).toBe(true)
+				s.send(Msg.ClickedConfirmRuleDelete()).expectExact(DeleteIngestRule)
+				expect(argsOf(s)).toEqual({ id: FIRST.id })
+				s.resolve(DeleteIngestRule, Msg.DeletedRule())
+				expect(s.model.isRuleDeleteOpen).toBe(false)
+				s.resolve(RefreshIngestion, Component.noop)
+				expect(argsOf(s)).toMatchObject({ type: "success", title: "Ingest rule deleted" })
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it.each([
+		["hosted Maple", true],
+		["a self-hosted install", false],
+	] as const)("%s offers PrivateLink only when hosted", async (_name, isHosted) => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(IngestionTab, { ...props(), isHosted })
+					s.loaded("overview", fx.overviewRows())
+					s.loaded("keys", fx.ingestKeys())
+					s.loaded("recommendations", [])
+					s.loaded("mappings", [])
+					s.loaded("rules", fx.ingestRules())
+					s.loaded("stats", fx.ingestRuleStats())
+					s.loaded("suggestions", fx.ingestRuleSuggestions(0))
+					s.loaded("quickStart", DEFAULT_QUICK_START_STATE)
+					const link = HtmlLocator.role("link", { name: "Request PrivateLink" })
+					if (isHosted) s.expect(link).toHaveAttribute("href", /^mailto:support@maple\.dev/)
+					else s.expect(link).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("with no rules, the templates link to a prefilled editor", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(IngestionTab, props())
+					s.loaded("overview", fx.overviewRows())
+					s.loaded("keys", fx.ingestKeys())
+					s.loaded("recommendations", [])
+					s.loaded("mappings", [])
+					s.loaded("rules", [])
+					s.loaded("stats", fx.ingestRuleStats())
+					s.loaded("suggestions", fx.ingestRuleSuggestions(0))
+					s.loaded("quickStart", DEFAULT_QUICK_START_STATE)
+					s.expect(HtmlLocator.role("link", { name: "Drop debug logs" })).toHaveAttribute(
+						"href",
+						"/settings/ingestion/rules/new?template=drop-debug-logs",
+					)
+					s.expect(
+						HtmlLocator.role("link", { name: "Redact emails and card numbers" }),
+					).toHaveAttribute("href", "/settings/ingestion/rules/new?template=redact-pii")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
 })
