@@ -3,6 +3,7 @@
  * the baseline tests draw the Foldkit view at it while that page still exists.
  */
 import { OrgId } from "@maple/domain"
+import * as FoldkitDialog from "@maple/views/ui/dialog"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Record as Rec, Result, Schema } from "effect"
 import type { PageContext } from "../../../../page/contract"
@@ -78,3 +79,21 @@ export const foldkitModelOf = (given: FoldkitGiven): Model => {
 	]
 	return Arr.reduce(messages, session, (model, message) => update(model, message, foldkitContext).model)
 }
+
+/** The Model with a connect start in flight and the shared disconnect dialog settled as `dialog` says. */
+export const withDetailState = (
+	model: Model,
+	options: Readonly<{ isStarting?: boolean; dialog?: "open" | "pending" }>,
+): Model => ({
+	...model,
+	connect: { ...model.connect, isStarting: options.isStarting === true },
+	// Settled open, as the kit's dialog baselines draw it: `ClickedDisconnect` would catch its opening
+	// transition (`data-starting-style`), a frame no one sees.
+	disconnect:
+		options.dialog === undefined
+			? model.disconnect
+			: {
+					dialog: FoldkitDialog.init("integration-disconnect", "alert-dialog", { isOpen: true }),
+					isPending: options.dialog === "pending",
+				},
+})
