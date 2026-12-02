@@ -406,6 +406,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/onboarding-screens",
+		title: "Onboarding screens",
+		description:
+			"The onboarding screens the root draws outside the shell (Effect UI) over fake requests, one at a time (`?item=`): unsubscribe, MCP and CLI consent (self-hosted and with the Clerk switcher), Clerk sign-in and sign-up, and the wrong-region notice.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/onboarding-checklist",
 		title: "Onboarding checklist",
 		description:
