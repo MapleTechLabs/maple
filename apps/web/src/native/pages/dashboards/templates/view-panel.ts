@@ -110,7 +110,7 @@ const previewSkeleton = (h: H) => {
 	const statHeight = `${MIN_HEIGHT.get("stat") ?? 0}px`
 	return h.div
 		.class("grid gap-2")
-		.style({ gridTemplateColumns: `repeat(${CANONICAL_COLS}, 1fr)` })
+		.attr("style", styleText({ gridTemplateColumns: `repeat(${CANONICAL_COLS}, 1fr)` }))
 		.children(
 			Arr.map([0, 1, 2], () =>
 				Skeleton(h, { className: "col-span-4 rounded-md", style: { height: statHeight } }),
