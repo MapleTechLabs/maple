@@ -18,6 +18,7 @@ import type { BillingTab } from "../billing/BillingTab"
 import type { AuditLogTab } from "../audit-log/AuditLogTab"
 import type { AiTab } from "../ai/AiTab"
 import type { RetentionTab } from "../retention/RetentionTab"
+import { SETUP_HEALTH_DESCRIPTION, type SetupHealthTab } from "../setup-health/SetupHealthTab"
 import { AUDIT_LOG_DESCRIPTION } from "../audit-log/view"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
@@ -34,6 +35,7 @@ export type SettingsTabs = Readonly<{
 	auditLog: typeof AuditLogTab
 	ai: typeof AiTab
 	retention: typeof RetentionTab
+	setupHealth: typeof SetupHealthTab
 }>
 
 export type TabContext = Readonly<{
@@ -61,6 +63,8 @@ export const tabDescription = <M>(
 			return MCP_DESCRIPTION
 		case "audit-log":
 			return AUDIT_LOG_DESCRIPTION
+		case "setup-health":
+			return SETUP_HEALTH_DESCRIPTION
 		default:
 			return undefined
 	}

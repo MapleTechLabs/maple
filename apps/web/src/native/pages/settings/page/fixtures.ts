@@ -134,7 +134,13 @@ import {
 	seededRetentionTab,
 	type SourceName,
 } from "../retention/RetentionTab"
-import type { V2RetentionPolicy } from "@maple/domain/http/v2"
+import type { V2RetentionPolicy, V2SetupAudit } from "@maple/domain/http/v2"
+import {
+	ReadSetupAudit,
+	RerunSetupAudit,
+	type SetupHealthTabModel,
+	seededSetupHealthTab,
+} from "../setup-health/SetupHealthTab"
 import { ReadAiTriageSettings, ReadOpenRouterKey } from "../../../queries/settings-ai"
 import type { AiTriageSettingsDocument, OpenRouterKeyDocument } from "@maple/domain/http"
 import {
@@ -176,6 +182,8 @@ export type SettingsAnswers = Readonly<{
 	/** The Retention tab's reads; each never answers unless given. */
 	retention?: Answer<V2RetentionPolicy> | undefined
 	retentionSources?: Answer<ReadonlyArray<SourceName>> | undefined
+	/** The setup audit; never answers unless given. */
+	setupAudit?: Answer<V2SetupAudit> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -310,6 +318,8 @@ const fixtureData = (answers: SettingsAnswers) =>
 		ListRetentionSources.toLayer(() => answers.retentionSources ?? Effect.never),
 		SaveRetention.toLayer(() => Effect.never),
 		RetryRetention.toLayer(() => Effect.void),
+		ReadSetupAudit.toLayer(() => answers.setupAudit ?? Effect.never),
+		RerunSetupAudit.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -345,6 +355,7 @@ export type SettingsSeeds = Readonly<{
 	auditLog?: Partial<AuditLogTabModel> | undefined
 	ai?: Partial<AiTabModel> | undefined
 	retention?: Partial<RetentionTabModel> | undefined
+	setupHealth?: Partial<SetupHealthTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -361,6 +372,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			auditLog: seededAuditLogTab(seeds.auditLog ?? {}),
 			ai: seededAiTab(seeds.ai ?? {}),
 			retention: seededRetentionTab(seeds.retention ?? {}),
+			setupHealth: seededSetupHealthTab(seeds.setupHealth ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

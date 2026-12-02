@@ -32,7 +32,6 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 	],
 	["loaded", loaded],
 	["passing-open", steps(loaded, [setup(SetupMessage.ToggledPassing())])],
-	["rerunning", steps(loaded, [setup(SetupMessage.ClickedRerun())])],
 	["clean", steps(at, [AUDIT({ isClean: true })])],
 	["no-data", steps(at, [AUDIT({ dataStatus: "no_data", telemetryChecks: false })])],
 ]

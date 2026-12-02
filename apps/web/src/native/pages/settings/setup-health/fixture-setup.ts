@@ -26,7 +26,7 @@ const check = (
 export const setupAudit = (
 	options: Readonly<{ dataStatus?: "ok" | "no_data"; isClean?: boolean; telemetryChecks?: boolean }> = {},
 ) =>
-	Schema.decodeSync(V2SetupAudit)({
+	Schema.decodeUnknownSync(V2SetupAudit)({
 		object: "setup_audit",
 		generated_at: "2026-11-20T11:00:00.000Z",
 		data_status: options.dataStatus ?? "ok",
