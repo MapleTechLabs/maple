@@ -5,6 +5,7 @@
  * (the Effect UI form of `page/kit/message-response`).
  */
 import type * as Markdown from "@foldkit/markdown"
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { IconButton } from "@maple/views/kit/IconButton"
@@ -280,7 +281,7 @@ export const MessageResponse = <M>(
 	className?: string,
 	actions?: CodeActions<M>,
 	overrides?: MdOverrides<M>,
-) =>
+): View.Content<M> =>
 	h.div
 		.class(cn(ROOT_CLASS, className))
 		.children(

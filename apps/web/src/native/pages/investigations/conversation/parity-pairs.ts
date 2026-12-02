@@ -2,10 +2,30 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The chat parity tests' helpers: a Foldkit view beside its port, compared as HTML. */
 import { effectUiHtml, firstDifference, foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Order, String as Str } from "effect"
 
 // Foldkit's Streamdown glyph also carried `size="14"`, which no SVG reads; the port drops it.
 const withoutGlyphSize = (html: string) => Str.replaceAll(' size="14"', "")(html)
+
+// Where lint moves a type or flex class into a kit option or stack, the class tokens come out in
+// another order; the browser reads a class attribute as a set, so tokens are compared sorted.
+const sortTokens = (classes: string): string =>
+	Arr.join(
+		Arr.sort(
+			Arr.filter(Str.split(" ")(classes), (token) => token !== ""),
+			Order.String,
+		),
+		" ",
+	)
+
+/** The markup with each class attribute's tokens sorted. */
+export const sortedClasses = (html: string): string =>
+	Arr.join(
+		Arr.map(Str.split(/class="([^"]*)"/)(html), (piece, index) =>
+			index % 2 === 1 ? `class="${sortTokens(piece)}"` : piece,
+		),
+		"",
+	)
 
 type Pair = readonly [Parameters<typeof foldkitHtml>[0], Parameters<typeof effectUiHtml>[0]]
 
@@ -17,7 +37,7 @@ export const differences = (pairs: ReadonlyArray<Pair>): Promise<ReadonlyArray<s
 	Promise.all(
 		Arr.map(pairs, async ([foldkit, effectUi]) => {
 			const [want, got] = await Promise.all([foldkitHtml(foldkit), effectUiHtml(effectUi)])
-			return firstDifference(withoutGlyphSize(want), got)
+			return firstDifference(sortedClasses(withoutGlyphSize(want)), sortedClasses(got))
 		}),
 	)
 

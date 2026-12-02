@@ -168,21 +168,19 @@ const createDashboard = <M>(h: Html.H<M>, obj: Input) => {
 			Icon(h, "PlusIcon", {
 				className: typographyClass({ tone: "muted", className: "size-3.5 shrink-0" }),
 			}),
-			h.div
-				.class("min-w-0 flex-1")
-				.children(
-					Typography(h, { size: "sm", weight: "medium", truncate: true, as: "div" }).children(name),
-					innerName !== undefined && innerName !== name
-						? [
-								Typography(h, {
-									size: "2xs",
-									tone: "muted",
-									truncate: true,
-									as: "div",
-								}).children("Inner title: ", innerName),
-							]
-						: [],
-				),
+			h.div.class("min-w-0 flex-1").children(
+				Typography(h, { size: "sm", weight: "medium", truncate: true, as: "div" }).children(name),
+				innerName !== undefined && innerName !== name
+					? [
+							Typography(h, {
+								size: "2xs",
+								tone: "muted",
+								truncate: true,
+								as: "div",
+							}).children("Inner title: ", innerName),
+						]
+					: [],
+			),
 		),
 		description === undefined
 			? []
@@ -286,23 +284,21 @@ const addWidget = <M>(h: Html.H<M>, obj: Input) => {
 				Icon(h, vizIcon(visualization), {
 					className: "size-4 shrink-0 text-muted-foreground",
 				}),
-				h.div
-					.class("min-w-0 flex-1")
-					.children(
-						Typography(h, { size: "xs", weight: "medium", truncate: true, as: "div" }).children(
-							asString(display?.title) ?? "Untitled widget",
-						),
-						endpoint === undefined
-							? []
-							: [
-									Typography(h, {
-										size: "2xs",
-										tone: "muted",
-										truncate: true,
-										as: "div",
-									}).children(endpoint),
-								],
+				h.div.class("min-w-0 flex-1").children(
+					Typography(h, { size: "xs", weight: "medium", truncate: true, as: "div" }).children(
+						asString(display?.title) ?? "Untitled widget",
 					),
+					endpoint === undefined
+						? []
+						: [
+								Typography(h, {
+									size: "2xs",
+									tone: "muted",
+									truncate: true,
+									as: "div",
+								}).children(endpoint),
+							],
+				),
 			),
 		),
 		HStack(h, { gap: "1.5", align: "stretch", wrap: true }).children(
@@ -398,9 +394,11 @@ const reorderWidgets = <M>(h: Html.H<M>, obj: Input) => {
 			: [
 					HStack(h, { gap: "1", align: "stretch", wrap: true }).children(
 						Arr.map(preview, (id) =>
-							InlineCode(h, { size: "3xs", tone: "muted", className: "px-1.5 py-0.5" }).children(
-								id,
-							),
+							InlineCode(h, {
+								size: "3xs",
+								tone: "muted",
+								className: "px-1.5 py-0.5",
+							}).children(id),
 						),
 						overflow > 0
 							? [

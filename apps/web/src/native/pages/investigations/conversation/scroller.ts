@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component, Mount } from "@effect/ui"
-import { Effect, Schema, Array as Arr, Option } from "effect"
+import { Mount } from "@effect/ui"
+import { Effect, Schema, Stream, Array as Arr, Option } from "effect"
 
 // The message scroller's scrolling half: open at the end and follow it; a new user turn is anchored
 // near the top (a spacer below the thread makes room) with 64 px of the previous turn peeking above,
@@ -232,21 +232,21 @@ export const attachJump = (element: Element, messageId: string): (() => void) =>
 	}
 }
 
+/** Runs `attach` for as long as the element lives, and reports nothing. */
 const scoped = (attach: () => () => void) =>
-	Effect.as(
+	Stream.callback<never>(() =>
 		Effect.acquireRelease(Effect.sync(attach), (release) => Effect.sync(release)),
-		Component.noop,
 	)
 
 /** On the `message-scroller` root; `focusMessageId` is a `?m=` permalink to open on. */
-export const MountMessageScroller = Mount.make(
+export const MountMessageScroller = Mount.makeStream(
 	"MountChatMessageScroller",
 	{ args: { focusMessageId: Schema.NullOr(Schema.String) } },
 	(element: Element, { focusMessageId }) => scoped(() => attachScroller(element, focusMessageId)),
 )
 
 /** On the jump button of a thread with a diagnosis turn. */
-export const MountJumpToMessage = Mount.make(
+export const MountJumpToMessage = Mount.makeStream(
 	"MountChatJumpToMessage",
 	{ args: { messageId: Schema.String } },
 	(element: Element, { messageId }) => scoped(() => attachJump(element, messageId)),
