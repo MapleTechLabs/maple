@@ -4,7 +4,7 @@
 import { Html } from "@effect/ui/html"
 import { Array as Arr, Option, String as Str } from "effect"
 import { orgRoleNoun, toOrgRole } from "./org-membership"
-import { findRole, type RoleEntry, rolesHref } from "../../../../page/settings/roles/roles"
+import { findRole, type RoleEntry, rolesHref } from "../roles/roles"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { ReadClerkOrganization, ReadOrganizationAdmins } from "../../../queries/settings-general"
 import { ListInvitations, ListMembers } from "../../../queries/settings-members"

@@ -29,14 +29,14 @@ import {
 	specOf,
 	joinList,
 	splitList,
-} from "./form"
-import { ingestionHref, ruleIdFromUrl } from "./hrefs"
+} from "../../../native/pages/settings/ingest-rule/form"
+import { ingestionHref, ruleIdFromUrl } from "../../../native/pages/settings/ingest-rule/hrefs"
 import { Message } from "./message"
 import { canManage, type Model } from "./model"
 import type { PreviewSignal } from "./preview"
 import { estimateKeyOf, estimateParamsOf } from "./estimate"
-import { draftFromSuggestion } from "./suggested"
-import { draftFromRule, isTemplateId, TEMPLATES } from "./templates"
+import { draftFromSuggestion } from "../../../native/pages/settings/ingest-rule/suggested"
+import { draftFromRule, isTemplateId, TEMPLATES } from "../../../native/pages/settings/ingest-rule/templates"
 
 type Return = PageReturn<Model, Message>
 type EditorRoute = Extract<AppRoute, { readonly _tag: "IngestRuleNew" | "IngestRule" }>

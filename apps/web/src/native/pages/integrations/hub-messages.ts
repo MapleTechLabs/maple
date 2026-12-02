@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The integrations hub's messages, and its one write: Try again on the failed status reads. */
 import { DataSourceKind } from "@maple/domain/data-sources"
+import { GithubInstallationSelection } from "@maple/domain/http"
 import { Command, UiSchema } from "@effect/ui"
 import { Array as Arr, Effect, Schema } from "effect"
 import { HubFilter } from "../../../page/integrations/catalog"
@@ -57,9 +58,28 @@ export const IntegrationsHubMessage = UiSchema.TaggedEnum({
 		provider: ConnectProvider,
 		status: Schema.String,
 		message: Schema.NullOr(Schema.String),
+		/** The accounts a GitHub authorization found, for the picker. */
+		github: Schema.optionalKey(GithubInstallationSelection),
 	},
 	/** Another tab finished a return whose popup lost its opener. */
-	ReceivedConnectRelay: { provider: ConnectProvider, status: Schema.String, message: Schema.String },
+	ReceivedConnectRelay: {
+		provider: ConnectProvider,
+		status: Schema.String,
+		message: Schema.String,
+		github: Schema.optionalKey(GithubInstallationSelection),
+	},
+	/**
+	 * Opens the GitHub App install page, not authorization: the picker's "Install on another GitHub
+	 * account".
+	 */
+	ClickedOpenGithubInstallPage: {},
+	/** A GitHub picker account's Connect, and its answer. */
+	ClickedSelectInstallation: { installationId: Schema.String },
+	CompletedSelectInstallation: {
+		state: Schema.String,
+		installationId: Schema.String,
+		failure: Schema.NullOr(LoadFailure),
+	},
 	/** The provider return this page was opened with, finished (`null`: there was none). */
 	CompletedOAuthReturn: { outcome: Schema.NullOr(OAuthReturnOutcome) },
 	ClickedDisconnect: {},

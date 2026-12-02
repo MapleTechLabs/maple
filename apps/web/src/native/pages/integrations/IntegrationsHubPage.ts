@@ -51,7 +51,12 @@ import { grantsOf, hasDataSourcesOf, keyedOf, statusesOf } from "./statuses"
 import { AsyncResult } from "effect/reactivity"
 import * as Flow from "./detail/connect-flow"
 import { ConnectWindow } from "./detail/connect-window"
-import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail/detail-commands"
+import {
+	CompleteOAuthReturn,
+	DisconnectIntegration,
+	SelectGithubInstallation,
+	TrackIntegration,
+} from "./detail/detail-commands"
 import {
 	commandsOf,
 	completeOAuthReturn,
@@ -60,6 +65,7 @@ import {
 	DetailHeader,
 } from "./detail/detail-page"
 import { providerCardLayers } from "./detail/provider-cards"
+import { cloudflareDisconnectKey } from "./providers/cloudflare-header"
 
 export const IntegrationsHubProps = nativePageProps({ search: IntegrationsSearch })
 
@@ -164,6 +170,23 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 			)
 			return $.evolve(step.state).run(...commandsOf(step.effects))
 		},
+		ClickedOpenGithubInstallPage: ($) => {
+			const step = Flow.clickedConnect(
+				$.model,
+				integrationOfSearch($.props.search.integration),
+				Policy.can(hubStateOf($.props, $.queries).grants, "integrations:manage"),
+				"install",
+			)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		ClickedSelectInstallation: ($, { installationId }) => {
+			const step = Flow.clickedInstallation($.model, installationId)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		CompletedSelectInstallation: ($, { state, installationId, failure }) => {
+			const step = Flow.completedInstallation($.model, state, installationId, failure)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
 		SucceededStartConnect: ($, { attempt }) => {
 			const step = Flow.succeededStart($.model, attempt)
 			return $.evolve(step.state).run(...commandsOf(step.effects))
@@ -188,12 +211,12 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 			const step = Flow.endedGrace($.model, attempt)
 			return $.evolve(step.state).run(...commandsOf(step.effects))
 		},
-		ReceivedConnectMessage: ($, { provider, status, message }) => {
-			const step = Flow.receivedCallback($.model, provider, status, message)
+		ReceivedConnectMessage: ($, { provider, status, message, github }) => {
+			const step = Flow.receivedCallback($.model, provider, status, message, github)
 			return $.evolve(step.state).run(...commandsOf(step.effects))
 		},
-		ReceivedConnectRelay: ($, { provider, status, message }) => {
-			const step = Flow.receivedRelay($.model, provider, status, message)
+		ReceivedConnectRelay: ($, { provider, status, message, github }) => {
+			const step = Flow.receivedRelay($.model, provider, status, message, github)
 			return $.evolve(step.state).run(...commandsOf(step.effects))
 		},
 		CompletedOAuthReturn: ($, { outcome }) => {
@@ -203,7 +226,12 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 		ClickedDisconnect: ($) => $.evolve(Flow.clickedDisconnect($.model).state),
 		ClosedDisconnect: ($) => $.evolve(Flow.closedDisconnect($.model).state),
 		ConfirmedDisconnect: ($) => {
-			const step = Flow.confirmedDisconnect($.model, integrationOfSearch($.props.search.integration))
+			const integration = integrationOfSearch($.props.search.integration)
+			const key =
+				integration === "cloudflare"
+					? cloudflareDisconnectKey(keyedOf($.queries.cloudflare))
+					: integration
+			const step = Flow.confirmedDisconnect($.model, key)
 			return $.evolve(step.state).run(...commandsOf(step.effects))
 		},
 		CompletedDisconnect: ($, { integration, failure }) => {
@@ -301,6 +329,7 @@ export const IntegrationsHubPage = IntegrationsHubPageNoDeps.pipe(
 		DisconnectIntegration.layer,
 		CompleteOAuthReturn.layer,
 		TrackIntegration.layer,
+		SelectGithubInstallation.layer,
 		...providerCardLayers,
 		...appRequestsLayer,
 	]),

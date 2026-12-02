@@ -14,8 +14,8 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Combobox from "@maple/views/ui/combobox"
-import { ActionType, StepKind, StepText, TextPart } from "./form"
-import { ImpactWindow } from "./impact"
+import { ActionType, StepKind, StepText, TextPart } from "../../../native/pages/settings/ingest-rule/form"
+import { ImpactWindow } from "../../../native/pages/settings/ingest-rule/impact"
 import { PreviewSignal, Samples } from "./preview"
 
 const outcome = <S extends Schema.Top>(success: S) => Schema.Result(success, LoadFailure)

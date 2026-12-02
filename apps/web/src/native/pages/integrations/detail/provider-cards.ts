@@ -9,12 +9,22 @@ import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
 import { mountChatCard } from "../providers/chat"
+import { mountCloudflareCard } from "../providers/cloudflare"
+import { CloudflareHeaderActions } from "../providers/cloudflare-header"
+import { cloudflareCardLayers } from "../providers/cloudflare-model"
 import { chatCardLayers } from "../providers/chat-commands"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
+import { mountGithubCard } from "../providers/github"
+import { githubCardLayers } from "../providers/github-model"
 import { mountRailwayCard, railwayCardLayers } from "../providers/railway"
 import { mountSupabaseCard, supabaseCardLayers } from "../providers/supabase"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
+import { mountPlanetscaleCard } from "../providers/planetscale"
+import { planetscaleCardLayers } from "../providers/planetscale-model"
 import { mountPrometheusCard } from "../providers/prometheus"
+import { mountVercelCard } from "../providers/vercel"
+import { SyncVercel, vercelHeaderSlots } from "../providers/vercel-header"
+import { vercelCardLayers } from "../providers/vercel-model"
 import { prometheusCardLayers } from "../providers/prometheus-model"
 import {
 	mountSearchConsoleCard,
@@ -23,7 +33,13 @@ import {
 	SaveSearchConsoleSites,
 } from "../providers/search-console"
 import { SearchConsoleSites } from "../../../queries/integrations"
-import type { ProviderCardEvent, ProviderCardProps } from "./provider-card"
+import type { Statuses } from "../../../../page/integrations/model"
+import { successOf } from "../../../../page/infra-integrations/kit/success-of"
+import type * as Policy from "@maple/domain/policy"
+import type { ShowToast } from "../../../app-requests"
+import type { RetryStatuses } from "../hub-messages"
+import type { HeaderSlots } from "./IntegrationHeader"
+import type { HeaderActionsInputs, ProviderCardEvent, ProviderCardProps } from "./provider-card"
 
 export const PROVIDER_CARDS = {
 	chat: mountChatCard,
@@ -34,6 +50,10 @@ export const PROVIDER_CARDS = {
 	supabase: mountSupabaseCard,
 	prometheus: mountPrometheusCard,
 	warpstream: mountPrometheusCard,
+	planetscale: mountPlanetscaleCard,
+	vercel: mountVercelCard,
+	github: mountGithubCard,
+	cloudflare: mountCloudflareCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -48,6 +68,11 @@ export const providerCardLayers = [
 	...railwayCardLayers,
 	...supabaseCardLayers,
 	...prometheusCardLayers,
+	...planetscaleCardLayers,
+	...vercelCardLayers,
+	SyncVercel.layer,
+	...githubCardLayers,
+	...cloudflareCardLayers,
 ] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
@@ -70,3 +95,40 @@ export const mountProviderCard = <M>(
 
 /** Whether the integration's card is ported. */
 export const isPorted = (integration: IntegrationId): boolean => Option.isSome(mountOf(integration))
+
+/** What the ported providers' header slots need provided (Vercel's Sync now). */
+export type ProviderHeaderServices = SyncVercel | ShowToast | RetryStatuses
+
+export type HeaderSlotInputs = Readonly<{
+	statuses: Statuses
+	nowMs: number
+	timeZone: string
+	grants: ReadonlyArray<Policy.Permission>
+}>
+
+/** A ported provider's own header slots (a status line, actions beside Connect); none for the rest. */
+export const providerHeaderSlots = <M>(
+	h: Html.H<M>,
+	integration: IntegrationId,
+	inputs: HeaderSlotInputs,
+): HeaderSlots<M, ProviderHeaderServices> =>
+	integration === "vercel"
+		? vercelHeaderSlots(h, { ...inputs, status: successOf(inputs.statuses.vercel.data) ?? null })
+		: {}
+
+/** A provider's own header actions while connected (Reconnect, Disconnect), by module id. */
+export const PROVIDER_HEADER_ACTIONS = {
+	cloudflare: <M>(h: Html.H<M>, inputs: HeaderActionsInputs<M>) =>
+		CloudflareHeaderActions(h, { ...inputs, status: inputs.statuses.cloudflare }),
+}
+
+/** The integration's header actions, or `None` when its provider has none. */
+export const headerActionsOf = <M>(
+	h: Html.H<M>,
+	integration: IntegrationId,
+	inputs: HeaderActionsInputs<M>,
+) =>
+	Option.map(
+		Arr.findFirst(Rec.toEntries(PROVIDER_HEADER_ACTIONS), ([id]) => id === moduleIdOf(integration)),
+		([, actions]) => actions(h, inputs),
+	)

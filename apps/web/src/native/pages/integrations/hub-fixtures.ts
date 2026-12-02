@@ -27,6 +27,14 @@ import {
 	SaveSearchConsoleSites,
 } from "./providers/search-console"
 import { SaveLinearFeatures } from "./providers/linear"
+import {
+	CloudflareUsage,
+	PrimeCloudflare,
+	RefreshCloudflareUsage,
+	SaveCloudflareFeatures,
+	SaveCloudflareZones,
+} from "./providers/cloudflare-model"
+import { LoadChartRuntime } from "../../queries/chart-env"
 import { IntegrationsHubDef, integrationsHubImpl } from "./IntegrationsHubPage"
 
 const answer = <A, E>(value: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>
@@ -71,6 +79,13 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		SaveSearchConsoleSites.toLayer(() => Effect.void),
 		PrimeSearchConsole.toLayer(() => Effect.void),
 		RetrySearchConsoleSites.toLayer(() => Effect.void),
+		// Cloudflare's usage never answers here (its card's own fixtures answer it); writes do nothing.
+		CloudflareUsage.toLayer(() => Effect.never),
+		RefreshCloudflareUsage.toLayer(() => Effect.void),
+		PrimeCloudflare.toLayer(() => Effect.succeed({ isConnected: true, isOk: true })),
+		SaveCloudflareZones.toLayer(() => Effect.void),
+		SaveCloudflareFeatures.toLayer(() => Effect.void),
+		LoadChartRuntime.toLayer(() => Effect.succeed({})),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */

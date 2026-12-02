@@ -7,9 +7,11 @@
  */
 import { UiSchema, type View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import { GithubInstallationSelection } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
 import { StatusName } from "../../../../page/integrations/message"
+import type { Statuses } from "../../../../page/integrations/model"
 import type { DisconnectState } from "./IntegrationCard"
 
 export const ProviderCardProps = Schema.Struct({
@@ -29,6 +31,17 @@ export const ProviderCardProps = Schema.Struct({
 	disconnect: Schema.Struct({ open: Schema.Boolean, isPending: Schema.Boolean }),
 	/** Successful connects of this provider seen by the page: a change is a fresh connection. */
 	connectedVersion: Schema.Number,
+	/** GitHub's account picker as the page holds it (absent: closed); only GitHub's card reads it. */
+	picker: Schema.optionalKey(
+		Schema.Struct({
+			selection: Schema.NullOr(GithubInstallationSelection),
+			selecting: Schema.NullOr(Schema.String),
+		}),
+	),
+	/** The page's popup attempt for this card's provider (0 when none): a new one is a connect start. */
+	connectAttempt: Schema.optionalKey(Schema.Number),
+	/** The attempt whose popup closed (0 when none): a change is a closed popup. */
+	closedAttempt: Schema.optionalKey(Schema.Number),
 })
 export type ProviderCardProps = typeof ProviderCardProps.Type
 
@@ -36,6 +49,10 @@ export type ProviderCardProps = typeof ProviderCardProps.Type
 export const ProviderCardEvents = UiSchema.TaggedEnum({
 	/** Connect or Reconnect: a new popup attempt. */
 	ClickedConnect: {},
+	/** GitHub: a new attempt on the App's install page instead of authorization. */
+	ClickedInstallApp: {},
+	/** GitHub: a picker account's Connect. */
+	ClickedSelectInstallation: { installationId: Schema.String },
 	/** Opens the shared disconnect dialog. */
 	ClickedDisconnect: {},
 	ClosedDisconnect: {},
@@ -70,3 +87,12 @@ export type ProviderCardMount<R> = <M>(
 	props: ProviderCardProps,
 	onEvent: (event: ProviderCardEvent) => M,
 ) => View.Content<M, R>
+
+/** What a provider's header actions read: the page's statuses, the connect start and the shared disconnect. */
+export type HeaderActionsInputs<M> = Readonly<{
+	statuses: Statuses
+	isStarting: boolean
+	onConnect: M
+	onDisconnect: M
+	disconnect: DisconnectState<M>
+}>

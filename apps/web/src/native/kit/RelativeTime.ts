@@ -36,3 +36,7 @@ export const ListRelativeTime = <M>(
 		className?: string | undefined
 	}>,
 ) => RelativeTime(h, options)
+
+/** A relative time in the quiet xs type, beside a row's other details. */
+export const MutedRelativeTime = <M>(h: Html.H<M>, options: Omit<RelativeTimeOptions, "className">) =>
+	RelativeTime(h, { ...options, className: "text-xs text-muted-foreground" })

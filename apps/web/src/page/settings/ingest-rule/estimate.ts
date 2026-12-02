@@ -1,6 +1,6 @@
 import { toV2IngestRuleAction, type V2IngestRulePreviewParams } from "@maple/domain/http/v2"
 import { Schema } from "effect"
-import { draftProblems, specOf, type Draft } from "./form"
+import { draftProblems, specOf, type Draft } from "../../../native/pages/settings/ingest-rule/form"
 
 // The 24 hour dry run: the draft's conditions counted over stored logs and spans by the API.
 

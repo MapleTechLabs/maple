@@ -15,10 +15,15 @@ import { Navigate, ShowToast } from "../../../app-requests"
 import { type IntegrationsHubMessage, IntegrationsHubMessage as Msg, RetryStatuses } from "../hub-messages"
 import type { DetailEffect, DetailState } from "./connect-flow"
 import { ConnectWindow, type PopupEvent } from "./connect-window"
-import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail-commands"
+import {
+	CompleteOAuthReturn,
+	DisconnectIntegration,
+	SelectGithubInstallation,
+	TrackIntegration,
+} from "./detail-commands"
 import { ConnectButton, IntegrationHeader } from "./IntegrationHeader"
 import { ProviderCardEvents, type ProviderCardEvent } from "./provider-card"
-import { mountProviderCard } from "./provider-cards"
+import { headerActionsOf, mountProviderCard, providerHeaderSlots } from "./provider-cards"
 
 type PageMsg = IntegrationsHubMessage
 type PageStream = Stream.Stream<PageMsg, never, ConnectWindow>
@@ -44,6 +49,17 @@ const commandOf = (effect: DetailEffect) => {
 						Msg.CompletedDisconnect({ integration: effect.integration, failure }),
 				}),
 			)
+		case "SelectInstallation": {
+			const { state, installationId } = effect
+			return SelectGithubInstallation.make({ state, installationId }).pipe(
+				Command.match({
+					onSuccess: () =>
+						Msg.CompletedSelectInstallation({ state, installationId, failure: null }),
+					onFailure: (failure) =>
+						Msg.CompletedSelectInstallation({ state, installationId, failure }),
+				}),
+			)
+		}
 	}
 }
 
@@ -112,6 +128,7 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 									provider: callback.provider,
 									status: callback.status,
 									message: callback.message,
+									...(callback.github !== undefined && { github: callback.github }),
 								}),
 							),
 						),
@@ -126,6 +143,7 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 							provider: relay.provider,
 							status: relay.status,
 							message: relay.message ?? "",
+							...(relay.github !== undefined && { github: relay.github }),
 						}),
 					),
 				),
@@ -138,6 +156,8 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 export const cardMessage = (event: ProviderCardEvent): PageMsg =>
 	ProviderCardEvents.match(event, {
 		ClickedConnect: () => Msg.ClickedConnect(),
+		ClickedInstallApp: () => Msg.ClickedOpenGithubInstallPage(),
+		ClickedSelectInstallation: ({ installationId }) => Msg.ClickedSelectInstallation({ installationId }),
 		ClickedDisconnect: () => Msg.ClickedDisconnect(),
 		ClosedDisconnect: () => Msg.ClosedDisconnect(),
 		ConfirmedDisconnect: () => Msg.ConfirmedDisconnect(),
@@ -156,19 +176,47 @@ export type DetailInputs = Readonly<{
 }>
 
 /** The integration's header, its Connect button among the header's controls. */
-export const DetailHeader = (h: Html.H<Msg>, inputs: DetailInputs) =>
-	IntegrationHeader(
+export const DetailHeader = (h: Html.H<Msg>, inputs: DetailInputs) => {
+	const slots = providerHeaderSlots(h, inputs.entry.id, inputs)
+	return IntegrationHeader(
 		h,
 		{ entry: inputs.entry, statuses: inputs.statuses, nowMs: inputs.nowMs, timeZone: inputs.timeZone },
 		{
+			...slots,
 			connect: ConnectButton(h, {
 				integration: inputs.entry.id,
 				grants: inputs.grants,
 				isStarting: inputs.state.connect.isStarting,
 				onConnect: Msg.ClickedConnect(),
 			}),
+			actions: Option.match(
+				headerActionsOf(h, inputs.entry.id, {
+					statuses: inputs.statuses,
+					isStarting: inputs.state.connect.isStarting,
+					onConnect: Msg.ClickedConnect(),
+					onDisconnect: Msg.ClickedDisconnect(),
+					disconnect: {
+						...inputs.state.disconnect,
+						onClose: Msg.ClosedDisconnect(),
+						onConfirm: Msg.ConfirmedDisconnect(),
+					},
+				}),
+				// A provider with its own header slots (Vercel's Sync now) keeps its actions.
+				{ onNone: () => slots.actions, onSome: (actions) => [actions] },
+			),
 		},
 	)
+}
+
+/** The page's popup attempt for `integration`, and the attempt whose popup closed. */
+export const attemptOf = (state: DetailState, integration: string) => {
+	const active = state.connect.active
+	const isOwn = active !== null && active.provider === integration
+	return {
+		connectAttempt: isOwn ? active.attempt : 0,
+		closedAttempt: isOwn && state.connect.isClosed ? active.attempt : 0,
+	}
+}
 
 /** The integration's own card under the header; nothing while its provider is not ported. */
 export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
@@ -186,6 +234,8 @@ export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
 				isAttemptOut: inputs.state.connect.active?.provider === inputs.entry.id,
 				disconnect: inputs.state.disconnect,
 				connectedVersion: inputs.state.connected[inputs.entry.id] ?? 0,
+				picker: inputs.state.picker,
+				...attemptOf(inputs.state, inputs.entry.id),
 			},
 			cardMessage,
 		),

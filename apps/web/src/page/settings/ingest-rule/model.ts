@@ -5,8 +5,8 @@ import { Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Combobox from "@maple/views/ui/combobox"
-import { Draft } from "./form"
-import { ImpactWindow } from "./impact"
+import { Draft } from "../../../native/pages/settings/ingest-rule/form"
+import { ImpactWindow } from "../../../native/pages/settings/ingest-rule/impact"
 import { PreviewSignal, Samples } from "./preview"
 
 // `/settings/ingestion/rules/new` and `/settings/ingestion/rules/:id`: the rule editor and its preview.

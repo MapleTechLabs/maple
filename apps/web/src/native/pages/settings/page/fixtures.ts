@@ -49,7 +49,7 @@ import {
 } from "../../../queries/settings-members"
 import { ListOrgRoles, ListRoleHolders } from "../../../queries/settings-roles"
 import type { RoleMembersResponse } from "@maple/domain/http"
-import { roleList } from "../../../../page/settings/roles/test-roles"
+import { roleList } from "../roles/test-roles"
 import {
 	InviteMember,
 	RemoveMember,

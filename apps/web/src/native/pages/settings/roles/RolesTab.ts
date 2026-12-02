@@ -4,7 +4,7 @@
 import * as Policy from "@maple/domain/policy"
 import { Html } from "@effect/ui/html"
 import { Option, String as Str } from "effect"
-import { findRole, type RoleEntry, roleHref } from "../../../../page/settings/roles/roles"
+import { findRole, type RoleEntry, roleHref } from "./roles"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { ListOrgRoles, ListRoleHolders } from "../../../queries/settings-roles"
 import { CreateRole, DeleteRole, RetryRoles } from "./commands"
