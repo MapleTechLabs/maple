@@ -44,11 +44,24 @@ export const SERVICE: RailwayServiceRow = {
 
 const OTHER: RailwayServiceRow = { ...SERVICE, serviceId: "svc_web", serviceName: "web" }
 
-const minute = (index: number) =>
-	`2026-10-01 ${String(6 + Math.floor(index / 12)).padStart(2, "0")}:${String((index % 12) * 5).padStart(2, "0")}:00`
+/** Half-hour buckets across the default 6h window. */
+const BUCKETS = [
+	"2026-10-01 06:00:00",
+	"2026-10-01 06:30:00",
+	"2026-10-01 07:00:00",
+	"2026-10-01 07:30:00",
+	"2026-10-01 08:00:00",
+	"2026-10-01 08:30:00",
+	"2026-10-01 09:00:00",
+	"2026-10-01 09:30:00",
+	"2026-10-01 10:00:00",
+	"2026-10-01 10:30:00",
+	"2026-10-01 11:00:00",
+	"2026-10-01 11:30:00",
+]
 
 export const SERIES: ReadonlyArray<RailwayServiceTimeseriesRow> = Arr.makeBy(12, (index) => ({
-	bucket: minute(index * 6),
+	bucket: BUCKETS[index] ?? "",
 	cpuAvg: 1 + (index % 4) * 0.25,
 	cpuMax: 2 + (index % 3) * 0.5,
 	cpuLimit: 8,
@@ -83,7 +96,10 @@ export const SERVICE_STATES: ReadonlyArray<readonly [string, ServiceAnswers]> = 
 	["loaded", LOADED],
 	["charts-loading", { ...LOADED, chartEnv: false }],
 	["untraced", { ...LOADED, traced: ok(traced("web")) }],
-	["traced-loading", { ...LOADED, traced: undefined }],
+	[
+		"traced-loading",
+		{ search: SEARCH, services: ok([SERVICE, OTHER]), series: ok(SERIES), chartEnv: true },
+	],
 	["no-row", { ...LOADED, services: ok([OTHER]) }],
 	["no-limits", { ...LOADED, services: ok([{ ...SERVICE, cpuLimit: 0, memoryLimit: 0 }]) }],
 	["unnamed", { ...LOADED, services: ok([{ ...SERVICE, serviceName: "" }]) }],

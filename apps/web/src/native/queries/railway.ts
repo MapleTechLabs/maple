@@ -7,7 +7,9 @@
 import { Command, Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getRailwayServices, getRailwayServiceTimeseries } from "@maple/web-data/warehouse/railway-infra"
-import { Effect, Schema } from "effect"
+import { getServiceOverview } from "@maple/web-data/warehouse/services"
+import { Array as Arr, Effect, Schema } from "effect"
+import { TracedService } from "../../page/infra-integrations/kit/traced"
 import { RailwayServiceRow, RailwayServiceTimeseriesRow } from "../../page/infra-integrations/railway/model"
 import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead } from "./warehouse"
@@ -64,6 +66,28 @@ export class ReadRailwaySeries extends Query.Service<ReadRailwaySeries>()("maple
 					data: { startTime, endTime, environmentId, serviceId, bucketSeconds },
 				}),
 				(response) => response.buckets,
+			),
+		),
+	)
+}
+
+/** The window's traced services: the one named like a resource is its "traced as". */
+export class ListTracedServices extends Query.Service<ListTracedServices>()("maple/ListTracedServices", {
+	args: WindowFields,
+	success: Schema.Array(TracedService),
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [RailwayTag],
+}) {
+	static readonly layer = this.toLayer(({ startTime, endTime }) =>
+		warehouseRead(
+			Effect.map(getServiceOverview({ data: { startTime, endTime } }), (response) =>
+				Arr.map(response.data, (row) => ({
+					serviceName: row.serviceName,
+					errorRate: row.errorRate,
+					throughput: row.throughput,
+					p95LatencyMs: row.p95LatencyMs,
+				})),
 			),
 		),
 	)
