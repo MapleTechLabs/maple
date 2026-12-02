@@ -99,7 +99,7 @@ export const RevealedToken = (h: H, c: Ctx) =>
 
 const NextStep = <C extends View.Children<Msg>>(
 	h: H,
-	options: Readonly<{ title: string; description: string; actions: C; extra?: View.Content<Msg> }>,
+	options: Readonly<{ title: string; description: string; actions: C; extra?: View.Content<Msg> | false }>,
 ) =>
 	Panel(h, {}).children(
 		VStack(h, { gap: "3", className: "p-4" }).children(

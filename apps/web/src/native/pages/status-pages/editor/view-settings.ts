@@ -310,7 +310,7 @@ const sectionBody = (h: H, c: Ctx, page: V2StatusPage, form: SettingsForm, secti
 		case "advanced":
 			return [
 				// Break-glass posts at the public address, which an internal page does not answer on.
-				page.visibility !== "internal" && BreakGlassSection(h, c, page),
+				...(page.visibility === "internal" ? [] : [BreakGlassSection(h, c, page)]),
 				JsonSection(h, c),
 				DeleteSection(h, c),
 			]
@@ -413,7 +413,7 @@ export const SettingsView = (h: H, c: Ctx, page: V2StatusPage, section: Section)
 	const form = Option.getOrElse(settingsOf(c), () => settingsFormOf(page))
 	return VStack(h, { className: "min-w-0 max-w-3xl" }).children(
 		SettingsSections(h, [
-			!canManage(c) && AdminOnlyNote(h, [denialReason("status_pages:edit")]),
+			...(canManage(c) ? [] : [AdminOnlyNote(h, [denialReason("status_pages:edit")])]),
 			...sectionBody(h, c, page, form, section),
 		]),
 		c.model.settingsFailure !== null &&

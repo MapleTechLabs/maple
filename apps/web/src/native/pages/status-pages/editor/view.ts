@@ -244,7 +244,8 @@ const Loaded = (h: H, c: Ctx, page: V2StatusPage) => {
 							? Badge(h, { variant: COMPONENT_STATUS_TONE[overall] }).children(
 									COMPONENT_STATUS_LABEL[overall],
 								)
-							: undefined,
+							: // An empty adornment, as the Foldkit page drew it: the title keeps its badge layout.
+								h.text(""),
 					meta: [
 						HStack(h, {
 							align: "center",

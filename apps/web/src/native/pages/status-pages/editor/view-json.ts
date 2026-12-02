@@ -175,7 +175,7 @@ const EditView = (h: H, c: Ctx, draft: string) => {
 
 export const JsonTab = (h: H, c: Ctx) =>
 	Option.match(configOf(c), {
-		onNone: () => null,
+		onNone: () => h.text(""),
 		onSome: (current) =>
 			VStack(h, { gap: "4", className: "max-w-4xl" }).children(
 				Intro(h),
