@@ -174,7 +174,13 @@ const COLUMNS = {
 	ec2: [
 		cpu,
 		cpuTrend,
-		{ label: "Network in", width: "w-24", align: "right", hidden: "hidden lg:flex", cell: bytesCell("networkIn") },
+		{
+			label: "Network in",
+			width: "w-24",
+			align: "right",
+			hidden: "hidden lg:flex",
+			cell: bytesCell("networkIn"),
+		},
 		{
 			label: "Network out",
 			width: "w-24",
@@ -202,7 +208,12 @@ const COLUMNS = {
 			width: "w-36",
 			cell: (h, view, context) => sparkCell(h, view, context, perMinuteText(view, "requests", context)),
 		},
-		{ label: "5xx", width: "w-20", align: "right", cell: (h, view) => rateCell(h, lb5xxRate(view.readings)) },
+		{
+			label: "5xx",
+			width: "w-20",
+			align: "right",
+			cell: (h, view) => rateCell(h, lb5xxRate(view.readings)),
+		},
 		{
 			label: "Avg response",
 			width: "w-24",
@@ -322,7 +333,12 @@ const NAME_WIDTH = "w-0 min-w-48 max-w-[480px] flex-[999_1_0%]"
 const heads = <M>(h: Html.H<M>, kind: AwsInfraKindId, nameLabel: string, showTraced = true) => [
 	ColumnHead(h, { label: nameLabel, width: NAME_WIDTH }),
 	...Arr.map(columnsOf(kind, showTraced), (column) =>
-		ColumnHead(h, { label: column.label, width: column.width, align: column.align, hidden: column.hidden }),
+		ColumnHead(h, {
+			label: column.label,
+			width: column.width,
+			align: column.align,
+			hidden: column.hidden,
+		}),
 	),
 ]
 
@@ -381,7 +397,9 @@ const row = <M>(h: Html.H<M>, view: ResourceView, context: TableContext, showTra
 										: "text-muted-foreground",
 							),
 						)
-						.children(view.reason === null ? subline(view) : joinDot([subline(view), view.reason])),
+						.children(
+							view.reason === null ? subline(view) : joinDot([subline(view), view.reason]),
+						),
 				),
 			),
 			...Arr.map(columnsOf(view.kind, showTraced), (column) =>
@@ -416,6 +434,8 @@ export const AwsTable = <M>(h: Html.H<M>, options: AwsTableOptions) => {
 				table,
 				h.p
 					.class("px-4 pt-2 font-prose text-xs text-muted-foreground")
-					.children(`None of these ${pluralize(2, AWS_INFRA_KINDS[options.kind].noun)} are traced yet.`),
+					.children(
+						`None of these ${pluralize(2, AWS_INFRA_KINDS[options.kind].noun)} are traced yet.`,
+					),
 			)
 }

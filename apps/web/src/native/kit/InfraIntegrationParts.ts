@@ -9,7 +9,14 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { type ButtonOptions, LinkButton } from "@maple/views/kit/Button"
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { DocsLink } from "@maple/views/kit/DocsLink"

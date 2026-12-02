@@ -14,12 +14,7 @@ import {
 } from "@maple/web-data/warehouse/aws-infra"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { Array as Arr, Effect, Schema } from "effect"
-import {
-	BucketPoint,
-	FleetRead,
-	KindId,
-	SparkRead,
-} from "../../page/infra-integrations/aws/data"
+import { BucketPoint, FleetRead, KindId, SparkRead } from "../../page/infra-integrations/aws/data"
 import { TracedService } from "../../page/infra-integrations/kit/traced"
 import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead } from "./warehouse"
@@ -128,15 +123,12 @@ export class ReadTracedServices extends Query.Service<ReadTracedServices>()("map
 	static readonly layer = this.toLayer(({ startTime, endTime }) =>
 		warehouseRead(
 			Effect.map(getServiceOverview({ data: { startTime, endTime } }), (response) =>
-				Arr.map(
-					response.data,
-					(row): TracedService => ({
-						serviceName: row.serviceName,
-						errorRate: row.errorRate,
-						throughput: row.throughput,
-						p95LatencyMs: row.p95LatencyMs,
-					}),
-				),
+				Arr.map(response.data, (row): TracedService => ({
+					serviceName: row.serviceName,
+					errorRate: row.errorRate,
+					throughput: row.throughput,
+					p95LatencyMs: row.p95LatencyMs,
+				})),
 			),
 		),
 	)
