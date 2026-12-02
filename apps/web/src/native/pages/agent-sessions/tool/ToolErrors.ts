@@ -24,6 +24,7 @@ import { Array as Arr, String as Str } from "effect"
 import { type SortState, sortRows } from "../../../../page/kit/table-sort"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -210,7 +211,7 @@ const loadingRows = (h: H): ReadonlyArray<View.Content<Message>> =>
 			className: "h-[38px] border-b border-border-subtle px-2.5 last:border-0",
 		})
 			.key(String(width))
-			.style({ opacity: String(1 - index * 0.2) })
+			.attr("style", styleText({ opacity: String(1 - index * 0.2) }))
 			.children(
 				h.span.class(columnClass({ min: "0" })).children(
 					Skeleton(h, {

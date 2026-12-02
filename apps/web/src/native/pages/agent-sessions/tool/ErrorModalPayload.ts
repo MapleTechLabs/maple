@@ -15,6 +15,7 @@ import { type ModalState as Model, type ToolErrorOccurrenceRow } from "./modal-d
 import { ToolMessage as Message } from "./messages"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import { styleText } from "@maple/views/kit/style-text"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -56,7 +57,7 @@ const notRecorded = (h: H, what: "arguments" | "result") =>
 const payloadLineView = (h: H, line: PayloadLine) =>
 	h.div
 		.class(cn("pr-3.5", line.highlight && "border-l-2 border-l-severity-error bg-severity-error-a2"))
-		.style({ paddingLeft: `${14 + line.depth * 16 - (line.highlight ? 2 : 0)}px` })
+		.attr("style", styleText({ "padding-left": `${14 + line.depth * 16 - (line.highlight ? 2 : 0)}px` }))
 		.children(
 			line.missingKey !== undefined
 				? HStack(h, {

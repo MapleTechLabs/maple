@@ -31,6 +31,21 @@ import {
 	type TotalsResult,
 } from "../../queries/agent-tools"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
+import {
+	type DetailArgs,
+	type ErrorDetail,
+	type ErrorsArgs,
+	GetAiToolCurrentTotals,
+	GetAiToolErrorDetail,
+	GetAiToolErrors,
+	GetAiToolErrorSamples,
+	GetAiToolSessions,
+	type SamplesArgs,
+	type SamplesPage,
+	type SessionsArgs,
+	type ToolErrors,
+	type ToolSessions,
+} from "../../queries/agent-tool"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { RefreshAgentSessions } from "./Parts"
 
@@ -45,6 +60,11 @@ export type AgentAnswers = Readonly<{
 	toolBreakdowns?: Answer<SelectionArgs, Breakdowns> | undefined
 	facets?: Answer<FacetsArgs, Facets> | undefined
 	presence?: Answer<{ orgId: string }, SignalPresences> | undefined
+	toolCurrentTotals?: Answer<SelectionArgs, TotalsResult> | undefined
+	toolErrors?: Answer<ErrorsArgs, ToolErrors> | undefined
+	toolSessions?: Answer<SessionsArgs, ToolSessions> | undefined
+	errorDetail?: Answer<DetailArgs, ErrorDetail> | undefined
+	errorSamples?: Answer<SamplesArgs, SamplesPage> | undefined
 	/** The chart chunk and theme colours have loaded; absent keeps them loading. */
 	isChartReady?: boolean | undefined
 }>
@@ -69,6 +89,11 @@ const agentData = (answers: AgentAnswers) =>
 		GetAiToolBreakdowns.toLayer(answers.toolBreakdowns ?? pending),
 		GetAgentFacets.toLayer(answers.facets ?? pending),
 		ReadAgentPresence.toLayer(answers.presence ?? pending),
+		GetAiToolCurrentTotals.toLayer(answers.toolCurrentTotals ?? pending),
+		GetAiToolErrors.toLayer(answers.toolErrors ?? pending),
+		GetAiToolSessions.toLayer(answers.toolSessions ?? pending),
+		GetAiToolErrorDetail.toLayer(answers.errorDetail ?? pending),
+		GetAiToolErrorSamples.toLayer(answers.errorSamples ?? pending),
 		LoadChartRuntime.toLayer(() => (answers.isChartReady === true ? Effect.succeed({}) : Effect.never)),
 		ReadThemeColors.toLayer(() => (answers.isChartReady === true ? Stream.make({}) : Stream.never)),
 		RefreshAgentSessions.toLayer(() => Effect.void),
