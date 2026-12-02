@@ -14,6 +14,8 @@ import { AccountSectionSkeleton, AdminOnlyNotice, NoOrganization } from "./Accou
 import { DangerRow, DangerZone } from "./DangerZone"
 import { ImageDropzone, type ImageDropzoneOptions, TypeToConfirmField } from "./ImageDropzone"
 import { SaveBar } from "./SaveBar"
+import { MeaningBadge, StatusBadge } from "./StatusBadge"
+import { meaningBadge, statusBadge } from "../../page/kit/status-badge"
 
 describe("save bar parity", () => {
 	const cases: ReadonlyArray<Omit<SaveBarOptions<string>, "onDiscard" | "onSave">> = [
@@ -158,4 +160,31 @@ describe("account skeleton and notices parity", () => {
 			),
 		).toBeNull()
 	})
+})
+
+describe("status badge parity", () => {
+	it.each(["active", "expiring", "revoked", "expired", "unverified", "needs-attention"] as const)(
+		"%s",
+		async (status) => {
+			expect(
+				await parityDifference(
+					(h) =>
+						h.div(
+							[],
+							[
+								statusBadge(h, status),
+								statusBadge(h, status, { size: "sm", label: "In 3 days", className: "ml-1" }),
+								meaningBadge(h, "broken", "Gone", { size: "sm" }),
+							],
+						),
+					(h) =>
+						h.div.children(
+							StatusBadge(h, status),
+							StatusBadge(h, status, { size: "sm", label: "In 3 days", className: "ml-1" }),
+							MeaningBadge(h, "broken", "Gone", { size: "sm" }),
+						),
+				),
+			).toBeNull()
+		},
+	)
 })

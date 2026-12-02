@@ -5,7 +5,7 @@ import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Component } from "@effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Stream } from "effect"
 import type { SettingsSearch } from "../../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
@@ -33,7 +33,11 @@ import {
 import { seededGeneralTab } from "../general/GeneralTab"
 import type { GeneralTabModel } from "../general/model"
 import { CreateApiKey } from "../keys/create-key"
+import { RevokeApiKey, seededKeysTab } from "../keys/KeysTab"
+import type { KeysTabModel } from "../keys/model"
+import { RollApiKey } from "../keys/RollKeyDialog"
 import { McpTab, RevokeMcpConnection } from "../mcp/McpTab"
+import { ApiKeyRows, type LiveApiKeys } from "../../../queries/settings-keys"
 import { makeSettingsPage, type SettingsPageModel } from "./SettingsPage"
 
 export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
@@ -46,6 +50,8 @@ export type SettingsAnswers = Readonly<{
 	customer?: Answer<BillingCustomer> | undefined
 	org?: Answer<OrgInfo | null> | undefined
 	admins?: Answer<AdminsInfo> | undefined
+	/** The live keys; `null` never answers (still syncing). */
+	keys?: LiveApiKeys | null | undefined
 }>
 
 export const sessionOf = (grants: ReadonlyArray<Policy.Permission>): SettingsSession => ({
@@ -76,6 +82,13 @@ const fixtureData = (answers: SettingsAnswers) =>
 		ListMcpTools.toLayer(() => Effect.succeed([])),
 		RevokeMcpConnection.toLayer(() => Effect.never),
 		CreateApiKey.toLayer(() => Effect.never),
+		ApiKeyRows.toLayer(() =>
+			answers.keys === null
+				? Stream.never
+				: Stream.make(answers.keys ?? { _tag: "Rows" as const, rows: [] }),
+		),
+		RevokeApiKey.toLayer(() => Effect.never),
+		RollApiKey.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -102,12 +115,17 @@ export const settingsFixtureProps = (
 export type SettingsSeeds = Readonly<{
 	page?: Partial<SettingsPageModel> | undefined
 	general?: Partial<GeneralTabModel> | undefined
+	keys?: Partial<KeysTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
 export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 	makeSettingsPage(
-		{ general: seededGeneralTab(seeds.general ?? {}), mcp: McpTab },
+		{
+			general: seededGeneralTab(seeds.general ?? {}),
+			keys: seededKeysTab(seeds.keys ?? {}),
+			mcp: McpTab,
+		},
 		SETTINGS_NOW,
 		seeds.page,
 	)

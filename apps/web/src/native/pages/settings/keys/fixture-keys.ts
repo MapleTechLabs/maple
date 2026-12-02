@@ -17,7 +17,7 @@ const key = (
 		revoked: boolean
 		last_used_at: string | null
 		expires_at: string | null
-		created_by: string | null
+		created_by: string
 		created_by_email: string | null
 	}>,
 ): V2ApiKey =>

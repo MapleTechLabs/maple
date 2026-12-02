@@ -4,6 +4,8 @@
 import { Command, Component, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Clock, Effect, Schema, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { CreatableApiKeyKind } from "@maple/domain/http"
 import { SettingsSearch, SettingsTab } from "../../../../route/search"
 import { AppRoute, hrefOf } from "../../../../route"
 import { settingsTabLabels, visibleSections } from "../../../../page/settings/nav"
@@ -15,6 +17,9 @@ import { NavShell } from "../../../kit/NavShell"
 import type { PageRails } from "../../../outbox"
 import { ReadSettingsCustomer, ReadSettingsSession } from "../../../queries/settings-session"
 import { GeneralTab, generalTabLayers } from "../general/GeneralTab"
+import { KeysHeaderActions } from "../keys/header"
+import { KeysTab, keysTabLayers } from "../keys/KeysTab"
+import { canCreateApiKey } from "../keys/model"
 import { McpTab, mcpTabLayers } from "../mcp/McpTab"
 import {
 	activeTabOf,
@@ -22,12 +27,13 @@ import {
 	grantsOf,
 	isKnownMember,
 	isEmpty,
+	isRoleUnknown,
 	isSettingsLoading,
 	pageNoteOf,
 	type SettingsReads,
 	visibilityOf,
 } from "./state"
-import { tabActions, tabDescription, type SettingsTabs } from "./tabs"
+import { tabDescription, type SettingsTabs } from "./tabs"
 import { LoadingBody, LoadingTitle, LockedDataPlatform, NoSettings, PageNoteAlert } from "./view"
 
 export const SettingsPageProps = nativePageProps({ search: SettingsSearch })
@@ -38,6 +44,8 @@ export const SettingsPageModel = Schema.Struct({
 	nowMs: Schema.Number,
 	/** A `?tab=` deep link the viewer could not open; its note outlives the URL rewrite. */
 	deniedTab: Schema.NullOr(SettingsTab),
+	/** The Keys tab's create dialog, opened from the header's button: its kind while open. */
+	keysCreate: Schema.NullOr(CreatableApiKeyKind),
 })
 export type SettingsPageModel = typeof SettingsPageModel.Type
 
@@ -47,6 +55,9 @@ export const SettingsPageMessage = UiSchema.TaggedEnum({
 	/** The URL names a tab the viewer cannot open, now that the nav can tell. */
 	DeniedTab: { tab: SettingsTab },
 	ClosedRailSheet: {},
+	ClickedCreateKey: {},
+	PickedCreateKeyKind: { kind: CreatableApiKeyKind },
+	ClosedKeysCreate: {},
 })
 export type SettingsPageMessage = typeof SettingsPageMessage.Type
 
@@ -97,7 +108,10 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			customer: { query: ReadSettingsCustomer, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		},
 	}).make({
-		init: ($) => $.set({ nowMs: entryNowMs, deniedTab: null, ...seed }).run(ReadSettingsClock.make({})),
+		init: ($) =>
+			$.set({ nowMs: entryNowMs, deniedTab: null, keysCreate: null, ...seed }).run(
+				ReadSettingsClock.make({}),
+			),
 		update: {
 			ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 			ClickedTab: ($, { tab }) =>
@@ -116,6 +130,12 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 				)
 			},
 			ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
+			ClickedCreateKey: ($) =>
+				$.evolve({
+					keysCreate: canCreateApiKey({ grants: grantsOf(readsOf($)) }) ? "standard" : "mcp",
+				}),
+			PickedCreateKeyKind: ($, { kind }) => $.evolve({ keysCreate: kind }),
+			ClosedKeysCreate: ($) => $.evolve({ keysCreate: null }),
 		},
 		subscriptions: ($) => {
 			const reads = readsOf($)
@@ -169,14 +189,41 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 									},
 								}),
 							)
-						: // Not yet on Effect UI: the page is registered only once every tab is.
-							undefined
+						: active === "keys"
+							? h.keepAlive((s) =>
+									tabs.keys(s, {
+										key: "keys",
+										props: {
+											orgId,
+											grants,
+											userId: AsyncResult.isSuccess(reads.session)
+												? reads.session.value.userId
+												: null,
+											nowMs: model.nowMs,
+											timeZone: h.props.context.timeZone,
+											createKind: model.keysCreate,
+										},
+										onEmit: {
+											ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate(),
+										},
+									}),
+								)
+							: // Not yet on Effect UI: the page is registered only once every tab is.
+								undefined
 			return DashboardPage(
 				h,
 				{
 					title: isBare ? undefined : settingsTabLabels[active],
 					description: isBare ? undefined : tabDescription(ctx, active),
-					actions: isBare ? undefined : tabActions(ctx, active),
+					actions:
+						isBare || active !== "keys"
+							? undefined
+							: KeysHeaderActions(h, {
+									grants,
+									isRoleUnknown: isRoleUnknown(reads),
+									onCreate: SettingsPageMessage.ClickedCreateKey(),
+									onPickKind: (kind) => SettingsPageMessage.PickedCreateKeyKind({ kind }),
+								}),
 					width: "settings",
 					titleContent: isLoading ? LoadingTitle(h) : undefined,
 					filtersLabel: "Settings",
@@ -198,7 +245,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 		},
 	})
 
-export const SETTINGS_TABS: SettingsTabs = { general: GeneralTab, mcp: McpTab }
+export const SETTINGS_TABS: SettingsTabs = { general: GeneralTab, keys: KeysTab, mcp: McpTab }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
 
@@ -207,6 +254,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		ReadSettingsSession.layer,
 		ReadSettingsCustomer.layer,
 		...generalTabLayers,
+		...keysTabLayers,
 		...mcpTabLayers,
 		...appRequestsLayer,
 	]),
