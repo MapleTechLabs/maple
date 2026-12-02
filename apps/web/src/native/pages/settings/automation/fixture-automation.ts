@@ -12,7 +12,7 @@ const SLACK = "8f3a1c2e-5b7d-4e9f-a1c3-2d4e6f8a0b1c"
 const EMAIL = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
 
 export const escalationPolicy = (enabled = true) =>
-	Schema.decodeUnknownSync(IssueEscalationPolicyDocument)({
+	Schema.decodeSync(IssueEscalationPolicyDocument)({
 		enabled,
 		rules: [
 			{ severity: "critical", destinationIds: [SLACK, EMAIL] },
@@ -79,7 +79,7 @@ export const escalationAttempts = (count = 2) =>
 	})
 
 export const escalationDecision = () =>
-	Schema.decodeUnknownSync(EscalationPolicyEvaluationDocument)({
+	Schema.decodeSync(EscalationPolicyEvaluationDocument)({
 		outcome: "route",
 		destinationIds: [SLACK],
 		skipReason: null,

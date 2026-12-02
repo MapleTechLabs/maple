@@ -11,7 +11,7 @@ import {
 	DailySpendResponse,
 } from "@maple/domain/http"
 import { OrgId } from "@maple/domain"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 
 const DAY = 86_400_000
 /** The cycle around the settings fixtures' clock (2026-11-20 12:00 UTC). */
@@ -34,8 +34,8 @@ export const billingPlans = () =>
 		},
 	])
 
-export const paidCustomer = (caps: ReadonlyArray<{ featureId: string; overageLimit: number }> = []) =>
-	Schema.decodeSync(BillingCustomer)({
+export const paidCustomer = (caps: ReadonlyArray<{ featureId: string; overageLimit: number }> = []) => {
+	const base: typeof BillingCustomer.Encoded = {
 		id: "org_parity",
 		subscriptions: [
 			{
@@ -53,10 +53,12 @@ export const paidCustomer = (caps: ReadonlyArray<{ featureId: string; overageLim
 			browser_sessions: { granted: 5_000 },
 			ai_credits: { granted: 1 },
 		},
-		...(caps.length === 0
-			? {}
-			: { billingControls: { spendLimits: Arr.map(caps, (cap) => ({ ...cap, enabled: true })) } }),
-	})
+	}
+	const spendLimits = Arr.map(caps, (cap) => ({ ...cap, enabled: true }))
+	return Schema.decodeSync(BillingCustomer)(
+		caps.length === 0 ? base : { ...base, billingControls: { spendLimits } },
+	)
+}
 
 /** The no-card trial, nine days left: hard caps, logs at 86 GB of 100. */
 export const trialCustomer = (nowMs: number) =>
@@ -104,7 +106,7 @@ export const billingUsage = () =>
 export const billingDaily = (days = 19) =>
 	Schema.decodeSync(DailySpendResponse)({
 		days: Arr.makeBy(days, (index) => ({
-			date: new Date(BILLING_CYCLE_START + index * DAY).toISOString().slice(0, 10),
+			date: Str.slice(0, 10)(new Date(BILLING_CYCLE_START + index * DAY).toISOString()),
 			logsGB: 7.5,
 			tracesGB: 3.2,
 			metricsGB: 1,
@@ -156,7 +158,7 @@ export const billingProfile = () =>
 const acme = { orgId: "org_acme", name: "Acme", imageUrl: null }
 
 export const standaloneAccount = () =>
-	Schema.decodeUnknownSync(BillingAccount)({
+	Schema.decodeSync(BillingAccount)({
 		orgId: "org_parity",
 		role: "standalone",
 		billingOrg: { ...acme, orgId: "org_parity" },
@@ -164,7 +166,7 @@ export const standaloneAccount = () =>
 	})
 
 export const memberAccount = () =>
-	Schema.decodeUnknownSync(BillingAccount)({
+	Schema.decodeSync(BillingAccount)({
 		orgId: "org_parity",
 		role: "member",
 		billingOrg: acme,
@@ -172,7 +174,7 @@ export const memberAccount = () =>
 	})
 
 export const payerAccount = () =>
-	Schema.decodeUnknownSync(BillingAccount)({
+	Schema.decodeSync(BillingAccount)({
 		orgId: "org_parity",
 		role: "billing_org",
 		billingOrg: { ...acme, orgId: "org_parity" },

@@ -51,7 +51,7 @@ export const clerkSource = () =>
 	})
 
 export const shopCatalog = () =>
-	Schema.decodeUnknownSync(V2DataSourceCatalog)({
+	Schema.decodeSync(V2DataSourceCatalog)({
 		object: "data_source_catalog",
 		source_id: SHOP_PUBLIC_ID,
 		refreshed_at: "2026-11-19T12:00:00.000Z",
