@@ -17,7 +17,8 @@ import type { TimeSearch } from "../../../../page/kit/view-tabs"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { ROW_CLASS, SectionCaption, type SourceEntry, type SourceState } from "./Findings"
 import { sourceHref } from "./links"
-import { SOURCE_TITLE, SourceMark } from "./SourceMark"
+import { SourceMark } from "./SourceMark"
+import { SOURCE_TITLE } from "./source-names"
 import type { HealthSegment, SourceId } from "./sources"
 
 const SEGMENT_CLASS = {

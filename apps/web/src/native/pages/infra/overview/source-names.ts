@@ -1,11 +1,7 @@
-import { cn } from "@maple/ui/lib/utils"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { icon } from "@maple/views/ui/icon"
+/** The sources' titles and icons, as the sidebar names them. */
 import type { IconName } from "@maple/views/ui/icons.generated"
-import { PROVIDERS } from "../../kit/providers"
-import type { SourceId } from "./model"
-
-// The sources' titles and marks, as the sidebar draws them.
+import { PROVIDERS } from "../../../../page/kit/providers"
+import type { SourceId } from "./sources"
 
 export const SOURCE_TITLE = {
 	hosts: "Hosts",
@@ -32,6 +28,3 @@ export const SOURCE_ICON = {
 	gcp: PROVIDERS.gcp.icon,
 	aws: PROVIDERS.aws.icon,
 } satisfies Record<SourceId, IconName>
-
-export const sourceMark = <M>(h: HtmlBuilder<M>, id: SourceId, size: number, className?: string): Html =>
-	icon(h, SOURCE_ICON[id], { size, className: cn("shrink-0 text-foreground", className) })

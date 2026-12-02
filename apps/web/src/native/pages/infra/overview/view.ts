@@ -9,7 +9,8 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
-import { SOURCE_TITLE, SourceMark } from "./SourceMark"
+import { SourceMark } from "./SourceMark"
+import { SOURCE_TITLE } from "./source-names"
 import type { SourceId } from "./sources"
 
 const MissingMark = <M>(h: Html.H<M>, id: SourceId, isLast: boolean) => [

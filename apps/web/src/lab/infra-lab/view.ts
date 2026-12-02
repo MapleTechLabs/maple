@@ -6,9 +6,6 @@ import { RailwayIntegrationStatus } from "@maple/domain/http"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { pageHero } from "../../page/infra/kit/page-parts"
-import type { Finding } from "../../page/infra/overview/model"
-import { FINDINGS_LIST_CLASS, findingRow } from "../../page/infra/overview/view-findings"
-import { sourceRow } from "../../page/infra/overview/view-sources"
 import type * as RailwayList from "../../page/infra-integrations/railway/list/message"
 import type { Model as RailwayModel } from "../../page/infra-integrations/railway/list/model"
 import { servicesList } from "../../page/infra-integrations/railway/list/view"
@@ -28,7 +25,6 @@ import {
 	webAnalyticsSection,
 } from "../../page/infra-integrations/vercel/sections"
 import { pickTimeSearch } from "../../page/kit/view-tabs"
-import { sectionHeading } from "../../page/kit/section-heading"
 import { cn } from "@maple/ui/lib/utils"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { pageRightSidebarWidthStyles } from "@maple/views/ui/page-layout.styles"
@@ -46,11 +42,9 @@ import {
 	VERCEL_WEB_ANALYTICS,
 } from "../vercel-infra-fixtures"
 import { Message, type Model } from "./update"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr } from "effect"
 
 type H = HtmlBuilder<Message>
-
-const RANK = { crit: 0, warn: 1, stale: 2 } as const
 
 /** One surface under its route label. */
 const frame = (h: H, label: string, children: ReadonlyArray<Html>): Html =>
@@ -58,41 +52,6 @@ const frame = (h: H, label: string, children: ReadonlyArray<Html>): Html =>
 		[h.Class("space-y-6 border-b pb-16"), h.DataAttribute("lab-frame", label)],
 		[eyebrow(h, { as: "div" }, [label]), ...children],
 	)
-
-const overview = (h: H, fixture: InfraLabFixture): Html => {
-	const findings: ReadonlyArray<Finding> = Arr.sort(
-		Arr.flatMap(fixture.summaries, ([, summary]) => summary.findings),
-		Order.mapInput(Order.Number, (finding: Finding) => RANK[finding.tone]),
-	)
-	return frame(h, "/infra overview", [
-		pageHero(h, {
-			title: "Infrastructure",
-			description: "7 sources reporting. What needs a look comes first.",
-		}),
-		h.div(
-			[h.Class("space-y-3")],
-			[
-				sectionHeading(h, { title: "Needs attention", hint: "across every source, worst first" }),
-				h.div(
-					[h.Class(FINDINGS_LIST_CLASS)],
-					Arr.map(findings, (finding) => findingRow(h, finding, {})),
-				),
-			],
-		),
-		h.div(
-			[h.Class("space-y-3")],
-			[
-				sectionHeading(h, { title: "Sources", hint: "one row per source reporting to this org" }),
-				h.div(
-					[h.Class("divide-y overflow-hidden rounded-lg border")],
-					Arr.map(fixture.summaries, ([id, summary]) =>
-						sourceRow(h, id, { status: "ready", summary }, {}),
-					),
-				),
-			],
-		),
-	])
-}
 
 type RailwayInputs = Readonly<{ fixture: InfraLabFixture; nowMs: number; timeZone: string }>
 
@@ -276,6 +235,6 @@ export const view = (model: Model, h: H): Html => {
 			h.Class("mx-auto max-w-7xl space-y-16 p-8"),
 			h.OnMount(ResolveThemeColors({ tokens: THEME_TOKENS })),
 		],
-		[overview(h, fixture), railway(h, model, fixture), ...vercel(h, model)],
+		[railway(h, model, fixture), ...vercel(h, model)],
 	)
 }

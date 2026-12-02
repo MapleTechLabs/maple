@@ -1,8 +1,7 @@
-import { containerImage, finding, formatterCases } from "../worst-case-fixture"
+import { containerImage, formatterCases } from "../worst-case-fixture"
 import { Array as Arr } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { heroChip } from "../../page/infra/kit/hero-chip"
-import { FINDINGS_LIST_CLASS, findingRow } from "../../page/infra/overview/view-findings"
 import { listFooter } from "@maple/views/ui/list-footer"
 import { Message, type Model } from "./model"
 
@@ -96,10 +95,9 @@ export const formattersSection = (h: H, model: Model): Html =>
 		),
 	])
 
-/** One finding and the image chips; the pod table's worst case is `/lab/infra-k8s-pods?data=worst`. */
+/** The image chips; the pod table and findings' worst cases are `/lab/infra-k8s-pods` and `/lab/infra-overview` (`data=worst`). */
 export const infraSection = (h: H, model: Model): Html =>
-	wcSection(h, "wc-infra", "Infra: findings, image chip", [
-		h.div([h.Class(FINDINGS_LIST_CLASS)], [findingRow(h, finding(model.mode), {})]),
+	wcSection(h, "wc-infra", "Infra: image chip", [
 		narrow(h, [
 			h.div(
 				[h.Class("flex flex-wrap gap-1.5")],

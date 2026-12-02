@@ -17,7 +17,8 @@ import { Array as Arr, Order, String as Str } from "effect"
 import type { TimeSearch } from "../../../../page/kit/view-tabs"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { findingHref } from "./links"
-import { SOURCE_TITLE, SourceMark } from "./SourceMark"
+import { SourceMark } from "./SourceMark"
+import { SOURCE_TITLE } from "./source-names"
 import type { Finding, SourceId, SourceSummary } from "./sources"
 
 export type SourceState =

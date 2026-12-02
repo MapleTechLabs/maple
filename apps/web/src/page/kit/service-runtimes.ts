@@ -4,7 +4,7 @@ import { gcpWorkloadSearch } from "../infra-integrations/gcp/tabs"
 import { AppRoute, hrefOf } from "../../route"
 import type { IconName } from "@maple/views/ui/icon"
 import { resourceSearch } from "../infra-integrations/aws/derive"
-import { SOURCE_ICON } from "../infra/overview/source-mark"
+import { SOURCE_ICON } from "../../native/pages/infra/overview/source-names"
 import type { TimeSearch } from "./time-controls"
 import { Array as Arr } from "effect"
 

@@ -33,7 +33,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/infra",
 		title: "Infrastructure",
 		description:
-			"The infra overview, Railway list and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed.",
+			"The Railway list and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed. The overview is `/lab/infra-overview`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-overview",
+		title: "Infra overview",
+		description:
+			"The `/infra` overview (Effect UI) inside the real shell: a seven-source fleet, loaded, loading, partly loaded, all clear, one source failing or unreadable, every source failing for one reason, nothing reporting, the probe pending or failing, a custom range and the install modal (`?item=`); `data=worst` adds a long host finding.",
 		kind: "lab",
 		session: "none",
 	},
