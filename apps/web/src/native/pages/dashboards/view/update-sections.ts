@@ -148,7 +148,9 @@ export const sectionUpdate = {
 	CancelledRename: ($: $) => $.evolve({ rename: null }),
 	ClickedAddTab: ($: $, { sectionId }: { readonly sectionId: string }) =>
 		$.run(...writeOf($, SectionEdit.AddTab({ sectionId }))),
-	ClickedDeleteTab: ($: $, target: Target) => $.evolve({ pendingTabDelete: target, isTabDialogOpen: true }),
+	// The target alone: the message's own `_tag` would make `DeleteTab` refuse it on confirm.
+	ClickedDeleteTab: ($: $, { sectionId, tabId }: Target) =>
+		$.evolve({ pendingTabDelete: { sectionId, tabId }, isTabDialogOpen: true }),
 	ClosedSectionDialog: ($: $) => $.evolve({ isSectionDialogOpen: false }),
 	ClosedTabDialog: ($: $) => $.evolve({ isTabDialogOpen: false }),
 	ConfirmedDeleteSection: ($: $, { action }: { readonly action: "ungroup" | "delete" }) => {
@@ -190,6 +192,11 @@ export const sectionUpdate = {
 		const closed = $.evolve({ isTabDialogOpen: false })
 		return pending === null
 			? closed
-			: closed.run(...writeOf($, SectionEdit.DeleteTab({ ...pending, action })))
+			: closed.run(
+					...writeOf(
+						$,
+						SectionEdit.DeleteTab({ sectionId: pending.sectionId, tabId: pending.tabId, action }),
+					),
+				)
 	},
 }

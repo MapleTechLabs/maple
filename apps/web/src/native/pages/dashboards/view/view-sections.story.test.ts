@@ -250,6 +250,28 @@ describe("dashboard groups: edits", () => {
 			}),
 		))
 
+	it("deleting a tab moves its widgets to the first remaining tab, below what it holds", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* entered()
+				s.send(ViewMessage.ClickedDeleteTab({ sectionId: "s1", tabId: "b" }))
+				assert.strictEqual(s.model.isTabDialogOpen, true)
+				s.send(ViewMessage.ConfirmedDeleteTab({ action: "move" }))
+				const edit = SectionEdit.DeleteTab({ sectionId: "s1", tabId: "b", action: "move" })
+				expectSectionWrite(s, edit)
+				const next = applied(edit)
+				assert.deepStrictEqual(
+					Arr.map(next.sections?.[0]?.tabs ?? [], (tab) => tab.id),
+					["a"],
+				)
+				const moved = Option.getOrUndefined(
+					Arr.findFirst(next.widgets, (widget) => widget.id === "in-b"),
+				)
+				assert.strictEqual(moved?.tabId, "a")
+				assert.strictEqual(moved?.layout.y, 2)
+			}),
+		))
+
 	it("a new group mints its id, then its tab's", () =>
 		run(
 			Effect.gen(function* () {
