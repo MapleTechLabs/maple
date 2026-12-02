@@ -97,10 +97,10 @@ export const closePanel = (c: Ctx): Out => {
 		: out({ ...c.model, panel: null })
 }
 
-/** Whether the side sheet is open: an incident or Add is, and the tab shows it. */
+/** Whether the side sheet is open: an incident or Add is (a tab switch closes what it does not show). */
 export const isSheetOpen = (c: Ctx): boolean => {
 	const panel = c.model.panel
-	return panel !== null && panel._tag !== "Component" && showsPanel(panel, locationOf(c))
+	return panel !== null && panel._tag !== "Component"
 }
 
 /**
