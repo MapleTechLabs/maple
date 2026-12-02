@@ -22,7 +22,7 @@ import { DebounceEstimate } from "./command"
 import { specOf } from "../../../native/pages/settings/ingest-rule/form"
 import { Message } from "./message"
 import type { Model } from "./model"
-import { type LogSample, recordsOf, runPreview } from "./preview"
+import { type LogSample, recordsOf, runPreview } from "../../../native/pages/settings/ingest-rule/preview"
 import { init, update } from "./update"
 import { view as pageView } from "./view"
 

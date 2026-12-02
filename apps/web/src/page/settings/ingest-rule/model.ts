@@ -7,7 +7,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Combobox from "@maple/views/ui/combobox"
 import { Draft } from "../../../native/pages/settings/ingest-rule/form"
 import { ImpactWindow } from "../../../native/pages/settings/ingest-rule/impact"
-import { PreviewSignal, Samples } from "./preview"
+import { PreviewSignal, Samples } from "../../../native/pages/settings/ingest-rule/preview"
 
 // `/settings/ingestion/rules/new` and `/settings/ingestion/rules/:id`: the rule editor and its preview.
 

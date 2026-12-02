@@ -33,8 +33,8 @@ import {
 import { ingestionHref, ruleIdFromUrl } from "../../../native/pages/settings/ingest-rule/hrefs"
 import { Message } from "./message"
 import { canManage, type Model } from "./model"
-import type { PreviewSignal } from "./preview"
-import { estimateKeyOf, estimateParamsOf } from "./estimate"
+import type { PreviewSignal } from "../../../native/pages/settings/ingest-rule/preview"
+import { estimateKeyOf, estimateParamsOf } from "../../../native/pages/settings/ingest-rule/estimate"
 import { draftFromSuggestion } from "../../../native/pages/settings/ingest-rule/suggested"
 import { draftFromRule, isTemplateId, TEMPLATES } from "../../../native/pages/settings/ingest-rule/templates"
 

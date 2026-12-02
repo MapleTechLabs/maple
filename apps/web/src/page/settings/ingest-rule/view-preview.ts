@@ -21,7 +21,7 @@ import {
 	runPreview,
 	segmentsOf,
 	type ValueChange,
-} from "./preview"
+} from "../../../native/pages/settings/ingest-rule/preview"
 import type { H } from "./view-form"
 import { typography } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"

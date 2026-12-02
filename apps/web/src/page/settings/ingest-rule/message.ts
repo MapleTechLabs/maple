@@ -16,7 +16,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Combobox from "@maple/views/ui/combobox"
 import { ActionType, StepKind, StepText, TextPart } from "../../../native/pages/settings/ingest-rule/form"
 import { ImpactWindow } from "../../../native/pages/settings/ingest-rule/impact"
-import { PreviewSignal, Samples } from "./preview"
+import { PreviewSignal, Samples } from "../../../native/pages/settings/ingest-rule/preview"
 
 const outcome = <S extends Schema.Top>(success: S) => Schema.Result(success, LoadFailure)
 

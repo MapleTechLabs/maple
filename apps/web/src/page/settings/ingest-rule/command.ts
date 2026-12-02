@@ -14,10 +14,10 @@ import { settleTo } from "@maple/views/data/load-failure"
 import { currentWindow } from "../../../data/time-range"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 import { readGrants } from "../../../data/session-tenant"
-import { ESTIMATE_DEBOUNCE_MS } from "./estimate"
+import { ESTIMATE_DEBOUNCE_MS } from "../../../native/pages/settings/ingest-rule/estimate"
 import { hourWindow, IMPACT_HOURS, ImpactWindow } from "../../../native/pages/settings/ingest-rule/impact"
 import { KeyScope, Message } from "./message"
-import { PreviewSignal, type Samples, type SpanSample } from "./preview"
+import { PreviewSignal, type Samples, type SpanSample } from "../../../native/pages/settings/ingest-rule/preview"
 
 export const SAMPLE_LIMIT = 100
 
