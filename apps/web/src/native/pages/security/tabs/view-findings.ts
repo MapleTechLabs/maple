@@ -13,10 +13,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/k
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Label } from "@maple/views/kit/Label"
 import { SearchInput } from "@maple/views/kit/SearchInput"
-import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { SwitchControl } from "@maple/views/kit/Switch"
-import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/ui/empty"
 import { Array as Arr, Struct } from "effect"
 import { countByBucket, sectionsOf } from "../kit/findings"
@@ -41,37 +39,24 @@ import {
 	targetsOf,
 	toolbarFindings,
 } from "./derive"
+import { SelectFilter, selectItem } from "../kit/SelectFilter"
 import { TabsMessage as Msg, type TabsView } from "./messages"
 
 type H = Html.H<Msg>
 
-const item = (value: string, label: string): SelectEntry => ({ _tag: "Item", item: { value, label } })
-
-const TargetSelect = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAuditTarget>) => {
-	const entries = [
-		item("all", "All targets"),
-		...Arr.map(targets, (target) => item(target.id, target.repository)),
-	]
-	const label = "Target"
-	return Select(h, {
-		key: "security-target",
-		props: { id: "security-target", value: view.data.findingsSearch.target ?? "all", entries },
-		onEmit: { ChangedValue: ({ value }) => Msg.PickedTarget({ value }) },
-		view: (select) =>
-			h.div.class("contents").children(
-				...SelectView(h, select, {
-					entries,
-					size: "sm",
-					ariaLabel: label,
-					className: "h-7 w-auto min-w-28 text-xs",
-					renderValue: (value) => [
-						Typography(h, { tone: "muted" }).children(`${label} `),
-						value === "all" ? "All targets" : repositoryOf(targets, value),
-					],
-				}),
-			),
+const TargetSelect = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAuditTarget>) =>
+	SelectFilter(h, {
+		id: "security-target",
+		value: view.data.findingsSearch.target ?? "all",
+		entries: [
+			selectItem("all", "All targets"),
+			...Arr.map(targets, (target) => selectItem(target.id, target.repository)),
+		],
+		label: "Target",
+		ariaLabel: "Target",
+		renderValue: (value) => (value === "all" ? "All targets" : repositoryOf(targets, value)),
+		onPick: (value) => Msg.PickedTarget({ value }),
 	})
-}
 
 const Toolbar = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAuditTarget>) =>
 	ListToolbar(h, {

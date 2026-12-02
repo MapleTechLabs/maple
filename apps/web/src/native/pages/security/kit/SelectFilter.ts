@@ -17,6 +17,8 @@ export type SelectFilterOptions<M> = Readonly<{
 	entries: ReadonlyArray<SelectEntry>
 	/** Shown muted before the value: `Status Open`. */
 	label: string
+	/** The trigger's name, when its label alone should name it. */
+	ariaLabel?: string | undefined
 	renderValue: (value: string) => string
 	onPick: (value: string) => M
 }>
@@ -32,6 +34,7 @@ export const SelectFilter = <M>(h: Html.H<M>, options: SelectFilterOptions<M>) =
 				...SelectView(h, select, {
 					entries: options.entries,
 					size: "sm",
+					ariaLabel: options.ariaLabel,
 					className: "h-7 w-auto min-w-28 text-xs",
 					renderValue: (value) => [
 						Typography(h, { tone: "muted" }).children(`${options.label} `),
