@@ -74,7 +74,7 @@ const SIGNAL_LINK = hstackClass({
 const SignalView = (
 	h: H,
 	name: string,
-	signal: Readonly<{ tone: Tone; text: View.Content<Msg> }>,
+	signal: Readonly<{ tone: Tone; text: View.Content<Msg> | string }>,
 	link: Readonly<{ href: string; label: string }> | null,
 ) =>
 	VStack(h, { gap: "1", shrink: true, grow: true, className: "px-4 py-3" }).children(
@@ -90,7 +90,7 @@ const SignalView = (
 				),
 	)
 
-const Fact = (h: H, label: string, value: View.Content<Msg>) =>
+const Fact = (h: H, label: string, value: View.Content<Msg> | string) =>
 	VStack(h, { gap: "0.5", className: "w-36 shrink-0" }).children(
 		Typography(h, { size: "2xs", tone: "muted" }).children(label),
 		Typography(h, { size: "xs", truncate: true }).children(value),

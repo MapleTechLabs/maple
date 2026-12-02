@@ -166,10 +166,9 @@ export const connectionIssues = (
 				lines.length === 1
 					? h.p.children(lines[0] ?? "")
 					: h.ul.class("list-disc pl-4").children(...Arr.map(lines, (line) => h.li.children(line))),
-				canManage &&
-					needed === "changes-pending" &&
-					cleanedUp &&
-					h.p.children("To remove the connection instead, choose Disconnect in its menu."),
+				...(canManage && needed === "changes-pending" && cleanedUp
+					? [h.p.children("To remove the connection instead, choose Disconnect in its menu.")]
+					: []),
 			],
 			// Intended: a viewer who may not manage gets no run button (Foldkit drew it for everyone).
 			action: canManage
@@ -285,7 +284,7 @@ export const signalText = (
 	capability: GcpCapability,
 	log: LogState,
 	metrics: MetricsState,
-): Readonly<{ tone: Tone; text: View.Content<Msg> }> => {
+): Readonly<{ tone: Tone; text: View.Content<Msg> | string }> => {
 	const ago = (value: string, prefix?: string) =>
 		RelativeTime(h, { value, nowMs, timeZone, ...(prefix !== undefined && { prefix }) })
 	if (capability === "logs") {
