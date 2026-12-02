@@ -159,6 +159,7 @@ const update: Impl["update"] = {
 	ClickedSetupClose: ($) => $.evolve({ setupId: null, setupWaiting: false }),
 	ClickedRetrySetup: ($) => $.run(RereadAwsSetup.make({})),
 	PickedMethod: ($, { method }) => $.evolve({ method }),
+	PickedStreamMethod: ($, { method }) => $.evolve({ streamMethod: method }),
 	ClickedCheck: ($, { id }) =>
 		runChecks($, startCheck({ checking: $.model.checking, ids: [] }, id, false), false),
 	// Every connection still waiting for its stack is checked again, without a toast.

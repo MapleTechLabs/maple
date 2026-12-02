@@ -154,6 +154,24 @@ const pickerSection = (h: H, label: string, title: string, hint: string, body: C
 			body,
 		)
 
+/** The regions and services to stream, for Edit data and the connect flow's Choose data. */
+export const DataPicker = (h: H, connection: V2AwsConnection, selection: Selection) => [
+	pickerSection(
+		h,
+		"Regions to stream",
+		"Regions",
+		"Each region gets its own metric stream. Regions added in AWS later stay off.",
+		regionList(h, connection, selection),
+	),
+	pickerSection(
+		h,
+		"Services to stream",
+		"Services",
+		"CloudWatch namespaces in the picked regions. Off means no metrics.",
+		serviceGrid(h, connection, selection),
+	),
+]
+
 /** Edit data: the regions and services to stream, saved with the stack's script reopened. */
 const editDataPanel = (h: H, model: AwsCardModel, connection: V2AwsConnection) => {
 	const selection = selectionOf(connection, model.metrics)
@@ -163,20 +181,7 @@ const editDataPanel = (h: H, model: AwsCardModel, connection: V2AwsConnection) =
 		.class("flex w-full flex-col gap-4 rounded-md border bg-surface-faint p-3")
 		.on("submit", Msg.SubmittedMetrics({ id: connection.id }))
 		.children(
-			pickerSection(
-				h,
-				"Regions to stream",
-				"Regions",
-				"Each region gets its own metric stream. Regions added in AWS later stay off.",
-				regionList(h, connection, selection),
-			),
-			pickerSection(
-				h,
-				"Services to stream",
-				"Services",
-				"CloudWatch namespaces in the picked regions. Off means no metrics.",
-				serviceGrid(h, connection, selection),
-			),
+			...DataPicker(h, connection, selection),
 			error === null
 				? null
 				: Typography(h, { size: "xs", tone: "destructive", as: "p" })
@@ -255,7 +260,15 @@ const streamScope = (connection: V2AwsConnection): string => {
 		: `${countLabel(stream.regions.length, "region")} · ${countLabel(stream.namespaces.length, "service")}`
 }
 
-const metricsFeature = (h: H, model: AwsCardModel, connection: V2AwsConnection): FeatureControlRow<Msg> => {
+/** The metric stream's row; in the connect flow it is picked on the next step. */
+export const metricsFeature = (
+	h: H,
+	model: AwsCardModel,
+	connection: V2AwsConnection,
+	place: "card" | "flow" = "card",
+): FeatureControlRow<Msg> => {
+	if (place === "flow")
+		return { spec: METRICS_SPEC, note: { _tag: "Info", text: "Picked on the next step" }, control: [] }
 	const isEditing = isMetricsPanelOpen(model.metrics, connection.id)
 	return {
 		spec: METRICS_SPEC,
@@ -370,9 +383,10 @@ export const ModuleList = (
 	status: V2AwsIntegration,
 	connection: V2AwsConnection,
 	lockReason: string | undefined,
+	place: "card" | "flow" = "card",
 ) => {
 	const rows: ReadonlyArray<FeatureRow<Msg>> = [
-		metricsFeature(h, model, connection),
+		metricsFeature(h, model, connection, place),
 		...Arr.flatMap(AWS_OPT_IN_MODULES, (module) =>
 			Option.match(offeredModule(status, module), {
 				onNone: () => [],
@@ -384,7 +398,7 @@ export const ModuleList = (
 		Option.fromNullOr(moduleErrorOf(model.moduleSave, connection.id, module)),
 	)
 	return VStack(h, { gap: "2" }).children(
-		Heading(h, { level: 4, variant: "subsection" }).children("What Maple collects"),
+		place === "card" && Heading(h, { level: 4, variant: "subsection" }).children("What Maple collects"),
 		FeatureList(h, { idPrefix: `aws-${connection.id}`, rows, lockReason }),
 		Option.match(error, {
 			onNone: () => null,

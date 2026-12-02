@@ -35,6 +35,8 @@ export const AwsCardModel = Schema.Struct({
 	/** The open setup's connection was waiting for its stack: a status that finds it verified closes it. */
 	setupWaiting: Schema.Boolean,
 	method: AwsSetupMethod,
+	/** The metric stream's own method: Terraform covers only the role. */
+	streamMethod: AwsSetupMethod,
 	/** Checks in flight, by connection; a quiet one raises no toast unless the user asks meanwhile. */
 	checking: Schema.Array(Schema.Struct({ id: AwsConnectionId, quiet: Schema.Boolean })),
 	/** Kept after the dialog closes, so it names its account while it closes. */
@@ -51,6 +53,7 @@ export const initAwsCard = (): AwsCardModel => ({
 	setupId: null,
 	setupWaiting: false,
 	method: "cloudshell",
+	streamMethod: "cloudshell",
 	checking: [],
 	disconnect: null,
 	removed: [],
@@ -63,6 +66,7 @@ export const AwsCardMessage = UiSchema.TaggedEnum({
 	ClickedSetup: { id: AwsConnectionId },
 	ClickedSetupClose: {},
 	PickedMethod: { method: AwsSetupMethod },
+	PickedStreamMethod: { method: AwsSetupMethod },
 	ClickedCheck: { id: AwsConnectionId },
 	/** The background re-check of the open setup's connection, while it waits for its stack. */
 	TickedPending: {},
