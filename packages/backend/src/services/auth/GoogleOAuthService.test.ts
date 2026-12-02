@@ -259,6 +259,31 @@ describe("GoogleOAuthService", () => {
 				assert.strictEqual(yield* pickedSites(testDb), 1)
 			}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
 		})
+
+		it.effect("clears the old grant's import error and backoff when the same account reconnects", () => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				yield* connectAndPick(testDb)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`UPDATE search_console_sites
+						 SET last_error = 'Google connection is no longer authorized; reconnect required',
+						     next_attempt_at = now() + interval '1 hour', consecutive_failures = 3
+						 WHERE id = 'scs_1'`,
+					),
+				)
+				yield* connect
+				const row = yield* Effect.promise(() =>
+					queryFirstRow<{ error: string | null; next: string | null; failures: number }>(
+						testDb,
+						`SELECT last_error AS error, next_attempt_at::text AS next, consecutive_failures AS failures
+						 FROM search_console_sites WHERE id = 'scs_1'`,
+					),
+				)
+				assert.deepStrictEqual(row, { error: null, next: null, failures: 0 })
+			}).pipe(Effect.provide(makeLayer(testDb, mockGoogle())))
+		})
 	})
 
 	it.effect("refuses a grant where the user unticked Search Console", () => {

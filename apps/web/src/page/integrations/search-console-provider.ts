@@ -18,6 +18,7 @@ import {
 import type { ProviderModule } from "./provider"
 import {
 	initSearchConsoleCard,
+	PrimeSearchConsole,
 	SEARCH_CONSOLE_STATUS_READ,
 	type SearchConsoleCardModel,
 	type SearchConsoleMessage,
@@ -40,8 +41,12 @@ export const SEARCH_CONSOLE: ProviderModule<
 	// The grants may answer after the status did, and only then is the viewer known to manage.
 	onSession: (model, env) => requestSites(model, env, "Load"),
 	onStatus: statusAnswered,
-	// A reconnect as the same account keeps the grant key, so its property list is re-read outright.
-	onConnected: (model, env) => requestSites(model, env, "Supersede"),
+	// A reconnect as the same account keeps the grant key, so its property list is re-read outright,
+	// and the kept properties import now rather than show the old grant's error until the next tick.
+	onConnected: (model, env) => {
+		const read = requestSites(model, env, "Supersede")
+		return { ...read, commands: [...(read.commands ?? []), PrimeSearchConsole()] }
+	},
 	onRelayedConnect: (model, env) => requestSites(model, env, "Supersede"),
 	card: (h, model) => [searchConsoleCard(h, model)],
 	cardStatus: (slot) =>
