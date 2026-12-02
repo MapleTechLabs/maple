@@ -1,7 +1,7 @@
 /** The workloads list's fixture rows and states, shared by its baselines, parity, stories and lab. */
 import type { ListWorkloadsResponse, WorkloadFacetsResponse } from "@maple/domain/http"
-import { Array as Arr, Record as Rec } from "effect"
-import { INTEGRATION_IDS } from "../../../../data/infra-surfaces"
+import type { InfraSurfaceLiteral } from "@maple/domain/http"
+import { PENDING_INTEGRATIONS } from "../../../../data/infra-surfaces"
 import type { InfraKubernetesWorkloadsSearch } from "../../../../route/search"
 import { type Answer, FAILURE } from "../kit/k8s-fixture-data"
 
@@ -14,10 +14,16 @@ export type WorkloadsSearch = typeof InfraKubernetesWorkloadsSearch.Type
 /** The sidebar's presence probe as a fixture: pending, a reporting cluster, or none. */
 export type Presence = "pending" | "reporting" | "none"
 
+const PRESENCE = {
+	pending: null,
+	reporting: ["k8sPods"],
+	none: [],
+} satisfies Readonly<Record<Presence, ReadonlyArray<InfraSurfaceLiteral> | null>>
+
 export const infraSurfacesOf = (presence: Presence) => ({
-	presence: presence === "pending" ? null : presence === "reporting" ? (["k8sPods"] as const) : [],
+	presence: PRESENCE[presence],
 	isPresenceFailed: false,
-	integrations: Rec.fromEntries(Arr.map(INTEGRATION_IDS, (id) => [id, null] as const)),
+	integrations: PENDING_INTEGRATIONS,
 })
 
 export const workload = (

@@ -13,6 +13,8 @@ import {
 	PodFacetsResponse,
 	PodRestartsResponse,
 	PodsSummaryResponse,
+	ListWorkloadsResponse,
+	WorkloadFacetsResponse,
 } from "@maple/domain/http"
 import { Command, Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
@@ -27,6 +29,8 @@ import {
 	podInfraTimeseries,
 	podRestarts,
 	podsSummary,
+	getWorkloadFacets,
+	listWorkloads,
 } from "@maple/web-data/warehouse/infra"
 import { SeriesData } from "../../page/kit/series"
 import { Effect, Schema } from "effect"
@@ -329,5 +333,62 @@ export class ReadPodSeries extends Query.Service<ReadPodSeries>()("maple/ReadPod
 				unit: response.unit,
 			})),
 		),
+	)
+}
+
+// --- workloads ----------------------------------------------------------------------------------
+
+export const WorkloadKind = Schema.Literals(["deployment", "statefulset", "daemonset", "job"])
+export type WorkloadKind = typeof WorkloadKind.Type
+
+/** The N least healthy workloads come back; the toolbar says so at the cap. */
+export const WORKLOAD_LIST_LIMIT = 200
+
+export const WorkloadRows = ListWorkloadsResponse.fields.data
+export type WorkloadRow = ListWorkloadsResponse["data"][number]
+
+/** The workloads table's read alone: its failure card's Try again refetches only it. */
+export const WorkloadsTag = Query.Tag("infra/workloads")
+
+export class RetryInfraWorkloads extends Command.Service<RetryInfraWorkloads>()("infra/RetryWorkloads", {
+	invalidates: () => [WorkloadsTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class ListInfraWorkloads extends Query.Service<ListInfraWorkloads>()("maple/ListInfraWorkloads", {
+	args: {
+		...WindowFields,
+		kind: WorkloadKind,
+		workloadNames: StringList,
+		namespaces: StringList,
+		clusters: StringList,
+		environments: StringList,
+		computeTypes: StringList,
+		limit: Schema.Number,
+	},
+	success: WorkloadRows,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag, WorkloadsTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(listWorkloads({ data: input }), (response) => response.data)),
+	)
+}
+
+export const WorkloadFacets = WorkloadFacetsResponse.fields.data
+export type WorkloadFacets = typeof WorkloadFacets.Type
+
+/** The workloads rail's options for one kind over the whole window. */
+export class ListWorkloadFacets extends Query.Service<ListWorkloadFacets>()("maple/ListWorkloadFacets", {
+	args: { ...WindowFields, kind: WorkloadKind },
+	success: WorkloadFacets,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(getWorkloadFacets({ data: input }), (response) => response.data)),
 	)
 }
