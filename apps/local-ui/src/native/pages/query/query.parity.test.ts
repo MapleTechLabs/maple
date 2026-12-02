@@ -1,6 +1,6 @@
 // Baselines: the Foldkit Local query page's HTML per state, written while it still renders.
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { Message } from "../../../page/query/message"
 import type { Model, ResultRow } from "../../../page/query/model"
@@ -16,7 +16,11 @@ const TABLES = [
 ]
 const ROWS: ReadonlyArray<ResultRow> = [
 	{ ServiceName: "checkout", n: 1200, note: null },
-	{ ServiceName: "api", n: 34, note: Str.repeat("x", 140) },
+	{
+		ServiceName: "api",
+		n: 34,
+		note: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+	},
 ]
 
 const contextAt = (sql: string) => testContext("/query", sql === "" ? "" : `sql=${encodeURIComponent(sql)}`)
