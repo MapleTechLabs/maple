@@ -44,7 +44,7 @@ const connector = (index: number, overrides: ConnectorOverrides = {}) => ({
 
 /** The integration with these connectors (none: not connected). */
 export const gcpStatus = (connectors: ReadonlyArray<ConnectorOverrides | null>): GcpStatus =>
-	Schema.decodeSync(V2GcpIntegration)({
+	Schema.decodeUnknownSync(V2GcpIntegration)({
 		object: "gcp_integration",
 		metrics_available: true,
 		connectors: Arr.map(connectors, (overrides, index) => connector(index + 1, overrides ?? {})),
