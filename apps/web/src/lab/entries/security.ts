@@ -2,9 +2,6 @@ import { Clock, Effect, Option, Schema, Array as Arr } from "effect"
 import { Command } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import * as AuditLogPage from "../../page/security/audit-log/model"
-import * as AuditLogUpdate from "../../page/security/audit-log/update"
-import { view as auditLogView } from "../../page/security/audit-log/view"
 import * as DependenciesPage from "../../page/security/dependencies/model"
 import * as DetectionFormPage from "../../page/security/detection-form/model"
 import * as DetectionFormUpdate from "../../page/security/detection-form/update"
@@ -39,7 +36,6 @@ const Model = Schema.Struct({
 	run: Schema.NullOr(RunPage.Model),
 	finding: Schema.NullOr(FindingPage.Model),
 	telemetry: Schema.NullOr(TelemetryPage.Model),
-	auditLog: Schema.NullOr(AuditLogPage.Model),
 	detectionForm: Schema.NullOr(DetectionFormPage.Model),
 	dependencies: Schema.NullOr(DependenciesPage.Model),
 	cloud: Schema.NullOr(CloudPage.Model),
@@ -51,7 +47,6 @@ const Message = defineMessageUnion({
 	GotRunMessage: { message: RunPage.Message },
 	GotFindingMessage: { message: FindingPage.Message },
 	GotTelemetryMessage: { message: TelemetryPage.Message },
-	GotAuditLogMessage: { message: AuditLogPage.Message },
 	GotDetectionFormMessage: { message: DetectionFormPage.Message },
 	GotDependenciesMessage: { message: DependenciesPage.Message },
 	GotCloudMessage: { message: CloudPage.Message },
@@ -80,7 +75,6 @@ const init = (input: typeof Flags.Type) => {
 		run: null,
 		finding: null,
 		telemetry: null,
-		auditLog: null,
 		detectionForm: null,
 		dependencies: null,
 		cloud: null,
@@ -112,13 +106,6 @@ const init = (input: typeof Flags.Type) => {
 				model: { ...empty, telemetry: built.step.model },
 				commands: Command.mapMessages(built.step.commands, (message) =>
 					Message.GotTelemetryMessage({ message }),
-				),
-			}
-		case "AuditLog":
-			return {
-				model: { ...empty, auditLog: built.step.model },
-				commands: Command.mapMessages(built.step.commands, (message) =>
-					Message.GotAuditLogMessage({ message }),
 				),
 			}
 		case "DetectionForm":
@@ -184,16 +171,6 @@ const update = (model: Model, message: Message) =>
 				model: { ...model, telemetry: next.model },
 				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
 					Message.GotTelemetryMessage({ message: child }),
-				),
-			}
-		},
-		GotAuditLogMessage: ({ message: inner }) => {
-			if (model.auditLog === null) return { model }
-			const next = AuditLogUpdate.update(model.auditLog, inner, context)
-			return {
-				model: { ...model, auditLog: next.model },
-				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
-					Message.GotAuditLogMessage({ message: child }),
 				),
 			}
 		},
@@ -287,16 +264,7 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 										toParentMessage: (message) =>
 											Message.GotDetectionFormMessage({ message }),
 									})
-								: model.auditLog !== null
-									? h.submodel({
-											slotId: "security-lab-audit-log",
-											model: model.auditLog,
-											view: auditLogView,
-											viewInputs: { context },
-											toParentMessage: (message) =>
-												Message.GotAuditLogMessage({ message }),
-										})
-									: h.empty
+								: h.empty
 
 export const lab = defineShellLab("Security Center", {
 	Model,
@@ -320,9 +288,7 @@ export const lab = defineShellLab("Security Center", {
 							? tabsCrumbs(model.telemetry.tab)
 							: model.dependencies !== null
 								? tabsCrumbs("dependencies")
-								: model.auditLog !== null
-									? tabsCrumbs("auditLog")
-									: model.detectionForm !== null
-										? detectionFormCrumbs()
-										: [],
+								: model.detectionForm !== null
+									? detectionFormCrumbs()
+									: [],
 })

@@ -19,7 +19,13 @@ import type { SecurityAuditLogSearch } from "../../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { ListAuditSources, ListAuditTrail, ReadAuditTrailClock } from "../../../queries/security-audit-log"
-import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import {
+	type FixtureGrants,
+	grantsLayer,
+	SECURITY_NOW_MS,
+	securityFixtureEnvelope,
+	silentAppRequests,
+} from "../fixtures"
 import { seededAuditLogPage } from "./AuditLogPage"
 import { RetryAuditLog } from "./messages"
 
@@ -56,7 +62,10 @@ export const auditLogIslandFixturePage = (fixture: AuditLogFixture) =>
 	auditLogFixturePage(fixture).pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))
 
 /** The props the fixture's page is drawn with. */
-export const auditLogFixtureProps = <E extends NativePageEnvelope>(envelope: E, fixture: AuditLogFixture) => ({
+export const auditLogFixtureProps = <E extends NativePageEnvelope>(
+	envelope: E,
+	fixture: AuditLogFixture,
+) => ({
 	...envelope,
 	search: fixture.search,
 })
@@ -116,7 +125,9 @@ export const AUDIT_LOG_STATES: ReadonlyArray<readonly [string, AuditLogFixture]>
 			grants: "admin",
 			search: {},
 			events: Effect.fail(
-				toLoadFailure(new AuditTrailPersistenceError({ message: "The audit trail could not be read" })),
+				toLoadFailure(
+					new AuditTrailPersistenceError({ message: "The audit trail could not be read" }),
+				),
 			),
 			sources: null,
 		},

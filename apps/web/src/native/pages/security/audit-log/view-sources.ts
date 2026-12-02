@@ -3,11 +3,7 @@
 // The audit log's sources (Effect UI): every platform that can feed it, whether it does, and the way
 // to turn on the ones that do not. Answers "what is in here, and what else could be".
 import { AuditTrailProvider } from "@maple/domain/audit-trail"
-import type {
-	AuditTrailSource,
-	AuditTrailSourcesResponse,
-	AuditTrailSourceState,
-} from "@maple/domain/http"
+import type { AuditTrailSource, AuditTrailSourcesResponse, AuditTrailSourceState } from "@maple/domain/http"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"

@@ -7,14 +7,13 @@ import {
 	type DependencyScanRepositoriesResponse,
 	SecurityAuditDisabledError,
 	AuditDetectionInvalidError,
-	AuditTrailPersistenceError,
 	CloudSecurityPersistenceError,
 	SecurityAuditForbiddenError,
 	SecurityAuditTargetExistsError,
 } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { AsyncData, type Command } from "foldkit"
+import type { Command } from "foldkit"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { PageContext } from "../../page/contract"
 import * as AddTarget from "../../page/security/kit/add-target"
@@ -26,8 +25,6 @@ import * as RunPage from "../../page/security/run/model"
 import * as RunUpdate from "../../page/security/run/update"
 import * as TabsPage from "../../page/security/tabs/model"
 import * as TabsUpdate from "../../page/security/tabs/update"
-import * as AuditLogPage from "../../page/security/audit-log/model"
-import * as AuditLogUpdate from "../../page/security/audit-log/update"
 import * as DetectionFormPage from "../../page/security/detection-form/model"
 import * as DetectionFormUpdate from "../../page/security/detection-form/update"
 import * as CloudPage from "../../page/security/cloud/model"
@@ -91,7 +88,6 @@ import {
 	noConnectionOverview,
 	populatedOverview,
 } from "../security-cloud-fixture"
-import { auditEventsOf, auditSourcesOf, noAuditEvents, noAuditSources } from "../security-audit-log-fixture"
 import { detectionDestinationsOf, detectionsOf, ON_CALL_ID } from "../security-detections-fixture"
 
 // Every Security Center state the lab renders, built by sending each page the fixture answers its
@@ -121,13 +117,6 @@ export const SCENARIOS = [
 	"finding-lead",
 	"exposure",
 	"exposure-empty",
-	"audit-log",
-	"audit-log-detail",
-	"audit-log-empty",
-	"audit-log-filtered-empty",
-	"audit-log-member",
-	"audit-log-error",
-	"audit-log-filtered",
 	"detection-new",
 	"detection-new-template",
 	"detection-edit",
@@ -392,41 +381,6 @@ const finding = (
 	)
 }
 
-type AuditLogStep = Step<AuditLogPage.Model, AuditLogPage.Message>
-const A = AuditLogPage.Message
-
-/** The audit log entered under `search`, as an admin or a member, then sent `answers`. */
-const auditLog = (
-	nowMs: number,
-	options: Readonly<{
-		search?: AuditLogPage.Search
-		isMember?: boolean
-		answers?: ReadonlyArray<(model: AuditLogPage.Model) => AuditLogPage.Message>
-	}> = {},
-): AuditLogStep => {
-	const entered = AuditLogUpdate.init(AppRoute.SecurityAuditLog({ search: options.search ?? {} }), context)
-	return fold<AuditLogPage.Model, AuditLogPage.Message>(
-		{ model: entered.model, commands: entered.commands ?? [] },
-		(model, message) => AuditLogUpdate.update(model, message, context),
-		[
-			() => A.ReadClock({ nowMs }),
-			() =>
-				A.CompletedReadGrants({
-					orgId: context.orgId,
-					grants:
-						options.isMember === true ? Policy.grantsOf(["org:engineer"]) : Policy.allPermissions,
-				}),
-			...(options.answers ?? []),
-		],
-	)
-}
-
-const auditLogPage = (page: AuditLogPage.EventsPage) => (model: AuditLogPage.Model) =>
-	A.CompletedFetchFirstPage({ key: model.firstPage.key ?? "", result: Result.succeed(page) })
-
-const auditLogSources = (sources: AuditLogPage.Sources) => (model: AuditLogPage.Model) =>
-	A.CompletedFetchSources({ key: model.sources.key ?? "", result: Result.succeed(sources) })
-
 type DetectionFormStep = Step<DetectionFormPage.Model, DetectionFormPage.Message>
 const DF = DetectionFormPage.Message
 
@@ -568,7 +522,6 @@ export type Built =
 	| Readonly<{ _tag: "Run"; step: RunStep }>
 	| Readonly<{ _tag: "Finding"; step: FindingStep }>
 	| Readonly<{ _tag: "Telemetry"; step: TelemetryStep }>
-	| Readonly<{ _tag: "AuditLog"; step: AuditLogStep }>
 	| Readonly<{ _tag: "DetectionForm"; step: DetectionFormStep }>
 	| Readonly<{ _tag: "Dependencies"; step: DependenciesStep }>
 	| Readonly<{ _tag: "Cloud"; step: CloudStep }>
@@ -749,82 +702,6 @@ export const build = (scenario: Scenario, nowMs: number): Built => {
 			return { _tag: "Telemetry", step: exposure(nowMs, exposureOf(nowMs)) }
 		case "exposure-empty":
 			return { _tag: "Telemetry", step: exposure(nowMs, emptyExposureOf()) }
-		case "audit-log":
-			return {
-				_tag: "AuditLog",
-				step: auditLog(nowMs, {
-					answers: [auditLogPage(auditEventsOf(nowMs)), auditLogSources(auditSourcesOf(nowMs))],
-				}),
-			}
-		case "audit-log-detail":
-			return {
-				_tag: "AuditLog",
-				step: auditLog(nowMs, {
-					answers: [
-						auditLogPage(auditEventsOf(nowMs, false)),
-						(model) =>
-							A.ToggledEvent({
-								id: AsyncData.matchData(model.firstPage.data, {
-									onEmpty: () => "",
-									onFailure: () => "",
-									onData: (page) => page.events[0]?.id ?? "",
-								}),
-							}),
-					],
-				}),
-			}
-		case "audit-log-empty":
-			return {
-				_tag: "AuditLog",
-				step: auditLog(nowMs, {
-					answers: [auditLogPage(noAuditEvents), auditLogSources(noAuditSources)],
-				}),
-			}
-		case "audit-log-filtered-empty":
-			return {
-				_tag: "AuditLog",
-				step: auditLog(nowMs, {
-					search: { category: "billing", outcome: "denied" },
-					answers: [auditLogPage(noAuditEvents)],
-				}),
-			}
-		case "audit-log-member":
-			return { _tag: "AuditLog", step: auditLog(nowMs, { isMember: true }) }
-		case "audit-log-error":
-			return {
-				_tag: "AuditLog",
-				step: auditLog(nowMs, {
-					answers: [
-						(model) =>
-							A.CompletedFetchFirstPage({
-								key: model.firstPage.key ?? "",
-								result: Result.fail(
-									toLoadFailure(
-										new AuditTrailPersistenceError({
-											message: "The audit trail could not be read",
-										}),
-									),
-								),
-							}),
-					],
-				}),
-			}
-		case "audit-log-filtered":
-			return {
-				_tag: "AuditLog",
-				step: auditLog(nowMs, {
-					search: { provider: "vercel", category: "credential" },
-					answers: [
-						auditLogPage({
-							events: Arr.filter(
-								auditEventsOf(nowMs).events,
-								(event) => event.provider === "vercel" && event.category === "credential",
-							),
-							nextCursor: null,
-						}),
-					],
-				}),
-			}
 		case "detection-new":
 			return { _tag: "DetectionForm", step: detectionForm(nowMs, {}) }
 		case "detection-new-template":

@@ -112,7 +112,9 @@ const ActionCell = (h: H, event: AuditTrailEntry) => {
 							h.span
 								.class("sm:hidden")
 								.children(
-									Typography(h, { size: "2xs", tone: "muted" }).children(providerLabel(event.provider)),
+									Typography(h, { size: "2xs", tone: "muted" }).children(
+										providerLabel(event.provider),
+									),
 								),
 						]),
 				Typography(h, { size: "2xs", tone: "muted" }).children(categoryLabel(event.category)),

@@ -104,7 +104,11 @@ const update: Impl["update"] = {
 	SubmittedActor: ($) =>
 		$.evolve({ actorDraft: null }).run(
 			navigate(
-				withFilter($.props.search, "actor", Str.trim($.model.actorDraft ?? $.props.search.actor ?? "")),
+				withFilter(
+					$.props.search,
+					"actor",
+					Str.trim($.model.actorDraft ?? $.props.search.actor ?? ""),
+				),
 			),
 		),
 	ClearedActor: ($) =>

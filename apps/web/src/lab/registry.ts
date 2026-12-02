@@ -989,6 +989,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-audit-log",
+		title: "Security audit log",
+		description:
+			"Security > Audit log (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: every platform's events with their sources, an open event, none yet, filters that match nothing, an engineer's refusal, a failed read and a filtered list (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-detections",
 		title: "Security detections",
 		description:

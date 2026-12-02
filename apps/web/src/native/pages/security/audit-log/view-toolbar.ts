@@ -67,13 +67,10 @@ const ProviderSelect = (
 ) => {
 	const entries: ReadonlyArray<SelectEntry> = [
 		{ _tag: "Item", item: { value: ALL_PROVIDERS, label: "All platforms" } },
-		...Arr.map(
-			filterProviders(sources, search),
-			(provider): SelectEntry => ({
-				_tag: "Item",
-				item: { value: provider, label: providerLabel(provider) },
-			}),
-		),
+		...Arr.map(filterProviders(sources, search), (provider): SelectEntry => ({
+			_tag: "Item",
+			item: { value: provider, label: providerLabel(provider) },
+		})),
 	]
 	return Select(h, {
 		key: PROVIDER_SELECT_ID,
@@ -145,6 +142,11 @@ export const Toolbar = (
 			className: "w-64",
 		}),
 		...(isFiltered(search)
-			? [Button(h, { variant: "ghost", size: "sm" }, ["Clear filters"]).on("click", Msg.ClickedClearFilters())]
+			? [
+					Button(h, { variant: "ghost", size: "sm" }, ["Clear filters"]).on(
+						"click",
+						Msg.ClickedClearFilters(),
+					),
+				]
 			: []),
 	)
