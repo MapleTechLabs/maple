@@ -96,7 +96,7 @@ const mapColumn = <M, R>(h: Html.H<M>, options: ServiceMapViewOptions<M, R>) => 
 			? ServiceMapLegend(h, {
 					colorMode: model.colorMode,
 					services: model.source.services,
-					isMoreOpen: model.legend.isOpen,
+					isMoreOpen: model.isLegendOpen,
 					onMoreOpenChange: (isOpen) => toMessage(Message.ChangedLegendOpen({ isOpen })),
 				})
 			: null,

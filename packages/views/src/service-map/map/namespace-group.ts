@@ -4,17 +4,10 @@ import {
 	NS_PADDING_X,
 	NS_PADDING_Y,
 } from "../graph/service-map-utils"
-import { getValueHue } from "@maple/ui/lib/colors"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { icon } from "../../ui/icon"
-import { pressable } from "../../ui/pressable"
 import type { MeasuredNode } from "../xyflow/geometry"
-import { flowNode } from "../xyflow/view"
 import type { EffectiveGraph } from "./graph"
 import type { Positions } from "./service-map"
 import { Array as Arr } from "effect"
-import { badge } from "../../ui/display"
-import { typography } from "../../ui/typography"
 
 // The dotted namespace boxes the service map derives from node extents, and their node.
 
@@ -22,43 +15,6 @@ const FALLBACK_NODE_WIDTH = 220
 const FALLBACK_NODE_HEIGHT = DEFAULT_LAYOUT_CONFIG.nodeHeight
 
 const nsGroupId = (namespace: string) => `nsgroup:${encodeURIComponent(namespace)}`
-
-const box = <M>(h: HtmlBuilder<M>, label: string, hue: number, onCollapse: M): Html =>
-	h.div(
-		[
-			h.Class(
-				"pointer-events-none h-full w-full rounded-xl border-[1.5px] border-dashed border-namespace-edge bg-namespace-wash",
-			),
-			h.Style({ "--namespace-hue": String(hue) }),
-		],
-		[
-			badge(
-				h,
-				{
-					variant: "namespace",
-					size: "xs",
-					weight: "semibold",
-					className:
-						"pointer-events-auto absolute left-2.5 top-2 h-auto max-w-[calc(100%-1.25rem)] gap-1.5 px-1.5 py-0.5 sm:h-auto",
-				},
-				[
-					typography(h, { truncate: true }, [label]),
-					pressable(
-						h,
-						{
-							className:
-								"shrink-0 opacity-60 transition-opacity hover:opacity-100 active:opacity-100",
-							attributes: [
-								h.Title(`Collapse ${label} into one node`),
-								h.OnClick(onCollapse, { propagation: "Stop" }),
-							],
-						},
-						[icon(h, "MinimizeIcon", { size: 10 })],
-					),
-				],
-			),
-		],
-	)
 
 export interface NamespaceBox {
 	readonly id: string
@@ -97,23 +53,3 @@ export const namespaceBoxRects = (
 		height: ext.maxY - ext.minY + NS_LABEL_HEIGHT + NS_PADDING_Y * 2,
 	}))
 }
-
-/** One box per namespace around its measured nodes, painted behind them. */
-export const namespaceBoxes = <M>(
-	h: HtmlBuilder<M>,
-	graph: EffectiveGraph,
-	positions: Positions,
-	measured: Readonly<Record<string, MeasuredNode>>,
-	onCollapse: (namespace: string) => M,
-): ReadonlyArray<Html> =>
-	Arr.map(namespaceBoxRects(graph, positions, measured), (rect) =>
-		flowNode(h, {
-			id: rect.id,
-			type: "namespaceGroup",
-			position: rect.position,
-			measured: true,
-			focusable: false,
-			style: { width: `${rect.width}px`, height: `${rect.height}px`, "pointer-events": "none" },
-			children: [box(h, rect.namespace, getValueHue(rect.namespace) ?? 0, onCollapse(rect.namespace))],
-		}),
-	)

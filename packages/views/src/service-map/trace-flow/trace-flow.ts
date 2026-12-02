@@ -1,7 +1,7 @@
 import type { SpanNode } from "@maple/ui/lib/types"
 import { Option, Schema, Array as Arr } from "effect"
-import { defineMessageUnion } from "foldkit/message"
-import { modifyFields } from "foldkit/struct"
+import { defineMessageUnion } from "../../data/tagged-union"
+import { modifyFields } from "../../data/struct"
 import * as Canvas from "../xyflow/canvas"
 import {
 	findSpanById,
@@ -12,7 +12,7 @@ import {
 } from "./flow-graph"
 import { describeSpan, SPAN_CATEGORIES, type SpanCategory } from "./span-category"
 
-/** The trace flow as a Submodel over a fixed trace. */
+/** The trace flow as plain state over a fixed trace. */
 
 /** Past this many nodes the layout and render cost outweighs what the graph can still show. */
 export const MAX_FLOW_NODES = 1500
@@ -81,7 +81,7 @@ export const init = (fit: Canvas.FitRequest = FLOW_FIT): Model => ({
 	hoveredEdgeId: Option.none(),
 })
 
-export const Message = /* @__PURE__ */ defineMessageUnion({
+export const Message = defineMessageUnion({
 	GotCanvasMessage: { message: Canvas.Message },
 	ClickedSpanNode: { nodeId: Schema.String },
 	HoveredEdge: { edgeId: Schema.String },

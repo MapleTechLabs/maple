@@ -128,7 +128,7 @@ const afterMap = (
 	}
 	const isFocusMoved = !sameFocus(map.focus, focusOf(context.search))
 	return step({ ...model, map: Option.some(map), serviceTab }, [
-		...Arr.map(mapCommands(result.commands), mapCommand),
+		...Arr.map(mapCommands(result.effects), mapCommand),
 		...(isSaveNeeded ? [SaveServiceMapStored.make({ orgId: context.orgId, stored })] : []),
 		...(isFocusMoved ? [navigateTo(withFocus(context.search, map.focus), true)] : []),
 	])
