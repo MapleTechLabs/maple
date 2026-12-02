@@ -83,7 +83,7 @@ export const TEMPLATES: ReadonlyArray<V2DashboardTemplate> = [SERVICE_HEALTH, PO
 /** The metric names readiness reads: the org sends no PostgreSQL metrics. */
 export const METRICS = [{ metricName: "http.server.duration", lastSeen: "2026-10-01T11:00:00.000Z" }]
 
-const decodePreview = Schema.decodeSync(Schema.toType(V2DashboardTemplatePreview))
+const decodePreview = Schema.decodeUnknownSync(Schema.toType(V2DashboardTemplatePreview))
 
 const query = (id: string, name: string) => ({
 	id,
