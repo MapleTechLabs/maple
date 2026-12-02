@@ -21,7 +21,10 @@ import { pollTicks } from "../../../data/poll"
 import { encodeJson } from "@maple/views/data/request-key"
 import { AppRoute, hrefOf } from "../../../route"
 import { AnalyticsSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../app-requests"
+import { reportRails } from "../../chrome"
+import { railSheetsOf } from "../../kit/DashboardPage"
+import { FILTER_RAIL } from "../../outbox"
 import { nativePageProps } from "../../context"
 import {
 	ANALYTICS_READ_LAYERS,
@@ -432,6 +435,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 				),
 			),
 		ClosedExpandDialog: ($) => $.evolve({ expandedPanel: null }),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		FailedFavicon: ($, { host }) =>
 			Arr.contains($.model.failedFavicons, host)
 				? $.model
@@ -469,6 +473,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 						)
 					: Stream.empty,
 			),
+			reportRails(FILTER_RAIL),
 		]
 	},
 	view: (h, model) =>
@@ -477,6 +482,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 			viewModelOf(h.props, model, h.queries),
 			h.props.context.timeZone,
 			h.props.media.isBelowSm,
+			railSheetsOf(h.props, AnalyticsMessage.ClosedRailSheet()),
 		),
 })
 

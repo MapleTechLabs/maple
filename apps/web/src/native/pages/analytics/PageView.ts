@@ -19,7 +19,7 @@ import { activeFilterChips } from "../../../page/analytics/filters"
 import { PRESET_VALUES, type PresetValue } from "../../../page/kit/time-controls"
 import { underlineTabClass } from "../../../page/kit/underline-tabs"
 import { AppRoute, hrefOf } from "../../../route"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
@@ -158,8 +158,14 @@ const Body = (h: H, model: Model, timeZone: string, isNarrow: boolean): View.Con
 	return overviewContent(h, model, timeZone, isNarrow)
 }
 
-/** The whole page for a state, in a zone, on a narrow screen or not. */
-export const PageView = (h: H, model: Model, timeZone: string, isNarrow: boolean) => {
+/** The whole page for a state, in a zone, on a narrow screen or not; below `lg` its rail is a sheet (`rails`). */
+export const PageView = (
+	h: H,
+	model: Model,
+	timeZone: string,
+	isNarrow: boolean,
+	rails?: RailSheets<Message>,
+) => {
 	const { search } = model
 	return h.div.class("contents").children(
 		DashboardPage(
@@ -200,6 +206,7 @@ export const PageView = (h: H, model: Model, timeZone: string, isNarrow: boolean
 					}),
 				),
 				tabs: Tabs(h, model),
+				rails,
 			},
 			[ChipsRow(h, model), Body(h, model, timeZone, isNarrow)],
 		),

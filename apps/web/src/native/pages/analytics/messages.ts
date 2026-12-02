@@ -79,6 +79,7 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 	ClickedExpandedRow: { key: FilterKey, value: Schema.String },
 	/** The expand dialog asked to close (Escape, the backdrop, its close button). */
 	ClosedExpandDialog: {},
+	ClosedRailSheet: {},
 	FailedFavicon: { host: Schema.String },
 	PickedTimeRange: { patch: TimeSearchPatch },
 	GotFilterSections: { message: FilterSectionsMessage },
