@@ -7,6 +7,12 @@ import { isIsland, STATE_ATTRIBUTE } from "./island"
 /** Effect UI's render bookkeeping. A static island never hydrates, so it ships without it. */
 const MARKER = /<!--[^>]*-->/g
 
+/** Strips the markers until none is left, so removing one can never join the rest into another. */
+const withoutMarkers = (html: string): string => {
+	const stripped = html.replace(MARKER, "")
+	return stripped === html ? html : withoutMarkers(stripped)
+}
+
 let renders = 0
 
 const hydrates = (metadata: unknown): boolean =>
@@ -38,7 +44,7 @@ const renderToStaticMarkup = (
 				Effect.map(({ html, state }) => ({
 					html: live
 						? `${html}<script type="application/json" ${STATE_ATTRIBUTE}>${HtmlServer.serializeState(state)}</script>`
-						: html.replace(MARKER, ""),
+						: withoutMarkers(html),
 				})),
 			),
 		),
