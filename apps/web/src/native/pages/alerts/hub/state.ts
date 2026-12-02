@@ -73,6 +73,8 @@ export type HubState = Readonly<
 		states: ReadonlyArray<AlertRuleStateRow>
 		incidents: ReadonlyArray<AlertIncidentRow> | null
 		destinationRows: ReadonlyArray<AlertDestinationRow>
+		/** The destinations have synced. */
+		isDestinationsLoaded: boolean
 		destinations: ReadonlyArray<AlertDestinationDocument>
 		/** The rules or incidents stream stopped, or stalled, before its first answer. */
 		isLoadFailed: boolean
@@ -116,6 +118,7 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 		states,
 		incidents,
 		destinationRows,
+		isDestinationsLoaded: valueOf(queries.destinations) !== null,
 		destinations: destinationsOf(destinationRows),
 		isLoadFailed:
 			(rules === null || incidents === null) &&

@@ -14,9 +14,11 @@ import {
 	formatAlertTime,
 	groupDeliveryEventsByDay,
 } from "@maple/web-data/alerts/form-utils"
-import { destinationProvider, providerLogo } from "../../../../page/alerts/shared/providers"
+import { destinationProvider } from "../../../../page/alerts/shared/providers"
 import { createHref } from "../../../../page/kit/alert-links"
 import { HubMessage as Message } from "./messages"
+import type { MenuEntry } from "@maple/views/kit/MenuView"
+import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { type HubState as Model, listOf } from "./state"
 import { destinationMenuId } from "./def"
 import { chainsSection } from "./view-chains"
@@ -64,8 +66,7 @@ export type RoutingInputs = Readonly<{
 }>
 
 export const routingTab = (h: H, model: Model, inputs: RoutingInputs) => {
-	const deliveries = AsyncData.getData(model.routingDeliveries.data)
-	const events = deliveries._tag === "Some" ? deliveries.value : []
+	const events = listOf(model.routingDeliveries)
 	return h.div
 		.class("space-y-8")
 		.children(
@@ -106,7 +107,7 @@ const destinationsSection = (
 	inputs: RoutingInputs,
 	events: ReadonlyArray<AlertDeliveryEventDocument>,
 ) => {
-	if (model.destinations === null)
+	if (!model.isDestinationsLoaded)
 		return h.div
 			.class("space-y-3")
 			.children(Skeleton(h, { className: "h-24 w-full" }), Skeleton(h, { className: "h-24 w-full" }))
@@ -208,7 +209,7 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 					.class(cn(hstackClass({ gap: "3", shrink: true }), !destination.enabled && "opacity-60"))
 					.children(
 						StatusDot(h, { tone: healthTone(destination, recent), size: "lg" }),
-						providerLogo(h, {
+						ProviderLogo(h, {
 							type: destination.type,
 							chatConnector: destination.chatConnector ?? undefined,
 							size: 28,
@@ -238,7 +239,7 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 				h.span.class(cn("text-right text-xs text-muted-foreground tabular-nums", WIDE_ONLY)).children(
 					!destination.enabled
 						? h.span
-								// EUI-TODO: attributes `destination.disabledAt != null ? [h.Class("text-severity-error")] : []` are not a literal list; chain them by hand
+								.class(destination.disabledAt != null ? "text-severity-error" : undefined)
 								.children(destination.disabledAt != null ? "auto-disabled" : "disabled")
 						: Option.match(lastSuccess, {
 								onNone: () => "never",
@@ -285,7 +286,6 @@ export const destinationRow = (h: H, model: Model, inputs: RoutingInputs, row: R
 						onEmit: (event) =>
 							event._tag === "SelectedItem" ? Message.PickedRowAction({ menuId, value: event.value }) : undefined,
 					}),
-					// EUI-TODO: rowActionsMenu is `RowActionsMenu(h, { key, id, entries, onEmit, label, className })` from @maple/views/kit/RowActionsMenu now: it mounts its own `Menu`, no submodel
 				),
 			),
 			problem ? [h.p.class("mt-2 break-words pl-5 text-xs text-severity-error").children(problem)] : [],
@@ -330,14 +330,11 @@ const deliveryStrip = (h: H, recent: ReadonlyArray<AlertDeliveryEventDocument>, 
 }
 
 const deliveryLog = (h: H, model: Model, inputs: RoutingInputs) =>
-	AsyncData.match(model.routingDeliveries.data, {
-		onIdle: () => logSkeleton(h),
-		onLoading: () => logSkeleton(h),
-		onFailure: (failure) => ErrorState(h, { failure, title: "Couldn't load delivery history" }),
-		onRefreshing: (events) => logTable(h, model, inputs, events),
-		onStale: ({ data }) => logTable(h, model, inputs, data),
-		onSuccess: (events) => logTable(h, model, inputs, events),
-	})
+	model.routingDeliveries._tag === "Loading"
+		? logSkeleton(h)
+		: model.routingDeliveries._tag === "Failed"
+			? ErrorState(h, { failure: model.routingDeliveries.failure, title: "Couldn't load delivery history" })
+			: logTable(h, model, inputs, model.routingDeliveries.value)
 
 const logSkeleton = (h: H) =>
 	h.div
@@ -437,7 +434,7 @@ const logRow = (h: H, model: Model, inputs: RoutingInputs, event: AlertDeliveryE
 		),
 		TableCell(h).children(
 			HStack(h, { gap: "2", as: "span" }).children(
-				providerLogo(h, {
+				ProviderLogo(h, {
 					type: event.destinationType,
 					chatConnector: chatConnector ?? undefined,
 					size: 32,

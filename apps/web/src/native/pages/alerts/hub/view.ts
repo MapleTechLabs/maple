@@ -87,11 +87,17 @@ const newRuleItem = (
 /** The Inbox's and Rules' split create button: a telemetry rule, and behind the chevron every kind. */
 const NewRuleButton = (h: H, s: HubState) =>
 	HStack(h, { align: "center" }).children(
-		GatedLinkButton(h, s, "alerts:manage", {
-			size: "sm",
-			href: createHref({ serviceName: s.props.search.serviceName }),
-			className: splitButtonClass("lead"),
-		}).children(Icon(h, "PlusIcon"), "New rule"),
+		GatedLinkButton(
+			h,
+			s,
+			"alerts:manage",
+			{
+				size: "sm",
+				href: createHref({ serviceName: s.props.search.serviceName }),
+				className: splitButtonClass("lead"),
+			},
+			[Icon(h, "PlusIcon"), "New rule"],
+		),
 		Menu(h, {
 			key: NEW_RULE_MENU_ID,
 			props: { id: NEW_RULE_MENU_ID, align: "end" },
@@ -133,7 +139,6 @@ const NewRuleButton = (h: H, s: HubState) =>
 							lockFor(s, "slos:manage"),
 						),
 					],
-					align: "end",
 					className: "w-80",
 					toView: ({ trigger, withTrigger }) =>
 						h.div.class("contents").children(
