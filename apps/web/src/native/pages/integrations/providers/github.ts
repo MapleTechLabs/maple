@@ -6,6 +6,9 @@
  * repositories with their tracked branches, a 3 s status poll while anything settles, and 10 s of
  * it after a branch change queues a backfill.
  */
+import { githubFlowSpec } from "./github-flow"
+import { GithubFlowView } from "./github-flow-steps"
+import { reportFlow } from "../../sources/connect/flow"
 import { Command, Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import type { GithubAuditCategoryId } from "@maple/domain/github-audit"
@@ -102,6 +105,7 @@ const update: Impl["update"] = {
 	ClickedSelectInstallation: ($, { installationId }) =>
 		$.emit(ProviderCardEvents.ClickedSelectInstallation({ installationId })),
 	ClickedDisconnect: ($) => $.emit(ProviderCardEvents.ClickedDisconnect()),
+	ReportedFlow: ($, { spec }) => $.emit(ProviderCardEvents.ReportedFlow({ spec })),
 	ClosedDisconnect: ($) => $.emit(ProviderCardEvents.ClosedDisconnect()),
 	ConfirmedDisconnect: ($) => $.emit(ProviderCardEvents.ConfirmedDisconnect()),
 	ClickedRefresh: ($) => {
@@ -286,6 +290,12 @@ export const githubCardImpl: Impl = {
 	init: ($) => $.set(initGithubCard()),
 	update,
 	subscriptions: ($) => [
+		reportFlow(
+			$.props.flow === undefined
+				? null
+				: githubFlowSpec({ props: $.props, model: $.model, status: statusOf($) }),
+			(spec) => Msg.ReportedFlow({ spec }),
+		),
 		poll(isPolling($.model, successOf(keyedOf($.queries.status).data), $.props.isAttemptOut)),
 		Subscription.make(
 			"github-force-poll",
@@ -296,6 +306,7 @@ export const githubCardImpl: Impl = {
 	view: (h, model) => {
 		const { props, queries } = h
 		const status = successOf(keyedOf(queries.status).data)
+		if (props.flow !== undefined) return GithubFlowView(h, props.flow.stage, { props, model, status })
 		return h.div.class("contents").children(
 			IntegrationStatusCard(h, keyedOf(queries.status), {
 				failureTitle: "Couldn't load the GitHub integration",

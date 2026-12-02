@@ -5,6 +5,7 @@ import { UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Schema } from "effect"
+import { FlowSpec } from "../../sources/connect/flow"
 
 export const RailwayCardModel = Schema.Struct({
 	/** The token form, for a first connect or Update credential. */
@@ -41,5 +42,7 @@ export const RailwayCardMessage = UiSchema.TaggedEnum({
 	ClosedDisconnect: {},
 	ConfirmedDisconnect: {},
 	ClickedRetry: {},
+	/** `/sources/new`: where the flow stands, reported each time it changes. */
+	ReportedFlow: { spec: FlowSpec },
 })
 export type RailwayCardMessage = typeof RailwayCardMessage.Type

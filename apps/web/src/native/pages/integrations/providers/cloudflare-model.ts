@@ -5,6 +5,7 @@
  * the zone board, "Manage zones", the feature switches, the prime after a connect and the 30 s
  * re-reads while a fresh connection settles.
  */
+import { FlowSpec } from "../../sources/connect/flow"
 import { Command, Query, UiSchema } from "@effect/ui"
 import {
 	CloudflareFeatureSettingsRequest,
@@ -115,6 +116,8 @@ export const CloudflareCardMessage = UiSchema.TaggedEnum({
 	ClosedDisconnect: {},
 	ConfirmedDisconnect: {},
 	ClickedRetry: {},
+	/** `/sources/new`: where the flow stands, reported each time it changes. */
+	ReportedFlow: { spec: FlowSpec },
 })
 export type CloudflareCardMessage = typeof CloudflareCardMessage.Type
 

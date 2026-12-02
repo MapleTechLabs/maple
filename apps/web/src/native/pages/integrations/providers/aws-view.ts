@@ -129,44 +129,98 @@ const roleBody = (
 	}
 }
 
+/** The metric stream's files: the template per region from the console, else the CloudShell script. */
+const streamBody = (
+	h: H,
+	method: AwsSetupMethod,
+	connection: V2AwsConnection,
+	setup: V2AwsSetup,
+): ReadonlyArray<Content<Msg>> => {
+	const regions = Arr.join(connection.metric_stream?.regions ?? [], ", ")
+	return method === "console" && setup.metrics_cloudformation_template !== null
+		? [
+				h.p
+					.class(SMALL)
+					.children(
+						"Save this template, then ",
+						ExternalLink(h, CREATE_STACK_URL, "create a stack"),
+						` with it in each of ${regions}, in account ${connection.account_id}. Name it ${setup.metrics_stack_name ?? ""} and set its AccessKey parameter to the one in the CloudShell script.`,
+					),
+				FileBlock(
+					h,
+					"aws-metrics-template",
+					`${setup.metrics_stack_name ?? "maple-metrics"}.json`,
+					setup.metrics_cloudformation_template,
+				),
+			]
+		: [
+				h.p
+					.class(SMALL)
+					.children(
+						"Open ",
+						ExternalLink(h, CLOUDSHELL_URL, "AWS CloudShell"),
+						` signed in to account ${connection.account_id}, paste this, and press Enter. It updates the role and deploys the metric stream to ${regions}.`,
+					),
+				FileBlock(h, "aws-setup-script", "setup.sh", setup.setup_script),
+			]
+}
+
+export type SetupPart = "role" | "stream"
+
+// Terraform covers only the role, so the metric stream is set up from CloudShell or the console.
+const STREAM_METHODS = Arr.filter(ROLE_METHODS, (method) => method !== "terraform")
+
+/** The method picker for the role's setup or the metric stream's. */
+export const MethodSelect = (h: H, model: AwsCardModel, part: SetupPart) =>
+	MethodPicker(h, {
+		methods: part === "role" ? ROLE_METHODS : STREAM_METHODS,
+		value: part === "role" ? model.method : model.streamMethod,
+		onChange: (method) =>
+			part === "role" ? Msg.PickedMethod({ method }) : Msg.PickedStreamMethod({ method }),
+		ariaLabel: "Setup method",
+	})
+
+/** The open setup's files for `part`, while they load, or why they failed to. */
+export const SetupBody = (
+	h: H,
+	model: AwsCardModel,
+	connection: V2AwsConnection,
+	setup: Keyed<V2AwsSetup, LoadFailure>,
+	part: SetupPart,
+): ReadonlyArray<Content<Msg>> => {
+	const body = (data: V2AwsSetup) =>
+		part === "role"
+			? roleBody(h, model.method, connection, data)
+			: streamBody(h, model.streamMethod, connection, data)
+	const loading = () => [Skeleton(h, { className: "h-40 w-full rounded-lg" })]
+	return AsyncData.match(setup.data, {
+		onIdle: loading,
+		onLoading: loading,
+		onFailure: (failure) => [
+			ErrorState(h, { failure, title: "Couldn't load the setup", onRetry: Msg.ClickedRetrySetup() }),
+		],
+		onStale: ({ data }) => body(data),
+		onRefreshing: body,
+		onSuccess: body,
+	})
+}
+
 /** The open setup: the stack's files by method, while they load, or why they failed to. */
-const SetupPanel = (
+export const SetupPanel = (
 	h: H,
 	model: AwsCardModel,
 	connection: V2AwsConnection,
 	setup: Keyed<V2AwsSetup, LoadFailure>,
 ) => {
 	const waiting = connection.verified_at === null
-	const body = (data: V2AwsSetup) => roleBody(h, model.method, connection, data)
-	const loading = () => [Skeleton(h, { className: "h-40 w-full rounded-lg" })]
 	return VStack(h, { gap: "3", className: "mt-2 w-full rounded-md border bg-surface-faint p-3" }).children(
 		HStack(h, { gap: "2", wrap: true }).children(
 			Heading(h, { level: 4, variant: "subsection" }).children(
 				waiting ? "Deploy the stack" : "Deploy the stack again",
 			),
-			h.span.class("ml-auto").children(
-				MethodPicker(h, {
-					methods: ROLE_METHODS,
-					value: model.method,
-					onChange: (method) => Msg.PickedMethod({ method }),
-					ariaLabel: "Setup method",
-				}),
-			),
+			h.span.class("ml-auto").children(MethodSelect(h, model, "role")),
 		),
-		...AsyncData.match(setup.data, {
-			onIdle: loading,
-			onLoading: loading,
-			onFailure: (failure) => [
-				ErrorState(h, {
-					failure,
-					title: "Couldn't load the setup",
-					onRetry: Msg.ClickedRetrySetup(),
-				}),
-			],
-			onStale: ({ data }) => body(data),
-			onRefreshing: body,
-			onSuccess: body,
-		}),
+		...SetupBody(h, model, connection, setup, "role"),
 		h.p
 			.class(SMALL)
 			.children(

@@ -35,7 +35,7 @@ export type ConfigureInputs = Readonly<{
 }>
 
 /** Only a settled read counts: a held-over one is for another filter. */
-const setupState = (scripts: Keyed<V2GcpSetupScripts, LoadFailure>): SetupState => {
+export const setupState = (scripts: Keyed<V2GcpSetupScripts, LoadFailure>): SetupState => {
 	const data = scripts.data
 	if (AsyncData.isSuccess(data)) return { setup: data.data, failure: null }
 	if (AsyncData.isFailure(data))

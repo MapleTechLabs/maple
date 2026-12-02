@@ -96,7 +96,7 @@ export const RunAs = (h: H, connector: V2GcpConnector): Children => {
 }
 
 /** The setup script with Copy and Open in Cloud Shell, and who may run it. */
-const ScriptSection = (
+export const ScriptSection = (
 	h: H,
 	configure: GcpConfigure,
 	connector: V2GcpConnector,

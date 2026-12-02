@@ -12,14 +12,21 @@ import { AsyncResult } from "effect/reactivity"
 import { resolveWindow } from "../../../../data/time-range"
 import { canManageOf, type ProviderCardEvent, type ProviderCardProps } from "../detail/provider-card"
 import { keyedOf } from "../statuses"
-import { connectorsOf, GcpCardDef, type Impl, nowOf } from "./gcp-def"
-import { GcpCardMessage as Msg } from "./gcp-model"
+import { connectorsOf, GcpCardDef, type Impl, metricsAvailableOf, nowOf, type Queries } from "./gcp-def"
+import { flowConnectorOf, gcpFlowSpec } from "./gcp-flow"
+import { GcpFlowView } from "./gcp-flow-view"
+import { GcpCardMessage as Msg, type GcpCardModel, initFlowConfigure, initGcpDraft } from "./gcp-model"
+import { reportFlow } from "../../sources/connect/flow"
 import { ReadGcpRemoved } from "./gcp-queries"
 import { refreshEveryMs } from "./gcp-rules"
 import { gcpUpdate as update } from "./gcp-update"
 import { gcpCardView } from "./gcp-view"
 
 export { GcpCardMessage } from "./gcp-model"
+
+/** Where `/sources/new`'s flow stands. */
+const flowSpecOf = (model: GcpCardModel, queries: Queries, nowMs: number) =>
+	gcpFlowSpec({ draft: model.draft, configure: model.configure, connectors: connectorsOf(queries), nowMs })
 
 export const gcpCardImpl: Impl = {
 	init: ($) =>
@@ -29,10 +36,12 @@ export const gcpCardImpl: Impl = {
 			disconnect: null,
 			removed: [],
 			dismissingId: null,
-			configure: null,
+			// `/sources/new` opens on a new connection's wizard.
+			configure: $.props.flow === undefined ? null : initFlowConfigure(),
 			configureOpens: 0,
 			isWriting: false,
 			clockMs: null,
+			draft: $.props.flow === undefined ? null : initGcpDraft(),
 		}).run(
 			ReadGcpRemoved.make({ orgId: $.props.orgId }).pipe(
 				Command.map((removed) => Msg.CompletedReadRemoved({ removed })),
@@ -43,6 +52,9 @@ export const gcpCardImpl: Impl = {
 		const every = refreshEveryMs($.model, connectorsOf($.queries), nowOf($))
 		const isLoaded = AsyncResult.isSuccess($.queries.status)
 		return [
+			reportFlow($.props.flow === undefined ? null : flowSpecOf($.model, $.queries, nowOf($)), (spec) =>
+				Msg.ReportedFlow({ spec }),
+			),
 			Subscription.make(
 				"gcp-requested-removal",
 				$.props.requestsRemoval === true && isLoaded,
@@ -60,20 +72,33 @@ export const gcpCardImpl: Impl = {
 		]
 	},
 	view: (h, model) =>
-		gcpCardView(h, {
-			props: h.props,
-			model,
-			status: keyedOf(h.queries.status),
-			band: {
-				logVolume: keyedOf(h.queries.logVolume),
-				fleet: keyedOf(h.queries.fleet),
-				inventory: keyedOf(h.queries.inventory),
-			},
-			disconnectScripts: keyedOf(h.queries.disconnectScripts),
-			configureScripts: keyedOf(h.queries.configureScripts),
-			nowMs: model.clockMs ?? h.props.nowMs,
-			canManage: canManageOf(h.props),
-		}),
+		h.props.flow !== undefined
+			? GcpFlowView(h, {
+					stage: h.props.flow.stage,
+					draft: model.draft,
+					configure: model.configure,
+					connector: flowConnectorOf(model.draft, connectorsOf(h.queries)),
+					connectors: connectorsOf(h.queries),
+					metricsAvailable: metricsAvailableOf(h.queries),
+					scripts: keyedOf(h.queries.configureScripts),
+					live: flowSpecOf(model, h.queries, model.clockMs ?? h.props.nowMs).live,
+					nowMs: model.clockMs ?? h.props.nowMs,
+					timeZone: h.props.timeZone,
+				})
+			: gcpCardView(h, {
+					props: h.props,
+					model,
+					status: keyedOf(h.queries.status),
+					band: {
+						logVolume: keyedOf(h.queries.logVolume),
+						fleet: keyedOf(h.queries.fleet),
+						inventory: keyedOf(h.queries.inventory),
+					},
+					disconnectScripts: keyedOf(h.queries.disconnectScripts),
+					configureScripts: keyedOf(h.queries.configureScripts),
+					nowMs: model.clockMs ?? h.props.nowMs,
+					canManage: canManageOf(h.props),
+				}),
 }
 
 export const GcpCard = GcpCardDef.make(gcpCardImpl)

@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": "Project acme-prod",
+	"chosen": "Logs + metrics",
+	"live": "healthy",
+	"hint": {
+		"connect": "Looks right. Next, choose what to collect.",
+		"choose": "Saved. Next, apply the setup in Google Cloud.",
+		"live": "Live. Data keeps arriving on its own."
+	}
+}

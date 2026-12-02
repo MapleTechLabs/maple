@@ -6,7 +6,11 @@
  * Method, Set up) for one connection. The card owns `open` for every dialog it draws.
  */
 import { UiSchema } from "@effect/ui"
-import type { V2GcpConnector } from "@maple/domain/http/v2"
+import { V2GcpConnector } from "@maple/domain/http/v2"
+import { LoadFailure } from "@maple/views/data/load-failure"
+import * as Field from "@maple/views/kit/Field"
+import { GcpScopeType } from "@maple/primitives"
+import { FlowSpec } from "../../sources/connect/flow"
 import { GcpLogRuntime } from "@maple/primitives"
 import { Array as Arr, Option, Schema } from "effect"
 import { gcpLogFilterChoice } from "../../../../page/infra-integrations/gcp/connector-state"
@@ -61,6 +65,52 @@ export const GcpDisconnect = Schema.Struct({
 })
 export type GcpDisconnect = typeof GcpDisconnect.Type
 
+/** `/sources/new`'s new connection: the scope typed, what it collects, the create and what it made. */
+export const GcpDraft = Schema.Struct({
+	scopeType: GcpScopeType,
+	scopeId: Field.Model,
+	hostProjectId: Field.Model,
+	newFlags: GcpFlags,
+	isCreating: Schema.Boolean,
+	createError: Schema.NullOr(Schema.String),
+	/** The connection this visit created, until the status lists it. */
+	created: Schema.NullOr(V2GcpConnector),
+})
+export type GcpDraft = typeof GcpDraft.Type
+
+export const initGcpDraft = (): GcpDraft => ({
+	scopeType: "project",
+	scopeId: Field.init(),
+	hostProjectId: Field.init(),
+	newFlags: { logs_enabled: true, metrics_enabled: true, security_enabled: false },
+	isCreating: false,
+	createError: null,
+	created: null,
+})
+
+/** The wizard state the flow's shared pieces read (filter, method, setup) before a connection exists. */
+export const initFlowConfigure = (): GcpConfigure => ({
+	id: "",
+	opens: 0,
+	filter: { keep: null, runtimes: null },
+	isFilterOpen: false,
+	chooseFlags: { logs_enabled: true, metrics_enabled: false, security_enabled: false },
+	asked: null,
+	opened: null,
+	isConfirmOpen: false,
+	isSaving: false,
+	isScriptExpanded: false,
+	connectionStage: "choose",
+	method: "script",
+	rerun: null,
+	sinkExisted: false,
+	manualOpen: null,
+	isManualTouched: false,
+	isPromptShown: false,
+	promptCopied: null,
+	isConfirmingRemoval: false,
+})
+
 export const GcpCardModel = Schema.Struct({
 	/** The band's 24h window, fixed when the card mounts. */
 	window: TimeWindow,
@@ -77,6 +127,8 @@ export const GcpCardModel = Schema.Struct({
 	isWriting: Schema.Boolean,
 	/** The card's clock once its poll has read one; null follows the page's. */
 	clockMs: Schema.NullOr(Schema.Number),
+	/** `/sources/new`: the new connection the flow creates (null on the integrations page). */
+	draft: Schema.NullOr(GcpDraft),
 })
 export type GcpCardModel = typeof GcpCardModel.Type
 
@@ -131,6 +183,9 @@ export const scriptsFilter = (connector: V2GcpConnector, configure: GcpConfigure
 export const ConnectionAction = Schema.Literals(["configure", "logs", "infra", "disconnect"])
 export type ConnectionAction = typeof ConnectionAction.Type
 
+const ScopeField = Schema.Literals(["scopeId", "hostProjectId"])
+export type ScopeField = typeof ScopeField.Type
+
 export const GcpCardMessage = UiSchema.TaggedEnum({
 	/** The status poll: 10 s while a connection settles or a dialog waits, else every minute. */
 	TickedRefresh: { nowMs: Schema.Number },
@@ -180,5 +235,13 @@ export const GcpCardMessage = UiSchema.TaggedEnum({
 	ClickedConfirmRemoval: {},
 	CompletedConfirmRemoval: { error: Schema.NullOr(Schema.String) },
 	ClickedRetry: {},
+	/** `/sources/new`: the new connection's scope, its create, and where the flow stands. */
+	PickedScopeType: { value: Schema.String },
+	ChangedScopeField: { field: ScopeField, value: Schema.String },
+	FocusedScopeField: { field: ScopeField },
+	BlurredScopeField: { field: ScopeField },
+	SubmittedCreate: {},
+	CompletedCreate: { connector: Schema.NullOr(V2GcpConnector), failure: Schema.NullOr(LoadFailure) },
+	ReportedFlow: { spec: FlowSpec },
 })
 export type GcpCardMessage = typeof GcpCardMessage.Type

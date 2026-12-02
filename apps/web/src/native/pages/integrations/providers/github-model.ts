@@ -5,6 +5,7 @@
  * feature switches (optimistic until the status re-read lands), the refresh spinner, the removed
  * repositories' delete and the tracked branch picker with its confirmation.
  */
+import { FlowSpec } from "../../sources/connect/flow"
 import { Command, UiSchema } from "@effect/ui"
 import { GITHUB_AUDIT_CATEGORIES, GithubAuditCategoryId } from "@maple/domain/github-audit"
 import {
@@ -115,6 +116,8 @@ export const GithubCardMessage = UiSchema.TaggedEnum({
 		backfillQueued: Schema.Boolean,
 		failure: Failure,
 	},
+	/** `/sources/new`: where the flow stands, reported each time it changes. */
+	ReportedFlow: { spec: FlowSpec },
 })
 export type GithubCardMessage = typeof GithubCardMessage.Type
 

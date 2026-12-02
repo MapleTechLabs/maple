@@ -712,7 +712,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/sources",
 		title: "Sources",
 		description:
-			"The connect page as an engineer or a member, who reads sources but cannot change them (?page=new|push|sent&role=engineer|member); the list is `/lab/sources-list`, one source `/lab/source-detail`.",
+			"The connect page (Effect UI) inside the real shell: the picker and its search, a push source's form, saving and token, a member without `sources:manage`, and each data integration's Connect, Choose data and Go live steps (`?item=`); the list is `/lab/sources-list`, one source `/lab/source-detail`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1008,7 +1008,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/aws-connection",
 		title: "AWS connection",
 		description:
-			"The AWS integration around its Cost module over one synthetic account: the connected card with the module not offered, off, waiting for the stack, granted and as a member, the card before its stack is deployed, with a failing role, a stopped stream and metrics off, and the connect flow with and without the Cost choice (?state=before|off|waiting|granted|member|pending|failing|stopped|metrics-off|flow|flow-before).",
+			"AWS's connected card (Effect UI) inside the real shell around its modules (Cost, audit log, security): offered and granted, waiting for the stack update, the stack's setup, every stream condition, a refused first delivery, removed stacks, no account and a failed read (`?item=`). The connect flow's steps are on `/lab/sources`.",
 		kind: "lab",
 		session: "none",
 	},

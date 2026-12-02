@@ -48,7 +48,7 @@ const OptionCard = (h: H, name: string, isChecked: boolean) =>
 	})
 
 /** The organizations the grant covers, one to pick. */
-const OrgChoices = (
+export const OrgChoices = (
 	h: H,
 	model: PlanetscaleCardModel,
 	organizations: Keyed<V2PlanetScaleOrganizationList, LoadFailure>,
@@ -129,7 +129,11 @@ const BranchPreview = (h: H, preview: NonNullable<ReturnType<typeof branchPrevie
 	)
 
 /** Include and exclude globs, with how many of the inventory's branches they keep. */
-const BranchFields = (h: H, model: PlanetscaleCardModel, databases: V2PlanetScaleDatabaseList | null) => {
+export const BranchFields = (
+	h: H,
+	model: PlanetscaleCardModel,
+	databases: V2PlanetScaleDatabaseList | null,
+) => {
 	const preview = branchPreviewOf(model, databases)
 	const hasPatterns =
 		parsePatternList(model.includeBranches.value).length > 0 ||

@@ -5,6 +5,9 @@
  * the organization's projects, their Metrics, Logs and Drain switches, the Features switches that set
  * one on every project, Sync now, and the last hour's metrics rows on a minute clock.
  */
+import { supabaseFlowSpec } from "./supabase-flow"
+import { SupabaseFlowView } from "./supabase-flow-steps"
+import { reportFlow } from "../../sources/connect/flow"
 import { Command, Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { type SupabaseIntegrationStatus, SupabaseProjectUpdateRequest } from "@maple/domain/http"
@@ -185,7 +188,16 @@ const update: Impl["update"] = {
 	ClosedDisconnect: ($) => $.emit(ProviderCardEvents.ClosedDisconnect()),
 	ConfirmedDisconnect: ($) => $.emit(ProviderCardEvents.ConfirmedDisconnect()),
 	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "supabase" })),
+	ReportedFlow: ($, { spec }) => $.emit(ProviderCardEvents.ReportedFlow({ spec })),
 }
+
+const flowInputsOf = (props: ProviderCardProps, model: SupabaseCardModel, queries: Queries) => ({
+	props,
+	model,
+	status: statusOf(queries),
+	metrics: keyedOf(queries.metrics),
+	nowMs: model.clockMs ?? props.nowMs,
+})
 
 export const supabaseCardImpl: Impl = {
 	init: ($) => $.set(initSupabaseCard($.props.connectedVersion)),
@@ -203,9 +215,15 @@ export const supabaseCardImpl: Impl = {
 		Subscription.make("supabase-connected", $.props.connectedVersion, (version) =>
 			version > 0 ? Stream.make(Msg.Connected({ version })) : Stream.empty,
 		),
+		reportFlow(
+			$.props.flow === undefined ? null : supabaseFlowSpec(flowInputsOf($.props, $.model, $.queries)),
+			(spec) => Msg.ReportedFlow({ spec }),
+		),
 	],
 	view: (h, model) =>
-		supabaseCardView(h, h.props, model, keyedOf(h.queries.status), keyedOf(h.queries.metrics)),
+		h.props.flow !== undefined
+			? SupabaseFlowView(h, h.props.flow.stage, flowInputsOf(h.props, model, h.queries))
+			: supabaseCardView(h, h.props, model, keyedOf(h.queries.status), keyedOf(h.queries.metrics)),
 }
 
 export const SupabaseCard = SupabaseCardDef.make(supabaseCardImpl)

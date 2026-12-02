@@ -10,7 +10,7 @@ import { Html } from "@effect/ui/html"
 import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import * as Field from "@maple/views/kit/Field"
-import { Array as Arr, Clock, Stream } from "effect"
+import { Array as Arr, Clock, Stream, String as Str } from "effect"
 import { completedSwitches, toggledSwitches } from "../../../../page/integrations/feature-switches"
 import {
 	isAwaitingFirstMetrics,
@@ -31,7 +31,12 @@ import {
 	PlanetscaleOrganizations,
 	SavePlanetscaleFeatures,
 	SelectPlanetscaleOrganization,
+	SetPlanetscaleMetricsToken,
+	type TokenField,
 } from "./planetscale-model"
+import { flowPickerOf, planetscaleFlowSpec } from "./planetscale-flow"
+import { PlanetscaleFlowView } from "./planetscale-flow-view"
+import { reportFlow } from "../../sources/connect/flow"
 import { isWatchExpired } from "./planetscale-parts"
 import { planetscaleCardView } from "./planetscale-view"
 
@@ -64,6 +69,8 @@ type Queries = Parameters<Parameters<typeof PlanetscaleCardDef.view>[0]>[0]["que
 
 const statusOf = (queries: Queries) => successOf(keyedOf(queries.status).data)
 
+const databasesOf = (queries: Queries) => successOf(keyedOf(queries.databases).data) ?? null
+
 const canManage = (props: ProviderCardProps) => Policy.can(props.grants, "integrations:manage")
 
 /** The card's clock: its own once the watch read one, else the page's. */
@@ -86,6 +93,22 @@ const saveFeatures = (flag: typeof PlanetscaleFeatureFlag.Type, enabled: boolean
 const fieldOf = (field: "include" | "exclude") =>
 	field === "include" ? ("includeBranches" as const) : ("excludeBranches" as const)
 
+const tokenFieldOf = (field: TokenField) => (field === "id" ? ("tokenId" as const) : ("tokenSecret" as const))
+
+type Step = Parameters<Extract<Impl["update"], { readonly SubmittedToken: unknown }>["SubmittedToken"]>[0]
+
+/** The picker the update starts from: on `/sources/new`, the saved binding until the picker took it. */
+const pickerModel = ($: Step): PlanetscaleCardModel =>
+	$.props.flow === undefined ? $.model : flowPickerOf($.model, statusOf($.queries))
+
+const setToken = (tokenId: string, tokenSecret: string) =>
+	SetPlanetscaleMetricsToken.make({ tokenId, tokenSecret }).pipe(
+		Command.match({
+			onSuccess: () => Msg.CompletedToken({ failure: null }),
+			onFailure: (failure) => Msg.CompletedToken({ failure }),
+		}),
+	)
+
 const update: Impl["update"] = {
 	// Seeded with the saved binding each time it opens.
 	ClickedEditData: ($) => {
@@ -95,24 +118,45 @@ const update: Impl["update"] = {
 			selectedOrg: status?.organization ?? null,
 			includeBranches: Field.init(Arr.join(status?.scrape_target?.include_branches ?? [], ", ")),
 			excludeBranches: Field.init(Arr.join(status?.scrape_target?.exclude_branches ?? [], ", ")),
+			isPickerSeeded: true,
 		})
 	},
 	ClosedPicker: ($) => ($.model.isSelecting ? $ : $.evolve({ isPickerOpen: false })),
-	SelectedOrganization: ($, { name }) => $.evolve({ selectedOrg: name }),
-	ChangedBranches: ($, { field, value }) =>
-		$.evolve({ [fieldOf(field)]: Field.changedValue($.model[fieldOf(field)], value) }),
-	FocusedBranches: ($, { field }) =>
-		$.evolve({ [fieldOf(field)]: Field.focusedControl($.model[fieldOf(field)]) }),
-	BlurredBranches: ($, { field }) =>
-		$.evolve({ [fieldOf(field)]: Field.blurredControl($.model[fieldOf(field)]) }),
+	SelectedOrganization: ($, { name }) =>
+		$.evolve({ ...pickerModel($), isPickerSeeded: true, selectedOrg: name }),
+	ChangedBranches: ($, { field, value }) => {
+		const model = pickerModel($)
+		return $.evolve({
+			...model,
+			isPickerSeeded: true,
+			[fieldOf(field)]: Field.changedValue(model[fieldOf(field)], value),
+		})
+	},
+	FocusedBranches: ($, { field }) => {
+		const model = pickerModel($)
+		return $.evolve({
+			...model,
+			isPickerSeeded: true,
+			[fieldOf(field)]: Field.focusedControl(model[fieldOf(field)]),
+		})
+	},
+	BlurredBranches: ($, { field }) => {
+		const model = pickerModel($)
+		return $.evolve({
+			...model,
+			isPickerSeeded: true,
+			[fieldOf(field)]: Field.blurredControl(model[fieldOf(field)]),
+		})
+	},
 	SubmittedOrganization: ($) => {
-		const organization = $.model.selectedOrg
-		if (organization === null || $.model.isSelecting || !canManage($.props)) return $
-		return $.evolve({ isSelecting: true }).run(
+		const model = pickerModel($)
+		const organization = model.selectedOrg
+		if (organization === null || model.isSelecting || !canManage($.props)) return $
+		return $.evolve({ ...model, isPickerSeeded: true, isSelecting: true }).run(
 			SelectPlanetscaleOrganization.make({
 				organization,
-				includeBranches: parsePatternList($.model.includeBranches.value),
-				excludeBranches: parsePatternList($.model.excludeBranches.value),
+				includeBranches: parsePatternList(model.includeBranches.value),
+				excludeBranches: parsePatternList(model.excludeBranches.value),
 			}).pipe(
 				Command.match({
 					onSuccess: () => Msg.CompletedSelectOrganization({ organization, failure: null }),
@@ -164,6 +208,33 @@ const update: Impl["update"] = {
 	ClosedDisconnect: ($) => $.emit(ProviderCardEvents.ClosedDisconnect()),
 	ConfirmedDisconnect: ($) => $.emit(ProviderCardEvents.ConfirmedDisconnect()),
 	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "planetscale" })),
+	SelectedMetricsMethod: ($, { method }) => $.evolve({ metricsMethod: method, tokenError: null }),
+	ChangedToken: ($, { field, value }) =>
+		$.evolve({ [tokenFieldOf(field)]: Field.changedValue($.model[tokenFieldOf(field)], value) }),
+	FocusedToken: ($, { field }) =>
+		$.evolve({ [tokenFieldOf(field)]: Field.focusedControl($.model[tokenFieldOf(field)]) }),
+	BlurredToken: ($, { field }) =>
+		$.evolve({ [tokenFieldOf(field)]: Field.blurredControl($.model[tokenFieldOf(field)]) }),
+	SubmittedToken: ($) => {
+		const tokenId = Str.trim($.model.tokenId.value)
+		const tokenSecret = Str.trim($.model.tokenSecret.value)
+		if ($.model.isSavingToken || tokenId === "" || tokenSecret === "" || !canManage($.props)) return $
+		return $.evolve({ isSavingToken: true, tokenError: null }).run(setToken(tokenId, tokenSecret))
+	},
+	// PlanetScale checks the token before Maple stores it, so a failure saved nothing.
+	CompletedToken: ($, { failure }) =>
+		failure !== null
+			? $.evolve({ isSavingToken: false, tokenError: failure.message })
+			: $.evolve({
+					isSavingToken: false,
+					tokenError: null,
+					isReplacingToken: false,
+					tokenId: Field.init(),
+					tokenSecret: Field.init(),
+					watchStartedAt: null,
+				}),
+	ClickedReplaceToken: ($) => $.evolve({ isReplacingToken: !$.model.isReplacingToken }),
+	ReportedFlow: ($, { spec }) => $.emit(ProviderCardEvents.ReportedFlow({ spec })),
 }
 
 /** A clock read now, then every 5 s for two minutes, then every minute. */
@@ -194,17 +265,39 @@ export const planetscaleCardImpl: Impl = {
 			Subscription.make("planetscale-connected", $.props.connectedVersion, (version) =>
 				version > 0 ? Stream.make(Msg.Connected({ version })) : Stream.empty,
 			),
+			reportFlow(
+				$.props.flow === undefined
+					? null
+					: planetscaleFlowSpec({
+							model: $.model,
+							status: statusOf($.queries),
+							databases: databasesOf($.queries),
+							isStarting: $.props.isStarting,
+							nowMs,
+						}),
+				(spec) => Msg.ReportedFlow({ spec }),
+			),
 		]
 	},
 	view: (h, model) =>
-		planetscaleCardView(h, {
-			props: h.props,
-			model,
-			nowMs: nowOf(model, h.props),
-			status: keyedOf(h.queries.status),
-			databases: successOf(keyedOf(h.queries.databases).data) ?? null,
-			organizations: keyedOf(h.queries.organizations),
-		}),
+		h.props.flow !== undefined
+			? PlanetscaleFlowView(h, {
+					stage: h.props.flow.stage,
+					props: h.props,
+					model,
+					status: statusOf(h.queries),
+					databases: databasesOf(h.queries),
+					organizations: keyedOf(h.queries.organizations),
+					nowMs: nowOf(model, h.props),
+				})
+			: planetscaleCardView(h, {
+					props: h.props,
+					model,
+					nowMs: nowOf(model, h.props),
+					status: keyedOf(h.queries.status),
+					databases: databasesOf(h.queries),
+					organizations: keyedOf(h.queries.organizations),
+				}),
 }
 
 export const PlanetscaleCard = PlanetscaleCardDef.make(planetscaleCardImpl)

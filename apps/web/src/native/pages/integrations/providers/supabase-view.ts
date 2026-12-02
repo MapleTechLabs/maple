@@ -18,7 +18,7 @@ import { featureAcross } from "../../../../page/infra-integrations/supabase/inte
 import { SUPABASE_LOGS_NOTE } from "../../../../page/infra-integrations/supabase/integration/view-supabase"
 import { AppRoute, hrefOf } from "../../../../route"
 import { IntegrationNotice } from "../../../kit/ConnectFlowParts"
-import { type FeatureRow, FeaturePanel } from "../../../kit/FeatureList"
+import { FeatureList, FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatusBadge } from "../../../kit/StatusBadge"
 import {
@@ -44,8 +44,17 @@ const FEATURE_KIND = {
 	logDrain: "drain",
 } as const satisfies Record<IntegrationFeatureId<"supabase">, SupabaseSwitchKind>
 
-/** Each feature across the organization's projects: a switch sets it on every project. */
-const Features = (h: H, props: Props, model: SupabaseCardModel, status: Status) => {
+/**
+ * Each feature across the organization's projects: a switch sets it on every project. A titled panel
+ * on the card, a plain list in the connect flow's Choose data step.
+ */
+export const Features = (
+	h: H,
+	props: Props,
+	model: SupabaseCardModel,
+	status: Status,
+	place: "card" | "flow" = "card",
+) => {
 	const rows: ReadonlyArray<FeatureRow<Msg>> = Arr.map(INTEGRATION_FEATURES.supabase, (spec) => {
 		const kind = FEATURE_KIND[spec.id]
 		const across = featureAcross(model.pending, status.projects, kind)
@@ -64,12 +73,14 @@ const Features = (h: H, props: Props, model: SupabaseCardModel, status: Status) 
 					},
 		}
 	})
-	return FeaturePanel(h, {
-		idPrefix: "supabase-feature",
-		rows,
-		error: null,
-		lockReason: manageLockOf(props),
-	})
+	return place === "card"
+		? FeaturePanel(h, {
+				idPrefix: "supabase-feature",
+				rows,
+				error: null,
+				lockReason: manageLockOf(props),
+			})
+		: FeatureList(h, { idPrefix: "supabase-feature", rows, lockReason: manageLockOf(props) })
 }
 
 const Footer = (h: H) =>

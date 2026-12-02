@@ -16,7 +16,10 @@ import {
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { INTEGRATIONS_NOW } from "./fixture-data"
 import { RetryStatuses, STATUS_QUERY } from "./hub-messages"
-import type { HubAnswers } from "./hub-states"
+import type { HubAnswers, StatusAnswers } from "./hub-states"
+import type { StatusResults } from "./statuses"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { AsyncResult } from "effect/reactivity"
 import { initDetail } from "./detail/connect-flow"
 import { ConnectWindow } from "./detail/connect-window"
 import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail/detail-commands"
@@ -119,3 +122,32 @@ export const seededHubPage = (answers: HubAnswers) =>
 /** The hub on fixture data with the real app requests, for the shell lab, which mounts it as an island. */
 export const hubIslandFixturePage = (answers: HubAnswers) =>
 	seededHubPage(answers).pipe(Component.provide([hubFixtureData(answers), ...appRequestsLayer]))
+
+/** The status answers as the components read them: answered slots succeed, the rest are out. */
+export const statusResultsOf = (answers: StatusAnswers): StatusResults => {
+	const result = <A>(
+		value: Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined,
+	): AsyncResult.AsyncResult<A, LoadFailure> =>
+		value === undefined
+			? AsyncResult.initial(true)
+			: "ok" in value
+				? AsyncResult.success(value.ok)
+				: AsyncResult.fail(value.failed)
+	return {
+		cloudflare: result(answers.cloudflare),
+		railway: result(answers.railway),
+		vercel: result(answers.vercel),
+		planetscale: result(answers.planetscale),
+		planetscaleDatabases: result(answers.planetscaleDatabases),
+		gcp: result(answers.gcp),
+		aws: result(answers.aws),
+		supabase: result(answers.supabase),
+		linear: result(answers.linear),
+		github: result(answers.github),
+		searchConsole: result(answers.searchConsole),
+		fleet: result(answers.fleet),
+		chat: result(answers.chat),
+		scrapeTargets: result(answers.scrapeTargets),
+		dataSources: result(answers.dataSources),
+	}
+}

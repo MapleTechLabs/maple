@@ -28,6 +28,7 @@ import {
 	withConfigure,
 	writeRemoved,
 } from "./gcp-def"
+import { gcpFlowUpdate, toggledNewCollect } from "./gcp-flow-update"
 import { GcpCardMessage as Msg } from "./gcp-model"
 import { ConfirmGcpRemoval, CopyGcpPrompt, DeleteGcpConnector, RetryGcpScripts } from "./gcp-queries"
 import { cleanupEntry, enteredApply, findConnector, toggledCollect, toggledRuntime } from "./gcp-rules"
@@ -112,8 +113,13 @@ export const gcpUpdate: Impl["update"] = {
 	},
 	ClickedConfigure: ($, { id, stage }) => openConfigure($, id, stage),
 	ClosedConfigure: ($) => $.evolve({ configure: null }),
+	// `/sources/new`'s new connection flips its own flags until it is created.
 	ToggledCollect: ($, { capability }) =>
-		withConfigure($, (configure) => toggledCollect(configure, capability, metricsAvailableOf($.queries))),
+		$.model.draft !== null && $.model.draft.created === null
+			? toggledNewCollect($, capability)
+			: withConfigure($, (configure) =>
+					toggledCollect(configure, capability, metricsAvailableOf($.queries)),
+				),
 	// A connection's switch: its data step opens with the flip drafted, so saving goes the usual way.
 	ToggledFeature: ($, { id, capability }) => {
 		const opened = configureFor($, id, "choose")
@@ -226,4 +232,5 @@ export const gcpUpdate: Impl["update"] = {
 		return error === null ? settled : settled.run(toast("error", "Couldn't record the removal", error))
 	},
 	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "gcp" })),
+	...gcpFlowUpdate,
 }

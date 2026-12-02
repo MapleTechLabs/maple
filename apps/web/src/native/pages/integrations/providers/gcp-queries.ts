@@ -7,7 +7,12 @@
  */
 import { Command, Query } from "@effect/ui"
 import { GcpResourcesResponse } from "@maple/domain/http"
-import { V2GcpSetupScripts, V2GcpUpdateConnectorRequest } from "@maple/domain/http/v2"
+import {
+	V2GcpConnector,
+	V2GcpCreateConnectorRequest,
+	V2GcpSetupScripts,
+	V2GcpUpdateConnectorRequest,
+} from "@maple/domain/http/v2"
 import { GcpConnectorId, GcpLogRuntime } from "@maple/primitives"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
@@ -134,6 +139,27 @@ export class UpdateGcpConnector extends Command.Service<UpdateGcpConnector>()(
 	)
 }
 
+/** Creates the connect flow's new connection; its setup follows in Google Cloud. */
+export class CreateGcpConnector extends Command.Service<CreateGcpConnector>()(
+	"integrations/CreateGcpConnector",
+	{
+		args: { request: V2GcpCreateConnectorRequest },
+		success: V2GcpConnector,
+		error: LoadFailure,
+		invalidates: rereads,
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const client = yield* MapleApiV2Client
+			return ({ request }) =>
+				client.gcpIntegration
+					.createConnector({ payload: request })
+					.pipe(Effect.mapError(toLoadFailure))
+		}),
+	)
+}
+
 /** Records, on the admin's word, that what was switched off is gone. */
 export class ConfirmGcpRemoval extends Command.Service<ConfirmGcpRemoval>()(
 	"integrations/ConfirmGcpRemoval",
@@ -197,6 +223,7 @@ export const gcpCardLayers = [
 	RetryGcpScripts.layer,
 	DeleteGcpConnector.layer,
 	UpdateGcpConnector.layer,
+	CreateGcpConnector.layer,
 	ConfirmGcpRemoval.layer,
 	ReadGcpRemoved.layer,
 	WriteGcpRemoved.layer,

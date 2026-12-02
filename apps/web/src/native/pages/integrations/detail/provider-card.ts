@@ -12,6 +12,7 @@ import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
 import { StatusName } from "../../../../page/integrations/message"
 import type { Statuses } from "../../../../page/integrations/model"
+import { FlowProps, FlowSpec } from "../../sources/connect/flow"
 import type { DisconnectState } from "./IntegrationCard"
 
 export const ProviderCardProps = Schema.Struct({
@@ -46,6 +47,8 @@ export const ProviderCardProps = Schema.Struct({
 	focusId: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	/** The source page's Delete: the card opens its own removal for `focusId` (it answers `OpenedRemoval`). */
 	requestsRemoval: Schema.optionalKey(Schema.Boolean),
+	/** `/sources/new`: the card draws its connect flow's current step instead, and reports where it stands. */
+	flow: Schema.optionalKey(FlowProps),
 })
 export type ProviderCardProps = typeof ProviderCardProps.Type
 
@@ -70,10 +73,14 @@ export const ProviderCardEvents = UiSchema.TaggedEnum({
 	},
 	/** A write that changes what a source shows (a toggle, an edit, a check): a source page reads it again. */
 	WroteSource: {},
+	/** A write that added a record (a new scrape target): the connect flow counts it as this visit's. */
+	AddedTarget: {},
 	/** The focused record was removed: a source page standing for it is gone. */
 	RemovedFocus: {},
 	/** The removal `requestsRemoval` asked for is open. */
 	OpenedRemoval: {},
+	/** `/sources/new`: where the flow stands, each time it changes. */
+	ReportedFlow: { spec: FlowSpec },
 })
 export type ProviderCardEvent = typeof ProviderCardEvents.Type
 
