@@ -15,15 +15,15 @@ import { docsLink } from "@maple/views/ui/docs-link"
 import { LOG_LIMIT } from "./command"
 import { Message } from "./message"
 import type { Model } from "./model"
-import type { LogEntry, SpanProfile } from "../trace-source"
+import type { LogEntry, SpanProfile } from "../../trace-source"
 import {
 	formatProfileValue,
 	topFunctionsTable,
 	view as flamegraphView,
-} from "../../profiles/profile-flamegraph-view"
-import { PROFILE_SPAN_CAP, subtreeIsCut, type TAB_VALUES, tabsOver } from "./update"
-import { hstack } from "../../ui/stack"
-import { typography } from "../../ui/typography"
+} from "../../../profiles/profile-flamegraph-view"
+import { PROFILE_SPAN_CAP, subtreeIsCut, type TAB_VALUES, tabsOver } from "../../span-panel/update"
+import { hstack } from "../../../ui/stack"
+import { typography } from "../../../ui/typography"
 
 // The panel's Details / Logs / Infrastructure tabs on `@maple/views/ui/tabs-view.ts`, with icon labels and the
 // logs count badge.

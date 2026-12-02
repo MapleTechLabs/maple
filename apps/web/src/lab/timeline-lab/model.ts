@@ -1,10 +1,10 @@
 import { TIMELINE_LAB_EVENTS, TIMELINE_LAB_MARKERS, TIMELINE_LAB_TRACE } from "../timeline-fixture"
 import { Option, Schema, Array as Arr, Record as Rec } from "effect"
 import { defineMessageUnion } from "foldkit/message"
-import * as SpanPanel from "@maple/views/traces/span-panel"
-import * as Timeline from "@maple/views/traces/timeline"
+import * as SpanPanel from "@maple/views/traces/foldkit/span-panel"
+import * as Timeline from "@maple/views/traces/foldkit/timeline"
 import { type SpanEvents, TraceData, toSpanNode } from "@maple/views/traces/trace-data"
-import * as Waterfall from "@maple/views/traces/waterfall"
+import * as Waterfall from "@maple/views/traces/foldkit/waterfall"
 import * as TraceFlow from "@maple/views/service-map/trace-flow/trace-flow"
 import * as Tabs from "@maple/views/ui/tabs"
 

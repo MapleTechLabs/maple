@@ -4,7 +4,7 @@ import { copyButton as sharedCopyButton } from "@maple/views/ui/copy-button"
 import type { IconName } from "@maple/views/ui/icon"
 import { pressable } from "@maple/views/ui/pressable"
 import { Message } from "./message"
-import type { CopyStatus, PanelState as Model } from "./model"
+import type { CopyStatus, PanelState as Model } from "../../span-panel/model"
 
 // Copy buttons, copyable values and selectable values, with the copy status read from the panel's
 // Model by target id.

@@ -5,10 +5,10 @@ import {
 	computeCollapseOneLevel,
 	computeDefaultExpandedSpanIds,
 	computeExpandOneLevel,
-} from "../auto-collapse"
-import { clampViewport, viewportBounds } from "../clamp-viewport"
-import { colorByFieldId, colorByFromId, DEFAULT_COLOR_BY } from "../color-by"
-import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "../trace-timeline-types"
+} from "../../auto-collapse"
+import { clampViewport, viewportBounds } from "../../clamp-viewport"
+import { colorByFieldId, colorByFromId, DEFAULT_COLOR_BY } from "../../color-by"
+import { SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from "../../trace-timeline-types"
 import { summarizeClockSkew } from "@maple/ui/lib/span-tree"
 import { Command } from "foldkit"
 import {
@@ -18,16 +18,16 @@ import {
 	toSpanNode,
 } from "@maple/views/traces/trace-data"
 import { FocusSearch, ReadSidebarWidth, ScrollToRow } from "./command"
-import { barsOf } from "./derive"
+import { barsOf } from "../../timeline/derive"
 import {
 	collectParentIdsByLevel,
 	computeSearchMatches,
 	countSpans,
 	defaultViewport,
 	traceBounds,
-} from "./layout"
+} from "../../timeline/layout"
 import { Message, OutMessage } from "./message"
-import type { Model, Viewport } from "./model"
+import type { Model, Viewport } from "../../timeline/model"
 import { Array as Arr, String as Str, Option } from "effect"
 
 export type UpdateReturn = Readonly<{
@@ -36,7 +36,7 @@ export type UpdateReturn = Readonly<{
 	outMessage?: OutMessage
 }>
 
-export { barsOf, colorByOf, TIMELINE_KEYS } from "./derive"
+export { barsOf, colorByOf, TIMELINE_KEYS } from "../../timeline/derive"
 
 const legacyTree = (rootSpans: ReadonlyArray<SpanNodeData>) => Arr.map(rootSpans, toSpanNode)
 

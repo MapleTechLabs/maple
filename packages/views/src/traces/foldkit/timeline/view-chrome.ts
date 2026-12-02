@@ -1,5 +1,5 @@
-import { viewportBounds } from "../clamp-viewport"
-import { MINIMAP_HEIGHT, TIME_AXIS_HEIGHT } from "../trace-timeline-types"
+import { viewportBounds } from "../../clamp-viewport"
+import { MINIMAP_HEIGHT, TIME_AXIS_HEIGHT } from "../../trace-timeline-types"
 import { formatDurationAtStep } from "@maple/ui/lib/format"
 import { Option, Array as Arr, String as Str } from "effect"
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html"
@@ -9,10 +9,10 @@ import { icon } from "@maple/views/ui/icon"
 import { iconButton } from "@maple/views/ui/icon-button"
 import * as SelectView from "@maple/views/ui/select-view"
 import { depthControls } from "../depth-controls"
-import { colorByEntries, colorByOf, colorBySelectLabel, tickLeft } from "./derive"
-import { collectMinimapSpans } from "./layout"
+import { colorByEntries, colorByOf, colorBySelectLabel, tickLeft } from "../../timeline/derive"
+import { collectMinimapSpans } from "../../timeline/layout"
 import { Message } from "./message"
-import type { Model } from "./model"
+import type { Model } from "../../timeline/model"
 import { typography, typographyClass } from "@maple/views/ui/typography"
 import { layer } from "@maple/views/ui/layer"
 import { hstack } from "@maple/views/ui/stack"
@@ -70,7 +70,7 @@ export const searchBar = (h: H, model: Model, matchCount: number, totalCount: nu
 		],
 	)
 
-export { attributeKeys, tickLeft } from "./derive"
+export { attributeKeys, tickLeft } from "../../timeline/derive"
 
 /** A small Select whose trigger reads "Color: Service". */
 const colorByPicker = (h: H, model: Model): Html =>

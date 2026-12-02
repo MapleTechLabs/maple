@@ -11,10 +11,11 @@ import { truncationNote } from "@maple/views/ui/logs/log-message"
 import { pressable } from "@maple/views/ui/pressable"
 import { dividedList } from "@maple/views/ui/rule"
 import { copyableValue, copyButton, selectableValue } from "./copy"
-import { type AttributeScope, Message } from "./message"
-import type { PanelState as Model } from "./model"
+import { type AttributeScope } from "../../span-panel/message"
+import { Message } from "./message"
+import type { PanelState as Model } from "../../span-panel/model"
 import { typography } from "@maple/views/ui/typography"
-import { hstack } from "../../ui/stack"
+import { hstack } from "../../../ui/stack"
 
 // The span's attribute section, table and rows, with filter actions and a value renderer that
 // links commit SHAs.

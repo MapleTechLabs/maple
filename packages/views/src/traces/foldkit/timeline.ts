@@ -1,6 +1,6 @@
 // The Timeline tab of the trace detail page, as one Submodel.
 export { Message } from "./timeline/message"
-export { Model } from "./timeline/model"
+export { Model } from "../timeline/model"
 export {
 	init,
 	setColorBy,

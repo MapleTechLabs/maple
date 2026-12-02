@@ -1,4 +1,4 @@
-import { describeSpanEvent, formatEventOffset } from "../span-events"
+import { describeSpanEvent, formatEventOffset } from "../../span-events"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { collapsibleTrigger } from "@maple/views/ui/collapsible"
 import { heading } from "@maple/views/ui/heading"
@@ -7,11 +7,11 @@ import { keyValue, keyValueList } from "@maple/views/ui/key-value"
 import { copyButton, statusOf } from "./copy"
 import { Message } from "./message"
 import type { Model } from "./model"
-import type { SpanEventData } from "../trace-source"
+import type { SpanEventData } from "../../trace-source"
 import { hstack } from "@maple/views/ui/stack"
 import { dividedList } from "@maple/views/ui/rule"
 import { Array as Arr, Record as Rec } from "effect"
-import { typography } from "../../ui/typography"
+import { typography } from "../../../ui/typography"
 
 // The span's events section.
 

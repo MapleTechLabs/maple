@@ -1,8 +1,8 @@
-import { SIDEBAR_WIDTH_STORAGE_KEY } from "../trace-timeline-types"
+import { SIDEBAR_WIDTH_STORAGE_KEY } from "../../trace-timeline-types"
 import { readLocalStorage } from "@maple/ui/lib/local-storage"
 import { Effect, Option, Queue, Schema, Stream } from "effect"
 import { Command, Mount } from "foldkit"
-import { measureScroller, requestRowScroll } from "./measure"
+import { measureScroller, requestRowScroll } from "../../timeline/measure"
 import { Message } from "./message"
 
 /** The stored sidebar width; clamping happens in `update`. */

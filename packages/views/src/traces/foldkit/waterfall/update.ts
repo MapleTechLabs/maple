@@ -4,11 +4,13 @@ import {
 	computeCollapseOneLevel,
 	computeDefaultExpandedSpanIds,
 	computeExpandOneLevel,
-} from "../auto-collapse"
+} from "../../auto-collapse"
 import type { Command } from "foldkit"
 import { type TraceData, toSpanNode } from "@maple/views/traces/trace-data"
-import { Message, type Model, OutMessage } from "./model"
-import { collectParentIdsByLevel, countSpans } from "./tree"
+import { OutMessage } from "./model"
+import { type Model } from "./model"
+import { Message } from "./model"
+import { collectParentIdsByLevel, countSpans } from "../../waterfall/tree"
 import { Array as Arr } from "effect"
 
 export type UpdateReturn = Readonly<{

@@ -8,10 +8,10 @@ import { pressable } from "@maple/views/ui/pressable"
 import { textLink } from "@maple/views/ui/text-link"
 import { copyButton, statusOf } from "./copy"
 import { Message } from "./message"
-import type { PanelState as Model } from "./model"
+import type { PanelState as Model } from "../../span-panel/model"
 import { hstack } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str } from "effect"
-import { typography } from "../../ui/typography"
+import { typography } from "../../../ui/typography"
 
 // The span's error section, with a "Copy as prompt" payload.
 

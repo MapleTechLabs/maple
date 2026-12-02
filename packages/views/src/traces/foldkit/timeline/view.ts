@@ -3,11 +3,17 @@ import { Submodel } from "foldkit"
 import { createKeyedLazy, type Html, type HtmlBuilder } from "foldkit/html"
 import { emptyMessage } from "@maple/views/ui/empty"
 import { MountAltToggle, MeasureTimelineBody } from "./command"
-import { type Bar, computeSearchMatches, computeTimeAxisTicks, ROW_PITCH, virtualRange } from "./layout"
+import {
+	type Bar,
+	computeSearchMatches,
+	computeTimeAxisTicks,
+	ROW_PITCH,
+	virtualRange,
+} from "../../timeline/layout"
 import { Message } from "./message"
-import type { Model } from "./model"
-import { barsOf, effectiveSidebarWidth, TIMELINE_KEYS } from "./derive"
-import { tickLeft } from "./derive"
+import type { Model } from "../../timeline/model"
+import { barsOf, effectiveSidebarWidth, TIMELINE_KEYS } from "../../timeline/derive"
+import { tickLeft } from "../../timeline/derive"
 import { minimap, searchBar, timeAxis, toolbar, type ToolbarIds } from "./view-chrome"
 import { footer, shortcutsOverlay } from "./view-footer"
 import { type RowState, timelineRow } from "./view-row"
@@ -24,7 +30,7 @@ export type ViewInputs = Readonly<{
 
 type H = HtmlBuilder<Message>
 
-export { effectiveSidebarWidth } from "./derive"
+export { effectiveSidebarWidth } from "../../timeline/derive"
 
 const toolbarIds = (prefix: string): ToolbarIds => ({
 	depth: [

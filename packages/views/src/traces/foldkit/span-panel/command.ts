@@ -1,9 +1,10 @@
 import { Effect, Option, Result, Schema } from "effect"
 import { Command } from "foldkit"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
-import { afterCopyStatusHold } from "../../ui/copy-button"
-import { TraceSource } from "../trace-source"
-import { DetailFetch, LogsFetch, Message, ProfileFetch } from "./message"
+import { afterCopyStatusHold } from "../../../ui/copy-button"
+import { TraceSource } from "../../trace-source"
+import { DetailFetch, LogsFetch, ProfileFetch } from "../../span-panel/message"
+import { Message } from "./message"
 
 /** The Logs tab's page size; a full page reads "100+". */
 export const LOG_LIMIT = 100
