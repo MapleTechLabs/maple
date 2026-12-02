@@ -8,6 +8,8 @@
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
+import { mountAwsCard } from "../providers/aws"
+import { awsCardLayers } from "../providers/aws-model"
 import { mountChatCard } from "../providers/chat"
 import { mountCloudflareCard } from "../providers/cloudflare"
 import { CloudflareHeaderActions } from "../providers/cloudflare-header"
@@ -54,6 +56,7 @@ export const PROVIDER_CARDS = {
 	vercel: mountVercelCard,
 	github: mountGithubCard,
 	cloudflare: mountCloudflareCard,
+	aws: mountAwsCard,
 }
 
 /** Every layer the ported cards' own writes need. */
@@ -70,6 +73,7 @@ export const providerCardLayers = [
 	...prometheusCardLayers,
 	...planetscaleCardLayers,
 	...vercelCardLayers,
+	...awsCardLayers,
 	SyncVercel.layer,
 	...githubCardLayers,
 	...cloudflareCardLayers,

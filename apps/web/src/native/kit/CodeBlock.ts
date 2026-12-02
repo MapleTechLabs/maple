@@ -26,6 +26,10 @@ export type CodeBlockOptions = Readonly<{
 	isPlain?: boolean | undefined
 	/** The header's copy button, under this key among its siblings; without one the block is read-only. */
 	copyKey?: string | undefined
+	/** The scrolling body's classes: a height cap for a long file keeps the copy button in view. */
+	bodyClassName?: string | undefined
+	/** Makes the scrolling body a focusable region with this name, so the keyboard can scroll a long file. */
+	scrollLabel?: string | undefined
 }>
 
 export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions) => {
@@ -68,7 +72,19 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions) => {
 					)
 				: null,
 			h.div
-				.class("overflow-x-auto bg-card py-3")
+				.attrs(
+					options.scrollLabel === undefined
+						? {}
+						: { tabindex: "0", role: "region", "aria-label": options.scrollLabel },
+				)
+				.class(
+					cn(
+						"overflow-x-auto bg-card py-3",
+						options.scrollLabel !== undefined &&
+							"outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+						options.bodyClassName,
+					),
+				)
 				.children(
 					h.pre
 						.class(cn("px-3 text-xs leading-relaxed", !isWrapped && "w-max min-w-full"))
