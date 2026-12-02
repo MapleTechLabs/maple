@@ -182,6 +182,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/dashboard-widget",
+		title: "Dashboard widget editor",
+		description:
+			"The widget editor (Effect UI) in the real shell, one state at a time, over the fixtures its parity test holds to the Foldkit baselines: loading, missing, a chart for an editor and a reader, its preview answered and failed, dirty, the leave dialog, saving, Raw SQL, PromQL, and every display type (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/share-page",
 		title: "Share page",
 		description:
