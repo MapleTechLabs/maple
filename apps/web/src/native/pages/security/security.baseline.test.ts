@@ -4,14 +4,12 @@ import { foldkitHtml } from "@maple/views/parity/render"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Compliance from "../../../lab/security-lab/compliance-states"
 import * as Devices from "../../../lab/security-lab/devices-states"
 import * as Findings from "../../../lab/security-lab/findings-states"
 import * as RepoScan from "../../../lab/security-lab/repo-scan-states"
 import { build, context, SCENARIOS } from "../../../lab/security-lab/scenarios"
 import { view as auditLogView } from "../../../page/security/audit-log/view"
 import { view as cloudView } from "../../../page/security/cloud/view"
-import { view as complianceView } from "../../../page/security/compliance/view"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
 import { view as detectionFormView } from "../../../page/security/detection-form/view"
 import { view as devicesView } from "../../../page/security/devices/view"
@@ -73,13 +71,6 @@ describe("security baselines", () => {
 		const { model } = Findings.labInit({ nowMs: SECURITY_NOW_MS, state })
 		await expect(await drawView(findingsView, model, { context })).toMatchFileSnapshot(
 			file("findings", state),
-		)
-	})
-
-	it.each(Compliance.STATES)("draws compliance %s", async (state) => {
-		const { model } = Compliance.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await expect(await drawView(complianceView, model, { context })).toMatchFileSnapshot(
-			file("compliance", state),
 		)
 	})
 

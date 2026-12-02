@@ -141,11 +141,17 @@ const Readiness = (h: H, framework: ComplianceFrameworkSummary) =>
 
 const FindingLine = (h: H, finding: ComplianceFindingEvidence) =>
 	HStack(h, { gap: "2", align: "center", className: "min-w-0" }).children(
-		SecuritySeverityBadge(h, finding.severity === "info" ? "informational" : finding.severity, "shrink-0"),
+		SecuritySeverityBadge(
+			h,
+			finding.severity === "info" ? "informational" : finding.severity,
+			"shrink-0",
+		),
 		Typography(h, { size: "xs", truncate: true, as: "div", className: "min-w-0" }).children(
-			TextLink(h, { href: evidenceHref(finding.link), tone: "inherit", className: "block truncate" }).children(
-				finding.title,
-			),
+			TextLink(h, {
+				href: evidenceHref(finding.link),
+				tone: "inherit",
+				className: "block truncate",
+			}).children(finding.title),
 		),
 	)
 
@@ -190,7 +196,9 @@ const ControlRow = (h: H, control: ComplianceControlResult) => {
 		.key(control.id)
 		.children(
 			TableCell(h, "w-20 align-top").children(
-				Typography(h, { size: "xs", mono: true, className: "whitespace-nowrap" }).children(control.id),
+				Typography(h, { size: "xs", mono: true, className: "whitespace-nowrap" }).children(
+					control.id,
+				),
 			),
 			TableCell(h, "max-w-40 align-top sm:max-w-80").children(
 				VStack(h, { shrink: true }).children(

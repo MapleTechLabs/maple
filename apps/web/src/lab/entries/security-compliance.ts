@@ -1,42 +1,43 @@
-import { Array as Arr, Clock, Effect, Option } from "effect"
-import { Command } from "foldkit"
-import { breadcrumbsOf } from "../../page/security/kit/layout"
-import { Message, Model } from "../../page/security/compliance/model"
-import * as Compliance from "../../page/security/compliance/update"
-import { view } from "../../page/security/compliance/view"
-import { context, isLocalCommand } from "../security-lab/scenarios"
-import { defineShellLab } from "../shell-lab"
-import { Flags, isState, labInit } from "../security-lab/compliance-states"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { defineNativePage } from "../../native/island"
+import { compliancePageSpec } from "../../native/pages/security/compliance"
+import {
+	COMPLIANCE_STATES,
+	complianceIslandFixturePage,
+} from "../../native/pages/security/compliance/fixtures"
+import { AppRoute } from "../../route"
+import { nativeShellLab } from "../native-shell-lab"
+import { securityLabEnvelope, stateNamed } from "../security-lab/native"
 
-export const lab = defineShellLab("Security compliance", {
-	Model,
-	Message,
-	Flags,
-	flags: Effect.all({
-		nowMs: Clock.currentTimeMillis,
-		state: Effect.sync(() => {
-			const state = Option.getOrNull(
-				Option.fromNullishOr(new URLSearchParams(window.location.search).get("state")),
-			)
-			return isState(state) ? state : "populated"
-		}),
-	}),
-	init: labInit,
-	update: (model, message) => {
-		const next = Compliance.update(model, message, context)
-		return {
-			model: next.model,
-			commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) => child),
-		}
-	},
-	view: (model, h) =>
-		h.submodel({
-			slotId: "security-compliance-lab",
-			model,
-			view,
-			viewInputs: { context },
-			toParentMessage: (message) => message,
-		}),
-	currentPath: "/security/compliance",
-	breadcrumbs: breadcrumbsOf("compliance"),
+// `/lab/security-compliance?item=<state>`: Compliance (Effect UI) in the real shell, over the answers its
+// parity baselines are drawn from.
+
+const ITEMS = [
+	"populated",
+	"partial",
+	"cis-earlier-versions",
+	"nothing-connected",
+	"disabled",
+	"forbidden",
+	"error",
+	"loading",
+] as const
+
+export const lab = nativeShellLab("Security compliance", {
+	path: "/lab/security-compliance",
+	items: ITEMS,
+	route: AppRoute.SecurityCompliance({ search: {} }),
+	orgId: "org_lab",
+	page: (item) =>
+		defineNativePage(
+			"SecurityCompliance",
+			complianceIslandFixturePage(
+				stateNamed(COMPLIANCE_STATES, item, { summary: null, controls: null }),
+			),
+			{
+				...compliancePageSpec,
+				props: (route, envelope) => ({ search: route.search, ...securityLabEnvelope(envelope) }),
+			},
+		),
 })

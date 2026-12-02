@@ -68,7 +68,10 @@ export const COMPLIANCE_STATES: ReadonlyArray<readonly [string, ComplianceFixtur
 	["cis-earlier-versions", loaded(populatedSummary(now), cisEarlierVersionsPage(now))],
 	["nothing-connected", loaded(nothingConnectedSummary(now), nothingConnectedControls(now))],
 	["disabled", both(toLoadFailure(new ComplianceDisabledError({ message: "Compliance is not enabled." })))],
-	["forbidden", both(toLoadFailure(new IntegrationsForbiddenError({ message: "Missing security:manage" })))],
+	[
+		"forbidden",
+		both(toLoadFailure(new IntegrationsForbiddenError({ message: "Missing security:manage" }))),
+	],
 	["error", both(toLoadFailure(new CompliancePersistenceError({ message: "Database unavailable" })))],
 	["loading", { summary: null, controls: null }],
 ]

@@ -33,9 +33,9 @@ export const complianceControlsRead = cachedRead({
 	orgId: ({ orgId }: { readonly orgId: string; readonly framework: ComplianceFrameworkId }) => orgId,
 	input: ({ framework }) => ({ framework }),
 	load: ({ framework }) =>
-		Effect.flatMap(MapleInternalApiClient, (api) => api.compliance.controls({ query: { framework } })).pipe(
-			Effect.mapError(toLoadFailure),
-		),
+		Effect.flatMap(MapleInternalApiClient, (api) =>
+			api.compliance.controls({ query: { framework } }),
+		).pipe(Effect.mapError(toLoadFailure)),
 })
 
 export class ReadComplianceSummary extends Query.Service<ReadComplianceSummary>()(

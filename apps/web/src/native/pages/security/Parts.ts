@@ -21,7 +21,11 @@ export const PlaceholderRows = <M>(h: Html.H<M>, rows: number, className = "h-10
 		.children(Arr.makeBy(rows, () => Placeholder(h, cn("w-full", className))))
 
 /** The errors kit's severity badge, so "High" is one colour everywhere; informational stays a quiet "Info" chip. */
-export const SecuritySeverityBadge = <M>(h: Html.H<M>, severity: SecurityAuditSeverity, className?: string) => {
+export const SecuritySeverityBadge = <M>(
+	h: Html.H<M>,
+	severity: SecurityAuditSeverity,
+	className?: string,
+) => {
 	const level = issueSeverityOf(severity)
 	return level === null
 		? Badge(h, { variant: "muted", className }).children(SECURITY_SEVERITY_LABEL[severity])

@@ -1000,7 +1000,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-compliance",
 		title: "Security compliance",
 		description:
-			"Security > Compliance over fixtures: SOC 2 readiness with failing, passing, no-evidence and outside-Maple controls, a partial read (Cloud unavailable), nothing connected, not enabled, forbidden, error and loading. Pick one with ?state=.",
+			"Security > Compliance (Effect UI) over fixtures: SOC 2 readiness with failing, passing, no-evidence and outside-Maple controls, a partial read (Cloud unavailable), CIS AWS with earlier versions only, nothing connected, not enabled, forbidden, error and loading. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
