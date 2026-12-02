@@ -87,15 +87,15 @@ export const PODS_PAGE: PodsPage = {
 
 export type ServiceLensAnswers = Readonly<{
 	/** `undefined`: `/infra/kubernetes/services`, nothing picked. */
-	serviceName?: string
-	search?: ServiceLensSearch
+	serviceName?: string | undefined
+	search?: ServiceLensSearch | undefined
 	/** `undefined` is still loading. */
-	names?: Answer<ReadonlyArray<string>>
-	workloads?: Answer<ReadonlyArray<ServiceWorkloadRow>>
-	linked?: Answer<ReadonlyArray<ServiceWorkloadRow>>
-	overview?: Answer<ReadonlyArray<ServicePointRow>>
-	cpu?: Answer<SeriesData>
-	pods?: Answer<PodsPage>
+	names?: Answer<ReadonlyArray<string>> | undefined
+	workloads?: Answer<ReadonlyArray<ServiceWorkloadRow>> | undefined
+	linked?: Answer<ReadonlyArray<ServiceWorkloadRow>> | undefined
+	overview?: Answer<ReadonlyArray<ServicePointRow>> | undefined
+	cpu?: Answer<SeriesData> | undefined
+	pods?: Answer<PodsPage> | undefined
 }>
 
 const RAIL = { names: { ok: RAIL_NAMES }, workloads: { ok: RAIL_WORKLOADS } } satisfies ServiceLensAnswers
