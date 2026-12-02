@@ -5,10 +5,8 @@ import { Effect } from "effect"
 import { defineNativePage } from "../../native/island"
 import { ACME_ORG } from "../../native/pages/settings/general/fixtures"
 import { fixtureKeys, VIEWER_ID } from "../../native/pages/settings/keys/fixture-keys"
-import {
-	fixtureInvitations,
-	fixtureMembers,
-} from "../../native/pages/settings/members/fixture-members"
+import { fixtureInvitations, fixtureMembers } from "../../native/pages/settings/members/fixture-members"
+import { fixtureDomains } from "../../native/pages/settings/domains/fixture-domains"
 import { fixtureRoleHolders, fixtureRoleList, ON_CALL } from "../../native/pages/settings/roles/fixture-roles"
 import {
 	type SettingsAnswers,
@@ -45,6 +43,9 @@ const ITEMS = [
 	"roles-member",
 	"roles-create",
 	"roles-delete",
+	"domains",
+	"domains-empty",
+	"domains-verify",
 ] as const
 type Item = (typeof ITEMS)[number]
 
@@ -135,6 +136,25 @@ const stateOf = (item: Item): readonly [SettingsTab, SettingsAnswers, SettingsSe
 					roles: {
 						deleting: { id: ON_CALL.id, name: ON_CALL.name, memberCount: ON_CALL.memberCount },
 						isDeleteOpen: true,
+					},
+				},
+			]
+		case "domains":
+			return ["domains", { ...answers(ADMIN), domains: Effect.succeed(fixtureDomains()) }, {}]
+		case "domains-empty":
+			return ["domains", { ...answers(ADMIN), domains: Effect.succeed([]) }, {}]
+		case "domains-verify":
+			return [
+				"domains",
+				{ ...answers(ADMIN), domains: Effect.succeed(fixtureDomains()) },
+				{
+					domains: {
+						verifying: {
+							id: "dom_staging",
+							name: "staging.acme.dev",
+							step: "code",
+							email: "ops@staging.acme.dev",
+						},
 					},
 				},
 			]

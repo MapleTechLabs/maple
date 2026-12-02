@@ -63,6 +63,17 @@ import type { MembersTabModel } from "../members/model"
 import { CreateRole, DeleteRole, RetryRoles } from "../roles/commands"
 import type { RolesTabModel } from "../roles/model"
 import { seededRolesTab } from "../roles/RolesTab"
+import { type DomainRow, ListDomains } from "../../../queries/settings-domains"
+import {
+	AddDomain,
+	AttemptDomainCode,
+	RemoveDomain,
+	RetryDomains,
+	SendDomainCode,
+	SetDomainEnrollment,
+} from "../domains/commands"
+import { seededDomainsTab } from "../domains/DomainsTab"
+import type { DomainsTabModel } from "../domains/model"
 
 export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
 
@@ -82,6 +93,7 @@ export type SettingsAnswers = Readonly<{
 	roles?: Answer<RoleListResponse> | undefined
 	/** Who holds the role on the delete dialog; never answers unless given. */
 	holders?: Answer<RoleMembersResponse> | undefined
+	domains?: Answer<ReadonlyArray<DomainRow>> | undefined
 }>
 
 /** A Clerk list as the fixtures serve it: the rows, and the total Clerk reports. */
@@ -147,6 +159,13 @@ const fixtureData = (answers: SettingsAnswers) =>
 		CreateRole.toLayer(() => Effect.never),
 		DeleteRole.toLayer(() => Effect.never),
 		RetryRoles.toLayer(() => Effect.void),
+		ListDomains.toLayer(() => answer(answers.domains, [])),
+		AddDomain.toLayer(() => Effect.never),
+		SendDomainCode.toLayer(() => Effect.never),
+		AttemptDomainCode.toLayer(() => Effect.never),
+		SetDomainEnrollment.toLayer(() => Effect.never),
+		RemoveDomain.toLayer(() => Effect.never),
+		RetryDomains.toLayer(() => Effect.void),
 		RollApiKey.toLayer(() => Effect.never),
 	)
 
@@ -177,6 +196,7 @@ export type SettingsSeeds = Readonly<{
 	keys?: Partial<KeysTabModel> | undefined
 	members?: Partial<MembersTabModel> | undefined
 	roles?: Partial<RolesTabModel> | undefined
+	domains?: Partial<DomainsTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -186,6 +206,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			general: seededGeneralTab(seeds.general ?? {}),
 			members: seededMembersTab(seeds.members ?? {}),
 			roles: seededRolesTab(seeds.roles ?? {}),
+			domains: seededDomainsTab(seeds.domains ?? {}),
 			keys: seededKeysTab(seeds.keys ?? {}),
 			mcp: McpTab,
 		},

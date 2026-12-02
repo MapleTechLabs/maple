@@ -828,6 +828,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/settings-native-domains",
+		title: "Settings (Effect UI), Domains",
+		description:
+			"The Effect UI /settings page on its Verified domains tab inside the real shell (`?item=`): domains in each enrollment mode, none yet, and the verify dialog's code step.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-dialogs",
 		title: "Settings dialogs",
 		description:

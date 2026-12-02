@@ -6,6 +6,8 @@ import type { GeneralTab } from "../general/GeneralTab"
 import type { KeysTab } from "../keys/KeysTab"
 import type { MembersTab } from "../members/MembersTab"
 import type { RolesTab } from "../roles/RolesTab"
+import type { DomainsTab } from "../domains/DomainsTab"
+import { DOMAINS_DESCRIPTION } from "../domains/view"
 import { RolesDescription } from "../roles/view"
 import type { Html } from "@effect/ui/html"
 import type { View } from "@effect/ui"
@@ -20,6 +22,7 @@ export type SettingsTabs = Readonly<{
 	general: typeof GeneralTab
 	members: typeof MembersTab
 	roles: typeof RolesTab
+	domains: typeof DomainsTab
 	keys: typeof KeysTab
 	mcp: typeof McpTab
 }>
@@ -41,6 +44,8 @@ export const tabDescription = <M>(
 			return MEMBERS_DESCRIPTION
 		case "roles":
 			return RolesDescription(h)
+		case "domains":
+			return DOMAINS_DESCRIPTION
 		case "keys":
 			return KEYS_DESCRIPTION
 		case "mcp":

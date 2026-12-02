@@ -40,10 +40,17 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 		"failed",
 		steps(at, [
 			ORG,
-			domains(DomainsMessage.CompletedFetchDomains({ result: Result.fail(toLoadFailure(new Error("down"))) })),
+			domains(
+				DomainsMessage.CompletedFetchDomains({
+					result: Result.fail(toLoadFailure(new Error("down"))),
+				}),
+			),
 		]),
 	],
-	["empty", steps(at, [ORG, domains(DomainsMessage.CompletedFetchDomains({ result: Result.succeed([]) }))])],
+	[
+		"empty",
+		steps(at, [ORG, domains(DomainsMessage.CompletedFetchDomains({ result: Result.succeed([]) }))]),
+	],
 	["loaded", loaded],
 	["saving-enrollment", patched(loaded, () => ({ savingEnrollment: ["dom_acme"] }))],
 	["add-open", steps(loaded, [domains(DomainsMessage.ClickedAdd())])],

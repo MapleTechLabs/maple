@@ -21,6 +21,9 @@ import { GeneralTab, generalTabLayers } from "../general/GeneralTab"
 import { KeysHeaderActions } from "../keys/header"
 import { GatedButton } from "../../../kit/GatedControl"
 import { RolesTab, rolesTabLayers } from "../roles/RolesTab"
+import { DomainsTab, domainsTabLayers } from "../domains/DomainsTab"
+import { AddDomainButton } from "../domains/view"
+import { ReadClerkOrganization } from "../../../queries/settings-general"
 import { MembersTab, membersTabLayers } from "../members/MembersTab"
 import { KeysTab, keysTabLayers } from "../keys/KeysTab"
 import { canCreateApiKey } from "../keys/model"
@@ -54,6 +57,8 @@ export const SettingsPageModel = Schema.Struct({
 	isMembersInviteOpen: Schema.Boolean,
 	/** The Roles tab's create dialog, opened (empty) from the header's button. */
 	isRolesCreateOpen: Schema.Boolean,
+	/** The Domains tab's add dialog, opened from the header's button. */
+	isDomainsAddOpen: Schema.Boolean,
 })
 export type SettingsPageModel = typeof SettingsPageModel.Type
 
@@ -64,6 +69,7 @@ export const SETTINGS_PAGE_ENTRY: SettingsPageModel = {
 	keysCreate: null,
 	isMembersInviteOpen: false,
 	isRolesCreateOpen: false,
+	isDomainsAddOpen: false,
 }
 
 export const SettingsPageMessage = UiSchema.TaggedEnum({
@@ -79,6 +85,8 @@ export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ClosedMembersInvite: {},
 	ClickedCreateRole: {},
 	ClosedRolesCreate: {},
+	ClickedAddDomain: {},
+	ClosedDomainsAdd: {},
 })
 export type SettingsPageMessage = typeof SettingsPageMessage.Type
 
@@ -127,6 +135,12 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					props.context.requiresSession ? { orgId: props.context.orgId } : undefined,
 			},
 			customer: { query: ReadSettingsCustomer, args: ({ props }) => ({ orgId: props.context.orgId }) },
+			// The Domains header offers Add domain only once the organization is known.
+			org: {
+				query: ReadClerkOrganization,
+				args: ({ props }) =>
+					props.search.tab === "domains" ? { orgId: props.context.orgId } : undefined,
+			},
 		},
 	}).make({
 		init: ($) =>
@@ -169,6 +183,8 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					? $.evolve({ isRolesCreateOpen: true })
 					: $.model,
 			ClosedRolesCreate: ($) => $.evolve({ isRolesCreateOpen: false }),
+			ClickedAddDomain: ($) => $.evolve({ isDomainsAddOpen: true }),
+			ClosedDomainsAdd: ($) => $.evolve({ isDomainsAddOpen: false }),
 		},
 		subscriptions: ($) => {
 			const reads = readsOf($)
@@ -236,6 +252,14 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedRolesCreate() },
 							}),
 						)
+					case "domains":
+						return h.keepAlive((s) =>
+							tabs.domains(s, {
+								key: "domains",
+								props: { orgId, isAddOpen: model.isDomainsAddOpen },
+								onEmit: { ClosedAdd: () => SettingsPageMessage.ClosedDomainsAdd() },
+							}),
+						)
 					case "mcp":
 						return h.keepAlive((s) =>
 							tabs.mcp(s, {
@@ -279,7 +303,12 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						? gated("members:manage", "Invite member", SettingsPageMessage.ClickedInviteMember())
 						: active === "roles"
 							? gated("roles:manage", "Create role", SettingsPageMessage.ClickedCreateRole())
-							: undefined
+							: active === "domains"
+								? // The Foldkit header kept an empty actions slot until the organization was known.
+									AsyncResult.isSuccess(h.queries.org) && h.queries.org.value !== null
+									? AddDomainButton(h, SettingsPageMessage.ClickedAddDomain())
+									: null
+								: undefined
 			return DashboardPage(
 				h,
 				{
@@ -311,6 +340,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	general: GeneralTab,
 	members: MembersTab,
 	roles: RolesTab,
+	domains: DomainsTab,
 	keys: KeysTab,
 	mcp: McpTab,
 }
@@ -324,6 +354,8 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...generalTabLayers,
 		...membersTabLayers,
 		...rolesTabLayers,
+		...domainsTabLayers,
+		ReadClerkOrganization.layer,
 		...keysTabLayers,
 		...mcpTabLayers,
 		...appRequestsLayer,
