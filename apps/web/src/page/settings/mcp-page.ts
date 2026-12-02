@@ -26,25 +26,25 @@ import { apiKeyRows } from "./subscription"
 
 // `/mcp`: the same MCP tab as `/settings/mcp`, standalone.
 
-const Model = Schema.Struct({
+export const Model = Schema.Struct({
 	nowMs: Schema.Number,
 	grants: Schema.Array(Policy.PermissionName),
 	mcp: McpModel.Model,
 })
-type Model = typeof Model.Type
+export type Model = typeof Model.Type
 
-const Message = defineMessageUnion({
+export const Message = defineMessageUnion({
 	GotSettingsMessage: { message: SettingsMessage },
 	GotMcpMessage: { message: McpMessage.Message },
 })
-type Message = typeof Message.Type
+export type Message = typeof Message.Type
 
 type Return = PageReturn<Model, Message>
 
-const toSettings = (message: SettingsMessage) => Message.GotSettingsMessage({ message })
-const toMcp = (message: McpMessage.Message) => Message.GotMcpMessage({ message })
+export const toSettings = (message: SettingsMessage) => Message.GotSettingsMessage({ message })
+export const toMcp = (message: McpMessage.Message) => Message.GotMcpMessage({ message })
 
-const init = (_route: unknown, _context: PageContext): Return => {
+export const init = (_route: unknown, _context: PageContext): Return => {
 	const step = Mcp.init()
 	return {
 		model: { nowMs: 0, grants: isClerkAuthEnabled ? [] : Policy.allPermissions, mcp: step.model },
@@ -56,7 +56,7 @@ const init = (_route: unknown, _context: PageContext): Return => {
 	}
 }
 
-const update = (model: Model, message: Message, _context: PageContext): Return =>
+export const update = (model: Model, message: Message, _context: PageContext): Return =>
 	Message.match<Return>(message, {
 		// Only the clock and session Commands are borrowed from `/settings`.
 		GotSettingsMessage: ({ message: inner }) => {
@@ -107,7 +107,7 @@ const settingsNav = (grants: ReadonlyArray<Policy.Permission>): ReadonlyArray<Na
 		}),
 	)
 
-const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
+export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, inputs, h) =>
 	dashboardPage(
 		h,
 		{
