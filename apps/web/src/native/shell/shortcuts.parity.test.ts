@@ -27,7 +27,7 @@ const Probe = Html.component({
 describe("shortcuts dialog parity", () => {
 	Arr.forEach(PLATFORMS, (platform) => {
 		it(`${platform}: the Foldkit baseline`, async () => {
-			const html = await foldkitHtml<unknown>((h) =>
+			const html = await foldkitHtml((h) =>
 				shortcutsDialogView(
 					h,
 					// Settled open: the native dialog draws no entry frame in a static render.
