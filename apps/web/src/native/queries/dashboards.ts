@@ -32,7 +32,7 @@ export class LiveDashboardRows extends Query.StreamService<LiveDashboardRows>()(
 	static readonly layer = this.toLayer(
 		Effect.map(
 			orgLiveQuery((set) =>
-				liveQueryStream((q) => q.from({ d: set.dashboards }), deriveDashboardsList),
+				liveQueryStream((q) => q.from({ d: set.dashboards }), (rows) => deriveDashboardsList(rows)),
 			),
 			(live) =>
 				({ orgId }: { readonly orgId: string; readonly attempt: number }) =>
