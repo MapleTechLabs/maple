@@ -8,8 +8,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
-
-const ROW_GRID = "grid grid-cols-[0.75rem_9.5rem_minmax(0,1fr)] items-baseline gap-x-3"
+import { ROW_GRID } from "./rows"
 
 const SIGNAL_MARK = {
 	captured: { glyph: "✓", tone: "text-severity-info", says: "captured:" },

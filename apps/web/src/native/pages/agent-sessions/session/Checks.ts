@@ -29,6 +29,7 @@ import { CoverageLine } from "./Coverage"
 import { DisclosureChevron, openSpan } from "./Kit"
 import { SessionMessage as Msg, type SessionModel } from "./messages"
 import { SessionScores } from "./Scores"
+import { DIVIDED_ROWS, ROW_GRID } from "./rows"
 
 type H = Html.H<Msg>
 
@@ -40,8 +41,6 @@ const STATUS_TEXT = {
 	passed: "text-severity-info",
 	skipped: TONE_TEXT.neutral,
 } satisfies Record<SessionCheckStatus, string>
-
-export const ROW_GRID = "grid grid-cols-[0.75rem_9.5rem_minmax(0,1fr)] items-baseline gap-x-3"
 
 /** Backticked spans as code, an odd backtick count left as text. */
 const withCode = (h: H, text: string): ReadonlyArray<View.Content<Msg> | string> => {
@@ -272,11 +271,11 @@ export const SessionChecks = (h: H, options: SessionChecksOptions) => {
 								? "Nothing to fix. Every check below carries what it measured."
 								: `Nothing to fix in what could be checked; ${skipped.length === 1 ? "one check" : `${skipped.length} checks`} had no signal to read.`,
 						)
-				: VStack(h, { className: "divide-y divide-border border-border border-y" }).children(
+				: VStack(h, { className: DIVIDED_ROWS }).children(
 						...Arr.map(attention, (check) => CheckBlock(h, openSpanId, check)),
 					),
 		),
-		VStack(h, { className: "divide-y divide-border border-border border-y" }).children(
+		VStack(h, { className: DIVIDED_ROWS }).children(
 			Disclosure(h, {
 				which: "passed",
 				title: "Passed",
