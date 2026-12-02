@@ -17,6 +17,7 @@ import { Array as Arr, String as Str } from "effect"
 import { REGION_CARDS } from "../../../../page/onboarding/quick-start-region-view"
 import type { ClerkOrganization, UserInvitation } from "../../../../platform/clerk"
 import { switchTargetOf } from "../../../../shell/clerk-org-switcher"
+import { OnboardingBrand } from "../../../kit/OnboardingParts"
 import { OptionCard } from "../../../kit/OptionCard"
 import { RegionFlag } from "../../../kit/RegionFlag"
 import { CreateOrgMessage, type CreateOrgModel, isBusy, isOrgFixed } from "./messages"
@@ -31,10 +32,7 @@ export const initialOf = (name: string): string => Str.toUpperCase(Str.takeLeft(
 
 export const Header = (h: H, email: string | null) =>
 	HStack(h, { gap: "4", justify: "between" }).children(
-		HStack(h, { gap: "2", align: "center", className: "text-foreground" }).children(
-			Icon(h, "MapleMark", { size: 20, className: "text-brand-maple" }).attr("aria-hidden", "true"),
-			h.span.class("font-display text-lg font-semibold tracking-tight").children("maple"),
-		),
+		OnboardingBrand(h),
 		HStack(h, { gap: "3", align: "center", shrink: true, className: "text-xs" }).children(
 			email !== null && Typography(h, { tone: "muted", truncate: true }).children(email),
 			TextLinkButton(h, { tone: "foreground", className: "shrink-0 underline-offset-4" })

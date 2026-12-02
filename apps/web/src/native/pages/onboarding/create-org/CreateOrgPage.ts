@@ -9,7 +9,6 @@
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Layer } from "@maple/views/kit/Layer"
@@ -20,6 +19,12 @@ import { suggestOrganizationName } from "../../../../page/onboarding/onboarding-
 import { ClerkOrganization } from "../../../../platform/clerk"
 import { currentRegion, hasMultipleRegions } from "../../../../platform/region"
 import { createdTargetOf } from "../../../../shell/clerk-org-switcher"
+import {
+	DitherBackdrop,
+	OnboardingHeaderBand,
+	OnboardingLede,
+	PreviewLabel,
+} from "../../../kit/OnboardingParts"
 import { RegionFlag } from "../../../kit/RegionFlag"
 import { Form, Header, initialOf, nameOf } from "./CreateOrgForm"
 import {
@@ -74,7 +79,7 @@ const PreviewSidebar = (h: H, model: CreateOrgModel, showRegions: boolean) =>
 				className:
 					"size-6 shrink-0 rounded-sm border border-border bg-surface-strong text-xs font-semibold text-foreground",
 			}).children(initialOf(model.name)),
-			h.span.class("min-w-0 flex-1 truncate text-ui font-medium").children(nameOf(model.name)),
+			PreviewLabel(h, "min-w-0 flex-1 truncate").children(nameOf(model.name)),
 			showRegions && RegionFlag(h, model.region, "h-2.5 w-[15px]"),
 		),
 		VStack(h, { gap: "0.5" }).children(
@@ -114,7 +119,7 @@ const WorkspacePreview = (h: H, model: CreateOrgModel, showRegions: boolean) =>
 							Typography(h, { tone: "muted" }).children(
 								Icon(h, "FrameworkOpenTelemetryIcon", { size: 28 }),
 							),
-							h.span.class("text-ui font-medium").children("Waiting for your first span"),
+							PreviewLabel(h).children("Waiting for your first span"),
 							Typography(h, { size: "xs", tone: "muted" }).children(
 								"Connect a service and it shows up here.",
 							),
@@ -135,7 +140,7 @@ export const CreateOrgView = (
 	// One screen high: the form column scrolls under its fixed header, the preview stays put.
 	h.main.class("flex h-dvh overflow-hidden bg-background text-foreground").children(
 		VStack(h, { className: "h-dvh w-full shrink-0 xl:w-[760px]" }).children(
-			h.div.class("shrink-0 px-6 py-5 sm:px-12 lg:px-16").children(Header(h, email)),
+			OnboardingHeaderBand(h).children(Header(h, email)),
 			h.div
 				.class("min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-10 sm:px-12 lg:px-16")
 				.children(
@@ -145,22 +150,16 @@ export const CreateOrgView = (
 								"Welcome to Maple",
 							),
 							Heading(h, { level: 1, variant: "display" }).children("Give your team a home"),
-							h.p
-								.class("max-w-md text-title leading-relaxed text-muted-foreground")
-								.children(
-									"Your traces, logs, dashboards and alerts live in one organization.",
-								),
+							OnboardingLede(h).children(
+								"Your traces, logs, dashboards and alerts live in one organization.",
+							),
 						),
 						Form(h, model, memberships, showRegions),
 					),
 				),
 		),
 		h.div.class("relative hidden h-dvh flex-1 border-l border-border bg-sidebar xl:block").children(
-			Layer(h, { clip: true }).children(
-				h.canvas
-					.attrs({ class: "absolute left-0 top-0 size-full", "data-reach": "0.55" })
-					.onMount(DrawDitherField()),
-			),
+			Layer(h, { clip: true }).children(DitherBackdrop(h, "0.55")),
 			VStack(h, { className: "absolute inset-0 overflow-y-auto p-14" }).children(
 				HStack(h, {
 					align: "stretch",
