@@ -18,18 +18,6 @@ import { nativeShellLab } from "../native-shell-lab"
 
 const ITEMS = [
 	"loaded",
-	"cpu",
-	"memory",
-	"requests",
-	"target5xx",
-	"elb5xx",
-	"connections",
-	"invocations",
-	"errors",
-	"throttles",
-	"duration",
-	"visible",
-	"sent",
 	"loading",
 	"charts-loading",
 	"not-traced",

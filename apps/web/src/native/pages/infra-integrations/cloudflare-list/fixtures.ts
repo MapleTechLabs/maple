@@ -31,7 +31,7 @@ export const cloudflareRefreshes = Layer.mergeAll(
 	RefreshCloudflareInfra.toLayer(() => Effect.void),
 )
 
-const listData = (answers: CloudflareAnswers) =>
+const listData = (answers: CloudflareAnswers, chartEnv: typeof fixtureChartEnv = fixtureChartEnv) =>
 	Layer.mergeAll(
 		fixtureInfraWindow(NOW),
 		CloudflareStatus.toLayer(() => answerEffect(answers.status)),
@@ -40,7 +40,7 @@ const listData = (answers: CloudflareAnswers) =>
 		ReadCloudflareZoneSeries.toLayer(() => answerEffect(answers.timeseries)),
 		ReadCloudflareWorkers.toLayer(() => answerEffect(answers.workers)),
 		ReadCloudflarePlatform.toLayer(() => answerEffect(answers.platform)),
-		fixtureChartEnv,
+		chartEnv,
 		cloudflareRefreshes,
 	)
 
@@ -48,9 +48,12 @@ const listData = (answers: CloudflareAnswers) =>
 export const cloudflareFixtureLayer = (answers: CloudflareAnswers) =>
 	Layer.mergeAll(listData(answers), silentRequests)
 
-/** The reads with the real app requests, for the shell lab's island. */
+/** The reads with the real chart env and app requests, for the shell lab's island: the sparklines draw. */
 export const cloudflareIslandLayers = (answers: CloudflareAnswers) =>
-	[listData(answers), ...appRequestsLayer] as const
+	[
+		listData(answers, Layer.mergeAll(LoadChartRuntime.layer, ReadThemeColors.layer)),
+		...appRequestsLayer,
+	] as const
 
 /** The page's props on `search`, in UTC, on a desktop viewport. */
 export const cloudflareFixtureProps = (orgId: string, search: CloudflareSearch) => ({

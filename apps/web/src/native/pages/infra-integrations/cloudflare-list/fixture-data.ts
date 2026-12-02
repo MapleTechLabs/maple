@@ -61,13 +61,13 @@ export const status = (
 		...overrides,
 	})
 
-/** Hourly buckets over the 12h window, from the lab's sparkline series. */
+/** Hourly buckets over the 12h window, from the lab's sparkline series (keyed by service name). */
 export const ZONE_BUCKETS: ReadonlyArray<ZoneBucket> = Arr.flatMap(
 	[...MAKI_ZONE_SPARKS],
-	([zoneName, values]) =>
+	([serviceName, values]) =>
 		Arr.map(values, (requests, index) => ({
-			serviceName: `cloudflare/${zoneName}`,
-			zoneName,
+			serviceName,
+			zoneName: serviceName.replace("cloudflare/", ""),
 			bucket: new Date(NOW - (12 - index) * 60 * MIN).toISOString(),
 			requests,
 			errors5xx: 0,
