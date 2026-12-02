@@ -33,7 +33,11 @@ const GLOW_STYLE = styleText({
 })
 
 /** The card on its grid and glow, `maxWidth` a Tailwind `max-w-*` class. */
-export const AuthLayout = <M>(h: Html.H<M>, maxWidth: string, children: ReadonlyArray<View.Content<M>>) =>
+export const AuthLayout = <M, const C extends View.Children<M>>(
+	h: Html.H<M>,
+	maxWidth: string,
+	children: C,
+) =>
 	h.main
 		.class(
 			"relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-4 py-10 sm:p-6",
@@ -49,11 +53,14 @@ export const AuthLayout = <M>(h: Html.H<M>, maxWidth: string, children: Readonly
 				.children(children),
 		)
 
-export const AuthTitle = <M>(h: Html.H<M>, children: ReadonlyArray<View.Content<M>>, className?: string) =>
-	Heading(h, { level: 1, variant: "title", className }).children(children)
-
-export const AuthDescription = <M>(
+export const AuthTitle = <M, const C extends View.Children<M>>(
 	h: Html.H<M>,
-	children: ReadonlyArray<View.Content<M>>,
+	children: C,
+	className?: string,
+) => Heading(h, { level: 1, variant: "title", className }).children(children)
+
+export const AuthDescription = <M, const C extends View.Children<M>>(
+	h: Html.H<M>,
+	children: C,
 	className?: string,
 ) => h.p.class(cn("mt-2 text-sm text-muted-foreground", className)).children(children)

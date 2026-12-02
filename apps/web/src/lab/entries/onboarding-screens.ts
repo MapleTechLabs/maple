@@ -1,4 +1,4 @@
-import { Effect, Record as Rec, Schema } from "effect"
+import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import { nativeLabPage } from "../../native/lab"
@@ -31,7 +31,8 @@ const pages = {
 }
 
 type Item = keyof typeof pages
-const isItem = (value: string | null): value is Item => value !== null && Rec.has(pages, value)
+const isItem = (value: string | null): value is Item =>
+	value !== null && Arr.some(Rec.keys(pages), (key) => key === value)
 
 const Model = Schema.Struct({ item: Schema.String })
 type Model = typeof Model.Type

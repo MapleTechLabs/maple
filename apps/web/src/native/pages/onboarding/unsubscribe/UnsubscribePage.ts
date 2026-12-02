@@ -59,18 +59,16 @@ const done = (h: H, token: string) => [
 		labelForToken(token),
 		" anymore. You can turn it back on any time in your notification settings.",
 	]),
-	h.div
-		.class("mt-4")
-		.children(
-			LinkButton(
-				h,
-				{
-					variant: "outline",
-					href: hrefOf(AppRoute.Account({ search: { tab: "email-preferences" } })),
-				},
-				["Notification settings"],
-			),
+	h.div.class("mt-4").children(
+		LinkButton(
+			h,
+			{
+				variant: "outline",
+				href: hrefOf(AppRoute.Account({ search: { tab: "email-preferences" } })),
+			},
+			["Notification settings"],
 		),
+	),
 ]
 
 /** The card for a Model: an incomplete link, the confirm step (sending, failed) or done. */
