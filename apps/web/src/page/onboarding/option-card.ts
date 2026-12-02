@@ -150,8 +150,8 @@ export const pixelGlyph = <M>(h: HtmlBuilder<M>, name: PixelGlyphName, isSelecte
 		[
 			h.svg(
 				[
+					// No `focusable` (an IE-only attribute): Effect UI's SVG vocabulary has none, and aria-hidden hides it.
 					h.AriaHidden(true),
-					h.Attribute("focusable", "false"),
 					h.Attribute("viewBox", "0 0 24 24"),
 					h.Attribute("width", "24"),
 					h.Attribute("height", "24"),

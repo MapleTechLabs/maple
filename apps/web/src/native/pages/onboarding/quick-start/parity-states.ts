@@ -1,4 +1,8 @@
-/** `/quick-start` parity states: each step and its variants as a Foldkit Model and the root's inputs. */
+/**
+ * `/quick-start` parity states: each step and its variants as a Foldkit Model and the root's inputs.
+ * Intended difference: the pixel glyphs (stack and live) dropped `focusable="false"`, an IE-only
+ * attribute Effect UI's SVG vocabulary lacks; `aria-hidden` already keeps them out of the tree.
+ */
 import { OrgId } from "@maple/domain"
 import { CatalogPlansResponse } from "@maple/domain/http"
 import { Schema } from "effect"

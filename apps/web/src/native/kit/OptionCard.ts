@@ -6,9 +6,11 @@ import { cn } from "@maple/ui/lib/utils"
 import { ChoiceCard, choiceCheckClass } from "@maple/views/kit/ChoiceCard"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
+import { PIXEL_GLYPHS } from "@maple/views/ui/icons.generated"
+import { Array as Arr, String as Str } from "effect"
 
 // Onboarding's option card (Effect UI), as `page/onboarding/option-card`: media, title, description
-// and a drawn check over a hidden radio or checkbox. Its check is drawn at its end state.
+// and a drawn check over a hidden radio or checkbox, and the pixel glyph. Each is drawn at its end state.
 
 /** The tick at its drawn (`pathLength` 1) or undrawn end state. */
 const DrawnCheck = <M>(h: Html.H<M>, isChecked: boolean, className: string | false | undefined) =>
@@ -94,4 +96,65 @@ export const OptionCard = <M>(h: Html.H<M>, options: OptionCardOptions<M>) => {
 		},
 		layout === "row" ? rowBody(h, options, check) : stackedBody(h, options, check),
 	)
+}
+
+export type PixelGlyphName = keyof typeof PIXEL_GLYPHS
+
+/** Segments top row first, left to right, so the reveal scans. */
+const rasterOrder = (segments: ReadonlyArray<string>): ReadonlyArray<string> => {
+	const origin = (d: string) => {
+		const [x, y = 0] = Arr.map(Str.split(/[\s,]+/)(Str.trim(Str.slice(1)(d))), Number)
+		return { x, y }
+	}
+	return [...segments].sort((a, b) => {
+		const p = origin(a)
+		const q = origin(b)
+		return p.y !== q.y ? p.y - q.y : p.x - q.x
+	})
+}
+
+const segmentPath = <M>(h: Html.H<M>, d: string, opacity?: string) =>
+	h.path.attrs({
+		d,
+		stroke: "currentColor",
+		"stroke-width": "2",
+		"stroke-linecap": "square",
+		// The string Foldkit's `h.Style` writes, so the glyph matches it byte for byte.
+		style: opacity === undefined ? undefined : `opacity: ${opacity}`,
+	})
+
+/** An onboarding pixel glyph on its tile, drawn at its end state: primary when selected. */
+export const PixelGlyph = <M>(h: Html.H<M>, name: PixelGlyphName, isSelected: boolean) => {
+	const segments = rasterOrder(PIXEL_GLYPHS[name])
+	return h.span
+		.class(
+			cn(
+				"flex size-10 shrink-0 items-center justify-center rounded-lg",
+				isSelected
+					? "bg-primary-a2"
+					: "bg-surface-sunken group-hover:bg-surface-strong group-active:bg-surface-strong",
+			),
+		)
+		.children(
+			h.svg
+				.attrs({
+					"aria-hidden": "true",
+					viewBox: "0 0 24 24",
+					width: "24",
+					height: "24",
+					fill: "none",
+				})
+				.children(
+					h.g
+						.class(
+							isSelected
+								? "text-primary-a4"
+								: "text-muted-foreground group-hover:text-foreground",
+						)
+						.children(...Arr.map(segments, (d) => segmentPath(h, d))),
+					h.g
+						.class("text-primary")
+						.children(...Arr.map(segments, (d) => segmentPath(h, d, isSelected ? "1" : "0"))),
+				),
+		)
 }

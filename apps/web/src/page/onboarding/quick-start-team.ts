@@ -45,7 +45,7 @@ export const selfHostedTeam = (): Team =>
 
 export const loadingTeam = (): Team => ({ ...selfHostedTeam(), isLoaded: false, unavailableReason: null })
 
-const ADMIN_ONLY =
+export const ADMIN_ONLY =
 	"An organization admin can rename this workspace and invite teammates. You can continue with setup."
 
 export const TeamMessage = defineMessageUnion({
@@ -62,48 +62,52 @@ export const TeamMessage = defineMessageUnion({
 export type TeamMessage = typeof TeamMessage.Type
 
 /** The org's name and, for an admin, its pending invitations. */
+export const loadTeam = Effect.gen(function* () {
+	const maybeOrganization = yield* clerkTeamOrganization
+	if (Option.isNone(maybeOrganization))
+		return TeamMessage.LoadedTeam({ name: "My workspace", canManage: false, invitations: [] })
+	const organization = maybeOrganization.value
+	const invitations = organization.canManageMembers
+		? yield* clerkTry("Couldn't load invitations", organization.pendingInvitations).pipe(
+				Effect.orElseSucceed(() => []),
+			)
+		: []
+	return TeamMessage.LoadedTeam({
+		name: organization.name,
+		canManage: organization.canManageMembers,
+		invitations,
+	})
+})
+
 export const LoadTeam = Command.define("LoadOnboardingTeam", {
 	messages: [TeamMessage.LoadedTeam],
-	execute: Effect.gen(function* () {
-		const maybeOrganization = yield* clerkTeamOrganization
-		if (Option.isNone(maybeOrganization))
-			return TeamMessage.LoadedTeam({ name: "My workspace", canManage: false, invitations: [] })
-		const organization = maybeOrganization.value
-		const invitations = organization.canManageMembers
-			? yield* clerkTry("Couldn't load invitations", organization.pendingInvitations).pipe(
-					Effect.orElseSucceed(() => []),
-				)
-			: []
-		return TeamMessage.LoadedTeam({
-			name: organization.name,
-			canManage: organization.canManageMembers,
-			invitations,
-		})
-	}),
+	execute: loadTeam,
 })
 
 /** `actions.rename` / `actions.invite` (`makeOnboardingTeamActions`) on the active organization. */
+export const runTeamOperation = (operation: "rename" | "invite", value: string) =>
+	Effect.gen(function* () {
+		const maybeOrganization = yield* clerkTeamOrganization
+		if (Option.isNone(maybeOrganization))
+			return TeamMessage.FailedTeamOperation({
+				message:
+					operation === "rename"
+						? "Couldn't rename the organization"
+						: "Couldn't send the invitation",
+			})
+		const actions = makeOnboardingTeamActions(maybeOrganization.value)
+		yield* operation === "rename" ? actions.rename(value) : actions.invite(value)
+		return TeamMessage.SucceededTeamOperation({ operation, value })
+	}).pipe(
+		Effect.catchTag("@maple/web/OnboardingTeamError", (error) =>
+			Effect.succeed(TeamMessage.FailedTeamOperation({ message: error.message })),
+		),
+	)
+
 export const RunTeamOperation = Command.define("RunOnboardingTeamOperation", {
 	args: { operation: Operation, value: Schema.String },
 	messages: [TeamMessage.SucceededTeamOperation, TeamMessage.FailedTeamOperation],
-	execute: ({ operation, value }) =>
-		Effect.gen(function* () {
-			const maybeOrganization = yield* clerkTeamOrganization
-			if (Option.isNone(maybeOrganization))
-				return TeamMessage.FailedTeamOperation({
-					message:
-						operation === "rename"
-							? "Couldn't rename the organization"
-							: "Couldn't send the invitation",
-				})
-			const actions = makeOnboardingTeamActions(maybeOrganization.value)
-			yield* operation === "rename" ? actions.rename(value) : actions.invite(value)
-			return TeamMessage.SucceededTeamOperation({ operation, value })
-		}).pipe(
-			Effect.catchTag("@maple/web/OnboardingTeamError", (error) =>
-				Effect.succeed(TeamMessage.FailedTeamOperation({ message: error.message })),
-			),
-		),
+	execute: ({ operation, value }) => runTeamOperation(operation, value),
 })
 
 /** A sent invitation is the `member_invited` product event; onboarding invites members only. */

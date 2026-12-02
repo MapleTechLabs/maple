@@ -46,23 +46,26 @@ export const findingsOf = (rows: ReadonlyArray<ServiceRow>): LiveFindings => {
 	}
 }
 
+/** The org's last 24 hours of services, as findings. */
+export const readLiveFindings = (timeZone: string) =>
+	currentWindow({ preset: "24h", snap: false, timeZone }).pipe(
+		Effect.flatMap((window) => getServiceOverview({ data: window })),
+		Effect.map((response) =>
+			findingsOf(
+				Arr.map(response.data, (row) => ({
+					serviceName: String(row.serviceName),
+					p95LatencyMs: row.p95LatencyMs,
+					errorRate: row.errorRate,
+				})),
+			),
+		),
+	)
+
 export const LoadLiveFindings = Command.define("LoadOnboardingLiveFindings", {
 	args: { timeZone: Schema.String },
 	messages: [LiveMessage.LoadedFindings],
 	execute: ({ timeZone }) =>
-		currentWindow({ preset: "24h", snap: false, timeZone }).pipe(
-			Effect.flatMap((window) => getServiceOverview({ data: window })),
-			Effect.map((response) =>
-				findingsOf(
-					Arr.map(response.data, (row) => ({
-						serviceName: String(row.serviceName),
-						p95LatencyMs: row.p95LatencyMs,
-						errorRate: row.errorRate,
-					})),
-				),
-			),
-			settleTo((result) => LiveMessage.LoadedFindings({ result })),
-		),
+		readLiveFindings(timeZone).pipe(settleTo((result) => LiveMessage.LoadedFindings({ result }))),
 })
 
 export const updateLive = (data: LiveData, message: LiveMessage): LiveData =>

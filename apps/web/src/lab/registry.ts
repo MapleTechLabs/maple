@@ -521,7 +521,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/onboarding",
 		title: "Onboarding",
 		description:
-			"Click through onboarding with simulated plan selection and a restart button. No account changes.",
+			"The quick-start screen (Effect UI) over fake requests, one step at a time (`?step=org|region|plan|stack|connect|live|team`, `&agent=` for the connect step's agent run, `&data=arriving`). No account changes.",
 		kind: "lab",
 		session: "none",
 	},

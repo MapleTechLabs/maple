@@ -1,0 +1,407 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * `/quick-start`: the region gate, then plan, stack, connect, live and team, one step at a time,
+ * resumed from localStorage, then the app. Not an island: the Foldkit root draws
+ * `page/onboarding/quick-start` outside the shell; the root swap mounts this component (see
+ * `docs/effect-ui-migration.md`, "Onboarding screens"). The root fills the `account` slot.
+ */
+import { Subscription } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
+import { AsyncData } from "foldkit"
+import { connectPollTicks } from "../../../../page/onboarding/quick-start-connect"
+import {
+	ADMIN_ONLY,
+	isAlreadyInvited,
+	loadingTeam,
+	ready,
+	selfHostedTeam,
+} from "../../../../page/onboarding/quick-start-team"
+import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
+import type { AsyncResult } from "effect/reactivity"
+import { ReadSetupKeys, type SetupKeys } from "../../../queries/overview"
+import { valueOf } from "../../settings/billing/model"
+import { AgentHandoff } from "./AgentHandoff"
+import type { ConnectKeys } from "./ConnectStep"
+import { TeamPreview, TeamStep } from "./TeamStep"
+import { type StackPlatform, toggled } from "../../../../page/onboarding/onboarding-stack"
+import {
+	completeStep,
+	isQuickStartFinished,
+	type QuickStartState,
+	reopenedForPlan,
+	withStack,
+} from "../../../../page/onboarding/quick-start-state"
+import { AppRoute } from "../../../../route/app-route"
+import { hrefOf } from "../../../../route/routers"
+import { Navigate } from "../../../app-requests"
+import { BootSplash } from "../../../kit/BootSplash"
+import { TrackCheckout } from "../pricing/messages"
+import { PricingCards } from "../pricing/PricingCards"
+import { currentRegion } from "../../../../platform/region"
+import {
+	ChooseRegion,
+	FollowChosenRegion,
+	LoadQuickStartState,
+	QuickStartMessage,
+	SaveQuickStartState,
+	TrackStepCompleted,
+	LoadConnectPresence,
+	LoadConnected,
+	SendTestTrace,
+	LoadLiveFindings,
+	LoadTeam,
+	InviteTeammate,
+	TrackMemberInvited,
+	PeekOAuthReturn,
+	QuickStartEvents,
+} from "./messages"
+import { ConnectDrawerFrame } from "./ConnectDrawer"
+import {
+	arrivedState,
+	initialConnect,
+	QuickStartModel,
+	QuickStartProps,
+	screenStepOf,
+	storageKeyFor,
+} from "./model"
+import type { ScreenStep } from "./Shell"
+import { PlanStep } from "./PlanStep"
+import { QuickStartScreen } from "./QuickStartView"
+
+const QuickStartDef = Html.component({
+	name: "QuickStartPage",
+	props: QuickStartProps,
+	model: QuickStartModel,
+	message: QuickStartMessage,
+	events: QuickStartEvents,
+	// `connectFlowHeader` and `connectFlowBody`: the open platform's flow in the drawer (the root's
+	// until `/sources/new` is native, see "Onboarding screens").
+	slots: ["account", "connectFlowHeader", "connectFlowBody"],
+	queries: {
+		// Read once the connect step (or the live screen after it) shows; kept for the visit.
+		keys: {
+			query: ReadSetupKeys,
+			args: ({ props, model }) =>
+				isConnecting(stepOf(model, props)) ? { orgId: props.orgId } : undefined,
+		},
+	},
+})
+
+/** The step on screen, or `null` while the progress or the plan is not known. */
+const stepOf = (model: QuickStartModel, props: QuickStartProps): ScreenStep | null =>
+	model.state === null || (props.hasPlan === null && !props.needsRegion)
+		? null
+		: screenStepOf(model.state, props.needsRegion, props.hasPlan ?? false)
+
+/** The connect step and the live screen after it read what is arriving. */
+const isConnecting = (step: ScreenStep | null): boolean => step === "connect" || step === "live"
+
+/** How many signals the last presence read found arriving. */
+const presentCount = (model: QuickStartModel): number =>
+	Arr.filter(
+		Rec.values(AsyncData.getOrElse(model.connect.presence, () => ({}))),
+		(presence) => presence.status === "present",
+	).length
+
+const finishOf = (redirectUrl: string | undefined) =>
+	Navigate.make({ url: redirectUrl ?? "/", isReplace: true })
+
+/** This page's URL without the checkout marker. */
+const clearCheckoutUrlOf = (redirectUrl: string | undefined) =>
+	hrefOf(AppRoute.QuickStart({ search: { redirect_url: redirectUrl } }))
+
+type Impl = Parameters<typeof QuickStartDef.make>[0]
+type Step = Parameters<Extract<Impl["update"], { readonly Completed: unknown }>["Completed"]>[0]
+
+/** A new state, saved. */
+const saved = ($: Step, next: (state: QuickStartState) => QuickStartState) => {
+	if ($.model.state === null) return $.model
+	const state = next($.model.state)
+	return $.evolve({ state }).run(SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }))
+}
+
+/** A loaded save against a known plan: a finished one leaves for the app. */
+const arrived = ($: Step, loaded: QuickStartState, hasPlan: boolean) => {
+	const { state, isLeaving } = arrivedState(loaded, hasPlan)
+	const next = $.evolve({ state, saveEntry: "Entered" })
+	return isLeaving ? next.run(finishOf($.props.redirectUrl)) : next
+}
+
+/** Opens the drawer on `platform`, unless it is already open. */
+const openedDrawer = ($: Step, platform: StackPlatform) =>
+	$.model.drawer?.isOpen === true
+		? $.model
+		: $.evolve({ drawer: { platform, isOpen: true } }).emit(
+				QuickStartEvents.OpenedConnectDrawer({ platform }),
+			)
+
+/** The keys query as the connect step reads it. */
+const keysOf = (result: AsyncResult.AsyncResult<SetupKeys>): ConnectKeys =>
+	valueOf(result) ?? { _tag: "Pending" }
+
+/** This page's address, for the phone note's Copy link: setup carries on from a computer. */
+const setupLinkOf = () =>
+	`${typeof window === "undefined" ? "" : window.location.origin}${hrefOf(AppRoute.QuickStart({ search: {} }))}`
+
+/**
+ * The page with every request as a service: the root (or a test, a lab) provides the progress store,
+ * the region and Clerk requests, the pricing cards' reads and the app requests.
+ */
+export const QuickStartPage = QuickStartDef.make({
+	init: ($) =>
+		$.set({
+			state: null,
+			saveEntry: "Reading",
+			region: { selected: currentRegion, isSaving: false, errorMessage: null },
+			languageQuery: "",
+			isCheckoutReturn: $.props.isCheckoutReturn,
+			connect: initialConnect,
+			live: AsyncData.Idle(),
+			team: isClerkAuthEnabled ? loadingTeam() : selfHostedTeam(),
+			drawer: null,
+		}).run(LoadQuickStartState.make({ key: storageKeyFor($.props.orgId) }), PeekOAuthReturn.make()),
+	update: {
+		// Someone who already finished is sent straight on; without a plan the gate would send them
+		// back, so they land on the plan step instead.
+		LoadedQuickStartState: ($, { state }) =>
+			$.props.hasPlan === null
+				? $.evolve({ state, saveEntry: "AwaitingPlan" })
+				: arrived($, state, $.props.hasPlan),
+		SettledPlan: ($, { hasPlan }) =>
+			$.model.saveEntry !== "AwaitingPlan" || $.model.state === null
+				? $.model
+				: arrived($, $.model.state, hasPlan),
+		ToggledLanguage: ($, { language }) =>
+			saved($, (state) =>
+				withStack(state, { ...state.stack, languages: toggled(state.stack.languages, language) }),
+			),
+		ToggledPlatform: ($, { platform }) =>
+			saved($, (state) =>
+				withStack(state, { ...state.stack, platforms: toggled(state.stack.platforms, platform) }),
+			),
+		ChangedLanguageQuery: ($, { query }) => $.evolve({ languageQuery: query }),
+		ClickedContinue: ($, { step }) => {
+			if ($.model.state === null) return $.model
+			const hasPlan = $.props.hasPlan ?? false
+			// Done without a plan (a save from before the plan came first): back to the plan step, not on.
+			const completed = completeStep($.model.state, step, hasPlan)
+			const state = !hasPlan && isQuickStartFinished(completed) ? reopenedForPlan(completed) : completed
+			const isLast = hasPlan && isQuickStartFinished(state)
+			return $.evolve({
+				state,
+				isCheckoutReturn: step === "plan" ? false : $.model.isCheckoutReturn,
+			}).run(
+				TrackStepCompleted.make({ step }),
+				SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }),
+				...(isLast ? [finishOf($.props.redirectUrl)] : []),
+			)
+		},
+		ClickedBack: ($, { to }) => saved($, (state) => ({ ...state, activeStep: to })),
+		PickedRegion: ($, { region }) =>
+			$.model.region.isSaving ? $.model : $.evolve({ region: { ...$.model.region, selected: region } }),
+		ClickedRegionContinue: ($) =>
+			$.model.region.isSaving
+				? $.model
+				: $.evolve({ region: { ...$.model.region, isSaving: true, errorMessage: null } }).run(
+						ChooseRegion.make({ region: $.model.region.selected }),
+					),
+		SucceededChooseRegion: ($, { region }) => $.run(FollowChosenRegion.make({ region })),
+		FailedChooseRegion: ($, { message }) =>
+			$.evolve({
+				region: {
+					...$.model.region,
+					isSaving: false,
+					errorMessage: Str.trim(message) === "" ? "Could not save the data region" : message,
+				},
+			}),
+		CompletedReloadOrganization: ($) => $.evolve({ region: { ...$.model.region, isSaving: false } }),
+		// Back from Stripe with the plan already synced, before the plan step showed: recorded once.
+		SawPlanUnwaited: ($) => {
+			const isFinishing = $.model.state !== null && isQuickStartFinished($.model.state)
+			return $.evolve({ isCheckoutReturn: false }).run(
+				TrackCheckout.make({ event: "plan_checkout_returned", props: { confirmed: true } }),
+				// A finished save leaves with its own replace; clearing the marker too would race it back here.
+				...(isFinishing
+					? []
+					: [Navigate.make({ url: clearCheckoutUrlOf($.props.redirectUrl), isReplace: true })]),
+			)
+		},
+		ElapsedConnectPoll: ($) => {
+			const platforms = $.model.state?.stack.platforms ?? []
+			return $.run(
+				LoadConnectPresence.make({ orgId: $.props.orgId }),
+				...(platforms.length === 0 ? [] : [LoadConnected.make({ orgId: $.props.orgId, platforms })]),
+			)
+		},
+		LoadedPresence: ($, { result }) =>
+			$.evolve({
+				connect: { ...$.model.connect, presence: AsyncData.settle($.model.connect.presence, result) },
+			}),
+		// Connected stays connected for the visit: a list read before a fresh create cannot untick it.
+		LoadedConnected: ($, { connected }) => {
+			const previous = $.model.connect.connected
+			const merged = Rec.map(
+				{ ...previous, ...connected },
+				(isConnected, platform) => isConnected || previous[platform] === true,
+			)
+			return $.evolve({ connect: { ...$.model.connect, connected: merged } })
+		},
+		ClickedSendTestTrace: ($, { apiKey }) =>
+			$.model.connect.testTrace._tag === "Sending"
+				? $.model
+				: $.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Sending" } } }).run(
+						SendTestTrace.make({ apiKey }),
+					),
+		// The span takes minutes to be queryable, so the step's own poll picks it up.
+		SucceededSendTestTrace: ($) =>
+			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Sent" } } }),
+		FailedSendTestTrace: ($, { message }) =>
+			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Failed", message } } }),
+		PickedSetupTab: ($, { value }) => $.evolve({ connect: { ...$.model.connect, setupTab: value } }),
+		PickedPackageTab: ($, { value }) => $.evolve({ connect: { ...$.model.connect, packageTab: value } }),
+		RequestedLiveFindings: ($) =>
+			$.evolve({ live: AsyncData.isSuccess($.model.live) ? $.model.live : AsyncData.Loading() }).run(
+				LoadLiveFindings.make({ timeZone: "UTC" }),
+			),
+		LoadedLiveFindings: ($, { result }) => $.evolve({ live: AsyncData.settle($.model.live, result) }),
+		ClickedSetUp: ($, { platform }) => openedDrawer($, platform),
+		FoundOAuthReturn: ($, { platform }) => openedDrawer($, platform),
+		ClosedConnectDrawer: ($) => {
+			const { drawer } = $.model
+			if (drawer === null || !drawer.isOpen) return $.model
+			const platforms = $.model.state?.stack.platforms ?? []
+			return $.evolve({ drawer: { ...drawer, isOpen: false } })
+				.run(
+					...(platforms.length === 0
+						? []
+						: [LoadConnected.make({ orgId: $.props.orgId, platforms })]),
+				)
+				.emit(QuickStartEvents.ClosedConnectDrawer())
+		},
+		RequestedTeam: ($) => $.evolve({ team: loadingTeam() }).run(LoadTeam.make()),
+		LoadedTeam: ($, { name, canManage, invitations }) =>
+			$.evolve({ team: ready(name, invitations, canManage, canManage ? null : ADMIN_ONLY) }),
+		ChangedTeammateEmail: ($, { value }) => $.evolve({ team: { ...$.model.team, email: value } }),
+		// One invitation at a time: a second submit while one is out is dropped.
+		SubmittedInvite: ($) => {
+			const { team } = $.model
+			const email = Str.trim(team.email)
+			return !team.canManage || team.pending !== null || email === "" || isAlreadyInvited(team)
+				? $.model
+				: $.evolve({ team: { ...team, pending: "invite", feedback: null } }).run(
+						InviteTeammate.make({ email }),
+					)
+		},
+		SucceededInvite: ($, { email }) =>
+			$.evolve({
+				team: {
+					...$.model.team,
+					pending: null,
+					email: "",
+					invited: [...$.model.team.invited, email],
+					feedback: { message: `Invitation sent to ${email}.`, isError: false },
+				},
+			}).run(TrackMemberInvited.make()),
+		FailedInvite: ($, { message }) =>
+			$.evolve({ team: { ...$.model.team, pending: null, feedback: { message, isError: true } } }),
+		Completed: ($) => $.model,
+	},
+	subscriptions: ($) => {
+		const { hasPlan } = $.props
+		const state = $.model.state
+		const step =
+			state === null || hasPlan === null ? null : screenStepOf(state, $.props.needsRegion, hasPlan)
+		const platforms = Arr.join(state?.stack.platforms ?? [], ",")
+		return [
+			// Presence and the picked providers: at once, then on a backing-off poll while the step shows.
+			isConnecting(step) &&
+				Subscription.make("connect-poll", platforms, () =>
+					Stream.concat(Stream.make(undefined), connectPollTicks()).pipe(
+						Stream.map(() => QuickStartMessage.ElapsedConnectPoll()),
+					),
+				),
+			// The live screen reads its findings when it shows, and again when a new signal arrives.
+			step === "live" &&
+				Subscription.make("live-findings", presentCount($.model), () =>
+					Stream.make(QuickStartMessage.RequestedLiveFindings()),
+				),
+			step === "team" &&
+				isClerkAuthEnabled &&
+				Subscription.make("team", true, () => Stream.make(QuickStartMessage.RequestedTeam())),
+			// The root read the customer: the save that loaded before it is settled now.
+			$.model.saveEntry === "AwaitingPlan" &&
+				hasPlan !== null &&
+				Subscription.make("plan-known", hasPlan, (known) =>
+					Stream.make(QuickStartMessage.SettledPlan({ hasPlan: known })),
+				),
+			$.model.isCheckoutReturn &&
+				$.props.isPlanActive &&
+				step !== null &&
+				step !== "plan" &&
+				Subscription.make("plan-seen", true, () => Stream.make(QuickStartMessage.SawPlanUnwaited())),
+		]
+	},
+	view: (h, model) => {
+		const { props } = h
+		const state = model.state
+		// The splash until the progress and (past the region gate) the plan are known.
+		if (state === null || (!props.needsRegion && props.hasPlan === null)) return BootSplash(h)
+		const hasPlan = props.hasPlan ?? false
+		const step = screenStepOf(state, props.needsRegion, hasPlan)
+		const keys = keysOf(h.queries.keys)
+		return QuickStartScreen(h, {
+			state,
+			step,
+			region: model.region,
+			languageQuery: model.languageQuery,
+			orgName: props.orgName,
+			hasPlan,
+			connect: model.connect,
+			keys,
+			live: model.live,
+			invited: model.team.invited.length,
+			// TODO(eui/p-quick-start): push sources whose sheet was dismissed, once the drawer is native.
+			resumable: [],
+			setupLink: setupLinkOf(),
+			account: h.slots.account,
+			agentPrompt: AgentHandoff(h, {
+				key: "agent-handoff",
+				props: {
+					surface: "connect_step",
+					publicKey: keys._tag === "Ready" ? keys.publicKey : "",
+					showsProgress: true,
+				},
+			}),
+			teamStep: TeamStep(h, model.team, props.orgName),
+			teamPreview: TeamPreview(h),
+			drawer:
+				model.drawer === null
+					? null
+					: ConnectDrawerFrame<QuickStartMessage, never>(h, {
+							isOpen: model.drawer.isOpen,
+							onClose: QuickStartMessage.ClosedConnectDrawer(),
+							header: h.slots.connectFlowHeader,
+							body: h.slots.connectFlowBody,
+						}),
+			planStep:
+				step === "plan"
+					? PlanStep(
+							h,
+							props.hasPlan === null,
+							props.offer,
+							PricingCards(h, {
+								props: {
+									orgId: props.orgId,
+									offer: props.offer,
+									isCheckoutReturn: model.isCheckoutReturn,
+									isPlanActive: props.isPlanActive,
+									clearCheckoutUrl: clearCheckoutUrlOf(props.redirectUrl),
+								},
+							}),
+						)
+					: null,
+		})
+	},
+})

@@ -138,130 +138,130 @@ const PartialSuccess = Schema.Struct({
 })
 
 /** One server span as OTLP/JSON, sent with the org's key the way an SDK would. */
-export const SendTestTrace = Command.define("SendOnboardingTestTrace", {
-	args: { apiKey: Schema.String },
-	messages: [ConnectMessage.SucceededSendTestTrace, ConnectMessage.FailedSendTestTrace],
-	execute: ({ apiKey }) =>
-		Effect.gen(function* () {
-			const random = yield* SecureRandom.SecureRandom
-			const traceBytes = yield* random.randomBytes(16)
-			const spanBytes = yield* random.randomBytes(8)
-			const childBytes = yield* random.randomBytes(8)
-			const traceId = hex(traceBytes)
-			const spanId = hex(spanBytes)
-			const childSpanId = hex(childBytes)
-			const nowMs = yield* Clock.currentTimeMillis
-			const client = yield* HttpClient.HttpClient
-			// No `b3`/`traceparent`: ingest's CORS does not list `b3`, so the preflight would fail, and
-			// the user's test trace has nothing to do with this page's own trace.
-			const response = yield* Effect.provideService(
-				HttpClient.TracerPropagationEnabled,
-				false,
-			)(
-				client.execute(
-					HttpClientRequest.post(`${ingestUrl}/v1/traces`).pipe(
-						HttpClientRequest.bearerToken(apiKey),
-						HttpClientRequest.bodyJsonUnsafe({
-							resourceSpans: [
-								{
-									resource: {
-										attributes: [
-											{
-												key: "service.name",
-												value: { stringValue: TEST_TRACE_SERVICE },
-											},
-										],
-									},
-									scopeSpans: [
+export const sendTestTrace = (apiKey: string) =>
+	Effect.gen(function* () {
+		const random = yield* SecureRandom.SecureRandom
+		const traceBytes = yield* random.randomBytes(16)
+		const spanBytes = yield* random.randomBytes(8)
+		const childBytes = yield* random.randomBytes(8)
+		const traceId = hex(traceBytes)
+		const spanId = hex(spanBytes)
+		const childSpanId = hex(childBytes)
+		const nowMs = yield* Clock.currentTimeMillis
+		const client = yield* HttpClient.HttpClient
+		// No `b3`/`traceparent`: ingest's CORS does not list `b3`, so the preflight would fail, and
+		// the user's test trace has nothing to do with this page's own trace.
+		const response = yield* Effect.provideService(
+			HttpClient.TracerPropagationEnabled,
+			false,
+		)(
+			client.execute(
+				HttpClientRequest.post(`${ingestUrl}/v1/traces`).pipe(
+					HttpClientRequest.bearerToken(apiKey),
+					HttpClientRequest.bodyJsonUnsafe({
+						resourceSpans: [
+							{
+								resource: {
+									attributes: [
 										{
-											scope: { name: "maple-onboarding" },
-											spans: [
-												{
-													traceId,
-													spanId,
-													name: "GET /test",
-													kind: 2,
-													startTimeUnixNano: `${nowMs - 120}000000`,
-													endTimeUnixNano: `${nowMs}000000`,
-													attributes: [
-														{
-															key: "http.request.method",
-															value: { stringValue: "GET" },
-														},
-														{
-															key: "http.route",
-															value: { stringValue: "/test" },
-														},
-														{
-															key: "http.response.status_code",
-															value: { intValue: "200" },
-														},
-													],
-													status: { code: 1 },
-												},
-												// A child span, so the Traces page's "hide single-span noise" default shows it.
-												{
-													traceId,
-													spanId: childSpanId,
-													parentSpanId: spanId,
-													name: "SELECT orders",
-													kind: 3,
-													startTimeUnixNano: `${nowMs - 100}000000`,
-													endTimeUnixNano: `${nowMs - 40}000000`,
-													attributes: [
-														{
-															key: "db.system.name",
-															value: { stringValue: "postgresql" },
-														},
-														{
-															key: "db.operation.name",
-															value: { stringValue: "SELECT" },
-														},
-														{
-															key: "db.collection.name",
-															value: { stringValue: "orders" },
-														},
-													],
-													status: { code: 1 },
-												},
-											],
+											key: "service.name",
+											value: { stringValue: TEST_TRACE_SERVICE },
 										},
 									],
 								},
-							],
-						}),
-					),
+								scopeSpans: [
+									{
+										scope: { name: "maple-onboarding" },
+										spans: [
+											{
+												traceId,
+												spanId,
+												name: "GET /test",
+												kind: 2,
+												startTimeUnixNano: `${nowMs - 120}000000`,
+												endTimeUnixNano: `${nowMs}000000`,
+												attributes: [
+													{
+														key: "http.request.method",
+														value: { stringValue: "GET" },
+													},
+													{
+														key: "http.route",
+														value: { stringValue: "/test" },
+													},
+													{
+														key: "http.response.status_code",
+														value: { intValue: "200" },
+													},
+												],
+												status: { code: 1 },
+											},
+											// A child span, so the Traces page's "hide single-span noise" default shows it.
+											{
+												traceId,
+												spanId: childSpanId,
+												parentSpanId: spanId,
+												name: "SELECT orders",
+												kind: 3,
+												startTimeUnixNano: `${nowMs - 100}000000`,
+												endTimeUnixNano: `${nowMs - 40}000000`,
+												attributes: [
+													{
+														key: "db.system.name",
+														value: { stringValue: "postgresql" },
+													},
+													{
+														key: "db.operation.name",
+														value: { stringValue: "SELECT" },
+													},
+													{
+														key: "db.collection.name",
+														value: { stringValue: "orders" },
+													},
+												],
+												status: { code: 1 },
+											},
+										],
+									},
+								],
+							},
+						],
+					}),
 				),
-			)
-			if (response.status >= 200 && response.status < 300) {
-				// OTLP answers 200 with `partialSuccess` when it dropped spans.
-				const partial = yield* Effect.option(
-					HttpClientResponse.schemaBodyJson(PartialSuccess)(response),
-				)
-				return Option.match(
-					Option.filter(partial, (body) => Number(body.partialSuccess.rejectedSpans ?? "0") > 0),
-					{
-						onNone: () => ConnectMessage.SucceededSendTestTrace(),
-						onSome: (body) =>
-							ConnectMessage.FailedSendTestTrace({
-								message: body.partialSuccess.errorMessage ?? "Ingest dropped the test trace.",
-							}),
-					},
-				)
-			}
-			const failure = yield* Effect.option(HttpClientResponse.schemaBodyJson(IngestFailure)(response))
-			return ConnectMessage.FailedSendTestTrace({
-				message: Option.match(failure, {
-					onNone: () => `Ingest answered ${response.status}.`,
-					onSome: (body) => body.error.message,
-				}),
-			})
-		}).pipe(
-			Effect.timeout("10 seconds"),
-			Effect.orElseSucceed(() =>
-				ConnectMessage.FailedSendTestTrace({ message: `Couldn't reach ${ingestUrl}.` }),
 			),
+		)
+		if (response.status >= 200 && response.status < 300) {
+			// OTLP answers 200 with `partialSuccess` when it dropped spans.
+			const partial = yield* Effect.option(HttpClientResponse.schemaBodyJson(PartialSuccess)(response))
+			return Option.match(
+				Option.filter(partial, (body) => Number(body.partialSuccess.rejectedSpans ?? "0") > 0),
+				{
+					onNone: () => ConnectMessage.SucceededSendTestTrace(),
+					onSome: (body) =>
+						ConnectMessage.FailedSendTestTrace({
+							message: body.partialSuccess.errorMessage ?? "Ingest dropped the test trace.",
+						}),
+				},
+			)
+		}
+		const failure = yield* Effect.option(HttpClientResponse.schemaBodyJson(IngestFailure)(response))
+		return ConnectMessage.FailedSendTestTrace({
+			message: Option.match(failure, {
+				onNone: () => `Ingest answered ${response.status}.`,
+				onSome: (body) => body.error.message,
+			}),
+		})
+	}).pipe(
+		Effect.timeout("10 seconds"),
+		Effect.orElseSucceed(() =>
+			ConnectMessage.FailedSendTestTrace({ message: `Couldn't reach ${ingestUrl}.` }),
 		),
+	)
+
+export const SendTestTrace = Command.define("SendOnboardingTestTrace", {
+	args: { apiKey: Schema.String },
+	messages: [ConnectMessage.SucceededSendTestTrace, ConnectMessage.FailedSendTestTrace],
+	execute: ({ apiKey }) => sendTestTrace(apiKey),
 })
 
 export const LoadConnectPresence = Command.define("LoadOnboardingConnectPresence", {
@@ -275,56 +275,56 @@ export const LoadConnectPresence = Command.define("LoadOnboardingConnectPresence
  * Each picked platform's `connected`, read fresh: its integration status where it has one, or any
  * source of its platform (a push source, an AWS account, a scrape target). A read that fails is left out.
  */
+export const loadConnected = (orgId: string, platforms: ReadonlyArray<StackPlatform>) =>
+	Effect.gen(function* () {
+		const statuses = yield* IntegrationStatuses
+		const options = { refresh: true, orgId }
+		const connectedOf = <E>(status: Effect.Effect<{ readonly connected: boolean }, E>) =>
+			Effect.option(Effect.map(status, (read) => read.connected))
+		const read = (provider: StatusProvider): Effect.Effect<Option.Option<boolean>> =>
+			provider === "cloudflare"
+				? connectedOf(statuses.cloudflare(options))
+				: provider === "railway"
+					? connectedOf(statuses.railway(options))
+					: provider === "supabase"
+						? connectedOf(statuses.supabase(options))
+						: connectedOf(statuses.planetscale(options))
+		const [entries, maybeSources] = yield* Effect.all(
+			[
+				Effect.forEach(
+					Arr.filter(platforms, isStatusProvider),
+					(provider) =>
+						Effect.map(read(provider), (isConnected): ReadonlyArray<readonly [string, boolean]> =>
+							Option.match(isConnected, {
+								onNone: () => [],
+								onSome: (value) => [[provider, value]],
+							}),
+						),
+					{ concurrency: "unbounded" },
+				),
+				loadSources(baseKey(sourcesListKey(orgId)), true).pipe(Effect.option),
+			],
+			{ concurrency: "unbounded" },
+		)
+		const byStatus: Readonly<Record<string, boolean>> = Rec.fromEntries(entries.flat())
+		const connected = Rec.fromEntries(
+			Arr.flatMap(platforms, (platform): ReadonlyArray<readonly [string, boolean]> => {
+				const hasSource = Option.map(maybeSources, (sources) =>
+					Arr.some(sources, (source) => source.platform === platform),
+				)
+				const status = byStatus[platform]
+				return status === undefined && Option.isNone(hasSource)
+					? []
+					: [[platform, status === true || Option.getOrElse(hasSource, () => false)]]
+			}),
+		)
+		return ConnectMessage.LoadedConnected({ connected })
+	})
+
 const LoadConnected = Command.define("LoadOnboardingConnectedProviders", {
 	args: { orgId: Schema.String, platforms: Schema.Array(Schema.Literals(STACK_PLATFORM_IDS)) },
 	messages: [ConnectMessage.LoadedConnected],
-	execute: ({ orgId, platforms }) =>
-		Effect.gen(function* () {
-			const statuses = yield* IntegrationStatuses
-			const options = { refresh: true, orgId }
-			const connectedOf = <E>(status: Effect.Effect<{ readonly connected: boolean }, E>) =>
-				Effect.option(Effect.map(status, (read) => read.connected))
-			const read = (provider: StatusProvider): Effect.Effect<Option.Option<boolean>> =>
-				provider === "cloudflare"
-					? connectedOf(statuses.cloudflare(options))
-					: provider === "railway"
-						? connectedOf(statuses.railway(options))
-						: provider === "supabase"
-							? connectedOf(statuses.supabase(options))
-							: connectedOf(statuses.planetscale(options))
-			const [entries, maybeSources] = yield* Effect.all(
-				[
-					Effect.forEach(
-						Arr.filter(platforms, isStatusProvider),
-						(provider) =>
-							Effect.map(
-								read(provider),
-								(isConnected): ReadonlyArray<readonly [string, boolean]> =>
-									Option.match(isConnected, {
-										onNone: () => [],
-										onSome: (value) => [[provider, value]],
-									}),
-							),
-						{ concurrency: "unbounded" },
-					),
-					loadSources(baseKey(sourcesListKey(orgId)), true).pipe(Effect.option),
-				],
-				{ concurrency: "unbounded" },
-			)
-			const byStatus: Readonly<Record<string, boolean>> = Rec.fromEntries(entries.flat())
-			const connected = Rec.fromEntries(
-				Arr.flatMap(platforms, (platform): ReadonlyArray<readonly [string, boolean]> => {
-					const hasSource = Option.map(maybeSources, (sources) =>
-						Arr.some(sources, (source) => source.platform === platform),
-					)
-					const status = byStatus[platform]
-					return status === undefined && Option.isNone(hasSource)
-						? []
-						: [[platform, status === true || Option.getOrElse(hasSource, () => false)]]
-				}),
-			)
-			return ConnectMessage.LoadedConnected({ connected })
-		}),
+	execute: ({ orgId, platforms }) => loadConnected(orgId, platforms),
 })
 
 type Step = Readonly<{
