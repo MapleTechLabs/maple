@@ -4,9 +4,13 @@ import * as ToggleGroupF from "@maple/views/ui/toggle-group"
 import { describe, expect, it } from "vitest"
 import { metricStrip } from "../../page/kit/tools/metric-strip"
 import { scopeRow } from "../../page/kit/tools/scope-row"
+import { seriesChart } from "../../page/kit/tools/series-chart"
+import * as Chart from "@maple/views/charts/chart"
+import { failure } from "../pages/agent-sessions/tools/states"
 import { toolsFixtureOf, toolsTotalsOf } from "../pages/agent-sessions/tools/states"
 import { MetricStrip } from "./MetricStrip"
 import { ScopeRow } from "./ScopeRow"
+import { SeriesChart } from "./SeriesChart"
 
 const ignore = () => "ignored"
 const selection = {
@@ -79,6 +83,40 @@ describe("scope row parity", () => {
 			await parityDifference(
 				(h) => scopeRow(h, options),
 				(h) => ScopeRow(h, options),
+			),
+		).toBeNull()
+	})
+})
+
+describe("series chart parity", () => {
+	it.each([
+		["loading", { isLoading: true, series: [] }],
+		["failed", { failure }],
+		["empty", { series: [] }],
+		["calls, waiting", { isWaiting: true }],
+		[
+			"duration for a tool and a model",
+			{ metric: "duration", tool: "read_file", model: "claude-sonnet-5" },
+		],
+	] as const)("%s", async (_, patch) => {
+		const inputs = {
+			chartId: "agent-tools-scope-chart",
+			series: data.scopeSeries,
+			metric: "calls" as const,
+			percentile: "p90" as const,
+			tool: undefined,
+			model: undefined,
+			isLoading: false,
+			failure: undefined,
+			isWaiting: false,
+			theme: { "--primary": "rgb(1, 2, 3)" },
+			timeZone: "UTC",
+			...patch,
+		}
+		expect(
+			await parityDifference(
+				(h) => seriesChart(h, inputs, Chart.init(), ignore),
+				(h) => SeriesChart(h, { ...inputs, chart: Chart.init(), onChart: ignore }),
 			),
 		).toBeNull()
 	})
