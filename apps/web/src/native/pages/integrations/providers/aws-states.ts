@@ -137,7 +137,7 @@ export const MODULES_PENDING = connection(1, "123456789012", {
 	modules: ["cost"],
 })
 
-const MODULE_INFO = [
+export const MODULES_INFO = [
 	{ module: "cost", title: "Cost", summary: "Daily spend by service, read from Cost Explorer.", available: true },
 	{ module: "audit", title: "CloudTrail", summary: "Who changed what, from CloudTrail.", available: true },
 	{ module: "security", title: "Security scan", summary: "Findings from Security Hub.", available: true },
@@ -229,7 +229,7 @@ const okIngest = (connections: ReadonlyArray<V2AwsConnection>, ingest = INGEST) 
 	Object.fromEntries(connections.map((entry) => [entry.id, ok(ingest)]))
 
 const ALL = [RECEIVING, WAITING, UNDELIVERED, REFUSED, SILENT, FAILING, OUTDATED, METRICS_OFF]
-const WITH_MODULES = { modules: MODULE_INFO }
+const WITH_MODULES = { modules: MODULES_INFO }
 
 export const AWS_STATES: ReadonlyArray<readonly [string, AwsCase]> = [
 	["loading", {}],
