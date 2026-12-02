@@ -174,10 +174,10 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/cloudflare",
-		title: "Cloudflare",
+		path: "/lab/cloudflare-zone",
+		title: "Cloudflare zone",
 		description:
-			"The Cloudflare zone page, whole, over a copy of production data. The list and the Worker page are on /lab/cloudflare-list and /lab/cloudflare-worker.",
+			"One Cloudflare zone (Effect UI) inside the real shell over a copy of production data, one state per `?item=`: traffic with its breakdown, DNS and security tabs, filters and a path search, a custom range, loading, failed detail, DNS and breakdown reads, and charts still loading.",
 		kind: "lab",
 		session: "none",
 	},
