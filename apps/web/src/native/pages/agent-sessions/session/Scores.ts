@@ -11,8 +11,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { scoreText, verdictTone } from "../evals-data"
-
-const ROW_GRID = "grid grid-cols-[0.75rem_9.5rem_minmax(0,1fr)] items-baseline gap-x-3"
+import { DIVIDED_ROWS, ROW_GRID } from "./rows"
 
 const ScoreCells = <M>(h: Html.H<M>, score: AiEvaluationScore) => [
 	StatusDot(h, { tone: verdictTone(score), className: "translate-y-[-1px] justify-self-center" }),
@@ -65,7 +64,7 @@ export const SessionScores = <M>(h: Html.H<M>, options: SessionScoresOptions<M>)
 	const rest = Arr.filter(options.scores, (score) => score.verdict !== "fail")
 	return VStack(h, { gap: "2", as: "section" }).children(
 		SectionHeading(h, { variant: "eyebrow", as: "h3", title: "Scores", className: "mb-0" }),
-		VStack(h, { className: "divide-y divide-border border-border border-y" }).children(
+		VStack(h, { className: DIVIDED_ROWS }).children(
 			...Arr.map([...failing, ...rest], (score) =>
 				ScoreRow(h, score, options.openSpanId, options.onSpan),
 			),
