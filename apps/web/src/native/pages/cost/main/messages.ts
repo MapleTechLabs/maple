@@ -100,43 +100,81 @@ const written = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<void, LoadFail
 
 /**
  * The call that removes `source`: its pasted credential, the GitHub source of its installation, the
- * org's Vercel or PlanetScale source, or a GCP export. An AWS source leaves with its connection's
- * Cost module, on the integration's page: there is no call.
+ * org's Vercel or PlanetScale source, or a GCP export. None for an AWS source, which leaves with its
+ * connection's Cost module on the integration's page, or a GitHub one naming no installation.
  */
-const removal = (source: CostSourceSummary) =>
+export type RemovalCall =
+	| Readonly<{ _tag: "Credential"; provider: CredentialProvider }>
+	| Readonly<{ _tag: "Github"; installationId: VcsInstallationId }>
+	| Readonly<{ _tag: "Vercel" }>
+	| Readonly<{ _tag: "PlanetScale" }>
+	| Readonly<{ _tag: "Gcp"; exportId: string }>
+
+export const removalCallOf = (source: CostSourceSummary): Option.Option<RemovalCall> => {
+	switch (source.provider) {
+		case "openrouter":
+		case "cloudflare":
+		case "anthropic":
+		case "openai":
+		case "morph":
+			return Option.some({ _tag: "Credential", provider: source.provider })
+		case "github":
+			return Option.map(decodeInstallationId(source.connectionRef), (installationId) => ({
+				_tag: "Github" as const,
+				installationId,
+			}))
+		case "vercel":
+			return Option.some({ _tag: "Vercel" })
+		// The org has one PlanetScale connection, so one source at most: the call names none.
+		case "planetscale":
+			return Option.some({ _tag: "PlanetScale" })
+		// The source's connection is the billing export it reads.
+		case "gcp":
+			return Option.some({ _tag: "Gcp", exportId: source.connectionRef })
+		case "aws":
+			return Option.none()
+	}
+}
+
+type Client = MapleInternalApiClient["Service"]
+
+/** Deletes a pasted credential, which takes its source with it. */
+const credentialRemoval = (
+	client: Client,
+	provider: CredentialProvider,
+): Effect.Effect<void, LoadFailure> => {
+	switch (provider) {
+		case "openrouter":
+			return written(client.openRouterCost.remove())
+		case "cloudflare":
+			return written(client.cloudflareCost.remove())
+		case "anthropic":
+			return written(client.anthropicCost.remove())
+		case "openai":
+			return written(client.openaiCost.remove())
+		case "morph":
+			return written(client.morphCost.remove())
+	}
+}
+
+const removal = (call: RemovalCall) =>
 	Effect.flatMap(MapleInternalApiClient, (client): Effect.Effect<void, LoadFailure> => {
-		switch (source.provider) {
-			case "openrouter":
-				return written(client.openRouterCost.remove())
-			case "cloudflare":
-				return written(client.cloudflareCost.remove())
-			case "anthropic":
-				return written(client.anthropicCost.remove())
-			case "openai":
-				return written(client.openaiCost.remove())
-			case "morph":
-				return written(client.morphCost.remove())
-			case "github":
-				return Option.match(decodeInstallationId(source.connectionRef), {
-					onNone: () => Effect.fail(toLoadFailure("This GitHub source names no installation")),
-					onSome: (installationId) =>
-						written(client.githubCost.remove({ params: { installationId } })),
-				})
-			case "vercel":
+		switch (call._tag) {
+			case "Credential":
+				return credentialRemoval(client, call.provider)
+			case "Github":
+				return written(client.githubCost.remove({ params: { installationId: call.installationId } }))
+			case "Vercel":
 				return written(client.vercelCost.remove())
-			// The org has one PlanetScale connection, so one source at most: the call names none.
-			case "planetscale":
+			case "PlanetScale":
 				return written(client.planetScaleCost.remove())
-			// The source's connection is the billing export it reads.
-			case "gcp":
-				return written(client.gcpCost.remove({ params: { exportId: source.connectionRef } }))
-			case "aws":
-				return Effect.fail(toLoadFailure("An AWS source leaves with its connection's Cost module"))
+			case "Gcp":
+				return written(client.gcpCost.remove({ params: { exportId: call.exportId } }))
 		}
 	})
 
 /** Whether the page offers Remove on `source`: every provider but AWS. */
-export const isRemovable = (source: CostSourceSummary): boolean => source.provider !== "aws"
+export const isRemovable = (source: CostSourceSummary): boolean => Option.isSome(removalCallOf(source))
 
 /** Removes a source; the page drops its row at once and reads the sources and cost again. */
 export class RemoveCostSource extends Command.Service<RemoveCostSource>()("cost/RemoveSource", {
@@ -148,7 +186,10 @@ export class RemoveCostSource extends Command.Service<RemoveCostSource>()("cost/
 			Effect.service(MapleInternalApiClient),
 			(client) =>
 				({ source }) =>
-					removal(source).pipe(
+					Option.match(removalCallOf(source), {
+						onNone: () => Effect.fail(toLoadFailure("This source is not removed here")),
+						onSome: removal,
+					}).pipe(
 						Effect.provideService(MapleInternalApiClient, client),
 						Effect.match({
 							onSuccess: () => Msg.SucceededRemove({ sourceId: source.id }),
