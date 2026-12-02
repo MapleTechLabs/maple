@@ -106,22 +106,20 @@ export const funnelPanel = (h: EditorH, v: EditorView, state: EditorState): Read
 	const hasAddOn = Arr.some(Rec.values(funnel.addOns), Boolean)
 	return [
 		panelShell(h, v, "funnel-source", QUERY_BUILDER_DATA_SOURCES, [
-			h.div
-				.class("space-y-1.5")
-				.children(
-					HStack(h, { gap: "2", align: "baseline" }).children(
-						Eyebrow(h, {}, ["Steps"]),
-						Typography(h, { size: "3xs", tone: "muted", mono: true }).children(
-							"in order · session step only first · up to 10",
-						),
+			h.div.class("space-y-1.5").children(
+				HStack(h, { gap: "2", align: "baseline" }).children(
+					Eyebrow(h, {}, ["Steps"]),
+					Typography(h, { size: "3xs", tone: "muted", mono: true }).children(
+						"in order · session step only first · up to 10",
 					),
-					steps(h, v, {
-						scope: "funnel",
-						steps: funnel.steps,
-						hasFilters: true,
-						maxSteps: FUNNEL_MAX_STEPS,
-					}),
 				),
+				steps(h, v, {
+					scope: "funnel",
+					steps: funnel.steps,
+					hasFilters: true,
+					maxSteps: FUNNEL_MAX_STEPS,
+				}),
+			),
 			populationFilter(h, v, "funnel", funnel.filterClause, "Funnel population filter"),
 			addOnBar(h, FUNNEL_ADD_ONS, funnel.addOns, (key) =>
 				product(ProductEdit.ToggledFunnelAddOn({ key })),
