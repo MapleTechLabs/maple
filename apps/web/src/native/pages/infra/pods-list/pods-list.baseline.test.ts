@@ -98,7 +98,10 @@ describe("pods list baselines", () => {
 	it.each(PODS_STATES)("draws %s", async (name, answers) => {
 		// Intended: the Foldkit setup state kept its install modal in a hidden span, which its dialog
 		// portaled out of; the Effect UI dialog opens in place, so it sits beside the actions instead.
-		const html = Str.replaceAll('<span hidden=""></span>', "")(await draw(answers))
+		// The peek's own hidden span carries its key listener in both, so a peeked state keeps it.
+		const drawn = await draw(answers)
+		const html =
+			answers.search?.peek === undefined ? Str.replaceAll('<span hidden=""></span>', "")(drawn) : drawn
 		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 })

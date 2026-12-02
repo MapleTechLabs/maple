@@ -9,6 +9,10 @@ import {
 	ListPodsResponse,
 	NodeDetailSummaryResponse,
 	NodeFacetsResponse,
+	PodDetailSummaryResponse,
+	PodFacetsResponse,
+	PodRestartsResponse,
+	PodsSummaryResponse,
 } from "@maple/domain/http"
 import { Command, Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
@@ -18,6 +22,11 @@ import {
 	listPods,
 	nodeDetailSummary,
 	nodeInfraTimeseries,
+	getPodFacets,
+	podDetailSummary,
+	podInfraTimeseries,
+	podRestarts,
+	podsSummary,
 } from "@maple/web-data/warehouse/infra"
 import { SeriesData } from "../../page/kit/series"
 import { Effect, Schema } from "effect"
@@ -184,6 +193,138 @@ export class ReadNodeSeries extends Query.Service<ReadNodeSeries>()("maple/ReadN
 	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
 		warehouseRead(
 			Effect.map(nodeInfraTimeseries({ data: input }), (response) => ({
+				rows: response.data,
+				unit: response.unit,
+			})),
+		),
+	)
+}
+
+// --- the pods list's side reads -----------------------------------------------------------------
+
+/** `PAGE_RESTARTS_LIMIT`: a page of 50 pods with a few containers each. */
+export const PAGE_RESTARTS_LIMIT = 500
+
+export const RestartRows = PodRestartsResponse.fields.data
+export type RestartRow = PodRestartsResponse["data"][number]
+
+/** Container restarts for a set of pods (the page on screen), one row per container. */
+export class ReadPodRestarts extends Query.Service<ReadPodRestarts>()("maple/ReadPodRestarts", {
+	args: {
+		...WindowFields,
+		podNames: StringList,
+		namespace: Schema.optional(Schema.String),
+		limit: Schema.optional(Schema.Number),
+	},
+	success: RestartRows,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(podRestarts({ data: input }), (response) => response.data)),
+	)
+}
+
+export const PodCounts = Schema.Struct(PodsSummaryResponse.fields)
+export type PodCounts = typeof PodCounts.Type
+
+/** The pods band's counts; scoped by cluster, environment and namespace only. */
+export class ReadPodsSummary extends Query.Service<ReadPodsSummary>()("maple/ReadPodsSummary", {
+	args: { ...WindowFields, clusters: StringList, environments: StringList, namespaces: StringList },
+	success: PodCounts,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(podsSummary({ data: input }), (counts) => ({
+				livePods: counts.livePods,
+				endedPods: counts.endedPods,
+				saturatedPods: counts.saturatedPods,
+				elevatedPods: counts.elevatedPods,
+				unboundedPods: counts.unboundedPods,
+			})),
+		),
+	)
+}
+
+export const PodFacets = PodFacetsResponse.fields.data
+export type PodFacets = typeof PodFacets.Type
+
+/** The pods rail's options over the whole window. */
+export class ListPodFacets extends Query.Service<ListPodFacets>()("maple/ListPodFacets", {
+	args: WindowFields,
+	success: PodFacets,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ startTime, endTime }) =>
+		warehouseRead(
+			Effect.map(getPodFacets({ data: { startTime, endTime } }), (response) => response.data),
+		),
+	)
+}
+
+// --- one pod ------------------------------------------------------------------------------------
+
+/** A pod's summary alone: its failure card's Try again refetches only it. */
+export const PodSummaryTag = Query.Tag("infra/pod-summary")
+
+export class RetryPodSummary extends Command.Service<RetryPodSummary>()("infra/RetryPodSummary", {
+	invalidates: () => [PodSummaryTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const PodScopeArgs = { ...WindowFields, podName: Schema.String, namespace: Schema.optional(Schema.String) }
+
+export const PodSummary = PodDetailSummaryResponse.fields.data
+export type PodSummary = typeof PodSummary.Type
+
+/** The pod's summary; `null` when it sent nothing in the window. */
+export class ReadPodSummary extends Query.Service<ReadPodSummary>()("maple/ReadPodSummary", {
+	args: PodScopeArgs,
+	success: PodSummary,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag, PodSummaryTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(podDetailSummary({ data: input }), (response) => response.data)),
+	)
+}
+
+export const PodMetric = Schema.Literals([
+	"cpu_usage",
+	"cpu_limit",
+	"cpu_request",
+	"memory_limit",
+	"memory_request",
+])
+export type PodMetric = typeof PodMetric.Type
+
+export const POD_METRIC_LABELS = new Map<PodMetric, string>([
+	["cpu_usage", "CPU usage"],
+	["cpu_limit", "CPU / limit"],
+	["cpu_request", "CPU / request"],
+	["memory_limit", "Memory / limit"],
+	["memory_request", "Memory / request"],
+])
+
+/** One metric's series for the pod, bucketed for the window. */
+export class ReadPodSeries extends Query.Service<ReadPodSeries>()("maple/ReadPodSeries", {
+	args: { ...PodScopeArgs, metric: PodMetric, bucketSeconds: Schema.Number },
+	success: SeriesData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(podInfraTimeseries({ data: input }), (response) => ({
 				rows: response.data,
 				unit: response.unit,
 			})),
