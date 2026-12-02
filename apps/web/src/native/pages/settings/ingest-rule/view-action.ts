@@ -8,7 +8,7 @@ import {
 	IngestTimestampFormat,
 } from "@maple/domain/ingest-rules"
 import { Checkbox, labelId } from "@maple/views/kit/Checkbox"
-import { type ActionType, STEP_LABELS, StepKind, type StepDraft } from "./form"
+import { STEP_LABELS, StepKind, type StepDraft } from "./form"
 import { IngestRuleMessage as Message } from "./model"
 import { DETECTOR_LABELS } from "./summary"
 import { clause, type H, select, type V } from "./view-form"

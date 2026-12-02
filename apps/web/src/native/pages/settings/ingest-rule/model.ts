@@ -113,6 +113,13 @@ export type Ctx = Readonly<{
 	queries: IngestRuleQueries
 }>
 
+/** What the draft derives from: the rule read is the only query it needs. */
+export type DraftCtx = Readonly<{
+	model: IngestRuleModel
+	props: IngestRuleProps
+	queries: Pick<IngestRuleQueries, "rule">
+}>
+
 /** The rule being edited; `null` creates (or the URL's id does not parse). */
 export const editingIdOf = (props: Pick<IngestRuleProps, "ruleId">): IngestRuleId | null =>
 	props.ruleId === null ? null : Option.getOrNull(ruleIdFromUrl(props.ruleId))
@@ -135,14 +142,14 @@ export const ruleOf = (queries: Pick<IngestRuleQueries, "rule">): V2IngestRule |
 	AsyncResult.isSuccess(queries.rule) ? queries.rule.value : null
 
 /** The draft the form shows: the edits, else the rule as saved, else the starting draft. */
-export const currentDraft = (ctx: Pick<Ctx, "model" | "props" | "queries">): Draft => {
+export const currentDraft = (ctx: DraftCtx): Draft => {
 	if (ctx.model.draft !== null) return ctx.model.draft
 	const rule = ruleOf(ctx.queries)
 	return rule === null ? startingDraft(ctx.props) : draftFromRule(rule)
 }
 
 /** The editor has what it needs to draw the form: a new rule, or the saved one read. */
-export const isFormReady = (ctx: Pick<Ctx, "props" | "queries">): boolean =>
+export const isFormReady = (ctx: Pick<DraftCtx, "props" | "queries">): boolean =>
 	editingIdOf(ctx.props) === null || ruleOf(ctx.queries) !== null
 
 export const isPreviewable = (signals: ReadonlyArray<IngestRuleSignal>) =>
@@ -162,7 +169,7 @@ export const previewSignalFor = (
 				: current
 
 /** The signal the preview reads for the draft the form shows. */
-export const previewSignalOf = (ctx: Pick<Ctx, "model" | "props" | "queries">): PreviewSignal =>
+export const previewSignalOf = (ctx: DraftCtx): PreviewSignal =>
 	previewSignalFor(currentDraft(ctx).signals, ctx.model.previewSignal)
 
 /** The viewer's grants: none until the session answers, and none kept when it could not be read. */

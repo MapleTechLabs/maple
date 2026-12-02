@@ -33,6 +33,7 @@ import { ingestionHref } from "./hrefs"
 import {
 	canManage,
 	type Ctx,
+	type DraftCtx,
 	currentDraft,
 	editingIdOf,
 	INGEST_RULE_ENTRY,
@@ -52,7 +53,7 @@ export const ingestRuleBreadcrumbs = [
 ]
 
 /** The draft once the form can be drawn, else `null`: nothing reads for a rule not read yet. */
-const readyDraft = (args: Ctx): Draft | null => (isFormReady(args) ? currentDraft(args) : null)
+const readyDraft = (args: DraftCtx): Draft | null => (isFormReady(args) ? currentDraft(args) : null)
 
 export const IngestRuleDef = Html.component({
 	name: "IngestRulePage",

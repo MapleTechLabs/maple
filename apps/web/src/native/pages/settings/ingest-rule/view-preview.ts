@@ -1,6 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
 import { cn } from "@maple/ui/lib/utils"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { nativeOption } from "@maple/views/ui/native-select"
 import { type ActionType, draftProblems, specOf } from "./form"
 import { estimateBlock } from "./view-estimate"
@@ -8,7 +10,7 @@ import { IngestRuleMessage as Message, matchRead, previewSignalOf } from "./mode
 import {
 	type ParsedField,
 	type PreviewRow,
-	type PreviewSignal,
+	type Samples,
 	recordsOf,
 	runPreview,
 	segmentsOf,
@@ -130,7 +132,7 @@ const body = (h: H, v: V) => {
 		return Typography(h, { size: "sm", tone: "muted", as: "p", className: "px-4 py-3" }).children(
 			"The preview covers logs and traces.",
 		)
-	return matchRead(v.queries.samples, {
+	return matchRead<Samples, LoadFailure, View.Content<Message>>(v.queries.samples, {
 		onEmpty: () =>
 			VStack(h, { gap: "2", className: "px-4 py-3" }).children(
 				Skeleton(h, { className: "h-4 w-40" }),
