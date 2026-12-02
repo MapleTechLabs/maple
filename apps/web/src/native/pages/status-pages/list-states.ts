@@ -3,6 +3,7 @@ import * as Policy from "@maple/domain/policy"
 import type { V2StatusPage, V2StatusPageIncident } from "@maple/domain/http/v2"
 import { makeComponent, makeSnapshot } from "@maple/status-page/fixtures"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr } from "effect"
 import { NOW } from "../../../page/kit/alert-test-rows"
 import { monitorId } from "../../../page/kit/uptime/test-monitors"
 import { type StatusPageSummary, summarizePage } from "../../../page/status-pages/shared/derive"
@@ -47,11 +48,10 @@ const LIVE: StatusPageSummary = (() => {
 				published: false,
 			}),
 		],
-		components: [
-			{ id: snapshot.components[0]?.id ?? "", monitor_id: monitorId(1) },
-			{ id: snapshot.components[1]?.id ?? "", monitor_id: monitorId(2) },
-			{ id: snapshot.components[2]?.id ?? "", monitor_id: null },
-		],
+		components: Arr.map(snapshot.components, (component, index) => ({
+			id: component.id,
+			monitor_id: index === 0 ? monitorId(1) : index === 1 ? monitorId(2) : null,
+		})),
 	})
 })()
 

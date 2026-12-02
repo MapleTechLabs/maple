@@ -114,7 +114,7 @@ import * as SourcesNew from "./sources/new"
 import * as SourceDetail from "./sources/detail"
 import * as StatusPageBuilder from "./status-pages/builder"
 import * as StatusPageEditor from "./status-pages/editor"
-import * as StatusPagesList from "./status-pages/list"
+import * as StatusPagesList from "../native/pages/status-pages/list"
 import * as StatusPageViewer from "../native/pages/status-pages/viewer"
 
 /**

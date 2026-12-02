@@ -967,7 +967,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/status-pages",
 		title: "Status pages",
 		description:
-			"The status pages list, the look picker and the form fields (hint and error) over fixture pages, or a page's editor open on an incident (`?page=list|editor`). As an admin, a member or an analyst, who gets no control that posts, edits or deletes an incident (`?role=member|analyst`). The live and internal pages have uploaded favicons.",
+			"The look picker and the form fields (hint and error), or a page's editor open on an incident (`?page=parts|editor`). As an admin, a member or an analyst, who gets no control that posts, edits or deletes an incident (`?role=member|analyst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/status-pages-list",
+		title: "Status pages list",
+		description:
+			"The status pages list (Effect UI) in the real shell, one state at a time (?item=pages|pages-member|favicons|empty|empty-member|no-org-key|delete-open|delete-pending|loading|failed).",
 		kind: "lab",
 		session: "none",
 	},
