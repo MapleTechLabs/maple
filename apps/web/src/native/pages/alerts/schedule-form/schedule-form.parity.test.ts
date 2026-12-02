@@ -1,5 +1,6 @@
 // Baselines: the Foldkit schedule form's HTML per state, written while it still renders.
 import { OrgId } from "@maple/domain"
+import { UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { foldkitHtml } from "@maple/views/parity/render"
@@ -82,7 +83,13 @@ const STATES: ReadonlyArray<readonly [string, Search, ReadonlyArray<Step>]> = [
 		{},
 		[
 			...staffed,
-			send(Message.ClickedMoveParticipant({ key: "l0", userId: memberId(2), direction: "up" })),
+			send(
+				Message.ClickedMoveParticipant({
+					key: "l0",
+					userId: Schema.decodeSync(UserId)(memberId(2)),
+					direction: "up",
+				}),
+			),
 		],
 	],
 	[
