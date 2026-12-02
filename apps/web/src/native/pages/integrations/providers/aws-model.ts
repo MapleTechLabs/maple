@@ -32,6 +32,8 @@ export const AwsDisconnectState = Schema.Struct({
 export const AwsCardModel = Schema.Struct({
 	/** The connection whose setup is open. */
 	setupId: Schema.NullOr(AwsConnectionId),
+	/** The open setup's connection was waiting for its stack: a status that finds it verified closes it. */
+	setupWaiting: Schema.Boolean,
 	method: AwsSetupMethod,
 	/** Checks in flight, by connection; a quiet one raises no toast unless the user asks meanwhile. */
 	checking: Schema.Array(Schema.Struct({ id: AwsConnectionId, quiet: Schema.Boolean })),
@@ -47,6 +49,7 @@ export type AwsCardModel = typeof AwsCardModel.Type
 
 export const initAwsCard = (): AwsCardModel => ({
 	setupId: null,
+	setupWaiting: false,
 	method: "cloudshell",
 	checking: [],
 	disconnect: null,
@@ -62,7 +65,9 @@ export const AwsCardMessage = UiSchema.TaggedEnum({
 	PickedMethod: { method: AwsSetupMethod },
 	ClickedCheck: { id: AwsConnectionId },
 	/** The background re-check of the open setup's connection, while it waits for its stack. */
-	TickedPending: { nowMs: Schema.Number },
+	TickedPending: {},
+	/** A status read found the open setup's connection verified. */
+	SetupVerified: { id: AwsConnectionId },
 	/** A streaming connection's status and ingest are read again. */
 	TickedWatch: { nowMs: Schema.Number },
 	CompletedCheck: {
@@ -218,10 +223,12 @@ export class UpdateAwsMetricStream extends Command.Service<UpdateAwsMetricStream
 	)
 }
 
+/** Answers once the status re-read it invalidates lands, so the switch never flips back meanwhile. */
 export class UpdateAwsModules extends Command.Service<UpdateAwsModules>()("integrations/UpdateAwsModules", {
 	args: { id: AwsConnectionId, modules: Schema.Array(AwsModule) },
 	success: V2AwsConnection,
 	error: Schema.String,
+	invalidates: () => [AwsStatus],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -260,16 +267,8 @@ const decodeRemoved = Schema.decodeUnknownOption(RemovedJson)
 const encodeRemoved = Schema.encodeSync(RemovedJson)
 
 /** The stacks this browser kept for the org. */
-export class ReadAwsRemoved extends Command.Service<ReadAwsRemoved>()("integrations/ReadAwsRemoved", {
-	args: { orgId: Schema.String },
-	success: Schema.Array(AwsRemovedStack),
-}) {
-	static readonly layer = this.toLayer(({ orgId }) =>
-		Effect.sync(() =>
-			Option.getOrElse(Option.flatMap(readLocalStorage(storageKey(orgId)), decodeRemoved), () => []),
-		),
-	)
-}
+export const readAwsRemoved = (orgId: string) =>
+	Effect.sync(() => Option.getOrElse(Option.flatMap(readLocalStorage(storageKey(orgId)), decodeRemoved), () => []))
 
 /** Best effort: private mode and blocked site data drop the write. */
 export class WriteAwsRemoved extends Command.Service<WriteAwsRemoved>()("integrations/WriteAwsRemoved", {
@@ -290,7 +289,6 @@ export const awsCardLayers = [
 	UpdateAwsMetricStream.layer,
 	UpdateAwsModules.layer,
 	DeleteAwsConnection.layer,
-	ReadAwsRemoved.layer,
 	WriteAwsRemoved.layer,
 ] as const
 
