@@ -32,7 +32,7 @@ import {
 	ROW_LINK_CLASS,
 	SkeletonRows,
 } from "../../../kit/DataTable"
-import { AvgPeak } from "../../../kit/InfraCells"
+import { AvgPeakColumn, PeakMetersSkeleton, RowMetaSkeleton } from "../../../kit/InfraCells"
 import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { PodRow } from "../../../queries/kubernetes"
@@ -100,13 +100,8 @@ export const PodTableLoading = <M>(h: Html.H<M>) =>
 		{ ariaLabel: "Pods" },
 		columns<M>(h, null, undefined),
 		SkeletonRows(h, 6, () => [
-			Column(h, { min: "64" }).children(
-				Skeleton(h, { className: "h-4 w-48" }),
-				Skeleton(h, { className: "mt-1.5 h-3 w-40" }),
-			),
-			h.div
-				.class("hidden w-44 space-y-1.5 md:block")
-				.children(Skeleton(h, { className: "h-2.5 w-44" }), Skeleton(h, { className: "h-2.5 w-44" })),
+			Column(h, { min: "64" }).children(Skeleton(h, { className: "h-4 w-48" }), RowMetaSkeleton(h)),
+			PeakMetersSkeleton(h),
 			SkeletonLine(h, { width: "32", visibleFrom: "lg" }),
 			SkeletonLine(h, { width: "32", visibleFrom: "lg" }),
 			Skeleton(h, { className: "h-3 w-24" }),
@@ -211,16 +206,12 @@ const PodLink = <M>(h: Html.H<M>, pod: PodRow, inputs: PodTableInputs<M>) => {
 					{ label: "MEM", fraction: pod.memoryLimitPctPeak },
 				]),
 			),
-			h.div
-				.class("hidden w-32 text-right lg:block")
-				.children(AvgPeak(h, { avg: pod.cpuUsage, peak: pod.cpuUsagePeak, format: formatCores })),
-			h.div.class("hidden w-32 text-right lg:block").children(
-				AvgPeak(h, {
-					avg: pod.memoryLimitPct,
-					peak: pod.memoryLimitPctPeak,
-					format: formatWholePercent,
-				}),
-			),
+			AvgPeakColumn(h, { avg: pod.cpuUsage, peak: pod.cpuUsagePeak, format: formatCores }),
+			AvgPeakColumn(h, {
+				avg: pod.memoryLimitPct,
+				peak: pod.memoryLimitPctPeak,
+				format: formatWholePercent,
+			}),
 			h.div.class("w-24 text-right").children(
 				ListRelativeTime(h, {
 					value: pod.lastSeen,
