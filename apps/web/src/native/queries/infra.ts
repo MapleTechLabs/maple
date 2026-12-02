@@ -5,6 +5,7 @@
  * the install modal's ingest key. Try again and Reload invalidate `InfraTag`.
  */
 import {
+	ContainerDetailSummaryResponse,
 	ContainerFacetsResponse,
 	ContainersSummaryResponse,
 	ListContainersResponse,
@@ -14,6 +15,8 @@ import { Command, Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { readLocale } from "@maple/views/lib/locale"
 import {
+	containerDetailSummary,
+	containerInfraTimeseries,
 	containersSummary,
 	getContainerFacets,
 	listContainers,
@@ -21,6 +24,7 @@ import {
 } from "@maple/web-data/warehouse/infra"
 import { Clock, Effect, Schema } from "effect"
 import { retrieveIngestKeys } from "../../data/ingest-keys"
+import { SeriesData } from "../../page/kit/series"
 import { SessionTenant } from "../../data/session-tenant"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { MapleApiV2Client } from "../../platform/api-clients"
@@ -224,6 +228,71 @@ export class ListContainerFacets extends Query.Service<ListContainerFacets>()("m
 	static readonly layer = this.toLayer(({ startTime, endTime }) =>
 		warehouseRead(
 			Effect.map(getContainerFacets({ data: { startTime, endTime } }), (response) => response.data),
+		),
+	)
+}
+
+// --- one container ------------------------------------------------------------------------------
+
+/** The summary alone: its failure card's Try again refetches only it. */
+export const ContainerSummaryTag = Query.Tag("infra/container-summary")
+
+export class RetryContainerSummary extends Command.Service<RetryContainerSummary>()(
+	"infra/RetryContainerSummary",
+	{ invalidates: () => [ContainerSummaryTag] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const ContainerScopeArgs = {
+	...WindowFields,
+	containerName: Schema.String,
+	/** The `host` the list linked with: a name can repeat across hosts. */
+	hostName: Schema.optional(Schema.String),
+}
+
+export const ContainerSummary = ContainerDetailSummaryResponse.fields.data
+export type ContainerSummary = typeof ContainerSummary.Type
+
+/** The container's summary; `null` when it sent nothing in the window. */
+export class ReadContainerSummary extends Query.Service<ReadContainerSummary>()(
+	"maple/ReadContainerSummary",
+	{
+		args: ContainerScopeArgs,
+		success: ContainerSummary,
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [InfraTag, ContainerSummaryTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(containerDetailSummary({ data: input }), (response) => response.data)),
+	)
+}
+
+export const ContainerMetric = Schema.Literals([
+	"cpu",
+	"memory_percent",
+	"memory_bytes",
+	"network",
+	"disk_io",
+])
+export type ContainerMetric = typeof ContainerMetric.Type
+
+/** One metric's series for the container, bucketed for the window. */
+export class ReadContainerSeries extends Query.Service<ReadContainerSeries>()("maple/ReadContainerSeries", {
+	args: { ...ContainerScopeArgs, metric: ContainerMetric, bucketSeconds: Schema.Number },
+	success: SeriesData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(containerInfraTimeseries({ data: input }), (response) => ({
+				rows: response.data,
+				unit: response.unit,
+			})),
 		),
 	)
 }

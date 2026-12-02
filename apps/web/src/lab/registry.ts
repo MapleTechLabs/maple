@@ -54,6 +54,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-container",
+		title: "Infra container",
+		description:
+			"One container (Effect UI) inside the real shell over fixture stats and series: loaded, scoped to a host, quiet (with and without a wider range on offer), the series failing or loading, loading and failing (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/cloudflare",
 		title: "Cloudflare",
 		description:

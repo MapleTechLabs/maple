@@ -1,7 +1,7 @@
 /** The container detail's fixture summary, series and states, shared by baselines, parity, stories and lab. */
 import type { ContainerDetailSummaryResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import type { InfraContainerSearch } from "../../../../route/search"
 
 export { NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
@@ -39,7 +39,7 @@ export const SUMMARY: NonNullable<ContainerSummary> = {
 export const SERIES: SeriesData = {
 	unit: "percent",
 	rows: Arr.makeBy(6, (index) => ({
-		bucket: `2026-10-01 11:${String(index * 10).padStart(2, "0")}:00`,
+		bucket: `2026-10-01 11:${Str.padStart(2, "0")(String(index * 10))}:00`,
 		attributeValue: CONTAINER_NAME,
 		value: 0.4 + index / 20,
 	})),
