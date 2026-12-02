@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Chart from "@maple/views/charts/chart"
-import { parityDifference } from "@maple/views/parity/render"
+import { parityDifference, effectUiHtml } from "@maple/views/parity/render"
 import * as HoverCard from "@maple/views/ui/hover-card"
 
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, pipe } from "effect"
 import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
 import { severityBadge } from "../../page/kit/issue-severity"
@@ -21,7 +21,6 @@ import { cn } from "@maple/ui/lib/utils"
 import { button } from "@maple/views/ui/button"
 import { codeBlock } from "../../page/kit/code-block"
 import { dataTableEmpty } from "../../page/kit/data-table"
-import { sheetDetailHeader } from "../../page/kit/sheet-detail-header"
 import { statRailLoading } from "../../page/kit/stat-rail"
 import { underlineTabClass, underlineTabLabel, underlineTabStrip } from "../../page/kit/underline-tabs"
 import { CodeBlock } from "./CodeBlock"
@@ -33,6 +32,22 @@ import { StatRailLoading } from "./StatRail"
 import { MarkerCardBody, MarkersOverlay, ServiceMetricsGrid } from "./ServiceMetricsGrid"
 import { RecentChecksStrip, UptimePanelBody, UptimeStatusChip } from "./UptimeParts"
 import { MountLinkedZoom } from "@maple/views/charts/linked-cursor"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/service-detail-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const NOW = Date.parse("2026-10-24T15:00:00Z")
 const START = NOW - 60 * 60_000
@@ -286,32 +301,18 @@ describe("service page kit parity", () => {
 	})
 
 	it("a sheet's detail header with kind, adornment and meta", async () => {
-		expect(
-			await parityDifference(
-				(h) =>
-					sheetDetailHeader(h, {
-						dialogId: "peek",
-						kind: ["GET", "Endpoint"],
-						title: ["/v1/traces"],
-						adornment: h.span([], ["Clean"]),
-						description: "ingest · production",
-						meta: [h.span([], ["meta"])],
-						mono: false,
-						className: "border-b pb-4",
-					}),
-				(h) =>
-					SheetDetailHeader(h, {
-						dialogId: "peek",
-						kind: ["GET", "Endpoint"],
-						title: ["/v1/traces"],
-						adornment: h.span.children("Clean"),
-						description: "ingest · production",
-						meta: [h.span.children("meta")],
-						mono: false,
-						className: "border-b pb-4",
-					}),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			SheetDetailHeader(h, {
+				dialogId: "peek",
+				kind: ["GET", "Endpoint"],
+				title: ["/v1/traces"],
+				adornment: h.span.children("Clean"),
+				description: "ingest · production",
+				meta: [h.span.children("meta")],
+				mono: false,
+				className: "border-b pb-4",
+			}),
+		)
 	})
 
 	it("a code block under a file name", async () => {

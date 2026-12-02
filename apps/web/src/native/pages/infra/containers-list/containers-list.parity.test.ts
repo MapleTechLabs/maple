@@ -3,12 +3,9 @@
 // Each state's HTML is held to the baseline the Foldkit containers list drew (`__parity__/<state>.html`).
 // Intended: the Foldkit setup state kept its install modal in a hidden span, which its dialog portaled
 // out of; the Effect UI dialog opens in place, so the baselines were written without that span.
-import { componentHtml, parityDifference } from "@maple/views/parity/render"
-import { offsetPager } from "../../../../page/infra/kit/offset-pager"
-import { avgPeak } from "../../../../page/infra/kit/avg-peak"
+import { componentHtml, effectUiHtml } from "@maple/views/parity/render"
 import { AvgPeak, AvgPeakContent, OffsetPager } from "../../../kit/InfraCells"
-import { avgPeakContent } from "../../../../page/infra/kit/avg-peak"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, pipe, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { InstallModal } from "../kit/InstallModal"
@@ -16,6 +13,22 @@ import { CONTAINERS_STATES } from "./fixture-data"
 import { containersFixtureLayer, containersFixtureProps } from "./fixtures"
 import { fixtureIngestKey, silentRequests } from "../hosts-list/fixtures"
 import { ContainersListPageNoDeps } from "./ContainersListPage"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/containers-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 // Code blocks draw highlighted once the highlighter has loaded; every baseline waits for it.
 beforeAll(() => Effect.runPromise(awaitHighlighter))
@@ -53,11 +66,7 @@ describe("containers list parity", () => {
 			pageSize: 50,
 			noun: "containers",
 		}
-		const difference = await parityDifference(
-			(h) => h.div([], [offsetPager(h, { ...options, onPage: () => null })]),
-			(h) => h.div.children(OffsetPager(h, { ...options, onPage: () => null })),
-		)
-		expect(difference).toBeNull()
+		await expectHeld((h) => h.div.children(OffsetPager(h, { ...options, onPage: () => null })))
 	})
 
 	it("draws avg and peak, and their breakdown, as the Foldkit kit did", async () => {
@@ -67,17 +76,7 @@ describe("containers list parity", () => {
 			format: (n: number) => `${Math.round(n * 100)}%`,
 			note: "Max of replicas",
 		}
-		expect(
-			await parityDifference(
-				(h) => avgPeak(h, options),
-				(h) => AvgPeak(h, options),
-			),
-		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => avgPeakContent(h, options),
-				(h) => AvgPeakContent(h, options),
-			),
-		).toBeNull()
+		await expectHeld((h) => AvgPeak(h, options))
+		await expectHeld((h) => AvgPeakContent(h, options))
 	})
 })

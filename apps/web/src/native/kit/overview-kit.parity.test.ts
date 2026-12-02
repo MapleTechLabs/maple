@@ -1,22 +1,17 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { awaitHighlighter } from "@maple/views/lib/highlight"
-import { parityDifference } from "@maple/views/parity/render"
+import { parityDifference, effectUiHtml } from "@maple/views/parity/render"
 import * as CopyButton from "@maple/views/ui/copy-button"
-import * as Select from "@maple/views/ui/select"
 import * as Tabs from "@maple/views/ui/tabs"
 import { hstack } from "@maple/views/ui/stack"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, pipe, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import type { FixedMetricSeries } from "@maple/views/charts/fixed-metric-series"
 import { severityBadge } from "../../page/alerts/shared/badges"
 import { budgetBar } from "../../page/alerts/shared/slo-view"
 import { codeBlock } from "../../page/kit/code-block"
-import {
-	environmentEntries as foldkitEntries,
-	environmentSwitcher,
-} from "../../page/kit/environment-switcher"
 import {
 	connectInstructions,
 	frameworkPicker,
@@ -47,6 +42,22 @@ import { environmentEntries, EnvironmentSwitcher } from "./EnvironmentSwitcher"
 import { ConnectInstructions, FrameworkPicker } from "./GuidedSetup"
 import { HealthGapNotice } from "./HealthGapNotice"
 import { WidgetShell } from "./WidgetShell"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/overview-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const NOW = Date.UTC(2026, 9, 1, 12, 0, 0)
 
@@ -227,30 +238,16 @@ describe("code block parity", () => {
 describe("environment switcher parity", () => {
 	it("all environments and one picked, with the controls beside it", async () => {
 		for (const value of ["__all__", "staging", "unknown"]) {
-			expect(
-				await parityDifference(
-					(h) =>
-						environmentSwitcher(h, {
-							select: Select.init("overview-environment", {
-								value: "__all__",
-								selectedIndex: 0,
-							}),
-							value,
-							entries: foldkitEntries("__all__", ["production", "staging"]),
-							toMessage: () => null,
-							toView: (parts) => hstack(h, { gap: "2" }, [...parts, h.span([], ["controls"])]),
-						}),
-					(h) =>
-						EnvironmentSwitcher(h, {
-							id: "overview-environment",
-							value,
-							entries: environmentEntries("__all__", ["production", "staging"]),
-							onPick: () => null,
-							toView: (parts) =>
-								HStack(h, { gap: "2" }).children(...parts, h.span.children("controls")),
-						}),
-				),
-			).toBeNull()
+			await expectHeld((h) =>
+				EnvironmentSwitcher(h, {
+					id: "overview-environment",
+					value,
+					entries: environmentEntries("__all__", ["production", "staging"]),
+					onPick: () => null,
+					toView: (parts) =>
+						HStack(h, { gap: "2" }).children(...parts, h.span.children("controls")),
+				}),
+			)
 		}
 	})
 })
