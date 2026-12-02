@@ -25,8 +25,8 @@ import { foldkitIslandHtml, islandHtml } from "./parity"
  * an intended difference is a baseline update with its reason next to the case.
  */
 const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise<string> }> = [
-	{ name: "nav-bar-en", html: () => foldkitIslandHtml(NavBar, { locale: "en", stars: 1234 }) },
-	{ name: "nav-bar-ja-no-stars", html: () => foldkitIslandHtml(NavBar, { locale: "ja", stars: null }) },
+	{ name: "nav-bar-en", html: () => islandHtml(NavBar, { locale: "en", stars: 1234 }) },
+	{ name: "nav-bar-ja-no-stars", html: () => islandHtml(NavBar, { locale: "ja", stars: null }) },
 	// Updated: the volume sliders step by 10, not 50, so their defaults (100, 500) sit on the step grid;
 	// the browser snapped them to 110 and 510, and Effect UI's hydration reprices what the field holds.
 	{
