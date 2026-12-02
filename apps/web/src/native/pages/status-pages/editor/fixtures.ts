@@ -97,17 +97,16 @@ export const editorReadsOf = (c: EditorCase): EditorReads => {
 	const suffix = issuedSuffix(c)
 	const basePage = c.page !== undefined && "ok" in c.page ? c.page.ok : statusPage()
 	const page = suffix === null ? basePage : { ...basePage, break_glass_token_suffix: suffix }
-	const components =
-		c.components === undefined || c.components === "pending" || !Arr.isArray(c.components)
-			? DEFAULT_COMPONENTS
-			: c.components
+	const listed = c.components === "pending" ? undefined : c.components
+	const componentFailure = listed !== undefined && "failed" in listed ? listed.failed : null
+	const components = listed === undefined || "failed" in listed ? DEFAULT_COMPONENTS : listed
 	return {
 		page: c.page === undefined ? null : "ok" in c.page ? ok(page) : failed(c.page.failed),
 		components:
 			c.components === "pending"
 				? null
-				: c.components !== undefined && !Arr.isArray(c.components) && "failed" in c.components
-					? failed(c.components.failed)
+				: componentFailure !== null
+					? failed(componentFailure)
 					: ok(components),
 		incidents: ok(c.incidents ?? EDITOR_INCIDENTS),
 		monitors:

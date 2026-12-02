@@ -424,7 +424,7 @@ export const deletedIncident = (c: Ctx, removedId: StatusPageIncidentId): Out =>
 			...c.model,
 			isDeletingIncident: false,
 			isDeleteIncidentOpen: false,
-			...(isShown ? { panel: null } : {}),
+			panel: isShown ? null : c.model.panel,
 		},
 		toast(
 			"success",

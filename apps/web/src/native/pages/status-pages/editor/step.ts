@@ -10,14 +10,11 @@ import { Navigate, ShowToast } from "../../../app-requests"
 import type {
 	ComputeEditorOrgKey,
 	FetchEditorPreview,
-	FocusEditorElement,
 	OpenPublicPage,
-	PickBrandingImage,
 	ReadBrandingImage,
 	ReadEditorClock,
 	RefreshEditorReads,
 	RetryEditorReads,
-	RevealEditorField,
 	TrackEditorMonitorCreated,
 	WaitEditorPreview,
 } from "./commands-local"
@@ -50,46 +47,44 @@ import type { EditorModel } from "./model"
 import type { Ctx } from "./reads"
 import { withSheet } from "./sheet"
 
-type Made<C extends { readonly make: (...args: never) => unknown }> = ReturnType<C["make"]>
-
-/** Every Command the editor runs. */
+/**
+ * Every Command the editor runs. The silent local ones (focus, reveal, file pick) share
+ * `OpenPublicPage`'s type, so it stands for them.
+ */
 export type EditorCommand =
-	| Made<typeof ShowToast>
-	| Made<typeof Navigate>
-	| Made<typeof ReadEditorClock>
-	| Made<typeof ComputeEditorOrgKey>
-	| Made<typeof WaitEditorPreview>
-	| Made<typeof OpenPublicPage>
-	| Made<typeof FocusEditorElement>
-	| Made<typeof RevealEditorField>
-	| Made<typeof PickBrandingImage>
-	| Made<typeof ReadBrandingImage>
-	| Made<typeof FetchEditorPreview>
-	| Made<typeof RetryEditorReads>
-	| Made<typeof RefreshEditorReads>
-	| Made<typeof TrackEditorMonitorCreated>
-	| Made<typeof SaveEditorComponent>
-	| Made<typeof ReorderEditorComponents>
-	| Made<typeof DeleteEditorComponent>
-	| Made<typeof CreateEditorMonitor>
-	| Made<typeof AddEditorComponents>
-	| Made<typeof CreateEditorIncident>
-	| Made<typeof PostEditorIncidentUpdate>
-	| Made<typeof PublishEditorIncident>
-	| Made<typeof SaveEditorIncident>
-	| Made<typeof DeleteEditorIncident>
-	| Made<typeof SaveEditorSettings>
-	| Made<typeof PublishEditorPage>
-	| Made<typeof RotateEditorToken>
-	| Made<typeof RevokeEditorToken>
-	| Made<typeof SetEditorPassword>
-	| Made<typeof SaveEditorVisibility>
-	| Made<typeof RemoveEditorPassword>
-	| Made<typeof ApplyEditorConfig>
-	| Made<typeof DeleteEditorPage>
-	| Made<typeof SetEditorCustomDomain>
-	| Made<typeof CheckEditorCustomDomain>
-	| Made<typeof RemoveEditorCustomDomain>
+	| ReturnType<(typeof ShowToast)["make"]>
+	| ReturnType<(typeof Navigate)["make"]>
+	| ReturnType<(typeof ReadEditorClock)["make"]>
+	| ReturnType<(typeof ComputeEditorOrgKey)["make"]>
+	| ReturnType<(typeof WaitEditorPreview)["make"]>
+	| ReturnType<(typeof OpenPublicPage)["make"]>
+	| ReturnType<(typeof ReadBrandingImage)["make"]>
+	| ReturnType<(typeof FetchEditorPreview)["make"]>
+	| ReturnType<(typeof RetryEditorReads)["make"]>
+	| ReturnType<(typeof RefreshEditorReads)["make"]>
+	| ReturnType<(typeof TrackEditorMonitorCreated)["make"]>
+	| ReturnType<(typeof SaveEditorComponent)["make"]>
+	| ReturnType<(typeof ReorderEditorComponents)["make"]>
+	| ReturnType<(typeof DeleteEditorComponent)["make"]>
+	| ReturnType<(typeof CreateEditorMonitor)["make"]>
+	| ReturnType<(typeof AddEditorComponents)["make"]>
+	| ReturnType<(typeof CreateEditorIncident)["make"]>
+	| ReturnType<(typeof PostEditorIncidentUpdate)["make"]>
+	| ReturnType<(typeof PublishEditorIncident)["make"]>
+	| ReturnType<(typeof SaveEditorIncident)["make"]>
+	| ReturnType<(typeof DeleteEditorIncident)["make"]>
+	| ReturnType<(typeof SaveEditorSettings)["make"]>
+	| ReturnType<(typeof PublishEditorPage)["make"]>
+	| ReturnType<(typeof RotateEditorToken)["make"]>
+	| ReturnType<(typeof RevokeEditorToken)["make"]>
+	| ReturnType<(typeof SetEditorPassword)["make"]>
+	| ReturnType<(typeof SaveEditorVisibility)["make"]>
+	| ReturnType<(typeof RemoveEditorPassword)["make"]>
+	| ReturnType<(typeof ApplyEditorConfig)["make"]>
+	| ReturnType<(typeof DeleteEditorPage)["make"]>
+	| ReturnType<(typeof SetEditorCustomDomain)["make"]>
+	| ReturnType<(typeof CheckEditorCustomDomain)["make"]>
+	| ReturnType<(typeof RemoveEditorCustomDomain)["make"]>
 
 export type Out = Readonly<{ model: EditorModel; run: ReadonlyArray<EditorCommand> }>
 
