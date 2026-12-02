@@ -10,7 +10,7 @@ import { TraceSource } from "@maple/views/traces/trace-source"
 import { Array as Arr, Effect, Layer, Result, Schema, String as Str } from "effect"
 import type { SavedView } from "../../../page/kit/saved-views/model"
 import type { TraceSearch, TracesSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext, type MediaFlags } from "../../context"
 import { Outbox } from "../../outbox"
 import {
@@ -147,6 +147,7 @@ export const traceFixtureData = (fixture: TraceFixture = {}) =>
 export const silentAppRequests = Layer.mergeAll(
 	ShowToast.toLayer(() => Effect.void),
 	Navigate.toLayer(() => Effect.void),
+	CloseRailSheet.toLayer(() => Effect.void),
 	PinNamespace.toLayer(() => Effect.void),
 	Outbox.silent,
 )

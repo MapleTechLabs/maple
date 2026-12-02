@@ -65,6 +65,8 @@ export const HubMessage = UiSchema.TaggedEnum({
 	GotFilterSectionsMessage: { message: FilterSectionsMessage },
 	/** The sections' open states remembered from other pages, read on entry. */
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
+	/** The filter rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type HubMessage = typeof HubMessage.Type
 

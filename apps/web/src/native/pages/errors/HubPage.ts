@@ -27,9 +27,11 @@ import { SEVERITY_ORDER } from "../../../page/kit/issue-severity"
 import { listStepOf, steppedFocus } from "../../../page/kit/list-keys"
 import { AppRoute, hrefOf } from "../../../route"
 import { ErrorsSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
+import { reportRails } from "../../chrome"
+import { FILTER_RAIL } from "../../outbox"
 import { nativePageProps } from "../../context"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import {
 	ErrorsWindow,
 	GetErrorsRanking,
@@ -731,8 +733,10 @@ export const hubPageImpl: HubImpl = {
 			const next = updateFilterSections($.model.filterSections, message)
 			return $.evolve({ filterSections: next.model }).run(...next.commands)
 		},
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => [
+		reportRails(FILTER_RAIL),
 		Subscription.make("errors-route", searchHref($.props.search), (href) =>
 			Stream.make(HubMessage.ReadRoute({ href, q: $.props.search.q ?? "" })),
 		),
@@ -802,6 +806,7 @@ export const hubPageImpl: HubImpl = {
 							sections: model.filterSections,
 						}),
 					),
+				rails: railSheetsOf(h.props, HubMessage.ClosedRailSheet()),
 				// Only the toolbar row is pinned; the stats scroll with the list.
 				sticky: Toolbar(h, {
 					search,

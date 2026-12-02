@@ -59,6 +59,8 @@ export const ServicesListMessage = UiSchema.TaggedEnum({
 	/** The copy badge on the commit card: the clipboard write, then the row opens with its toast. */
 	ClickedCopyCommitSha: { sha: Schema.String, serviceName: Schema.String, environment: Schema.String },
 	CompletedCopyCommitSha: { rowUrl: Schema.String, isCopied: Schema.Boolean },
+	/** The filter rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type ServicesListMessage = typeof ServicesListMessage.Type
 

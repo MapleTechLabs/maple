@@ -17,7 +17,7 @@ import {
 	withViewInputs,
 } from "foldkit/scene"
 import { describe, expect as expectVitest, test } from "vitest"
-import type { PageContext, PageViewInputs } from "../page/contract"
+import type { PageContext, PageViewInputs, RailSheetSide } from "../page/contract"
 import { enterRoute, type PageSlot, updatePage, viewPage } from "../page/registry"
 import { AppRoute } from "../route"
 import { Message } from "../shell/message"
@@ -40,17 +40,15 @@ const shellBelowLg: Model = {
 const usersIsland = (rails: PageRails): PageSlot => {
 	const entered = enterRoute(null, AppRoute.Users({ search: {} }), context, 1).slot
 	if (entered === null) throw new Error("the users list is not registered")
-	const reported = updatePage(
-		entered,
-		{
-			_tag: entered._tag,
-			key: entered.key,
-			orgId: entered.orgId,
-			instance: entered.instance,
-			message: { _tag: "Reported", report: { _tag: "Rails", rails } },
-		},
-		context,
-	).slot
+	// The island's own message, wrapped as the registry routes it.
+	const message = {
+		_tag: entered._tag,
+		key: entered.key,
+		orgId: entered.orgId,
+		instance: entered.instance,
+		message: { _tag: "Reported", report: { _tag: "Rails", rails } },
+	}
+	const reported = updatePage(entered, message, context).slot
 	if (reported === null) throw new Error("the report dropped the page")
 	return reported
 }
@@ -124,7 +122,7 @@ describe("native page rails", () => {
 
 	test("the open rail reaches the page's props; none is in them while closed", () => {
 		const slot = usersIsland(FILTER_RAIL)
-		const propsOf = (openRail: PageViewInputs["openRail"]) => {
+		const propsOf = (openRail: RailSheetSide | null) => {
 			let json: string | undefined
 			scene(
 				{

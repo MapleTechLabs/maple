@@ -34,10 +34,11 @@ import type { PresetValue } from "../../../page/kit/time-controls"
 import { LONG_RANGE_PRESET_VALUES } from "../../../page/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../route"
 import { ServicesSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
-import { onIslandEvents } from "../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { onIslandEvents, reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { FILTER_RAIL } from "../../outbox"
 import { HealthGapNotice } from "../../kit/HealthGapNotice"
 import { GetCommitDetail } from "../../kit/CommitCard"
 import { TimeControls } from "../../kit/TimeControls"
@@ -588,6 +589,7 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 						: { type: "error", title: "Couldn't copy commit sha", description: "" },
 				}),
 			),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => {
 		const hasRows = focusableServices($.props, $.queries).length > 0
@@ -601,6 +603,7 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 					: Stream.empty,
 			),
 			onIslandEvents<Msg>({ revived: () => Msg.Revived() }),
+			reportRails(FILTER_RAIL),
 		]
 	},
 	view: (h, model) => {
@@ -628,6 +631,7 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 						},
 						facetsRead(queries),
 					),
+					rails: railSheetsOf(props, Msg.ClosedRailSheet()),
 					actions: TimeControls(h, {
 						search,
 						defaultPreset: DEFAULT_PRESET,

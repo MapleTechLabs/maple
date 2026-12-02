@@ -29,7 +29,7 @@ needed.
 - **Phase 1 done** (branch `eui/phase1`):
     - F1 + F5 (media flags): every `PageOutMessage` case is an app request, every page hook has a
       native form, and pages get the whole context and the media flags as props ("Island contract").
-      The shell's page rails (rest of F5) are still open.
+      The shell's page rails (rest of F5) are done too: see "Rails below `lg`" in the Island contract.
     - F3: data helpers in `apps/web/src/native/queries/` ("Data in native pages").
     - F4: `@maple-dev/effect-sdk/effect-ui` telemetry adapter, provided to every island.
     - G2: native page state survives Vite reloads (`native/hot.ts`); Effect UI devtools need
@@ -197,6 +197,7 @@ and can disagree with the shell for a frame.
 | `ReadInfraSurfaces`       | `RequestedInfraSurfaces`                                                        |
 | `ReconnectOrgCollections` | `RequestedReconnectOrgCollections`                                              |
 | `RefreshCustomer`         | `RequestedCustomerRefresh` (with `toast`)                                       |
+| `CloseRailSheet`          | `RequestedRailSheetClose` (the shell stops holding the rail sheet open)         |
 
 **Toast actions.** A Foldkit toast's `action` carries a page Message, which the root stores per
 toast and sends back to the open instance on click. A native page names its action instead:
@@ -236,6 +237,27 @@ component's events come back as `topbar: { events, handle }`. This keeps the mar
 because the controls are drawn by the same Effect UI kit code the page uses (one `display:
 contents` wrapper, as for the page itself). A description the shell draws was rejected: the shell
 would need a Foldkit renderer per control, a second copy of each kit piece that could drift.
+
+**Rails below `lg`.** A Foldkit page's filter rail and right panel are lifted out of its VNode by
+the shell (`splitPageRails`) into sheets the top bar opens. A native page's rails live in its own
+DOM, so the shell cannot lift them; instead the work is split along the same line:
+
+- The page reports its rails with `reportRails(FILTER_RAIL | CONTEXT_RAIL | NO_RAILS)` (a report
+  only while it draws them: the anomaly, user and recommendation pages report theirs once loaded).
+- Below `lg` the island marks its element (`data-native-filter-rail`, `data-native-right-rail`), and
+  `splitPageRails` turns a marker into a `LiftedRail` with `isNative`: the shell shows the same
+  Open filters / Open context trigger and draws no sheet of its own.
+- The shell keeps which sheet is open (`filterSheet`, `rightSheet`, reset on page and media
+  changes as before) and hands it down as `PageViewInputs.openRail`, which reaches the page as its
+  `openRail` prop.
+- The page's `DashboardPage` takes `rails: railSheetsOf(props, Msg.ClosedRailSheet())`: below `lg`
+  it draws the rails in `RailSheet` (the kit Dialog, held to the shell's `pageRailSheet` markup and
+  sharing its sheet ids, so focus goes back to the trigger), and its close (button, Escape,
+  backdrop) runs `CloseRailSheet`. At `lg` and up the markup is unchanged.
+
+The DOM-move alternative (the shell's sheet adopting the page's rail nodes) was rejected: the Effect
+UI renderer patches through parent references the move would break. A separate rail component per
+page, as `topbar` is, was rejected too: a rail's state (section search, open sections) is the page's.
 
 Maple rules that change the Hazel recipe:
 

@@ -66,7 +66,9 @@ import { parseWhereClause } from "../../../page/traces/advanced-filter-sync"
 import { AppRoute, hrefOf } from "../../../route"
 import { TracesSearch } from "../../../route/search"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { reportRails } from "../../chrome"
+import { FILTER_RAIL } from "../../outbox"
 import { nativePageProps } from "../../context"
 import {
 	ADVANCED_TEXTAREA_CLASS,
@@ -74,7 +76,7 @@ import {
 	AdvancedFilterDialog,
 	AppliedWhereClause,
 } from "../../kit/AdvancedFilter"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import { SavedViewsEvents, savedViewsLayers, SavedViewsNoDeps } from "../../kit/SavedViews"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
@@ -226,6 +228,8 @@ export const TracesListMessage = UiSchema.TaggedEnum({
 	ChangedAdvancedDraft: { value: Schema.String },
 	SubmittedAdvanced: {},
 	ClickedClearAdvanced: {},
+	/** The filter rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type TracesListMessage = typeof TracesListMessage.Type
 
@@ -876,6 +880,7 @@ export const TracesListView = (h: H, model: TracesListModel, props: TracesListPr
 			width: "full",
 			filters: Rail(h, model, props, queries),
 			actions: HeaderActions(h, model, props, queries),
+			rails: railSheetsOf(props, TracesListMessage.ClosedRailSheet()),
 		},
 		[
 			whereClause !== "" &&
@@ -1245,6 +1250,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 			$.evolve({ isAdvancedOpen: false, advancedDraft: "" }).run(
 				navigate(withClause($.props.search, "")),
 			),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => {
 		const isPeeking = $.props.search.peek !== undefined
@@ -1260,6 +1266,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 							toMessage: (key) => TracesListMessage.PressedListKey({ key }),
 						}),
 			),
+			reportRails(FILTER_RAIL),
 		]
 	},
 	view: (h, model) => TracesListView(h, model, h.props, h.queries),
