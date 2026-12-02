@@ -4,7 +4,7 @@
 import { Component } from "@effect/ui"
 import { Story } from "@effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import { RefreshPlanetscaleDatabase, RetryPlanetscaleBranchStats } from "../../../queries/planetscale"
@@ -38,8 +38,17 @@ const argsOf = (
 		),
 	)
 
-const inputOf = (args: unknown): unknown =>
-	typeof args === "object" && args !== null && "input" in args ? args.input : undefined
+const ScopedArgs = Schema.Struct({
+	input: Schema.Struct({
+		database: Schema.String,
+		startTime: Schema.Union([Schema.String, Schema.Number]),
+		endTime: Schema.Union([Schema.String, Schema.Number]),
+		branch: Schema.optionalKey(Schema.String),
+	}),
+})
+
+/** A scoped read's input, without its bucket width or limit. */
+const inputOf = (args: unknown) => Schema.decodeUnknownSync(ScopedArgs)(args).input
 
 describe("planetscale database", () => {
 	it("entry asks for status and inventory; the window brings the branch stats and the scoped reads", () =>
