@@ -285,7 +285,15 @@ describe("heatmap parity", () => {
 			),
 		],
 		[
-			{ chartId: "m3", data: isoData, theme, yLabels: { a: "Alpha", b: "Beta" }, className: "h-60" },
+			// The stored labels were drawn in Central European time; a fixed zone keeps them host-independent.
+			{
+				chartId: "m3",
+				data: isoData,
+				theme,
+				timeZone: "Europe/Berlin",
+				yLabels: { a: "Alpha", b: "Beta" },
+				className: "h-60",
+			},
 			Chart.init(),
 		],
 		[{ chartId: "m4", data: [], theme, className: "h-40" }, Chart.init()],

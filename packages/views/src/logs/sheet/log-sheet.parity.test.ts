@@ -79,6 +79,8 @@ describe("log sheet parity", () => {
 		}
 	})
 
+	// Intended difference: the stored trace offsets were "+2h" because the Foldkit view read the zone-less
+	// trace start as local time; they now hold the zone-free offsets (+50.0ms, +123ms) of the fixed view.
 	it("draws the log's own page like the Foldkit page view", async () => {
 		const want = await baselineHtml()
 		const got = await componentHtml(
