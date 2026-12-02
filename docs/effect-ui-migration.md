@@ -419,6 +419,25 @@ Plan:
 Sizes are measured per page (transitive JS from island and script entries, raw and gzip) on
 `index`, `pricing`, `docs`, four feature pages, a blog page, a compare page and `customers`.
 
+Status (2026-12-02):
+
+- Emails: done. `templates/render.ts` renders with `HtmlServer.renderToHtml` (static, markers stripped,
+  empty attributes quoted as react-email wrote them); `src/generated/*` and the 8 sample baselines
+  (`src/__parity__`) are byte for byte what Foldkit produced. `packages/email` no longer depends on Foldkit.
+- Landing renderer: `src/effect-island` (server, client, `makeIsland`/`makeStaticIsland`, parity and
+  browser-test helpers) runs beside `src/foldkit-island`. Every island's Foldkit markup is a baseline in
+  `src/effect-island/__parity__` (21 cases).
+- Ported (held to their baselines, hydrate checked in the browser): `LiveCostSources`,
+  `LiveCostStatement`, `LiveCostBudgets` (static), `LiveLogsStream`, `LiveTraceWaterfall`,
+  `LiveProductPaths`, `LiveProductFunnel`, `PricingCalculator`, `PricingComparisonCalculator`,
+  `LiveMetrics`, `LiveErrors`, `LiveWebAnalytics`, `LiveLogsVolumeChart`. Kit additions:
+  `LogsStream` `initialRowHeight` and `isOpenExpanding`, `Waterfall` `initialRowHeight`.
+- Intended difference: the pricing volume sliders step by 10 (was 50 from a minimum of 10), so their
+  defaults sit on the step grid. The browser snapped 100 to 110, and hydration reprices what the field holds.
+- Left: `LiveCostExplorer`, `DocsSearch`, `Lightbox`, `NavBar`, `TraceVisualization` (needs the trace
+  flamegraph, `traces/flamegraph*`, ported to the kit first). Then `src/foldkit-island`, the Foldkit
+  deps and the `@foldkit/vite-plugin` dev hook go.
+
 ### Sign-in: ported, mounted at the root swap
 
 `/sign-in` is not a registry page: the root draws it outside the shell (`view.ts` `routeView`), keeps
