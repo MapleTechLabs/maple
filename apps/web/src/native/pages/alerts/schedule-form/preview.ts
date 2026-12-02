@@ -162,3 +162,44 @@ export const SchedulePreview = (
 			inputs.overridesState === "loading" ? Skeleton(h, { className: "h-40 w-full" }) : undefined,
 	})
 }
+
+type PreviewArgs = Parameters<typeof SchedulePreview>[1]
+
+const drawPreview = (
+	h: Html.H<Msg>,
+	timeZone: string,
+	layers: PreviewArgs["layers"],
+	members: PreviewArgs["members"],
+	nowMs: number,
+	weekOffset: number,
+	rangeDays: RangeDays,
+	isNew: boolean,
+	overrides: PreviewArgs["overrides"],
+	overridesState: OverridesState,
+) =>
+	SchedulePreview(h, {
+		timeZone,
+		layers,
+		members,
+		nowMs,
+		isNew,
+		weekOffset,
+		rangeDays,
+		overrides,
+		overridesState,
+	})
+
+/** Redrawn only when the zone, layers, members, overrides, minute or range change, not on every key. */
+export const LazySchedulePreview = (h: Html.H<Msg>, inputs: PreviewArgs) =>
+	h.lazy(
+		drawPreview,
+		inputs.timeZone,
+		inputs.layers,
+		inputs.members,
+		inputs.nowMs,
+		inputs.weekOffset,
+		inputs.rangeDays,
+		inputs.isNew,
+		inputs.overrides,
+		inputs.overridesState,
+	)

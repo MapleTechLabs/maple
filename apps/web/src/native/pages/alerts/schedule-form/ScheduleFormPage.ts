@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/schedules/new`: creates an on-call schedule, or edits the one `?scheduleId=` names. */
+import type { V2OnCallOverride } from "@maple/domain/http/v2"
 import { Component, Subscription } from "@effect/ui"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -41,11 +42,12 @@ import {
 } from "./def"
 import { LayersSection, NameSection, ZoneSection } from "./fields"
 import { ReadScheduleClock, SaveSchedule, ScheduleFormMessage as Msg } from "./messages"
-import { SchedulePreview } from "./preview"
+import { LazySchedulePreview } from "./preview"
 import { scheduleFormUpdate } from "./update"
 
 const FORM_WIDTH = "max-w-3xl"
 const MINUTE_MS = 60_000
+const NO_OVERRIDES: ReadonlyArray<V2OnCallOverride> = []
 
 /** The preview's now line follows the clock, on the schedule page's 30-second cadence. */
 const CLOCK_TICK = "30 seconds"
@@ -150,7 +152,7 @@ export const scheduleFormImpl: Parameters<typeof ScheduleFormDef.make>[0] = {
 									"min-w-0 rounded-md border bg-card p-4 @min-[60rem]/scroll:sticky @min-[60rem]/scroll:top-0 @min-[60rem]/scroll:max-h-[100cqh] @min-[60rem]/scroll:overflow-y-auto",
 								)
 								.children(
-									SchedulePreview(h, {
+									LazySchedulePreview(h, {
 										timeZone: form.timeZone,
 										layers: form.layers,
 										members,
@@ -158,7 +160,7 @@ export const scheduleFormImpl: Parameters<typeof ScheduleFormDef.make>[0] = {
 										isNew: !isEdit,
 										weekOffset: model.previewWeekOffset,
 										rangeDays: model.previewRange,
-										overrides: valueOf(h.queries.overrides) ?? [],
+										overrides: valueOf(h.queries.overrides) ?? NO_OVERRIDES,
 										overridesState: overridesStateOf(isEdit, h.queries.overrides),
 									}),
 								),
