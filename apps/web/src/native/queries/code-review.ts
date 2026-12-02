@@ -11,6 +11,8 @@ import {
 	CodeReviewCiRunsQuery,
 	CodeReviewCiRunsResponse,
 	CodeReviewDetail,
+	CodeReviewFindingsQuery,
+	CodeReviewFindingsResponse,
 	PrReviewId,
 } from "@maple/domain/http"
 import { Query } from "@effect/ui"
@@ -18,7 +20,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { getAnalytics, getReview, listCiRuns } from "../../page/code-review/kit/api"
+import { getAnalytics, getReview, listCiRuns, listFindings } from "../../page/code-review/kit/api"
 import { cachedRead } from "./define"
 
 /** Every Code Review read; Try again invalidates it. */
@@ -142,4 +144,30 @@ export class ListCodeReviewCiRuns extends Query.Service<ListCodeReviewCiRuns>()(
 	},
 ) {
 	static readonly layer = this.toLayer(ciRunsRead.fetcher)
+}
+
+const FindingsArgs = { orgId: Schema.String, query: CodeReviewFindingsQuery }
+type FindingsArgs = Readonly<{ orgId: string; query: CodeReviewFindingsQuery }>
+
+export const findingsRead = cachedRead({
+	operation: "codeReview.listFindings",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: CodeReviewFindingsResponse,
+	orgId: ({ orgId }: FindingsArgs) => orgId,
+	input: ({ query }: FindingsArgs) => ({ query }),
+	load: ({ query }: FindingsArgs) => listFindings(query),
+})
+
+/** `codeReview.listFindings`: the Issues tab's list. */
+export class ListCodeReviewFindings extends Query.Service<ListCodeReviewFindings>()(
+	"maple/ListCodeReviewFindings",
+	{
+		args: FindingsArgs,
+		success: CodeReviewFindingsResponse,
+		error: LoadFailure,
+		staleTime: "1 minute",
+		tags: [CodeReviewTag],
+	},
+) {
+	static readonly layer = this.toLayer(findingsRead.fetcher)
 }

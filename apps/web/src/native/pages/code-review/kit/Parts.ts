@@ -6,6 +6,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
+import { SearchInput } from "@maple/views/kit/SearchInput"
 import { Badge } from "@maple/views/kit/Display"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -59,3 +60,19 @@ export const TraceLink = <M>(h: Html.H<M>, run: CodeReviewCiRun, nowMs: number, 
 				["View trace"],
 			)
 		: null
+
+/** The Pull requests and Issues search box: typing is debounced into the URL's `q` by the tab. */
+export const SearchBox = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ id: string; value: string; placeholder: string; onInput: (value: string) => M }>,
+) =>
+	SearchInput(h, {
+		id: options.id,
+		size: "sm",
+		className: "w-64 min-w-0",
+		placeholder: options.placeholder,
+		ariaLabel: options.placeholder,
+		value: options.value,
+		onInput: options.onInput,
+		onClear: options.onInput(""),
+	})
