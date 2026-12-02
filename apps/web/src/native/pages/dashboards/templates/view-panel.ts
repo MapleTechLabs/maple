@@ -411,9 +411,8 @@ export const detailPanel = (
 ) => {
 	const isReady = readiness?.ready !== false
 	const composition = compositionLabel(template.preview)
-	return h.div
+	return VStack(h, { gap: "6", className: "bg-inherit p-8" })
 		.key(template.id)
-		.class("flex flex-col gap-6 bg-inherit p-8")
 		.children(
 			VStack(h, { gap: "3" }).children(
 				HStack(h, { gap: "3" }).children(
