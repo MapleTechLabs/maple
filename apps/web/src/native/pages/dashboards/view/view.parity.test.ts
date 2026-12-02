@@ -10,9 +10,6 @@ import { seededViewPage } from "./ViewPage"
 
 /** States whose pieces are not ported yet; each slice moves its states into the held list. */
 const PENDING = new Set([
-	"edit",
-	"renaming",
-	"widget-menu-edit",
 	"picker",
 	"tag-editor",
 	"share",
@@ -20,8 +17,6 @@ const PENDING = new Set([
 	"grouped-edit",
 	"grouped-collapsed",
 	"grouped-tab",
-	"variables",
-	"variables-picked",
 ])
 
 describe("dashboard view parity", () => {

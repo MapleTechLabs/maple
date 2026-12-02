@@ -6,7 +6,9 @@ import * as Policy from "@maple/domain/policy"
 import { Html } from "@effect/ui/html"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { KeyedSchema } from "@maple/views/data/keyed"
 import { Schema } from "effect"
+import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
 import { AsyncResult } from "effect/reactivity"
 import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-tokens"
 import { DashboardSearch } from "../../../../route/search"
@@ -51,6 +53,10 @@ export const ViewModel = Schema.Struct({
 	isMoreMenuInitiallyOpen: Schema.Boolean,
 	/** Keys the share links read: a share write reads them again. */
 	sharesGeneration: Schema.Number,
+	/** Each query variable's options, by name, as its chip read them (inline lists need none). */
+	variableOptions: Schema.Record(Schema.String, KeyedSchema(Schema.Array(Schema.String), WidgetFailure)),
+	/** A textbox variable's text while typed, committed on blur or Enter. */
+	variableDrafts: Schema.Record(Schema.String, Schema.String),
 })
 export type ViewModel = typeof ViewModel.Type
 
@@ -69,6 +75,8 @@ export const entryModel: ViewModel = {
 	initialWidgetMenu: null,
 	isMoreMenuInitiallyOpen: false,
 	sharesGeneration: 0,
+	variableOptions: {},
+	variableDrafts: {},
 }
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }

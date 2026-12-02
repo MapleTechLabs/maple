@@ -15,6 +15,7 @@ import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { DashboardBoardSnapshot, LiveDashboardBoard, ReadDashboardShares } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
+import { ReadVariableOptions } from "../../../queries/dashboard-view"
 import {
 	boardOf,
 	breadcrumbLabelOf,
@@ -28,7 +29,9 @@ import {
 	writeGateOf,
 } from "./def"
 import { ReadViewClock, ReloadViewPage, ViewMessage } from "./messages"
-import { gateOf, planContextOf, slotOf, sparkGateOf, timeRangeOf } from "./plan"
+import { gateOf, planContextOf, slotOf, sparkGateOf, timeRangeOf, windowOf } from "./plan"
+import { VariableSelects } from "./view-variables"
+import { optionsByNameOf } from "../../../../page/dashboards/kit/variables"
 import { update } from "./update"
 import {
 	BlankDashboard,
@@ -63,9 +66,19 @@ type Widget = DashboardDocument["widgets"][number]
 /** Everything the canvas reads besides the document. */
 type Frame = Readonly<{ props: ViewProps; model: ViewModel; queries: Queries; gate: WriteGate }>
 
+const variablesOf = (props: ViewProps, model: ViewModel, document: DashboardDocument, gate: WriteGate) =>
+	planContextOf(props, model, document, timeRangeOf(props, document, gate.isEditing), model.variableOptions)
+		.variables
+
 const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 	const { props, model, queries, gate } = frame
-	const ctx = planContextOf(props, model, document, timeRangeOf(props, document, gate.isEditing), {})
+	const ctx = planContextOf(
+		props,
+		model,
+		document,
+		timeRangeOf(props, document, gate.isEditing),
+		model.variableOptions,
+	)
 	const themeColors = AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null
 	const chartRuntime = chartRuntimeOf(queries)
 	return (widget: Widget) => {
@@ -183,7 +196,20 @@ const view: Impl["view"] = (h, model) => {
 							savedRefresh: document.refreshIntervalSeconds,
 							isReloading: model.isReloading,
 							isMoreMenuInitiallyOpen: model.isMoreMenuInitiallyOpen,
-							variables: [],
+							variables: VariableSelects(h, {
+								orgId: props.context.orgId,
+								variables: document.variables ?? [],
+								values: variablesOf(props, model, document, gate).values,
+								optionsByName: optionsByNameOf(
+									props.context.orgId,
+									document.variables ?? [],
+									model.variableOptions,
+									windowOf(model, timeRangeOf(props, document, gate.isEditing), props.context.timeZone),
+								),
+								window: windowOf(model, timeRangeOf(props, document, gate.isEditing), props.context.timeZone),
+								drafts: model.variableDrafts,
+								canManage: gate.isEditing && !isReadOnly,
+							}),
 						}),
 					},
 			body,
@@ -238,6 +264,7 @@ export const viewPageLayers = [
 	ReadThemeColors.layer,
 	LoadChartRuntime.layer,
 	ReadTemplateTile.layer,
+	ReadVariableOptions.layer,
 	SaveBoardTimeRange.layer,
 	SaveBoardRefreshInterval.layer,
 	RenameBoard.layer,

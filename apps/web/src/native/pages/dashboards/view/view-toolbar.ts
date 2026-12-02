@@ -53,7 +53,7 @@ const timeLabel = (timeRange: TimeRange | null, timeZone: string, nowMs: number 
 			? presetLabel(timeRange.value)
 			: timeRangeDisplay(timeRange.startTime, timeRange.endTime, timeZone, nowMs ?? 0)
 
-export type ToolbarOptions = Readonly<{
+export type ToolbarOptions<R = never> = Readonly<{
 	gate: WriteGate
 	/** Writes are off, or a version is previewed. */
 	isReadOnly: boolean
@@ -64,11 +64,11 @@ export type ToolbarOptions = Readonly<{
 	savedRefresh: number | undefined
 	isReloading: boolean
 	isMoreMenuInitiallyOpen: boolean
-	variables: ReadonlyArray<View.Content<ViewMessage>>
+	variables: ReadonlyArray<View.Content<ViewMessage, R>>
 }>
 
 /** "Add widget" (edit mode) and the Edit / Done toggle; the label hides below 560 px. */
-const editButtons = (h: H, options: ToolbarOptions) => {
+const editButtons = <R>(h: H, options: ToolbarOptions<R>) => {
 	const isEdit = options.gate.isEditing
 	const label = (text: string) => h.span.class("hidden @min-[560px]/page:inline").children(text)
 	return [
@@ -101,7 +101,7 @@ const editButtons = (h: H, options: ToolbarOptions) => {
 	]
 }
 
-export const Toolbar = (h: H, options: ToolbarOptions) => {
+export const Toolbar = <R>(h: H, options: ToolbarOptions<R>) => {
 	const { timeRange, timeZone } = options
 	return HStack(h, {
 		gap: "2",

@@ -4,6 +4,7 @@
 import { Command, Mount, UiSchema } from "@effect/ui"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
 import { WriteSync } from "../../../../page/dashboards/kit/store"
+import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 
 export const ViewMessage = UiSchema.TaggedEnum({
@@ -40,6 +41,15 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	/** A write's outcome: the failure is the message the persistence banner shows. */
 	CompletedWrite: { result: Schema.Result(WriteSync, Schema.String) },
 	/** A drop's write: `generation` says which, so a result for an older drop is ignored. */
+	ClickedManageVariables: {},
+	ChangedVariableDraft: { name: Schema.String, value: Schema.String },
+	CommittedVariableDraft: { name: Schema.String },
+	PickedVariable: { name: Schema.String, value: Schema.String },
+	/** A query variable's options answered for its current request. */
+	ReadVariableOptions: {
+		name: Schema.String,
+		result: Schema.Result(Schema.Array(Schema.String), WidgetFailure),
+	},
 	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
 	/** Export JSON's download: `error` is why it could not be written. */
 	CompletedExport: { error: Schema.NullOr(Schema.String) },

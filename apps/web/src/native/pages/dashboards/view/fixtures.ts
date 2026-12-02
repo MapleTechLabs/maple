@@ -21,6 +21,7 @@ import {
 	LiveDashboardBoard,
 	type LiveBoard,
 	ReadDashboardShares,
+	ReadVariableOptions,
 } from "../../../queries/dashboard-view"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -100,6 +101,7 @@ const fixtureData = (c: ViewCase) =>
 		ReadThemeColors.toLayer(() => Stream.never),
 		LoadChartRuntime.toLayer(() => Effect.never),
 		tileLayer(c),
+		ReadVariableOptions.toLayer(() => Effect.never),
 		SaveBoardTimeRange.toLayer(() => Effect.never),
 		SaveBoardRefreshInterval.toLayer(() => Effect.never),
 		RenameBoard.toLayer(() => Effect.never),

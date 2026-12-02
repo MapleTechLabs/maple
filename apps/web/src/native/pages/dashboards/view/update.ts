@@ -5,6 +5,7 @@ import { ReconnectOrgCollections } from "../../../app-requests"
 import { type TileSlot, type ViewDef, type ViewModel } from "./def"
 import { CompleteViewReloadSpin, ReadViewClock, ReloadViewPage } from "./messages"
 import { slotOf } from "./plan"
+import { variableUpdate } from "./update-variables"
 import { writeUpdate } from "./update-writes"
 
 type Impl = Parameters<typeof ViewDef.make>[0]
@@ -53,6 +54,9 @@ export const update: Impl["update"] = {
 	ClickedRetryPersistence: ($) => $.evolve({ persistenceError: null }),
 	CameBackOnline: ($) => $.evolve({ persistenceError: null }),
 	...writeUpdate,
+	...variableUpdate,
+	// The variables manager arrives with its slice.
+	ClickedManageVariables: ($) => $.model,
 	// The picker and the layout commit arrive with their slices.
 	ClickedAddWidget: ($) => $.model,
 	CompletedLayoutWrite: ($, { result }) => writeUpdate.CompletedWrite($, { result }),
