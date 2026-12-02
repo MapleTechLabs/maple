@@ -53,7 +53,10 @@ export const EmailPreferencesMessage = UiSchema.TaggedEnum({
 	Toggled: { digest: DigestKind, isOn: Schema.Boolean },
 	FailedToggle: { digest: DigestKind, error: Schema.String },
 	ChangedSchedule: { field: ScheduleField, value: Schema.String },
-	ChangedScope: { key: Schema.Literals(["namespaces", "environments"]), selected: Schema.Array(Schema.String) },
+	ChangedScope: {
+		key: Schema.Literals(["namespaces", "environments"]),
+		selected: Schema.Array(Schema.String),
+	},
 	ClickedDiscard: {},
 	ClickedSave: {},
 	Saved: { submitted: DigestDraft },
@@ -71,14 +74,17 @@ export class ToggleDigest extends Command.Service<ToggleDigest>()("account/Toggl
 	invalidates: () => [DigestTag],
 }) {
 	static readonly layer = this.toLayer(
-		Effect.map(MapleInternalApiClient, (client) => ({ digest, isOn, enabled, fields }) =>
-			upsertDigest(enabled, fields).pipe(
-				Effect.provideService(MapleInternalApiClient, client),
-				Effect.match({
-					onSuccess: () => Msg.Toggled({ digest, isOn }),
-					onFailure: (error) => Msg.FailedToggle({ digest, error }),
-				}),
-			),
+		Effect.map(
+			MapleInternalApiClient,
+			(client) =>
+				({ digest, isOn, enabled, fields }) =>
+					upsertDigest(enabled, fields).pipe(
+						Effect.provideService(MapleInternalApiClient, client),
+						Effect.match({
+							onSuccess: () => Msg.Toggled({ digest, isOn }),
+							onFailure: (error) => Msg.FailedToggle({ digest, error }),
+						}),
+					),
 		),
 	)
 }
@@ -89,20 +95,23 @@ export class SaveDigest extends Command.Service<SaveDigest>()("account/SaveDiges
 	invalidates: () => [DigestTag],
 }) {
 	static readonly layer = this.toLayer(
-		Effect.map(MapleInternalApiClient, (client) => ({ enabled, submitted }) =>
-			upsertDigest(enabled, {
-				dayOfWeek: submitted.dayOfWeek,
-				sendHour: submitted.sendHour,
-				timezone: submitted.timezone,
-				namespaces: submitted.namespaces,
-				environments: submitted.environments,
-			}).pipe(
-				Effect.provideService(MapleInternalApiClient, client),
-				Effect.match({
-					onSuccess: () => Msg.Saved({ submitted }),
-					onFailure: (error) => Msg.FailedSave({ error }),
-				}),
-			),
+		Effect.map(
+			MapleInternalApiClient,
+			(client) =>
+				({ enabled, submitted }) =>
+					upsertDigest(enabled, {
+						dayOfWeek: submitted.dayOfWeek,
+						sendHour: submitted.sendHour,
+						timezone: submitted.timezone,
+						namespaces: submitted.namespaces,
+						environments: submitted.environments,
+					}).pipe(
+						Effect.provideService(MapleInternalApiClient, client),
+						Effect.match({
+							onSuccess: () => Msg.Saved({ submitted }),
+							onFailure: (error) => Msg.FailedSave({ error }),
+						}),
+					),
 		),
 	)
 }
@@ -112,13 +121,17 @@ export class PreviewDigest extends Command.Service<PreviewDigest>()("account/Pre
 	success: Msg,
 }) {
 	static readonly layer = this.toLayer(
-		Effect.map(MapleInternalApiClient, (client) => ({ digest }) =>
-			(digest === "ops" ? client.digest.preview() : client.digest.previewWebAnalytics()).pipe(
-				Effect.match({
-					onSuccess: (response) => Msg.PreviewReady({ html: response.html }),
-					onFailure: (error) => Msg.FailedPreview({ error: failureMessage(toLoadFailure(error)) }),
-				}),
-			),
+		Effect.map(
+			MapleInternalApiClient,
+			(client) =>
+				({ digest }) =>
+					(digest === "ops" ? client.digest.preview() : client.digest.previewWebAnalytics()).pipe(
+						Effect.match({
+							onSuccess: (response) => Msg.PreviewReady({ html: response.html }),
+							onFailure: (error) =>
+								Msg.FailedPreview({ error: failureMessage(toLoadFailure(error)) }),
+						}),
+					),
 		),
 	)
 }
@@ -142,9 +155,9 @@ export const EmailPreferencesTabDef = Html.component({
 })
 
 export type PrefsReads = Readonly<{
-	entry: AsyncResult.AsyncResult<DigestEntry, never>
+	entry: AsyncResult.AsyncResult<DigestEntry>
 	subscription: AsyncResult.AsyncResult<DigestSubscriptionResponse | null, LoadFailure>
-	facets: AsyncResult.AsyncResult<Facets, never>
+	facets: AsyncResult.AsyncResult<Facets>
 }>
 
 export const entryOf = (reads: Pick<PrefsReads, "entry">): DigestEntry | null =>
@@ -153,7 +166,8 @@ export const entryOf = (reads: Pick<PrefsReads, "entry">): DigestEntry | null =>
 const savedOf = (reads: Pick<PrefsReads, "subscription">): DigestSubscriptionResponse | null =>
 	AsyncResult.isSuccess(reads.subscription) ? reads.subscription.value : null
 
-export const isOpsEnabled = (reads: Pick<PrefsReads, "subscription">): boolean => savedOf(reads)?.enabled ?? true
+export const isOpsEnabled = (reads: Pick<PrefsReads, "subscription">): boolean =>
+	savedOf(reads)?.enabled ?? true
 export const isWebEnabled = (reads: Pick<PrefsReads, "subscription">): boolean =>
 	savedOf(reads)?.webAnalyticsEnabled ?? true
 

@@ -38,27 +38,46 @@ import { fieldIds } from "./shared"
 type H = Html.H<Msg>
 type Ctx = Readonly<{ model: EmailPreferencesModel; reads: PrefsReads }>
 
-const IDLE: FieldState = { isInvalid: false, isDirty: false, isFilled: false, isFocused: false, isTouched: false }
+const IDLE: FieldState = {
+	isInvalid: false,
+	isDirty: false,
+	isFilled: false,
+	isFocused: false,
+	isTouched: false,
+}
 
 const PreviewButton = (h: H, ctx: Ctx, digest: DigestKind) =>
-	Button(h, {
-		variant: "outline",
-		size: "sm",
-		className: "w-fit",
-		isLoading: ctx.model.previewing === digest,
-		isDisabled: isBusy(ctx.model),
-	}, ["Preview"]).on("click", Msg.ClickedPreview({ digest }))
+	Button(
+		h,
+		{
+			variant: "outline",
+			size: "sm",
+			className: "w-fit",
+			isLoading: ctx.model.previewing === digest,
+			isDisabled: isBusy(ctx.model),
+		},
+		["Preview"],
+	).on("click", Msg.ClickedPreview({ digest }))
 
 /** "Every <day> at <hour> <zone>", on the subscriber's own clock. */
 const ScheduleField = (h: H, ctx: Ctx) => {
 	const draft = draftOf(ctx.model, ctx.reads)
 	const entry = entryOf(ctx.reads)
-	const zones = digestTimeZoneOptions(entry?.supportedZones ?? [], draft.timezone, entry?.browserZone ?? null)
+	const zones = digestTimeZoneOptions(
+		entry?.supportedZones ?? [],
+		draft.timezone,
+		entry?.browserZone ?? null,
+	)
 	const ids = { ...fieldIds("digest-day"), description: "digest-day-description" }
 	const isDisabled = ctx.model.isSaving
 	return Field(h, { state: IDLE }).children(
 		FieldLabel(h, { ids, state: IDLE }).children("Schedule"),
-		HStack(h, { gap: "2", align: "center", wrap: true, className: typographyClass({ size: "sm", tone: "muted" }) }).children(
+		HStack(h, {
+			gap: "2",
+			align: "center",
+			wrap: true,
+			className: typographyClass({ size: "sm", tone: "muted" }),
+		}).children(
 			h.span.children("Every"),
 			NativeSelect(
 				h,
@@ -83,7 +102,9 @@ const ScheduleField = (h: H, ctx: Ctx) => {
 				.attr("aria-label", "Time zone")
 				.on("change", ({ value }) => Msg.ChangedSchedule({ field: "timezone", value })),
 		),
-		FieldDescription(h, { ids, state: IDLE }).children("Sent in your time zone. Both digests follow this schedule."),
+		FieldDescription(h, { ids, state: IDLE }).children(
+			"Sent in your time zone. Both digests follow this schedule.",
+		),
 		Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 			"Changes apply from the next send, so moving the day right after a digest went out skips to next week.",
 		),
@@ -112,7 +133,9 @@ const ScopeField = (
 			props: { id, mode: "multiple", items, selected: values },
 			// The chips mirror the draft: the combobox's own selection is replaced by the draft's.
 			onEmit: (event) =>
-				event._tag === "ChangedSelection" ? Msg.ChangedScope({ key: options.key, selected: event.selected }) : undefined,
+				event._tag === "ChangedSelection"
+					? Msg.ChangedScope({ key: options.key, selected: event.selected })
+					: undefined,
 			view: (combobox) =>
 				h.div.class("sm:max-w-xs").children(
 					ComboboxChipsView(h, combobox, {
@@ -148,7 +171,12 @@ const Preferences = (h: H, ctx: Ctx) => {
 				enabled &&
 					Panel(h, { tone: "muted", padded: true, className: "gap-4" }).children(
 						ScheduleField(h, ctx),
-						ScopeField(h, ctx, { key: "namespaces", label: "Namespaces", noun: "namespace", plural: "namespaces" }),
+						ScopeField(h, ctx, {
+							key: "namespaces",
+							label: "Namespaces",
+							noun: "namespace",
+							plural: "namespaces",
+						}),
 						ScopeField(h, ctx, {
 							key: "environments",
 							label: "Environments",
@@ -170,7 +198,11 @@ const Preferences = (h: H, ctx: Ctx) => {
 				isDisabled: busy || noEmail,
 				onToggle: Msg.ToggledWeb(),
 				before: [PreviewButton(h, ctx, "web")],
-			}).children(!enabled && webEnabled && Panel(h, { tone: "muted", padded: true }).children(ScheduleField(h, ctx))),
+			}).children(
+				!enabled &&
+					webEnabled &&
+					Panel(h, { tone: "muted", padded: true }).children(ScheduleField(h, ctx)),
+			),
 		),
 		...SaveBar(h, {
 			isDirty: isDraftDirty(ctx.model, ctx.reads),
@@ -202,14 +234,21 @@ export const emailPreferencesView = (h: H, ctx: Ctx) => {
 	return SettingsSections(h, [
 		SettingsSection(
 			h,
-			{ id: "account-email-preferences", title: "Email preferences", description: Recipient(h, ctx), framed: false },
+			{
+				id: "account-email-preferences",
+				title: "Email preferences",
+				description: Recipient(h, ctx),
+				framed: false,
+			},
 			[
 				// Switches built on defaults would upsert over preferences that could not be read.
 				...(AsyncResult.isFailure(subscription)
 					? [
 							ErrorState(h, {
 								variant: "row",
-								failure: Option.getOrElse(AsyncResult.error(subscription), () => toLoadFailure(subscription.cause)),
+								failure: Option.getOrElse(AsyncResult.error(subscription), () =>
+									toLoadFailure(subscription.cause),
+								),
 								title: "Couldn't load your email preferences",
 								onRetry: Msg.ClickedRetry(),
 							}),

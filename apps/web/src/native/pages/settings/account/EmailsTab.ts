@@ -35,7 +35,14 @@ import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { StatusBadge } from "../../../kit/StatusBadge"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
 import { CodeField, editCode, initCode, isCodeComplete } from "./code-field"
-import { AccountTextField, AccountUserTag, failureToasts, ReadAccountUser, successToast, userOf } from "./shared"
+import {
+	AccountTextField,
+	AccountUserTag,
+	failureToasts,
+	ReadAccountUser,
+	successToast,
+	userOf,
+} from "./shared"
 import { AccountEmail, type AccountUser } from "./user"
 
 export const AddStep = Schema.Union([
@@ -112,9 +119,14 @@ export class CreateEmail extends Command.Service<CreateEmail>()("account/CreateE
 	static readonly layer = this.toLayer(({ email }) =>
 		withUserReverified("Couldn't add email address", (user) => user.createEmailAddress({ email })).pipe(
 			Effect.tap((address) =>
-				clerkTry("Couldn't add email address", () => address.prepareVerification({ strategy: "email_code" })),
+				clerkTry("Couldn't add email address", () =>
+					address.prepareVerification({ strategy: "email_code" }),
+				),
 			),
-			settledWith((address) => Msg.CreatedEmail({ addressId: address.id, email: address.emailAddress }), failed),
+			settledWith(
+				(address) => Msg.CreatedEmail({ addressId: address.id, email: address.emailAddress }),
+				failed,
+			),
 		),
 	)
 }
@@ -125,17 +137,20 @@ export class VerifyEmail extends Command.Service<VerifyEmail>()("account/VerifyE
 	invalidates: () => [AccountUserTag],
 }) {
 	static readonly layer = this.toLayer(({ addressId, code }) =>
-		withAddress(addressId, "That code did not match", (address) => address.attemptVerification({ code })).pipe(
-			settledWith(() => Msg.Verified(), failed),
-		),
+		withAddress(addressId, "That code did not match", (address) =>
+			address.attemptVerification({ code }),
+		).pipe(settledWith(() => Msg.Verified(), failed)),
 	)
 }
 
 /** Re-opens the code step for an address added earlier but never verified. */
-export class PrepareVerification extends Command.Service<PrepareVerification>()("account/PrepareVerification", {
-	args: { addressId: Schema.String, email: Schema.String },
-	success: Msg,
-}) {
+export class PrepareVerification extends Command.Service<PrepareVerification>()(
+	"account/PrepareVerification",
+	{
+		args: { addressId: Schema.String, email: Schema.String },
+		success: Msg,
+	},
+) {
 	static readonly layer = this.toLayer(({ addressId, email }) =>
 		withAddress(addressId, "Couldn't send a verification code", (address) =>
 			address.prepareVerification({ strategy: "email_code" }),
@@ -150,9 +165,9 @@ export class SetPrimaryEmail extends Command.Service<SetPrimaryEmail>()("account
 	invalidates: () => [AccountUserTag],
 }) {
 	static readonly layer = this.toLayer(({ addressId, email }) =>
-		withUser("Couldn't change your primary email", (user) => user.update({ primaryEmailAddressId: addressId })).pipe(
-			settledWith(() => Msg.SetPrimary({ email }), failed),
-		),
+		withUser("Couldn't change your primary email", (user) =>
+			user.update({ primaryEmailAddressId: addressId }),
+		).pipe(settledWith(() => Msg.SetPrimary({ email }), failed)),
 	)
 }
 
@@ -162,9 +177,12 @@ export class RemoveEmail extends Command.Service<RemoveEmail>()("account/RemoveE
 	invalidates: () => [AccountUserTag],
 }) {
 	static readonly layer = this.toLayer(({ addressId }) =>
-		withAddress(addressId, "Couldn't remove email address", (address) => address.destroy(), withUserReverified).pipe(
-			settledWith(() => Msg.Removed(), failed),
-		),
+		withAddress(
+			addressId,
+			"Couldn't remove email address",
+			(address) => address.destroy(),
+			withUserReverified,
+		).pipe(settledWith(() => Msg.Removed(), failed)),
 	)
 }
 
@@ -189,12 +207,24 @@ export const EmailsTabDef = Html.component({
 type H = Html.H<EmailsMessage>
 type Impl = Parameters<typeof EmailsTabDef.make>[0]
 
-const rowEntries = (model: EmailsModel, user: AccountUser, address: AccountEmail): ReadonlyArray<MenuEntry<EmailsMessage>> => {
+const rowEntries = (
+	model: EmailsModel,
+	user: AccountUser,
+	address: AccountEmail,
+): ReadonlyArray<MenuEntry<EmailsMessage>> => {
 	const isPrimary = address.id === user.primaryEmailAddressId
 	return [
 		...(address.isVerified
 			? []
-			: [{ _tag: "Item", value: "verify", label: "Verify", icon: "EnvelopeIcon", isDisabled: model.isBusy } as const]),
+			: [
+					{
+						_tag: "Item",
+						value: "verify",
+						label: "Verify",
+						icon: "EnvelopeIcon",
+						isDisabled: model.isBusy,
+					} as const,
+				]),
 		...(!isPrimary && address.isVerified
 			? [
 					{
@@ -239,7 +269,9 @@ const EmailLine = (h: H, model: EmailsModel, user: AccountUser, address: Account
 					label: `Actions for ${address.email}`,
 					entries: rowEntries(model, user, address),
 					onEmit: (event) =>
-						event._tag === "SelectedItem" ? Msg.PickedRowAction({ id: address.id, value: event.value }) : undefined,
+						event._tag === "SelectedItem"
+							? Msg.PickedRowAction({ id: address.id, value: event.value })
+							: undefined,
 				}),
 			),
 		)
@@ -301,17 +333,23 @@ const Loaded = (h: H, model: EmailsModel, user: AccountUser) =>
 					"Your primary address receives sign-in codes, alerts and digests. Others can be used to sign in.",
 				],
 				padded: false,
-				actions: Button(h, { size: "sm" }, [Icon(h, "PlusIcon").attr("data-icon", "inline-start"), "Add email"]).on(
-					"click",
-					Msg.ClickedAdd(),
-				),
+				actions: Button(h, { size: "sm" }, [
+					Icon(h, "PlusIcon").attr("data-icon", "inline-start"),
+					"Add email",
+				]).on("click", Msg.ClickedAdd()),
 			},
 			[
 				Table(h).children(
 					TableHeader(h).children(
-						TableRow(h).children(TableHead(h, ["Email"]), TableHead(h, ["Status"]), TableHead(h, [], "w-10")),
+						TableRow(h).children(
+							TableHead(h, ["Email"]),
+							TableHead(h, ["Status"]),
+							TableHead(h, [], "w-10"),
+						),
 					),
-					TableBody(h).children(Arr.map(user.emails, (address) => EmailLine(h, model, user, address))),
+					TableBody(h).children(
+						Arr.map(user.emails, (address) => EmailLine(h, model, user, address)),
+					),
 				),
 			],
 		),
@@ -342,13 +380,16 @@ const codeStep = (addressId: string, email: string): AddStep => ({ _tag: "Code",
 export const emailsTabImpl: Impl = {
 	init: ($) => $.set(EMAILS_ENTRY),
 	update: {
-		ClickedAdd: ($) => $.evolve({ isAddOpen: true, add: { _tag: "Email", value: "" }, code: initCode(CODE_ID) }),
+		ClickedAdd: ($) =>
+			$.evolve({ isAddOpen: true, add: { _tag: "Email", value: "" }, code: initCode(CODE_ID) }),
 		ClosedAdd: ($) => ($.model.isBusy ? $.model : $.evolve({ isAddOpen: false })),
 		ChangedEmail: ($, { value }) => $.evolve({ add: { _tag: "Email", value } }),
 		SubmittedAdd: ($) => {
 			if ($.model.add._tag === "Code") return verify($, $.model.code)
 			const email = Str.trim($.model.add.value)
-			return email.length === 0 || $.model.isBusy ? $.model : $.evolve({ isBusy: true }).run(CreateEmail.make({ email }))
+			return email.length === 0 || $.model.isBusy
+				? $.model
+				: $.evolve({ isBusy: true }).run(CreateEmail.make({ email }))
 		},
 		CreatedEmail: ($, { addressId, email }) =>
 			$.evolve({ isBusy: false, add: codeStep(addressId, email), code: initCode(CODE_ID) }),
@@ -360,7 +401,8 @@ export const emailsTabImpl: Impl = {
 				: $.evolve({ code: step.model }).run(...step.commands)
 		},
 		FocusedSlot: ($) => $.model,
-		Verified: ($) => $.evolve({ isBusy: false, isAddOpen: false }).run(successToast("Email address verified")),
+		Verified: ($) =>
+			$.evolve({ isBusy: false, isAddOpen: false }).run(successToast("Email address verified")),
 		PickedRowAction: ($, { id, value }) =>
 			Option.match(
 				Option.flatMap(Option.fromNullishOr(userOf($.queries)), (user) =>
@@ -372,22 +414,34 @@ export const emailsTabImpl: Impl = {
 						$.model.isBusy
 							? $.model
 							: value === "verify"
-								? $.evolve({ isBusy: true }).run(PrepareVerification.make({ addressId: row.id, email: row.email }))
+								? $.evolve({ isBusy: true }).run(
+										PrepareVerification.make({ addressId: row.id, email: row.email }),
+									)
 								: value === "primary"
-									? $.evolve({ isBusy: true }).run(SetPrimaryEmail.make({ addressId: row.id, email: row.email }))
+									? $.evolve({ isBusy: true }).run(
+											SetPrimaryEmail.make({ addressId: row.id, email: row.email }),
+										)
 									: $.evolve({ removing: row, isRemoveOpen: true }),
 				},
 			),
 		PreparedVerification: ($, { addressId, email }) =>
-			$.evolve({ isBusy: false, add: codeStep(addressId, email), code: initCode(CODE_ID), isAddOpen: true }),
-		SetPrimary: ($, { email }) => $.evolve({ isBusy: false }).run(successToast(`${email} is now your primary email`)),
+			$.evolve({
+				isBusy: false,
+				add: codeStep(addressId, email),
+				code: initCode(CODE_ID),
+				isAddOpen: true,
+			}),
+		SetPrimary: ($, { email }) =>
+			$.evolve({ isBusy: false }).run(successToast(`${email} is now your primary email`)),
 		ClosedRemove: ($) => ($.model.isBusy ? $.model : $.evolve({ isRemoveOpen: false })),
 		ClickedConfirmRemove: ($) =>
 			$.model.removing === null || $.model.isBusy
 				? $.model
 				: $.evolve({ isBusy: true }).run(RemoveEmail.make({ addressId: $.model.removing.id })),
 		Removed: ($) =>
-			$.evolve({ isBusy: false, removing: null, isRemoveOpen: false }).run(successToast("Email address removed")),
+			$.evolve({ isBusy: false, removing: null, isRemoveOpen: false }).run(
+				successToast("Email address removed"),
+			),
 		Failed: ($, { error }) => $.evolve({ isBusy: false }).run(...failureToasts(error)),
 	},
 	view: (h, model) => {

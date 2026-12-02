@@ -1,9 +1,9 @@
 /** The signed-in user, sessions and digest the /account tabs are drawn from, in tests and the lab. */
 import type { AccountUser } from "./user"
-import type { SessionRow } from "../../../../page/settings/account/sessions/model"
+import type { SessionRow } from "./SessionsTab"
 
 /** The clock the tabs read relative times against: 30 Nov 2026, 12:00 UTC. */
-export const NOW = Date.parse("2026-11-30T12:00:00Z")
+export const NOW = new Date("2026-11-30T12:00:00Z").getTime()
 const DAY = 24 * 60 * 60 * 1000
 
 export const ADA: AccountUser = {

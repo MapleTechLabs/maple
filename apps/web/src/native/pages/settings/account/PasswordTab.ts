@@ -164,7 +164,10 @@ const Loaded = (h: H, model: PasswordModel, user: AccountUser) => {
 						id: "account-new-password",
 						label: "New password",
 						autoComplete: "new-password",
-						invalid: { isInvalid: isTooShort(model), error: `Use at least ${MIN_PASSWORD_LENGTH} characters.` },
+						invalid: {
+							isInvalid: isTooShort(model),
+							error: `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
+						},
 					}),
 					PasswordInput(h, model, {
 						field: "confirm",
@@ -183,9 +186,11 @@ const Loaded = (h: H, model: PasswordModel, user: AccountUser) => {
 						onToggle: Msg.ToggledSignOutOthers(),
 					}),
 					HStack(h, { align: "stretch", justify: "end" }).children(
-						Button(h, { size: "sm", isLoading: model.isSaving, isDisabled: !canSubmit(model, user) }, [
-							hasPassword ? "Change password" : "Set password",
-						]).on("click", Msg.ClickedSubmit()),
+						Button(
+							h,
+							{ size: "sm", isLoading: model.isSaving, isDisabled: !canSubmit(model, user) },
+							[hasPassword ? "Change password" : "Set password"],
+						).on("click", Msg.ClickedSubmit()),
 					),
 				),
 			],

@@ -31,7 +31,11 @@ import type { AccountUser } from "./user"
 
 export const AVATAR_INPUT_ID = "account-avatar-input"
 
-export const NameDraft = Schema.Struct({ userId: Schema.String, firstName: Schema.String, lastName: Schema.String })
+export const NameDraft = Schema.Struct({
+	userId: Schema.String,
+	firstName: Schema.String,
+	lastName: Schema.String,
+})
 export type NameDraft = typeof NameDraft.Type
 
 export const ProfileModel = Schema.Struct({
@@ -109,8 +113,9 @@ export class SetAvatar extends Command.Service<SetAvatar>()("account/SetAvatar",
 	invalidates: () => [AccountUserTag],
 }) {
 	static readonly layer = this.toLayer(({ file }) =>
-		withUser(file === null ? "Couldn't remove profile picture" : "Couldn't update profile picture", (user) =>
-			user.setProfileImage({ file }),
+		withUser(
+			file === null ? "Couldn't remove profile picture" : "Couldn't update profile picture",
+			(user) => user.setProfileImage({ file }),
 		).pipe(
 			settledWith(
 				() => Msg.SetAvatar({ isRemoved: file === null }),
@@ -154,7 +159,9 @@ export const isNameDirty = (model: ProfileModel, user: AccountUser): boolean => 
 
 /** A user has no unique display name to type back, so the primary email is the confirm string. */
 export const isConfirmMatching = (model: ProfileModel, user: AccountUser): boolean =>
-	user.primaryEmail !== null && user.primaryEmail.length > 0 && Str.trim(model.confirmText) === user.primaryEmail
+	user.primaryEmail !== null &&
+	user.primaryEmail.length > 0 &&
+	Str.trim(model.confirmText) === user.primaryEmail
 
 export const ProfileTabDef = Html.component({
 	name: "AccountProfileTab",
@@ -199,7 +206,9 @@ const ProfileSection = (h: H, model: ProfileModel, user: AccountUser) => {
 		[
 			h.div.class("space-y-4 max-w-md").children(
 				Field(h, { state: pictureState }).children(
-					FieldLabel(h, { ids: fieldIds("account-picture"), state: pictureState }).children("Profile picture"),
+					FieldLabel(h, { ids: fieldIds("account-picture"), state: pictureState }).children(
+						"Profile picture",
+					),
 					ImageDropzone(h, {
 						inputId: AVATAR_INPUT_ID,
 						preview: UserAvatar(h, displayName),
@@ -245,7 +254,11 @@ const DeleteSection = (h: H, user: AccountUser) =>
 				DangerZone(h, { id: "account-danger", description: [DANGER_DESCRIPTION] }, [
 					DangerRow(h, {
 						title: "Delete account",
-						description: ["Delete ", user.primaryEmail ?? "your account", " and sign out everywhere."],
+						description: [
+							"Delete ",
+							user.primaryEmail ?? "your account",
+							" and sign out everywhere.",
+						],
 						action: Button(h, { variant: "destructive", size: "sm" }, ["Delete account"]).on(
 							"click",
 							Msg.ClickedDelete(),
@@ -284,7 +297,9 @@ const currentUser = ($: Dollar): AccountUser | null => {
 
 const editName = ($: Dollar, patch: Readonly<{ firstName?: string; lastName?: string }>) => {
 	const user = currentUser($)
-	return user === null ? $.model : $.evolve({ draft: { userId: user.id, ...namesOf($.model, user), ...patch } })
+	return user === null
+		? $.model
+		: $.evolve({ draft: { userId: user.id, ...namesOf($.model, user), ...patch } })
 }
 
 const startAvatar = ($: Dollar, file: File | null) =>
@@ -302,7 +317,11 @@ export const profileTabImpl: Impl = {
 			if (user === null || $.model.isSavingName || !isNameDirty($.model, user)) return $.model
 			const names = namesOf($.model, user)
 			return $.evolve({ isSavingName: true }).run(
-				SaveName.make({ userId: user.id, firstName: Str.trim(names.firstName), lastName: Str.trim(names.lastName) }),
+				SaveName.make({
+					userId: user.id,
+					firstName: Str.trim(names.firstName),
+					lastName: Str.trim(names.lastName),
+				}),
 			)
 		},
 		ClickedDiscardName: ($) => ($.model.isSavingName ? $.model : $.evolve({ draft: null })),
@@ -337,7 +356,8 @@ export const profileTabImpl: Impl = {
 		FailedSetAvatar: ($, { error }) => $.evolve({ isSavingAvatar: false }).run(...failureToasts(error)),
 		ClickedDelete: ($) => $.evolve({ isDeleteOpen: true }),
 		// Closed, the typed confirmation is dropped; held open while the delete runs.
-		ClosedDelete: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false, confirmText: "" })),
+		ClosedDelete: ($) =>
+			$.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false, confirmText: "" }),
 		ChangedConfirmText: ($, { value }) => $.evolve({ confirmText: value }),
 		ClickedConfirmDelete: ($) => {
 			const user = currentUser($)
@@ -368,4 +388,9 @@ export const profileTabImpl: Impl = {
 
 export const ProfileTab = ProfileTabDef.make(profileTabImpl)
 
-export const profileTabLayers = [SaveName.layer, PickAvatar.layer, SetAvatar.layer, DeleteAccount.layer] as const
+export const profileTabLayers = [
+	SaveName.layer,
+	PickAvatar.layer,
+	SetAvatar.layer,
+	DeleteAccount.layer,
+] as const

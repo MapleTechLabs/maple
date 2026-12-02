@@ -12,10 +12,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { IconName } from "@maple/views/ui/icon"
 import { Array as Arr, Effect, Option, Schema } from "effect"
-import {
-	ClerkActionError,
-	type ClerkExternalAccountResource,
-} from "../../../../platform/clerk"
+import { ClerkActionError, type ClerkExternalAccountResource } from "../../../../platform/clerk"
 import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
@@ -75,7 +72,8 @@ const redirectOf = (account: ClerkExternalAccountResource): string | null => {
 
 const started = (provider: ProviderId) =>
 	settledWith(
-		(account: ClerkExternalAccountResource) => Msg.StartedRoundTrip({ provider, url: redirectOf(account) }),
+		(account: ClerkExternalAccountResource) =>
+			Msg.StartedRoundTrip({ provider, url: redirectOf(account) }),
 		(error) => Msg.FailedStart({ error }),
 	)
 
@@ -109,10 +107,13 @@ const withAccount = <A>(
 	)
 
 /** An account that came back unverified runs the provider round trip again. */
-export class ReauthorizeProvider extends Command.Service<ReauthorizeProvider>()("account/ReauthorizeProvider", {
-	args: { provider: ProviderId, accountId: Schema.String },
-	success: Msg,
-}) {
+export class ReauthorizeProvider extends Command.Service<ReauthorizeProvider>()(
+	"account/ReauthorizeProvider",
+	{
+		args: { provider: ProviderId, accountId: Schema.String },
+		success: Msg,
+	},
+) {
 	static readonly layer = this.toLayer(({ provider, accountId }) =>
 		withAccount(accountId, `Couldn't reconnect ${providerOf(provider).label}`, (account) =>
 			account.reauthorize({ redirectUrl: REDIRECT_URL }),
@@ -137,7 +138,12 @@ export class DisconnectProvider extends Command.Service<DisconnectProvider>()("a
 	invalidates: () => [AccountUserTag],
 }) {
 	static readonly layer = this.toLayer(({ accountId, label }) =>
-		withAccount(accountId, `Couldn't disconnect ${label}`, (account) => account.destroy(), withUserReverified).pipe(
+		withAccount(
+			accountId,
+			`Couldn't disconnect ${label}`,
+			(account) => account.destroy(),
+			withUserReverified,
+		).pipe(
 			settledWith(
 				() => Msg.SucceededDisconnect({ label }),
 				(error) => Msg.FailedDisconnect({ error }),
@@ -157,8 +163,15 @@ export const ConnectionsTabDef = Html.component({
 type H = Html.H<ConnectionsMessage>
 type Impl = Parameters<typeof ConnectionsTabDef.make>[0]
 
-const ProviderLine = (h: H, model: ConnectionsModel, user: AccountUser, provider: (typeof PROVIDERS)[number]) => {
-	const account = Option.getOrUndefined(Arr.findFirst(user.externalAccounts, (entry) => entry.provider === provider.id))
+const ProviderLine = (
+	h: H,
+	model: ConnectionsModel,
+	user: AccountUser,
+	provider: (typeof PROVIDERS)[number],
+) => {
+	const account = Option.getOrUndefined(
+		Arr.findFirst(user.externalAccounts, (entry) => entry.provider === provider.id),
+	)
 	const isBusy = model.busy === provider.id
 	const ids = {
 		control: `connection-${provider.id}`,
@@ -171,7 +184,9 @@ const ProviderLine = (h: H, model: ConnectionsModel, user: AccountUser, provider
 		icon: Typography(h, { tone: "muted", as: "div" }).children(Icon(h, provider.icon, { size: 18 })),
 		label: HStack(h, { gap: "1.5", as: "span" }).children(
 			provider.label,
-			account !== undefined && !account.isVerified && Badge(h, { variant: "meta" }).children("Incomplete"),
+			account !== undefined &&
+				!account.isVerified &&
+				Badge(h, { variant: "meta" }).children("Incomplete"),
 		),
 		description: Typography(h, { truncate: true, className: "block" }).children(
 			account === undefined
@@ -190,7 +205,9 @@ const ProviderLine = (h: H, model: ConnectionsModel, user: AccountUser, provider
 						...(account.isVerified
 							? []
 							: [
-									Button(h, { variant: "outline", size: "sm", isDisabled: isBusy }, ["Try again"]).on(
+									Button(h, { variant: "outline", size: "sm", isDisabled: isBusy }, [
+										"Try again",
+									]).on(
 										"click",
 										Msg.ClickedRetry({ provider: provider.id, accountId: account.id }),
 									),
@@ -216,7 +233,11 @@ const Loaded = (h: H, model: ConnectionsModel, user: AccountUser) => {
 				],
 				padded: false,
 			},
-			[h.div.class("divide-y").children(Arr.map(PROVIDERS, (provider) => ProviderLine(h, model, user, provider)))],
+			[
+				h.div
+					.class("divide-y")
+					.children(Arr.map(PROVIDERS, (provider) => ProviderLine(h, model, user, provider))),
+			],
 		),
 		ConfirmDialog(h, {
 			id: "account-disconnect",
@@ -235,14 +256,18 @@ export const connectionsTabImpl: Impl = {
 	init: ($) => $.set(CONNECTIONS_ENTRY),
 	update: {
 		ClickedConnect: ($, { provider }) =>
-			$.model.busy !== null ? $.model : $.evolve({ busy: provider }).run(ConnectProvider.make({ provider })),
+			$.model.busy !== null
+				? $.model
+				: $.evolve({ busy: provider }).run(ConnectProvider.make({ provider })),
 		ClickedRetry: ($, { provider, accountId }) =>
 			$.model.busy !== null
 				? $.model
 				: $.evolve({ busy: provider }).run(ReauthorizeProvider.make({ provider, accountId })),
 		StartedRoundTrip: ($, { provider, url }) =>
 			url === null
-				? $.evolve({ busy: null }).run(...failureToasts(`${providerOf(provider).label} did not return a sign-in URL`))
+				? $.evolve({ busy: null }).run(
+						...failureToasts(`${providerOf(provider).label} did not return a sign-in URL`),
+					)
 				: $.run(FollowRedirect.make({ url })),
 		FailedStart: ($, { error }) => $.evolve({ busy: null }).run(...failureToasts(error)),
 		ClickedDisconnect: ($, { provider, accountId }) =>
@@ -260,7 +285,9 @@ export const connectionsTabImpl: Impl = {
 					)
 		},
 		SucceededDisconnect: ($, { label }) =>
-			$.evolve({ busy: null, removing: null, isRemoveOpen: false }).run(successToast(`${label} disconnected`)),
+			$.evolve({ busy: null, removing: null, isRemoveOpen: false }).run(
+				successToast(`${label} disconnected`),
+			),
 		FailedDisconnect: ($, { error }) => $.evolve({ busy: null }).run(...failureToasts(error)),
 	},
 	view: (h, model) => {

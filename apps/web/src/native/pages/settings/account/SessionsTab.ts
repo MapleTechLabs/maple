@@ -50,7 +50,8 @@ export const SessionList = Schema.Struct({
 export type SessionList = typeof SessionList.Type
 
 /** Clerk leaves an unknown part out as null, undefined or "". */
-const isPresent = (part: string | null | undefined): part is string => Predicate.isNotNullish(part) && part !== ""
+const isPresent = (part: string | null | undefined): part is string =>
+	Predicate.isNotNullish(part) && part !== ""
 
 const describeDevice = (session: ClerkSessionActivityResource): string => {
 	const { browserName, browserVersion, deviceType } = session.latestActivity
@@ -83,8 +84,13 @@ export class ListAccountSessions extends Query.Service<ListAccountSessions>()("m
 	static readonly layer = this.toLayer(() =>
 		Effect.gen(function* () {
 			const currentSessionId = yield* currentClerkSessionId
-			const sessions = yield* withUser("Couldn't load your sessions", (user) => user.getSessions()).pipe(
-				Effect.mapBoth({ onSuccess: (list) => Arr.map(list, toRow), onFailure: (error) => error.message }),
+			const sessions = yield* withUser("Couldn't load your sessions", (user) =>
+				user.getSessions(),
+			).pipe(
+				Effect.mapBoth({
+					onSuccess: (list) => Arr.map(list, toRow),
+					onFailure: (error) => error.message,
+				}),
 			)
 			return { currentSessionId, sessions }
 		}),
@@ -125,12 +131,22 @@ export class RevokeSession extends Command.Service<RevokeSession>()("account/Rev
 					Arr.findFirst(sessions, (session) => session.id === id),
 					{
 						onNone: () =>
-							Promise.reject(new ClerkActionError({ message: "Couldn't sign out that session", cause: undefined })),
+							Promise.reject(
+								new ClerkActionError({
+									message: "Couldn't sign out that session",
+									cause: undefined,
+								}),
+							),
 						onSome: (session) => session.revoke(),
 					},
 				),
 			),
-		).pipe(settledWith(() => Msg.SucceededRevoke(), (error) => Msg.FailedRevoke({ error }))),
+		).pipe(
+			settledWith(
+				() => Msg.SucceededRevoke(),
+				(error) => Msg.FailedRevoke({ error }),
+			),
+		),
 	)
 }
 
@@ -166,7 +182,8 @@ const SessionLine = (h: H, session: SessionRow, isCurrent: boolean, inputs: Inpu
 						text: session.device,
 						className: typographyClass({ size: "xs", weight: "medium" }),
 					}),
-					isCurrent && Badge(h, { variant: "secondary", className: "shrink-0" }).children("This device"),
+					isCurrent &&
+						Badge(h, { variant: "secondary", className: "shrink-0" }).children("This device"),
 				),
 			),
 			TableCell(h, "text-muted-foreground hidden text-xs sm:table-cell").children(session.location),
@@ -180,7 +197,10 @@ const SessionLine = (h: H, session: SessionRow, isCurrent: boolean, inputs: Inpu
 			// Revoking the current session would sign the user out from inside the page; Log out does that.
 			TableCell(h).children(
 				!isCurrent &&
-					Button(h, { variant: "ghost", size: "sm" }, ["Sign out"]).on("click", Msg.ClickedSignOut({ session })),
+					Button(h, { variant: "ghost", size: "sm" }, ["Sign out"]).on(
+						"click",
+						Msg.ClickedSignOut({ session }),
+					),
 			),
 		)
 
@@ -234,7 +254,9 @@ export const sessionsTabImpl: Impl = {
 				{
 					id: "account-sessions",
 					title: "Active sessions",
-					description: ["Devices currently signed in to your account. Sign out any you do not recognise."],
+					description: [
+						"Devices currently signed in to your account. Sign out any you do not recognise.",
+					],
 					padded: !isReady,
 				},
 				[Body(h, h.queries.list, h.props)],
@@ -255,4 +277,8 @@ export const sessionsTabImpl: Impl = {
 
 export const SessionsTab = SessionsTabDef.make(sessionsTabImpl)
 
-export const sessionsTabLayers = [ListAccountSessions.layer, RevokeSession.layer, RetrySessions.layer] as const
+export const sessionsTabLayers = [
+	ListAccountSessions.layer,
+	RevokeSession.layer,
+	RetrySessions.layer,
+] as const

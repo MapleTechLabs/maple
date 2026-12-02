@@ -8,7 +8,14 @@ import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { Dialog } from "@maple/views/kit/Dialog"
-import { DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
+import {
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogPanel,
+	DialogPortal,
+	DialogTitle,
+} from "@maple/views/kit/DialogView"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import * as OtpField from "@maple/views/kit/OtpField"
@@ -86,7 +93,10 @@ export class CreateTotp extends Command.Service<CreateTotp>()("account/CreateTot
 				(totp) =>
 					Msg.CreatedTotp({
 						totp:
-							totp.uri === undefined || totp.uri === "" || totp.secret === undefined || totp.secret === ""
+							totp.uri === undefined ||
+							totp.uri === "" ||
+							totp.secret === undefined ||
+							totp.secret === ""
 								? null
 								: { uri: totp.uri, secret: totp.secret },
 					}),
@@ -165,10 +175,9 @@ const AuthenticatorSection = (h: H, model: TwoFactorModel, user: AccountUser) =>
 						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 							"Your authenticator app is registered for this account.",
 						),
-						Button(h, { variant: "outline", size: "sm", isDisabled: model.isBusy }, ["Remove"]).on(
-							"click",
-							Msg.ClickedRemove(),
-						),
+						Button(h, { variant: "outline", size: "sm", isDisabled: model.isBusy }, [
+							"Remove",
+						]).on("click", Msg.ClickedRemove()),
 					)
 				: Button(h, { size: "sm", className: "self-start", isLoading: model.isBusy }, [
 						Icon(h, "ShieldIcon").attr("data-icon", "inline-start"),
@@ -191,9 +200,16 @@ const BackupSection = (h: H, model: TwoFactorModel, user: AccountUser) =>
 						...(user.backupCodeEnabled && { actions: StatusBadge(h, "active") }),
 					},
 					[
-						Button(h, { variant: "outline", size: "sm", className: "self-start", isLoading: model.isBusy }, [
-							user.backupCodeEnabled ? "Regenerate codes" : "Generate codes",
-						]).on("click", Msg.ClickedRegenerate()),
+						Button(
+							h,
+							{
+								variant: "outline",
+								size: "sm",
+								className: "self-start",
+								isLoading: model.isBusy,
+							},
+							[user.backupCodeEnabled ? "Regenerate codes" : "Generate codes"],
+						).on("click", Msg.ClickedRegenerate()),
 					],
 				),
 			]
@@ -209,12 +225,20 @@ const StepContent = (h: H, model: TwoFactorModel, step: EnrollStep) => {
 	switch (step._tag) {
 		case "Scan":
 			return [
-				Header(h, "Scan this code", "Open your authenticator app and scan the code, or enter the setup key by hand."),
+				Header(
+					h,
+					"Scan this code",
+					"Open your authenticator app and scan the code, or enter the setup key by hand.",
+				),
 				DialogPanel(h, "dialog", ENROLL_ID).children(
 					VStack(h, { gap: "4", align: "center" }).children(
-						h.div
-							.class("rounded-md border border-border bg-background p-3")
-							.children(QrCode(h, { value: step.uri, label: "Two-factor setup QR code", className: "size-44" })),
+						h.div.class("rounded-md border border-border bg-background p-3").children(
+							QrCode(h, {
+								value: step.uri,
+								label: "Two-factor setup QR code",
+								className: "size-44",
+							}),
+						),
 						h.div.class("w-full").children(
 							CopyableField(h, {
 								id: "account-totp-secret",
@@ -241,10 +265,15 @@ const StepContent = (h: H, model: TwoFactorModel, step: EnrollStep) => {
 					}),
 				),
 				DialogFooter(h, "dialog").children(
-					Button(h, { variant: "outline", isDisabled: model.isBusy }, ["Back"]).on("click", Msg.ClickedBack()),
-					Button(h, { isLoading: model.isBusy, isDisabled: OtpField.valueOf(model.code).length < 6 }, [
-						"Verify",
-					]).on("click", Msg.ClickedVerify()),
+					Button(h, { variant: "outline", isDisabled: model.isBusy }, ["Back"]).on(
+						"click",
+						Msg.ClickedBack(),
+					),
+					Button(
+						h,
+						{ isLoading: model.isBusy, isDisabled: OtpField.valueOf(model.code).length < 6 },
+						["Verify"],
+					).on("click", Msg.ClickedVerify()),
 				),
 			]
 		case "Codes":
@@ -256,7 +285,9 @@ const StepContent = (h: H, model: TwoFactorModel, step: EnrollStep) => {
 				),
 				DialogPanel(h, "dialog", ENROLL_ID).children(
 					h.div
-						.class("grid grid-cols-2 gap-1.5 rounded-md border border-border bg-surface-sunken p-3 font-mono text-xs")
+						.class(
+							"grid grid-cols-2 gap-1.5 rounded-md border border-border bg-surface-sunken p-3 font-mono text-xs",
+						)
 						.children(Arr.map(step.codes, (code) => h.span.key(code).children(code))),
 				),
 				DialogFooter(h, "dialog").children(
@@ -297,7 +328,8 @@ const Loaded = (h: H, model: TwoFactorModel, user: AccountUser) =>
 			open: model.isDisableOpen,
 			onClose: Msg.ClosedDisable(),
 			title: "Remove two-factor authentication?",
-			description: "Your account will be protected by your password alone, and your backup codes stop working.",
+			description:
+				"Your account will be protected by your password alone, and your backup codes stop working.",
 			confirmLabel: "Remove two-factor",
 			isPending: model.isBusy,
 			onConfirm: Msg.ClickedConfirmRemove(),
@@ -349,13 +381,17 @@ export const twoFactorTabImpl: Impl = {
 				successToast("Two-factor authentication enabled"),
 			),
 		ClickedSavedCodes: ($) => $.evolve({ isEnrollOpen: false }),
-		ClickedRegenerate: ($) => ($.model.isBusy ? $.model : $.evolve({ isBusy: true }).run(CreateBackupCodes.make({}))),
+		ClickedRegenerate: ($) =>
+			$.model.isBusy ? $.model : $.evolve({ isBusy: true }).run(CreateBackupCodes.make({})),
 		Regenerated: ($, { codes }) => showCodes($, codes).run(successToast("New backup codes generated")),
 		ClickedRemove: ($) => $.evolve({ isDisableOpen: true }),
 		ClosedDisable: ($) => ($.model.isBusy ? $.model : $.evolve({ isDisableOpen: false })),
-		ClickedConfirmRemove: ($) => ($.model.isBusy ? $.model : $.evolve({ isBusy: true }).run(DisableTotp.make({}))),
+		ClickedConfirmRemove: ($) =>
+			$.model.isBusy ? $.model : $.evolve({ isBusy: true }).run(DisableTotp.make({})),
 		Disabled: ($) =>
-			$.evolve({ isBusy: false, isDisableOpen: false }).run(successToast("Two-factor authentication disabled")),
+			$.evolve({ isBusy: false, isDisableOpen: false }).run(
+				successToast("Two-factor authentication disabled"),
+			),
 		Failed: ($, { error }) => $.evolve({ isBusy: false }).run(...failureToasts(error)),
 	},
 	view: (h, model) => {
@@ -366,4 +402,9 @@ export const twoFactorTabImpl: Impl = {
 
 export const TwoFactorTab = TwoFactorTabDef.make(twoFactorTabImpl)
 
-export const twoFactorTabLayers = [CreateTotp.layer, VerifyTotp.layer, CreateBackupCodes.layer, DisableTotp.layer] as const
+export const twoFactorTabLayers = [
+	CreateTotp.layer,
+	VerifyTotp.layer,
+	CreateBackupCodes.layer,
+	DisableTotp.layer,
+] as const

@@ -108,10 +108,15 @@ export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0, isClerk = isC
 		update: {
 			ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 			ClickedTab: ($, { tab }) =>
-				$.run(Navigate.make({ url: hrefOf(AppRoute.Account({ search: { tab } })), isReplace: false })),
+				$.run(
+					Navigate.make({ url: hrefOf(AppRoute.Account({ search: { tab } })), isReplace: false }),
+				),
 			ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		},
-		subscriptions: ($) => [reportRails(ACCOUNT_RAIL), reportBreadcrumbs(accountBreadcrumbs(activeTabOf($.props)))],
+		subscriptions: ($) => [
+			reportRails(ACCOUNT_RAIL),
+			reportBreadcrumbs(accountBreadcrumbs(activeTabOf($.props))),
+		],
 		view: (h, model) => {
 			if (!isClerk) return DashboardPage(h, {}, [])
 			const tab = activeTabOf(h.props)
@@ -132,4 +137,6 @@ export const makeAccountPage = (tabs: AccountTabs, entryNowMs = 0, isClerk = isC
 
 export const AccountPageNoDeps = makeAccountPage(ACCOUNT_TABS)
 
-export const AccountPage = AccountPageNoDeps.pipe(Component.provide([...accountTabsLayers, ...appRequestsLayer]))
+export const AccountPage = AccountPageNoDeps.pipe(
+	Component.provide([...accountTabsLayers, ...appRequestsLayer]),
+)

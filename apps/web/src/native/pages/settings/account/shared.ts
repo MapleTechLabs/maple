@@ -23,7 +23,11 @@ export class ReadAccountUser extends Query.Service<ReadAccountUser>()("maple/Rea
 	static readonly layer = this.toLayer(() => readAccountUser)
 }
 
-export const fieldIds = (id: string): FieldIds => ({ control: id, label: `${id}-label`, error: `${id}-error` })
+export const fieldIds = (id: string): FieldIds => ({
+	control: id,
+	label: `${id}-label`,
+	error: `${id}-error`,
+})
 
 export const stateFor = (value: string, isInvalid = false): FieldState => ({
 	isInvalid,
@@ -74,8 +78,10 @@ export const successToast = (title: string, description = "") =>
 
 /** Clerk's failure text as an error toast; a dismissed re-verification challenge is not an error. */
 export const failureToasts = (error: string) =>
-	error === REVERIFICATION_CANCELLED ? [] : [ShowToast.make({ type: "error", title: error, description: "" })]
+	error === REVERIFICATION_CANCELLED
+		? []
+		: [ShowToast.make({ type: "error", title: error, description: "" })]
 
 /** The user once read; `null` until then, and signed out. */
-export const userOf = (queries: { readonly user: AsyncResult.AsyncResult<AccountUser | null, never> }) =>
+export const userOf = (queries: { readonly user: AsyncResult.AsyncResult<AccountUser | null> }) =>
 	AsyncResult.isSuccess(queries.user) ? queries.user.value : null

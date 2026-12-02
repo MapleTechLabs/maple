@@ -9,7 +9,12 @@ import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import { makeAccountPage } from "./AccountPage"
-import { ConnectionsTabDef, connectionsTabImpl, CONNECTIONS_ENTRY, type ConnectionsModel } from "./ConnectionsTab"
+import {
+	ConnectionsTabDef,
+	connectionsTabImpl,
+	CONNECTIONS_ENTRY,
+	type ConnectionsModel,
+} from "./ConnectionsTab"
 import {
 	type DigestEntry,
 	type Facets,
@@ -28,15 +33,67 @@ import {
 	SaveDigest,
 	ToggleDigest,
 } from "./EmailPreferencesTab"
-import { CreateEmail, EMAILS_ENTRY, EmailsTabDef, emailsTabImpl, type EmailsModel, PrepareVerification, RemoveEmail, SetPrimaryEmail, VerifyEmail } from "./EmailsTab"
+import {
+	CreateEmail,
+	EMAILS_ENTRY,
+	EmailsTabDef,
+	emailsTabImpl,
+	type EmailsModel,
+	PrepareVerification,
+	RemoveEmail,
+	SetPrimaryEmail,
+	VerifyEmail,
+} from "./EmailsTab"
 import type { AccountTab } from "./nav"
-import { CreatePasskey, PASSKEYS_ENTRY, PasskeysTabDef, passkeysTabImpl, type PasskeysModel, ReadPasskeySupport, RemovePasskey, RenamePasskey } from "./PasskeysTab"
-import { PASSWORD_ENTRY, PasswordTabDef, passwordTabImpl, type PasswordModel, UpdatePassword } from "./PasswordTab"
-import { DeleteAccount, PickAvatar, PROFILE_ENTRY, ProfileTabDef, profileTabImpl, type ProfileModel, SaveName, SetAvatar } from "./ProfileTab"
-import { ListAccountSessions, RetrySessions, RevokeSession, SESSIONS_ENTRY, SessionsTabDef, sessionsTabImpl, type SessionList, type SessionsModel } from "./SessionsTab"
+import {
+	CreatePasskey,
+	PASSKEYS_ENTRY,
+	PasskeysTabDef,
+	passkeysTabImpl,
+	type PasskeysModel,
+	ReadPasskeySupport,
+	RemovePasskey,
+	RenamePasskey,
+} from "./PasskeysTab"
+import {
+	PASSWORD_ENTRY,
+	PasswordTabDef,
+	passwordTabImpl,
+	type PasswordModel,
+	UpdatePassword,
+} from "./PasswordTab"
+import {
+	DeleteAccount,
+	PickAvatar,
+	PROFILE_ENTRY,
+	ProfileTabDef,
+	profileTabImpl,
+	type ProfileModel,
+	SaveName,
+	SetAvatar,
+} from "./ProfileTab"
+import {
+	ListAccountSessions,
+	RetrySessions,
+	RevokeSession,
+	SESSIONS_ENTRY,
+	SessionsTabDef,
+	sessionsTabImpl,
+	type SessionList,
+	type SessionsModel,
+} from "./SessionsTab"
 import { ReadAccountUser } from "./shared"
 import { ACCOUNT_TABS, type AccountTabs } from "./tabs"
-import { CreateBackupCodes, CreateTotp, DisableTotp, TWO_FACTOR_ENTRY, TwoFactorTabDef, twoFactorTabImpl, type TwoFactorModel, VerifyTotp } from "./TwoFactorTab"
+import {
+	CreateBackupCodes,
+	CreateTotp,
+	DisableTotp,
+	TWO_FACTOR_ENTRY,
+	TwoFactorTabDef,
+	twoFactorTabImpl,
+	type TwoFactorModel,
+	VerifyTotp,
+} from "./TwoFactorTab"
 import type { AccountUser } from "./user"
 import { ConnectProvider, DisconnectProvider, FollowRedirect, ReauthorizeProvider } from "./ConnectionsTab"
 
@@ -66,7 +123,11 @@ export type AccountAnswers = Readonly<{
 }>
 
 const read = <A, E>(answer: Answer<A, E>) =>
-	answer === undefined ? Effect.never : "ok" in answer ? Effect.succeed(answer.ok) : Effect.fail(answer.failed)
+	answer === undefined
+		? Effect.never
+		: "ok" in answer
+			? Effect.succeed(answer.ok)
+			: Effect.fail(answer.failed)
 
 const pending = <A>(value: A | undefined) => (value === undefined ? Effect.never : Effect.succeed(value))
 
@@ -77,7 +138,9 @@ const fixtureData = (answers: AccountAnswers) =>
 		ListAccountSessions.toLayer(() => read(answers.sessions)),
 		ReadDigestEntry.toLayer(() => pending(answers.entry)),
 		GetDigestSubscription.toLayer(() => read(answers.subscription)),
-		ReadDigestFacets.toLayer(() => Effect.succeed(answers.facets ?? { namespaces: [], environments: [] })),
+		ReadDigestFacets.toLayer(() =>
+			Effect.succeed(answers.facets ?? { namespaces: [], environments: [] }),
+		),
 		Layer.mergeAll(
 			UpdatePassword.toLayer(() => Effect.never),
 			RevokeSession.toLayer(() => Effect.never),
@@ -134,15 +197,27 @@ export const accountFixtureProps = (orgId: string, answers: AccountAnswers) => (
 /** Each tab entered over its seed. */
 export const seededAccountTabs = (seeds: AccountSeeds = {}): AccountTabs => ({
 	...ACCOUNT_TABS,
-	profile: ProfileTabDef.make({ ...profileTabImpl, init: ($) => $.set({ ...PROFILE_ENTRY, ...seeds.profile }) }),
-	password: PasswordTabDef.make({ ...passwordTabImpl, init: ($) => $.set({ ...PASSWORD_ENTRY, ...seeds.password }) }),
+	profile: ProfileTabDef.make({
+		...profileTabImpl,
+		init: ($) => $.set({ ...PROFILE_ENTRY, ...seeds.profile }),
+	}),
+	password: PasswordTabDef.make({
+		...passwordTabImpl,
+		init: ($) => $.set({ ...PASSWORD_ENTRY, ...seeds.password }),
+	}),
 	emails: EmailsTabDef.make({ ...emailsTabImpl, init: ($) => $.set({ ...EMAILS_ENTRY, ...seeds.emails }) }),
-	passkeys: PasskeysTabDef.make({ ...passkeysTabImpl, init: ($) => $.set({ ...PASSKEYS_ENTRY, ...seeds.passkeys }) }),
+	passkeys: PasskeysTabDef.make({
+		...passkeysTabImpl,
+		init: ($) => $.set({ ...PASSKEYS_ENTRY, ...seeds.passkeys }),
+	}),
 	connections: ConnectionsTabDef.make({
 		...connectionsTabImpl,
 		init: ($) => $.set({ ...CONNECTIONS_ENTRY, ...seeds.connections }),
 	}),
-	sessions: SessionsTabDef.make({ ...sessionsTabImpl, init: ($) => $.set({ ...SESSIONS_ENTRY, ...seeds.sessions }) }),
+	sessions: SessionsTabDef.make({
+		...sessionsTabImpl,
+		init: ($) => $.set({ ...SESSIONS_ENTRY, ...seeds.sessions }),
+	}),
 	twoFactor: TwoFactorTabDef.make({
 		...twoFactorTabImpl,
 		init: ($) => $.set({ ...TWO_FACTOR_ENTRY, ...seeds.twoFactor }),

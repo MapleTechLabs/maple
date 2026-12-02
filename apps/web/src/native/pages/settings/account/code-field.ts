@@ -12,7 +12,8 @@ const SLOTS = [0, 1, 2, 3, 4, 5]
 
 export const initCode = (id: string): OtpField.Model => OtpField.init({ id, length: SLOTS.length })
 
-export const isCodeComplete = (model: OtpField.Model): boolean => OtpField.valueOf(model).length === SLOTS.length
+export const isCodeComplete = (model: OtpField.Model): boolean =>
+	OtpField.valueOf(model).length === SLOTS.length
 
 /** The field after an edit, and the focus move it asks for (`focused` once the slot has focus). */
 export const editCode = <M>(model: OtpField.Model, edit: OtpField.OtpEdit, focused: M) => {

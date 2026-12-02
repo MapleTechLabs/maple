@@ -30,7 +30,14 @@ import { ClerkActionError, type ClerkPasskeyResource } from "../../../../platfor
 import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
-import { AccountTextField, AccountUserTag, failureToasts, ReadAccountUser, successToast, userOf } from "./shared"
+import {
+	AccountTextField,
+	AccountUserTag,
+	failureToasts,
+	ReadAccountUser,
+	successToast,
+	userOf,
+} from "./shared"
 import { AccountPasskey, type AccountUser } from "./user"
 
 /** Whether `PublicKeyCredential` is on `window`. */
@@ -101,7 +108,9 @@ export class CreatePasskey extends Command.Service<CreatePasskey>()("account/Cre
 	invalidates: () => [AccountUserTag],
 }) {
 	static readonly layer = this.toLayer(() =>
-		withUserReverified("Couldn't add a passkey", (user) => user.createPasskey()).pipe(outcome("Passkey added")),
+		withUserReverified("Couldn't add a passkey", (user) => user.createPasskey()).pipe(
+			outcome("Passkey added"),
+		),
 	)
 }
 
@@ -111,7 +120,9 @@ export class RenamePasskey extends Command.Service<RenamePasskey>()("account/Ren
 	invalidates: () => [AccountUserTag],
 }) {
 	static readonly layer = this.toLayer(({ id, name }) =>
-		withPasskey(id, "Couldn't rename passkey", (passkey) => passkey.update({ name })).pipe(outcome("Passkey renamed")),
+		withPasskey(id, "Couldn't rename passkey", (passkey) => passkey.update({ name })).pipe(
+			outcome("Passkey renamed"),
+		),
 	)
 }
 
@@ -181,7 +192,13 @@ const PasskeyLine = (h: H, model: PasskeysModel, passkey: AccountPasskey, inputs
 					id: menuId,
 					label: `Actions for ${passkey.name ?? "passkey"}`,
 					entries: [
-						{ _tag: "Item", value: "rename", label: "Rename", icon: "PencilIcon", isDisabled: model.isBusy },
+						{
+							_tag: "Item",
+							value: "rename",
+							label: "Rename",
+							icon: "PencilIcon",
+							isDisabled: model.isBusy,
+						},
 						{
 							_tag: "Item",
 							value: "remove",
@@ -192,7 +209,9 @@ const PasskeyLine = (h: H, model: PasskeysModel, passkey: AccountPasskey, inputs
 						},
 					],
 					onEmit: (event) =>
-						event._tag === "SelectedItem" ? Msg.PickedRowAction({ id: passkey.id, value: event.value }) : undefined,
+						event._tag === "SelectedItem"
+							? Msg.PickedRowAction({ id: passkey.id, value: event.value })
+							: undefined,
 				}),
 			),
 		)
@@ -232,7 +251,9 @@ const Loaded = (h: H, model: PasskeysModel, user: AccountUser, isSupported: bool
 			{
 				id: "account-passkeys",
 				title: "Passkeys",
-				description: ["Sign in with Touch ID, Windows Hello, a phone or a hardware key instead of a password."],
+				description: [
+					"Sign in with Touch ID, Windows Hello, a phone or a hardware key instead of a password.",
+				],
 				padded: !isSupported || user.passkeys.length === 0,
 				actions: AddButton(h, model.isBusy || !isSupported),
 			},
@@ -289,13 +310,18 @@ export const passkeysTabImpl: Impl = {
 						$.model.isBusy
 							? $.model
 							: value === "rename"
-								? $.evolve({ renaming: { id: passkey.id, name: passkey.name ?? "" }, isRenameOpen: true })
+								? $.evolve({
+										renaming: { id: passkey.id, name: passkey.name ?? "" },
+										isRenameOpen: true,
+									})
 								: $.evolve({ removing: passkey, isRemoveOpen: true }),
 				},
 			),
 		ClosedRename: ($) => ($.model.isBusy ? $.model : $.evolve({ isRenameOpen: false })),
 		ChangedName: ($, { value }) =>
-			$.model.renaming === null ? $.model : $.evolve({ renaming: { ...$.model.renaming, name: value } }),
+			$.model.renaming === null
+				? $.model
+				: $.evolve({ renaming: { ...$.model.renaming, name: value } }),
 		SubmittedRename: ($) => {
 			const renaming = $.model.renaming
 			const name = renaming === null ? "" : Str.trim(renaming.name)

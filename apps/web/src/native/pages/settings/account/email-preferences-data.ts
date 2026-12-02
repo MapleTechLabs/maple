@@ -99,12 +99,15 @@ export const DigestTag = Query.Tag("digestSubscription")
 const DIGEST_NOT_FOUND = "@maple/http/errors/DigestNotFoundError"
 
 /** `null`: never subscribed (the 404), so Maple's defaults apply; any other error leaves the preferences unknown. */
-export class GetDigestSubscription extends Query.Service<GetDigestSubscription>()("maple/GetDigestSubscription", {
-	success: Schema.NullOr(DigestSubscriptionResponse),
-	error: LoadFailure,
-	staleTime: "30 seconds",
-	tags: [DigestTag],
-}) {
+export class GetDigestSubscription extends Query.Service<GetDigestSubscription>()(
+	"maple/GetDigestSubscription",
+	{
+		success: Schema.NullOr(DigestSubscriptionResponse),
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [DigestTag],
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
@@ -183,7 +186,9 @@ export const upsertDigest = (enabled: boolean, fields: UpsertFields) =>
 				...(fields.timezone !== undefined && { timezone: fields.timezone }),
 				...(fields.namespaces !== undefined && { namespaces: fields.namespaces }),
 				...(fields.environments !== undefined && { environments: fields.environments }),
-				...(fields.webAnalyticsEnabled !== undefined && { webAnalyticsEnabled: fields.webAnalyticsEnabled }),
+				...(fields.webAnalyticsEnabled !== undefined && {
+					webAnalyticsEnabled: fields.webAnalyticsEnabled,
+				}),
 			}),
 		}),
 	).pipe(Effect.mapError((error) => failureMessage(toLoadFailure(error))))
