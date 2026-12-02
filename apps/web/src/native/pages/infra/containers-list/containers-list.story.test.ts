@@ -60,7 +60,10 @@ const argsOf = (s: Steps, name: string): Record<string, unknown> | undefined => 
 }
 
 /** The pending navigation's URL, resolved. */
-const navigatedTo = (s: { readonly pending: Steps["pending"]; resolve: Steps["resolve"] }): string => {
+const navigatedTo = (s: {
+	readonly pending: Steps["pending"]
+	readonly resolve: (command: typeof Navigate, result: typeof Component.noop) => void
+}): string => {
 	const args = Option.getOrUndefined(
 		Arr.findFirst(s.pending, (pending) => pending.command.name === Navigate.key),
 	)?.command.args
