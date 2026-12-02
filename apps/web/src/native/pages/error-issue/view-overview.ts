@@ -133,9 +133,7 @@ export const ExceptionPanel = (
 const rawStrip = (h: H, stacktrace: string | null): ReadonlyArray<View.Content<IssueMessage>> =>
 	stacktrace === null
 		? []
-		: [
-				DisclosureStrip(h, { label: "Full stack trace", text: stripAnsi(stacktrace) }),
-			]
+		: [DisclosureStrip(h, { label: "Full stack trace", text: stripAnsi(stacktrace) })]
 
 /** Where to start when nothing mapped: the first minified file that did not map to source. */
 const missingMapHint = (h: H, stack: SymbolicatedStack | null): ReadonlyArray<View.Content<IssueMessage>> => {
@@ -304,48 +302,48 @@ export const IssueStats = (
 		isFlush: options.isFlush === true,
 		className: "shrink-0",
 	}).children(
-			...(hasWindow
-				? [
-						StatRailItem(h, {
-							eyebrow: `Events · ${inputs.windowLabel}`,
-							value: h.span
-								.attr("title", formatExactCount(inputs.windowCount))
-								.children(exact(inputs.windowCount)),
-							tone: isSurging ? tone : "neutral",
-							compact: true,
-							subline: trendLine(inputs),
-						}),
-					]
-				: []),
-			StatRailItem(h, {
-				eyebrow: "All time",
-				value: h.span
-					.attr("title", formatExactCount(issue.occurrenceCount))
-					.children(exact(issue.occurrenceCount)),
-				compact: true,
-			}),
-			StatRailItem(h, {
-				eyebrow: "First seen",
-				value: stamp(h, issue.firstSeenAt, inputs),
-				compact: true,
-				valueClassName: "text-xl",
-			}),
-			StatRailItem(h, {
-				eyebrow: "Last seen",
-				value: stamp(h, issue.lastSeenAt, inputs),
-				compact: true,
-				valueClassName: "text-xl",
-				subline:
-					issue.lastRegressedAt !== null && !isFixHeldSince(issue)
-						? Typography(h, { tone: "warning" }).children(
-								"regressed ",
-								stamp(h, issue.lastRegressedAt, inputs),
-							)
-						: issue.snoozeUntil !== null
-							? h.span("snoozed until ", stamp(h, issue.snoozeUntil, inputs))
-							: issue.lastResolvedAt !== null
-								? h.span("fix held since ", stamp(h, issue.lastResolvedAt, inputs))
-								: undefined,
-			}),
+		...(hasWindow
+			? [
+					StatRailItem(h, {
+						eyebrow: `Events · ${inputs.windowLabel}`,
+						value: h.span
+							.attr("title", formatExactCount(inputs.windowCount))
+							.children(exact(inputs.windowCount)),
+						tone: isSurging ? tone : "neutral",
+						compact: true,
+						subline: trendLine(inputs),
+					}),
+				]
+			: []),
+		StatRailItem(h, {
+			eyebrow: "All time",
+			value: h.span
+				.attr("title", formatExactCount(issue.occurrenceCount))
+				.children(exact(issue.occurrenceCount)),
+			compact: true,
+		}),
+		StatRailItem(h, {
+			eyebrow: "First seen",
+			value: stamp(h, issue.firstSeenAt, inputs),
+			compact: true,
+			valueClassName: "text-xl",
+		}),
+		StatRailItem(h, {
+			eyebrow: "Last seen",
+			value: stamp(h, issue.lastSeenAt, inputs),
+			compact: true,
+			valueClassName: "text-xl",
+			subline:
+				issue.lastRegressedAt !== null && !isFixHeldSince(issue)
+					? Typography(h, { tone: "warning" }).children(
+							"regressed ",
+							stamp(h, issue.lastRegressedAt, inputs),
+						)
+					: issue.snoozeUntil !== null
+						? h.span("snoozed until ", stamp(h, issue.snoozeUntil, inputs))
+						: issue.lastResolvedAt !== null
+							? h.span("fix held since ", stamp(h, issue.lastResolvedAt, inputs))
+							: undefined,
+		}),
 	)
 }

@@ -370,7 +370,16 @@ const event = (
 	...fields,
 })
 
-const toActor = (wire: typeof holder, uuid: string) => ({
+type WireActor = Readonly<{
+	type: string
+	user_id: string | null
+	agent_name: string | null
+	model: string | null
+	capabilities: ReadonlyArray<string>
+	last_active_at: string | null
+}>
+
+const toActor = (wire: WireActor, uuid: string) => ({
 	id: uuid,
 	type: wire.type,
 	userId: wire.user_id,
@@ -409,7 +418,7 @@ export const EVENTS = Schema.decodeUnknownSync(ErrorIssueEventsResponse)({
 	],
 })
 
-export const ESCALATIONS = Schema.decodeUnknownSync(IssueEscalationAttemptsResponse)({
+export const ESCALATIONS = Schema.decodeSync(IssueEscalationAttemptsResponse)({
 	attempts: [
 		{
 			id: "0199a00a-0000-7000-8000-000000000001",
@@ -464,7 +473,7 @@ export const NO_PULL_REQUESTS = new ErrorIssuePullRequestsResponse({
 	suggestedRepository: null,
 })
 
-export const VERIFICATIONS = Schema.decodeUnknownSync(ErrorIssueVerificationsResponse)({
+export const VERIFICATIONS = Schema.decodeSync(ErrorIssueVerificationsResponse)({
 	verifications: [
 		{
 			id: "0199a00c-0000-7000-8000-000000000001",
@@ -528,7 +537,7 @@ export const GITHUB_CONNECTED = Schema.decodeUnknownSync(GithubIntegrationStatus
 	repositories: [repository("acme/subscriptions", 1), repository("acme/web", 2)],
 })
 
-export const GITHUB_DISCONNECTED = Schema.decodeUnknownSync(GithubIntegrationStatus)({
+export const GITHUB_DISCONNECTED = Schema.decodeSync(GithubIntegrationStatus)({
 	connected: false,
 	state: "not_connected",
 	accountLogin: null,
@@ -541,7 +550,7 @@ export const GITHUB_DISCONNECTED = Schema.decodeUnknownSync(GithubIntegrationSta
 	repositories: [],
 })
 
-export const VCS_PULL_REQUESTS = Schema.decodeUnknownSync(VcsPullRequestsResponse)({
+export const VCS_PULL_REQUESTS = Schema.decodeSync(VcsPullRequestsResponse)({
 	repository: "acme/subscriptions",
 	pullRequests: [
 		{

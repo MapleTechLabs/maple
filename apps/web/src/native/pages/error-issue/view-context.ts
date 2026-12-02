@@ -69,7 +69,9 @@ export const canRunInvestigations = (view: IssueView): boolean =>
 export const clockOf = (view: IssueView) => ({ nowMs: view.nowMs, timeZone: view.timeZone })
 
 export const linkedInvestigationOf = (view: IssueView): V2Investigation | null =>
-	Option.getOrNull(Option.flatMap(valueOf(view.reads.investigations), (list) => Option.fromNullishOr(list[0])))
+	Option.getOrNull(
+		Option.flatMap(valueOf(view.reads.investigations), (list) => Option.fromNullishOr(list[0])),
+	)
 
 export const eventCountOf = (view: IssueView): number =>
 	Option.match(valueOf(view.reads.events), { onNone: () => 0, onSome: (value) => value.events.length })
@@ -78,9 +80,14 @@ export const escalationsOf = (view: IssueView) =>
 	Option.match(valueOf(view.reads.escalations), { onNone: () => [], onSome: (value) => value.attempts })
 
 export const pullRequestsOf = (view: IssueView) =>
-	Option.match(valueOf(view.reads.pullRequests), { onNone: () => [], onSome: (value) => value.pullRequests })
+	Option.match(valueOf(view.reads.pullRequests), {
+		onNone: () => [],
+		onSome: (value) => value.pullRequests,
+	})
 
 export const latestVerificationOf = (view: IssueView) =>
 	Option.getOrNull(
-		Option.flatMap(valueOf(view.reads.verifications), (value) => Option.fromNullishOr(value.verifications[0])),
+		Option.flatMap(valueOf(view.reads.verifications), (value) =>
+			Option.fromNullishOr(value.verifications[0]),
+		),
 	)

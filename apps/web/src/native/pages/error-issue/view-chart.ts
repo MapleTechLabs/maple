@@ -130,19 +130,16 @@ export const occurrenceChart = (h: H, chart: Chart.Model, inputs: OccurrenceChar
 	const { points, theme } = inputs
 	const peak = Arr.reduce(points, 0, (max, point) => Math.max(max, point.count))
 	const plot = ChartView(h, chart, {
-			points,
-			color: resolveColor(
-				theme,
-				inputs.severity === null ? "--primary" : SEVERITY_TOKEN[inputs.severity],
-			),
-			timeZone: inputs.timeZone,
-			markers: inputs.markers,
-			markerColors: {
-				neutral: resolveColor(theme, "--muted-foreground"),
-				warn: resolveColor(theme, "--severity-warn"),
-				crit: resolveColor(theme, "--severity-error"),
-				label: resolveColor(theme, "--muted-foreground"),
-			},
+		points,
+		color: resolveColor(theme, inputs.severity === null ? "--primary" : SEVERITY_TOKEN[inputs.severity]),
+		timeZone: inputs.timeZone,
+		markers: inputs.markers,
+		markerColors: {
+			neutral: resolveColor(theme, "--muted-foreground"),
+			warn: resolveColor(theme, "--severity-warn"),
+			crit: resolveColor(theme, "--severity-error"),
+			label: resolveColor(theme, "--muted-foreground"),
+		},
 	})
 
 	return PanelChartBody(h).children(

@@ -3,7 +3,7 @@
 import type { AnomalyIncidentDocument } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { SEVERITY_TONE } from "@maple/views/lib/anomaly-display"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Order, String as Str } from "effect"
 import { AnomalyRow } from "../../kit/AnomalyRow"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
@@ -22,12 +22,15 @@ export const RelatedAnomaliesSection = <M>(
 	options: Readonly<{ nowMs: number; timeZone: string }>,
 ): ReadonlyArray<View.Content<M>> => {
 	if (incidents.length === 0) return []
-	const sorted = Arr.sort(incidents, (a, b) =>
-		(a.status === "open") !== (b.status === "open")
-			? a.status === "open"
-				? -1
-				: 1
-			: Str.localeCompare(a.lastTriggeredAt)(b.lastTriggeredAt),
+	const sorted = Arr.sort(
+		incidents,
+		Order.make<AnomalyIncidentDocument>((a, b) =>
+			(a.status === "open") !== (b.status === "open")
+				? a.status === "open"
+					? -1
+					: 1
+				: Str.localeCompare(a.lastTriggeredAt)(b.lastTriggeredAt),
+		),
 	)
 	return [
 		VStack(h, { as: "section", className: "shrink-0 gap-3.5" })
@@ -39,15 +42,13 @@ export const RelatedAnomaliesSection = <M>(
 					hint: countLabel(sorted.length, "detector incident"),
 				}),
 				DividedList(h, { as: "div", className: "overflow-hidden border-border-subtle" }).children(
-					Arr.map(
-						sorted,
-						(incident) =>
-							AnomalyRow(h, {
-								incident,
-								nowMs: options.nowMs,
-								timeZone: options.timeZone,
-								variant: "compact",
-							}),
+					Arr.map(sorted, (incident) =>
+						AnomalyRow(h, {
+							incident,
+							nowMs: options.nowMs,
+							timeZone: options.timeZone,
+							variant: "compact",
+						}),
 					),
 				),
 			),

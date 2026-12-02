@@ -11,6 +11,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import { paragraphs, ROOT_CLASS } from "../../../page/kit/message-response"
 import { type ActorIdentity, resolveActorIdentity } from "../../../page/kit/issue-actor"
+import { ComposerPanel } from "../../kit/ComposerPanel"
 import { IdentityAvatar } from "../../kit/IssueActor"
 import {
 	DOT_CLASS,
@@ -28,8 +29,7 @@ import type { Html } from "@effect/ui/html"
 import { RelativeTime } from "../../kit/RelativeTime"
 import { Button } from "@maple/views/kit/Button"
 import { Badge, Kbd, KbdGroup, SubtleSeparator } from "@maple/views/kit/Display"
-import { EmptyMessage } from "@maple/views/kit/EmptyMessage"
-import { Panel } from "@maple/views/kit/Panel"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
@@ -142,10 +142,7 @@ const authorLabel = (h: H, actor: ActorDocument | null): ReadonlyArray<View.Cont
 				),
 			)
 			.attr("title", !(identity.detail === null) ? identity.detail : undefined)
-			.children(
-				IdentityAvatar(h, identity),
-				identity.name,
-			),
+			.children(IdentityAvatar(h, identity), identity.name),
 	]
 }
 
@@ -261,7 +258,10 @@ export const IssueTimeline = (
 			escalation,
 		})),
 	]
-	const items = Arr.sort(unsorted, (a, b) => Order.Number(toEpochMs(a.createdAt), toEpochMs(b.createdAt)))
+	const items = Arr.sort(
+		unsorted,
+		Order.mapInput(Order.Number, (item: Item) => toEpochMs(item.createdAt)),
+	)
 	if (items.length === 0)
 		return EmptyMessage(h, { dashed: true, className: "py-10" }).children(
 			Typography(h, { size: "sm", tone: "foreground", weight: "medium", as: "p" }).children(
@@ -311,10 +311,7 @@ const participantStrip = (
 			className: typographyClass({ size: "xs", tone: "muted", className: "px-1" }),
 		}).children(
 			HStack(h, { align: "stretch", as: "span", className: "-space-x-1.5" }).children(
-				Arr.map(
-					shown,
-					(identity) => IdentityAvatar(h, identity, "sm", "ring-2 ring-background"),
-				),
+				Arr.map(shown, (identity) => IdentityAvatar(h, identity, "sm", "ring-2 ring-background")),
 			),
 			overflow > 0 ? [Typography(h, { numeric: true }).children(`+${overflow}`)] : [],
 			h.span(
@@ -341,14 +338,7 @@ export const CommentComposer = (
 		return h.div.class(cn("space-y-2", "mt-6")).children(participantStrip(h, options.participants))
 	return h.div.class(cn("space-y-2", "mt-6")).children(
 		participantStrip(h, options.participants),
-		Panel(h, {
-			padded: "sm",
-			className: cn(
-				"flex-row gap-3 overflow-visible",
-				"focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/24",
-				options.isPosting && "opacity-60",
-			),
-		}).children(
+		ComposerPanel(h, { isPosting: options.isPosting }).children(
 			Spaced(h, { space: "2", fill: true }).children(
 				Textarea(h, {
 					id: "comment-input",

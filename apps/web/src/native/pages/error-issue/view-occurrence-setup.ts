@@ -25,6 +25,7 @@ import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { hstackClass } from "@maple/views/ui/stack"
 import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<IssueMessage>
@@ -104,14 +105,16 @@ export const OccurrenceSetupFoot = (
 			HStack(h, { gap: "1", align: "center", as: "span", className: "shrink-0" }).children(
 				hoverCard
 					.trigger(
-						HStack(h, {
-							gap: "1",
-							align: "center",
-							inline: true,
-							as: "span",
-							className:
-								"cursor-help text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground active:text-foreground",
-						}).attr("tabindex", "0"),
+						h.span.attrs({
+							class: hstackClass({
+								gap: "1",
+								align: "center",
+								inline: true,
+								className:
+									"cursor-help text-xs text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground active:text-foreground",
+							}),
+							tabindex: "0",
+						}),
 					)
 					.children(Icon(h, "CircleInfoIcon", { size: 12 }), "How to set it up"),
 				HoverCardPortal(h, hoverCard, "w-80 p-0")?.children(cardContent(h, missing)),

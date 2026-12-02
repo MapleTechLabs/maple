@@ -65,7 +65,9 @@ export const HeaderTitle = (
 			...(issue.regressionCount > 0 && !RESOLVED_STATES.has(issue.workflowState)
 				? [
 						Badge(h, { variant: "warn" }).children(
-							issue.regressionCount === 1 ? "1 regression" : `${issue.regressionCount} regressions`,
+							issue.regressionCount === 1
+								? "1 regression"
+								: `${issue.regressionCount} regressions`,
 						),
 					]
 				: []),
@@ -89,13 +91,15 @@ const WindowControls = (h: H, view: IssueView) =>
 					id: "issue-time-range",
 					label,
 					selectedPreset:
-						view.search.timePreset ?? (view.search.startTime === undefined ? DEFAULT_PRESET : undefined),
+						view.search.timePreset ??
+						(view.search.startTime === undefined ? DEFAULT_PRESET : undefined),
 					presets: PRESET_VALUES,
 				},
 				onEmit: (event) =>
 					TimeRangePickerEvents.match(event, {
 						PickedRange: ({ patch }) => IssueMessage.PickedTimeRange({ patch }),
-						RejectedRange: ({ maxRangeSeconds }) => IssueMessage.RejectedTimeRange({ maxRangeSeconds }),
+						RejectedRange: ({ maxRangeSeconds }) =>
+							IssueMessage.RejectedTimeRange({ maxRangeSeconds }),
 					}),
 			}),
 	})
@@ -108,7 +112,14 @@ export const overflowEntries = (issue: ErrorIssueDocument): ReadonlyArray<MenuEn
 		? [{ _tag: "Item" as const, value: "prompt", label: "Copy agent prompt", icon: "CopyIcon" as const }]
 		: []),
 	...(issue.fingerprintHash
-		? [{ _tag: "Item" as const, value: "fingerprint", label: "Copy fingerprint", icon: "CopyIcon" as const }]
+		? [
+				{
+					_tag: "Item" as const,
+					value: "fingerprint",
+					label: "Copy fingerprint",
+					icon: "CopyIcon" as const,
+				},
+			]
 		: []),
 	{ _tag: "Item", value: "link", label: "Copy link to issue", icon: "LinkIcon" },
 	...(ruleIdOf(issue) === null
@@ -121,7 +132,9 @@ const OverflowMenu = (h: H, issue: ErrorIssueDocument) =>
 		key: "issue-overflow",
 		props: { id: "issue-overflow", align: "end" },
 		onEmit: (event) =>
-			event._tag === "SelectedItem" ? IssueMessage.PickedOverflowItem({ value: event.value }) : undefined,
+			event._tag === "SelectedItem"
+				? IssueMessage.PickedOverflowItem({ value: event.value })
+				: undefined,
 		view: (menu) =>
 			MenuView(h, menu, {
 				entries: overflowEntries(issue),
@@ -129,9 +142,15 @@ const OverflowMenu = (h: H, issue: ErrorIssueDocument) =>
 					h.span.class("contents").children(
 						withTrigger(
 							trigger(
-								Button(h, { variant: "outline", size: "icon-sm", slot: "dropdown-menu-trigger" }, [
-									Icon(h, "DotsVerticalIcon"),
-								]).attr("aria-label", "More issue actions"),
+								Button(
+									h,
+									{
+										variant: "outline",
+										size: "icon-sm",
+										slot: "dropdown-menu-trigger",
+									},
+									[Icon(h, "DotsVerticalIcon")],
+								).attr("aria-label", "More issue actions"),
 							),
 						),
 					),
@@ -192,9 +211,12 @@ export const IssueTabs = (
 						UnderlineTabLabel(h, tab.label),
 						count === undefined || count === 0
 							? null
-							: Typography(h, { size: "xs", weight: "normal", tone: "muted", numeric: true }).children(
-									String(count),
-								),
+							: Typography(h, {
+									size: "xs",
+									weight: "normal",
+									tone: "muted",
+									numeric: true,
+								}).children(String(count)),
 					)
 			},
 		),

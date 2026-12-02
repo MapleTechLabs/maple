@@ -9,6 +9,7 @@ import { hstackClass } from "@maple/views/ui/stack"
 import type { Html } from "@effect/ui/html"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Panel } from "@maple/views/kit/Panel"
+import { styleText } from "@maple/views/kit/style-text"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 
@@ -55,7 +56,7 @@ export const LeaseHud = <M>(
 	}).children(
 		h.div
 			.class("relative shrink-0")
-			.style({ width: `${RING_SIZE}px`, height: `${RING_SIZE}px` })
+			.attr("style", styleText({ width: `${RING_SIZE}px`, height: `${RING_SIZE}px` }))
 			.children(
 				h.svg
 					.attrs({

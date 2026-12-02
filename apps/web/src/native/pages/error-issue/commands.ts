@@ -77,34 +77,41 @@ export class RetrySimilarIssues extends Command.Service<RetrySimilarIssues>()("e
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
-const runWrite = (
-	client: MapleInternalApiClient["Service"],
-	issueId: ErrorIssueId,
-	write: IssueWrite,
-) => {
+/** The written issue's severity, which the success toast names. */
+const written = <E>(write: Effect.Effect<Readonly<{ severity: string | null }>, E>) =>
+	Effect.mapBoth(write, {
+		onSuccess: (issue): Readonly<{ severity: string | null }> => ({ severity: issue.severity }),
+		onFailure: toLoadFailure,
+	})
+
+const runWrite = (client: MapleInternalApiClient["Service"], issueId: ErrorIssueId, write: IssueWrite) => {
 	const params = { issueId }
 	switch (write._tag) {
 		case "Transition":
-			return client.errors.transitionIssue({
-				params,
-				payload: new ErrorIssueTransitionRequest({
-					toState: write.toState,
-					expectedState: write.fromState,
+			return written(
+				client.errors.transitionIssue({
+					params,
+					payload: new ErrorIssueTransitionRequest({
+						toState: write.toState,
+						expectedState: write.fromState,
+					}),
 				}),
-			})
+			)
 		case "Claim":
-			return client.errors.claimIssue({ params, payload: new ErrorIssueClaimRequest({}) })
+			return written(client.errors.claimIssue({ params, payload: new ErrorIssueClaimRequest({}) }))
 		case "Heartbeat":
-			return client.errors.heartbeatIssue({ params })
+			return written(client.errors.heartbeatIssue({ params }))
 		case "Release":
-			return client.errors.releaseIssue({ params, payload: new ErrorIssueReleaseRequest({}) })
+			return written(client.errors.releaseIssue({ params, payload: new ErrorIssueReleaseRequest({}) }))
 		case "SetSeverity":
-			return client.errors.setIssueSeverity({
-				params,
-				payload: new ErrorIssueSetSeverityRequest({ severity: write.severity }),
-			})
+			return written(
+				client.errors.setIssueSeverity({
+					params,
+					payload: new ErrorIssueSetSeverityRequest({ severity: write.severity }),
+				}),
+			)
 		case "Unmerge":
-			return client.errors.unmergeIssue({ params })
+			return written(client.errors.unmergeIssue({ params }))
 	}
 }
 
@@ -119,8 +126,10 @@ export class RunIssueWrite extends Command.Service<RunIssueWrite>()("errorIssue/
 			(client) =>
 				({ issueId, write }) =>
 					Effect.match(runWrite(client, issueId, write), {
-						onSuccess: (issue) => IssueMessage.SucceededIssueWrite({ write, severity: issue.severity }),
-						onFailure: (error) => IssueMessage.FailedIssueWrite({ write, failure: toLoadFailure(error) }),
+						onSuccess: (issue) =>
+							IssueMessage.SucceededIssueWrite({ write, severity: issue.severity }),
+						onFailure: (error) =>
+							IssueMessage.FailedIssueWrite({ write, failure: toLoadFailure(error) }),
 					}),
 		),
 	)
@@ -170,8 +179,10 @@ export class CreateIssueInvestigation extends Command.Service<CreateIssueInvesti
 			(client) =>
 				({ payload }) =>
 					Effect.match(client.investigations.create({ payload }), {
-						onSuccess: (investigation) => IssueMessage.SucceededInvestigate({ id: String(investigation.id) }),
-						onFailure: (error) => IssueMessage.FailedInvestigate({ failure: toLoadFailure(error) }),
+						onSuccess: (investigation) =>
+							IssueMessage.SucceededInvestigate({ id: String(investigation.id) }),
+						onFailure: (error) =>
+							IssueMessage.FailedInvestigate({ failure: toLoadFailure(error) }),
 					}),
 		),
 	)
@@ -210,10 +221,14 @@ export class UnlinkPullRequest extends Command.Service<UnlinkPullRequest>()("err
 			MapleInternalApiClient,
 			(client) =>
 				({ issueId, pullRequestId }) =>
-					Effect.match(client.errors.unlinkIssuePullRequest({ params: { issueId, pullRequestId } }), {
-						onSuccess: () => IssueMessage.SucceededUnlinkPullRequest(),
-						onFailure: (error) => IssueMessage.FailedUnlinkPullRequest({ failure: toLoadFailure(error) }),
-					}),
+					Effect.match(
+						client.errors.unlinkIssuePullRequest({ params: { issueId, pullRequestId } }),
+						{
+							onSuccess: () => IssueMessage.SucceededUnlinkPullRequest(),
+							onFailure: (error) =>
+								IssueMessage.FailedUnlinkPullRequest({ failure: toLoadFailure(error) }),
+						},
+					),
 		),
 	)
 }
@@ -234,7 +249,8 @@ export class CommentOnIssue extends Command.Service<CommentOnIssue>()("errorIssu
 						}),
 						{
 							onSuccess: () => IssueMessage.SucceededComment(),
-							onFailure: (error) => IssueMessage.FailedComment({ failure: toLoadFailure(error) }),
+							onFailure: (error) =>
+								IssueMessage.FailedComment({ failure: toLoadFailure(error) }),
 						},
 					),
 		),
@@ -257,14 +273,21 @@ export class SplitOutFingerprint extends Command.Service<SplitOutFingerprint>()(
 			MapleInternalApiClient,
 			(client) =>
 				({ issueId, fingerprintHash }) =>
-					Effect.match(client.errors.detachIssueFingerprint({ params: { issueId, fingerprintHash } }), {
-						onSuccess: () => IssueMessage.SucceededGroupingWrite({ success: "Split out into its own issue" }),
-						onFailure: (error) =>
-							IssueMessage.FailedGroupingWrite({
-								target: fingerprintHash,
-								message: groupingFailure("Couldn't split out the fingerprint")(error).message,
-							}),
-					}),
+					Effect.match(
+						client.errors.detachIssueFingerprint({ params: { issueId, fingerprintHash } }),
+						{
+							onSuccess: () =>
+								IssueMessage.SucceededGroupingWrite({
+									success: "Split out into its own issue",
+								}),
+							onFailure: (error) =>
+								IssueMessage.FailedGroupingWrite({
+									target: fingerprintHash,
+									message: groupingFailure("Couldn't split out the fingerprint")(error)
+										.message,
+								}),
+						},
+					),
 		),
 	)
 }
@@ -285,7 +308,8 @@ export class MergeSimilarIssue extends Command.Service<MergeSimilarIssue>()("err
 							payload: new ErrorIssueMergeRequest({ sourceIssueIds: [sourceIssueId] }),
 						}),
 						{
-							onSuccess: () => IssueMessage.SucceededGroupingWrite({ success: "Merged into this issue" }),
+							onSuccess: () =>
+								IssueMessage.SucceededGroupingWrite({ success: "Merged into this issue" }),
 							onFailure: (error) =>
 								IssueMessage.FailedGroupingWrite({
 									target: sourceIssueId,

@@ -82,9 +82,7 @@ const attributedRows = (
 			),
 		),
 		...(response.users.length > 0
-			? [
-					DetailRailField(h, { label: "Most hit" }).children(userList(h, response.users, search)),
-				]
+			? [DetailRailField(h, { label: "Most hit" }).children(userList(h, response.users, search))]
 			: []),
 		Typography(h, { size: "2xs", tone: "muted" }).children(
 			"Errors recorded before user tracking carry no user.",

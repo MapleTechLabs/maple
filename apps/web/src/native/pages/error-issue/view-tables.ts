@@ -179,7 +179,7 @@ const occurrenceRow = <M>(
 				? [
 						TableCell(h).children(
 							valueOrEmpty(h, trace.deploymentEnv, () =>
-								Typography(h).children(trace.deploymentEnv),
+								Typography(h, {}).children(trace.deploymentEnv),
 							),
 						),
 					]

@@ -124,14 +124,16 @@ export const PullRequestsPanel = (
 			),
 		}),
 		pullRequests.length === 0
-			? h.div.class("space-y-2 px-4 py-3").children(
-					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-						state.canTriage
-							? "Attach the pull request that fixes this. When it merges, Maple watches for the error to come back and closes this issue if it doesn't."
-							: "No pull request is attached. When the one that fixes this merges, Maple watches for the error to come back and closes this issue if it doesn't.",
-					),
-					DocsLink(h, docsUrl("github"), "GitHub integration docs"),
-				)
+			? h.div
+					.class("space-y-2 px-4 py-3")
+					.children(
+						Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+							state.canTriage
+								? "Attach the pull request that fixes this. When it merges, Maple watches for the error to come back and closes this issue if it doesn't."
+								: "No pull request is attached. When the one that fixes this merges, Maple watches for the error to come back and closes this issue if it doesn't.",
+						),
+						DocsLink(h, docsUrl("github"), "GitHub integration docs"),
+					)
 			: DividedList(h, { as: "ul", bordered: false }).children(
 					Arr.map(pullRequests, (pr) => pullRequestRow(h, pr, state)),
 				),

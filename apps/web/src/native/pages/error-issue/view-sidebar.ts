@@ -78,9 +78,11 @@ const SEVERITY_ENTRIES: ReadonlyArray<SelectEntry> = [
 	{ _tag: "Item", item: { value: "none", label: "Not set" } },
 ]
 
-const withIcon = (h: H, mark: View.Content<IssueMessage>, label: string): ReadonlyArray<View.Content<IssueMessage>> => [
-	HStack(h, { gap: "2", as: "span" }).children(mark, label),
-]
+const withIcon = (
+	h: H,
+	mark: View.Content<IssueMessage>,
+	label: string,
+): ReadonlyArray<View.Content<IssueMessage>> => [HStack(h, { gap: "2", as: "span" }).children(mark, label)]
 
 const BUSY_PRIORITY: ReadonlyArray<Busy> = ["state", "severity", "heartbeat", "release", "claim", "unmerge"]
 
@@ -135,9 +137,14 @@ const SeveritySelect = (h: H, view: IssueView, current: IssueSeverity | null) =>
 					isDisabled: sidebarBusy(view.model.busy) === "severity",
 					renderValue: (value) => {
 						const severity = severityOf(value)
-						return withIcon(h, SeverityDot(h, severity), severity === null ? "Not set" : SEVERITY_LABEL[severity])
+						return withIcon(
+							h,
+							SeverityDot(h, severity),
+							severity === null ? "Not set" : SEVERITY_LABEL[severity],
+						)
 					},
-					renderItem: (option) => withIcon(h, SeverityDot(h, severityOf(option.value)), option.label),
+					renderItem: (option) =>
+						withIcon(h, SeverityDot(h, severityOf(option.value)), option.label),
 				}),
 			),
 	})
@@ -252,7 +259,13 @@ const LeaseGroup = (h: H, view: IssueView, issue: ErrorIssueDocument, canClaim: 
 			? Gated(h, view, (isDisabled) =>
 					Button(
 						h,
-						{ size: "xs", variant: "outline", className: "-mr-0.5", isDisabled, isLoading: busy === "claim" },
+						{
+							size: "xs",
+							variant: "outline",
+							className: "-mr-0.5",
+							isDisabled,
+							isLoading: busy === "claim",
+						},
 						["Claim"],
 					).on("click", IssueMessage.ClickedClaim()),
 				)
@@ -276,7 +289,11 @@ export const IssueSidebar = (
 			DetailRailRow(h, { label: "Status" }).children(
 				canTriage
 					? StateSelect(h, view, issue.workflowState)
-					: readValue(h, WorkflowRingIcon(h, issue.workflowState, 12), WORKFLOW_LABEL[issue.workflowState]),
+					: readValue(
+							h,
+							WorkflowRingIcon(h, issue.workflowState, 12),
+							WORKFLOW_LABEL[issue.workflowState],
+						),
 			),
 			DetailRailRow(h, {
 				label: "Severity",
@@ -297,7 +314,12 @@ export const IssueSidebar = (
 		),
 		DetailRailGroup(h, "Scope").children(
 			DetailRailField(h, { label: "Service", title: issue.serviceName }).children(
-				ServiceLabel(h, { serviceName: issue.serviceName, dot: "sm", size: "sm", tone: "foreground" }),
+				ServiceLabel(h, {
+					serviceName: issue.serviceName,
+					dot: "sm",
+					size: "sm",
+					tone: "foreground",
+				}),
 			),
 			DetailRailField(h, {
 				label: "Environment",
@@ -308,7 +330,10 @@ export const IssueSidebar = (
 				),
 			}).children(environmentValue(h, environments, windowCount)),
 			issue.resolvedVersions.length > 0 &&
-				DetailRailRow(h, { label: "Resolved in", title: Arr.join(issue.resolvedVersions, ", ") }).children(
+				DetailRailRow(h, {
+					label: "Resolved in",
+					title: Arr.join(issue.resolvedVersions, ", "),
+				}).children(
 					Typography(h, { size: "xs", tone: "foreground", mono: true, truncate: true }).children(
 						Arr.join(issue.resolvedVersions, ", "),
 					),
