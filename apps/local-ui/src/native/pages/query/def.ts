@@ -15,11 +15,15 @@ import { localFailure } from "../../../data/local-query"
 import { LocalQueryCache } from "../../../data/query-cache"
 import { describeQueryError, parseTables, TABLES_SQL, toCsv, toJson } from "../../../lib/query-console"
 import { withParams } from "../../../page/contract"
-import { LocalTable, ResultRow } from "../../../page/query/model"
 import { queryOf } from "../../../route"
 import { NativePageProps } from "../../context"
 
-export { LocalTable, ResultRow }
+export const LocalTable = Schema.Struct({ name: Schema.String, totalRows: Schema.NullOr(Schema.Number) })
+export type LocalTable = typeof LocalTable.Type
+
+/** One `/local/query` row as the server sent it. */
+export const ResultRow = Schema.Record(Schema.String, Schema.Unknown)
+export type ResultRow = typeof ResultRow.Type
 
 export const RunTarget = Schema.Struct({ id: Schema.Number, sql: Schema.String })
 export type RunTarget = typeof RunTarget.Type
