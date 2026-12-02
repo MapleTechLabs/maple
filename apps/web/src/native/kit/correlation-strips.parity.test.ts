@@ -6,7 +6,7 @@ import * as FoldkitChart from "@maple/views/charts/chart"
 import * as FoldkitInfraChart from "@maple/views/charts/infra-metric-chart"
 import { MountLinkedCursor } from "@maple/views/charts/linked-cursor"
 import { effectUiHtml, parityDifference } from "@maple/views/parity/render"
-import { Option, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import { correlationStrips, type StripSeries as FoldkitStrip } from "../../page/infra/kit/correlation-strips"
@@ -37,7 +37,7 @@ const STRIPS: ReadonlyArray<Base> = [
 		label: "p99 latency",
 		source: "from spans",
 		unit: "milliseconds",
-		rows: BUCKETS.map((b, i) => ({ bucket: b, attributeValue: "", value: 100 + i })),
+		rows: Arr.map(BUCKETS, (b, i) => ({ bucket: b, attributeValue: "", value: 100 + i })),
 	},
 	{
 		id: "cpu",
@@ -45,7 +45,7 @@ const STRIPS: ReadonlyArray<Base> = [
 		source: "worst pod · api",
 		unit: "percent",
 		showThreshold: true,
-		rows: BUCKETS.map((b, i) => ({ bucket: b, attributeValue: "", value: 0.4 + i / 100 })),
+		rows: Arr.map(BUCKETS, (b, i) => ({ bucket: b, attributeValue: "", value: 0.4 + i / 100 })),
 	},
 	{
 		id: "split",
@@ -54,7 +54,7 @@ const STRIPS: ReadonlyArray<Base> = [
 		unit: "rate",
 		stacked: true,
 		colors: { "5xx": "--severity-error" },
-		rows: BUCKETS.flatMap((b, i) => [
+		rows: Arr.flatMap(BUCKETS, (b, i) => [
 			{ bucket: b, attributeValue: "2xx", value: 20 + i },
 			{ bucket: b, attributeValue: "5xx", value: i % 3 },
 		]),
@@ -82,13 +82,13 @@ type Case = Readonly<{
 const ignore = () => null
 
 const foldkitView = (h: HtmlBuilder<unknown>, c: Case) => {
-	const charts: Record<string, FoldkitChart.Model> = Object.fromEntries(
-		STRIPS.map((s) => [
+	const charts: Record<string, FoldkitChart.Model> = Rec.fromEntries(
+		Arr.map(STRIPS, (s) => [
 			stripChartId(s),
 			{ ...FoldkitChart.init(), plot: c.plot === true ? Option.some(PLOT) : Option.none() },
 		]),
 	)
-	const strips: ReadonlyArray<FoldkitStrip> = STRIPS.map((s) =>
+	const strips: ReadonlyArray<FoldkitStrip> = Arr.map(STRIPS, (s) =>
 		c.withSummary === true ? { ...s, summary: [h.span([], ["peak ", s.label])] } : s,
 	)
 	return correlationStrips(h, {
@@ -121,8 +121,8 @@ describe("correlation strips parity", () => {
 		["deploys before the plot reports", { deploys: true }],
 		["deploys over the reported plot", { deploys: true, plot: true }],
 	] as const)("%s", async (_, c: Case) => {
-		const charts = Object.fromEntries(
-			STRIPS.map((s) => [
+		const charts = Rec.fromEntries(
+			Arr.map(STRIPS, (s) => [
 				stripChartId(s),
 				{ ...FoldkitChart.init(), plot: c.plot === true ? Option.some(PLOT) : Option.none() },
 			]),
@@ -132,7 +132,7 @@ describe("correlation strips parity", () => {
 				(h) => foldkitView(h, c),
 				(h) =>
 					CorrelationStrips(h, {
-						strips: STRIPS.map((s) =>
+						strips: Arr.map(STRIPS, (s) =>
 							c.withSummary === true
 								? { ...s, summary: [h.span.children("peak ", s.label)] }
 								: s,
@@ -151,8 +151,8 @@ describe("correlation strips parity", () => {
 	})
 
 	it("draws the deploy labels once, above the strips, and a dash through each plotted strip", async () => {
-		const charts = Object.fromEntries(
-			STRIPS.map((s) => [stripChartId(s), { ...FoldkitChart.init(), plot: Option.some(PLOT) }]),
+		const charts = Rec.fromEntries(
+			Arr.map(STRIPS, (s) => [stripChartId(s), { ...FoldkitChart.init(), plot: Option.some(PLOT) }]),
 		)
 		const html = await effectUiHtml((h) =>
 			CorrelationStrips(h, {
@@ -168,8 +168,8 @@ describe("correlation strips parity", () => {
 		)
 		const layout = markerLayout(DEPLOYS, PLOT)
 		expect(layout.groups.length).toBeGreaterThan(0)
-		expect(html.split("data-commit-marker-label").length - 1).toBe(layout.groups.length)
+		expect(Str.split(html, "data-commit-marker-label").length - 1).toBe(layout.groups.length)
 		// Three plotted strips (the empty one draws its empty state), each with every deploy's dash.
-		expect(html.split("data-commit-marker-dash").length - 1).toBe(3 * DEPLOYS.length)
+		expect(Str.split(html, "data-commit-marker-dash").length - 1).toBe(3 * DEPLOYS.length)
 	})
 })
