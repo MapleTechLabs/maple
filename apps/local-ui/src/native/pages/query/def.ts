@@ -72,10 +72,11 @@ export class ReadQueryTables extends Query.Service<ReadQueryTables>()("local/Rea
 			HttpClient.HttpClient,
 			(http) =>
 				({ apiBase }: { readonly apiBase: string }) =>
-					Effect.map(executeLocalQuery(TABLES_SQL, apiBase), parseTables).pipe(
-						Effect.mapError((error) =>
-							localFailure({ message: describeQueryError(error).detail }),
-						),
+					executeLocalQuery(TABLES_SQL, apiBase).pipe(
+						Effect.mapBoth({
+							onSuccess: parseTables,
+							onFailure: (error) => localFailure({ message: describeQueryError(error).detail }),
+						}),
 						Effect.provideService(HttpClient.HttpClient, http),
 					),
 		),
