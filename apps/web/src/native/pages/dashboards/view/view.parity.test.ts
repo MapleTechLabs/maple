@@ -8,13 +8,8 @@ import { VIEW_ORG, VIEW_STATES } from "../view-states"
 import { seedOf, viewFixtureLayer, viewFixtureProps } from "./fixtures"
 import { seededViewPage } from "./ViewPage"
 
-/** States whose pieces are not ported yet; each slice moves its states into the held list. */
-const PENDING = new Set([
-	"picker",
-])
-
 describe("dashboard view parity", () => {
-	it.each(VIEW_STATES.filter(([name]) => !PENDING.has(name)))("draws %s", async (name, c) => {
+	it.each(VIEW_STATES)("draws %s", async (name, c) => {
 		const html = await componentHtml(seededViewPage(seedOf(c)), viewFixtureProps(VIEW_ORG, c), viewFixtureLayer(c))
 		await expect(html).toMatchFileSnapshot(`../__parity__/view-${name}.html`)
 	})

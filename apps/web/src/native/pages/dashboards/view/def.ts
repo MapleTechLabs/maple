@@ -4,6 +4,7 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "@effect/ui/html"
+import * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { KeyedSchema } from "@maple/views/data/keyed"
@@ -67,6 +68,10 @@ export const ViewModel = Schema.Struct({
 	variableDrafts: Schema.Record(Schema.String, Schema.String),
 	/** The widget picker, and which grid its next widget lands in (a group's own "+"). */
 	isPickerOpen: Schema.Boolean,
+	/** The picker's section tab; the choice outlives a close. */
+	pickerTab: Schema.String,
+	/** The picker's chart thumbnails' interaction state, by slot. */
+	pickerCharts: Schema.Record(Schema.String, Chart.Model),
 	pickerTarget: Schema.NullOr(SectionTarget),
 	/** The group (or tab) title being renamed, and its draft. */
 	rename: Schema.NullOr(
@@ -116,6 +121,8 @@ export const entryModel: ViewModel = {
 	variableOptions: {},
 	variableDrafts: {},
 	isPickerOpen: false,
+	pickerTab: "all",
+	pickerCharts: {},
 	pickerTarget: null,
 	rename: null,
 	pendingSectionDelete: null,

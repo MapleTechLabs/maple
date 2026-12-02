@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's messages, and the Commands and Mounts that only touch the browser. */
 import { Command, Mount, UiSchema } from "@effect/ui"
+import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
 import { WriteSync } from "../../../../page/dashboards/kit/store"
 import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
@@ -80,6 +81,11 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClosedEmbedDialog: {},
 	PickedEmbedTab: { value: Schema.String },
 	ClickedMakePublic: {},
+	ClosedPicker: {},
+	PickedPickerTab: { value: Schema.String },
+	ClickedWidgetPreset: { presetId: Schema.String },
+	ClickedChartStyle: { chartId: Schema.String },
+	GotPickerChartMessage: { slot: Schema.String, message: Chart.Message },
 	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
 	/** Export JSON's download: `error` is why it could not be written. */
 	CompletedExport: { error: Schema.NullOr(Schema.String) },

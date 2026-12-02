@@ -13,7 +13,9 @@ import type { DashboardSearch } from "../../../../route/search"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { documentOf, type ViewDef, writeGateOf } from "./def"
 import { isSameTimeRange, viewerTimeRangeOf } from "./plan"
+import * as Chart from "@maple/views/charts/chart"
 import {
+	AddBoardWidget,
 	AutoLayoutBoard,
 	CloneBoardWidget,
 	DismissBoardImportReport,
@@ -240,4 +242,38 @@ export const writeUpdate = {
 		}),
 	CompletedExport: ($: $, { error }: { readonly error: string | null }) =>
 		error === null ? $.model : $.run(errorToast("Couldn't export dashboard", error)),
+}
+
+/**
+ * The dialog closes on the add, and an add from view mode carries the board into edit mode with
+ * the viewer's controls.
+ */
+const addPicked = ($: $, pick: { readonly presetId: string | null; readonly chartId: string | null }) => {
+	const closed = $.evolve({ isPickerOpen: false, pickerTarget: null })
+	const gate = gateOf($)
+	if (gate.isWriteBlocked)
+		return closed.run(
+			errorToast(
+				"Dashboard editing is unavailable right now",
+				"Reconnect to the dashboard store, then add the widget again.",
+			),
+		)
+	const add = AddBoardWidget.make({ ...targetOf($), ...pick, target: $.model.pickerTarget })
+	return gate.isEditing ? closed.run(add) : closed.run(add, navigate(editModeHref($)))
+}
+
+export const pickerUpdate = {
+	ClickedAddWidget: ($: $) => $.evolve({ isPickerOpen: true, pickerTarget: null }),
+	ClosedPicker: ($: $) => $.evolve({ isPickerOpen: false, pickerTarget: null }),
+	PickedPickerTab: ($: $, { value }: { readonly value: string }) => $.evolve({ pickerTab: value }),
+	ClickedWidgetPreset: ($: $, { presetId }: { readonly presetId: string }) =>
+		addPicked($, { presetId, chartId: null }),
+	ClickedChartStyle: ($: $, { chartId }: { readonly chartId: string }) => addPicked($, { presetId: null, chartId }),
+	GotPickerChartMessage: ($: $, { slot, message }: { readonly slot: string; readonly message: Chart.Message }) =>
+		$.evolve({
+			pickerCharts: {
+				...$.model.pickerCharts,
+				[slot]: Chart.update($.model.pickerCharts[slot] ?? Chart.init(), message).model,
+			},
+		}),
 }

@@ -35,6 +35,7 @@ import {
 } from "./def"
 import { ReadViewClock, ReloadViewPage, ViewMessage } from "./messages"
 import { ShareDialog } from "./view-share"
+import { WidgetPicker } from "./view-picker"
 import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
 import { viewerTimeRangeOf, gateOf, planContextOf, slotOf, sparkGateOf, timeRangeOf, windowOf } from "./plan"
 import { VariableSelects } from "./view-variables"
@@ -271,6 +272,15 @@ const view: Impl["view"] = (h, model) => {
 					},
 			body,
 		),
+		document !== null &&
+			WidgetPicker(h, {
+				open: model.isPickerOpen,
+				tab: model.pickerTab,
+				charts: model.pickerCharts,
+				themeColors: AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null,
+				chartRuntime: chartRuntimeOf(queries),
+				nowMs: model.nowMs,
+			}),
 		document !== null &&
 			TagEditor(h, {
 				key: `dashboard-view-tag-editor-${model.tagEditorOpening}`,

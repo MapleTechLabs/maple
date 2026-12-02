@@ -157,6 +157,7 @@ export const seedOf = (c: ViewCase): Partial<ViewModel> => ({
 	isMoreMenuInitiallyOpen: c.isMoreMenuOpen === true,
 	isTagEditorOpen: c.isTagEditorOpen === true,
 	isShareOpen: c.isShareOpen === true,
+	isPickerOpen: c.isPickerOpen === true,
 	shareOrigin: c.isShareOpen === true ? "https://app.maple.dev" : "",
 })
 

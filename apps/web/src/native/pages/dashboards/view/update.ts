@@ -8,7 +8,7 @@ import { slotOf } from "./plan"
 import { sectionUpdate } from "./update-sections"
 import { shareUpdate } from "./update-share"
 import { variableUpdate } from "./update-variables"
-import { writeUpdate } from "./update-writes"
+import { pickerUpdate, writeUpdate } from "./update-writes"
 
 type Impl = Parameters<typeof ViewDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
@@ -59,9 +59,9 @@ export const update: Impl["update"] = {
 	...variableUpdate,
 	...sectionUpdate,
 	...shareUpdate,
+	...pickerUpdate,
 	// The variables manager arrives with its slice.
 	ClickedManageVariables: ($) => $.model,
-	// The picker and the layout commit arrive with their slices.
-	ClickedAddWidget: ($) => $.model,
+	// The layout commit arrives with its slice.
 	CompletedLayoutWrite: ($, { result }) => writeUpdate.CompletedWrite($, { result }),
 }
