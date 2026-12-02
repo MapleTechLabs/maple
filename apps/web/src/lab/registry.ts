@@ -30,10 +30,18 @@ export interface LabEntry {
 
 export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	{
-		path: "/lab/infra",
-		title: "Infrastructure",
+		path: "/lab/infra-vercel-project",
+		title: "Infra Vercel project",
 		description:
-			"The Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed. The overview is `/lab/infra-overview`.",
+			"One Vercel project (Effect UI) inside the real shell over fixture reads: every tab (traffic, functions, builds, real users, AI Gateway), each section loaded, empty, failing and with its drain off, a breakdown narrowed by status or a row, a route picked, an unknown project, a custom range, charts or reads loading, the status failing and loading (`?item=`); `data=worst` gives the project a long name.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-vercel",
+		title: "Infra Vercel",
+		description:
+			"The Vercel list (Effect UI) inside the real shell over fixture projects: loaded, scoped to a health, searched, searched empty, traces only, panels failing or empty, a custom range, no data yet, charts or reads loading, projects failing or loading, not connected, the status failing and loading (`?item=`); `data=worst` gives the team and projects long names.",
 		kind: "lab",
 		session: "none",
 	},
