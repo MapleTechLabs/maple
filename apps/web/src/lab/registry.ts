@@ -712,7 +712,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/agent-tool",
 		title: "Agent tool",
 		description:
-			"One `/agent-sessions/tools/$tool` page and its error modal over the synthetic week's failure groups, at four widths.",
+			"One `/agent-sessions/tools/$tool` page (Effect UI) and its error modal in the real shell, over the synthetic week's failure groups: loaded, errors failed, sessions failed, loading and failed. Pick one with ?item=; a row opens its group.",
 		kind: "lab",
 		session: "none",
 	},

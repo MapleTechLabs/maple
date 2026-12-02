@@ -9,6 +9,11 @@ import { scoresWindow } from "./evals-data"
 import { toolSelection } from "../../../page/kit/tools/model"
 import { toolBreakdownsRead, toolTotalsRead } from "../../queries/agent-tools"
 import { ToolsProps } from "./tools/messages"
+import { toolCurrentTotalsRead, toolErrorsRead } from "../../queries/agent-tool"
+import { errorTrendBucket } from "../../../page/kit/tools/tool-error-display"
+import { ToolProps } from "./tool/messages"
+import { selectionOf, ToolPage } from "./tool/ToolPage"
+import { rangeOf } from "./tool/ToolView"
 import { ToolsPage } from "./tools/ToolsPage"
 import { AGENT_SESSIONS_CRUMB, DEFAULT_AGENT_PRESET, EVALS_CRUMB, type TimeSearch } from "./Parts"
 
@@ -76,3 +81,29 @@ export const agentToolsPageSpec: NativePageSpec<"AgentSessionTools", ToolsProps>
 
 /** `/agent-sessions/tools`: one instance per org; search changes arrive as props. */
 export const toolsPage = defineNativePage("AgentSessionTools", ToolsPage, agentToolsPageSpec)
+
+export const agentToolPageSpec: NativePageSpec<"AgentSessionTool", ToolProps> = {
+	routes: ["AgentSessionTool"],
+	propsSchema: ToolProps,
+	props: (route, envelope) => ({ toolName: route.toolName, search: route.search, ...envelope }),
+	breadcrumbs: [AGENT_SESSIONS_CRUMB, { label: "Tools", href: "/agent-sessions/tools" }],
+	// A link warms the header's totals and the Errors table.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const window = linkWindow(route.search, timeZone, nowMs)
+		const props = { toolName: route.toolName, search: route.search, ...envelope }
+		const selection = selectionOf(props, window)
+		const range = rangeOf(window)
+		return [
+			toolCurrentTotalsRead.preload({ orgId, selection }),
+			toolErrorsRead.preload({
+				orgId,
+				selection,
+				bucketSeconds: errorTrendBucket(range.startMs, range.endMs).seconds,
+			}),
+		]
+	},
+}
+
+/** `/agent-sessions/tools/$tool`: one instance across tools; route changes arrive as props. */
+export const toolPage = defineNativePage("AgentSessionTool", ToolPage, agentToolPageSpec)
