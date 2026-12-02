@@ -6,7 +6,7 @@ import {
 	DURATION_SECONDS,
 	generateBenchGraph,
 } from "../../fixtures/service-map-bench-fixture"
-import { effectUiHtml, parityDifference } from "../../parity/render"
+import { effectUiHtml, foldkitHtml, parityDifference } from "../../parity/render"
 import { computeNodePositions, DEFAULT_LAYOUT_CONFIG } from "../../service-map/graph/service-map-utils"
 import { buildSourceGraph } from "../../service-map/map/graph"
 import { serviceMapLoading } from "../../service-map/map/loading"
@@ -149,6 +149,32 @@ describe("service map kit parity", () => {
 		).toBeNull()
 	})
 
+	const foldkitPanelHtml = (selected: "service" | "infrastructure" | null) => {
+		const map = step(revealed, ServiceMap.Message.ClickedNode({ nodeId: firstService }))
+		return foldkitHtml((h) =>
+			servicePanel(h, {
+				serviceId: firstService,
+				map,
+				overviews: bench.overviews,
+				edges: bench.edges,
+				dbEdges: bench.dbEdges,
+				platform: undefined,
+				durationSeconds: DURATION_SECONDS,
+				serviceHref: (service: string) => `/services/${service}`,
+				tracesHref: `/traces?services=${firstService}`,
+				toMapMessage: (message: ServiceMap.Message) => message,
+				...(selected !== null && {
+					infrastructure: {
+						tabs: Tabs.init({ idBase: 60, values: ["service", "infrastructure"], selected }),
+						toTabsMessage: () => ServiceMap.Message.ClickedPane(),
+						count: 2,
+						content: () => [h.p([], ["infra"])],
+					},
+				}),
+			}),
+		)
+	}
+
 	const panelOf = (selected: "service" | "infrastructure" | null) => {
 		const map = step(revealed, ServiceMap.Message.ClickedNode({ nodeId: firstService }))
 		const common = {
@@ -197,4 +223,9 @@ describe("service map kit parity", () => {
 			expect(await panelOf(selected)).toBeNull()
 		},
 	)
+
+	// The Foldkit panel's HTML, kept as the baseline once its last user (Maple Local) moved off it.
+	it.each([null, "service", "infrastructure"] as const)("freezes the Foldkit service panel (%s)", async (selected) => {
+		await expect(await foldkitPanelHtml(selected)).toMatchFileSnapshot(`__parity__/service-panel-${selected ?? "none"}.html`)
+	})
 })
