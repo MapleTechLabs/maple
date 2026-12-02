@@ -50,6 +50,42 @@ needed.
     - Kit: the attributes, filters and logs stream family (K9) is in progress.
     - F2 (session as root-shared state). F6 (lab shell in the app frame) is merged.
 
+## Maple Local lane (branch `eui/p-local`, plan 2026-12-02)
+
+Survey: `apps/local-ui` is a Foldkit root (`main.ts`, `update.ts`, `view.ts`) with a page registry
+(`src/page/registry.ts`, 12 routes, each a Foldkit submodel), its own frame (`src/shell`) and kit
+(`src/page/kit`: page shell, toolbar, empty state, connect guide). `src/native/` holds only the logs
+baselines. Its data is `/local/query` behind `LogSourceLocal` and `TraceSourceLocal` (`src/data`);
+everything else reads `/local/*` through `LocalQueryCache`. It does not depend on `@effect/ui` yet.
+
+Infrastructure first: a Local island (`src/native/island.ts`), the web island cut down to what
+Local needs (no org, preloads, revive, top bar, rails, toasts): an Effect UI root on a Foldkit
+Mount, props as JSON on the element, `PageOutMessage`s back to the root through an Outbox, and the
+root's `Resources` (log and trace sources, HTTP client, query cache) provided to the page.
+
+Per page, shared in `packages/views` or Local's own port:
+
+| Local page                                               | Dashboard page                                           | Decision                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| logs                                                     | `native/pages/logs` (composes `@maple/views/logs`)       | Shared already: the rail, volume, chips, stream and sheet components read `LogSource`. Local composes them in its frame.                                                                                                                                                                          |
+| trace-detail                                             | `native/pages/traces/TracePage`                          | Local port on the shared trace kit (`kit/traces`: waterfall, timeline, span panel) over `TraceSource`. The dashboard frame (alerts, AI, infra tabs) stays in web.                                                                                                                                 |
+| traces                                                   | `native/pages/traces/TracesListPage`                     | Local port: the dashboard list reads web-only warehouse reads and saved views; a shared `TraceListSource` is a follow-up.                                                                                                                                                                         |
+| service-map                                              | `native/pages/service-map`                               | Local port on `kit/service-map` (the Foldkit map in `src/service-map` goes when this lands).                                                                                                                                                                                                      |
+| services, service-detail, metrics, metric-detail, errors | same names under `native/pages`                          | Local port. The dashboard pages carry deploys, uptime, alerts, dashboards, issues and saved views that Local cannot back; moving them behind sources means a source service per area with most methods optional, larger than the Local pages themselves. Revisit once the dashboard lanes settle. |
+| sessions, session-detail, query                          | none in the dashboard (agent sessions is another lane's) | Local port.                                                                                                                                                                                                                                                                                       |
+
+Status (2026-12-02): the island (`src/native/island.ts`, `outbox.ts`, `context.ts`, `pages.ts`), the
+native kit (`src/native/kit`: page shell with its own Filters drawer, toolbar, signal empty state with
+the connect guide) and `/logs` are done. The logs page is held to its 8 Foldkit baselines (`empty`
+updated: the shared stream area's `gap-4`), its scene tests are Story tests, and the Foldkit page is
+deleted. Known gaps: the stale-data notice's Try again re-probes but does not refetch a native page
+(no inbox yet); the Foldkit logs explorer in `packages/views/src/logs/explorer` (`explorer.ts`,
+`update.ts`, `view*.ts`) has no app caller left and can go with its tests.
+
+Order, smallest first: island, logs, query, sessions, session-detail, errors, metrics,
+metric-detail, services, service-detail, traces, trace-detail, service-map. Each page: Foldkit
+baselines, port, parity, tests, register, delete the Foldkit page.
+
 ## Data in native pages
 
 Every helper lives in `apps/web/src/native/queries/`; each pattern has a real query beside it.

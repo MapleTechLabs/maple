@@ -1,19 +1,15 @@
 import { severitySpellings } from "@maple/query-engine"
-import * as LogsExplorer from "@maple/views/logs/explorer"
+import { LogsQuery } from "@maple/views/logs/explorer/query"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
-import type { ParamUpdates } from "../contract"
+import type { ParamUpdates } from "../../../page/contract"
 
 // The logs explorer's `LogsQuery` in the hash: list params repeat their key (`services=a&services=b`),
 // the advanced filter's predicates are JSON. Links from before the shared explorer used `service`,
 // `severity` and `q`; they still open on the same filters.
 
 type ListKey = {
-	[K in keyof LogsExplorer.LogsQuery]-?: NonNullable<
-		LogsExplorer.LogsQuery[K]
-	> extends ReadonlyArray<string>
-		? K
-		: never
-}[keyof LogsExplorer.LogsQuery]
+	[K in keyof LogsQuery]-?: NonNullable<LogsQuery[K]> extends ReadonlyArray<string> ? K : never
+}[keyof LogsQuery]
 
 const LIST_KEYS: ReadonlyArray<ListKey> = [
 	"services",
@@ -30,7 +26,7 @@ const LIST_KEYS: ReadonlyArray<ListKey> = [
 
 const LEGACY_KEYS = ["service", "severity", "q"] as const
 
-const AttributeFilters = Schema.fromJsonString(LogsExplorer.LogsQuery.fields.attributeFilters)
+const AttributeFilters = Schema.fromJsonString(LogsQuery.fields.attributeFilters)
 const decodeAttributeFilters = Schema.decodeUnknownOption(AttributeFilters)
 const encodeAttributeFilters = Schema.encodeSync(AttributeFilters)
 
@@ -44,7 +40,7 @@ const listOf = (query: URLSearchParams, key: string, legacy?: string) =>
 
 const scalarOf = (query: URLSearchParams, key: string) => query.get(key) || undefined
 
-export const logsQueryOf = (query: URLSearchParams): LogsExplorer.LogsQuery => ({
+export const logsQueryOf = (query: URLSearchParams): LogsQuery => ({
 	...Rec.fromEntries(Arr.map(LIST_KEYS, (key) => [key, listOf(query, key)] as const)),
 	services: listOf(query, "services", "service"),
 	// The old scalar `severity` matched every spelling of its level, as the warehouse's scalar filter does.
@@ -64,11 +60,11 @@ export const logsQueryOf = (query: URLSearchParams): LogsExplorer.LogsQuery => (
 	mode: query.get("mode") === "patterns" ? "patterns" : undefined,
 })
 
-const jsonParam = (value: LogsExplorer.LogsQuery["attributeFilters"]) =>
+const jsonParam = (value: LogsQuery["attributeFilters"]) =>
 	value === undefined || value.length === 0 ? null : encodeAttributeFilters(value)
 
 /** Every explorer param set from `query` (absent ones removed), and the legacy spellings dropped. */
-export const paramsOf = (query: LogsExplorer.LogsQuery): ParamUpdates => ({
+export const paramsOf = (query: LogsQuery): ParamUpdates => ({
 	...Rec.fromEntries(Arr.map(LIST_KEYS, (key) => [key, query[key] ?? null] as const)),
 	...Rec.fromEntries(Arr.map(LEGACY_KEYS, (key) => [key, null] as const)),
 	search: query.search ?? null,
