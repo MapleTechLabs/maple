@@ -1,4 +1,5 @@
 import type { V2GcpConnector } from "@maple/domain/http/v2"
+import { NOTE_LIST } from "./gcp-classes"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	GCP_LOG_STATUS,
@@ -37,7 +38,7 @@ const rowMarker = (h: H, state: RowState): Html =>
 
 const overdueHelp = (h: H): Html =>
 	vstack(h, { gap: "2", className: "pl-6 text-xs/5" }, [
-		vstack(h, { gap: "1.5", as: "ul", className: "list-disc pl-4 text-pretty text-muted-foreground" }, [
+		vstack(h, { gap: "1.5", as: "ul", className: NOTE_LIST }, [
 			h.li(
 				[],
 				[

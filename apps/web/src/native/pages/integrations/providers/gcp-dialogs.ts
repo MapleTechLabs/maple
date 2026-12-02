@@ -5,6 +5,7 @@
  * ever reported, else the cleanup script first and then the disconnect; and dismissing a removed
  * connection's cleanup script.
  */
+import { FACTS } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
@@ -56,7 +57,7 @@ const QuietDisconnect = (h: H, connector: V2GcpConnector, state: GcpDisconnect |
 		subject: gcpScopeLabel(connector),
 		children: [
 			h.dl
-				.class("flex flex-col gap-3 pb-3 text-sm")
+				.class(FACTS)
 				.children(
 					fact(h, "In Maple", "Removes the connection."),
 					fact(
@@ -225,17 +226,15 @@ const CleanupDisconnect = (
 							),
 						),
 						!cleaned &&
-							h.p
-								.class(cn(SMALL, "mt-4 flex items-start gap-1.5 text-foreground"))
-								.children(
-									Icon(h, "AlertWarningIcon", {
-										size: 12,
-										className: "mt-1 shrink-0 text-severity-warn",
-									}),
-									connector.applied_logs_enabled === false
-										? "If they're still there, disconnecting leaves the read-only service account in Google Cloud."
-										: "If they're still there, disconnecting leaves Google Cloud publishing logs to Pub/Sub, billed by Google.",
-								),
+							h.p.class(cn(SMALL, "mt-4 flex items-start gap-1.5 text-foreground")).children(
+								Icon(h, "AlertWarningIcon", {
+									size: 12,
+									className: "mt-1 shrink-0 text-severity-warn",
+								}),
+								connector.applied_logs_enabled === false
+									? "If they're still there, disconnecting leaves the read-only service account in Google Cloud."
+									: "If they're still there, disconnecting leaves Google Cloud publishing logs to Pub/Sub, billed by Google.",
+							),
 					),
 					DialogFooter(h, "dialog").children(
 						busy ? cancel : dialog.close(cancel),

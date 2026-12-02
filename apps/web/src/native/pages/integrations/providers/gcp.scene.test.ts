@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Google Cloud's card, as `gcp.scene.test` and `gcp-configure.scene.test`: removal and cleanup,
 // the connection menu and switches, and the configure wizard's saves and steps.
+import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
@@ -73,8 +74,8 @@ describe("Google Cloud card: removal", () => {
 							"integrations/TrackIntegration",
 						]),
 					)
-					s.resolve(WriteGcpRemoved, undefined)
-					s.resolve(TrackIntegration, undefined)
+					s.resolve(WriteGcpRemoved, Component.noop)
+					s.resolve(TrackIntegration, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -94,7 +95,7 @@ describe("Google Cloud card: removal", () => {
 					expect(argsOf(s)).toEqual([
 						expect.objectContaining({ type: "error", title: "Couldn't disconnect Google Cloud" }),
 					])
-					s.resolve(ShowToast, undefined)
+					s.resolve(ShowToast, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -122,7 +123,7 @@ describe("Google Cloud card: removal", () => {
 					expect(s.model.dismissingId).toBe("a")
 					s.send(Msg.ConfirmedDismiss()).expectExact(WriteGcpRemoved)
 					expect(s.model.removed).toEqual([])
-					s.resolve(WriteGcpRemoved, undefined)
+					s.resolve(WriteGcpRemoved, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -139,7 +140,7 @@ describe("Google Cloud card: connections", () => {
 						Navigate,
 					)
 					expect(JSON.stringify(argsOf(s))).toContain("maple_gcp_connector_id")
-					s.resolve(Navigate, undefined)
+					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -192,7 +193,7 @@ describe("Google Cloud card: connections", () => {
 					const s = yield* story(HEALTHY)
 					s.send(Msg.TickedRefresh({ nowMs: 1 })).expectExact(RetryStatuses)
 					expect(s.model.clockMs).toBe(1)
-					s.resolve(RetryStatuses, undefined)
+					s.resolve(RetryStatuses, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -220,7 +221,7 @@ describe("Google Cloud card: configure", () => {
 					s.keepPending(UpdateGcpConnector)
 					s.send(Msg.ConfirmedSave())
 					expect(s.pending).toHaveLength(1)
-					s.resolve(UpdateGcpConnector, undefined)
+					s.resolve(UpdateGcpConnector, Component.noop)
 					expect(s.model.configure).toMatchObject({
 						connectionStage: "method",
 						isConfirmOpen: false,
@@ -249,7 +250,7 @@ describe("Google Cloud card: configure", () => {
 						connectionStage: "method",
 						rerun: true,
 					})
-					s.resolve(UpdateGcpConnector, undefined)
+					s.resolve(UpdateGcpConnector, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -268,7 +269,7 @@ describe("Google Cloud card: configure", () => {
 					expect(argsOf(s)).toEqual([
 						expect.objectContaining({ type: "error", title: "Couldn't save the change" }),
 					])
-					s.resolve(ShowToast, undefined)
+					s.resolve(ShowToast, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -318,7 +319,7 @@ describe("Google Cloud card: configure", () => {
 					expect(argsOf(s)).toEqual([
 						expect.objectContaining({ type: "error", title: "Couldn't record the removal" }),
 					])
-					s.resolve(ShowToast, undefined)
+					s.resolve(ShowToast, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined()

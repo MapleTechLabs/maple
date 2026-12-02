@@ -1,4 +1,5 @@
 import { GCP_INFRA_SERVICES } from "@maple/domain/gcp-infra"
+import { EMPTY_LINE } from "./gcp-classes"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
@@ -227,7 +228,7 @@ const resources = (h: H, model: Model, className: string): Html => {
 		}),
 		types.length === 0
 			? h.p(
-					[h.Class("px-4 py-3 text-xs text-muted-foreground")],
+					[h.Class(EMPTY_LINE)],
 					[inventory === "failed" ? "Not available right now" : "Listed within an hour of setup"],
 				)
 			: vstack(

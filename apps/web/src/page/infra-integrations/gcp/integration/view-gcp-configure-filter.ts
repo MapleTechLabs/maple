@@ -1,4 +1,5 @@
 import type { GcpLogRuntime } from "@maple/primitives"
+import { SUMMARY_TERM } from "./gcp-classes"
 import { GCP_LOG_RUNTIMES, gcpLogFilterChoice } from "../connector-state"
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -85,7 +86,7 @@ const summaryRow = (h: H, mark: Html, term: string, detail: string): Html =>
 				{ align: "stretch", justify: "center", as: "span", className: "text-muted-foreground" },
 				[mark],
 			),
-			h.dt([h.Class("text-sm/5 font-medium")], [term]),
+			h.dt([h.Class(SUMMARY_TERM)], [term]),
 			h.dd(
 				[h.Class("col-start-2 font-prose text-xs text-pretty text-muted-foreground sm:col-start-3")],
 				[detail],

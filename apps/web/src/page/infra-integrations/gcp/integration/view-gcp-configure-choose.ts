@@ -1,4 +1,5 @@
 import type { V2GcpConnector } from "@maple/domain/http/v2"
+import { FACTS } from "./gcp-classes"
 import { GCP_SCOPE_NAMES, logRouterUrl } from "../connector-state"
 import type { ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 import { button } from "@maple/views/ui/button"
@@ -130,7 +131,7 @@ const confirmSave = (h: H, configure: ConfigureModel, connector: V2GcpConnector,
 		isPending: configure.isSaving,
 		children: [
 			h.dl(
-				[h.Class("flex flex-col gap-3 pb-3 text-sm")],
+				[h.Class(FACTS)],
 				[
 					list(
 						"In Maple",

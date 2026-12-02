@@ -4,6 +4,7 @@
  * Maple's view of a setup as it happens, as `view-gcp-configure-status`: a row per capability set up
  * or removed, ticked as the script reports or, without it, as data arrives; and the finished setup.
  */
+import { NOTE_LIST } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
@@ -53,7 +54,7 @@ const OverdueHelp = (h: H) =>
 		VStack(h, {
 			gap: "1.5",
 			as: "ul",
-			className: "list-disc pl-4 text-pretty text-muted-foreground",
+			className: NOTE_LIST,
 		}).children(
 			h.li.children(
 				Typography(h, { tone: "foreground", weight: "medium" }).children("Stopped with an error?"),

@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The usage band's two panels, as `view-gcp-workloads`: workloads by health, resources by type. */
+import { EMPTY_LINE } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import { GCP_INFRA_SERVICES } from "@maple/domain/gcp-infra"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
@@ -219,7 +220,7 @@ export const GcpResourcesPanel = (h: H, inventory: Loaded<Inventory>, className:
 		}),
 		types.length === 0
 			? h.p
-					.class("px-4 py-3 text-xs text-muted-foreground")
+					.class(EMPTY_LINE)
 					.children(
 						inventory === "failed" ? "Not available right now" : "Listed within an hour of setup",
 					)

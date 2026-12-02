@@ -5,6 +5,7 @@
  * first, each capability's state in a few words, and its feature switches. A failure reads in the
  * API's own words (`gcp-message`).
  */
+import { NOTE_LIST } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
@@ -112,7 +113,7 @@ export const GcpMessageText = (h: H, text: string) => {
 			),
 		body.length > 1 &&
 			h.ul
-				.class("list-disc pl-4 text-pretty text-muted-foreground")
+				.class(NOTE_LIST)
 				.children(...Arr.map(body, (sentence) => h.li.children(...Linked(h, sentence)))),
 		answer !== null && Typography(h, { size: "2xs", tone: "subtle", as: "p" }).children(answer),
 	)

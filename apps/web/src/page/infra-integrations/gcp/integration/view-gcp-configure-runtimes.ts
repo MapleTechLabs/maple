@@ -1,4 +1,5 @@
 import type { GcpLogRuntime } from "@maple/primitives"
+import { PRETTY_LINES } from "./gcp-classes"
 import { cn } from "@maple/ui/lib/utils"
 import { GCP_LOG_RUNTIMES } from "../connector-state"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -116,7 +117,7 @@ export const runtimeFields = (
 						"Otherwise every line arrives twice, both count toward your plan, and the Google Cloud copy has no trace link. ",
 						externalLink(h, `${OTEL_DOCS}#application-output`, "Details"),
 					],
-					"leading-5 text-pretty",
+					PRETTY_LINES,
 				),
 			]),
 		],

@@ -1,4 +1,5 @@
 import { cn } from "@maple/ui/lib/utils"
+import { FOOTER_NOTE, TITLE_MARK } from "./gcp-classes"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as DialogView from "@maple/views/ui/dialog-view"
 import { icon } from "@maple/views/ui/icon"
@@ -50,11 +51,7 @@ export const chip = (h: H, children: Children): Html =>
 	)
 
 /** One short line at the footer's start: why the action waits, or what closing leaves behind. */
-export const footerNote = (h: H, children: Children): Html =>
-	h.p(
-		[h.Class("font-prose text-xs/5 text-pretty text-muted-foreground sm:mr-auto sm:self-center")],
-		children,
-	)
+export const footerNote = (h: H, children: Children): Html => h.p([h.Class(FOOTER_NOTE)], children)
 
 export type StepIndex = 0 | 1 | 2 | 3
 
@@ -85,7 +82,7 @@ export const configureHeader = (h: H, title: Children, step: StepIndex | null): 
 							align: "center",
 							justify: "center",
 							as: "span",
-							className: "size-8 shrink-0 rounded-md border bg-surface-strong",
+							className: TITLE_MARK,
 						},
 						[icon(h, "GoogleCloudIcon", { size: 18 })],
 					),

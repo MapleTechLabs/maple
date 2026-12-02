@@ -5,6 +5,7 @@
  * a command to copy, the Cloud Shell and copy-script buttons, the cleanup script block, and the
  * wizard's links, chips and footer note.
  */
+import { FOOTER_NOTE, SMALL } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
@@ -24,8 +25,9 @@ import { CodeBlock } from "../../../kit/CodeBlock"
 
 type Children<M> = ReadonlyArray<View.Content<M> | string>
 
+export { SMALL }
+
 export const GCP_LINK = "underline underline-offset-2 hover:no-underline active:no-underline"
-export const SMALL = "text-xs/5 text-pretty text-muted-foreground"
 export const GCP_TITLE = "text-base/6 font-medium sm:text-sm/5"
 
 /** A quiet link button in the xs muted type ("Read the script", "Show all"). */
@@ -177,6 +179,4 @@ export const Chip = <M>(h: Html.H<M>, children: Children<M>) =>
 
 /** One short line at the footer's start: why the action waits, or what closing leaves behind. */
 export const FooterNote = <M>(h: Html.H<M>, children: Children<M>) =>
-	h.p
-		.class("font-prose text-xs/5 text-pretty text-muted-foreground sm:mr-auto sm:self-center")
-		.children(...children)
+	h.p.class(FOOTER_NOTE).children(...children)

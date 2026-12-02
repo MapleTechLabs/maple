@@ -5,6 +5,7 @@
  * `-runtimes`: closed on its current choice; open, keep or replace an existing sink's filter, and
  * forward application output from the runtimes picked.
  */
+import { PRETTY_LINES, SUMMARY_TERM } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { GcpLogRuntime } from "@maple/primitives"
 import { cn } from "@maple/ui/lib/utils"
@@ -96,7 +97,7 @@ const SummaryRow = (h: H, mark: ReturnType<typeof Icon<Msg>>, term: string, deta
 				as: "span",
 				className: "text-muted-foreground",
 			}).children(mark),
-			h.dt.class("text-sm/5 font-medium").children(term),
+			h.dt.class(SUMMARY_TERM).children(term),
 			h.dd
 				.class("col-start-2 font-prose text-xs text-pretty text-muted-foreground sm:col-start-3")
 				.children(detail),
@@ -149,7 +150,7 @@ const RuntimeFields = (h: H, runtimes: ReadonlyArray<GcpLogRuntime>) =>
 		Alert(h, { variant: "warn", size: "sm", role: "note" }).children(
 			Icon(h, "AlertWarningIcon", { size: 14 }),
 			AlertTitle(h).children("Only for workloads that don't send logs over OpenTelemetry"),
-			AlertDescription(h, "leading-5 text-pretty").children(
+			AlertDescription(h, PRETTY_LINES).children(
 				"Otherwise every line arrives twice, both count toward your plan, and the Google Cloud copy has no trace link. ",
 				ExternalLink(h, `${OTEL_DOCS}#application-output`, "Details"),
 			),

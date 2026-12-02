@@ -1,4 +1,5 @@
 import { cn } from "@maple/ui/lib/utils"
+import { INFO_MARK, WARN_MARK } from "./gcp-classes"
 import { type GcpDraftEffect, gcpCollectLock } from "../connector-state"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { icon } from "@maple/views/ui/icon"
@@ -64,7 +65,7 @@ export const collectFields = (
 const noteLine = (h: H, tone: "warn" | "info", text: string): Html =>
 	hstack(h, { gap: "1.5", align: "start" }, [
 		tone === "warn"
-			? icon(h, "AlertWarningIcon", { size: 12, className: "mt-0.5 shrink-0 text-severity-warn" })
-			: icon(h, "CircleInfoIcon", { size: 12, className: "mt-0.5 shrink-0 text-muted-foreground" }),
+			? icon(h, "AlertWarningIcon", { size: 12, className: WARN_MARK })
+			: icon(h, "CircleInfoIcon", { size: 12, className: INFO_MARK }),
 		typography(h, { size: "xs", as: "p", className: "text-pretty" }, [text]),
 	])

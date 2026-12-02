@@ -4,6 +4,7 @@
  * Google Cloud's card view, as `view-gcp`: removed connections still holding resources, the usage
  * band, the connections worst first, and the removal dialogs and configure wizard beside them.
  */
+import { CLEANUP_PANEL, SMALL } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector, V2GcpIntegration, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import type { Keyed } from "@maple/views/data/keyed"
@@ -46,7 +47,7 @@ const FLOW_HREF = hrefOf(AppRoute.SourcesNew({ search: { integration: "gcp" } })
 /** A removed connection whose cleanup script was never seen to run. */
 const CleanupPanels = (h: H, model: GcpCardModel) =>
 	Arr.map(model.removed, (entry) =>
-		Panel(h, { tone: "warn", edge: "warn", className: "gap-3 px-4 py-3" }).children(
+		Panel(h, { tone: "warn", edge: "warn", className: CLEANUP_PANEL }).children(
 			h.div.children(
 				Heading(h, { level: 3, variant: "section" }).children(
 					entry.label,
@@ -54,7 +55,7 @@ const CleanupPanels = (h: H, model: GcpCardModel) =>
 					entry.reported ? "disconnected, may not be cleaned up" : "disconnected",
 				),
 				h.p
-					.class("text-xs/5 text-pretty text-muted-foreground")
+					.class(SMALL)
 					.children(
 						entry.reported
 							? "Google Cloud may still hold Maple's resources, billed by Google. Run the cleanup script, or remove them with Terraform, Alchemy or in the console, then dismiss this."

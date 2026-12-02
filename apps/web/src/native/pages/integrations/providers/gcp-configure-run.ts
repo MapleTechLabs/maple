@@ -4,6 +4,7 @@
  * The Set up step with the script, as `view-gcp-configure-run`: what the run applies, the script
  * and who may run it, Maple's view of the run as it reports, and the finished setup.
  */
+import { EDIT_LINK } from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
@@ -71,7 +72,7 @@ export const RunSummary = (h: H, connector: V2GcpConnector, logFilter: string, b
 				Typography(h, { mono: true }).children(connector.project_id),
 			]),
 		...Arr.map(capabilities, (label) => Chip(h, [label])),
-		Button(h, { variant: "link", size: "xs", className: "ml-auto h-auto p-0" }, ["Edit"]).on(
+		Button(h, { variant: "link", size: "xs", className: EDIT_LINK }, ["Edit"]).on(
 			"click",
 			Msg.ClickedRunEdit(),
 		),

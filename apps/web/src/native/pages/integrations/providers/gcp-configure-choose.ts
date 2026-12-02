@@ -5,6 +5,12 @@
  * the header with the step trail, what to collect with what saving each change does, and the
  * confirmation before a change that acts in Maple at once.
  */
+import {
+	FACTS,
+	INFO_MARK,
+	TITLE_MARK,
+	WARN_MARK,
+} from "../../../../page/infra-integrations/gcp/integration/gcp-classes"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
@@ -50,7 +56,7 @@ export const ConfigureHeader = (h: H, title: Children, step: StepIndex | null) =
 				align: "center",
 				justify: "center",
 				as: "span",
-				className: "size-8 shrink-0 rounded-md border bg-surface-strong",
+				className: TITLE_MARK,
 			}).children(Icon(h, "GoogleCloudIcon", { size: 18 })),
 			h.span.class("min-w-0").children(...title),
 		),
@@ -73,8 +79,8 @@ export const ConfigureFooter = (h: H) => DialogFooter(h, "dialog", "font-sans")
 const NoteLine = (h: H, tone: "warn" | "info", text: string) =>
 	HStack(h, { gap: "1.5", align: "start" }).children(
 		tone === "warn"
-			? Icon(h, "AlertWarningIcon", { size: 12, className: "mt-0.5 shrink-0 text-severity-warn" })
-			: Icon(h, "CircleInfoIcon", { size: 12, className: "mt-0.5 shrink-0 text-muted-foreground" }),
+			? Icon(h, "AlertWarningIcon", { size: 12, className: WARN_MARK })
+			: Icon(h, "CircleInfoIcon", { size: 12, className: INFO_MARK }),
 		Typography(h, { size: "xs", as: "p", className: "text-pretty" }).children(text),
 	)
 
@@ -202,7 +208,7 @@ export const ChooseConfirm = (h: H, configure: GcpConfigure, connector: V2GcpCon
 		onConfirm: Msg.ConfirmedSave(),
 		isPending: configure.isSaving,
 		children: [
-			h.dl.class("flex flex-col gap-3 pb-3 text-sm").children(
+			h.dl.class(FACTS).children(
 				list(
 					"In Maple",
 					Arr.map(immediate, ({ capability, acts }) => CAPABILITIES[capability].now[acts]),

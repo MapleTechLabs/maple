@@ -1,4 +1,5 @@
 import type { V2GcpConnector } from "@maple/domain/http/v2"
+import { PRETTY_LINES } from "./gcp-classes"
 import { GCP_SCOPE_NAMES, gcpOverlapNote, isGcpProjectId, isGcpResourceNumber } from "../connector-state"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { heading } from "@maple/views/ui/heading"
@@ -98,7 +99,7 @@ export const scopeFields = (
 			: [
 					alert(h, { size: "sm", role: "note" }, [
 						icon(h, "CircleInfoIcon", { size: 14 }),
-						alertDescription(h, [overlap], "leading-5 text-pretty"),
+						alertDescription(h, [overlap], PRETTY_LINES),
 					]),
 				]),
 	]
@@ -122,7 +123,7 @@ const idField = (
 	const ids = idsOf(options.control)
 	return Field.field(h, { className: "items-stretch gap-2", state }, [
 		Field.fieldLabel(h, { ids, state }, options.label),
-		Field.fieldDescription(h, { ids, state, className: "leading-5 text-pretty" }, options.description),
+		Field.fieldDescription(h, { ids, state, className: PRETTY_LINES }, options.description),
 		Field.input(h, {
 			ids,
 			state,
@@ -137,7 +138,7 @@ const idField = (
 			],
 		}),
 		...(options.isInvalid
-			? [Field.fieldError(h, { ids, state, className: "leading-5 text-pretty" }, options.rule)]
+			? [Field.fieldError(h, { ids, state, className: PRETTY_LINES }, options.rule)]
 			: []),
 	])
 }

@@ -1,4 +1,5 @@
 import type { V2GcpConnector } from "@maple/domain/http/v2"
+import { EDIT_LINK } from "./gcp-classes"
 import { GCP_SCOPE_NAMES, gcpLogFilterChoice, gcpScopeRoles, gcpScriptOverdue } from "../connector-state"
 import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { AsyncData } from "foldkit"
@@ -70,7 +71,7 @@ export const runSummary = (h: H, connector: V2GcpConnector, logFilter: string, b
 			{
 				variant: "link",
 				size: "xs",
-				className: "ml-auto h-auto p-0",
+				className: EDIT_LINK,
 				attributes: [h.OnClick(toHub(GcpMessage.ClickedGcpRunEdit()))],
 			},
 			["Edit"],
