@@ -14,7 +14,7 @@ import {
 	OpenAiCostKeyRequest,
 	OpenRouterKeyUpdateRequest,
 } from "@maple/domain/http"
-import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
+import { failureMessage, type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import {
 	DialogDescription,
@@ -50,24 +50,36 @@ const Msg = UiSchema.TaggedEnum({
 	FailedSave: { message: Schema.String },
 })
 
+/** A write's answer as the page reads it: whether it worked, and why not. */
+const written = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<void, LoadFailure> =>
+	write.pipe(Effect.asVoid, Effect.mapError(toLoadFailure))
+
 /** The provider's save: the API checks the credential with the provider, then stores it encrypted. */
 const save = (provider: CredentialProvider, secret: string) =>
-	Effect.flatMap(MapleInternalApiClient, (client): Effect.Effect<unknown, unknown> => {
+	Effect.flatMap(MapleInternalApiClient, (client): Effect.Effect<void, LoadFailure> => {
 		switch (provider) {
 			case "openrouter":
-				return client.openRouterCost.set({
-					payload: new OpenRouterKeyUpdateRequest({ apiKey: secret }),
-				})
+				return written(
+					client.openRouterCost.set({
+						payload: new OpenRouterKeyUpdateRequest({ apiKey: secret }),
+					}),
+				)
 			case "cloudflare":
-				return client.cloudflareCost.set({
-					payload: new CloudflareCostTokenRequest({ apiToken: secret }),
-				})
+				return written(
+					client.cloudflareCost.set({
+						payload: new CloudflareCostTokenRequest({ apiToken: secret }),
+					}),
+				)
 			case "anthropic":
-				return client.anthropicCost.set({ payload: new AnthropicCostKeyRequest({ apiKey: secret }) })
+				return written(
+					client.anthropicCost.set({ payload: new AnthropicCostKeyRequest({ apiKey: secret }) }),
+				)
 			case "openai":
-				return client.openaiCost.set({ payload: new OpenAiCostKeyRequest({ apiKey: secret }) })
+				return written(
+					client.openaiCost.set({ payload: new OpenAiCostKeyRequest({ apiKey: secret }) }),
+				)
 			case "morph":
-				return client.morphCost.set({ payload: new MorphCostKeyRequest({ apiKey: secret }) })
+				return written(client.morphCost.set({ payload: new MorphCostKeyRequest({ apiKey: secret }) }))
 		}
 	})
 

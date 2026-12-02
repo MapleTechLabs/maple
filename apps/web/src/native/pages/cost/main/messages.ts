@@ -85,37 +85,42 @@ export const ReadCostFilterSections = () =>
 
 const decodeInstallationId = Schema.decodeUnknownOption(VcsInstallationId)
 
+/** A write's answer as the page reads it: whether it worked, and why not. */
+const written = <A, E>(write: Effect.Effect<A, E>): Effect.Effect<void, LoadFailure> =>
+	write.pipe(Effect.asVoid, Effect.mapError(toLoadFailure))
+
 /**
  * The call that removes `source`: its pasted credential, the GitHub source of its installation, the
  * org's Vercel or PlanetScale source, or a GCP export. An AWS source leaves with its connection's
  * Cost module, on the integration's page: there is no call.
  */
 const removal = (source: CostSourceSummary) =>
-	Effect.flatMap(MapleInternalApiClient, (client): Effect.Effect<unknown, unknown> => {
+	Effect.flatMap(MapleInternalApiClient, (client): Effect.Effect<void, LoadFailure> => {
 		switch (source.provider) {
 			case "openrouter":
-				return client.openRouterCost.remove()
+				return written(client.openRouterCost.remove())
 			case "cloudflare":
-				return client.cloudflareCost.remove()
+				return written(client.cloudflareCost.remove())
 			case "anthropic":
-				return client.anthropicCost.remove()
+				return written(client.anthropicCost.remove())
 			case "openai":
-				return client.openaiCost.remove()
+				return written(client.openaiCost.remove())
 			case "morph":
-				return client.morphCost.remove()
+				return written(client.morphCost.remove())
 			case "github":
 				return Option.match(decodeInstallationId(source.connectionRef), {
 					onNone: () => Effect.fail(toLoadFailure("This GitHub source names no installation")),
-					onSome: (installationId) => client.githubCost.remove({ params: { installationId } }),
+					onSome: (installationId) =>
+						written(client.githubCost.remove({ params: { installationId } })),
 				})
 			case "vercel":
-				return client.vercelCost.remove()
+				return written(client.vercelCost.remove())
 			// The org has one PlanetScale connection, so one source at most: the call names none.
 			case "planetscale":
-				return client.planetScaleCost.remove()
+				return written(client.planetScaleCost.remove())
 			// The source's connection is the billing export it reads.
 			case "gcp":
-				return client.gcpCost.remove({ params: { exportId: source.connectionRef } })
+				return written(client.gcpCost.remove({ params: { exportId: source.connectionRef } }))
 			case "aws":
 				return Effect.fail(toLoadFailure("An AWS source leaves with its connection's Cost module"))
 		}
