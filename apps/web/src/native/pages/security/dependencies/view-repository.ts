@@ -7,16 +7,17 @@ import type {
 } from "@maple/domain/http"
 import { displayAdvisoryId } from "@maple/domain/package-advisories"
 import { countLabel, formatRate } from "@maple/ui/lib/format"
-import { WIDE_COLUMN } from "../kit/layout"
-import { advisorySeverityBadge } from "../kit/parts"
+import { WIDE_COLUMN } from "../sources"
 import { digestOf, planSummaryOf, RELATION_LABEL, type UpgradeStep, upgradePlanOf } from "./derive"
-import { Message, type Model } from "./model"
+import { DependenciesMessage as Message } from "./messages"
+import type { ViewState as Model } from "./model"
 import { findingsSection, notRunningLabel, productionScanStates, readEverything } from "./view-findings"
 import { paneTabs, scopeSwitcher } from "./view-pane"
 import { lockfileIssue, scanButton, scanState, scanSummary, severityTally } from "./view-repositories"
 import { typographyClass } from "@maple/views/ui/typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { Array as Arr } from "effect"
+import { AdvisorySeverityBadge } from "../Parts"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/EmptyMessage"
@@ -47,69 +48,144 @@ const advisoryNames = (findings: ReadonlyArray<DependencyFindingView>): string =
 	)
 
 const bumpCell = (h: H, step: UpgradeStep) =>
-	VStack(h, { gap: "0", shrink: true, as: "span", className: "max-w-72" }).children(Typography(h, { size: "sm", mono: true, truncate: true }).attr("title", step.packageName).children(step.packageName), HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(Typography(h, { size: "xs", mono: true, tone: "muted", truncate: true }).attr("title", Arr.join(step.installed, ", ")).children(Arr.join(step.installed, ", ")), (step.target === null
+	VStack(h, { gap: "0", shrink: true, as: "span", className: "max-w-72" }).children(
+		Typography(h, { size: "sm", mono: true, truncate: true })
+			.attr("title", step.packageName)
+			.children(step.packageName),
+		HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(
+			Typography(h, { size: "xs", mono: true, tone: "muted", truncate: true })
+				.attr("title", Arr.join(step.installed, ", "))
+				.children(Arr.join(step.installed, ", ")),
+			...(step.target === null
 				? []
 				: [
-						Typography(h, { size: "xs", tone: "faint" }).attr("aria-hidden", "true").children("→"),
+						Typography(h, { size: "xs", tone: "faint" })
+							.attr("aria-hidden", "true")
+							.children("→"),
 						Typography(h, {
-								size: "xs",
-								mono: true,
-								tone: "foreground",
-								className: "shrink-0",
-							}).children(step.target),
-					])))
+							size: "xs",
+							mono: true,
+							tone: "foreground",
+							className: "shrink-0",
+						}).children(step.target),
+					]),
+		),
+	)
 
 const clearsCell = (h: H, step: UpgradeStep) =>
-	VStack(h, { gap: "0", as: "span" }).children(Typography(h, { size: "sm", className: "whitespace-nowrap" }).attr("title", advisoryNames(step.fixes)).children(step.target === null ? "No fix yet" : countLabel(step.fixes.length, "advisory", "advisories")), (step.unfixed.length === 0 || step.target === null
+	VStack(h, { gap: "0", as: "span" }).children(
+		Typography(h, { size: "sm", className: "whitespace-nowrap" })
+			.attr("title", advisoryNames(step.fixes))
+			.children(
+				step.target === null ? "No fix yet" : countLabel(step.fixes.length, "advisory", "advisories"),
+			),
+		...(step.unfixed.length === 0 || step.target === null
 			? []
-			: [muted(h, `${step.unfixed.length} with no fix yet`)]))
+			: [muted(h, `${step.unfixed.length} with no fix yet`)]),
+	)
 
 const runningCell = (h: H, step: UpgradeStep, notRunning: string) => {
 	const [busiest] = step.services
 	return busiest === undefined
 		? muted(h, notRunning)
-		: VStack(h, { gap: "0", shrink: true, as: "span", className: "max-w-48" }).attr("title", Arr.join(step.services, ", ")).children(Typography(h, { size: "sm", truncate: true }).children(step.services.length > 1 ? `${busiest} +${step.services.length - 1}` : busiest), muted(h, `${formatRate(step.productionSpans)} spans/day`, "tabular-nums"))
+		: VStack(h, { gap: "0", shrink: true, as: "span", className: "max-w-48" })
+				.attr("title", Arr.join(step.services, ", "))
+				.children(
+					Typography(h, { size: "sm", truncate: true }).children(
+						step.services.length > 1 ? `${busiest} +${step.services.length - 1}` : busiest,
+					),
+					muted(h, `${formatRate(step.productionSpans)} spans/day`, "tabular-nums"),
+				)
 }
 
 /** The bump's package, a toggle that lists the advisories it clears under the row. */
 const bumpToggle = (h: H, step: UpgradeStep, isExpanded: boolean) =>
-	Pressable(h, { className: "flex min-w-0 items-center gap-2 text-left" }).attr("aria-expanded", isExpanded ? "true" : "false").on("click", Message.ClickedPackage({ key: step.key })).children(Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", {
+	Pressable(h, { className: "flex min-w-0 items-center gap-2 text-left" })
+		.attr("aria-expanded", isExpanded ? "true" : "false")
+		.on("click", Message.ClickedPackage({ key: step.key }))
+		.children(
+			Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", {
 				size: 12,
 				className: "shrink-0 text-muted-foreground",
-			}), bumpCell(h, step))
+			}),
+			bumpCell(h, step),
+		)
 
 /**
  * The advisories a bump clears, then the ones with no fix yet; each opens its finding's sheet. The
  * list is zero-width at minimum full-width, so a long summary truncates instead of widening the table.
  */
 const stepAdvisories = (h: H, step: UpgradeStep) =>
-	TableRow(h).key(`${step.key}/advisories`).children(TableCell(h, "bg-surface-sunken whitespace-normal").attr("colspan", "6").children(VStack(h, { gap: "0.5", as: "ul", className: "w-0 min-w-full py-1 pl-28" }).children(Arr.map([...step.fixes, ...step.unfixed], (finding) =>
-							h.li.key(finding.id).children(Pressable(h, { className:
-												"flex w-full min-w-0 items-center gap-3 rounded-sm px-2 py-1 text-left text-xs hover:bg-surface-sunken active:bg-surface-sunken" }).on("click", Message.ClickedFinding({ findingId: finding.id })).children(h.span.class("w-20 shrink-0").children(advisorySeverityBadge(h, finding.severity)
-// EUI-TODO: no Effect UI kit port of `advisorySeverityBadge` (page/kit/parts) yet: port it to the kit first
-), Typography(h, { mono: true, className: "w-44 shrink-0" }).children(displayAdvisoryId({
-													id: finding.advisoryId,
-													aliases: finding.aliases,
-												})), Typography(h, {
-													tone: "muted",
-													truncate: true,
-													className: "min-w-0 flex-1",
-												}).children(finding.summary), Typography(h, { tone: "muted", mono: true, className: "shrink-0" }).children(finding.fixedIn === null
-														? "No fix yet"
-														: `Fixed in ${finding.fixedIn}`))),
-						))))
+	TableRow(h)
+		.key(`${step.key}/advisories`)
+		.children(
+			TableCell(h, "bg-surface-sunken whitespace-normal")
+				.attr("colspan", "6")
+				.children(
+					VStack(h, { gap: "0.5", as: "ul", className: "w-0 min-w-full py-1 pl-28" }).children(
+						Arr.map([...step.fixes, ...step.unfixed], (finding) =>
+							h.li.key(finding.id).children(
+								Pressable(h, {
+									className:
+										"flex w-full min-w-0 items-center gap-3 rounded-sm px-2 py-1 text-left text-xs hover:bg-surface-sunken active:bg-surface-sunken",
+								})
+									.on("click", Message.ClickedFinding({ findingId: finding.id }))
+									.children(
+										h.span
+											.class("w-20 shrink-0")
+											.children(AdvisorySeverityBadge(h, finding.severity)),
+										Typography(h, { mono: true, className: "w-44 shrink-0" }).children(
+											displayAdvisoryId({
+												id: finding.advisoryId,
+												aliases: finding.aliases,
+											}),
+										),
+										Typography(h, {
+											tone: "muted",
+											truncate: true,
+											className: "min-w-0 flex-1",
+										}).children(finding.summary),
+										Typography(h, {
+											tone: "muted",
+											mono: true,
+											className: "shrink-0",
+										}).children(
+											finding.fixedIn === null
+												? "No fix yet"
+												: `Fixed in ${finding.fixedIn}`,
+										),
+									),
+							),
+						),
+					),
+				),
+		)
 
 const stepRow = (h: H, step: UpgradeStep, notRunning: string, isExpanded: boolean) =>
-	TableRow(h).key(step.key).children(TableCell(h, "w-24").children(advisorySeverityBadge(h, step.severity)
-// EUI-TODO: no Effect UI kit port of `advisorySeverityBadge` (page/kit/parts) yet: port it to the kit first
-), TableCell(h).children(bumpToggle(h, step, isExpanded)), TableCell(h, WIDE_COLUMN).children(clearsCell(h, step)), TableCell(h, WIDE_COLUMN).children(runningCell(h, step, notRunning)), TableCell(h, "hidden md:table-cell").children(muted(h, RELATION_LABEL[step.relation])), TableCell(h, "hidden lg:table-cell").children(VStack(h, { shrink: true, as: "span", className: "max-w-56" }).attr("title", Arr.join(step.lockfiles, "\n")).children(MiddleTruncate(h, {
-								text: step.lockfiles[0] ?? "",
-								tail: Math.min(24, step.lockfiles[0]?.length ?? 0),
-								mono: true,
-								className: typographyClass({ size: "xs", tone: "muted" }),
-							}), (step.lockfiles.length > 1
-								? [muted(h, `+${countLabel(step.lockfiles.length - 1, "lockfile")}`)]
-								: []))))
+	TableRow(h)
+		.key(step.key)
+		.children(
+			TableCell(h, "w-24").children(AdvisorySeverityBadge(h, step.severity)),
+			TableCell(h).children(bumpToggle(h, step, isExpanded)),
+			TableCell(h, WIDE_COLUMN).children(clearsCell(h, step)),
+			TableCell(h, WIDE_COLUMN).children(runningCell(h, step, notRunning)),
+			TableCell(h, "hidden md:table-cell").children(muted(h, RELATION_LABEL[step.relation])),
+			TableCell(h, "hidden lg:table-cell").children(
+				VStack(h, { shrink: true, as: "span", className: "max-w-56" })
+					.attr("title", Arr.join(step.lockfiles, "\n"))
+					.children(
+						MiddleTruncate(h, {
+							text: step.lockfiles[0] ?? "",
+							tail: Math.min(24, step.lockfiles[0]?.length ?? 0),
+							mono: true,
+							className: typographyClass({ size: "xs", tone: "muted" }),
+						}),
+						step.lockfiles.length > 1
+							? [muted(h, `+${countLabel(step.lockfiles.length - 1, "lockfile")}`)]
+							: [],
+					),
+			),
+		)
 
 /** "3 upgrades clear 5 of 6 open advisories": the plan before its rows. */
 const planLine = (plan: ReadonlyArray<UpgradeStep>): string => {
@@ -137,37 +213,82 @@ const planPanel = (
 	plan: ReadonlyArray<UpgradeStep>,
 	notRunning: string,
 ) =>
-	Panel(h, { className: "overflow-hidden" }).children(plan.length === 0
+	Panel(h, { className: "overflow-hidden" }).children(
+		plan.length === 0
 			? [EmptyMessage(h).children(emptyPlanLine(repository))]
 			: [
-					Typography(h, { size: "xs", tone: "muted", as: "p", className: stripClass("head") }).children(planLine(plan)),
-					Table(h, { variant: "bare", ariaLabel: `Upgrade plan for ${repository.fullName}` }).children(TableHeader(h).children(TableRow(h).children(TableHead(h, ["Worst"]), TableHead(h, ["Upgrade"]), TableHead(h, ["Clears"], WIDE_COLUMN), TableHead(h, ["Running in"], WIDE_COLUMN), TableHead(h, ["Relation"], "hidden md:table-cell"), TableHead(h, ["Lockfile"], "hidden lg:table-cell"))), TableBody(h).children(Arr.flatMap(plan, (step) => {
+					Typography(h, {
+						size: "xs",
+						tone: "muted",
+						as: "p",
+						className: stripClass("head"),
+					}).children(planLine(plan)),
+					Table(h, {
+						variant: "bare",
+						ariaLabel: `Upgrade plan for ${repository.fullName}`,
+					}).children(
+						TableHeader(h).children(
+							TableRow(h).children(
+								TableHead(h, ["Worst"]),
+								TableHead(h, ["Upgrade"]),
+								TableHead(h, ["Clears"], WIDE_COLUMN),
+								TableHead(h, ["Running in"], WIDE_COLUMN),
+								TableHead(h, ["Relation"], "hidden md:table-cell"),
+								TableHead(h, ["Lockfile"], "hidden lg:table-cell"),
+							),
+						),
+						TableBody(h).children(
+							Arr.flatMap(plan, (step) => {
 								const isExpanded = model.expandedPackages.includes(step.key)
 								return [
 									stepRow(h, step, notRunning, isExpanded),
 									...(isExpanded ? [stepAdvisories(h, step)] : []),
 								]
-							}))),
-				])
+							}),
+						),
+					),
+				],
+	)
 
 /** Beside the switcher: the tracked branch, the GitHub link and Scan now. */
-const repositoryActions = (h: H, model: Model, repository: DependencyScanRepository): ReadonlyArray<View.Content<Message>> => [
-	Typography(h, { size: "xs", tone: "muted", mono: true, className: "shrink-0" }).children(repository.trackedBranch),
-	TextLink(h, { tone: "muted", href: repository.htmlUrl }).attrs({ target: "_blank", rel: "noopener noreferrer", "aria-label": `Open ${repository.fullName} on GitHub` }).children(Icon(h, "GithubIcon", { size: 14 })),
-	HStack(h, { gap: "2", grow: true, justify: "end" }).children(scanState(h, repository.latestScan), scanButton(h, model, repository)),
+const repositoryActions = (
+	h: H,
+	model: Model,
+	repository: DependencyScanRepository,
+): ReadonlyArray<View.Content<Message>> => [
+	Typography(h, { size: "xs", tone: "muted", mono: true, className: "shrink-0" }).children(
+		repository.trackedBranch,
+	),
+	TextLink(h, { tone: "muted", href: repository.htmlUrl })
+		.attrs({
+			target: "_blank",
+			rel: "noopener noreferrer",
+			"aria-label": `Open ${repository.fullName} on GitHub`,
+		})
+		.children(Icon(h, "GithubIcon", { size: 14 })),
+	HStack(h, { gap: "2", grow: true, justify: "end" }).children(
+		scanState(h, repository.latestScan),
+		scanButton(h, model, repository),
+	),
 ]
 
 /** What the latest scan read, and what kept it from reading everything. */
 const scanDetail = (h: H, repository: DependencyScanRepository, clock: Clock) => {
 	const scan = repository.latestScan
 	const issues = Arr.filter(scan?.lockfiles ?? [], (lockfile) => lockfile.status !== "parsed")
-	return VStack(h, { gap: "1.5" }).children(scan === null ? muted(h, "Scanned on the next push, or now.") : scanSummary(h, scan, clock), (scan?.error === null || scan?.error === undefined
+	return VStack(h, { gap: "1.5" }).children(
+		scan === null ? muted(h, "Scanned on the next push, or now.") : scanSummary(h, scan, clock),
+		...(scan?.error === null || scan?.error === undefined
 			? []
-			: [Typography(h, { size: "xs", tone: "error", as: "p" }).children(scan.error)]), (issues.length === 0
+			: [Typography(h, { size: "xs", tone: "error", as: "p" }).children(scan.error)]),
+		...(issues.length === 0
 			? []
 			: [
-					VStack(h, { gap: "1", as: "ul" }).children(Arr.map(issues, (lockfile) => lockfileIssue(h, lockfile))),
-				]))
+					VStack(h, { gap: "1", as: "ul" }).children(
+						Arr.map(issues, (lockfile) => lockfileIssue(h, lockfile)),
+					),
+				]),
+	)
 }
 
 /** One repository: its scan, its open findings by severity, then its upgrade plan or advisories. */

@@ -18,6 +18,7 @@ import {
 	DependencyScanId,
 } from "@maple/domain/dependency-scan"
 import type { LoadFailure } from "@maple/views/data/load-failure"
+import * as Field from "@maple/views/kit/Field"
 import { Schema } from "effect"
 import { nativePageProps } from "../../../context"
 import { SecurityDependenciesSearch } from "../../../../route/search"
@@ -55,7 +56,7 @@ export const DependenciesModel = Schema.Struct({
 	/** The finding the detail sheet shows; it stays while the sheet closes. */
 	selectedId: Schema.NullOr(DependencyFindingId),
 	isSheetOpen: Schema.Boolean,
-	reason: Schema.String,
+	reason: Field.Model,
 	isReasonSubmitted: Schema.Boolean,
 	savingStatus: Schema.NullOr(DependencyFindingTriageStatus),
 })

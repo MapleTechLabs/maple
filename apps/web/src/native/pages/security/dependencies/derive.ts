@@ -95,10 +95,12 @@ export const focusedRepositoryOf = (
 export const ALL_REPOSITORIES = "All repositories"
 
 /** What the switcher reads while closed: the focused repository, or every one. */
-export const scopeLabelOf = (model: Pick<ViewState, "repositories" | "scope">): string => focusedRepositoryOf(model)?.fullName ?? ALL_REPOSITORIES
+export const scopeLabelOf = (model: Pick<ViewState, "repositories" | "scope">): string =>
+	focusedRepositoryOf(model)?.fullName ?? ALL_REPOSITORIES
 
-export const repositoryFilterOf = (model: Pick<ViewState, "repositories" | "scope">): VcsRepositoryId | null =>
-	focusedRepositoryOf(model)?.id ?? null
+export const repositoryFilterOf = (
+	model: Pick<ViewState, "repositories" | "scope">,
+): VcsRepositoryId | null => focusedRepositoryOf(model)?.id ?? null
 
 export const openFindingsOf = (
 	findings: ReadonlyArray<DependencyFindingView>,
@@ -151,7 +153,9 @@ export const unexpiredScans = (
 ): ReadonlyArray<PendingScan> =>
 	Arr.filter(pendingScans, (scan) => nowMs - scan.requestedAtMs < Duration.toMillis(SCAN_POLL_LIMIT))
 
-export const selectedFindingOf = (model: Pick<ViewState, "findings" | "selectedId">): DependencyFindingView | null =>
+export const selectedFindingOf = (
+	model: Pick<ViewState, "findings" | "selectedId">,
+): DependencyFindingView | null =>
 	model.selectedId === null
 		? null
 		: Option.getOrNull(Arr.findFirst(model.findings, (finding) => finding.id === model.selectedId))
