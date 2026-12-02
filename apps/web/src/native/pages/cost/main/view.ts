@@ -37,7 +37,7 @@ import { BetaNotice } from "../BetaNotice"
 import { CREDENTIAL_COPY } from "../shared/credential-copy"
 import { budgetFormHref } from "../shared/budget-format"
 import { activeFilters, hasSynced, perDimension } from "../shared/derive"
-import { canManageSources, cannotManageSources, DEFAULT_PRESET, failureOf } from "./def"
+import { canManageSources, cannotManageSources, DEFAULT_PRESET, failureOf, valueOf } from "./def"
 import { type CostMessage, CostMessage as Msg } from "./messages"
 import { DailyChart, FiguresRow } from "./view-summary"
 import { BreakdownTable, LinksPanel } from "./view-table"
@@ -200,7 +200,7 @@ const Content = (h: H, v: CostView) => {
 const Body = (h: H, v: CostView, sources: Read<unknown>) => {
 	const failure = failureOf(sources)
 	// The page's own frame while sources load: each section draws its loading state in place.
-	if (sources._tag !== "Success")
+	if (valueOf(sources) === null)
 		return failure === null
 			? Content(h, v)
 			: [ErrorState(h, { failure, title: "Couldn't load cost", onRetry: Msg.ClickedRetry() })]
@@ -220,11 +220,11 @@ const Body = (h: H, v: CostView, sources: Read<unknown>) => {
 
 /** Whether the window's reads are on the page: only then does the header offer a day range. */
 export const showsData = (v: CostView, sources: Read<unknown>): boolean =>
-	sources._tag === "Success" && hasSynced(v.sources)
+	valueOf(sources) !== null && hasSynced(v.sources)
 
 /** Sources are connected and none has cost yet. */
 const isAwaitingCost = (v: CostView, sources: Read<unknown>): boolean =>
-	sources._tag === "Success" && v.sources.length > 0 && !hasSynced(v.sources)
+	valueOf(sources) !== null && v.sources.length > 0 && !hasSynced(v.sources)
 
 /** The window's time controls, or Reload while the first sync is awaited; none before a source exists. */
 const TimeActions = (h: H, v: CostView, sources: Read<unknown>) => {

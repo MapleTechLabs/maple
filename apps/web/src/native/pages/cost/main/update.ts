@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's update: the URL's search, Reload and Try again, the dialogs and the writes. */
 import * as Chart from "@maple/views/charts/chart"
+import { failureMessage } from "@maple/views/data/load-failure"
 import { updateFilterSections, withRemembered } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Option } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -105,7 +106,7 @@ export const costUpdate: Update = {
 	ChangedAddSaving: ($, { isSaving }) => $.evolve({ sourceWrite: isSaving ? "Saving" : "Idle" }),
 	// The dialog closes, and the page reads what it now has, past any read sent before the write.
 	AddedSource: ($, { title, description }) =>
-		$.evolve({ addOpen: false, sourceWrite: "Idle" })
+		$.evolve({ addOpen: false, sourceWrite: "Settling" })
 			.run(toast("success", title, description))
 			.run(RefreshCostAfterWrite.make({})),
 	SentRequest: ($) =>
@@ -138,7 +139,7 @@ export const costUpdate: Update = {
 		return $.evolve({
 			removedIds: [...$.model.removedIds, sourceId],
 			removeOpen: false,
-			sourceWrite: "Idle",
+			sourceWrite: "Settling",
 		})
 			.run(
 				toast(
@@ -148,9 +149,10 @@ export const costUpdate: Update = {
 			)
 			.run(RefreshCostAfterWrite.make({}))
 	},
+	SettledSources: ($) => ($.model.sourceWrite === "Settling" ? $.evolve({ sourceWrite: "Idle" }) : $.model),
 	FailedRemove: ($, { failure }) =>
 		$.evolve({ removeOpen: false, sourceWrite: "Idle" }).run(
-			toast("error", "Couldn't remove the source", failure.message),
+			toast("error", "Couldn't remove the source", failureMessage(failure)),
 		),
 
 	// --- service links --------------------------------------------------------------------------

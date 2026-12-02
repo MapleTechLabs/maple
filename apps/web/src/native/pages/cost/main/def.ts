@@ -9,7 +9,7 @@ import * as Chart from "@maple/views/charts/chart"
 import { BAR_CHART_TOKENS } from "@maple/views/charts/bar-chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { BreadcrumbEntry } from "../../../../shell"
 import { CostSearch } from "../../../../route/search"
@@ -87,8 +87,11 @@ export const CostModel = Schema.Struct({
 	linkOpen: Schema.Boolean,
 	linkTarget: Schema.NullOr(LinkTarget),
 	linkOpening: Schema.Number,
-	/** A write in flight (a save in the dialog, a removal) or its sources being read again. */
-	sourceWrite: Schema.Literals(["Idle", "Saving", "Removing"]),
+	/**
+	 * A write in flight (a save in the dialog, a removal); `Settling`: it answered and the sources are
+	 * being read again, so the list on show is the old one.
+	 */
+	sourceWrite: Schema.Literals(["Idle", "Saving", "Removing", "Settling"]),
 })
 export type CostModel = typeof CostModel.Type
 
@@ -121,26 +124,46 @@ type SourcesResult = AsyncResult.AsyncResult<
 
 /** The sources once read; null before. */
 const sourcesAnswer = (sources: SourcesResult): ReadonlyArray<CostSourceSummary> | null =>
-	AsyncResult.isSuccess(sources) ? sources.value.sources : null
+	Option.getOrNull(Option.map(AsyncResult.value(sources), (answer) => answer.sources))
 
 /** The window's reads' args, once a source has cost to read: an org with none sends no warehouse query. */
-const windowArgsOf = (
+export const readArgsOf = (
+	props: CostProps,
+	window: Readonly<{ startTime: string; endTime: string }> | null,
+	sources: ReadonlyArray<CostSourceSummary> | null,
+) => {
+	if (window === null || sources === null || !hasSynced(sources)) return null
+	const search = searchOf(props)
+	const filters = requestFilters(search)
+	const base: CostWindowArgs = {
+		orgId: props.context.orgId,
+		startTime: window.startTime,
+		endTime: window.endTime,
+		...(filters === undefined ? undefined : { filters }),
+	}
+	const groupBy = groupByOf(search)
+	return {
+		totals: base,
+		timeseries: { ...base, groupBy, limit: SERIES_LIMIT },
+		// The order is the read's own: sorted by change, the top rows are the largest moves.
+		breakdown: { ...base, groupBy, sortBy: sortOf(search), limit: BREAKDOWN_LIMIT },
+		facets: {
+			orgId: base.orgId,
+			startTime: base.startTime,
+			endTime: base.endTime,
+			filters: perDimension((dimension) => facetFilters(search, dimension)),
+			limit: FACET_LIMIT,
+		},
+	}
+}
+
+const readsOf = (
 	props: CostProps,
 	window: AsyncResult.AsyncResult<{
 		readonly window: { readonly startTime: string; readonly endTime: string }
 	}>,
 	sources: SourcesResult,
-): CostWindowArgs | undefined => {
-	const answered = sourcesAnswer(sources)
-	if (!AsyncResult.isSuccess(window) || answered === null || !hasSynced(answered)) return undefined
-	const filters = requestFilters(searchOf(props))
-	return {
-		orgId: props.context.orgId,
-		startTime: window.value.window.startTime,
-		endTime: window.value.window.endTime,
-		...(filters === undefined ? undefined : { filters }),
-	}
-}
+) => readArgsOf(props, AsyncResult.isSuccess(window) ? window.value.window : null, sourcesAnswer(sources))
 
 export const CostDef = Html.component({
 	name: "CostPage",
@@ -161,51 +184,29 @@ export const CostDef = Html.component({
 				}
 			},
 		},
-		sources: { query: ListCostSources, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		sources: {
+			query: ListCostSources,
+			args: ({ props }) => ({ orgId: props.context.orgId }),
+			onChange: (result) =>
+				AsyncResult.isWaiting(result) || AsyncResult.isInitial(result)
+					? undefined
+					: CostMessage.SettledSources(),
+		},
 		totals: {
 			query: GetCostTotals,
-			args: ({ props, queries }) => windowArgsOf(props, queries.window, queries.sources),
+			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.totals,
 		},
 		timeseries: {
 			query: GetCostTimeseries,
-			args: ({ props, queries }) => {
-				const window = windowArgsOf(props, queries.window, queries.sources)
-				return window === undefined
-					? undefined
-					: { ...window, groupBy: groupByOf(searchOf(props)), limit: SERIES_LIMIT }
-			},
+			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.timeseries,
 		},
 		breakdown: {
 			query: GetCostBreakdown,
-			args: ({ props, queries }) => {
-				const window = windowArgsOf(props, queries.window, queries.sources)
-				const search = searchOf(props)
-				// The order is the read's own: sorted by change, the top rows are the largest moves.
-				return window === undefined
-					? undefined
-					: {
-							...window,
-							groupBy: groupByOf(search),
-							sortBy: sortOf(search),
-							limit: BREAKDOWN_LIMIT,
-						}
-			},
+			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.breakdown,
 		},
 		facets: {
 			query: GetCostFacets,
-			args: ({ props, queries }) => {
-				const window = windowArgsOf(props, queries.window, queries.sources)
-				const search = searchOf(props)
-				return window === undefined
-					? undefined
-					: {
-							orgId: window.orgId,
-							startTime: window.startTime,
-							endTime: window.endTime,
-							filters: perDimension((dimension) => facetFilters(search, dimension)),
-							limit: FACET_LIMIT,
-						}
-			},
+			args: ({ props, queries }) => readsOf(props, queries.window, queries.sources)?.facets,
 		},
 		links: { query: ListCostServiceLinks, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		// Self-hosted mode has no session and holds every permission.
@@ -220,17 +221,20 @@ export const CostDef = Html.component({
 
 export type Queries = Parameters<Parameters<typeof CostDef.view>[0]>[0]["queries"]
 
+/** A read's answer on show: the current one, or the last one while it is read again or after it failed. */
 export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+	Option.getOrNull(AsyncResult.value(result))
 
 /** A read's failure while it has no answer to show; null otherwise. */
 export const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>
-	AsyncResult.matchWithError(result, {
-		onInitial: () => null,
-		onError: (failure): LoadFailure | null => failure,
-		onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
-		onSuccess: () => null,
-	})
+	valueOf(result) !== null
+		? null
+		: AsyncResult.matchWithError(result, {
+				onInitial: () => null,
+				onError: (failure): LoadFailure | null => failure,
+				onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
+				onSuccess: () => null,
+			})
 
 /** The viewer's grants: all of them without a session; null until the session answers. */
 export const grantsOf = (

@@ -60,6 +60,8 @@ export const CostMessage = UiSchema.TaggedEnum({
 	AddedSource: { title: Schema.String, description: Schema.String },
 	/** The request step sent its request: the dialog closes and thanks them. */
 	SentRequest: {},
+	/** The sources read after a write settled (answered or failed): its rows are the real ones again. */
+	SettledSources: {},
 	ClickedRemoveSource: { sourceId: CostSourceId },
 	ClosedRemoveDialog: {},
 	ClickedConfirmRemove: {},
