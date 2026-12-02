@@ -1,9 +1,9 @@
 import type { V2Source } from "@maple/domain/http/v2"
 import type { SourceId } from "@maple/primitives"
 import { Array as Arr, Order, String as Str } from "effect"
-import { platformMeta } from "../kit/platforms"
-import { needsAttention, statusRank } from "../kit/status"
-import type { VolumeTotals } from "../kit/volume"
+import { platformMeta } from "../../../page/sources/kit/platforms"
+import { needsAttention, statusRank } from "../../../page/sources/kit/status"
+import type { VolumeTotals } from "../../../page/sources/kit/volume"
 
 // The list's three groups: what to fix, what is sending, and what is not.
 

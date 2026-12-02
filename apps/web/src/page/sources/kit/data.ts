@@ -22,21 +22,27 @@ export const SOURCES_LIST_IDLE_TTL_MS = 1_000
 
 export const SourceList = Schema.Array(V2Source)
 
+/** The list's request-key input, as `sourcesListKey` builds it. */
+export const SOURCES_LIST_INPUT = { query: { limit: PAGE_LIMIT } } as const
+
 export const sourcesListKey = (orgId: string): RequestKey =>
-	requestKey(orgId, "sources.list", { query: { limit: PAGE_LIMIT } })
+	requestKey(orgId, "sources.list", SOURCES_LIST_INPUT)
+
+/** Every page of the org's sources, straight from the API. */
+export const listSourcePages = Effect.gen(function* () {
+	const client = yield* MapleApiV2Client
+	return yield* collectV2Pages((cursor) =>
+		client.sources.list({
+			query: { limit: PAGE_LIMIT, ...(cursor !== undefined ? { cursor } : undefined) },
+		}),
+	)
+})
 
 /** Every page of the org's sources. */
 export const loadSources = (key: RequestKey, refresh: boolean) =>
 	readThrough(
 		{ key, idleTtlMs: SOURCES_LIST_IDLE_TTL_MS, schema: SourceList, refresh },
-		Effect.gen(function* () {
-			const client = yield* MapleApiV2Client
-			return yield* collectV2Pages((cursor) =>
-				client.sources.list({
-					query: { limit: PAGE_LIMIT, ...(cursor !== undefined ? { cursor } : undefined) },
-				}),
-			)
-		}),
+		listSourcePages,
 	).pipe(Effect.mapError(toLoadFailure))
 
 export const sourceUsageKey = (orgId: string, id: SourceId): RequestKey =>
@@ -50,11 +56,14 @@ export const loadSourceUsage = (key: RequestKey, id: SourceId) =>
 
 export const sourcesUsageKey = (orgId: string): RequestKey => requestKey(orgId, "sources.usageSummary", {})
 
+/** Every source's volume over the last 24 hours, straight from the API. */
+export const readSourcesUsage = Effect.flatMap(MapleApiV2Client, (client) => client.sources.usageSummary({}))
+
 /** Every source's volume over the last 24 hours, which the list ranks and totals by. */
 export const loadSourcesUsage = (key: RequestKey, refresh: boolean) =>
 	readThrough(
 		{ key, idleTtlMs: IdleTtl.retainedQuery, schema: V2SourceUsageSummary, refresh },
-		Effect.flatMap(MapleApiV2Client, (client) => client.sources.usageSummary({})),
+		readSourcesUsage,
 	).pipe(Effect.mapError(toLoadFailure))
 
 export const sourceRetrieveKey = (orgId: string, id: SourceId): RequestKey =>
