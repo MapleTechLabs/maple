@@ -294,7 +294,7 @@ const step = ($: Current, offset: -1 | 1) => {
 }
 
 /** ↑/↓ step through the groups (only inside the list), j/k through the samples. */
-const keyOf = (key: string, index: number, total: number): ModalKey | undefined => {
+export const modalKeyOf = (key: string, index: number, total: number): ModalKey | undefined => {
 	if (key === "ArrowUp" && index > 0) return "StepUp"
 	if (key === "ArrowDown" && index >= 0 && index < total - 1) return "StepDown"
 	if (key === "j") return "OlderSample"
@@ -429,7 +429,7 @@ export const makeToolPage = (initial: Readonly<{ errorsSort?: ToolModel["errorsS
 						"keydown",
 						({ key, editable, meta, ctrl, alt }) => {
 							if (editable || meta || ctrl || alt) return undefined
-							const modalKey = keyOf(key, index, fingerprints.length)
+							const modalKey = modalKeyOf(key, index, fingerprints.length)
 							return modalKey === undefined
 								? undefined
 								: ToolMessage.PressedModalKey({ key: modalKey })
