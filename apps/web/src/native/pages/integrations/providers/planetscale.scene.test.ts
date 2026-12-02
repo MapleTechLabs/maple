@@ -189,3 +189,118 @@ describe("PlanetScale card", () => {
 		).resolves.toBeUndefined()
 	})
 })
+
+describe("PlanetScale card switches and watch", () => {
+	it("turning events off saves that switch alone and locks the other until the re-read lands", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given(LIVE)
+					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "true")
+					s.click(toggle("Events")).expectExact(SavePlanetscaleFeatures)
+					expect(argsOf(s)).toEqual([{ flag: "eventsEnabled", enabled: false }])
+					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
+					s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", "true")
+					// The answer waits for the status re-read; the switch keeps its new value meanwhile.
+					s.resolve(SavePlanetscaleFeatures, Component.noop)
+					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
+					s.loaded("status", PS_EVENTS_OFF)
+					s.expect(toggle("Events")).toHaveAttribute("aria-checked", "false")
+					s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", false)
+					s.expect(heading("Webhooks")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("watches only while first metrics are awaited: the first read opens the window, later ones re-read", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ status: { ok: PS_STARTING } })
+					expect(keysOf(s.subscriptions, "planetscale-watch")).toEqual(["planetscale-watch:true"])
+					s.send(Msg.TickedWatch({ nowMs: INTEGRATIONS_NOW, isFirst: true }))
+					expect(s.pending).toHaveLength(0)
+					expect(s.model.watchStartedAt).toBe(INTEGRATIONS_NOW)
+					s.send(Msg.TickedWatch({ nowMs: INTEGRATIONS_NOW + 5_000, isFirst: false })).expectExact(
+						reread,
+					)
+					s.resolve(RetryStatuses, Component.noop)
+					expect(s.model.watchStartedAt).toBe(INTEGRATIONS_NOW)
+					// Thirty minutes on, the watch stops and offers Check again.
+					s.send(Msg.TickedWatch({ nowMs: INTEGRATIONS_NOW + 30 * 60_000, isFirst: false }))
+					s.resolve(RetryStatuses, Component.noop)
+					expect(keysOf(s.subscriptions, "planetscale-watch")).toEqual(["planetscale-watch:false"])
+					s.send(Msg.ClickedCheckAgain()).expectExact(reread)
+					s.resolve(RetryStatuses, Component.noop)
+					expect(s.model.watchStartedAt).toBeNull()
+					expect(keysOf(s.subscriptions, "planetscale-watch")).toEqual(["planetscale-watch:true"])
+					// Collection healthy: nothing to watch.
+					s.loaded("status", PS_LIVE)
+					expect(keysOf(s.subscriptions, "planetscale-watch")).toEqual(["planetscale-watch:false"])
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("Check again shows once the watch ran out", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ status: { ok: PS_STARTING }, isWatchExpired: true })
+					s.expect(text("Still no metrics after 30 minutes")).toExist()
+					s.click(button("Check again")).expectExact(reread)
+					s.resolve(RetryStatuses, Component.noop)
+					s.expect(button("Check again")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a fresh connect gives the watch a new window; the count it mounted with does not", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ status: { ok: PS_STARTING } })
+					s.send(Msg.TickedWatch({ nowMs: INTEGRATIONS_NOW, isFirst: true }))
+					s.send(Msg.Connected({ version: 0 }))
+					expect(s.model.watchStartedAt).toBe(INTEGRATIONS_NOW)
+					s.props((props) => ({ ...props, connectedVersion: 1 }))
+					expect(keysOf(s.subscriptions, "planetscale-connected")).toEqual([
+						"planetscale-connected:1",
+					])
+					s.send(Msg.Connected({ version: 1 }))
+					expect(s.model.watchStartedAt).toBeNull()
+					expect(s.model.seenConnects).toBe(1)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+})
+
+describe("PlanetScale card grants", () => {
+	it("a member sees both feature switches locked and cannot save a binding", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given({ ...LIVE, grants: MEMBER })
+					s.expect(toggle("Branch metrics")).toHaveAttribute("aria-disabled", "true")
+					s.expect(toggle("Events")).toHaveAttribute("aria-disabled", "true")
+					const t = yield* story({ ...LIVE, grants: MEMBER })
+					t.send(Msg.ClickedEditData())
+					t.send(Msg.SubmittedOrganization())
+					t.send(Msg.ToggledFeature({ flag: "eventsEnabled" }))
+					expect(t.pending).toHaveLength(0)
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given(LIVE)
+					s.expect(toggle("Events")).toHaveAttribute("aria-disabled", false)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+})
