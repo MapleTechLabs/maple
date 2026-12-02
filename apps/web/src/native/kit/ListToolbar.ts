@@ -33,3 +33,7 @@ export const ListToolbar = <M>(h: Html.H<M>, options: ListToolbarOptions<M>) =>
 				.class("ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2")
 				.children(options.trailing ?? []),
 		)
+
+/** The readout at the toolbar's end (`12 issues`), as `page/kit/list-toolbar`'s `toolbarCount`. */
+export const ToolbarCount = <M>(h: Html.H<M>) =>
+	h.span.class("whitespace-nowrap text-xs text-muted-foreground tabular-nums")

@@ -1,27 +1,16 @@
-import { buildErrorsLabFixture } from "../errors-fixture"
-import { errorSignal, sampleTraces } from "../worst-case-docs"
-import type { ErrorSignal } from "../../page/errors/kit/error-signal"
-import { Submodel } from "foldkit"
+import { sampleTraces } from "../worst-case-docs"
+import { signalRowLab } from "./signal-row-lab"
 import type { Html } from "foldkit/html"
-import type { Message as SignalMessage } from "../../page/errors/hub/message"
-import { type RowState, signalRow } from "../../page/errors/hub/view-row"
 import { identityAvatar } from "../../page/kit/issue-actor"
 import { occurrencesTable } from "../../page/errors/kit/occurrences-table"
 import { actorIdentities } from "./fixture"
-import { Message, type Model } from "./model"
+import type { Model } from "./model"
 import { type H, narrow, wcSection } from "./view-parts"
 import { Array as Arr } from "effect"
 
 // Occurrences, a signal row, avatars.
 
-/** The error signal row speaks the errors hub's Messages; the lab hosts it in that universe. */
-const signalRowView = Submodel.defineView<ErrorSignal, SignalMessage, RowState>((signal, state, h) =>
-	signalRow(h, signal, state),
-)
-
 export const errorsSection = (h: H, model: Model): Html => {
-	const fixture = buildErrorsLabFixture(model.nowMs)
-	const base = fixture.signals[0]
 	return wcSection(h, "wc-errors", "Errors: occurrences, signal row, avatars", [
 		h.div(
 			[h.Class("max-w-4xl rounded-md border")],
@@ -29,38 +18,7 @@ export const errorsSection = (h: H, model: Model): Html => {
 		),
 		h.div(
 			[h.Class("@container/page max-w-5xl rounded-md border")],
-			[
-				h.div(
-					[h.Role("list")],
-					base === undefined
-						? []
-						: [
-								h.div(
-									[h.Role("listitem")],
-									[
-										h.submodel({
-											slotId: "wc-signal-row",
-											model: errorSignal(model.mode, base),
-											view: signalRowView,
-											viewInputs: {
-												isSelected: false,
-												isSelecting: false,
-												isFocused: false,
-												timeZone: model.timeZone,
-												nowMs: model.nowMs,
-												sparkWindow: fixture.sparkWindow,
-												picker: null,
-												rowMenu: null,
-												canTriage: true,
-											},
-											toParentMessage: (message: SignalMessage) =>
-												Message.GotSignalRowMessage({ message }),
-										}),
-									],
-								),
-							],
-				),
-			],
+			[signalRowLab(model.mode, model.nowMs, model.timeZone)(h)],
 		),
 		narrow(h, [
 			h.div(

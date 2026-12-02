@@ -56,7 +56,7 @@ import * as SecurityFindings from "./security/findings"
 import * as SecurityCompliance from "./security/compliance"
 import * as SecurityIac from "./security/repo-scan/iac"
 import * as SecuritySecrets from "./security/repo-scan/secrets"
-import * as ErrorsHub from "./errors/hub"
+import * as ErrorsHub from "../native/pages/errors"
 import * as ErrorIssue from "./errors/issue"
 import * as InfraContainer from "./infra/containers/detail"
 import * as InfraContainers from "./infra/containers/list"
@@ -127,7 +127,7 @@ export const pages = [
 	Overview.page,
 	Metrics.browsePage,
 	Metrics.metricPage,
-	ErrorsHub.page,
+	ErrorsHub.hubPage,
 	ErrorIssue.page,
 	TracesList.page,
 	TraceDetail.page,

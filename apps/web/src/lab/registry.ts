@@ -831,7 +831,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/errors",
 		title: "Errors list",
 		description:
-			"The `/errors` list over a fixture holding every row state at once: surging critical with an open incident, live and diagnosed investigations, a truncating message, a fingerprint gone quiet, an unset severity. As a member or an analyst, who gets no checkbox, picker or bulk bar (?role=member|analyst).",
+			"The `/errors` list (Effect UI) in the real shell, one state at a time: loaded rows with a surging critical, an open incident, a diagnosed investigation, comments and PRs; loading, failed, empty, no traces yet, filtered and search empties, load more and its failure, a selection with the bulk bar, and a row's status picker open (`?item=`, `&data=worst` for long names and huge counts).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/errors-analyst",
+		title: "Errors list (analyst)",
+		description:
+			"The `/errors` list as an analyst reads it, in the analyst's shell: no checkbox, picker or bulk bar (`?item=` as on /lab/errors).",
 		kind: "lab",
 		session: "none",
 	},

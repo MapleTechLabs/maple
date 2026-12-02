@@ -162,7 +162,6 @@ export const update = (model: Model, message: Message): Return =>
 			model: { ...model, hostSort: nextSort(model.hostSort, key, { stringKeys: ["hostName"] }) },
 		}),
 		// The row's selection, focus and picker handlers are no-ops.
-		GotSignalRowMessage: () => ({ model }),
 		GotRulesMessage: (got) => {
 			if (!isRulesLocal(got)) return { model }
 			const next = AlertsHub.update(model.hub, got.message, LAB_CONTEXT)

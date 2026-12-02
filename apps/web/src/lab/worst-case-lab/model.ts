@@ -2,7 +2,6 @@ import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 import { Message as HubMessage } from "../../page/alerts/hub/message"
 import { Model as HubModel } from "../../page/alerts/hub/model"
-import { Message as SignalMessage } from "../../page/errors/hub/message"
 import { HostSortKey } from "../../page/infra/hosts/list/message"
 import { SortState } from "../../page/kit/table-sort"
 import * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
@@ -55,7 +54,6 @@ export const Message = defineMessageUnion({
 	GotTimelineBoxMessage: { message: TraceBox.Message },
 	ToggledLegendSeries: { key: Schema.String },
 	ClickedHostSort: { key: HostSortKey },
-	GotSignalRowMessage: { message: SignalMessage },
 	GotRulesMessage: { message: HubMessage },
 	GotLogsMessage: { message: LogsStream.Message },
 	GotAttributesMessage: { message: AttributesPanel.Message },
