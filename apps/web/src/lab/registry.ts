@@ -704,7 +704,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/agent-tools",
 		title: "Agent tools",
 		description:
-			"The `/agent-sessions/tools` page over a synthetic week: a dominant tool that never fails, one that fails half the time, a p95 thirty times its p50, and a tool that regresses through the back half of the window.",
+			"The `/agent-sessions/tools` tab (Effect UI) in the real shell over a synthetic week: a dominant tool that never fails, one that fails half the time, a p95 thirty times its p50, and a tool that regresses through the back half; no tool calls, failed reads and loading. Pick one with ?item=.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/agent-tool",
+		title: "Agent tool",
+		description:
+			"One `/agent-sessions/tools/$tool` page and its error modal over the synthetic week's failure groups, at four widths.",
 		kind: "lab",
 		session: "none",
 	},

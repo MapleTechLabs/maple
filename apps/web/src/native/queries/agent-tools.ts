@@ -17,15 +17,18 @@ import {
 import { Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { Facets } from "../../page/agent-sessions/list/model"
-import { Breakdowns } from "../../page/agent-sessions/tools/model"
 import { loadSignalPresences } from "../../page/kit/signal-presence"
-import { ToolSeries, TotalsResult } from "../../page/kit/tools/model"
+import { ToolBreakdownRow, ToolSeries, TotalsResult } from "../../page/kit/tools/model"
 import { Selection, toInput } from "../../page/kit/tools/reads"
 import { AgentSessionsTag } from "./agent-evals"
 import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
-export { Breakdowns, Facets, Selection, ToolSeries, TotalsResult }
+/** The window's tools, one row each. */
+export const Breakdowns = Schema.Struct({ tools: Schema.Array(ToolBreakdownRow) })
+export type Breakdowns = typeof Breakdowns.Type
+
+export { Facets, Selection, ToolSeries, TotalsResult }
 
 export const SelectionArgs = Schema.Struct({ orgId: Schema.String, selection: Selection })
 export type SelectionArgs = typeof SelectionArgs.Type

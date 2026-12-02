@@ -6,6 +6,10 @@ import { evaluatorRead, evaluatorsRead } from "../../queries/agent-evals"
 import { EvalsPage, EvalsProps } from "./evals/EvalsPage"
 import { EvaluatorPage, evaluatorArgs, EvaluatorProps } from "./evaluator/EvaluatorPage"
 import { scoresWindow } from "./evals-data"
+import { toolSelection } from "../../../page/kit/tools/model"
+import { toolBreakdownsRead, toolTotalsRead } from "../../queries/agent-tools"
+import { ToolsProps } from "./tools/messages"
+import { ToolsPage } from "./tools/ToolsPage"
 import { AGENT_SESSIONS_CRUMB, DEFAULT_AGENT_PRESET, EVALS_CRUMB, type TimeSearch } from "./Parts"
 
 /** The window a link's search resolves to, as the page resolves it on entry. */
@@ -53,3 +57,22 @@ export const agentEvaluatorPageSpec: NativePageSpec<"AgentSessionEvaluator", Eva
 
 /** `/agent-sessions/evals/$name`: one instance across evaluators; route changes arrive as props. */
 export const evaluatorPage = defineNativePage("AgentSessionEvaluator", EvaluatorPage, agentEvaluatorPageSpec)
+
+export const agentToolsPageSpec: NativePageSpec<"AgentSessionTools", ToolsProps> = {
+	routes: ["AgentSessionTools"],
+	propsSchema: ToolsProps,
+	props: (route, envelope) => ({ search: route.search, ...envelope }),
+	breadcrumbs: [AGENT_SESSIONS_CRUMB, { label: "Tools" }],
+	// A link warms the totals and the table, the reads the page waits on first.
+	preload: (route, envelope, nowMs) => {
+		const { orgId, timeZone } = envelope.context
+		const args = {
+			orgId,
+			selection: toolSelection(route.search, linkWindow(route.search, timeZone, nowMs)),
+		}
+		return [toolTotalsRead.preload(args), toolBreakdownsRead.preload(args)]
+	},
+}
+
+/** `/agent-sessions/tools`: one instance per org; search changes arrive as props. */
+export const toolsPage = defineNativePage("AgentSessionTools", ToolsPage, agentToolsPageSpec)
