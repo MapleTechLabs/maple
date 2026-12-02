@@ -10,15 +10,30 @@ import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
 import { ConnectFleet, mountFleetCard } from "../providers/fleet"
 import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
+import {
+	mountSearchConsoleCard,
+	PrimeSearchConsole,
+	RetrySearchConsoleSites,
+	SaveSearchConsoleSites,
+} from "../providers/search-console"
+import { SearchConsoleSites } from "../../../queries/integrations"
 import type { ProviderCardEvent, ProviderCardProps } from "./provider-card"
 
 export const PROVIDER_CARDS = {
 	linear: mountLinearCard,
 	fleet: mountFleetCard,
+	"google-search-console": mountSearchConsoleCard,
 }
 
 /** Every layer the ported cards' own writes need. */
-export const providerCardLayers = [SaveLinearFeatures.layer, ConnectFleet.layer] as const
+export const providerCardLayers = [
+	SaveLinearFeatures.layer,
+	ConnectFleet.layer,
+	SearchConsoleSites.layer,
+	SaveSearchConsoleSites.layer,
+	PrimeSearchConsole.layer,
+	RetrySearchConsoleSites.layer,
+] as const
 
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
 export const moduleIdOf = (integration: IntegrationId): string =>

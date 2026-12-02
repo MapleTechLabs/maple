@@ -23,6 +23,8 @@ export const ProviderCardProps = Schema.Struct({
 	grants: Schema.Array(Policy.PermissionName),
 	/** A connect start is in flight. */
 	isStarting: Schema.Boolean,
+	/** The page's popup attempt is out for this card's integration. */
+	isAttemptOut: Schema.Boolean,
 	/** The shared disconnect confirmation. */
 	disconnect: Schema.Struct({ open: Schema.Boolean, isPending: Schema.Boolean }),
 	/** Successful connects of this provider seen by the page: a change is a fresh connection. */

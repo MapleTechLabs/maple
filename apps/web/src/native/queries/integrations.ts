@@ -12,6 +12,7 @@ import {
 	GithubIntegrationStatus,
 	LinearIntegrationStatus,
 	RailwayIntegrationStatus,
+	SearchConsoleAvailableSitesResponse,
 	SearchConsoleIntegrationStatus,
 	SupabaseIntegrationStatus,
 	VercelIntegrationStatus,
@@ -42,7 +43,7 @@ import { GITHUB_STATUS_READ } from "../../page/integrations/github"
 import { LINEAR_STATUS_READ } from "../../page/integrations/linear-provider"
 import { SCRAPE_TARGETS_STATUS_READ } from "../../page/integrations/prometheus"
 import { SEARCH_CONSOLE_STATUS_READ } from "../../page/integrations/search-console"
-import { MapleApiV2Client } from "../../platform/api-clients"
+import { MapleApiV2Client, MapleInternalApiClient } from "../../platform/api-clients"
 import { readAllPages } from "../../platform/read-all-pages"
 import type { Resources } from "../../platform/resources"
 
@@ -197,6 +198,28 @@ export class DataSources extends Query.Service<DataSources>()("maple/Integration
 				readAllPages((cursor) => client.dataSources.list({ query: { limit: 100, cursor } })),
 			),
 		),
+	)
+}
+
+/**
+ * The Google account's Search Console properties, live from Google: read only on its card, for a
+ * manager on a live grant. Keyed by the grant and the page's connect count, so another account's
+ * list is never shown and a reconnect as the same account reads it again.
+ */
+export class SearchConsoleSites extends Query.Service<SearchConsoleSites>()(
+	"maple/IntegrationsSearchConsoleSites",
+	{
+		args: { orgId: Schema.String, grant: Schema.String, connects: Schema.Number },
+		success: SearchConsoleAvailableSitesResponse,
+		error: LoadFailure,
+		staleTime: "1 minute",
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const client = yield* MapleInternalApiClient
+			return () => Effect.mapError(client.integrations.searchConsoleSites(), toLoadFailure)
+		}),
 	)
 }
 

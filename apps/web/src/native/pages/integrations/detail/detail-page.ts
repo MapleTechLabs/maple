@@ -183,6 +183,7 @@ export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
 				nowMs: inputs.nowMs,
 				grants: inputs.grants,
 				isStarting: inputs.state.connect.isStarting,
+				isAttemptOut: inputs.state.connect.active?.provider === inputs.entry.id,
 				disconnect: inputs.state.disconnect,
 				connectedVersion: inputs.state.connected[inputs.entry.id] ?? 0,
 			},

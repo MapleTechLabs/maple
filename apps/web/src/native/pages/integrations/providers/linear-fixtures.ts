@@ -20,6 +20,7 @@ export const linearProps = (c: LinearCase): ProviderCardProps => ({
 	nowMs: INTEGRATIONS_NOW,
 	grants: c.grants ?? Policy.allPermissions,
 	isStarting: c.isStarting === true,
+	isAttemptOut: false,
 	disconnect: { open: c.dialog !== undefined, isPending: c.dialog === "pending" },
 	connectedVersion: 0,
 })

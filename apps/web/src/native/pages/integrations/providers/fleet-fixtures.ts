@@ -19,6 +19,7 @@ export const fleetProps = (c: FleetCase): ProviderCardProps => ({
 	nowMs: INTEGRATIONS_NOW,
 	grants: c.grants ?? Policy.allPermissions,
 	isStarting: false,
+	isAttemptOut: false,
 	disconnect: { open: c.dialog !== undefined, isPending: false },
 	connectedVersion: 0,
 })

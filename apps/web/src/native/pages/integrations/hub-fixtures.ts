@@ -7,7 +7,12 @@ import { Effect, Layer } from "effect"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
-import { IntegrationsCustomer, ReadDataSourcesFlag, ReadIntegrationsClock } from "../../queries/integrations"
+import {
+	IntegrationsCustomer,
+	ReadDataSourcesFlag,
+	ReadIntegrationsClock,
+	SearchConsoleSites,
+} from "../../queries/integrations"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { INTEGRATIONS_NOW } from "./fixture-data"
 import { RetryStatuses, STATUS_QUERY } from "./hub-messages"
@@ -16,6 +21,11 @@ import { initDetail } from "./detail/connect-flow"
 import { ConnectWindow } from "./detail/connect-window"
 import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail/detail-commands"
 import { ConnectFleet } from "./providers/fleet"
+import {
+	PrimeSearchConsole,
+	RetrySearchConsoleSites,
+	SaveSearchConsoleSites,
+} from "./providers/search-console"
 import { SaveLinearFeatures } from "./providers/linear"
 import { IntegrationsHubDef, integrationsHubImpl } from "./IntegrationsHubPage"
 
@@ -57,6 +67,10 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		TrackIntegration.toLayer(() => Effect.void),
 		SaveLinearFeatures.toLayer(() => Effect.void),
 		ConnectFleet.toLayer(() => Effect.never),
+		SearchConsoleSites.toLayer(() => Effect.never),
+		SaveSearchConsoleSites.toLayer(() => Effect.void),
+		PrimeSearchConsole.toLayer(() => Effect.void),
+		RetrySearchConsoleSites.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
