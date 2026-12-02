@@ -46,6 +46,8 @@ import { viewerTimeRangeOf, gateOf, planContextOf, slotOf, sparkGateOf, timeRang
 import { VariableSelects } from "./view-variables"
 import { optionsByNameOf } from "../../../../page/dashboards/kit/variables"
 import { update } from "./update"
+import { shownLayoutOf } from "./gestures"
+import { pointerEvents } from "./grid-dom"
 import {
 	BlankDashboard,
 	BoardTitle,
@@ -173,8 +175,10 @@ const canvasOf = <R>(
 	gridWidth: frame.model.gridWidth,
 	isEditing: frame.gate.isEditing,
 	tile,
-	shownLayout: (grid) => grid.layout,
-	gridAnnouncement: "",
+	shownLayout: (grid) => shownLayoutOf(frame.model, grid),
+	gridAnnouncement: frame.model.gridAnnouncement,
+	gesture: frame.model.gesture,
+	keyboardMove: frame.model.keyboardMove,
 	sections: () => [],
 })
 
@@ -233,13 +237,8 @@ const Board = (h: H, frame: Frame, document: DashboardDocument) => {
 					isReadOnly: gate.isWriteBlocked,
 					onAddWidget: ViewMessage.ClickedAddWidget(),
 				})
-			: DashboardCanvas(h, {
-					document,
-					gridWidth: model.gridWidth,
-					isEditing: gate.isEditing,
-					tile,
-					shownLayout: (grid) => grid.layout,
-					gridAnnouncement: "",
+				: DashboardCanvas(h, {
+					...canvasOf(frame, document, tile),
 					sections: (gridOf) => Sections(h, frame, document, gridOf, tile),
 				}),
 	]
@@ -395,6 +394,18 @@ const subscriptions: Impl["subscriptions"] = ($) => [
 		seconds <= 0
 			? Stream.empty
 			: pollTicks(Duration.seconds(seconds)).pipe(Stream.map(() => ViewMessage.TickedAutoRefresh())),
+	),
+	// A gesture's window listeners and per-frame pointer step, while it lasts.
+	Subscription.make("dashboard-gesture", $.model.gesture?.widgetId ?? null, (widgetId) =>
+		widgetId === null || typeof window === "undefined"
+			? Stream.empty
+			: Stream.map(pointerEvents(widgetId), (event) =>
+					event._tag === "MovedPointer"
+						? ViewMessage.MovedPointer(event)
+						: event._tag === "ReleasedPointer"
+							? ViewMessage.ReleasedPointer()
+							: ViewMessage.CancelledPointer(),
+				),
 	),
 	// While a write failure blocks editing: the browser's return online lifts it.
 	Subscription.make("dashboard-online", $.model.persistenceError !== null, (isBlocked) =>

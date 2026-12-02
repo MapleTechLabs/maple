@@ -26,6 +26,7 @@ import {
 	ReadDashboardVersionSnapshot,
 } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { GridGesture, KeyboardMove, LayoutWrite } from "./layout"
 import { ViewMessage } from "./messages"
 
 const SectionTarget = Schema.Struct({ sectionId: Schema.String, tabId: Schema.String })
@@ -115,6 +116,13 @@ export const ViewModel = Schema.Struct({
 	}),
 	isRestoreOpen: Schema.Boolean,
 	isRestoring: Schema.Boolean,
+	gesture: Schema.NullOr(GridGesture),
+	keyboardMove: Schema.NullOr(KeyboardMove),
+	/** The grid's polite live region: what the keyboard session just did. */
+	gridAnnouncement: Schema.String,
+	layoutWrite: Schema.NullOr(LayoutWrite),
+	/** The generation the next layout write takes. */
+	nextLayoutGeneration: Schema.Number,
 })
 export type ViewModel = typeof ViewModel.Type
 
@@ -163,6 +171,11 @@ export const entryModel: ViewModel = {
 	previewSectionView: {},
 	isRestoreOpen: false,
 	isRestoring: false,
+	gesture: null,
+	keyboardMove: null,
+	gridAnnouncement: "",
+	layoutWrite: null,
+	nextLayoutGeneration: 0,
 }
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }
@@ -182,9 +195,11 @@ export const ViewDef = Html.component({
 			}),
 			// Nothing within the bounded wait: the snapshot is read meanwhile.
 			onChange: (result) =>
-				AsyncResult.isSuccess(result) && result.value._tag === "Unavailable"
-					? ViewMessage.TimedOutLiveBoard()
-					: undefined,
+				!AsyncResult.isSuccess(result)
+					? undefined
+					: result.value._tag === "Unavailable"
+						? ViewMessage.TimedOutLiveBoard()
+						: ViewMessage.ChangedBoard(),
 		},
 		snapshot: {
 			query: DashboardBoardSnapshot,

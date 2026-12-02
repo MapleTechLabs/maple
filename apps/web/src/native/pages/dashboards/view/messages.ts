@@ -93,6 +93,22 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClosedRestoreDialog: {},
 	ConfirmedRestore: {},
 	CompletedRestore: { versionNumber: Schema.Number, error: Schema.NullOr(Schema.String) },
+	PressedGrip: { widgetId: Schema.String, clientX: Schema.Number, clientY: Schema.Number },
+	PressedResizeHandle: { widgetId: Schema.String, clientX: Schema.Number, clientY: Schema.Number },
+	/** One animation frame of a gesture: the pointer, and where the grid now sits (it scrolls). */
+	MovedPointer: {
+		clientX: Schema.Number,
+		clientY: Schema.Number,
+		gridLeft: Schema.Number,
+		gridTop: Schema.Number,
+	},
+	ReleasedPointer: {},
+	/** `pointercancel`, Escape or the window losing focus: the gesture ends where it began. */
+	CancelledPointer: {},
+	PressedGripKey: { widgetId: Schema.String, label: Schema.String, key: Schema.String, isShift: Schema.Boolean },
+	BlurredGrip: { widgetId: Schema.String },
+	/** The live board answered again. */
+	ChangedBoard: {},
 	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
 	/** Export JSON's download: `error` is why it could not be written. */
 	CompletedExport: { error: Schema.NullOr(Schema.String) },

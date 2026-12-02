@@ -2,9 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's update: reads are queries, the URL owns the viewer controls, writes are Commands. */
 import { ReconnectOrgCollections } from "../../../app-requests"
-import { type TileSlot, type ViewDef, type ViewModel } from "./def"
+import { documentOf, type TileSlot, type ViewDef, type ViewModel, writeGateOf } from "./def"
+import { cancelStaleMoves } from "./gestures"
 import { CompleteViewReloadSpin, ReadViewClock, ReloadViewPage } from "./messages"
 import { slotOf } from "./plan"
+import { gridUpdate } from "./update-grid"
 import { historyUpdate } from "./update-history"
 import { sectionUpdate } from "./update-sections"
 import { shareUpdate } from "./update-share"
@@ -38,7 +40,18 @@ export const update: Impl["update"] = {
 			ReconnectOrgCollections.make({}),
 		),
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
-	MeasuredGrid: ($, { width }) => (width === $.model.gridWidth ? $.model : $.evolve({ gridWidth: width })),
+	// A new width may change the tier: a move begun on the old one ends where it began.
+	MeasuredGrid: ($, { width }) =>
+		width === $.model.gridWidth
+			? $.model
+			: $.evolve({
+					gridWidth: width,
+					...cancelStaleMoves($.model, {
+						document: documentOf($.model, $.queries),
+						gridWidth: width,
+						isEditing: writeGateOf($.props, $.model, $.queries).isEditing,
+					}).state,
+				}),
 	MeasuredTile: ($, { widgetId, widthPx }) =>
 		slotOf($.model, widgetId).widthPx === widthPx
 			? $.model
@@ -54,7 +67,6 @@ export const update: Impl["update"] = {
 	CompletedReloadSpin: ($, { version }) =>
 		version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 	ClickedReloadPage: ($) => $.run(ReloadViewPage.make({})),
-	ClickedRetryPersistence: ($) => $.evolve({ persistenceError: null }),
 	CameBackOnline: ($) => $.evolve({ persistenceError: null }),
 	...writeUpdate,
 	...variableUpdate,
@@ -64,6 +76,5 @@ export const update: Impl["update"] = {
 	...historyUpdate,
 	// The variables manager arrives with its slice.
 	ClickedManageVariables: ($) => $.model,
-	// The layout commit arrives with its slice.
-	CompletedLayoutWrite: ($, { result }) => writeUpdate.CompletedWrite($, { result }),
+	...gridUpdate,
 }
