@@ -1,6 +1,18 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 /** One session's detail, transcript and traces for the Local session page's tests and baselines. */
-import { DateTime } from "effect"
-import { TEST_NOW_MS } from "../../testing/context"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { DateTime, Effect, Layer } from "effect"
+import type { NativePageProps } from "../../context"
+import { ResolveLocalWindow } from "../../data/window"
+import { GoBack, Inbox, Outbox, RefetchedInPlace } from "../../outbox"
+import { TEST_NOW_MS, testContext } from "../../testing/context"
+import {
+	ReadLocalSession,
+	ReadLocalSessionTraces,
+	ReadLocalSessionTranscript,
+	RefreshSessionDetail,
+} from "./def"
 
 const at = (agoMs: number) => DateTime.makeUnsafe(TEST_NOW_MS - agoMs)
 
@@ -97,3 +109,41 @@ export const FIXTURE_TRACES = [
 		hasError: 0,
 	},
 ]
+
+export const detailProps = (sessionId = SESSION_ID): NativePageProps => ({
+	context: testContext(`/sessions/${sessionId}`),
+})
+
+/** A read's answer: a value, a failure, or never (still loading). */
+export type DetailAnswer<A> = Readonly<{ value: A }> | Readonly<{ fail: LoadFailure }> | "never"
+
+const answer = <A>(given: DetailAnswer<A>): Effect.Effect<A, LoadFailure> =>
+	given === "never"
+		? Effect.never
+		: "value" in given
+			? Effect.succeed(given.value)
+			: Effect.fail(given.fail)
+
+export type DetailFixtureAnswers = Readonly<{
+	detail?: DetailAnswer<typeof FIXTURE_DETAIL | typeof ACTIVE_DETAIL | null>
+	transcript?: DetailAnswer<typeof FIXTURE_TRANSCRIPT>
+	traces?: DetailAnswer<typeof FIXTURE_TRACES>
+}>
+
+/** Every read the page makes, answered from `answers` at the fixture clock; requests dropped. */
+export const localSessionDetailFixtureLayer = (answers: DetailFixtureAnswers = {}) =>
+	Layer.mergeAll(
+		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
+		ReadLocalSession.toLayer(Effect.succeed(() => answer(answers.detail ?? { value: FIXTURE_DETAIL }))),
+		ReadLocalSessionTranscript.toLayer(
+			Effect.succeed(() => answer(answers.transcript ?? { value: FIXTURE_TRANSCRIPT })),
+		),
+		ReadLocalSessionTraces.toLayer(
+			Effect.succeed(() => answer(answers.traces ?? { value: FIXTURE_TRACES })),
+		),
+		RefreshSessionDetail.toLayer(() => Effect.void),
+		GoBack.toLayer(() => Effect.void),
+		RefetchedInPlace.toLayer(() => Effect.void),
+		Outbox.silent,
+		Inbox.empty,
+	)
