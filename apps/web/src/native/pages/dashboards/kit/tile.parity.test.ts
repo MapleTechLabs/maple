@@ -3,7 +3,7 @@
 // The widget tile (Effect UI) held to the HTML the Foldkit `widgetTile` drew, case by case
 // (`__parity__/tile-<case>.html`).
 import * as Chart from "@maple/views/charts/chart"
-import { effectUiHtml } from "@maple/views/parity/render"
+import { effectUiHtml, withStableNumbers } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
 import { TILE_CASES, TILE_NOW, type TileCase } from "./tile-cases"
 import { type TileContext, widgetTile } from "./tiles"
@@ -38,6 +38,6 @@ describe("widget tile parity", () => {
 			const ctx: TileContext<unknown> = { h, ...shared(c) }
 			return widgetTile(h, ctx, c.widget)
 		})
-		await expect(got).toMatchFileSnapshot(`../__parity__/tile-${name}.html`)
+		await expect(withStableNumbers(got)).toMatchFileSnapshot(`../__parity__/tile-${name}.html`)
 	})
 })

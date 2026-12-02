@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML is held to the baseline the Foldkit uptime monitor page drew (`__parity__/<state>.html`).
-import { componentHtml } from "@maple/views/parity/render"
+import { componentHtml, withStableNumbers } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
 import { ORG } from "../../../model/kit/alert-test-rows"
 import {
@@ -19,6 +19,6 @@ describe("uptime monitor page parity", () => {
 			uptimeMonitorFixtureProps(ORG, answers),
 			uptimeMonitorFixtureLayer(answers),
 		)
-		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
+		await expect(withStableNumbers(html)).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 })

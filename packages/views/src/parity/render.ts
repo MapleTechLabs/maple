@@ -48,6 +48,18 @@ export const effectUiHtml = (view: (h: Html.H<unknown>) => View.Content<unknown>
 	)
 }
 
+/**
+ * Long decimals rounded to 6 places. Math results can differ in the last digit between platforms
+ * (a laptop and CI), so markup that stores computed coordinates is compared at this precision.
+ */
+export const withStableNumbers = (html: string): string =>
+	Arr.join(
+		Arr.map(Str.split(/(\d+\.\d{7,})/)(html), (part, index) =>
+			index % 2 === 1 ? String(Math.round(Number(part) * 1e6) / 1e6) : part,
+		),
+		"",
+	)
+
 /** Where two renders first differ, with some markup around it, or `null` when they are equal. */
 export const firstDifference = (want: string, got: string): string | null => {
 	if (want === got) return null
