@@ -1,144 +1,83 @@
-// Baselines: the Foldkit SLO form's HTML per state, written while it still renders.
-import { OrgId } from "@maple/domain"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each state's HTML is held to the baseline the Foldkit SLO form drew before it was removed
+// (`__parity__/<state>.html`, written while both pages rendered the same markup).
+import { AlertDestinationId } from "@maple/domain/http"
 import { SloPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { foldkitHtml } from "@maple/views/parity/render"
-import * as Menu from "@maple/views/ui/menu"
-import { Array as Arr, Result, Schema } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
+import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import type { PageContext } from "../../../../page/contract"
-import { DESTINATION_ID, destinationRow, ORG } from "../../../../page/kit/alert-test-rows"
 import { searchSlo } from "../../../../page/alerts/shared/slo-test-fixtures"
-import { Message } from "../../../../page/alerts/slo-form/message"
-import type { Model } from "../../../../page/alerts/slo-form/model"
-import { init, update } from "../../../../page/alerts/slo-form/update"
-import { view } from "../../../../page/alerts/slo-form/view"
+import { emptyForm, type Form } from "./form"
+import { DESTINATION_ID, destinationRow, ORG } from "../../../../page/kit/alert-test-rows"
+import { type SloFormAnswers, seededSloForm, sloFormFixtureLayer, sloFormFixtureProps } from "./fixtures"
+import type { SloFormModel } from "./SloFormPage"
 
-const context: PageContext = { orgId: Schema.decodeSync(OrgId)(ORG), pinnedNamespace: null, timeZone: "UTC" }
 const failure = toLoadFailure(new Error("The API is down"))
 const ENGINEER = Policy.grantsOf(["org:engineer"])
 const MEMBER = Policy.grantsOf(["org:member"])
 const EDITED = searchSlo({ target_percent: 99.7 })
+const EDIT = { sloId: Schema.encodeSync(SloPublicId)(EDITED.id) }
+const DESTINATION = Schema.decodeSync(AlertDestinationId)(DESTINATION_ID)
 
-type Step = (model: Model) => Message
+const loaded: SloFormAnswers = {
+	grants: ENGINEER,
+	services: ["checkout", "search"],
+	destinations: [destinationRow()],
+}
+const READY = emptyForm({ name: "Checkout API", serviceName: "checkout" })
+const typed = (fields: Partial<Form>): Partial<SloFormModel> => ({ form: { ...READY, ...fields } })
 
-const send =
-	(message: Message): Step =>
-	() =>
-		message
-const session = (grants: ReadonlyArray<Policy.Permission>) =>
-	send(Message.CompletedFetchSession({ orgId: ORG, grants }))
-const services = send(Message.CompletedFetchServices({ services: ["checkout", "search"] }))
-const destinations = send(Message.UpdatedDestinations({ orgId: ORG, rows: [destinationRow()] }))
-const text = (field: "name" | "serviceName" | "customTarget" | "environments", value: string) =>
-	send(Message.ChangedText({ field, value }))
-const existing =
-	(result: Result.Result<typeof EDITED, typeof failure>): Step =>
-	(model) =>
-		Message.CompletedFetchExisting({ key: model.existing.key ?? "", result })
-const pick = (tier: "critical" | "warning") =>
-	send(
-		Message.GotDestinationMenuMessage({
-			tier,
-			message: Menu.Message.ClickedItem({ index: 0, item: { kind: "Item", value: DESTINATION_ID } }),
-		}),
-	)
+type State = Readonly<{
+	answers: SloFormAnswers
+	search?: { readonly sloId?: string; readonly serviceName?: string }
+	seed?: Partial<SloFormModel>
+}>
 
-const ready: ReadonlyArray<Step> = [
-	session(ENGINEER),
-	services,
-	destinations,
-	text("name", "Checkout API"),
-	text("serviceName", "checkout"),
+const STATES: ReadonlyArray<readonly [string, State]> = [
+	["entry", { answers: { isSessionPending: true } }],
+	[
+		"prefilled-service",
+		{
+			answers: { grants: ENGINEER, services: ["checkout", "search"] },
+			search: { serviceName: "checkout" },
+		},
+	],
+	["new", { answers: loaded }],
+	["ready", { answers: loaded, seed: typed({}) }],
+	["latency", { answers: loaded, seed: typed({ sliType: "latency", thresholdMs: 1000 }) }],
+	["custom-target", { answers: loaded, seed: typed({ target: "custom", customTarget: "99.8" }) }],
+	["custom-invalid", { answers: loaded, seed: typed({ target: "custom", customTarget: "99.9999" }) }],
+	["low-target", { answers: loaded, seed: typed({ target: "custom", customTarget: "90" }) }],
+	["lowest-target", { answers: loaded, seed: typed({ target: "custom", customTarget: "50" }) }],
+	["window-7", { answers: loaded, seed: typed({ target: "99.99", windowDays: 7 }) }],
+	["alerting-off", { answers: loaded, seed: typed({ alertingEnabled: false }) }],
+	[
+		"picked",
+		{
+			answers: loaded,
+			seed: typed({ criticalDestinationIds: [DESTINATION], warningDestinationIds: [DESTINATION] }),
+		},
+	],
+	["unknown-destination", { answers: { grants: ENGINEER, destinations: [] } }],
+	["saving", { answers: loaded, seed: { ...typed({}), isSaving: true } }],
+	["save-failed", { answers: loaded, seed: { ...typed({}), saveFailure: failure } }],
+	["member", { answers: { grants: MEMBER } }],
+	["edit-loading", { answers: { grants: ENGINEER }, search: EDIT }],
+	["edit-failed", { answers: { grants: ENGINEER, existing: Effect.fail(failure) }, search: EDIT }],
+	["edit-loaded", { answers: { ...loaded, existing: Effect.succeed(EDITED) }, search: EDIT }],
+	["edit-member", { answers: { grants: MEMBER, existing: Effect.succeed(EDITED) }, search: EDIT }],
 ]
 
-type Search = Model["search"]
-const EDIT: Search = { sloId: Schema.encodeSync(SloPublicId)(EDITED.id) }
-
-/** Each state: its name, the route's search and the steps from entry. */
-export const SLO_FORM_STATES: ReadonlyArray<readonly [string, Search, ReadonlyArray<Step>]> = [
-	["entry", {}, []],
-	["prefilled-service", { serviceName: "checkout" }, [session(ENGINEER), services]],
-	["new", {}, [session(ENGINEER), services, destinations]],
-	["ready", {}, ready],
-	[
-		"latency",
-		{},
-		[
-			...ready,
-			send(Message.PickedSliType({ sliType: "latency" })),
-			send(Message.PickedThreshold({ thresholdMs: 1000 })),
-		],
-	],
-	[
-		"custom-target",
-		{},
-		[...ready, send(Message.PickedTarget({ target: "custom" })), text("customTarget", "99.8")],
-	],
-	[
-		"custom-invalid",
-		{},
-		[...ready, send(Message.PickedTarget({ target: "custom" })), text("customTarget", "99.9999")],
-	],
-	[
-		"low-target",
-		{},
-		[...ready, send(Message.PickedTarget({ target: "custom" })), text("customTarget", "90")],
-	],
-	[
-		"lowest-target",
-		{},
-		[...ready, send(Message.PickedTarget({ target: "custom" })), text("customTarget", "50")],
-	],
-	[
-		"window-7",
-		{},
-		[
-			...ready,
-			send(Message.PickedTarget({ target: "99.99" })),
-			send(Message.PickedWindow({ windowDays: 7 })),
-		],
-	],
-	["alerting-off", {}, [...ready, send(Message.ToggledAlerting())]],
-	["picked", {}, [...ready, pick("critical"), pick("warning")]],
-	[
-		"unknown-destination",
-		{},
-		[
-			session(ENGINEER),
-			pick("critical"),
-			destinations,
-			send(Message.UpdatedDestinations({ orgId: ORG, rows: [] })),
-		],
-	],
-	["saving", {}, [...ready, send(Message.ClickedSave())]],
-	[
-		"save-failed",
-		{},
-		[
-			...ready,
-			send(Message.ClickedSave()),
-			send(Message.CompletedSave({ result: Result.fail(failure) })),
-		],
-	],
-	["member", {}, [session(MEMBER)]],
-	["edit-loading", EDIT, [session(ENGINEER)]],
-	["edit-failed", EDIT, [session(ENGINEER), existing(Result.fail(failure))]],
-	["edit-loaded", EDIT, [session(ENGINEER), services, destinations, existing(Result.succeed(EDITED))]],
-	["edit-member", EDIT, [session(MEMBER), existing(Result.succeed(EDITED))]],
-]
-
-const modelOf = (search: Search, list: ReadonlyArray<Step>): Model =>
-	Arr.reduce(
-		list,
-		init({ _tag: "AlertsSloNew", search }, context).model,
-		(model, step) => update(model, step(model), context).model,
-	)
-
-describe("SLO form baselines", () => {
-	it.each(SLO_FORM_STATES)("draws %s", async (name, search, list) => {
-		const html = await foldkitHtml<Message>((h) => view(modelOf(search, list), { context }, h))
+describe("SLO form parity", () => {
+	it.each(STATES)("draws %s", async (name, state) => {
+		const html = await componentHtml(
+			seededSloForm(state.seed ?? {}),
+			sloFormFixtureProps(ORG, state.search ?? {}, state.answers),
+			sloFormFixtureLayer(state.answers),
+		)
 		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 })

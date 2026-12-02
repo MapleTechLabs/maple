@@ -25,15 +25,8 @@ import {
 	isCapped,
 	maxBurnLine,
 } from "../../../../page/alerts/shared/slo-derive"
-import { budgetDowntime, MAX_TARGET, targetOf } from "../../../../page/alerts/slo-form/derive"
-import {
-	type Form,
-	TARGET_PRESETS,
-	type TextField,
-	THRESHOLDS,
-	type Tier,
-	WINDOW_DAYS,
-} from "../../../../page/alerts/slo-form/form"
+import { budgetDowntime, MAX_TARGET, targetOf } from "./derive"
+import { type Form, TARGET_PRESETS, type TextField, THRESHOLDS, type Tier, WINDOW_DAYS } from "./form"
 import { FormSection } from "../../../kit/FormSection"
 import { DestinationPicker } from "../../../kit/PickList"
 import { SloFormMessage as Msg } from "./messages"

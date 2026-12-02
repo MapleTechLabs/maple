@@ -10,7 +10,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { trackProduct } from "../../../../data/analytics"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { saveSlo } from "../../../../page/alerts/shared/slo-commands"
-import { SliType, TargetPick, TextField, Tier } from "../../../../page/alerts/slo-form/form"
+import { SliType, TargetPick, TextField, Tier } from "./form"
 import { SlosTag } from "../../../queries/alerts"
 
 export const SloFormMessage = UiSchema.TaggedEnum({

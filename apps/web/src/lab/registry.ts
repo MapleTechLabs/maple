@@ -185,7 +185,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/slos",
 		title: "SLOs",
 		description:
-			"The SLOs tab, an SLO page healthy, burning, out of budget or failing its status read, and the SLO form (`?state=`).",
+			"The SLOs tab and an SLO page healthy, burning, out of budget or failing its status read (`?state=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/slo-form",
+		title: "SLO form",
+		description:
+			"The SLO form (Effect UI) inside the real shell: new, a capped low target, invalid, editing, and a member without the right (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},

@@ -82,7 +82,7 @@ export const FormActionBar = <M>(
 	options: Readonly<{
 		/** What still blocks saving, one sentence each; empty is ready. */
 		issues: ReadonlyArray<string>
-		actions: View.Children<M>
+		actions: View.Children<M, never>
 		/** The last save's failure, above the row. */
 		notice?: View.Content<M> | null | undefined
 		/** The form's width, so the bar's ends line up with the card. */
