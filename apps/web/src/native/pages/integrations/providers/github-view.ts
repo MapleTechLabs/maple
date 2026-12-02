@@ -24,7 +24,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { providerBrand } from "../../../../page/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route"
-import { IntegrationNotice } from "../../../kit/ConnectFlowParts"
+import { AccountChoiceRow, IntegrationNotice } from "../../../kit/ConnectFlowParts"
 import { FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import { IntegrationIconPlate } from "../../../kit/IntegrationEmpty"
 import { SwitchRow } from "../../../kit/SwitchRow"
@@ -93,13 +93,7 @@ const InstallationPicker = (
 			),
 		VStack(h, { gap: "2" }).children(
 			...Arr.map(selection.installations, (choice) =>
-				HStack(h, {
-					gap: "3",
-					align: "center",
-					justify: "between",
-					wrap: true,
-					className: "rounded-md border border-border p-3",
-				}).children(
+				AccountChoiceRow(h).children(
 					VStack(h, { gap: "1", shrink: true }).children(
 						Typography(h, { size: "sm", weight: "medium", truncate: true }).children(
 							choice.accountLogin,
