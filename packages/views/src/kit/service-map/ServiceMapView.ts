@@ -21,15 +21,15 @@ import { miniMapNodes } from "../../service-map/map/layers"
 // The service map (Effect UI), as `service-map/map/view`: a view function over the Foldkit map's
 // Model, which its owner keeps and folds with `update` (its Commands through `mapCommands`).
 
-export type ServiceMapViewOptions<M> = Readonly<{
+export type ServiceMapViewOptions<M, R = never> = Readonly<{
 	model: Model
 	onMessage: (message: Message) => M
 	/** The side panel for the selected node. */
-	detailPanel?: ((selectedId: string) => View.Content<M>) | undefined
+	detailPanel?: ((selectedId: string) => View.Content<M, R>) | undefined
 	/** Shown when the graph has no nodes at all. */
-	emptyState?: View.Content<M> | undefined
+	emptyState?: View.Content<M, R> | undefined
 	/** A scene (3D, tiles) that replaces the canvas, without presentation controls or legend. */
-	renderScene?: (() => View.Content<M>) | undefined
+	renderScene?: (() => View.Content<M, R>) | undefined
 }>
 
 /** Declutter hid every node: offer a reset instead of the "no instrumentation" empty state. */
@@ -78,7 +78,7 @@ const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 }
 
 /** The map column: toolbar, canvas and legend. */
-const mapColumn = <M>(h: Html.H<M>, options: ServiceMapViewOptions<M>) => {
+const mapColumn = <M, R>(h: Html.H<M>, options: ServiceMapViewOptions<M, R>) => {
 	const { model, onMessage: toMessage, renderScene: scene } = options
 	return VStack(h, { className: "h-full" }).children(
 		ServiceMapToolbar(h, {
@@ -107,7 +107,7 @@ const mapColumn = <M>(h: Html.H<M>, options: ServiceMapViewOptions<M>) => {
  * The map: empty or all-hidden state, the loading skeleton until the first layout lands, then
  * the split of map column and the selected node's panel.
  */
-export const ServiceMapView = <M>(h: Html.H<M>, options: ServiceMapViewOptions<M>) => {
+export const ServiceMapView = <M, R = never>(h: Html.H<M>, options: ServiceMapViewOptions<M, R>) => {
 	const { model, onMessage: toMessage } = options
 	if (model.graph.nodes.length === 0) {
 		if (model.source.rawNodes.length > 0) return hiddenState(h, model, toMessage)

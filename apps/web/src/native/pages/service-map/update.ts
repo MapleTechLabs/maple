@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Command } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
-import { mapCommands } from "@maple/views/kit/service-map/MapCommands"
+import { type MapCommand, mapCommands } from "@maple/views/kit/service-map/MapCommands"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
 import { DB_NODE_PREFIX } from "@maple/views/service-map/graph/service-map-utils"
 import type { SourceGraph } from "@maple/views/service-map/map/graph"
@@ -45,8 +45,16 @@ export const ServiceMapModel = Schema.Struct({
 export type ServiceMapModel = typeof ServiceMapModel.Type
 type Model = ServiceMapModel
 
+const toMap = (message: ServiceMap.Message) => Msg.GotMapMessage({ message })
+
+const mapCommand = (command: MapCommand) => Command.map(command, toMap)
+
+const focusPerspective = (label: string, index: number) =>
+	focusToggleGroupItem(label, index, Msg.CompletedFocusPerspective())
+
 export type ServiceMapCommand =
-	| Command.Command<Msg, unknown>
+	| ReturnType<typeof mapCommand>
+	| ReturnType<typeof focusPerspective>
 	| ReturnType<typeof Navigate.make>
 	| ReturnType<typeof SaveServiceMapStored.make>
 	| ReturnType<typeof LoadServiceMapWorld.make>
@@ -82,8 +90,6 @@ export const init = (search: Search): Model => ({
 	isReloading: false,
 })
 
-const toMap = (message: ServiceMap.Message) => Msg.GotMapMessage({ message })
-
 const panelKind = (selectedId: Option.Option<string>) =>
 	Option.getOrNull(
 		Option.map(selectedId, (id) => (Str.startsWith(DB_NODE_PREFIX)(id) ? "database" : "service")),
@@ -116,7 +122,7 @@ const afterMap = (
 	}
 	const isFocusMoved = !sameFocus(map.focus, focusOf(context.search))
 	return step({ ...model, map: Option.some(map), serviceTab }, [
-		...Arr.map(mapCommands(result.commands), (command) => Command.map(command, toMap)),
+		...Arr.map(mapCommands(result.commands), mapCommand),
 		...(isSaveNeeded ? [SaveServiceMapStored.make({ orgId: context.orgId, stored })] : []),
 		...(isFocusMoved ? [navigateTo(withFocus(context.search, map.focus), true)] : []),
 	])
@@ -167,13 +173,7 @@ export const withScene3d = (model: Model, message: Scene3d.Message, context: Ste
 	const next = Scene3d.update(model.scene3d, message)
 	const focus =
 		message._tag === "GotPerspectiveMessage" && message.message._tag === "PressedArrowKey"
-			? [
-					focusToggleGroupItem(
-						model.scene3d.perspectiveGroup.label,
-						message.message.index,
-						Msg.CompletedFocusPerspective(),
-					),
-				]
+			? [focusPerspective(model.scene3d.perspectiveGroup.label, message.message.index)]
 			: []
 	const lifted = step({ ...model, scene3d: next.model }, focus)
 	const out = next.outMessage

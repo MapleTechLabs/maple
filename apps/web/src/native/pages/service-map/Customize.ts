@@ -15,7 +15,6 @@ import {
 import { sceneToCell } from "../../../page/service-map/factory/grid"
 import { Message, type Model } from "../../../page/service-map/scene3d"
 import type { CustomLayout } from "../../../page/service-map/scene-layout"
-import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { GatedControl } from "../../kit/GatedControl"
 import { Button } from "@maple/views/kit/Button"
@@ -57,7 +56,7 @@ export const CustomizeControls = <M>(
 	model: Model,
 	grants: ReadonlyArray<Policy.Permission>,
 	toMessage: (message: Message) => M,
-): ReadonlyArray<View.Content<M, unknown>> => {
+) => {
 	if (model.worldState === "failed")
 		return [
 			HStack(h, { gap: "1.5", as: "span", className: "ml-3" }).children(
