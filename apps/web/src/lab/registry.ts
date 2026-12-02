@@ -569,7 +569,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/gcp-workload",
 		title: "Google Cloud workload",
 		description:
-			"The Google Cloud workload page, whole, over fixture series: a Cloud Run 5xx burst at peak instances and a Cloud SQL instance.",
+			"One Google Cloud workload (Effect UI) inside the real shell over fixture series, one state per `?item=`: a Cloud Run 5xx burst at peak instances (traced and not), a Cloud SQL instance with its statements and the query peek, failed and empty reads, charts loading and a custom range.",
 		kind: "lab",
 		session: "none",
 	},

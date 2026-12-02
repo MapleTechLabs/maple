@@ -3,26 +3,21 @@ import { Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { AppRoute } from "../route"
 import type { PageContext } from "./contract"
-import { Message } from "./infra-integrations/gcp/workload/model"
+import { Message } from "./infra-integrations/vercel/project/model"
 import { enterRoute, type PageMessage, type PageSlot, updatePage } from "./registry"
 
-// The registry's instance stamps, on a Foldkit page keyed by its route (one instance per GCP
-// workload). Pages that held these tests before are islands now: each instance is its own root.
+// The registry's instance stamps, on a Foldkit page keyed by its route (one instance per Vercel
+// project). Pages that held these tests before are islands now: each instance is its own root.
 
 const orgId = Schema.decodeSync(OrgId)("org_acme")
 const otherOrgId = Schema.decodeSync(OrgId)("org_other")
 const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
 
-const routeOf = (name: string) => AppRoute.InfraGcpResource({ service: "run", name, search: {} })
-const keyOf = (name: string) => `InfraGcpResource:run:${name}`
+const routeOf = (name: string) => AppRoute.InfraVercelProject({ projectId: name, search: {} })
+const keyOf = (name: string) => `InfraVercelProject:${name}`
 
-const stamp = (
-	name: string,
-	instance: number,
-	message: Message,
-	org: string = orgId,
-): PageMessage => ({
-	_tag: "InfraGcpResource",
+const stamp = (name: string, instance: number, message: Message, org: string = orgId): PageMessage => ({
+	_tag: "InfraVercelProject",
 	key: keyOf(name),
 	orgId: org,
 	instance,
