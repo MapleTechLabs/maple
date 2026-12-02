@@ -10,13 +10,12 @@ import { CustomerSlot } from "../../page/onboarding/plan-gate"
 import { ClerkSnapshot } from "../../platform/clerk"
 import { AppRoute } from "../../route"
 import { SessionTimeRange } from "../../route/session-time-range"
-import * as Shell from "../../shell"
-import { PopupPosition } from "@maple/views/ui/anchor"
 import { Breadcrumb, IslandEvent, IslandReport, PageRails, SourceRef } from "../outbox"
+import { ShellMessage } from "./shell/message"
+import { ShellState } from "./shell/state"
 
 // The native root's state (Effect UI), as the Foldkit root's `model.ts`: the route and session, the
-// shell (its Foldkit Model, run through the bridge until Z3), toasts, and
-// the open page's chrome as it reported it.
+// shell, toasts, and the open page's chrome as it reported it.
 
 /** The session: unknown until resolved (boot splash), then settled. */
 export const Session = UiSchema.TaggedEnum({
@@ -73,8 +72,8 @@ export const RootModel = Schema.Struct({
 	sessionTimeRange: Schema.NullOr(SessionTimeRangeState),
 	/** `useTimezonePreference().effectiveTimezone`. */
 	timeZone: Schema.String,
-	/** Sidebar, menus and boot data: the Foldkit shell's Model, run through the bridge. */
-	shell: Shell.Model,
+	/** Sidebar, menus, viewport flags and the shell's boot reads. */
+	shell: ShellState,
 	toasts: Toast.Model,
 	toastActions: Schema.Record(Schema.String, PageToastAction),
 	toastRootActions: Schema.Record(Schema.String, RootToastAction),
@@ -113,19 +112,16 @@ export const RootMessage = UiSchema.TaggedEnum({
 	LoadedSessionTimeRange: { orgId: Schema.String, value: SessionTimeRange, nowMs: Schema.Number },
 	WroteSessionTimeRange: { nowMs: Schema.Number },
 	ChangedTimeZonePreference: { timeZone: Schema.String },
-	GotShellMessage: { message: Shell.Message },
+	GotShellMessage: { message: ShellMessage },
 	GotToastMessage: { message: Toast.Message },
 	/** A page (or an onboarding screen) reported something. */
 	PageReported: { islandKey: Schema.String, report: IslandReport },
 	/** The open page's top bar actions emitted an event for the page. */
 	EmittedTopbar: { islandKey: Schema.String, event: IslandEvent },
-	MeasuredMenuPopup: { position: PopupPosition },
 	ChangedPaletteOpen: { isOpen: Schema.Boolean },
 	ClosedShortcuts: {},
 	ChangedConnectOpen: { isOpen: Schema.Boolean },
 	ClosedSupportChannel: {},
-	PickedNamespace: { maybeNamespace: Schema.Option(Schema.String) },
-	OpenedOrgMenu: {},
 	/** The Undo's write: `error` is why the widgets could not be put back. */
 	CompletedRestoreDashboardWidgets: { error: Schema.NullOr(Schema.String) },
 	/** A Command finished with nothing to report. */

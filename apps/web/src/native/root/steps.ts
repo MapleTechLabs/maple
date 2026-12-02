@@ -2,10 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's update steps (pure): a step is the next Model and the Commands to run. The
- * shell and toast steps fold the Foldkit modules through the bridge; the rest is the
- * Foldkit root's `update.ts` (settle, navigation, toasts, page reports) for native pages.
+ * shell and the toast stack fold their own updates and hand back their work as Effects; the rest
+ * is the settle, navigation, toasts and page reports of the root.
  */
-import { Array as Arr, Option, Schema, String as Str, Struct } from "effect"
+import { Array as Arr, Effect, Option, Schema, String as Str, Struct } from "effect"
+import { addToast, updateToasts, type ToastStep } from "@maple/views/kit/ToastStack"
 import * as Toast from "@maple/views/ui/toast"
 import { fromString as urlFromString } from "foldkit/url"
 import type { NavigationToast } from "../../page/contract"
@@ -14,24 +15,27 @@ import { accessOf, CustomerData } from "../../page/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { isPublicRoute, urlToAppRoute } from "../../route"
 import { completeRangeOf, isWithin, SessionTimeRange, withSessionRange } from "../../route/session-time-range"
-import * as Shell from "../../shell"
 import { NO_RAILS } from "../outbox"
 import {
 	loadCustomer,
 	navigateUrl,
-	parked,
+	publishToPage,
 	readTimeRange,
-	issueParked,
+	type RootCommand,
 	run,
 	scopeReadsTo,
+	signOut as signOutEffect,
 	waitCustomerGrace,
 	writeTimeRange,
 } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { entryFor, type NativePageEntry } from "./pages"
 import { isLabMode, isRouteHeldBack, isWrongRegion, pageContextOf, redirectOf, sessionOrgOf } from "./session"
+import { ShellMessage, type ShellOut } from "./shell/message"
+import { enterOrg, type ShellStep } from "./shell/reads"
+import { updateShell } from "./shell/update"
 
-export type RootCommand = ReturnType<typeof run>
+export type { RootCommand }
 
 export interface Step {
 	readonly model: RootModel
@@ -54,71 +58,54 @@ export const sequence =
 	(model: RootModel): Step =>
 		Arr.reduce(steps, stay(model), andThen)
 
-const bridged = <A>(
-	commands: ReadonlyArray<{ readonly name: string; readonly effect: RootCommandEffect<A> }> | undefined,
-	toMessage: (message: A) => RootMessage,
-): ReadonlyArray<RootCommand> =>
-	Arr.map(commands ?? [], (command) => issueParked(parked.park(command, toMessage), command.name))
-
-type RootCommandEffect<A> = Parameters<typeof parked.park<A>>[0]["effect"]
-
 // SHELL, TOASTS
 
-const toShell = (message: Shell.Message) => RootMessage.GotShellMessage({ message })
+const toShell = (message: ShellMessage) => RootMessage.GotShellMessage({ message })
 const toToast = (message: Toast.Message) => RootMessage.GotToastMessage({ message })
 
-type ShellReturn = ReturnType<typeof Shell.update>
-
-/** What the shell reports, as the root acts on it (the Foldkit root's `shellFoldConfig`). */
+/** What the shell reports, as the root acts on it. */
 const shellOut =
-	(out: Shell.OutMessage, entries: ReadonlyArray<NativePageEntry>) =>
+	(out: ShellOut) =>
 	(model: RootModel): Step => {
 		switch (out._tag) {
-			// Pages read the pin from their context: it reaches them as props.
-			case "ChangedGlobalNamespace":
-				return stay(model)
 			case "SettledInfraSurfaces":
 				return model.page === null
 					? stay(model)
-					: stay(model, [run("PublishSettledSurfaces", publishEvent(model.page.islandKey))])
-			// The Clerk switcher switches orgs itself (`SwitchOrganization`).
-			case "RequestedOrganizationSwitch":
-				return stay(model)
+					: stay(model, [
+							run(
+								"PublishSettledSurfaces",
+								publishToPage(model.page.islandKey, { _tag: "SettledInfraSurfaces" }),
+							),
+						])
 			case "RequestedSignOut":
 				return stay(model, [run("SignOutOfClerk", signOutEffect)])
 			case "RequestedErrorToast":
 				return showToast(model, { type: "error", title: out.title, description: "" })
 			case "RequestedCustomerRefresh":
 				return refreshCustomer(model)
-			case "RequestedNavigation":
-				return navigateTo(model, out.url, false, entries)
 		}
 	}
 
-import { publishToPage, signOut as signOutEffect } from "./commands"
-
-const publishEvent = (islandKey: string) => publishToPage(islandKey, { _tag: "SettledInfraSurfaces" })
-
-/** The shell's step written into the root, its Commands run and its report acted on. */
-export const applyShell = (
-	model: RootModel,
-	result: ShellReturn,
-	entries: ReadonlyArray<NativePageEntry>,
-): Step => {
-	const step = stay({ ...model, shell: result.model }, bridged(result.commands, toShell))
-	return result.outMessage === undefined ? step : andThen(step, shellOut(result.outMessage, entries))
+/** The shell's step written into the root, its work run and its report acted on. */
+export const applyShell = (model: RootModel, step: ShellStep): Step => {
+	const applied = stay(
+		step.model === model.shell ? model : { ...model, shell: step.model },
+		Arr.map(step.work, (work) => run(work.name, Effect.map(work.effect, toShell))),
+	)
+	return step.out === undefined ? applied : andThen(applied, shellOut(step.out))
 }
 
-export const foldShell = (
-	model: RootModel,
-	message: Shell.Message,
-	entries: ReadonlyArray<NativePageEntry>,
-): Step => applyShell(model, Shell.update(model.shell, message), entries)
+export const foldShell = (model: RootModel, message: ShellMessage): Step =>
+	applyShell(model, updateShell(model.shell, message))
 
-export const foldToast = (model: RootModel, message: Toast.Message): Step => {
-	const result = Toast.update(model.toasts, message)
-	return stay({ ...model, toasts: result.model }, bridged(result.commands, toToast))
-}
+const applyToasts = (model: RootModel, step: ToastStep): Step =>
+	stay(
+		{ ...model, toasts: step.model },
+		Arr.map(step.work, (effect) => run("ToastWork", Effect.map(effect, toToast))),
+	)
+
+export const foldToast = (model: RootModel, message: Toast.Message): Step =>
+	applyToasts(model, updateToasts(model.toasts, message))
 
 type ToastRequest = typeof NavigationToast.Type & {
 	readonly action?: Readonly<{ label: string; islandKey: string; actionId: string }> | null | undefined
@@ -140,11 +127,9 @@ export const showToast = (model: RootModel, request: ToastRequest): Step => {
 			? base
 			: { ...base, timeoutMs: request.timeoutMs }
 	const options: Toast.AddOptions = actionLabel === undefined ? timed : { ...timed, actionLabel }
-	const added = Toast.add(model.toasts, options)
-	return stay(
+	return applyToasts(
 		{
 			...model,
-			toasts: added.model,
 			toastActions:
 				action === null
 					? model.toastActions
@@ -157,7 +142,7 @@ export const showToast = (model: RootModel, request: ToastRequest): Step => {
 					? model.toastRootActions
 					: { ...model.toastRootActions, [toastId]: rootAction.action },
 		},
-		bridged(added.commands, toToast),
+		addToast(model.toasts, options),
 	)
 }
 
@@ -236,16 +221,14 @@ const loadCustomerStep = (model: RootModel): Step => {
 }
 
 /** The shell boots on its first shell route for the org. */
-const loadShell =
-	(entries: ReadonlyArray<NativePageEntry>) =>
-	(model: RootModel): Step =>
-		Option.match(sessionOrgOf(model), {
-			onNone: () => stay(model),
-			onSome: (orgId) =>
-				isPublicRoute(model.route) || isWrongRegion(model) || !rendersShell(model.route)
-					? stay(model)
-					: applyShell(model, Shell.enter(orgId)(model.shell), entries),
-		})
+const loadShell = (model: RootModel): Step =>
+	Option.match(sessionOrgOf(model), {
+		onNone: () => stay(model),
+		onSome: (orgId) =>
+			isPublicRoute(model.route) || isWrongRegion(model) || !rendersShell(model.route)
+				? stay(model)
+				: applyShell(model, enterOrg(orgId)(model.shell)),
+	})
 
 /** The route's page: kept while its instance key and org hold, else a new instance. */
 const loadPage =
@@ -275,11 +258,7 @@ const loadPage =
 				}
 				const sourced: Step =
 					entry.hasSource && model.shell.sources._tag === "Idle"
-						? foldShell(
-								{ ...model, page },
-								Shell.Message.RequestedSources({ isRefresh: false }),
-								entries,
-							)
+						? foldShell({ ...model, page }, ShellMessage.RequestedSources({ isRefresh: false }))
 						: stay({ ...model, page })
 				return andThen(sourced, (next) =>
 					stay(next, isNewOrg ? [run("ReleaseReads", scopeReadsTo(orgId))] : []),
@@ -323,13 +302,7 @@ export { syncSessionTimeRange }
 
 /** Everything that reads the route or the session (the Foldkit root's `settle`). */
 export const settle = (entries: ReadonlyArray<NativePageEntry>) =>
-	sequence(
-		followRedirects(entries),
-		loadCustomerStep,
-		loadShell(entries),
-		loadPage(entries),
-		syncSessionTimeRange,
-	)
+	sequence(followRedirects(entries), loadCustomerStep, loadShell, loadPage(entries), syncSessionTimeRange)
 
 /** Whether the customer's access settled enough to remember. */
 export { accessOf }

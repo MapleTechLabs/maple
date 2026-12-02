@@ -11,13 +11,14 @@ import { describe, expect, test, vi } from "vitest"
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 import { initCustomer } from "../../page/onboarding/plan-gate"
 import { AppRoute } from "../../route"
-import * as Shell from "../../shell"
 import { NO_RAILS } from "../outbox"
 import { recommendationPageSpec } from "../pages/recommendations"
 import { RecommendationPage } from "../pages/recommendations/RecommendationPage"
 import { defineNativePage } from "../island"
 import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
 import { commandNameOf } from "./commands"
+import { ShellMessage } from "./shell/message"
+import { initShell } from "./shell/state"
 import type { RootCommand } from "./steps"
 import { update } from "./update"
 
@@ -35,7 +36,7 @@ const base: RootModel = {
 	knownToRenderApp: {},
 	sessionTimeRange: { orgId: ORG, value: {}, nowMs: 0, isLoaded: true },
 	timeZone: "UTC",
-	shell: Shell.init({ isMobile: false, theme: "light", pinnedNamespaces: {}, dashboardFavorites: [] }),
+	shell: initShell({ isMobile: false, theme: "light", pinnedNamespaces: {}, dashboardFavorites: [] }),
 	toasts: Toast.init("toasts"),
 	toastActions: {},
 	toastRootActions: {},
@@ -241,7 +242,7 @@ describe("native root: shell dialogs", () => {
 	test("Search and ⌘K open the palette; a navigation closes the menus and Connect", () => {
 		const model = entered()
 		expect(
-			update(model, RootMessage.GotShellMessage({ message: Shell.Message.ClickedSearch() }), entries)
+			update(model, RootMessage.GotShellMessage({ message: ShellMessage.ClickedSearch() }), entries)
 				.model.isPaletteOpen,
 		).toBe(true)
 		const connected = update(model, RootMessage.ChangedConnectOpen({ isOpen: true }), entries).model
@@ -256,7 +257,7 @@ describe("native root: shell dialogs", () => {
 	test("the Support channel item closes the menu and opens the dialog", () => {
 		const step = update(
 			entered(),
-			RootMessage.GotShellMessage({ message: Shell.Message.ClickedSupportChannel() }),
+			RootMessage.GotShellMessage({ message: ShellMessage.ClickedSupportChannel() }),
 			entries,
 		)
 		expect(step.model.isSupportChannelOpen).toBe(true)

@@ -12,8 +12,6 @@ import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { ClerkSnapshot } from "../../platform/clerk"
 import { identityOf, isSameIdentity, type SessionIdentity } from "../../platform/session-identity"
 import { hrefOf, isPublicRoute, urlToAppRoute } from "../../route"
-import * as Shell from "../../shell"
-import { Menu } from "../../shell/message"
 import { type IslandReport } from "../outbox"
 import {
 	checkSession,
@@ -42,6 +40,8 @@ import {
 	withoutToastActions,
 } from "./steps"
 import { targetAfterSignIn } from "./session"
+import { ShellMessage } from "./shell/message"
+import { routeChanged } from "./shell/update"
 
 const isSameClerkSnapshot = Schema.toEquivalence(ClerkSnapshot)
 
@@ -59,13 +59,8 @@ const changedUrl = (model: RootModel, href: string, entries: ReadonlyArray<Nativ
 				signInVisit: isEnteringSignIn ? model.signInVisit + 1 : model.signInVisit,
 				isConnectOpen: false,
 			}
-			const shelled = foldShell(routed, Shell.Message.DismissedMenu(), entries)
-			const shell = Shell.routeChanged(model.route._tag === route._tag, true)(shelled.model.shell)
-			const withShell = andThen(shelled, (next) => ({
-				model: { ...next, shell: shell.model },
-				commands: [],
-			}))
-			return andThen(withShell, settle(entries))
+			const shell = routeChanged(model.route._tag === route._tag)(model.shell)
+			return settle(entries)({ ...routed, shell })
 		},
 	})
 
@@ -213,15 +208,11 @@ const requested = (model: RootModel, out: PageRequest, entries: ReadonlyArray<Na
 			)
 		}
 		case "RequestedNamespacePin":
-			return foldShell(
-				model,
-				Shell.Message.ClickedNamespace({ maybeNamespace: out.maybeNamespace }),
-				entries,
-			)
+			return foldShell(model, ShellMessage.ClickedNamespace({ maybeNamespace: out.maybeNamespace }))
 		case "RequestedInfraSurfaces":
-			return foldShell(model, Shell.Message.RequestedInfraSurfaces(), entries)
+			return foldShell(model, ShellMessage.RequestedInfraSurfaces())
 		case "RequestedRailSheetClose":
-			return foldShell(model, Shell.Message.ClosedRailSheets(), entries)
+			return foldShell(model, ShellMessage.ClosedRailSheets())
 		case "RequestedReconnectOrgCollections":
 			return stay(model, [run("ReconnectOrgCollections", reconnectOrgCollections)])
 		case "RequestedCustomerRefresh":
@@ -262,32 +253,23 @@ const clickedToastAction = (model: RootModel, toastId: string): Step => {
 	])
 }
 
-/** The shell's own keys and menu items that open the root's dialogs; the rest is the shell's. */
-const shellMessage = (
-	model: RootModel,
-	message: Shell.Message,
-	entries: ReadonlyArray<NativePageEntry>,
-): Step => {
+/** The shell's keys and menu items that open the root's dialogs; the shell closes its menu for each. */
+const shellMessage = (model: RootModel, message: ShellMessage): Step => {
 	switch (message._tag) {
 		case "ClickedSearch":
 		case "PressedPaletteShortcut":
-			return stay({ ...model, isPaletteOpen: true })
+			return foldShell({ ...model, isPaletteOpen: true }, message)
 		case "PressedShortcutsKey":
-			return stay({ ...model, isShortcutsOpen: true })
+			// The palette closes as the dialog opens.
+			return foldShell({ ...model, isPaletteOpen: false, isShortcutsOpen: true }, message)
 		case "ClickedKeyboardShortcuts":
-			return foldShell({ ...model, isShortcutsOpen: true }, Shell.Message.DismissedMenu(), entries)
+			return foldShell({ ...model, isShortcutsOpen: true }, message)
 		case "ClickedSupportChannel":
-			return foldShell({ ...model, isSupportChannelOpen: true }, Shell.Message.DismissedMenu(), entries)
+			return foldShell({ ...model, isSupportChannelOpen: true }, message)
 		default:
-			return foldShell(model, message, entries)
+			return foldShell(model, message)
 	}
 }
-
-/** The sidebar's Clerk switcher opened: read the namespaces its submenu lists, as the shell's menu does. */
-const openedOrgMenu = (model: RootModel, entries: ReadonlyArray<NativePageEntry>): Step =>
-	andThen(foldShell(model, Shell.Message.ClickedMenuTrigger({ menu: Menu.Org() }), entries), (next) =>
-		foldShell(next, Shell.Message.DismissedMenu(), entries),
-	)
 
 /** The root's `update`, over the registered pages. */
 export const update = (
@@ -400,7 +382,7 @@ export const update = (
 			// Pages read the zone from their context: they re-resolve under the new one.
 			return stay({ ...model, timeZone: message.timeZone })
 		case "GotShellMessage":
-			return shellMessage(model, message.message, entries)
+			return shellMessage(model, message.message)
 		case "GotToastMessage": {
 			const toast = message.message
 			if (toast._tag === "ClickedToastAction") return clickedToastAction(model, toast.toastId)
@@ -412,16 +394,6 @@ export const update = (
 			return reported(model, message.islandKey, message.report, entries)
 		case "EmittedTopbar":
 			return stay(model, [run("DeliverTopbarEvent", publishToPage(message.islandKey, message.event))])
-		case "MeasuredMenuPopup":
-			return Option.match(model.shell.openMenu, {
-				onNone: () => stay(model),
-				onSome: ({ menu }) =>
-					foldShell(
-						model,
-						Shell.Message.MeasuredMenuPopup({ menu, position: message.position }),
-						entries,
-					),
-			})
 		case "ChangedPaletteOpen":
 			return stay({ ...model, isPaletteOpen: message.isOpen })
 		case "ClosedShortcuts":
@@ -430,14 +402,6 @@ export const update = (
 			return stay({ ...model, isConnectOpen: message.isOpen })
 		case "ClosedSupportChannel":
 			return stay({ ...model, isSupportChannelOpen: false })
-		case "PickedNamespace":
-			return foldShell(
-				model,
-				Shell.Message.ClickedNamespace({ maybeNamespace: message.maybeNamespace }),
-				entries,
-			)
-		case "OpenedOrgMenu":
-			return openedOrgMenu(model, entries)
 		case "CompletedRestoreDashboardWidgets":
 			return message.error === null
 				? stay(model)

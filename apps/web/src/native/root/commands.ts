@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * The native root's work: each is an Effect answering with a root message, run through the one
- * `RunBridged` Command (with the shell's and the toast stack's Foldkit Commands), so every piece
- * reads the app's resources and the page channels from the root's context.
+ * The native root's work: each is an Effect answering with a root message (the shell's and the
+ * toast stack's work too, mapped into root messages), run by the one `RunRootWork` Command, so
+ * every piece reads the app's resources and the page channels from the root's context.
  */
 import { Command } from "@effect/ui"
 import { DashboardWidgetSchema } from "@maple/domain/http"
@@ -22,7 +22,6 @@ import type { SessionIdentity } from "../../platform/session-identity"
 import { readSessionTimeRange, writeSessionTimeRange } from "../../platform/session-time-range"
 import type { SessionTimeRange } from "../../route/session-time-range"
 import type { IslandEvent } from "../outbox"
-import { ParkedEffects } from "./bridge"
 import { RootMessage } from "./model"
 import { PageChannels } from "./pages"
 
@@ -148,11 +147,35 @@ export const loadExternal = (href: string): RootEffect =>
 		return RootMessage.Completed()
 	})
 
-/** Every Effect the root runs, parked until its `RunBridged` Command takes it. */
-export const parked = new ParkedEffects<RootMessage, RootServices>()
+/**
+ * Effects waiting for their Command, by id. A Command's args are data, so the root's `update` parks
+ * each Effect here and issues `RunRootWork` with its id; the Command takes it once (a replayed id,
+ * as devtools time travel sends, never answers again).
+ */
+class ParkedWork {
+	private readonly parked = new Map<string, RootEffect>()
+	private next = 0
+
+	park(name: string, effect: RootEffect): string {
+		this.next += 1
+		const id = `${name}:${this.next}`
+		this.parked.set(id, effect)
+		return id
+	}
+
+	take(id: string): RootEffect {
+		return Effect.suspend(() => {
+			const effect = this.parked.get(id)
+			this.parked.delete(id)
+			return effect ?? Effect.never
+		})
+	}
+}
+
+const parked = new ParkedWork()
 
 /** Runs one parked Effect with the root's context. */
-export class RunBridged extends Command.Service<RunBridged>()("root/RunBridged", {
+export class RunRootWork extends Command.Service<RunRootWork>()("root/RunRootWork", {
 	args: { id: Schema.String },
 	success: RootMessage,
 }) {
@@ -166,24 +189,17 @@ export class RunBridged extends Command.Service<RunBridged>()("root/RunBridged",
 	)
 }
 
-/** Each issued Command's name, for tests and devtools (every one is `RunBridged`). */
-const names = new WeakMap<RootCommandIssued, string>()
+/** Each issued Command's name, for tests and devtools (every one is `RunRootWork`). */
+const names = new WeakMap<RootCommand, string>()
 
-/** The parked Effect under `id`, issued as a Command named `name`. */
-export const issueParked = (id: string, name: string) => {
-	const command = RunBridged.make({ id })
+/** An Effect as a Command the root runs, named `name`. */
+export const run = (name: string, effect: RootEffect): RootCommand => {
+	const command = RunRootWork.make({ id: parked.park(name, effect) })
 	names.set(command, name)
 	return command
 }
 
-/** An Effect as a Command the root runs. */
-export const run = (name: string, effect: RootEffect) =>
-	issueParked(
-		parked.park({ name, effect }, (message: RootMessage) => message),
-		name,
-	)
-
 /** The name a root Command was issued under. */
-export const commandNameOf = (command: RootCommandIssued): string => names.get(command) ?? "unknown"
+export const commandNameOf = (command: RootCommand): string => names.get(command) ?? "unknown"
 
-type RootCommandIssued = ReturnType<typeof RunBridged.make>
+export type RootCommand = ReturnType<typeof RunRootWork.make>

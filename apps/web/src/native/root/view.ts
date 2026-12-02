@@ -75,9 +75,7 @@ const PageBody = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry
 
 const openRailOf = (model: RootModel): { readonly openRail?: "filters" | "right" } => {
 	const shell = model.shell
-	if (!shell.isFilterCollapsed) return {}
-	if (shell.filterSheet.isOpen) return { openRail: "filters" }
-	return shell.rightSheet.isOpen ? { openRail: "right" } : {}
+	return !shell.isFilterCollapsed || shell.openRail === null ? {} : { openRail: shell.openRail }
 }
 
 /** The open page's top bar actions, when it has reported them. */

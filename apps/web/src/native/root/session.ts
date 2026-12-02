@@ -26,8 +26,7 @@ import {
 	scopedRoleRedirect,
 	securityRouteRedirect,
 } from "../../route"
-import * as Shell from "../../shell"
-import { presenceOf } from "../../shell/view-nav"
+import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
 import type { NativePageContext } from "../context"
 import type { RootModel } from "./model"
 
@@ -37,12 +36,12 @@ import type { RootModel } from "./model"
  * stays `null` in the app.
  */
 interface LabMode {
-	current: Readonly<{ clerk: Shell.ShellClerk | null }> | null
+	current: Readonly<{ clerk: ShellClerk | null }> | null
 }
 
 const labMode: LabMode = { current: null }
 
-export const enterLabMode = (clerk: Shell.ShellClerk | null): void => {
+export const enterLabMode = (clerk: ShellClerk | null): void => {
 	labMode.current = { clerk }
 }
 
@@ -82,7 +81,7 @@ export const onboardingInputsOf = (model: RootModel): Option.Option<OnboardingIn
 }
 
 /** The Clerk user, orgs and customer the shell reads; `null` self-hosted. */
-export const shellClerkOf = (model: RootModel): Shell.ShellClerk | null =>
+export const shellClerkOf = (model: RootModel): ShellClerk | null =>
 	labMode.current !== null
 		? labMode.current.clerk
 		: isClerkAuthEnabled
@@ -165,7 +164,7 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 				integrations: model.shell.integrations,
 				remembered: model.shell.rememberedSurfaces[orgId] ?? null,
 			},
-			audience: Shell.shellAudience(shellClerkOf(model)),
+			audience: shellAudience(shellClerkOf(model)),
 			hasProfiling: flagOf(model, "profiling"),
 			hasLlmEvals: flagOf(model, "llmEvals"),
 			hasSecurityPosture: flagOf(model, "securityPosture"),

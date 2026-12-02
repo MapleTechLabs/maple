@@ -18,11 +18,12 @@ import { ResourcesLive } from "../../platform/resources"
 import { makeNativeRootTelemetry } from "../../platform/telemetry"
 import { readEffectiveTimeZone } from "../../platform/time-zone"
 import { AppRoute, urlToAppRoute } from "../../route"
-import * as Shell from "../../shell"
-import { checkSession, loadClerkSession, run, RunBridged } from "./commands"
+import { checkSession, loadClerkSession, run, RunRootWork } from "./commands"
 import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
 import { type NativePageEntry, PageChannels } from "./pages"
 import { enterLabMode, isLabMode } from "./session"
+import { initShell, type ShellClerk } from "./shell/state"
+import { readShellFlags } from "./shell/storage"
 import { settle } from "./steps"
 import { rootSubscriptions } from "./subscriptions"
 import { update } from "./update"
@@ -32,7 +33,7 @@ import { rootView, titleOf } from "./view"
 export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* () {
 	const storedToken = yield* readSessionToken
 	const hasStoredSession = Option.isSome(storedToken)
-	const shellFlags = yield* Shell.readShellFlags
+	const shellFlags = yield* readShellFlags
 	const route = Option.match(urlFromString(window.location.href), {
 		onNone: () => AppRoute.NotFound({ path: window.location.pathname }),
 		onSome: urlToAppRoute,
@@ -46,7 +47,7 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 		knownToRenderApp: yield* readKnownToRenderApp,
 		sessionTimeRange: null,
 		timeZone: yield* readEffectiveTimeZone,
-		shell: Shell.init(shellFlags),
+		shell: initShell(shellFlags),
 		toasts: Toast.init("toasts"),
 		toastActions: {},
 		toastRootActions: {},
@@ -91,7 +92,7 @@ export const makeRoot = (
 				.attrs({ class: "contents", "data-slot": "maple-root" })
 				.children(...rootView(h, model, entries), trailing(h)),
 	})
-	return Component.provide(Made, [RunBridged.layer])
+	return Component.provide(Made, [RunRootWork.layer])
 }
 
 /** Mounts the native root on `container` for the app's lifetime. */
@@ -112,7 +113,7 @@ export interface NativeLabOptions {
 	readonly route: AppRoute
 	readonly orgId: string
 	/** The signed-in viewer the shell and page draw for; `null` is the self-hosted root. */
-	readonly clerk: Shell.ShellClerk | null
+	readonly clerk: ShellClerk | null
 	readonly stateBar: (h: Html.H<RootMessage>) => View.Content<RootMessage>
 }
 

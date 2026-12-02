@@ -18,8 +18,7 @@ import {
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
-import { triggerIdOf } from "../../shell/menus"
-import { Menu } from "../../shell/message"
+import { Menu, triggerIdOf } from "./menu"
 import type { RailTip } from "./OnCallPill"
 
 // The sidebar's account area (Effect UI), as `shell/view-sidebar`: the user avatar, the self-hosted org

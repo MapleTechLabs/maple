@@ -12,17 +12,9 @@ import { Array as Arr, Option } from "effect"
 import { AsyncData } from "foldkit"
 import { getNoCardTrial } from "../../page/kit/billing/plan-gating"
 import { hasMultipleRegions } from "../../platform/region"
-import * as Shell from "../../shell"
-import { iosPromptUser } from "../../shell/ios-app-prompt"
-import { isMenuKey } from "../../shell/update"
-import { isSameMenu } from "../../shell/menus"
-import { Menu } from "../../shell/message"
 import { onCallStatusOf } from "../../shell/oncall"
 import { FLAGGED_HREFS } from "../../shell/palette/entries"
 import { resolveSourceLink } from "../../shell/source-link"
-import { shellNavGroups, surfacesOf } from "../../shell/view-nav"
-import { pinnedNamespaceOf, userImageOf, userNameOf } from "../../shell/view-sidebar"
-import { hidesTopbarConnect } from "../../shell/view-topbar"
 import { OrgSwitcher, OrgSwitcherLayout } from "../kit/OrgSwitcher"
 import { BillingBanners } from "../shell/BillingBanners"
 import { CommandPalette } from "../shell/CommandPalette"
@@ -40,24 +32,38 @@ import {
 	ShellSidebarFooter,
 	ShellSidebarHeader,
 } from "../shell/ShellAccount"
+import { isMenuKey, isSameMenu, Menu } from "../shell/menu"
 import { MenuContent } from "../shell/ShellMenus"
 import { ShortcutsDialog } from "../shell/ShortcutsDialog"
 import { SupportChannelDialog } from "../shell/SupportChannelDialog"
 import { Topbar } from "../shell/Topbar"
 import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
+import { ShellMessage } from "./shell/message"
+import {
+	hidesTopbarConnect,
+	iosPromptUser,
+	pinnedNamespaceOf,
+	type ShellClerk,
+	shellAudience,
+	shellNavGroups,
+	type ShellState,
+	surfacesOf,
+	userImageOf,
+	userNameOf,
+} from "./shell/state"
 
 type H = Html.H<RootMessage>
 
-const toShell = (message: Shell.Message) => RootMessage.GotShellMessage({ message })
+const toShell = (message: ShellMessage) => RootMessage.GotShellMessage({ message })
 
-const triggerOf = (shell: Shell.Model) => ({
+const triggerOf = (shell: ShellState) => ({
 	isOpen: (menu: Menu) => Option.exists(shell.openMenu, (open) => isSameMenu(open.menu, menu)),
-	onToggle: (menu: Menu) => toShell(Shell.Message.ClickedMenuTrigger({ menu })),
+	onToggle: (menu: Menu) => toShell(ShellMessage.ClickedMenuTrigger({ menu })),
 })
 
 /** The Clerk org switcher's row: the active org, its pin and region, with the namespace submenu. */
-const ClerkOrgRow = (h: H, shell: Shell.Model, clerk: Shell.ShellClerk) => {
+const ClerkOrgRow = (h: H, shell: ShellState, clerk: ShellClerk) => {
 	const organization = Option.getOrNull(clerk.maybeOrganization)
 	const pinned = Option.getOrNull(pinnedNamespaceOf(shell))
 	return OrgSwitcher(h, {
@@ -82,19 +88,21 @@ const ClerkOrgRow = (h: H, shell: Shell.Model, clerk: Shell.ShellClerk) => {
 			},
 		},
 		onEmit: (event) =>
-			event._tag === "PickedNamespace"
-				? RootMessage.PickedNamespace({ maybeNamespace: Option.fromNullishOr(event.namespace) })
-				: RootMessage.OpenedOrgMenu(),
+			toShell(
+				event._tag === "PickedNamespace"
+					? ShellMessage.ClickedNamespace({ maybeNamespace: Option.fromNullishOr(event.namespace) })
+					: ShellMessage.OpenedOrgSwitcher(),
+			),
 	})
 }
 
-const isRailOf = (shell: Shell.Model) => !shell.isSidebarOpen && !shell.isMobile
+const isRailOf = (shell: ShellState) => !shell.isSidebarOpen && !shell.isMobile
 
 /** The sidebar's header, nav and footer, for the desktop rail and the mobile sheet alike. */
 export const sidebarRegions = (
 	h: H,
-	shell: Shell.Model,
-	clerk: Shell.ShellClerk | null,
+	shell: ShellState,
+	clerk: ShellClerk | null,
 	currentPath: string,
 	tip: RailTip,
 ): SidebarRegions<RootMessage, RootServices> => {
@@ -105,7 +113,7 @@ export const sidebarRegions = (
 			clerk === null
 				? SelfHostedOrgSwitcher(h, Option.getOrNull(pinnedNamespaceOf(shell)), triggerOf(shell))
 				: ClerkOrgRow(h, shell, clerk),
-			SearchRow(h, tip, toShell(Shell.Message.ClickedSearch())),
+			SearchRow(h, tip, toShell(ShellMessage.ClickedSearch())),
 		),
 		nav: [
 			...NavGroups(h, {
@@ -121,9 +129,9 @@ export const sidebarRegions = (
 					onNone: () => null,
 					onSome: ({ menu }) => (menu._tag === "NavSection" ? menu.title : null),
 				}),
-				onToggleGroup: (groupId) => toShell(Shell.Message.ClickedNavGroup({ groupId })),
+				onToggleGroup: (groupId) => toShell(ShellMessage.ClickedNavGroup({ groupId })),
 				onToggleSectionMenu: (title) =>
-					toShell(Shell.Message.ClickedMenuTrigger({ menu: Menu.NavSection({ title }) })),
+					toShell(ShellMessage.ClickedMenuTrigger({ menu: Menu.NavSection({ title }) })),
 			}),
 			...PinnedDashboards(h, {
 				dashboards: Option.getOrNull(AsyncData.getData(shell.dashboards)),
@@ -133,7 +141,7 @@ export const sidebarRegions = (
 		],
 		footer: ShellSidebarFooter(h, {
 			currentPath,
-			isOperator: Shell.shellAudience(clerk) === "operator",
+			isOperator: shellAudience(clerk) === "operator",
 			tip,
 			trigger: triggerOf(shell),
 			user: {
@@ -144,7 +152,7 @@ export const sidebarRegions = (
 			iosPrompt: IosAppPrompt(h, {
 				userId: Option.getOrNull(iosPromptUser(shell, clerk)),
 				isMobile: shell.isMobile,
-				onDismiss: (userId) => toShell(Shell.Message.ClickedDismissIosPrompt({ userId })),
+				onDismiss: (userId) => toShell(ShellMessage.ClickedDismissIosPrompt({ userId })),
 			}),
 			onCall: Option.match(AsyncData.getData(shell.onCall), {
 				onNone: () => [],
@@ -161,7 +169,7 @@ export const sidebarRegions = (
 
 export interface ShellInputs {
 	readonly model: RootModel
-	readonly clerk: Shell.ShellClerk | null
+	readonly clerk: ShellClerk | null
 	readonly currentPath: string
 	readonly orgId: string
 	/** The page body and its top bar actions, as the root draws them. */
@@ -174,7 +182,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 	const { model, clerk, currentPath, orgId } = inputs
 	const shell = model.shell
 	const page = model.page
-	const isOperator = Shell.shellAudience(clerk) === "operator"
+	const isOperator = shellAudience(clerk) === "operator"
 	const sourceLink =
 		page?.source === null || page?.source === undefined
 			? null
@@ -190,11 +198,11 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 								FilterSheetTrigger(
 									h,
 									rails.filters.label,
-									toShell(Shell.Message.ClickedOpenFilters()),
+									toShell(ShellMessage.ClickedOpenFilters()),
 								),
 							]),
 					...(rails.right
-						? [RightSheetTrigger(h, toShell(Shell.Message.ClickedOpenContext()))]
+						? [RightSheetTrigger(h, toShell(ShellMessage.ClickedOpenContext()))]
 						: []),
 				]
 	const pinned = Option.getOrNull(pinnedNamespaceOf(shell))
@@ -206,7 +214,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 		sidebar: (tip) => sidebarRegions(h, shell, clerk, currentPath, tip),
 		topbar: Topbar(h, {
 			isSidebarOpen: shell.isSidebarOpen,
-			onToggleSidebar: toShell(Shell.Message.ClickedSidebarTrigger()),
+			onToggleSidebar: toShell(ShellMessage.ClickedSidebarTrigger()),
 			breadcrumbs: page?.breadcrumbs ?? [],
 			trial: clerk === null ? null : getNoCardTrial(clerk.customer, clerk.customerReadAtMs),
 			sourceLink,
@@ -236,12 +244,12 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 						customer: clerk.customer ?? null,
 						isQuotaApproachingDismissed: shell.isQuotaApproachingDismissed,
 						nowMs: clerk.customerReadAtMs,
-						onDismissQuota: toShell(Shell.Message.ClickedDismissQuotaBanner()),
-						onUpdatePaymentMethod: toShell(Shell.Message.ClickedUpdatePaymentMethod()),
+						onDismissQuota: toShell(ShellMessage.ClickedDismissQuotaBanner()),
+						onUpdatePaymentMethod: toShell(ShellMessage.ClickedUpdatePaymentMethod()),
 					}),
 		page: inputs.page,
 		isAppOutdated: shell.isAppOutdated,
-		onReload: toShell(Shell.Message.ClickedReload()),
+		onReload: toShell(ShellMessage.ClickedReload()),
 		supportChannel:
 			clerk === null
 				? null
@@ -263,7 +271,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 			shell.isMobileNavOpen &&
 			MobileNavSheet(h, {
 				regions: sidebarRegions(h, shell, clerk, currentPath, (builder) => builder),
-				onDismiss: toShell(Shell.Message.DismissedMobileNav()),
+				onDismiss: toShell(ShellMessage.DismissedMobileNav()),
 			}),
 		Option.match(shell.openMenu, {
 			onNone: () => null,
@@ -294,19 +302,19 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 						groups: shellNavGroups(clerk),
 						surfaces: surfacesOf(shell),
 						currentPath,
-						onHighlight: (itemId) => toShell(Shell.Message.HoveredMenuItem({ itemId })),
-						onToggleTheme: toShell(Shell.Message.ClickedThemeSwitch()),
-						onLogOut: toShell(Shell.Message.ClickedLogOut()),
-						onSupportChannel: toShell(Shell.Message.ClickedSupportChannel()),
-						onKeyboardShortcuts: toShell(Shell.Message.ClickedKeyboardShortcuts()),
+						onHighlight: (itemId) => toShell(ShellMessage.HoveredMenuItem({ itemId })),
+						onToggleTheme: toShell(ShellMessage.ClickedThemeSwitch()),
+						onLogOut: toShell(ShellMessage.ClickedLogOut()),
+						onSupportChannel: toShell(ShellMessage.ClickedSupportChannel()),
+						onKeyboardShortcuts: toShell(ShellMessage.ClickedKeyboardShortcuts()),
 						onNamespace: (maybeNamespace) =>
-							toShell(Shell.Message.ClickedNamespace({ maybeNamespace })),
-						onNamespaceQuery: (value) => toShell(Shell.Message.ChangedNamespaceQuery({ value })),
+							toShell(ShellMessage.ClickedNamespace({ maybeNamespace })),
+						onNamespaceQuery: (value) => toShell(ShellMessage.ChangedNamespaceQuery({ value })),
 					}),
-					onDismiss: toShell(Shell.Message.DismissedMenu()),
+					onDismiss: toShell(ShellMessage.DismissedMenu()),
 					onKeyDown: (key) =>
-						isMenuKey(key) ? toShell(Shell.Message.PressedMenuKey({ key })) : undefined,
-					onMeasured: (position) => RootMessage.MeasuredMenuPopup({ position }),
+						isMenuKey(key) ? toShell(ShellMessage.PressedMenuKey({ key })) : undefined,
+					onMeasured: (position) => toShell(ShellMessage.MeasuredMenuPopup({ position })),
 				}),
 		}),
 		model.isPaletteOpen &&
@@ -325,7 +333,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 							),
 						),
 					),
-					audience: Shell.shellAudience(clerk),
+					audience: shellAudience(clerk),
 				},
 				onEmit: (event) => {
 					switch (event._tag) {
@@ -336,8 +344,8 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 						case "RanAction":
 							return toShell(
 								event.action === "ToggleTheme"
-									? Shell.Message.PressedThemeKey()
-									: Shell.Message.PressedShortcutsKey(),
+									? ShellMessage.PressedThemeKey()
+									: ShellMessage.PressedShortcutsKey(),
 							)
 					}
 				},

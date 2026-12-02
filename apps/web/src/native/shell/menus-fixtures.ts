@@ -1,5 +1,5 @@
 import { Option } from "effect"
-import { Menu } from "../../shell/message"
+import { Menu } from "./menu"
 import { init, type Model, NamespacesData, type ShellClerk } from "../../shell/model"
 
 // The shell menus' fixtures: a Foldkit shell Model and the Clerk session for each state.

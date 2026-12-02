@@ -22,17 +22,30 @@ import {
 	TIMEZONE_STORAGE_KEY,
 } from "../../platform/time-zone"
 import { hrefOf } from "../../route"
-import * as Shell from "../../shell"
+import { alertsInboxCounts } from "../../shell/alerts-inbox"
+import { pinnedDashboardRows } from "../../shell/dashboards-shape"
 import { isAlertsOpenAt } from "../../shell/nav"
-import { staleBuildRecovery } from "../../shell/version"
 import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { PageChannels } from "./pages"
 import { isLabMode } from "./session"
+import { ShellMessage } from "./shell/message"
+import {
+	favoritesChanges,
+	filterViewportChanges,
+	globalShortcuts,
+	onCallChanges,
+	onCallTimer,
+	onCallWakes,
+	sidebarShortcut,
+	smallViewportChanges,
+	viewportChanges,
+} from "./shell/streams"
+import { BUILT_COMMIT, staleBuildRecovery, versionChecks } from "./shell/version"
 
 type RootSubscription = Subscription.Subscription<RootMessage, RootServices>
 
-const toShell = (message: Shell.Message) => RootMessage.GotShellMessage({ message })
+const toShell = (message: ShellMessage) => RootMessage.GotShellMessage({ message })
 
 /** A same-origin link the router follows: a plain left click, no target, no download. */
 const internalHrefOf = (event: MouseEvent): Option.Option<string> => {
@@ -132,7 +145,7 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 	const shellOpen = isShellOpen(model)
 	const dashboardsOrg = dashboardsOrgOf(model)
 	const alertsOrg = isAlertsOpenAt(currentPathOf(model)) ? shellOrgOf(model) : null
-	const onCallAt = model.session._tag === "SignedIn" ? Shell.onCallReadAt(model.shell) : null
+	const onCallAt = model.session._tag === "SignedIn" ? model.shell.onCallNextReadAtMs : null
 	const isBlocking = model.page?.isBlocking === true
 	const isOnTrial = getNoCardTrial(customerOf(model.customer), model.customer.readAtMs ?? 0) !== null
 	// A lab stays on its route: its state bar's links load a fresh lab.
@@ -173,23 +186,17 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 				Stream.map(pollTicks(Duration.hours(1)), () => RootMessage.ElapsedTrialRefresh()),
 			),
 		),
-		Subscription.make("shell-viewport", Stream.map(Shell.viewportChanges, toShell)),
-		Subscription.make("shell-filter-viewport", Stream.map(Shell.filterViewportChanges, toShell)),
-		Subscription.make("shell-small-viewport", Stream.map(Shell.smallViewportChanges, toShell)),
-		...when(
-			shellOpen,
-			Subscription.make("shell-sidebar-shortcut", Stream.map(Shell.sidebarShortcut, toShell)),
-		),
-		...when(
-			shellOpen,
-			Subscription.make("shell-global-shortcuts", Stream.map(Shell.globalShortcuts, toShell)),
-		),
+		Subscription.make("shell-viewport", Stream.map(viewportChanges, toShell)),
+		Subscription.make("shell-filter-viewport", Stream.map(filterViewportChanges, toShell)),
+		Subscription.make("shell-small-viewport", Stream.map(smallViewportChanges, toShell)),
+		...when(shellOpen, Subscription.make("shell-sidebar-shortcut", Stream.map(sidebarShortcut, toShell))),
+		...when(shellOpen, Subscription.make("shell-global-shortcuts", Stream.map(globalShortcuts, toShell))),
 		...(alertsOrg === null
 			? []
 			: [
 					Subscription.make("shell-alerts-inbox", alertsOrg, (orgId) =>
-						Shell.alertsInboxCounts(orgId, (count) =>
-							toShell(Shell.Message.UpdatedAlertsInboxCount({ orgId, count })),
+						alertsInboxCounts(orgId, (count) =>
+							toShell(ShellMessage.UpdatedAlertsInboxCount({ orgId, count })),
 						),
 					),
 				]),
@@ -197,8 +204,8 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			? []
 			: [
 					Subscription.make("shell-dashboards", dashboardsOrg, (orgId) =>
-						Shell.pinnedDashboardRows(orgId, (dashboards) =>
-							toShell(Shell.Message.SucceededLoadDashboards({ orgId, dashboards })),
+						pinnedDashboardRows(orgId, (dashboards) =>
+							toShell(ShellMessage.SucceededLoadDashboards({ orgId, dashboards })),
 						),
 					),
 				]),
@@ -208,7 +215,7 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			: [
 					Subscription.make("shell-dashboards-load", dashboardsOrg, (orgId) =>
 						collectionLoadFailed(`dashboards:${orgId}`, () =>
-							toShell(Shell.Message.FailedLoadDashboards({ orgId })),
+							toShell(ShellMessage.FailedLoadDashboards({ orgId })),
 						),
 					),
 				]),
@@ -216,23 +223,23 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			? []
 			: [
 					Subscription.make("shell-oncall-timer", onCallAt, (atMs) =>
-						Stream.map(Shell.onCallTimer(atMs), toShell),
+						Stream.map(onCallTimer(atMs), toShell),
 					),
 				]),
 		...when(
 			shellOpen,
 			Subscription.make(
 				"shell-oncall-events",
-				Stream.map(Stream.merge(Shell.onCallWakes, Shell.onCallChanges), toShell),
+				Stream.map(Stream.merge(onCallWakes, onCallChanges), toShell),
 			),
 		),
-		Subscription.make("shell-favorites", Stream.map(Shell.favoritesChanges, toShell)),
+		Subscription.make("shell-favorites", Stream.map(favoritesChanges, toShell)),
 		...when(
-			Shell.BUILT_COMMIT.length > 0 && !model.shell.isAppOutdated && model.session._tag === "SignedIn",
-			Subscription.make("shell-version-poll", Stream.map(Shell.versionChecks, toShell)),
+			BUILT_COMMIT.length > 0 && !model.shell.isAppOutdated && model.session._tag === "SignedIn",
+			Subscription.make("shell-version-poll", Stream.map(versionChecks, toShell)),
 		),
 		...when(
-			Shell.BUILT_COMMIT.length > 0,
+			BUILT_COMMIT.length > 0,
 			Subscription.make("shell-stale-build", isBlocking, (blocking) =>
 				Stream.map(staleBuildRecovery(blocking), toShell),
 			),

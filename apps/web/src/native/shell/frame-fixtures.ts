@@ -1,6 +1,6 @@
 import { Option } from "effect"
 import { NATIVE_FILTER_RAIL_ATTRIBUTE, NATIVE_RIGHT_RAIL_ATTRIBUTE } from "@maple/views/ui/page-rails"
-import { Menu } from "../../shell/message"
+import { Menu } from "./menu"
 import { init, type Model, type ShellClerk } from "../../shell/model"
 import { clerkUser } from "./menus-fixtures"
 

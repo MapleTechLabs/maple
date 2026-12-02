@@ -2,7 +2,6 @@ import { InfraSurfaceLiteral } from "@maple/domain/http"
 import { V2Source } from "@maple/domain/http/v2"
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
-import { defineTaggedUnion } from "foldkit/schema"
 import { PopupPosition } from "@maple/views/ui/anchor"
 import * as Dialog from "@maple/views/ui/dialog"
 import * as Tooltip from "@maple/views/ui/tooltip"
@@ -15,14 +14,8 @@ import * as Palette from "./palette/model"
 import { OnCallSnapshot } from "./oncall"
 import { INTEGRATION_IDS } from "../data/infra-surfaces"
 
-/** The shell's dropdown menus; a collapsed-rail section menu is keyed by its section title. */
-export const Menu = defineTaggedUnion({
-	Org: {},
-	User: {},
-	Support: {},
-	NavSection: { title: Schema.String },
-})
-export type Menu = typeof Menu.Type
+import { Menu } from "../native/shell/menu"
+export { Menu }
 
 export const Integration = Schema.Literals(INTEGRATION_IDS)
 export type Integration = typeof Integration.Type

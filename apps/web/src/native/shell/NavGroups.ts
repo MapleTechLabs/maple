@@ -17,8 +17,7 @@ import {
 import { Typography } from "@maple/views/kit/Typography"
 import { iconColor } from "@maple/views/ui/icon"
 import { Array as Arr } from "effect"
-import { triggerIdOf } from "../../shell/menus"
-import { Menu } from "../../shell/message"
+import { Menu, triggerIdOf } from "./menu"
 import {
 	isNavItemActive,
 	matchSubItem,
