@@ -663,7 +663,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/sources",
 		title: "Sources",
 		description:
-			"The `/sources` list, one source and the connect page as an engineer or a member, who reads sources but cannot change them (?page=list|detail|new&role=engineer|member).",
+			"One source and the connect page as an engineer or a member, who reads sources but cannot change them (?page=detail|new&role=engineer|member); the list is `/lab/sources-list`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/sources-list",
+		title: "Sources list",
+		description:
+			"The `/sources` list (Effect UI) inside the real shell: every group with volumes, a member without `sources:manage`, volumes loading and failed, one source, the empty state for an engineer and a member, a search and one that matches nothing, a Resume in flight, loading and a failed read (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},

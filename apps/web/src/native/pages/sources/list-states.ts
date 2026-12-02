@@ -1,4 +1,4 @@
-/** The sources list's states, as the baselines and the native parity test both build them. */
+/** The sources list's states: the parity test, the scene fixtures and the lab draw them. */
 import type { V2Source, V2SourceUsageSummary } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import type { SourceId } from "@maple/primitives"
