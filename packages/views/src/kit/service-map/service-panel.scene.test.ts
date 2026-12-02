@@ -100,7 +100,7 @@ describe("the service map's service panel", () => {
 		scene(
 			Effect.gen(function* () {
 				const s = yield* opened({ serviceId: dbCaller })
-				assert.isDefined(s.query(Locator.text("Databases")))
+				assert.strictEqual(Locator.textOf(s.get(Locator.text("Databases"))), "Databases")
 			}),
 		))
 
@@ -131,10 +131,10 @@ describe("the service map's service panel", () => {
 		scene(
 			Effect.gen(function* () {
 				const s = yield* opened({ withIdentity: true })
-				assert.isDefined(s.query(Locator.text("Identity")))
+				assert.strictEqual(Locator.textOf(s.get(Locator.text("Identity"))), "Identity")
 				s.expect(Locator.text("API · Effect")).toExist()
 				s.expect(Locator.text("kind inferred from spans")).toExist()
-				s.expect(Locator.text("80% Server")).toExist()
+				s.expect(Locator.text("80% Server")).toHaveText("80% Server")
 			}),
 		))
 
@@ -150,7 +150,7 @@ describe("the service map's service panel", () => {
 		scene(
 			Effect.gen(function* () {
 				const s = yield* opened({ withInfrastructure: true })
-				assert.isDefined(s.query(HtmlLocator.role("tab", { name: /Service/ })))
+				assert.match(Locator.textOf(s.get(HtmlLocator.role("tab", { name: /Infrastructure/ }))), /2/)
 				s.expect(HtmlLocator.role("tab", { name: /Infrastructure\s*2/ })).toExist()
 			}),
 		))
