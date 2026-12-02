@@ -3,7 +3,6 @@ import {
 	type ResolvedStatusPageTheme,
 	resolveStatusPageTheme,
 	STATUS_PAGE_PRESET_DEFAULTS,
-	type StatusPageThemeAppearance,
 	type StatusPageThemePreset,
 } from "@maple/domain/status-page"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -13,20 +12,8 @@ import { Array as Arr } from "effect"
 
 // The theme presets as small cards, shared by the builder's Look and the Settings appearance.
 
-/** Maple in its own colours; the others are named after the shadcn themes they come from. */
-export const PRESETS: ReadonlyArray<{ value: StatusPageThemePreset; label: string }> = [
-	{ value: "default", label: "Default" },
-	{ value: "maple", label: "Maple" },
-	{ value: "mono", label: "Mono" },
-	{ value: "midnight", label: "Cosmic Night" },
-	{ value: "paper", label: "Vintage Paper" },
-]
-
-export const APPEARANCES: ReadonlyArray<{ value: StatusPageThemeAppearance; label: string }> = [
-	{ value: "auto", label: "Auto" },
-	{ value: "light", label: "Light" },
-	{ value: "dark", label: "Dark" },
-]
+export { APPEARANCES, PRESETS } from "../../../native/pages/status-pages/shared/Look"
+import { PRESETS } from "../../../native/pages/status-pages/shared/Look"
 
 type Scheme = ResolvedStatusPageTheme["light"]
 
