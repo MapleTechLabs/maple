@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Code Review list and table loading states (Effect UI), as `page/code-review/kit/skeletons`. */
+/** Code Review list and table loading states (Effect UI). */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"

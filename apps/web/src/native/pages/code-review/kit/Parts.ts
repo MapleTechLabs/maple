@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Code Review's small shared parts (Effect UI), as `page/code-review/kit/parts`. */
+/** Code Review's small shared parts (Effect UI). */
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
