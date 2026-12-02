@@ -6,20 +6,20 @@ import { AppRoute } from "../../route"
 import { FrameMessage } from "./kit/frame"
 import { type CodeReviewTab, codeReviewLayout } from "./kit/layout"
 import { context, githubStatusOf, names, NOW, window } from "./kit/test-fixtures"
-import * as PullRequests from "./pull-requests/model"
+import * as Team from "./team/model"
 import { Message, type Model } from "./tabs"
 import { init, routeChanged, update } from "./tabs-update"
 
 const pageUpdate = (model: Model, message: Message) => update(model, message, context)
 const resolved = FrameMessage.CompletedResolveWindow({ window, nowMs: NOW, mode: "Load" })
 
-/** Pull requests with its window and the GitHub status answered. */
-const pullRequestsLoaded = (): Model => {
-	const entered = init(AppRoute.CodeReviewPullRequests({ search: {} }), context).model
+/** Team with its window and the GitHub status answered. */
+const teamLoaded = (): Model => {
+	const entered = init(AppRoute.CodeReviewTeam({ search: {} }), context).model
 	const frame = (message: FrameMessage) =>
-		Message.GotPullRequestsMessage({ message: PullRequests.Message.GotFrameMessage({ message }) })
+		Message.GotTeamMessage({ message: Team.Message.GotFrameMessage({ message }) })
 	const windowed = pageUpdate(entered, frame(resolved)).model
-	if (windowed.tab._tag !== "PullRequests") return windowed
+	if (windowed.tab._tag !== "Team") return windowed
 	return Arr.reduce(
 		[
 			frame(
@@ -36,18 +36,18 @@ const pullRequestsLoaded = (): Model => {
 
 describe("code review tabs", () => {
 	test("a tab change keeps the instance: the GitHub status is not read again", () => {
-		const moved = routeChanged(pullRequestsLoaded(), AppRoute.CodeReviewCi({ search: {} }), context)
+		const moved = routeChanged(teamLoaded(), AppRoute.CodeReviewCi({ search: {} }), context)
 		expect(moved.model.tab._tag).toBe("Ci")
 		expect(names(moved.commands)).toContain("ResolveCodeReviewWindow")
 		expect(names(moved.commands)).not.toContain("FetchCodeReviewGithubStatus")
 	})
 
 	test("an answer for a tab already left is dropped", () => {
-		const moved = routeChanged(pullRequestsLoaded(), AppRoute.CodeReviewCi({ search: {} }), context).model
+		const moved = routeChanged(teamLoaded(), AppRoute.CodeReviewCi({ search: {} }), context).model
 		const late = pageUpdate(
 			moved,
-			Message.GotPullRequestsMessage({
-				message: PullRequests.Message.GotFrameMessage({ message: resolved }),
+			Message.GotTeamMessage({
+				message: Team.Message.GotFrameMessage({ message: resolved }),
 			}),
 		)
 		expect(late.model).toBe(moved)

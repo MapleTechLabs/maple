@@ -50,9 +50,10 @@ export type FiltersOptions<M> = Readonly<{
 	onReload: M
 }>
 
-const item = (value: string, label: string): SelectEntry => ({ _tag: "Item", item: { value, label } })
+export const item = (value: string, label: string): SelectEntry => ({ _tag: "Item", item: { value, label } })
 
-const FilterSelect = <M>(
+/** A filter row select; one width on every tab unless `className` says. */
+export const FilterSelect = <M>(
 	h: Html.H<M>,
 	options: Readonly<{
 		id: string
@@ -61,6 +62,7 @@ const FilterSelect = <M>(
 		ariaLabel: string
 		onPick: (value: string) => M
 		renderItem?: ((option: SelectOption) => View.Children<M, never>) | undefined
+		className?: string | undefined
 	}>,
 ) =>
 	Select(h, {
@@ -74,7 +76,7 @@ const FilterSelect = <M>(
 					size: "sm",
 					ariaLabel: options.ariaLabel,
 					// One width on every tab, so switching between authors and workflows moves nothing.
-					className: "w-48 min-w-0",
+					className: options.className ?? "w-48 min-w-0",
 					renderItem: options.renderItem,
 				}),
 			),

@@ -8,11 +8,11 @@ import { V2ErrorIssueActor } from "@maple/domain/http/v2"
 import { anomalyIncidentFromV2 } from "../../data/anomaly-incidents"
 import { actorFromV2 } from "../../data/error-issues"
 import { anomalyFingerprintRow, anomalySummary } from "../../page/kit/anomaly-evidence"
-import { aiCardAction } from "../../page/kit/billing/ai-card-gate"
+import { aiCardAction, aiCardNotice } from "../../page/kit/billing/ai-card-gate"
 import { actorAvatar } from "../../page/kit/issue-actor"
 import { seriesLegend, type SeriesLegendItem } from "../../page/kit/series-legend"
 import { anomalyIncident, ANOMALY_NOW, ERROR_SPIKE } from "../pages/anomalies/fixture-wire"
-import { AiCardAction } from "./AiCardGate"
+import { AiCardAction, AiCardNotice } from "./AiCardGate"
 import { AnomalyFingerprintRow, AnomalySummary } from "./AnomalyEvidence"
 import { ActorAvatar } from "./IssueActor"
 import { SeriesLegend } from "./SeriesLegend"
@@ -51,6 +51,19 @@ describe("AI card action parity", () => {
 					await parityDifference(
 						(h) => aiCardAction(h, gate, { size }),
 						(h) => AiCardAction(h, gate, { size }),
+					),
+				).toBeNull()
+	})
+})
+
+describe("AI card notice parity", () => {
+	it("both gates, plain and small with a class", async () => {
+		for (const gate of ["trial", "no_plan"] as const)
+			for (const options of [{}, { size: "sm" as const, className: "mb-2" }])
+				expect(
+					await parityDifference(
+						(h) => aiCardNotice(h, gate, options),
+						(h) => AiCardNotice(h, gate, options),
 					),
 				).toBeNull()
 	})

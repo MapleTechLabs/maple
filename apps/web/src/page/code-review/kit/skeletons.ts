@@ -1,19 +1,15 @@
 import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { chartSkeleton } from "@maple/views/ui/chart-skeleton"
-import * as DialogView from "@maple/views/ui/dialog-view"
-import { listRow } from "@maple/views/ui/list-row"
 import { panel, panelHeader } from "@maple/views/ui/panel"
 import { skeleton, skeletonSlowNote } from "@maple/views/ui/skeleton"
 import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
 import { sectionHeading } from "../../kit/section-heading"
 import { statRail, statRailItem, type StatRailColumns } from "../../kit/stat-rail"
 import { analyticsPanel } from "./analytics-panel"
-import { section } from "./parts"
-import { SHEET_STAT_LABELS } from "./review-sheet-sections"
-import { hstack, vstack, vstackClass } from "@maple/views/ui/stack"
+import { hstack, vstack } from "@maple/views/ui/stack"
 import { grid } from "@maple/views/ui/grid"
-import { Array as Arr, Record as Rec } from "effect"
+import { Array as Arr } from "effect"
 import { dividedList } from "@maple/views/ui/rule"
 
 // Loading states for code review, drawn in the real panels, headers and row geometry: labels and
@@ -123,38 +119,6 @@ export const tableSkeleton = <M>(
 		]),
 	])
 
-const REVIEW_COLUMNS: ReadonlyArray<SkeletonColumn> = [
-	{ label: "Pull request", head: "px-4", cell: "px-4 py-2.5", lead: true },
-	{
-		label: "Outcome",
-		head: "hidden w-40 px-3 md:table-cell",
-		cell: "hidden px-3 py-2.5 md:table-cell",
-		bar: "h-3 w-20",
-	},
-	{
-		label: "Confidence",
-		head: "hidden w-28 px-3 lg:table-cell",
-		cell: "hidden px-3 lg:table-cell",
-		bar: "h-3 w-9",
-		align: "right",
-	},
-	{
-		label: "Quality",
-		head: "hidden w-24 px-3 lg:table-cell",
-		cell: "hidden px-3 lg:table-cell",
-		bar: "h-3 w-11",
-		align: "right",
-	},
-	{ label: "Issues", head: "w-24 px-3", cell: "px-3", bar: "h-3 w-6", align: "right" },
-	{
-		label: "Reviewed",
-		head: "hidden w-28 px-4 sm:table-cell",
-		cell: "hidden px-4 sm:table-cell",
-		bar: "h-3 w-14",
-		align: "right",
-	},
-]
-
 const RUN_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	{
 		label: "Result",
@@ -254,40 +218,9 @@ const JOB_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	},
 ]
 
-/** `reviewTable` while the first page loads. */
-export const reviewTableSkeleton = <M>(h: HtmlBuilder<M>): Html =>
-	busy(h, "Loading pull requests", panel(h, {}, [tableSkeleton(h, REVIEW_COLUMNS)]))
-
 /** `runsList` while the first page loads. */
 export const runsTableSkeleton = <M>(h: HtmlBuilder<M>): Html =>
 	busy(h, "Loading CI runs", panel(h, {}, [tableSkeleton(h, RUN_COLUMNS)]))
-
-/** `findingsList` while the first page loads. */
-export const findingsListSkeleton = <M>(h: HtmlBuilder<M>): Html =>
-	busy(
-		h,
-		"Loading issues",
-		panel(h, {}, [
-			dividedList(
-				h,
-				{ as: "ul", bordered: false },
-				rows(ROWS, (index) =>
-					listRow(h, {
-						as: "li",
-						className: "hover:bg-transparent active:bg-transparent",
-						leading: h.span([h.Class("w-16")], [line(h, "h-4", "h-2.5 w-10")]),
-						title: line(h, "h-5", cn("h-3", pick(TITLE_WIDTHS, index))),
-						meta: line(h, "h-4", cn("h-2.5", pick(META_WIDTHS, index))),
-						trailing: [
-							line(h, "h-4", "h-2.5 w-16", "hidden sm:flex"),
-							bar(h, "h-5 w-16 rounded-md"),
-							line(h, "h-4 w-20 justify-end", "h-2.5 w-12", "hidden md:flex"),
-						],
-					}),
-				),
-			),
-		]),
-	)
 
 /** A `StatRail` with its real labels and a bar for each value. */
 export const headlineSkeleton = <M>(
@@ -392,106 +325,3 @@ export const repositoryListSkeleton = <M>(h: HtmlBuilder<M>, access: Html, isNes
 /** A loading block with the slow-load note in the gap under it. */
 export const withSlowNote = <M>(h: HtmlBuilder<M>, label: string, block: Html): Html =>
 	h.div([h.Class("relative"), h.AriaBusy(true), h.AriaLabel(label)], [block, slowNote(h)])
-
-/** The CI runs list's rows: result badge, workflow, commit and duration. */
-export const ciRunsSkeleton = <M>(h: HtmlBuilder<M>, isNested = false): Html =>
-	vstack(
-		h,
-		{
-			as: "ul",
-			className: "-mx-2",
-			attributes: isNested ? [] : [h.AriaBusy(true), h.AriaLabel("Loading CI runs")],
-		},
-		rows(3, (index) =>
-			hstack(h, { gap: "3", align: "center", as: "li", className: "h-8 px-2 py-1" }, [
-				h.span([h.Class("w-32 shrink-0")], [bar(h, "h-5 w-16 rounded-md")]),
-				h.span([h.Class("min-w-0 flex-1")], [bar(h, cn("h-3", pick(TITLE_WIDTHS, index)))]),
-				bar(h, "h-2.5 w-14"),
-				bar(h, "h-2.5 w-10"),
-			]),
-		),
-	)
-
-/** A finding card's frame: severity and path, then the title and a line of its body. */
-const findingCardSkeleton = <M>(h: HtmlBuilder<M>, index: number): Html =>
-	h.li(
-		[],
-		[
-			panel(h, { padded: "sm", className: "gap-2" }, [
-				hstack(h, { gap: "2", align: "center", as: "span", className: "h-4" }, [
-					bar(h, "h-4 w-14 rounded-md"),
-					bar(h, "h-2.5 w-40"),
-				]),
-				bar(h, cn("h-3.5", pick(TITLE_WIDTHS, index))),
-				bar(h, "h-3 w-full"),
-			]),
-		],
-	)
-
-/** The review sheet body before the first answer: header, stat tiles and the report's sections in place. */
-export const reviewSheetSkeleton = <M>(h: HtmlBuilder<M>, id: string): ReadonlyArray<Html> => [
-	DialogView.dialogHeader(
-		h,
-		"sheet",
-		[
-			bar(h, "h-3 w-24"),
-			DialogView.dialogTitle(
-				h,
-				"sheet",
-				id,
-				[h.span([h.Class("sr-only")], ["Loading review"]), bar(h, "h-6 w-72 max-w-full")],
-				"text-title leading-tight",
-			),
-			bar(h, "mt-1 h-3.5 w-80 max-w-full"),
-			hstack(h, { gap: "2", align: "stretch", className: "pt-1" }, [
-				bar(h, "h-6 w-28 rounded-md"),
-				bar(h, "h-6 w-36 rounded-md"),
-			]),
-		],
-		"gap-1.5 pr-14",
-	),
-	DialogView.dialogPanel(
-		h,
-		"sheet",
-		id,
-		[
-			vstack(h, { gap: "6", attributes: [h.AriaBusy(true), h.AriaLabel("Loading review")] }, [
-				h.div(
-					[h.Class("relative")],
-					[
-						statRail(
-							h,
-							{},
-							Arr.map(Rec.values(SHEET_STAT_LABELS), (label) =>
-								statRailItem(h, {
-									compact: true,
-									eyebrow: label,
-									value: inlineBar(h, "h-3.5 w-14"),
-									className: "min-w-0 px-3 py-2.5",
-									valueClassName: "text-sm",
-								}),
-							),
-						),
-						slowNote(h),
-					],
-				),
-				section(h, "Summary", [
-					vstack(
-						h,
-						{ gap: "2" },
-						rows(4, (index) => bar(h, cn("h-3", index === 3 ? "w-[45%]" : "w-full"))),
-					),
-				]),
-				section(h, "Issues", [
-					vstack(
-						h,
-						{ gap: "3", as: "ul" },
-						rows(2, (index) => findingCardSkeleton(h, index)),
-					),
-				]),
-				section(h, "CI runs", [ciRunsSkeleton(h, true)]),
-			]),
-		],
-		vstackClass({ gap: "6" }),
-	),
-]

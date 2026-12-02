@@ -82,7 +82,7 @@ const Tabs = <M>(h: Html.H<M>, active: CodeReviewTab, search: LinkScope) => {
 	)
 }
 
-export type LayoutOptions<M> = Readonly<{
+export type LayoutOptions<M, R = never> = Readonly<{
 	active: CodeReviewTab
 	search: LinkScope
 	/** Header actions: the window, reload and create. */
@@ -92,12 +92,12 @@ export type LayoutOptions<M> = Readonly<{
 	/** Above the content (the AI card notice). */
 	notice?: View.Content<M> | undefined
 	/** The page's own sheet or dialog, rendered after the content. */
-	overlay?: View.Content<M> | undefined
+	overlay?: View.Content<M, R> | undefined
 }>
 
-export const CodeReviewLayout = <M>(
+export const CodeReviewLayout = <M, R = never>(
 	h: Html.H<M>,
-	options: LayoutOptions<M>,
+	options: LayoutOptions<M, R>,
 	content: ReadonlyArray<View.Content<M>>,
 ) => {
 	const children = options.notice === undefined ? content : [options.notice, ...content]
