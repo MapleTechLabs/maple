@@ -12,7 +12,12 @@ import {
 } from "../../profiles/flame-chart-binding"
 import { type FlameNode, layoutFlame } from "../../profiles/flame-geometry"
 import { FrameScope } from "../../profiles/profile-tree"
-import { formatProfileValue, share, shortSource, sourceOf } from "../../profiles/profile-flamegraph-view"
+import {
+	formatProfileValue,
+	share,
+	shortSource,
+	sourceOf,
+} from "../../profiles/profile-flamegraph-view.helpers"
 import {
 	type FunctionTotal,
 	matchedValue,
@@ -50,7 +55,11 @@ import { Typography } from "../Typography"
 // search, as Foldkit's `reset`.
 
 export { FrameScope } from "../../profiles/profile-tree"
-export { formatProfileValue, profileSummary, shortSource } from "../../profiles/profile-flamegraph-view"
+export {
+	formatProfileValue,
+	profileSummary,
+	shortSource,
+} from "../../profiles/profile-flamegraph-view.helpers"
 
 const ProfileStack = Schema.Struct({
 	frames: Schema.Array(Schema.String),

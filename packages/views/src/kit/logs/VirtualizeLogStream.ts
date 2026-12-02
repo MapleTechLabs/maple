@@ -4,7 +4,7 @@ import { Command, Component, Mount, UiSchema } from "@effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Virtualizer } from "@tanstack/virtual-core"
 import { Array as Arr, Effect, Schema, type Stream, String as Str } from "effect"
-import { bindFindable, FindableMatch } from "../../lib/findable"
+import { bindFindable, FindableMatch } from "../../lib/findable.helpers"
 import {
 	batchedOnChange,
 	DOM_OPTIONS,
@@ -13,8 +13,8 @@ import {
 	rowMountObserver,
 	sameRows,
 	virtualizerStream,
-} from "../../lib/virtualizer"
-import { VirtualRow } from "../../ui/logs/logs-stream-message"
+} from "../../lib/virtualizer.helpers"
+import { VirtualRow } from "../../ui/logs/stream-layout"
 import { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "../../ui/logs/virtualize.helpers"
 
 // The logs stream's virtualizer (Effect UI), as `../../ui/logs/virtualize`: @tanstack/virtual-core

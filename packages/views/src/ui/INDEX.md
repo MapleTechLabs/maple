@@ -46,7 +46,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/combobox-view.ts` `dismissButton`, `inputAttributes`, `chipsInput`, `hiddenInput`, `listPopup`, `chipsView`, `inputField`, `view`: The combobox's DOM: its input or chip input, the popup list and the hidden form value.
 - `packages/views/src/ui/combobox.ts` `inputId`, `listId`, `itemId`, `filterItems`, `queryOf`, `visibleItems`, `pressesKeepFocus`, `focusLeaves`, `escapeContainedIn`, `escapeContained` (stateful: Model, init, update): Base UI `Combobox` (multiple, with chips) and `Autocomplete` (`@maple/ui/combobox`, `@maple/ui/autocomplete`): an input that filters a listbox.
 - `packages/views/src/ui/command-motion.ts` `trackCommandMotion`: The command list's motion, written onto the mounted elements: one highlight pill that slides to the highlighted option (`command-motion.css` draws it), and the list easing to it...
-- `packages/views/src/ui/compact-search-input.ts` `compactSearchInput`
 - `packages/views/src/ui/confirm-dialog.ts` `confirmDialog`: A confirm dialog over the alert-dialog Submodel.
 - `packages/views/src/ui/context-menu.helpers.ts` `itemId`, `subItemId`, `subPopupId`: The framework-free part of `./context-menu`: what Effect UI code takes from it.
 - `packages/views/src/ui/contribution-calendar.helpers.ts` `contributionLevel`, `contributionLayout`, `contributionCellClass`: The framework-free part of `./contribution-calendar`: what Effect UI code takes from it.

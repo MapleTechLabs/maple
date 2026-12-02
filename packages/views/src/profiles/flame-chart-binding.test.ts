@@ -2,14 +2,11 @@ import { describe, expect, it } from "vitest"
 import type { FlameChartProps } from "./flame-chart"
 import {
 	forgetFlameProps,
-	init,
-	Message,
 	publishedFlameProps,
 	publishFlameProps,
 	releaseFlameProps,
 	retainFlameProps,
-	update,
-} from "./profile-flamegraph"
+} from "./flame-chart-binding"
 import { profileTree } from "./profile-tree"
 
 const stacks = [{ frames: ["main", "work"], files: ["/app/a.js", "/app/a.js"], lines: [1, 2], value: 10 }]
@@ -67,20 +64,5 @@ describe("flame chart props registry", () => {
 		forgetFlameProps("one")
 		seen.push(publishFlameProps("one", propsOf("one")))
 		expect(new Set(seen).size).toBe(seen.length)
-	})
-})
-
-describe("flame graph model", () => {
-	it("follows the zoom a chart reports, so a new chart's first report clears a stale Reset", () => {
-		const zoomed = update(init("chart"), Message.ChangedZoom({ isZoomed: true })).model
-		expect(zoomed.isZoomed).toBe(true)
-		expect(update(zoomed, Message.ChangedZoom({ isZoomed: false })).model.isZoomed).toBe(false)
-	})
-
-	it("drops a selection when the scope changes: the frame names nothing in the other tree", () => {
-		const selected = update(init("chart"), Message.SelectedFrame({ nodeId: "abc" })).model
-		expect(update(selected, Message.ChangedScope({ scope: "app" })).model.selectedNodeId._tag).toBe(
-			"None",
-		)
 	})
 })

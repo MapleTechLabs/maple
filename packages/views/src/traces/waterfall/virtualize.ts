@@ -9,7 +9,7 @@ import {
 	sameRows,
 	splitAttribute,
 	virtualizerStream,
-} from "../../lib/virtualizer"
+} from "../../lib/virtualizer.helpers"
 import { type VirtualRow } from "./model"
 
 /** The scroller carries the visible rows' span ids and the selection, so the Mount sees each change. */

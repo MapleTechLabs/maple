@@ -4,7 +4,7 @@
 import { ErrorIssueId, WorkflowState } from "@maple/domain/http"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Command, UiSchema } from "@effect/ui"
-import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { ContextMenuEvents } from "@maple/views/kit/ContextMenu"
 import { FilterSectionsMessage } from "@maple/views/kit/filters/FilterSections"
 import { Effect, Schema } from "effect"

@@ -4,7 +4,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import { SearchConsoleSortKey } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Schema } from "effect"
 import { AnalyticsSearch } from "../../../route/search"

@@ -4,7 +4,7 @@
 import { Command, Component, Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
-import { SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
 import { Effect, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

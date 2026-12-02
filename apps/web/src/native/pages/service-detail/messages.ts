@@ -4,7 +4,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LinkedCursorMessage } from "@maple/views/charts/linked-cursor"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { FrameScope } from "@maple/views/kit/profiles/ProfileFlamegraph"
 import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"

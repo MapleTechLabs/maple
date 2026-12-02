@@ -4,7 +4,7 @@
 import { Command, UiSchema } from "@effect/ui"
 import { FunnelKeyBy, FunnelStep, FunnelVariant, PathsAnchor, PathsDirection } from "@maple/query-model"
 import * as Chart from "@maple/views/charts/chart"
-import { RELOAD_SPIN } from "@maple/views/data/timing"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Duration, Effect, Schema } from "effect"
 import { ProductAnalyticsSearch } from "../../../route/search"

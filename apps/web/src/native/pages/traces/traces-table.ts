@@ -17,7 +17,7 @@ import {
 	rowMountObserver,
 	sameRows,
 	virtualizerStream,
-} from "@maple/views/lib/virtualizer"
+} from "@maple/views/lib/virtualizer.helpers"
 import { Button } from "@maple/views/kit/Button"
 import { ExcludedEmptyHint } from "@maple/views/kit/filters/ExcludedEmptyHint"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"

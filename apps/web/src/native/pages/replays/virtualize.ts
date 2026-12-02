@@ -9,7 +9,7 @@ import {
 	scrollMarginOf,
 	splitAttribute,
 	virtualizerStream,
-} from "@maple/views/lib/virtualizer"
+} from "@maple/views/lib/virtualizer.helpers"
 
 // The sessions list's virtualizer over the page scroller, on @tanstack/virtual-core, measuring
 // every mounted row.

@@ -4,7 +4,7 @@ import * as CommandStyles from "./command.styles"
 import * as DialogStyles from "./dialog.styles"
 import * as SheetStyles from "./sheet.styles"
 import { Option } from "effect"
-import { type Kind } from "./dialog"
+import { type Kind } from "./dialog.helpers"
 
 // The framework-free part of `./dialog-view`: what Effect UI code takes from it.
 

@@ -1,4 +1,4 @@
-import { Option, Array as Arr, String as Str } from "effect"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
 import type { Density } from "./viewer"
 
 // The logs stream's layout inputs and pinned column labels, shared by the kit stream and its tests.
@@ -45,3 +45,10 @@ export const pinnedColumnParts = (
 		suffix: suffix === "" ? "" : `.${suffix}`,
 	}
 }
+
+/** A row of the virtual window: its index and offset. */
+export const VirtualRow = Schema.Struct({ index: Schema.Number, start: Schema.Number })
+export type VirtualRow = typeof VirtualRow.Type
+
+export const NavigationKey = Schema.Literals(["Next", "Previous", "Open", "Expand", "Collapse", "Clear"])
+export type NavigationKey = typeof NavigationKey.Type
