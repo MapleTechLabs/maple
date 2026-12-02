@@ -181,7 +181,7 @@ export const SetupEmpty = <M, R = never>(
 		onAction: M
 		docs: DocsPage
 		extra?: ReadonlyArray<View.Content<M>> | undefined
-		/** The empty state's own install modal, when the page has none of its own: kept in a hidden span. */
+		/** The empty state's own install modal, when the page has none of its own. */
 		modal?: View.Content<M, R> | undefined
 	}>,
 ) =>
@@ -199,7 +199,7 @@ export const SetupEmpty = <M, R = never>(
 			PageDocsLink(h, options.docs),
 			...(options.extra ?? []),
 		),
-		options.modal !== undefined && h.span.attr("hidden", "").children(options.modal),
+		options.modal,
 	)
 
 /** The tabs between sibling views; only the window travels between them. */
