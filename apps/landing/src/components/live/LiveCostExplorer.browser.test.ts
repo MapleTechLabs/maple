@@ -1,9 +1,8 @@
 import { decodeChartSpec } from "@maple/views/charts/chart-spec"
 import { Option } from "effect"
 import { assert, describe, expect, it, vi } from "vitest"
-import start from "../../foldkit-island/client"
-import renderer from "../../foldkit-island/server"
 import staticRenderer from "../../effect-island/server"
+import { hydrateIsland, serverRendered } from "../../effect-island/testing"
 import { LiveCostBudgets } from "./LiveCostBudgets"
 import { LiveCostExplorer } from "./LiveCostExplorer"
 import { LiveCostStatement } from "./LiveCostStatement"
@@ -17,15 +16,15 @@ const chartSpec = (element: Element) =>
 
 describe("LiveCostExplorer island", () => {
 	it("serves the page by provider, then a row's click narrows to it and splits it by service", async () => {
-		const element = document.body.appendChild(document.createElement("astro-island"))
-		const { html } = await renderer.renderToStaticMarkup(LiveCostExplorer, {})
-		element.innerHTML = html
+		const element = await serverRendered(LiveCostExplorer, {})
 		// The server's page: the figures and the breakdown, with the chart as a static preview.
 		expect(element.querySelector("table")?.getAttribute("aria-label")).toBe("Cost by provider")
 		expect(rowNames(element)[0]).toBe("AWS")
 		expect(element.querySelector("[data-chart-spec]")).toBeNull()
 
-		await start(element)(LiveCostExplorer, {})
+		const serverTable = element.querySelector("table")
+		await hydrateIsland(element, LiveCostExplorer, {})
+		expect(element.querySelector("table")).toBe(serverTable)
 		await vi.waitFor(() => expect(element.querySelector("[data-chart-spec]")).not.toBeNull())
 		expect(Option.getOrThrow(chartSpec(element))).toMatchObject({
 			_tag: "QueryBuilderBar",
@@ -83,7 +82,7 @@ describe("LiveCostExplorer island", () => {
 		await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-pressed")).toBe("true"))
 
 		element.dispatchEvent(new Event("astro:unmount"))
-		await vi.waitFor(() => expect(element.textContent).toBe(""))
+		await vi.waitFor(() => expect(serverTable?.isConnected).toBe(false))
 	})
 })
 

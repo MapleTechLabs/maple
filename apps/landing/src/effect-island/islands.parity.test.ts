@@ -42,7 +42,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 	{ name: "docs-search", html: () => foldkitIslandHtml(DocsSearch, {}) },
 	{ name: "lightbox", html: () => foldkitIslandHtml(Lightbox, {}) },
 	{ name: "live-cost-budgets", html: () => islandHtml(LiveCostBudgets, {}) },
-	{ name: "live-cost-explorer", html: () => foldkitIslandHtml(LiveCostExplorer, {}) },
+	{ name: "live-cost-explorer", html: () => islandHtml(LiveCostExplorer, {}) },
 	{
 		name: "live-cost-sources",
 		html: () =>
