@@ -31,8 +31,8 @@ const DOWN = toLoadFailure(new Error("down"))
 const session = (grants: ReadonlyArray<Policy.Permission>) =>
 	Message.CompletedFetchSession({ orgId: "org_lab", grants })
 
-const rules = (state: typeof RulesLab.LabState.Type) => RulesLab.init({ state }).model.editor
-const parse = (state: typeof ParseLab.LabState.Type) => ParseLab.init({ state }).model.page
+const rules = (state: RulesLab.LabState) => RulesLab.init({ state }).model.editor
+const parse = (state: ParseLab.LabState) => ParseLab.init({ state }).model.page
 
 const RULE = rules("rule")
 const NEW_DROP = rules("new-drop")
