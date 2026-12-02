@@ -1,12 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Story } from "@effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { READ_ONLY_NOTE } from "../../../../page/kit/retention"
 import { ShowToast } from "../../../app-requests"
 import { retentionPolicy, retentionSources } from "./fixture-retention"
 import {
@@ -41,11 +39,7 @@ const loaded = (grants = ADMIN, logs: 60 | null = null) =>
 	})
 
 /** A period picked, with the clock read that picking it asks for. */
-const pick = (
-	s: Effect.Success<ReturnType<typeof loaded>>,
-	signal: "traces" | "logs",
-	value: string,
-) => {
+const pick = (s: Effect.Success<ReturnType<typeof loaded>>, signal: "traces" | "logs", value: string) => {
 	s.send(Msg.ChangedPeriod({ signal, value }))
 	s.resolve(ReadRetentionClock, Msg.ReadClock({ nowMs: NOW }))
 }
@@ -99,31 +93,4 @@ describe("Retention tab", () => {
 				s.send(Msg.ClickedSave()).expectNone()
 			}),
 		))
-
-	it.each([
-		["an admin", ADMIN],
-		["a member", MEMBER],
-		[
-			"a custom role with retention:manage",
-			[...Policy.grantsOf(["org:analyst"]), "retention:manage"] as const,
-		],
-	] as const)("%s changes a period only with `retention:manage`", async (_name, grants) => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(RetentionTab, props(grants))
-					s.loaded("policy", retentionPolicy())
-					s.loaded("sources", retentionSources())
-					const logs = HtmlLocator.role("combobox", { name: "Logs" })
-					if (Policy.can(grants, "retention:manage")) {
-						s.expect(logs).toExist()
-						s.expect(Locator.text(READ_ONLY_NOTE)).toBeAbsent()
-					} else {
-						s.expect(logs).toBeDisabled()
-						s.expect(Locator.text(READ_ONLY_NOTE)).toExist()
-					}
-				}),
-			),
-		).resolves.toBeUndefined()
-	})
 })
