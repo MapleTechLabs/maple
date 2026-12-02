@@ -12,7 +12,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing"
 import { LoadChartRuntime, ReadThemeColors } from "@maple/views/kit/charts/ChartQueries"
 import { FrameScope } from "@maple/views/kit/profiles/ProfileFlamegraph"
-import { Array as Arr, Duration, Effect, Option, Schema } from "effect"
+import { Array as Arr, Duration, Effect, Option, Record as Rec, Schema } from "effect"
 import { HttpClient } from "effect/http"
 import { AsyncResult } from "effect/reactivity"
 import { type ChartWindow, chartWindow, type TimeBounds } from "../../../lib/time"
@@ -175,7 +175,7 @@ export class ReadServiceProfile extends Query.Service<ReadServiceProfile>()("loc
 export class RefreshServiceDetail extends Command.Service<RefreshServiceDetail>()(
 	"local/RefreshServiceDetail",
 	{
-		invalidates: () => Object.values(TAGS),
+		invalidates: () => Rec.values(TAGS),
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)

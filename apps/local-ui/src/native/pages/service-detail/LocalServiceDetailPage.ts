@@ -64,7 +64,7 @@ const Quiet = (h: H, range: string, fill = true) =>
 	)
 
 /** The flame graph opens on its whole profile for another window or service. */
-const profileKeyOf = (props: NativePageProps, window: ResolvedWindow | null) =>
+export const profileKeyOf = (props: NativePageProps, window: ResolvedWindow | null) =>
 	`${serviceNameOf(props)}|${window?.window.startTime ?? ""}/${window?.window.endTime ?? ""}`
 
 const Loaded = (
