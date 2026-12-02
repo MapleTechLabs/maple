@@ -1,0 +1,144 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** What the hub's views and update read: the reads settled into plain values, and the derived overview. */
+import type { AlertDeliveryEventDocument, AlertDestinationDocument } from "@maple/domain/http"
+import type {
+	V2AlertMaintenanceWindow,
+	V2AlertSilence,
+	V2EscalationChain,
+	V2OnCallSchedule,
+	V2UptimeMonitor,
+} from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
+import type { AlertsOverviewReady } from "@maple/web-data/alerts/overview"
+import type {
+	AlertDestinationRow,
+	AlertIncidentRow,
+	AlertRuleRow,
+	AlertRuleStateRow,
+} from "@maple/web-data/collections/alerts"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, type Option } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { withAcknowledgement } from "../../../../page/alerts/shared/commands"
+import type { OrgMember } from "../../../../page/alerts/shared/org-members"
+import type { Grants } from "../../../../page/kit/session-grants"
+import type { SloListRow } from "../../../queries/alerts-hub"
+import type { HubModel, HubProps, HubQueries } from "./def"
+import { destinationsOf, inboxIncidentsOf, overviewOf } from "./derive"
+import type { ServiceNamespaces } from "./uptime-groups"
+
+/** A section's list read: not asked yet or loading, answered, or failed with its words. */
+export type Read<A> =
+	| Readonly<{ _tag: "Loading" }>
+	| Readonly<{ _tag: "Loaded"; value: A }>
+	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
+
+/** A read as `Read`; a refresh keeps the last answer on screen, and a failure being read again is loading. */
+export const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> =>
+	AsyncResult.matchWithError(result, {
+		onInitial: (): Read<A> => ({ _tag: "Loading" }),
+		onError: (failure): Read<A> => (result.waiting ? { _tag: "Loading" } : { _tag: "Failed", failure }),
+		onDefect: (defect): Read<A> =>
+			result.waiting ? { _tag: "Loading" } : { _tag: "Failed", failure: toLoadFailure(defect) },
+		onSuccess: (value): Read<A> => ({ _tag: "Loaded", value: value.value }),
+	})
+
+export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
+	AsyncResult.isSuccess(result) ? result.value : null
+
+/** The loaded list, or none while loading or failed. */
+export const listOf = <A>(read: Read<ReadonlyArray<A>>): ReadonlyArray<A> =>
+	read._tag === "Loaded" ? read.value : []
+
+type LiveRead<A> = AsyncResult.AsyncResult<
+	Readonly<{ _tag: "Rows"; rows: ReadonlyArray<A> }> | Readonly<{ _tag: "Unavailable" }>,
+	unknown
+>
+
+const liveRowsOf = <A>(result: LiveRead<A>): ReadonlyArray<A> | null => {
+	const value = valueOf(result)
+	return value !== null && value._tag === "Rows" ? value.rows : null
+}
+
+const isUnavailable = <A>(result: LiveRead<A>): boolean => valueOf(result)?._tag === "Unavailable"
+
+export type HubState = Readonly<
+	Grants & {
+		props: HubProps
+		model: HubModel
+		/** The session answered (or there is none to ask). */
+		isSessionLoaded: boolean
+		rules: ReadonlyArray<AlertRuleRow> | null
+		states: ReadonlyArray<AlertRuleStateRow>
+		incidents: ReadonlyArray<AlertIncidentRow> | null
+		destinationRows: ReadonlyArray<AlertDestinationRow>
+		destinations: ReadonlyArray<AlertDestinationDocument>
+		/** The rules or incidents stream stopped, or stalled, before its first answer. */
+		isLoadFailed: boolean
+		deliveries: ReadonlyArray<AlertDeliveryEventDocument>
+		routingDeliveries: Read<ReadonlyArray<AlertDeliveryEventDocument>>
+		overview: Option.Option<AlertsOverviewReady>
+		monitors: Read<ReadonlyArray<V2UptimeMonitor>>
+		namespaces: Read<ServiceNamespaces>
+		slos: Read<ReadonlyArray<SloListRow>>
+		chains: Read<ReadonlyArray<V2EscalationChain>>
+		schedules: Read<ReadonlyArray<V2OnCallSchedule>>
+		schedulesReadAtMs: number | null
+		/** `null` until the directory answers (or when it failed): names read "Member". */
+		members: ReadonlyArray<OrgMember> | null
+		silences: Read<ReadonlyArray<V2AlertSilence>>
+		windows: Read<ReadonlyArray<V2AlertMaintenanceWindow>>
+		nowMs: number
+	}
+>
+
+
+const scheduleRead = (result: HubQueries["schedules"]): Read<ReadonlyArray<V2OnCallSchedule>> => {
+	const read = readOf(result)
+	return read._tag === "Loaded" ? { _tag: "Loaded", value: read.value.schedules } : read
+}
+
+export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): HubState => {
+	const liveIncidents = liveRowsOf(queries.incidents)
+	const incidents =
+		liveIncidents === null ? null : Arr.reduce(model.acknowledged, liveIncidents, withAcknowledgement)
+	const rules = liveRowsOf(queries.rules)
+	const states = valueOf(queries.states) ?? []
+	const destinationRows = valueOf(queries.destinations) ?? []
+	const deliveries = valueOf(queries.deliveries) ?? []
+	return {
+		props,
+		model,
+		grants: props.context.requiresSession ? (valueOf(queries.grants) ?? []) : Policy.allPermissions,
+		isSessionLoaded: !props.context.requiresSession || AsyncResult.isSuccess(queries.grants),
+		rules,
+		states,
+		incidents,
+		destinationRows,
+		destinations: destinationsOf(destinationRows),
+		isLoadFailed:
+			(rules === null || incidents === null) &&
+			(isUnavailable(queries.rules) || isUnavailable(queries.incidents)),
+		deliveries,
+		routingDeliveries: readOf(queries.routingDeliveries),
+		overview: overviewOf({ rules, states, incidents, deliveries, nowMs: model.nowMs }),
+		monitors: readOf(queries.monitors),
+		namespaces: readOf(queries.namespaces),
+		slos: readOf(queries.slos),
+		chains: readOf(queries.chains),
+		schedules: scheduleRead(queries.schedules),
+		schedulesReadAtMs: valueOf(queries.schedules)?.readAtMs ?? null,
+		members: valueOf(queries.members),
+		silences: readOf(queries.silences),
+		windows: readOf(queries.windows),
+		nowMs: model.nowMs ?? 0,
+	}
+}
+
+/** The open incidents the Inbox lists, in its order. */
+export const inboxIncidents = (state: HubState) =>
+	inboxIncidentsOf(state.props.tab, state.props.search.signal, state.overview)
+
+export const canManageAlerts = (state: Grants): boolean => Policy.can(state.grants, "alerts:manage")
+export const canRespondToIncidents = (state: Grants): boolean => Policy.can(state.grants, "incidents:respond")

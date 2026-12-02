@@ -38,6 +38,8 @@ export const TestOutcome = Schema.Struct({ message: Schema.String, success: Sche
 export const HubMessage = UiSchema.TaggedEnum({
 	/** The 30-second clock: the overview's derivation moves, stale schedules are read again. */
 	TickedClock: { nowMs: Schema.Number },
+	/** A list placed by the clock landed: read the clock again so its rows sit where they belong. */
+	TickedClockAgain: {},
 	ClickedRetryLoad: {},
 	/** A list key over the Inbox's open incidents: J / K / arrows, Enter, Escape. */
 	PressedListKey: { key: Schema.String },
@@ -91,8 +93,6 @@ export const HubMessage = UiSchema.TaggedEnum({
 	SucceededDeleteChain: {},
 	FailedDeleteChain: { chainId: EscalationChainId, failure: LoadFailure },
 	ClickedRetrySchedules: {},
-	/** The schedules answered: when, so their age is counted from it. */
-	AnsweredSchedules: {},
 	ClickedConfirmDeleteSchedule: {},
 	SucceededDeleteSchedule: {},
 	FailedDeleteSchedule: { scheduleId: OnCallScheduleId, failure: LoadFailure },

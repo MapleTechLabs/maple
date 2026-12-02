@@ -13,7 +13,7 @@ import {
 } from "@maple/domain/http"
 import { V2AlertDestinationUpdateParams } from "@maple/domain/http/v2"
 import { Command, Component } from "@effect/ui"
-import { Effect, Schema } from "effect"
+import { Clock, Effect, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import {
@@ -265,6 +265,11 @@ export class DeleteWindow extends Command.Service<DeleteWindow>()("alertsHub/Del
 		),
 	)
 }
+
+/** The clock, for the overview's staleness and the sections that place rows by it. */
+export const ReadHubClock = Command.make("alertsHub/ReadClock", {}, () =>
+	Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.TickedClock({ nowMs })),
+)
 
 const sheetArgs = { href: Schema.String, id: Schema.String }
 

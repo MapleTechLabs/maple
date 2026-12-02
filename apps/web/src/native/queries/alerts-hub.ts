@@ -5,7 +5,14 @@
  * status, escalation chains, silences, maintenance windows) and each service's namespace.
  */
 import { AlertDeliveryEventDocument, AlertMaintenanceWindowId } from "@maple/domain/http"
-import { V2AlertMaintenanceWindow, V2AlertSilence, V2EscalationChain, V2Slo, V2SloStatus } from "@maple/domain/http/v2"
+import {
+	V2AlertMaintenanceWindow,
+	V2AlertSilence,
+	V2EscalationChain,
+	V2OnCallSchedule,
+	V2Slo,
+	V2SloStatus,
+} from "@maple/domain/http/v2"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { Command, Query } from "@effect/ui"
@@ -13,6 +20,7 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Cause, Clock, Effect, Schema } from "effect"
 import { listDeliveries, listDeliveriesRaw } from "../../page/alerts/shared/commands"
 import { listEscalationChains } from "../../page/alerts/shared/escalation-chains"
+import { listOnCallSchedules } from "../../page/alerts/shared/oncall-schedules"
 import { listMaintenanceWindows, listWindowSilences } from "../../page/alerts/shared/maintenance-windows"
 import { listSloRows } from "../../page/alerts/shared/slo-commands"
 import { listSilences } from "../../page/alerts/shared/silences"
@@ -110,6 +118,23 @@ export class ListMaintenanceWindows extends Query.Service<ListMaintenanceWindows
 	},
 ) {
 	static readonly layer = this.toLayer(() => listMaintenanceWindows)
+}
+
+/** The on-call schedules, each with who is on call as the API reads it now, and when it was read. */
+export class ListHubSchedules extends Query.Service<ListHubSchedules>()("maple/ListHubSchedules", {
+	args: { orgId: Schema.String },
+	success: Schema.Struct({ schedules: Schema.Array(V2OnCallSchedule), readAtMs: Schema.Number }),
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [OnCallSchedulesTag],
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.gen(function* () {
+			const schedules = yield* listOnCallSchedules
+			const readAtMs = yield* Clock.currentTimeMillis
+			return { schedules, readAtMs }
+		}),
+	)
 }
 
 /** Each service's namespace over the last day, on the cache-snapped range the namespace switcher reads. */
