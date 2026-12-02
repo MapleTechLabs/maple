@@ -17,6 +17,8 @@ import { fitPositionerToPopup } from "./overlay/auto-resize"
 import { initPopup, makeTransition, PopupState, popupId, portalId, triggerId } from "./overlay/popup-state"
 import { Align, positionDefaults, Side } from "./overlay/position"
 import { focusGuard, isMounted, SR_ONLY_STYLE, stateAttributes } from "./overlay/transition"
+import { titleId, descriptionId } from "./popover.helpers"
+export { titleId, descriptionId } from "./popover.helpers"
 
 /**
  * Base UI `Popover` (`@maple/ui/popover`, non-modal): the trigger toggles it, Escape and a press
@@ -41,9 +43,6 @@ export const Model = Schema.Struct({
 	requestedAlign: Align,
 })
 export type Model = typeof Model.Type
-
-export const titleId = (id: string): string => `${id}-title`
-export const descriptionId = (id: string): string => `${id}-description`
 
 /** `align` and `side` are `PopoverContent`'s; `hoverDelayMs` is the trigger's `openOnHover` delay. */
 export const init = (
