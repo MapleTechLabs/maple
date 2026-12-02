@@ -561,7 +561,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/gcp-infra",
 		title: "Google Cloud infrastructure",
 		description:
-			"The Google Cloud list (services, Pub/Sub, Cloud SQL) over fixtures that reproduce the Paper artboards: three projects, problems first.",
+			"The Google Cloud list (Effect UI) inside the real shell over fixtures that reproduce the Paper artboards, one state per `?item=`: three projects, problems first, every view, filters, the resource inventory, each connection state, loading and failed reads.",
 		kind: "lab",
 		session: "none",
 	},

@@ -22,7 +22,7 @@ import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, Order, String as Str } from "effect"
 import { gcpTitles } from "../../../../page/infra-integrations/gcp/integration/view-gcp-band"
-import { valueClass } from "../../../../page/infra-integrations/gcp/list/view-tables"
+import { valueClass } from "../../../../page/infra-integrations/gcp/value-class"
 import {
 	formatGcpValue,
 	GCP_INFRA_COLUMNS,

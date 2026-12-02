@@ -74,7 +74,7 @@ import * as InfraCloudflareWorker from "../native/pages/infra-integrations/cloud
 import * as InfraCloudflareZone from "../native/pages/infra-integrations/cloudflare-zone"
 import * as InfraAws from "../native/pages/infra-integrations/aws-list"
 import * as InfraAwsResource from "../native/pages/infra-integrations/aws-resource"
-import * as InfraGcp from "./infra-integrations/gcp/list"
+import * as InfraGcp from "../native/pages/infra-integrations/gcp-list"
 import * as InfraGcpWorkload from "./infra-integrations/gcp/workload"
 import * as InfraPlanetscaleDatabase from "./infra-integrations/planetscale/db"
 import * as InfraPlanetscale from "./infra-integrations/planetscale/list"

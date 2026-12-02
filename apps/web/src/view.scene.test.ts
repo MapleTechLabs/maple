@@ -53,7 +53,7 @@ const signedIn = (): Model => ({
 const tracesPage = (): Model => settle(signedIn()).model
 
 /** A page still drawn by Foldkit, whose own state the memoized view must keep showing. */
-const foldkitPage = (): Model => settle({ ...signedIn(), route: AppRoute.InfraGcp({ search: {} }) }).model
+const foldkitPage = (): Model => settle({ ...signedIn(), route: AppRoute.InfraVercel({ search: {} }) }).model
 
 describe("root view", () => {
 	test("a shell route whose page is not up yet shows a page skeleton, never its route tag", () => {
@@ -99,7 +99,7 @@ describe("root view", () => {
 
 describe("navigation", () => {
 	test("a link draws the page entered at once, before its reads land", () => {
-		const url = Option.getOrThrow(urlFromString("http://localhost/infra/vercel"))
+		const url = Option.getOrThrow(urlFromString("http://localhost/infra/vercel/prj_web"))
 		const toVercel = update(foldkitPage(), AppMessage.ChangedUrl({ url }))
 		scene(
 			{ update, view: body },
@@ -108,8 +108,8 @@ describe("navigation", () => {
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
 			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			expectView(role("heading", { name: "Vercel" })).toExist(),
-			expectView(role("heading", { name: "Google Cloud" })).not.toExist(),
+			expectView(role("heading", { name: "prj_web" })).toExist(),
+			expectView(role("heading", { name: "Vercel" })).not.toExist(),
 		)
 	})
 })
