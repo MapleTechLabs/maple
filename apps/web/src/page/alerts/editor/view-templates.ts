@@ -97,7 +97,8 @@ const tiles = (h: H): ReadonlyArray<Html> => [
 	),
 ]
 
-const overlay = (h: H, templates: Model["templates"]): Html =>
+/** The picker over its dialog Model (also drawn alone for its baselines). */
+export const templatesDialog = (h: H, templates: Model["templates"]): Html =>
 	h.submodel({
 		slotId: "alert-rule-templates",
 		model: templates,
@@ -129,4 +130,4 @@ const overlay = (h: H, templates: Model["templates"]): Html =>
 const slot = createLazy()
 
 /** The picker, rebuilt only when its dialog changes. */
-export const templatesOverlay = (h: H, model: Model): Html => slot(overlay, [h, model.templates])
+export const templatesOverlay = (h: H, model: Model): Html => slot(templatesDialog, [h, model.templates])
