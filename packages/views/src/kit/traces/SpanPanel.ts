@@ -576,7 +576,9 @@ export const SpanLogsView = <M>(
 						"No logs carry this span's trace context. Logs link here when your log bridge runs inside the active span.",
 						docsHref !== undefined && DocsLink(h, docsHref),
 					)
-				: h.div.class("divide-y").children(Arr.map(entries, (log) => LogEntryView(h, log, timeZone, onLog))),
+				: h.div
+						.class("divide-y")
+						.children(Arr.map(entries, (log) => LogEntryView(h, log, timeZone, onLog))),
 	})
 
 /** The CPU the span and the spans under it used, as a flame graph and its top functions. */
