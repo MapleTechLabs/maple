@@ -33,10 +33,10 @@ const labPage = (item: string) => {
 	const c = caseOf(item)
 	return defineNativePage("DashboardView", viewIslandFixturePage(c), {
 		...dashboardViewSpec,
-		props: (_route, envelope) => ({
+		props: (route, envelope) => ({
 			...envelope,
 			dashboardId: VIEW_DASHBOARD_ID,
-			search: c.search ?? {},
+			search: route.search,
 			context: { ...envelope.context, requiresSession: true },
 		}),
 	})

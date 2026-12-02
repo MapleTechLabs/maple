@@ -21,7 +21,7 @@ import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { dataStateOf, type RequestSlots } from "../../../../page/dashboards/kit/data-state"
 import { isShareSupported } from "../../../../page/dashboards/kit/share-support"
-import { WidgetGate } from "../../../../page/dashboards/kit/widget-data"
+import { PlannedRequest, WidgetGate } from "../../../../page/dashboards/kit/widget-data"
 import { moveValue } from "../../../../page/dashboards/view/move-target"
 import { isAlertable } from "../../../../page/dashboards/view/widget-actions"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
@@ -40,7 +40,7 @@ export const ViewTileProps = Schema.Struct({
 	/** What the tile asked for; `null` until it is revealed. */
 	gate: Schema.NullOr(WidgetGate),
 	sparkGate: Schema.NullOr(WidgetGate),
-	/** The refresh generation: a Reload or tick reads a window again even when its key is unchanged. */
+	/** The Reload generation: an explicit Reload reads a window again even when its key is unchanged. */
 	generation: Schema.Number,
 	isEdit: Schema.Boolean,
 	grants: Schema.Array(Policy.PermissionName),
@@ -65,6 +65,8 @@ export const ViewTileModel = Schema.Struct({
 	isDetailsOpen: Schema.Boolean,
 	/** The widget menu is open: the header stays visible while it is. */
 	isMenuOpen: Schema.Boolean,
+	/** The requests whose answers the tile last settled on: a re-plan under the same key keeps them. */
+	answered: Schema.Struct({ data: Schema.NullOr(PlannedRequest), spark: Schema.NullOr(PlannedRequest) }),
 })
 
 export const ViewTileMessage = UiSchema.TaggedEnum({
@@ -77,6 +79,8 @@ export const ViewTileMessage = UiSchema.TaggedEnum({
 	PickedAction: { value: Schema.String },
 	ClickedNarrowRange: {},
 	ClickedReloadPage: {},
+	/** A query settled on the current request. */
+	SettledQuery: { query: Schema.Literals(["data", "spark"]) },
 })
 type Msg = typeof ViewTileMessage.Type
 
@@ -88,9 +92,22 @@ export const ViewTileEvents = UiSchema.TaggedEnum({
 })
 export type ViewTileEvents = typeof ViewTileEvents.Type
 
-/** The gate's request at this generation; while it reads, the query keeps showing the last answer. */
-const argsOf = (gate: ViewTileProps["gate"], generation: number) =>
-	gate?._tag === "Request" ? { ...gate.request, generation } : undefined
+type Answered = typeof ViewTileModel.Type.answered
+
+/**
+ * The gate's request at this generation; one under the key already answered reads as answered, so a
+ * width that keeps the key reads nothing new. While it reads, the query keeps the last answer.
+ */
+const argsOf = (gate: ViewTileProps["gate"], answered: Answered[keyof Answered], generation: number) => {
+	if (gate?._tag !== "Request") return undefined
+	const request = answered !== null && answered.key === gate.request.key ? answered : gate.request
+	return { ...request, generation }
+}
+
+const settledOn = (query: "data" | "spark") => (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+	AsyncResult.isSuccess(result) && !result.waiting ? ViewTileMessage.SettledQuery({ query }) : undefined
+
+type QueryArgs = { readonly props: ViewTileProps; readonly model: typeof ViewTileModel.Type }
 
 const ViewTileDef = Html.component({
 	name: "DashboardViewTile",
@@ -101,11 +118,14 @@ const ViewTileDef = Html.component({
 	queries: {
 		data: {
 			query: ReadTemplateTile,
-			args: ({ props }: { readonly props: ViewTileProps }) => argsOf(props.gate, props.generation),
+			args: ({ props, model }: QueryArgs) => argsOf(props.gate, model.answered.data, props.generation),
+			onChange: settledOn("data"),
 		},
 		spark: {
 			query: ReadTemplateTile,
-			args: ({ props }: { readonly props: ViewTileProps }) => argsOf(props.sparkGate, props.generation),
+			args: ({ props, model }: QueryArgs) =>
+				argsOf(props.sparkGate, model.answered.spark, props.generation),
+			onChange: settledOn("spark"),
 		},
 	},
 })
@@ -117,10 +137,23 @@ type Widget = ViewTileProps["widget"]
 
 const DEFECT = { title: null, message: "The widget's data could not be read", kind: "runtime" } as const
 
-/** One query's answer as the request slot the shared `dataStateOf` reads. */
-const slotsOf = (gate: ViewTileProps["gate"], data: Queries["data"]): RequestSlots => {
+/**
+ * One query's answer as the request slot the shared `dataStateOf` reads. A last answer kept while
+ * a different query loads is not shown: the tile loads afresh, as only a new window keeps its data.
+ */
+const slotsOf = (
+	gate: ViewTileProps["gate"],
+	answered: Answered[keyof Answered],
+	result: Queries["data"],
+): RequestSlots => {
 	if (gate?._tag !== "Request") return {}
 	const key = gate.request.key
+	const isOtherQuery =
+		AsyncResult.isSuccess(result) &&
+		result.waiting &&
+		answered !== null &&
+		answered.shape !== gate.request.shape
+	const data: Queries["data"] = isOtherQuery ? AsyncResult.initial(true) : result
 	return {
 		[key]: {
 			key,
@@ -257,6 +290,7 @@ export const ViewTile = ViewTileDef.make({
 			tableSort: { key: null, dir: "desc" },
 			isDetailsOpen: false,
 			isMenuOpen: $.props.isMenuInitiallyOpen,
+			answered: { data: null, spark: null },
 		}),
 	update: {
 		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
@@ -266,6 +300,12 @@ export const ViewTile = ViewTileDef.make({
 			$.evolve({ tableSort: nextSort($.model.tableSort, field, isText) }),
 		ChangedDetailsOpen: ($, { open }) => $.evolve({ isDetailsOpen: open }),
 		ChangedMenuOpen: ($, { open }) => $.evolve({ isMenuOpen: open }),
+		SettledQuery: ($, { query }) => {
+			const gate = query === "data" ? $.props.gate : $.props.sparkGate
+			return gate?._tag === "Request"
+				? $.evolve({ answered: { ...$.model.answered, [query]: gate.request } })
+				: $.model
+		},
 		PickedAction: ($, { value }) => $.emit(ViewTileEvents.PickedAction({ value })),
 		ClickedNarrowRange: ($) => $.emit(ViewTileEvents.NarrowedRange()),
 		ClickedReloadPage: ($) => $.emit(ViewTileEvents.RequestedReloadPage()),
@@ -278,7 +318,7 @@ export const ViewTile = ViewTileDef.make({
 			props.sparkGate === null || sparkSource === undefined
 				? null
 				: dataStateOf(
-						slotsOf(props.sparkGate, h.queries.spark),
+						slotsOf(props.sparkGate, model.answered.spark, h.queries.spark),
 						{ ...widget, dataSource: sparkSource },
 						props.sparkGate,
 					)
@@ -286,7 +326,11 @@ export const ViewTile = ViewTileDef.make({
 			h,
 			{
 				h,
-				state: dataStateOf(slotsOf(props.gate, h.queries.data), widget, props.gate),
+				state: dataStateOf(
+					slotsOf(props.gate, model.answered.data, h.queries.data),
+					widget,
+					props.gate,
+				),
 				isEdit: props.isEdit,
 				menu: WidgetMenu(h, props),
 				isMenuOpen: model.isMenuOpen,

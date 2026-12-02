@@ -29,6 +29,7 @@ import {
 import { EditBoardSections, ExportBoard } from "./writes-more"
 import { openEmbed, openShare } from "./update-share"
 import { openHistory } from "./update-history"
+import { ReadViewClock } from "./messages"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 
 type Variable = NonNullable<DashboardDocument["variables"]>[number]
@@ -85,7 +86,12 @@ const pickTimeRange = ($: $, timeRange: TimeRange) => {
 		return $.run(...save)
 	const controls = { ...pickDashboardControlParams($.props.search), ...timeRangeParams(timeRange) }
 	const search = $.props.search.mode === "edit" ? { ...controls, mode: "edit" as const } : controls
-	return $.evolve({ clockRead: "Navigation" }).run(...save, navigate(boardHref($, search), true))
+	// A new range plans on a fresh clock, as Foldkit read it on every range change.
+	return $.evolve({ clockRead: "Navigation" }).run(
+		...save,
+		navigate(boardHref($, search), true),
+		ReadViewClock.make({}),
+	)
 }
 
 const decodeInterval = Schema.decodeUnknownOption(DashboardRefreshIntervalSeconds)

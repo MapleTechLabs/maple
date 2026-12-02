@@ -94,7 +94,13 @@ const tileLayer = (c: ViewCase) => {
 	})
 }
 
-const fixtureData = (c: ViewCase) =>
+/** A lab's own answers in place of the baselines' (the Google Cloud board's series and options). */
+export type FixtureReads = Readonly<{
+	tiles?: Layer.Layer<ReadTemplateTile>
+	variableOptions?: Layer.Layer<ReadVariableOptions>
+}>
+
+const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 	Layer.mergeAll(
 		LiveDashboardBoard.toLayer(() => liveOf(c)),
 		DashboardBoardSnapshot.toLayer(() =>
@@ -110,8 +116,8 @@ const fixtureData = (c: ViewCase) =>
 		LiveOrgDashboardTags.toLayer(() => Stream.make([])),
 		ReadThemeColors.toLayer(() => Stream.never),
 		LoadChartRuntime.toLayer(() => Effect.never),
-		tileLayer(c),
-		ReadVariableOptions.toLayer(() => Effect.never),
+		reads.tiles ?? tileLayer(c),
+		reads.variableOptions ?? ReadVariableOptions.toLayer(() => Effect.never),
 		SaveBoardTimeRange.toLayer(() => Effect.never),
 		SaveBoardRefreshInterval.toLayer(() => Effect.never),
 		RenameBoard.toLayer(() => Effect.never),
@@ -175,5 +181,5 @@ export const seedOf = (c: ViewCase): Partial<ViewModel> => ({
 })
 
 /** The page seeded as `c`, with the real app requests, for the shell lab's island. */
-export const viewIslandFixturePage = (c: ViewCase) =>
-	seededViewPage(seedOf(c)).pipe(Component.provide([fixtureData(c), ...appRequestsLayer]))
+export const viewIslandFixturePage = (c: ViewCase, reads: FixtureReads = {}) =>
+	seededViewPage(seedOf(c)).pipe(Component.provide([fixtureData(c, reads), ...appRequestsLayer]))

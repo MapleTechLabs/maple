@@ -52,7 +52,7 @@ describe("dashboard view tile: reload", () => {
 			}),
 		))
 
-	it("a tick on the same window reads it again, still showing the last answer", () =>
+	it("a Reload on the same window reads it again, still showing the last answer", () =>
 		run(
 			Effect.gen(function* () {
 				const s = yield* Story.make(ViewTile, tileProps(requestGate("w1")))
@@ -65,6 +65,60 @@ describe("dashboard view tile: reload", () => {
 				const shown = s.queries.data
 				assert.isTrue(AsyncResult.isSuccess(shown) && shown.waiting)
 				s.loaded("data", RESPONSES["total-errors"])
+			}),
+		))
+})
+
+describe("dashboard view tile: re-plans", () => {
+	const panel = Locator.attr("data-slot", "card-panel")
+
+	it("a re-plan under the answered key (a resize within the chart's bucket) reads nothing new", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(ViewTile, tileProps(requestGate("w1")))
+				s.loaded("data", RESPONSES["total-errors"])
+				const wider = requestGate("w1")
+				s.props(
+					tileProps(
+						wider?._tag === "Request"
+							? {
+									...wider,
+									request: {
+										...wider.request,
+										params: { startTime: "w1", maxDataPoints: 700 },
+									},
+								}
+							: wider,
+					),
+				)
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.queryInfo, (info) => info.name === "data"),
+				)?.args
+				assert.deepInclude(args, { params: { startTime: "w1" } })
+				const shown = s.queries.data
+				assert.isTrue(AsyncResult.isSuccess(shown) && !shown.waiting)
+			}),
+		))
+
+	it("a tile whose query changed loads afresh instead of showing the old query's data", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(ViewTile, tileProps(requestGate("w1")))
+				s.loaded("data", RESPONSES["total-errors"])
+				s.expect(panel).toHaveText(/^1\.3K/)
+				// A new window of the same query keeps the answer on screen while it reads.
+				s.props(tileProps(requestGate("w2")))
+				s.expect(panel).toHaveText(/^1\.3K/)
+				s.loaded("data", RESPONSES["total-errors"])
+				// Another query (a new shape) draws its loading state, not the old query's number.
+				s.props(
+					tileProps({
+						_tag: "Request",
+						request: { key: "q2", shape: "other", endpoint: "errors_by_type", params: {} },
+					}),
+				)
+				s.expect(panel).toHaveText("")
+				s.keepPending("data")
 			}),
 		))
 })

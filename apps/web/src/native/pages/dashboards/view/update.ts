@@ -47,7 +47,9 @@ const hide = ($: $, widgetId: string) => {
 /** A new clock and the Reload spinner; a Reload also unsnaps the window, a tick keeps it snapped. */
 const reload = ($: $, clockRead: "AutoRefresh" | "Reload") => {
 	const refreshVersion = $.model.refreshVersion + 1
-	return $.evolve({ refreshVersion, clockRead, isReloading: true }).run(
+	// A tick reads only windows that moved; an explicit Reload reads every tile again.
+	const reloadGeneration = $.model.reloadGeneration + (clockRead === "Reload" ? 1 : 0)
+	return $.evolve({ refreshVersion, reloadGeneration, clockRead, isReloading: true }).run(
 		ReadViewClock.make({}),
 		CompleteViewReloadSpin.make({ version: refreshVersion }),
 	)

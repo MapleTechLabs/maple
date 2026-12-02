@@ -59,6 +59,8 @@ export const ViewModel = Schema.Struct({
 	clockRead: Schema.Literals(["Navigation", "AutoRefresh", "Reload"]),
 	/** Bumped by every Reload and tick; the spinner ends on its own version. */
 	refreshVersion: Schema.Number,
+	/** Bumped by every explicit Reload: tiles read their window again even when its key holds. */
+	reloadGeneration: Schema.Number,
 	isReloading: Schema.Boolean,
 	/** Keys the live read: Sync again starts a fresh bounded wait and a fresh snapshot read. */
 	syncAttempt: Schema.Number,
@@ -147,6 +149,7 @@ export const entryModel: ViewModel = {
 	nowMs: null,
 	clockRead: "Navigation",
 	refreshVersion: 0,
+	reloadGeneration: 0,
 	isReloading: false,
 	syncAttempt: 0,
 	isSnapshotRequested: false,

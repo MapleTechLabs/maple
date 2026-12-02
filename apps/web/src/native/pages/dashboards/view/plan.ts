@@ -127,11 +127,11 @@ export const sparkGateOf = (ctx: PlanContext, slot: TileSlot, widget: Widget): W
 
 /**
  * What a tile reads now: the plan it held when it left the viewport, else its gates against the
- * current clock, tagged with the refresh generation so a Reload or tick reads a same-key window again.
+ * current clock, tagged with the Reload generation so an explicit Reload reads a same-key window again.
  */
 export const tilePlanOf = (ctx: PlanContext, model: ViewModel, slot: TileSlot, widget: Widget): TilePlan =>
 	slot.held ?? {
 		gate: gateOf(ctx, slot, widget),
 		sparkGate: sparkGateOf(ctx, slot, widget),
-		generation: model.refreshVersion,
+		generation: model.reloadGeneration,
 	}
