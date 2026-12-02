@@ -20,6 +20,8 @@ export type HeadingOptions = Readonly<{
 	leading?: "tight" | "snug" | "7" | undefined
 	/** `muted`: a heading that stands in for missing content (a group with no message). */
 	tone?: "muted" | undefined
+	/** Takes the surrounding colour (`text-current`): a heading inside a tinted panel. */
+	inheritsColor?: boolean | undefined
 }>
 
 const element = <M>(h: Html.H<M>, level: HeadingOptions["level"]) => {
@@ -41,6 +43,7 @@ export const Heading = <M>(h: Html.H<M>, options: HeadingOptions) =>
 			HEADING_VARIANT[options.variant],
 			options.prose === true && "font-prose",
 			options.className,
+			options.inheritsColor === true && "text-current",
 			options.leading === "tight" && "leading-tight",
 			options.leading === "snug" && "leading-snug",
 			options.leading === "7" && "leading-7",

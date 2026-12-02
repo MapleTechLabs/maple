@@ -16,7 +16,7 @@ import { nonZeroOr } from "@maple/ui/lib/number"
 // it animates arrive as `data-tracks` (the view's serialized geometry); the camera is read
 // from the renderer the canvas sits beside.
 
-const TRACKS_ATTRIBUTE = "data-tracks"
+export const TRACKS_ATTRIBUTE = "data-tracks"
 
 export const ParticleMessage = defineMessageUnion({ CompletedMountParticles: {} })
 
@@ -144,7 +144,7 @@ const drawFrame = (
 }
 
 /** Starts the rAF loop; recompiles tracks when `data-tracks` changes; stops on unmount. */
-const animate = (canvas: HTMLCanvasElement) => {
+export const animate = (canvas: HTMLCanvasElement) => {
 	const ctx = canvas.getContext("2d")
 	if (ctx === null) return () => {}
 	const readCamera = cameraReader(canvas)

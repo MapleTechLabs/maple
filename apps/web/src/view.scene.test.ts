@@ -53,12 +53,8 @@ const signedIn = (): Model => ({
 const tracesPage = (): Model => settle(signedIn()).model
 
 /** A page still drawn by Foldkit, whose own state the memoized view must keep showing. */
-const serviceMapPage = (): Model =>
-	settle({ ...signedIn(), route: AppRoute.ServiceMap({ search: {} }) }).model
-
-/** Another Foldkit page, to navigate away from. */
-const agentToolsPage = (): Model =>
-	settle({ ...signedIn(), route: AppRoute.AgentSessionTools({ search: {} }) }).model
+const cloudflarePage = (): Model =>
+	settle({ ...signedIn(), route: AppRoute.InfraCloudflare({ search: {} }) }).model
 
 describe("root view", () => {
 	test("a shell route whose page is not up yet shows a page skeleton, never its route tag", () => {
@@ -77,7 +73,7 @@ describe("root view", () => {
 	test("the memoized page still shows its own state: the time range picker opens", () => {
 		scene(
 			{ update, view: body },
-			given(serviceMapPage()),
+			given(cloudflarePage()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
@@ -104,17 +100,16 @@ describe("root view", () => {
 
 describe("navigation", () => {
 	test("a link draws the page entered at once, before its reads land", () => {
-		const url = Option.getOrThrow(urlFromString("http://localhost/service-map"))
-		const toServiceMap = update(agentToolsPage(), AppMessage.ChangedUrl({ url }))
+		const url = Option.getOrThrow(urlFromString("http://localhost/infra/aws"))
+		const toAws = update(cloudflarePage(), AppMessage.ChangedUrl({ url }))
 		scene(
 			{ update, view: body },
-			given(toServiceMap.model),
+			given(toAws.model),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
-			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			expectView(role("heading", { name: "Service map" })).toExist(),
-			expectView(role("heading", { name: "Agent sessions" })).not.toExist(),
+			expectView(role("heading", { name: "AWS" })).toExist(),
+			expectView(role("heading", { name: "Cloudflare" })).not.toExist(),
 		)
 	})
 })

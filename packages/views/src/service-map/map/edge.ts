@@ -17,7 +17,7 @@ import { hstack } from "../../ui/stack"
 
 // The service map's edges: filter-free SVG tubes.
 
-const endpointColor = (nodeId: string): string => {
+export const endpointColor = (nodeId: string): string => {
 	if (isDbNodeId(nodeId)) {
 		const { dbSystem, dbNamespace } = parseDbNodeId(nodeId)
 		return getDbNodeColor(dbSystem, dbNamespace)
@@ -32,7 +32,7 @@ const endpointColor = (nodeId: string): string => {
 export const edgeStrokeWidth = (callCount: number): number =>
 	callCount <= 0 ? 2 : Math.min(8, Math.max(2, 2 + Math.log10(callCount) * 2))
 
-const edgeIntensity = (callsPerSecond: number): number =>
+export const edgeIntensity = (callsPerSecond: number): number =>
 	callsPerSecond <= 0 ? 0.15 : Math.min(1, 0.3 + 0.7 * (Math.log10(1 + callsPerSecond) / Math.log10(100)))
 
 /** Geometry the particle canvas animates along: the path, colour and rate of one edge. */

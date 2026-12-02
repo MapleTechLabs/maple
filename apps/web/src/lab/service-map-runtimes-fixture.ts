@@ -5,7 +5,7 @@ import {
 } from "@maple/domain/service-identity"
 import { ServiceName } from "@maple/domain"
 import { Schema } from "effect"
-import type { MapBundle } from "../page/service-map/model"
+import type { MapBundle } from "../native/pages/service-map/data"
 
 // `/lab/service-map-runtimes`: the fleet topology over one hour. `fleet-web` and `fleet-worker`
 // call `fleet-api` (Google Cloud Run), which reads Postgres. No Kubernetes anywhere.
@@ -67,8 +67,7 @@ const platform = (
 	identity: classifyServiceIdentity({ ...EMPTY_SERVICE_IDENTITY_SIGNALS, ...row.identity }),
 })
 
-
-export const MAP_RUNTIMES_BUNDLE: MapBundle["value"] = {
+export const MAP_RUNTIMES_BUNDLE: MapBundle = {
 	edges: [
 		{ sourceService: "fleet-web", targetService: "fleet-api", ...edgeStats(98_200, 140, 21.4, 920) },
 		{ sourceService: "fleet-worker", targetService: "fleet-api", ...edgeStats(44_100, 52, 28.9, 1_310) },

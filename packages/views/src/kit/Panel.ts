@@ -40,11 +40,13 @@ export type PanelOptions = Readonly<{
 	joined?: "top" | "bottom" | undefined
 	/** Edge to edge on the media backdrop, for a figure taken fullscreen. */
 	bleed?: boolean | undefined
-	/** The panel's own type: mono (a chart figure), or small and muted (a raw payload in a `pre`). */
-	text?: "mono" | "xs-muted" | undefined
+	/** The panel's own type: mono (a chart figure), small (a list row), or small and muted (a raw payload in a `pre`). */
+	text?: "mono" | "xs" | "xs-muted" | undefined
+	/** Inside a link card (`group`): the sunken fill while the card is hovered. */
+	isGroupHovered?: boolean | undefined
 }>
 
-const TEXT_STYLES = { mono: "font-mono", "xs-muted": "text-xs text-muted-foreground" } as const
+const TEXT_STYLES = { mono: "font-mono", xs: "text-xs", "xs-muted": "text-xs text-muted-foreground" } as const
 
 const JOINED_STYLES = { top: "rounded-t-none border-t-0", bottom: "rounded-b-none shadow-none" } as const
 
@@ -72,6 +74,7 @@ export const Panel = <M>(h: Html.H<M>, options: PanelOptions = {}) =>
 					? panelPaddingStyles.md
 					: null,
 			options.className,
+			options.isGroupHovered === true && "group-hover:bg-surface-sunken",
 			options.text === undefined ? null : TEXT_STYLES[options.text],
 			options.raised === true && "shadow-raised",
 			options.joined === undefined ? null : JOINED_STYLES[options.joined],

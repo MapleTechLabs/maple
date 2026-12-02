@@ -19,7 +19,7 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 type Measured = Readonly<Record<string, MeasuredNode>>
 type ColorMode = "service" | "health" | "platform"
 
-const nodeData = (
+export const nodeData = (
 	graph: EffectiveGraph,
 	node: FlowNode,
 	selectedId: Option.Option<string>,
@@ -69,7 +69,7 @@ const handleOf = (
 }
 
 /** Each drawable edge with its endpoints, in render order. */
-const drawableEdges = (graph: EffectiveGraph, positions: Positions, measured: Measured) =>
+export const drawableEdges = (graph: EffectiveGraph, positions: Positions, measured: Measured) =>
 	Arr.flatMap(graph.edges, (edge, index) => {
 		const sourceMeasured = measured[edge.source]
 		const targetMeasured = measured[edge.target]
