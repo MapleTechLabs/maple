@@ -6,9 +6,10 @@ import type { V2AwsIngest, V2AwsSetup } from "@maple/domain/http/v2"
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as FoldkitDialog from "@maple/views/ui/dialog"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { AsyncData } from "foldkit"
-import { describe, expect, it } from "vitest"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
+import { beforeAll, describe, expect, it } from "vitest"
 import { AwsDisconnect } from "../../../../page/infra-integrations/aws/integration/aws"
 import type { Message } from "../../../../page/integrations/message"
 import type { Model } from "../../../../page/integrations/model"
@@ -74,6 +75,9 @@ export const awsFoldkitModelOf = (c: AwsCase): Model => {
 }
 
 describe("AWS card baselines", () => {
+	// The setup files are drawn highlighted, once the highlighter loaded, as a person sees them.
+	beforeAll(() => Effect.runPromise(awaitHighlighter))
+
 	it.each(AWS_STATES)("draws %s", async (name, c) => {
 		const html = await foldkitHtml<Message>((h) =>
 			h.div([h.Class("contents")], cardView(h, awsFoldkitModelOf(c), "aws", "UTC")),
