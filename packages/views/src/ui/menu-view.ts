@@ -503,7 +503,7 @@ const portal = (h: H, model: Model, inputs: ViewInputs): Html => {
 	)
 }
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const isVisible = isMounted(model.isOpen, model.animation)
 	const count = itemRefs(inputs.entries).length
 	const trigger = childAttributes([

@@ -81,7 +81,7 @@ export const init = (fit: Canvas.FitRequest = FLOW_FIT): Model => ({
 	hoveredEdgeId: Option.none(),
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	GotCanvasMessage: { message: Canvas.Message },
 	ClickedSpanNode: { nodeId: Schema.String },
 	HoveredEdge: { edgeId: Schema.String },

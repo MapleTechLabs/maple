@@ -59,7 +59,7 @@ export const init = (): Model => ({
 	activeGroup: Option.none(),
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	CompletedMountChart: {},
 	FailedMountChart: { reason: Schema.String },
 	RenderedPlot: { plot: PlotGeometry },

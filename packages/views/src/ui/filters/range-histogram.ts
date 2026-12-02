@@ -12,7 +12,7 @@ import { formatValue, type RangeUnit } from "./range-format"
 
 export type RangeBucket = Readonly<{ from: number; to: number; count: number; unbounded?: boolean }>
 
-export const HistogramMessage = defineMessageUnion({
+export const HistogramMessage = /* @__PURE__ */ defineMessageUnion({
 	/** The bar under the pointer; `dragStart` is the bar a press went down on, while it is held. */
 	PointedHistogramBar: { index: Schema.Number, dragStart: Schema.optional(Schema.Number) },
 	LeftHistogram: {},
@@ -30,7 +30,7 @@ const lastOfBound = (bound: typeof Bound.Type, isCount: boolean): number =>
 	isCount ? bound.to - 1 : bound.to
 
 /** Pointer capture on the bars. */
-export const MountRangeHistogram = Mount.defineStream("MountRangeHistogram", {
+export const MountRangeHistogram = /* @__PURE__ */ Mount.defineStream("MountRangeHistogram", {
 	args: { bounds: Schema.Array(Bound), isCount: Schema.Boolean },
 	messages: [
 		HistogramMessage.PointedHistogramBar,

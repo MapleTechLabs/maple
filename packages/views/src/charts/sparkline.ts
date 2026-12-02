@@ -74,7 +74,7 @@ export const hoveredPointLabel = (
 	})
 
 /** Draws the element's `data-sparkline` and follows it (a MutationObserver picks up new data). */
-export const MountSparkline = Mount.defineStream("MountSparkline", {
+export const MountSparkline = /* @__PURE__ */ Mount.defineStream("MountSparkline", {
 	messages: [Message.CompletedMountChart, Message.ChangedChartFocus],
 	execute: ({ element }) => sparklineStream(element),
 })
@@ -127,17 +127,18 @@ export const sparklineData = (inputs: SparklineInputs): string =>
 		animatesEntrance: inputs.animatesEntrance ?? true,
 	})
 
-export const view = Submodel.defineView<Model, Message, SparklineInputs>((_model, inputs, h) =>
-	inputs.values.length === 0 && inputs.isFramedWhenEmpty !== true
-		? h.div([h.Class(inputs.className ?? "")], [])
-		: h.div(
-				[
-					h.Class(cn("relative select-none", inputs.className)),
-					h.Attribute("role", "img"),
-					h.AriaLabel("Trend"),
-					h.Attribute(SPARKLINE_ATTRIBUTE, sparklineData(inputs)),
-					h.OnMount(MountSparkline()),
-				],
-				[],
-			),
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, SparklineInputs>(
+	(_model, inputs, h) =>
+		inputs.values.length === 0 && inputs.isFramedWhenEmpty !== true
+			? h.div([h.Class(inputs.className ?? "")], [])
+			: h.div(
+					[
+						h.Class(cn("relative select-none", inputs.className)),
+						h.Attribute("role", "img"),
+						h.AriaLabel("Trend"),
+						h.Attribute(SPARKLINE_ATTRIBUTE, sparklineData(inputs)),
+						h.OnMount(MountSparkline()),
+					],
+					[],
+				),
 )

@@ -75,7 +75,7 @@ export const registerChartHost = (name: ChartHostName, load: () => Promise<Chart
  * on the scene's plot rect, and follows the box's `data-chart-spec` (a MutationObserver picks up
  * each new definition). Focus and tooltip changes become Messages.
  */
-export const MountChart = Mount.defineStream("MountChart", {
+export const MountChart = /* @__PURE__ */ Mount.defineStream("MountChart", {
 	args: {
 		chartId: Schema.String,
 		ariaLabel: Schema.String,
@@ -320,7 +320,7 @@ export const chartHostStream = (
  * `createPortal(renderTooltipBody(...), target.element)`: moves the tooltip body the view renders
  * into the body element the library's tooltip shell created in this chart's surface.
  */
-export const PortalTooltipBody = Mount.define("PortalTooltipBody", {
+export const PortalTooltipBody = /* @__PURE__ */ Mount.define("PortalTooltipBody", {
 	messages: [Message.CompletedPortalTooltipBody],
 	execute: ({ element }) =>
 		Effect.gen(function* () {
@@ -338,7 +338,7 @@ export const PortalTooltipBody = Mount.define("PortalTooltipBody", {
 })
 
 /** `useContainerSize(containerRef)`: the container's rounded width, on mount and on every resize. */
-export const MeasureChartContainer = Mount.defineStream("MeasureChartContainer", {
+export const MeasureChartContainer = /* @__PURE__ */ Mount.defineStream("MeasureChartContainer", {
 	messages: [Message.ResizedChartContainer],
 	execute: ({ element }) => measureContainerStream(element),
 })

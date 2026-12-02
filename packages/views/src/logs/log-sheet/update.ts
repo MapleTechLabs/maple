@@ -26,7 +26,7 @@ const COPY_LABELS = new Map([
 	["error-prompt", "error as an AI prompt"],
 ])
 
-export const WriteDetailClipboard = Command.define("WriteDetailClipboard", {
+export const WriteDetailClipboard = /* @__PURE__ */ Command.define("WriteDetailClipboard", {
 	args: { text: Schema.String, generation: Schema.Number, copyId: Schema.String },
 	messages: [Message.SucceededCopy, Message.FailedCopy],
 	execute: ({ text, generation, copyId }) =>
@@ -36,7 +36,7 @@ export const WriteDetailClipboard = Command.define("WriteDetailClipboard", {
 })
 
 /** The log's permalink: the origin is read when copying, never in the view. */
-export const WritePermalinkClipboard = Command.define("WritePermalinkClipboard", {
+export const WritePermalinkClipboard = /* @__PURE__ */ Command.define("WritePermalinkClipboard", {
 	args: { path: Schema.String, generation: Schema.Number, copyId: Schema.String },
 	messages: [Message.SucceededCopy, Message.FailedCopy],
 	execute: ({ path, generation, copyId }) =>
@@ -49,7 +49,7 @@ export const WritePermalinkClipboard = Command.define("WritePermalinkClipboard",
 		),
 })
 
-export const WaitDetailCopyStatus = Command.define("WaitDetailCopyStatus", {
+export const WaitDetailCopyStatus = /* @__PURE__ */ Command.define("WaitDetailCopyStatus", {
 	args: { generation: Schema.Number },
 	messages: [Message.ElapsedCopyStatus],
 	execute: ({ generation }) => afterCopyStatusHold(Message.ElapsedCopyStatus({ generation })),

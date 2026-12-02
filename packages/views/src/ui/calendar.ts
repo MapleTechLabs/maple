@@ -50,7 +50,7 @@ export const DayKey = Schema.Literals([
 ])
 export type DayKey = typeof DayKey.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedPreviousMonth: {},
 	ClickedNextMonth: {},
 	ClickedDay: { date: CalendarDate },
@@ -64,7 +64,7 @@ export const isoDay = (date: CalendarDate): string =>
 	`${date.year}-${Str.padStart(2, "0")(String(date.month))}-${Str.padStart(2, "0")(String(date.day))}`
 
 /** Moves DOM focus to a day button after the render that shows it. */
-export const FocusDay = Command.define("FocusDay", {
+export const FocusDay = /* @__PURE__ */ Command.define("FocusDay", {
 	args: { day: Schema.String },
 	messages: [Message.CompletedFocusDay],
 	execute: ({ day }) =>

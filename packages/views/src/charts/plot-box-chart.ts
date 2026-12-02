@@ -15,22 +15,23 @@ export interface PlotBoxChartInputs {
 	readonly height: number
 }
 
-export const view = Submodel.defineView<Model, Message, PlotBoxChartInputs>((model, inputs, h) =>
-	h.div(
-		[h.Class("w-full"), h.Style({ height: `${inputs.height}px` })],
-		[
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				spec: inputs.spec,
-				ariaLabel: inputs.ariaLabel,
-				className: "h-full w-full",
-				tooltipBody: (portal) =>
-					Option.flatMap(model.tooltip, (tooltip) =>
-						tooltip._tag === "Bucket"
-							? Option.some(bucketTooltipBody(h, tooltip, portal))
-							: Option.none(),
-					),
-			}),
-		],
-	),
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, PlotBoxChartInputs>(
+	(model, inputs, h) =>
+		h.div(
+			[h.Class("w-full"), h.Style({ height: `${inputs.height}px` })],
+			[
+				plotFrame(h, {
+					chartId: inputs.chartId,
+					spec: inputs.spec,
+					ariaLabel: inputs.ariaLabel,
+					className: "h-full w-full",
+					tooltipBody: (portal) =>
+						Option.flatMap(model.tooltip, (tooltip) =>
+							tooltip._tag === "Bucket"
+								? Option.some(bucketTooltipBody(h, tooltip, portal))
+								: Option.none(),
+						),
+				}),
+			],
+		),
 )

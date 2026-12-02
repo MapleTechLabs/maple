@@ -6,7 +6,7 @@ import { measureScroller, requestRowScroll } from "./measure"
 import { Message } from "./message"
 
 /** The stored sidebar width; clamping happens in `update`. */
-export const ReadSidebarWidth = Command.define("ReadTraceTimelineSidebarWidth", {
+export const ReadSidebarWidth = /* @__PURE__ */ Command.define("ReadTraceTimelineSidebarWidth", {
 	messages: [Message.CompletedReadSidebarWidth],
 	execute: Effect.sync(() =>
 		Message.CompletedReadSidebarWidth({
@@ -21,7 +21,7 @@ export const ReadSidebarWidth = Command.define("ReadTraceTimelineSidebarWidth", 
 })
 
 /** `/`: focus the timeline's search box (`searchInputRef.current?.focus()`). */
-export const FocusSearch = Command.define("FocusTraceTimelineSearch", {
+export const FocusSearch = /* @__PURE__ */ Command.define("FocusTraceTimelineSearch", {
 	messages: [Message.CompletedFocusSearch],
 	execute: Effect.sync(() => {
 		document.querySelector<HTMLInputElement>('input[placeholder="Search spans…"]')?.focus()
@@ -33,7 +33,7 @@ export const FocusSearch = Command.define("FocusTraceTimelineSearch", {
  * `rowVirtualizer.scrollToIndex(index, { align: "auto" })`, delivered to the body's Mount after the
  * next paint, once the rows rendered.
  */
-export const ScrollToRow = Command.define("ScrollTraceTimelineToRow", {
+export const ScrollToRow = /* @__PURE__ */ Command.define("ScrollTraceTimelineToRow", {
 	args: { index: Schema.Number },
 	messages: [Message.CompletedScrollRequest],
 	execute: ({ index }) =>
@@ -49,7 +49,7 @@ export const ScrollToRow = Command.define("ScrollTraceTimelineToRow", {
 type MeasureMessage = typeof Message.MeasuredScroller.Type
 
 /** The body scroller: its size plus the scroll requests above. */
-export const MeasureTimelineBody = Mount.defineStream("MeasureTraceTimelineBody", {
+export const MeasureTimelineBody = /* @__PURE__ */ Mount.defineStream("MeasureTraceTimelineBody", {
 	messages: [Message.MeasuredScroller],
 	execute: ({ element, viewStateChanges }) =>
 		viewStateChanges.pipe(
@@ -65,7 +65,7 @@ export const MeasureTimelineBody = Mount.defineStream("MeasureTraceTimelineBody"
  * The row toggle's ⌥-click (`event.altKey`): Foldkit's click carries no modifiers, so the rows
  * listen first (capture) and, with ⌥ held, report the subtree toggle instead of the plain one.
  */
-export const MountAltToggle = Mount.defineStream("MountTimelineAltToggle", {
+export const MountAltToggle = /* @__PURE__ */ Mount.defineStream("MountTimelineAltToggle", {
 	messages: [Message.AltClickedToggleCollapse],
 	execute: ({ element }) =>
 		Stream.callback<typeof Message.AltClickedToggleCollapse.Type>((queue) =>

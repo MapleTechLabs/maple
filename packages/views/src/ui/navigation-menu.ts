@@ -54,7 +54,7 @@ export const init = (id: string, options: Readonly<{ value?: string }> = {}): Mo
 	hoverGeneration: 0,
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedTrigger: { value: Schema.String },
 	EnteredTrigger: { value: Schema.String },
 	LeftTrigger: {},
@@ -73,14 +73,14 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** The hover delay towards `value` (null closes); a newer pointer move drops it. */
-export const WaitHoverDelay = Command.define("WaitHoverDelay", {
+export const WaitHoverDelay = /* @__PURE__ */ Command.define("WaitHoverDelay", {
 	args: { generation: Schema.Number, value: Schema.NullOr(Schema.String) },
 	messages: [Message.ElapsedHoverDelay],
 	execute: (args) => Effect.sleep(HOVER_DELAY).pipe(Effect.as(Message.ElapsedHoverDelay(args))),
 })
 
 /** Escape hands focus back to the trigger, as Base UI's menu does. */
-const FocusTrigger = Command.define("FocusNavigationMenuTrigger", {
+const FocusTrigger = /* @__PURE__ */ Command.define("FocusNavigationMenuTrigger", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusTrigger],
 	execute: ({ id }) =>
@@ -214,7 +214,7 @@ export const focusGuards = (id: string, value: string): Stream.Stream<void> =>
 	)
 
 /** Portal, placement under the open trigger and presses outside the menu (no marking, no focus move). */
-export const MountNavigationMenu = Mount.defineStream("MountNavigationMenu", {
+export const MountNavigationMenu = /* @__PURE__ */ Mount.defineStream("MountNavigationMenu", {
 	args: { id: Schema.String, value: Schema.String, align: Align },
 	messages: [
 		Message.CompletedMountNavigationMenu,
@@ -407,7 +407,7 @@ const portal = (h: H, model: Model, inputs: ViewInputs, value: string): Html => 
 	)
 }
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const openAttribute = model.isOpen ? [h.DataAttribute("open", "")] : []
 	const isVisible = isMounted(model.isOpen, model.animation) && model.value !== null
 	return h.nav(

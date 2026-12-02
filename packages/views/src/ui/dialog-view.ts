@@ -174,7 +174,7 @@ export type ViewInputs = Readonly<{
 
 const slotPrefix = (kind: Kind) => kind
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const parts = partsOf(
 		model.kind,
 		inputs.side ?? "right",

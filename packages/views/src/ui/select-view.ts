@@ -296,7 +296,7 @@ const portal = (h: H, model: Model, inputs: ViewInputs): Html => {
 }
 
 /** `<SelectTrigger><SelectValue /></SelectTrigger>` and, while open, its guards and portal. */
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const options = optionsOf(inputs.entries)
 	const selected = Array.findFirst(options, (item) => item.value === model.value)
 	const isVisible = isMounted(model.isOpen, model.animation)

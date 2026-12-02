@@ -187,7 +187,7 @@ export const toolbar = (h: H, model: Model, visibleSpanCount: number, ids: Toolb
 	)
 
 /** One div per span: built only when the tree, bounds or colour scheme change, not per viewport. */
-const silhouetteSlot = createLazy()
+const silhouetteSlot = /* @__PURE__ */ createLazy()
 
 const silhouette = (
 	h: H,

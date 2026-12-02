@@ -9,7 +9,7 @@ import { DetailFetch, LogsFetch, Message, ProfileFetch } from "./message"
 export const LOG_LIMIT = 100
 
 /** The span's full attribute maps and events; with `readsCache`, a cached answer comes first. */
-export const FetchSpanDetail = Command.define("FetchSpanDetail", {
+export const FetchSpanDetail = /* @__PURE__ */ Command.define("FetchSpanDetail", {
 	args: { ...DetailFetch.fields, readsCache: Schema.Boolean },
 	messages: [Message.CompletedFetchDetail, Message.FoundCachedDetail],
 	interrupt: { keyFields: ["key"], toKey: ({ key }) => key },
@@ -38,7 +38,7 @@ export const FetchSpanDetail = Command.define("FetchSpanDetail", {
 })
 
 /** The logs carrying the span's context, up to `LOG_LIMIT`; with `readsCache`, a cached answer comes first. */
-export const FetchSpanLogs = Command.define("FetchSpanLogs", {
+export const FetchSpanLogs = /* @__PURE__ */ Command.define("FetchSpanLogs", {
 	args: { ...LogsFetch.fields, readsCache: Schema.Boolean },
 	messages: [Message.CompletedFetchLogs, Message.FoundCachedLogs],
 	interrupt: { keyFields: ["key"], toKey: ({ key }) => key },
@@ -61,7 +61,7 @@ export const FetchSpanLogs = Command.define("FetchSpanLogs", {
 })
 
 /** The stacks sampled while the span and its descendants ran; null from a source without profiles. */
-export const FetchSpanProfile = Command.define("FetchSpanProfile", {
+export const FetchSpanProfile = /* @__PURE__ */ Command.define("FetchSpanProfile", {
 	args: ProfileFetch.fields,
 	messages: [Message.CompletedFetchProfile],
 	interrupt: { keyFields: ["key"], toKey: ({ key }) => key },
@@ -79,7 +79,7 @@ export const FetchSpanProfile = Command.define("FetchSpanProfile", {
 })
 
 /** `useCopy`'s clipboard write, tagged with the target and generation it was for. */
-export const WriteSpanClipboard = Command.define("WriteSpanClipboard", {
+export const WriteSpanClipboard = /* @__PURE__ */ Command.define("WriteSpanClipboard", {
 	args: { id: Schema.String, text: Schema.String, generation: Schema.Number },
 	messages: [Message.SucceededCopy, Message.FailedCopy],
 	execute: ({ id, text, generation }) =>
@@ -90,7 +90,7 @@ export const WriteSpanClipboard = Command.define("WriteSpanClipboard", {
 		),
 })
 
-export const WaitSpanCopyStatus = Command.define("WaitSpanCopyStatus", {
+export const WaitSpanCopyStatus = /* @__PURE__ */ Command.define("WaitSpanCopyStatus", {
 	args: { id: Schema.String, generation: Schema.Number },
 	messages: [Message.ElapsedCopyStatus],
 	execute: ({ id, generation }) => afterCopyStatusHold(Message.ElapsedCopyStatus({ id, generation })),

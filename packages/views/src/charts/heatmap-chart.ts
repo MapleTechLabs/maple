@@ -313,46 +313,47 @@ export const heatmapEmptyColors = (theme: ThemeColors) => ({
 	grout: grout(theme),
 })
 
-export const view = Submodel.defineView<Model, Message, HeatmapChartInputs>((chart, inputs, h) =>
-	Option.match(heatmapViewModel(chart, inputs), {
-		onNone: () => emptyState(h, inputs),
-		onSome: ({ spec, footnote, layout, legend, colorAt, tooltipX, label }) =>
-			h.div(
-				[
-					h.Class(chartFrameClass("plot", inputs.className)),
-					h.Style({ animation: "tile-in 0.35s ease both" }),
-					h.OnMount(MeasureChartContainer()),
-				],
-				[
-					plotFrame(h, {
-						chartId: inputs.chartId,
-						className: "h-full w-full",
-						ariaLabel: "Heatmap",
-						spec,
-						legend: heatmapLegend(h, legend),
-						...(footnote === null
-							? undefined
-							: {
-									footer: h.p(
-										[
-											h.Class(
-												"pt-1 text-right text-3xs leading-3 tabular-nums text-foreground-subtle",
-											),
-											h.Style({
-												height: `${FOOTNOTE_BLOCK_H}px`,
-												"padding-left": `${layout.gutter}px`,
-												"padding-right": `${layout.rightInset}px`,
-											}),
-										],
-										[footnote],
-									),
-								}),
-						tooltipBody: (portal) =>
-							Option.flatMap(chart.tooltip, (tooltip) =>
-								tooltipBody(h, tooltip, colorAt, tooltipX, label, inputs.unit, portal),
-							),
-					}),
-				],
-			),
-	}),
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, HeatmapChartInputs>(
+	(chart, inputs, h) =>
+		Option.match(heatmapViewModel(chart, inputs), {
+			onNone: () => emptyState(h, inputs),
+			onSome: ({ spec, footnote, layout, legend, colorAt, tooltipX, label }) =>
+				h.div(
+					[
+						h.Class(chartFrameClass("plot", inputs.className)),
+						h.Style({ animation: "tile-in 0.35s ease both" }),
+						h.OnMount(MeasureChartContainer()),
+					],
+					[
+						plotFrame(h, {
+							chartId: inputs.chartId,
+							className: "h-full w-full",
+							ariaLabel: "Heatmap",
+							spec,
+							legend: heatmapLegend(h, legend),
+							...(footnote === null
+								? undefined
+								: {
+										footer: h.p(
+											[
+												h.Class(
+													"pt-1 text-right text-3xs leading-3 tabular-nums text-foreground-subtle",
+												),
+												h.Style({
+													height: `${FOOTNOTE_BLOCK_H}px`,
+													"padding-left": `${layout.gutter}px`,
+													"padding-right": `${layout.rightInset}px`,
+												}),
+											],
+											[footnote],
+										),
+									}),
+							tooltipBody: (portal) =>
+								Option.flatMap(chart.tooltip, (tooltip) =>
+									tooltipBody(h, tooltip, colorAt, tooltipX, label, inputs.unit, portal),
+								),
+						}),
+					],
+				),
+		}),
 )

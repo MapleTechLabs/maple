@@ -286,7 +286,7 @@ export const idleTrigger = <M>(
 	)
 
 /** The trigger area, with the menu's portal as its last child while open (moved to `<body>`). */
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) =>
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) =>
 	h.div(
 		[
 			h.Class(cn(contextMenuTriggerStyles, inputs.triggerClassName)),

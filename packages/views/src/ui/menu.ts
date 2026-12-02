@@ -65,7 +65,7 @@ export const init = (id: string, options: Readonly<{ isOpen?: boolean }> = {}): 
 	itemTooltip: Tooltip.init(itemTooltipId(id), { side: "left" }),
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedTrigger: {},
 	PressedTriggerKey: { key: Schema.String, count: Schema.Number },
 	PressedOutside: {},
@@ -89,7 +89,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** What was picked, by the entry's value; a submenu item also names its submenu. */
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	SelectedItem: { value: Schema.String },
 	ToggledCheckbox: { value: Schema.String },
 	SelectedRadio: { value: Schema.String },
@@ -98,7 +98,7 @@ export const OutMessage = defineMessageUnion({
 export type OutMessage = typeof OutMessage.Type
 
 /** A highlight moves focus to the item, as Base UI's menu does. */
-export const FocusMenuItem = Command.define("FocusMenuItem", {
+export const FocusMenuItem = /* @__PURE__ */ Command.define("FocusMenuItem", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusMenuItem],
 	execute: ({ id }) =>
@@ -106,7 +106,7 @@ export const FocusMenuItem = Command.define("FocusMenuItem", {
 })
 
 /** The submenu trigger's hover delay; a newer hover bumps the generation and drops this one. */
-export const WaitSubmenuDelay = Command.define("WaitSubmenuDelay", {
+export const WaitSubmenuDelay = /* @__PURE__ */ Command.define("WaitSubmenuDelay", {
 	args: { generation: Schema.Number, index: Schema.Number, value: Schema.String },
 	messages: [Message.ElapsedSubmenuDelay],
 	execute: (args) => Effect.sleep(SUBMENU_DELAY).pipe(Effect.as(Message.ElapsedSubmenuDelay(args))),
@@ -284,7 +284,7 @@ const cutOutTrigger = (positioner: HTMLElement, anchorId: string): void => {
 }
 
 /** Portal, scroll lock, focus on the menu (or its highlighted item), placement under the trigger. */
-export const MountMenu = Mount.defineStream("MountMenu", {
+export const MountMenu = /* @__PURE__ */ Mount.defineStream("MountMenu", {
 	args: { id: Schema.String, side: Side, align: Align, sideOffset: Schema.Number },
 	messages: [Message.CompletedMountMenu, Message.ChangedPlacement, Message.PressedOutside],
 	execute: ({ element, id, side, align, sideOffset }) =>
@@ -316,7 +316,7 @@ export const MountMenu = Mount.defineStream("MountMenu", {
 })
 
 /** `<DropdownMenuSubContent>`: beside its trigger item (offset 0, -3), free to flip to any side. */
-export const MountSubmenu = Mount.defineStream("MountSubmenu", {
+export const MountSubmenu = /* @__PURE__ */ Mount.defineStream("MountSubmenu", {
 	args: { id: Schema.String, index: Schema.Number },
 	messages: [Message.CompletedMountSubmenu, Message.ChangedSubmenuPlacement],
 	execute: ({ element, id, index }) =>

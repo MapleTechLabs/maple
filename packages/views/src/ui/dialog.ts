@@ -36,7 +36,7 @@ export const init = (id: string, kind: Kind, options: Readonly<{ isOpen?: boolea
 	animation: Animation.init({ id: popupId(id), isShowing: options.isOpen ?? false }),
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedTrigger: {},
 	ClickedClose: {},
 	PressedEscape: {},
@@ -46,11 +46,11 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const OutMessage = defineMessageUnion({ Opened: {}, Closed: {} })
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({ Opened: {}, Closed: {} })
 export type OutMessage = typeof OutMessage.Type
 
 /** The exit transition ends when the popup's CSS transitions settle (`useOpenChangeComplete`). */
-export const WaitForDialogTransition = Command.define("WaitForDialogTransition", {
+export const WaitForDialogTransition = /* @__PURE__ */ Command.define("WaitForDialogTransition", {
 	args: { id: Schema.String, generation: Schema.Number },
 	messages: [Message.GotAnimationMessage],
 	execute: ({ id, generation }) =>
@@ -125,7 +125,7 @@ export const nestedPopups = (portal: Element) =>
  * On the portal root: moves it to `<body>`, hides the rest of the page from assistive tech,
  * locks scroll, traps focus and moves it in; releasing (unmount) undoes each and returns focus.
  */
-export const MountDialog = Mount.defineStream("MountDialog", {
+export const MountDialog = /* @__PURE__ */ Mount.defineStream("MountDialog", {
 	args: {
 		id: Schema.String,
 		hasTrigger: Schema.Boolean,

@@ -61,7 +61,7 @@ export const queryOf = (model: Model): string =>
 export const visibleItems = (model: Model, items: ReadonlyArray<string>): ReadonlyArray<string> =>
 	filterItems(items, queryOf(model))
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ChangedInput: { value: Schema.String },
 	ClickedInput: {},
 	ClickedTrigger: {},
@@ -89,7 +89,7 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	ChangedSelection: { selected: Schema.Array(Schema.String) },
 	ChangedValue: { value: Schema.String },
 })
@@ -187,7 +187,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 	})
 
 /** Portal, inert marker and placement under the anchor (the chips field or the input group). */
-export const MountCombobox = Mount.defineStream("MountCombobox", {
+export const MountCombobox = /* @__PURE__ */ Mount.defineStream("MountCombobox", {
 	args: {
 		slot: Schema.String,
 		anchorSelector: Schema.String,

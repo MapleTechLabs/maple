@@ -58,7 +58,7 @@ export const place = (positioner: HTMLElement, popup: HTMLElement, anchor: DOMRe
 }
 
 /** Moves the card to <body> (Base UI's portal) and keeps it under its chip while anything scrolls. */
-export const PlaceChipCard = Mount.define("PlaceChipCard", {
+export const PlaceChipCard = /* @__PURE__ */ Mount.define("PlaceChipCard", {
 	args: { index: Schema.Number, key: Schema.String },
 	messages: [Message.PlacedChipCard],
 	execute: ({ element, index, key }) =>

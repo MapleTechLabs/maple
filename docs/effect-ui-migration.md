@@ -441,14 +441,34 @@ Status (2026-12-02):
   `LogsStream` `initialRowHeight` and `isOpenExpanding`, `Waterfall` `initialRowHeight`.
 - Intended difference: the pricing volume sliders step by 10 (was 50 from a minimum of 10), so their
   defaults sit on the step grid. The browser snapped 100 to 110, and hydration reprices what the field holds.
-- Left: `DocsSearch`, `Lightbox`, `NavBar`, `TraceVisualization` (needs the trace
-  flamegraph, `traces/flamegraph*`, ported to the kit first). Then `src/foldkit-island`, the Foldkit
-  deps and the `@foldkit/vite-plugin` dev hook go.
-- Size: every measured page loads 47 to 64 KB more gzipped JS than before (index 493 to 557 KB),
-  because NavBar and Lightbox, on every page, still load Foldkit (its client, `submodel` and
-  `popup-state` chunks, about 65 KB gz) beside Effect UI's runtime (`island` and `client` chunks,
-  about 46 KB gz). The landing cannot get smaller than it was until those two islands move and Foldkit
-  leaves the bundle; that is not measured yet.
+- Then (branch `eui/z2b-landing`): `NavBar` (kit `NavigationMenu`, `Dialog` sheet, `ContextMenu`),
+  `Lightbox` (open and close in a View Transition through `$.viewTransition`), `DocsSearch` (kit `Dialog`,
+  `Combobox`, `Command` list; the index's SVG icons through a Mount, since Effect UI has no raw HTML) and
+  `TraceVisualization` (kit `TraceFlow` with a new `isFitAll` prop, and the new kit `traces/Flamegraph`
+  and `traces/SpanTooltip`, held to the Foldkit flamegraph view in 5 states). Every island holds its
+  baseline unchanged. `src/foldkit-island`, the `foldkit` and `@foldkit/vite-plugin` deps are gone.
+- Bundle fixes on the way: the kit's `IconTree` moved to `kit/IconTree.ts`, apart from the by-name `Icon`
+  and its registry (the NavBar pulled the 86 KB gz registry chunk through it); the Foldkit layer's
+  top-level definitions are `/* @__PURE__ */`, so an Effect UI module importing one helper from a
+  Foldkit module drops Foldkit's renderer. What still loads from Foldkit is about 11 KB raw of helpers
+  the kit calls through `ui/overlay/*`, `ui/menu`, `ui/dialog` (animation update, `waitForAnimation`,
+  command and mount definitions); Z3 replaces them.
+- Size (transitive JS from island and script entries, gzip KB; Before is the commit before Z2,
+  `f54ae06530^`):
+
+    | Page                         | Before | After | Change |
+    | ---------------------------- | -----: | ----: | -----: |
+    | index                        |  491.2 | 486.1 |   -5.1 |
+    | pricing                      |  310.2 | 305.0 |   -5.2 |
+    | docs                         |  343.5 | 334.6 |   -8.9 |
+    | features/distributed-tracing |  489.5 | 485.2 |   -4.3 |
+    | features/cost-explorer       |  439.2 | 433.1 |   -6.1 |
+    | features/metrics-dashboards  |  312.1 | 307.9 |   -4.2 |
+    | features/product-events      |  404.7 | 399.6 |   -5.1 |
+    | blog/react-to-foldkit        |  302.4 | 297.4 |   -5.0 |
+    | blog/fix-your-posthog-bill   |  424.5 | 417.2 |   -7.3 |
+    | compare/dash0                |  311.4 | 306.9 |   -4.5 |
+    | customers                    |  430.6 | 426.5 |   -4.1 |
 
 ### Sign-in: ported, mounted at the root swap
 

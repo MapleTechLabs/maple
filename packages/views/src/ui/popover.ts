@@ -73,7 +73,7 @@ export const init = (
 	requestedAlign: options.align ?? "center",
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedTrigger: {},
 	ClickedClose: {},
 	PressedEscape: {},
@@ -89,7 +89,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** The hover open delay, or the grace period for crossing from the trigger into the popup. */
-export const WaitHoverDelay = Command.define("WaitPopoverHoverDelay", {
+export const WaitHoverDelay = /* @__PURE__ */ Command.define("WaitPopoverHoverDelay", {
 	args: { generation: Schema.Number, millis: Schema.Number, isOpening: Schema.Boolean },
 	messages: [Message.ElapsedHoverDelay],
 	execute: ({ generation, millis, isOpening }) =>
@@ -148,7 +148,7 @@ export const update = (model: Model, message: Message): Update.Return<Model, Mes
 	})
 
 /** Portal, marker on the page outside, placement under the trigger and outside presses. */
-export const MountPopover = Mount.defineStream("MountPopover", {
+export const MountPopover = /* @__PURE__ */ Mount.defineStream("MountPopover", {
 	args: {
 		id: Schema.String,
 		align: Align,
@@ -230,7 +230,7 @@ export type ViewInputs = Readonly<{
 	ariaLabel?: string
 }>
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const isVisible = isMounted(model.isOpen, model.animation)
 	const state = stateAttributes(h, model.isOpen, model.animation)
 	const placement = [h.DataAttribute("align", model.align)]

@@ -2,7 +2,7 @@ import * as Select from "@maple/views/ui/select"
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	CompletedReadSidebarWidth: { width: Schema.NullOr(Schema.Number) },
 	MeasuredScroller: { width: Schema.Number, height: Schema.Number },
 	ScrolledBody: { scrollTop: Schema.Number },
@@ -32,7 +32,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** What the page acts on: the span selection and the color scheme are TraceViewTabs state. */
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	SelectedSpan: { spanId: Schema.String },
 	ChangedColorBy: { colorBy: Schema.String },
 })

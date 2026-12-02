@@ -7,7 +7,7 @@ import type { VariantProps } from "@maple/ui/lib/variants"
 import { buttonLoadingIndicatorStyles, buttonVariants } from "../ui/button.styles"
 import { LoaderIcon } from "../ui/control-icons"
 import { spinnerStyles } from "../ui/spinner.styles"
-import { IconTree } from "./Icon"
+import { IconTree } from "./IconTree"
 
 // `Button` and `LinkButton` (Effect UI): `../ui/button`'s look. The builder comes back, so the
 // caller chains its handler: `Button(h, { variant: "outline" }, [label]).on("click", Clicked())`.

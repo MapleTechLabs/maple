@@ -185,100 +185,105 @@ export const funnelLayout = (stageCount: number, legendCount: number, height: nu
 	return { isGrouped, truncated, visibleCount, barH, hiddenCount: stageCount - visibleCount }
 }
 
-export const view = Submodel.defineView<Model, Message, FunnelChartInputs>((model, inputs, h) => {
-	const { stages, legend } = funnelStages(inputs.data)
-	if (stages.length === 0) return chartNoData(h, { className: inputs.className })
-	const { isGrouped, truncated, visibleCount, barH, hiddenCount } = funnelLayout(
-		stages.length,
-		legend.length,
-		model.containerHeight,
-	)
-	const visible = stages.slice(0, visibleCount)
-	const hover = Option.getOrNull(model.activeKey)
-	const hoverGroup = Option.getOrNull(model.activeGroup)
-	const flags: FunnelFlags = {
-		unit: inputs.unit,
-		showShareOfFirst: inputs.showStepPercent !== false,
-		showStepConversion: inputs.showStepPercent === true,
-	}
-	return h.div(
-		[
-			h.Class(
-				cn(
-					"flex h-full w-full flex-col gap-1.5 overflow-hidden px-1 select-none",
-					truncated ? "justify-start" : "justify-center",
-					inputs.className,
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, FunnelChartInputs>(
+	(model, inputs, h) => {
+		const { stages, legend } = funnelStages(inputs.data)
+		if (stages.length === 0) return chartNoData(h, { className: inputs.className })
+		const { isGrouped, truncated, visibleCount, barH, hiddenCount } = funnelLayout(
+			stages.length,
+			legend.length,
+			model.containerHeight,
+		)
+		const visible = stages.slice(0, visibleCount)
+		const hover = Option.getOrNull(model.activeKey)
+		const hoverGroup = Option.getOrNull(model.activeGroup)
+		const flags: FunnelFlags = {
+			unit: inputs.unit,
+			showShareOfFirst: inputs.showStepPercent !== false,
+			showStepConversion: inputs.showStepPercent === true,
+		}
+		return h.div(
+			[
+				h.Class(
+					cn(
+						"flex h-full w-full flex-col gap-1.5 overflow-hidden px-1 select-none",
+						truncated ? "justify-start" : "justify-center",
+						inputs.className,
+					),
 				),
-			),
-			h.Style({ "row-gap": `${FUNNEL_ROW_GAP}px` }),
-			h.OnMount(MeasureChartContainer()),
-			h.OnMouseLeave(Message.LeftChart()),
-		],
-		[
-			...(isGrouped ? [legendRow(h, legend, hoverGroup)] : []),
-			...Arr.map(visible, (stage, i) => {
-				const key = String(i)
-				const fade = hover !== null && hover !== key ? 0.55 : 1
-				return vstack(
-					h,
-					{
-						gap: "0.5",
-						justify: "center",
-						className: "min-h-0",
-						attributes: [
-							h.Style({ "min-height": `${FUNNEL_ROW_MIN_H}px` }),
-							h.OnMouseEnter(Message.EnteredLegendItem({ key })),
-						],
-					},
-					[
-						hstack(
-							h,
-							{
-								gap: "2",
-								align: "baseline",
-								justify: "between",
-								className: "text-2xs leading-none",
-							},
-							[
-								h.span(
-									[
-										h.Class(
-											cn(
-												"truncate",
-												stage.unnamed
-													? typographyClass({ tone: "muted", className: "italic" })
-													: "text-foreground-soft",
-											),
-										),
-										h.Title(stage.name),
-									],
-									[stage.name],
-								),
-								typography(
-									h,
-									{ tone: "muted", numeric: true, className: "shrink-0" },
-									stageNumbers(h, stage, hoverGroup, flags),
-								),
+				h.Style({ "row-gap": `${FUNNEL_ROW_GAP}px` }),
+				h.OnMount(MeasureChartContainer()),
+				h.OnMouseLeave(Message.LeftChart()),
+			],
+			[
+				...(isGrouped ? [legendRow(h, legend, hoverGroup)] : []),
+				...Arr.map(visible, (stage, i) => {
+					const key = String(i)
+					const fade = hover !== null && hover !== key ? 0.55 : 1
+					return vstack(
+						h,
+						{
+							gap: "0.5",
+							justify: "center",
+							className: "min-h-0",
+							attributes: [
+								h.Style({ "min-height": `${FUNNEL_ROW_MIN_H}px` }),
+								h.OnMouseEnter(Message.EnteredLegendItem({ key })),
 							],
-						),
-						isGrouped
-							? groupBars(h, stage, hoverGroup, fade, inputs.unit)
-							: stageBar(h, stage, fade, barH, inputs.isSingleHue === true),
-					],
-				)
-			}),
-			...(hiddenCount > 0
-				? [
-						typography(
-							h,
-							{ size: "3xs", tone: "muted", as: "div", className: "shrink-0 leading-none" },
-							[`+${hiddenCount} more`],
-						),
-					]
-				: []),
-		],
-	)
-})
+						},
+						[
+							hstack(
+								h,
+								{
+									gap: "2",
+									align: "baseline",
+									justify: "between",
+									className: "text-2xs leading-none",
+								},
+								[
+									h.span(
+										[
+											h.Class(
+												cn(
+													"truncate",
+													stage.unnamed
+														? typographyClass({
+																tone: "muted",
+																className: "italic",
+															})
+														: "text-foreground-soft",
+												),
+											),
+											h.Title(stage.name),
+										],
+										[stage.name],
+									),
+									typography(
+										h,
+										{ tone: "muted", numeric: true, className: "shrink-0" },
+										stageNumbers(h, stage, hoverGroup, flags),
+									),
+								],
+							),
+							isGrouped
+								? groupBars(h, stage, hoverGroup, fade, inputs.unit)
+								: stageBar(h, stage, fade, barH, inputs.isSingleHue === true),
+						],
+					)
+				}),
+				...(hiddenCount > 0
+					? [
+							typography(
+								h,
+								{ size: "3xs", tone: "muted", as: "div", className: "shrink-0 leading-none" },
+								[`+${hiddenCount} more`],
+							),
+						]
+					: []),
+			],
+		)
+	},
+)
 
 const stageBar = (h: H, stage: Stage, fade: number, height: number, isSingleHue: boolean): Html =>
 	h.div(

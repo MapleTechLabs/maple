@@ -53,7 +53,7 @@ export const normalize = (model: Model, text: string): string => {
 
 export const valueOf = (model: Model): string => Arr.join(model.slots, "")
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	EnteredText: { index: Schema.Finite, text: Schema.String },
 	PressedBackspace: { index: Schema.Finite },
 	CompletedFocusSlot: {},
@@ -63,7 +63,7 @@ export type Message = typeof Message.Type
 /** Base UI ids: the first slot is the field id, the rest `<id>-<n>`. */
 export const slotId = (id: string, index: number): string => (index === 0 ? id : `${id}-${index + 1}`)
 
-export const FocusSlot = Command.define("FocusOtpSlot", {
+export const FocusSlot = /* @__PURE__ */ Command.define("FocusOtpSlot", {
 	args: { id: Schema.String },
 	messages: [Message.CompletedFocusSlot],
 	execute: ({ id }) =>

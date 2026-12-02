@@ -43,7 +43,7 @@ export type Model = typeof Model.Type
 
 export const init = (): Model => ({ status: "idle", generation: 0 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ClickedCopy: { text: Schema.String },
 	SucceededCopy: { generation: Schema.Finite },
 	FailedCopy: { generation: Schema.Finite },
@@ -51,7 +51,7 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const WriteClipboard = Command.define("WriteClipboard", {
+export const WriteClipboard = /* @__PURE__ */ Command.define("WriteClipboard", {
 	args: { text: Schema.String, generation: Schema.Finite },
 	messages: [Message.SucceededCopy, Message.FailedCopy],
 	execute: ({ text, generation }) =>
@@ -60,7 +60,7 @@ export const WriteClipboard = Command.define("WriteClipboard", {
 		),
 })
 
-export const WaitCopyStatus = Command.define("WaitCopyStatus", {
+export const WaitCopyStatus = /* @__PURE__ */ Command.define("WaitCopyStatus", {
 	args: { generation: Schema.Finite },
 	messages: [Message.ElapsedCopyStatus],
 	execute: ({ generation }) => afterCopyStatusHold(Message.ElapsedCopyStatus({ generation })),

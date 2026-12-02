@@ -15,7 +15,7 @@ export type Model = typeof Model.Type
 
 export const init = (isPressed = false): Model => ({ isPressed })
 
-export const Message = defineMessageUnion({ ClickedToggle: {} })
+export const Message = /* @__PURE__ */ defineMessageUnion({ ClickedToggle: {} })
 export type Message = typeof Message.Type
 
 export const update = (model: Model, message: Message): Update.Return<Model, Message> =>

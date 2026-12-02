@@ -13,7 +13,7 @@ export type Model = typeof Model.Type
 
 export const init = (isChecked = false): Model => ({ isChecked })
 
-export const Message = defineMessageUnion({ ToggledSwitch: {} })
+export const Message = /* @__PURE__ */ defineMessageUnion({ ToggledSwitch: {} })
 export type Message = typeof Message.Type
 
 export const update = (model: Model, message: Message): Update.Return<Model, Message> =>

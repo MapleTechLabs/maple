@@ -123,31 +123,33 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 	return { legend, spec }
 }
 
-export const view = Submodel.defineView<Model, Message, BarChartInputs>((model, inputs, h) => {
-	const parts = barChartParts(model, inputs)
-	const tooltipBody = (portal: Attribute<Message>): Option.Option<Html> =>
-		Option.flatMap(model.tooltip, (tooltip) =>
-			ChartTooltip.match(tooltip, {
-				Bucket: (bucket) => Option.some(bucketTooltipBody(h, bucket, portal)),
-				PieSlice: () => Option.none(),
-				NumericBin: () => Option.none(),
-				CategoricalBin: () => Option.none(),
-				HeatmapSlot: () => Option.none(),
-			}),
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, BarChartInputs>(
+	(model, inputs, h) => {
+		const parts = barChartParts(model, inputs)
+		const tooltipBody = (portal: Attribute<Message>): Option.Option<Html> =>
+			Option.flatMap(model.tooltip, (tooltip) =>
+				ChartTooltip.match(tooltip, {
+					Bucket: (bucket) => Option.some(bucketTooltipBody(h, bucket, portal)),
+					PieSlice: () => Option.none(),
+					NumericBin: () => Option.none(),
+					CategoricalBin: () => Option.none(),
+					HeatmapSlot: () => Option.none(),
+				}),
+			)
+		return h.div(
+			[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
+			[
+				plotFrame(h, {
+					chartId: inputs.chartId,
+					className: "h-full w-full",
+					ariaLabel: "Time series",
+					...(inputs.host === undefined ? undefined : { host: inputs.host }),
+					spec: parts.spec,
+					legend: timeseriesLegend(h, model, parts.legend),
+					legendPlacement: inputs.legend === "right" ? "right" : "bottom",
+					tooltipBody,
+				}),
+			],
 		)
-	return h.div(
-		[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
-		[
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				className: "h-full w-full",
-				ariaLabel: "Time series",
-				...(inputs.host === undefined ? undefined : { host: inputs.host }),
-				spec: parts.spec,
-				legend: timeseriesLegend(h, model, parts.legend),
-				legendPlacement: inputs.legend === "right" ? "right" : "bottom",
-				tooltipBody,
-			}),
-		],
-	)
-})
+	},
+)

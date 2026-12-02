@@ -73,7 +73,7 @@ export const init = (id: string, options: InitOptions = {}): Model => {
 	}
 }
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	EnteredTrigger: { triggerId: Schema.String },
 	LeftTrigger: {},
 	PressedTrigger: {},
@@ -89,7 +89,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** The open delay; a newer pointer move bumps the generation and drops this one. */
-export const WaitOpenDelay = Command.define("WaitOpenDelay", {
+export const WaitOpenDelay = /* @__PURE__ */ Command.define("WaitOpenDelay", {
 	args: { generation: Schema.Number, millis: Schema.Number },
 	messages: [Message.ElapsedOpenDelay],
 	execute: ({ generation, millis }) =>
@@ -97,7 +97,7 @@ export const WaitOpenDelay = Command.define("WaitOpenDelay", {
 })
 
 /** Base UI opens on focus only when it is `:focus-visible`: focus returned by a closing popup is not. */
-export const CheckFocusVisible = Command.define("CheckTooltipFocusVisible", {
+export const CheckFocusVisible = /* @__PURE__ */ Command.define("CheckTooltipFocusVisible", {
 	args: { triggerId: Schema.String },
 	messages: [Message.CheckedFocusVisible],
 	execute: ({ triggerId: focusedId }) =>
@@ -161,7 +161,7 @@ export const update = (model: Model, message: Message): UpdateReturn =>
 	})
 
 /** Portal and placement only: a tooltip neither marks the page nor moves focus. */
-export const MountTooltip = Mount.defineStream("MountTooltip", {
+export const MountTooltip = /* @__PURE__ */ Mount.defineStream("MountTooltip", {
 	args: {
 		id: Schema.String,
 		triggerId: Schema.String,
@@ -281,7 +281,7 @@ const portalView = (h: H, model: Model, inputs: ViewInputs, placement: ReadonlyA
 		],
 	)
 
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const state = stateAttributes(h, model.isOpen, model.animation)
 	const placement = [h.DataAttribute("align", model.align), ...state, h.DataAttribute("side", model.side)]
 	const attributesOf = (id: string) =>

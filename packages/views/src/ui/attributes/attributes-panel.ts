@@ -38,7 +38,7 @@ export const isOpen = (model: Model, key: string, defaultOpen: boolean): boolean
 export const copyStatusOf = (model: Model, id: string): CopyStatus =>
 	model.copy.id === id ? model.copy.status : "idle"
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ChangedSearch: { text: Schema.String },
 	ToggledCollapsible: { key: Schema.String, defaultOpen: Schema.Boolean },
 	ClickedCopy: { copyId: Schema.String, text: Schema.String },
@@ -54,7 +54,7 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	ChoseAttributeFilter: {
 		source: AttributeSource,
 		key: Schema.String,
@@ -64,7 +64,7 @@ export const OutMessage = defineMessageUnion({
 })
 export type OutMessage = typeof OutMessage.Type
 
-export const WriteAttributeClipboard = Command.define("WriteAttributeClipboard", {
+export const WriteAttributeClipboard = /* @__PURE__ */ Command.define("WriteAttributeClipboard", {
 	args: { text: Schema.String, generation: Schema.Number },
 	messages: [Message.SucceededCopy, Message.FailedCopy],
 	execute: ({ text, generation }) =>
@@ -73,7 +73,7 @@ export const WriteAttributeClipboard = Command.define("WriteAttributeClipboard",
 		),
 })
 
-const WaitAttributeCopyStatus = Command.define("WaitAttributeCopyStatus", {
+const WaitAttributeCopyStatus = /* @__PURE__ */ Command.define("WaitAttributeCopyStatus", {
 	args: { generation: Schema.Number },
 	messages: [Message.ElapsedCopyStatus],
 	execute: ({ generation }) => afterCopyStatusHold(Message.ElapsedCopyStatus({ generation })),

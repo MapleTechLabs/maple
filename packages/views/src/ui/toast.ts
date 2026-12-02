@@ -61,7 +61,7 @@ export const titleId = (toastId: string): string => `${toastId}-title`
 export const descriptionId = (toastId: string): string => `${toastId}-description`
 const rootSelector = (toastId: string) => `[aria-labelledby="${CSS.escape(titleId(toastId))}"]`
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	CompletedPortalToasts: {},
 	CompletedToastEnter: { toastId: Schema.String },
 	MeasuredToast: { toastId: Schema.String, height: Schema.Number },
@@ -81,14 +81,14 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** Drops `data-starting-style` once the toast has painted, so its enter transition runs. */
-export const WaitForToastPaint = Command.define("WaitForToastPaint", {
+export const WaitForToastPaint = /* @__PURE__ */ Command.define("WaitForToastPaint", {
 	args: { toastId: Schema.String },
 	messages: [Message.CompletedToastEnter],
 	execute: ({ toastId }) => Render.afterPaint.pipe(Effect.as(Message.CompletedToastEnter({ toastId }))),
 })
 
 /** Records when a timer started, so a hold can keep what is left of it. */
-export const StartToastTimer = Command.define("StartToastTimer", {
+export const StartToastTimer = /* @__PURE__ */ Command.define("StartToastTimer", {
 	args: { toastId: Schema.String, generation: Schema.Number, timeoutMs: Schema.Number },
 	messages: [Message.StartedToastTimer],
 	execute: ({ toastId, generation, timeoutMs }) =>
@@ -97,7 +97,7 @@ export const StartToastTimer = Command.define("StartToastTimer", {
 		),
 })
 
-export const WaitToastTimeout = Command.define("WaitToastTimeout", {
+export const WaitToastTimeout = /* @__PURE__ */ Command.define("WaitToastTimeout", {
 	args: { toastId: Schema.String, generation: Schema.Number, timeoutMs: Schema.Number },
 	messages: [Message.ElapsedToastTimeout],
 	execute: ({ toastId, generation, timeoutMs }) =>
@@ -107,13 +107,13 @@ export const WaitToastTimeout = Command.define("WaitToastTimeout", {
 })
 
 /** The time a hold began, to keep each toast's remaining time. */
-export const ReadToastPauseTime = Command.define("ReadToastPauseTime", {
+export const ReadToastPauseTime = /* @__PURE__ */ Command.define("ReadToastPauseTime", {
 	messages: [Message.PausedToastTimers],
 	execute: Effect.map(Clock.currentTimeMillis, (nowMs) => Message.PausedToastTimers({ nowMs })),
 })
 
 /** `useOpenChangeComplete`: the toast leaves the list when its exit transition settles. */
-export const WaitForToastExit = Command.define("WaitForToastExit", {
+export const WaitForToastExit = /* @__PURE__ */ Command.define("WaitForToastExit", {
 	args: { toastId: Schema.String },
 	messages: [Message.EndedToastTransition],
 	execute: ({ toastId }) =>
@@ -123,7 +123,7 @@ export const WaitForToastExit = Command.define("WaitForToastExit", {
 })
 
 /** `Toast.Portal`: each region lives at the end of `<body>`, kept above overlays in the top layer. */
-export const PortalToasts = Mount.define("PortalToasts", {
+export const PortalToasts = /* @__PURE__ */ Mount.define("PortalToasts", {
 	messages: [Message.CompletedPortalToasts],
 	execute: ({ element }) =>
 		portalToBody(element).pipe(
@@ -141,7 +141,7 @@ export const measure = (root: HTMLElement): number => {
 	return height
 }
 
-export const MeasureToast = Mount.defineStream("MeasureToast", {
+export const MeasureToast = /* @__PURE__ */ Mount.defineStream("MeasureToast", {
 	args: { toastId: Schema.String },
 	messages: [Message.MeasuredToast],
 	execute: ({ element, toastId }) =>

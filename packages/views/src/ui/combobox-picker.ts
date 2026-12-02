@@ -37,7 +37,7 @@ export type ComboboxPickerInputs = Readonly<{
 
 export const triggerIdOf = (id: string): string => `${id}-trigger`
 
-export const comboboxPicker = Submodel.defineView<Model, Message, ComboboxPickerInputs>(
+export const comboboxPicker = /* @__PURE__ */ Submodel.defineView<Model, Message, ComboboxPickerInputs>(
 	(model, inputs, h) => {
 		const triggerId = triggerIdOf(model.id)
 		const isShown = isMounted(model.isOpen, model.animation)

@@ -18,7 +18,7 @@ import { nonZeroOr } from "@maple/ui/lib/number"
 
 export const TRACKS_ATTRIBUTE = "data-tracks"
 
-export const ParticleMessage = defineMessageUnion({ CompletedMountParticles: {} })
+export const ParticleMessage = /* @__PURE__ */ defineMessageUnion({ CompletedMountParticles: {} })
 
 const decodeSpecs = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -193,7 +193,7 @@ export const animate = (canvas: HTMLCanvasElement) => {
 	}
 }
 
-const AnimateParticles = Mount.define("AnimateParticles", {
+const AnimateParticles = /* @__PURE__ */ Mount.define("AnimateParticles", {
 	messages: [ParticleMessage.CompletedMountParticles],
 	execute: ({ element }) =>
 		Effect.acquireRelease(

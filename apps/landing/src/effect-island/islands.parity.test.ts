@@ -17,16 +17,16 @@ import { LiveProductFunnel } from "../components/live/LiveProductFunnel"
 import { LiveProductPaths } from "../components/live/LiveProductPaths"
 import { LiveTraceWaterfall } from "../components/live/LiveTraceWaterfall"
 import { LiveWebAnalytics } from "../components/live/LiveWebAnalytics"
-import { foldkitIslandHtml, islandHtml } from "./parity"
+import { islandHtml } from "./parity"
 
 /**
  * Every island's server markup, per props an `.astro` file passes, held to what the Foldkit island
- * rendered (`__parity__/<case>.html`). A ported island's case renders the Effect UI island instead;
- * an intended difference is a baseline update with its reason next to the case.
+ * rendered before the port (`__parity__/<case>.html`). An intended difference is a baseline update
+ * with its reason next to the case.
  */
 const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise<string> }> = [
-	{ name: "nav-bar-en", html: () => foldkitIslandHtml(NavBar, { locale: "en", stars: 1234 }) },
-	{ name: "nav-bar-ja-no-stars", html: () => foldkitIslandHtml(NavBar, { locale: "ja", stars: null }) },
+	{ name: "nav-bar-en", html: () => islandHtml(NavBar, { locale: "en", stars: 1234 }) },
+	{ name: "nav-bar-ja-no-stars", html: () => islandHtml(NavBar, { locale: "ja", stars: null }) },
 	// Updated: the volume sliders step by 10, not 50, so their defaults (100, 500) sit on the step grid;
 	// the browser snapped them to 110 and 510, and Effect UI's hydration reprices what the field holds.
 	{
@@ -38,9 +38,9 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 		html: () => islandHtml(PricingCalculator, { competitor: "dash0", compact: true }),
 	},
 	{ name: "pricing-comparison-calculator", html: () => islandHtml(PricingComparisonCalculator, {}) },
-	{ name: "trace-visualization", html: () => foldkitIslandHtml(TraceVisualization, {}) },
-	{ name: "docs-search", html: () => foldkitIslandHtml(DocsSearch, {}) },
-	{ name: "lightbox", html: () => foldkitIslandHtml(Lightbox, {}) },
+	{ name: "trace-visualization", html: () => islandHtml(TraceVisualization, {}) },
+	{ name: "docs-search", html: () => islandHtml(DocsSearch, {}) },
+	{ name: "lightbox", html: () => islandHtml(Lightbox, {}) },
 	{ name: "live-cost-budgets", html: () => islandHtml(LiveCostBudgets, {}) },
 	{ name: "live-cost-explorer", html: () => islandHtml(LiveCostExplorer, {}) },
 	{

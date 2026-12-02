@@ -81,7 +81,7 @@ const syncPanels = (model: Model): Model => {
 	return isSame ? model : modifyFields(model, { panels: () => panels })
 }
 
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	/** A row was clicked or opened from the keyboard. */
 	OpenedLog: { index: Schema.Number },
 	/** The reader started or stopped inspecting (hovering, scrolled away, a row expanded). */
@@ -101,14 +101,14 @@ export const CHIP_OPEN_DELAY = Duration.millis(300)
 /** Grace period for crossing the gap between a chip and its card. */
 export const CHIP_CLOSE_DELAY = Duration.millis(150)
 
-export const WaitChipDelay = Command.define("WaitChipDelay", {
+export const WaitChipDelay = /* @__PURE__ */ Command.define("WaitChipDelay", {
 	args: { generation: Schema.Number, millis: Schema.Number },
 	messages: [Message.ElapsedChipDelay],
 	execute: ({ generation, millis }) =>
 		Effect.sleep(Duration.millis(millis)).pipe(Effect.as(Message.ElapsedChipDelay({ generation }))),
 })
 
-const WriteLogJson = Command.define("WriteLogJson", {
+const WriteLogJson = /* @__PURE__ */ Command.define("WriteLogJson", {
 	args: { text: Schema.String, generation: Schema.Number },
 	messages: [Message.SucceededCopyJson, Message.FailedCopyJson],
 	execute: ({ text, generation }) =>
@@ -117,7 +117,7 @@ const WriteLogJson = Command.define("WriteLogJson", {
 		),
 })
 
-const WaitLogJsonStatus = Command.define("WaitLogJsonStatus", {
+const WaitLogJsonStatus = /* @__PURE__ */ Command.define("WaitLogJsonStatus", {
 	args: { generation: Schema.Number },
 	messages: [Message.ElapsedCopyJsonStatus],
 	execute: ({ generation }) => afterCopyStatusHold(Message.ElapsedCopyJsonStatus({ generation })),

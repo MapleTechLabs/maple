@@ -51,7 +51,7 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	GotDialogMessage: { message: Dialog.Message },
 	GotTabsMessage: { message: Tabs.Message },
 	GotAttributesMessage: { message: AttributesPanel.Message },
@@ -79,7 +79,7 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	ChoseAttributeFilter: {
 		source: AttributesPanel.AttributeSource,
 		key: Schema.String,

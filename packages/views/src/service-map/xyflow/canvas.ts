@@ -74,7 +74,7 @@ export const init = (config: {
 	animation: Option.none(),
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ChangedViewport: { viewport: Viewport },
 	/**
 	 * `width`/`height` are the pane's offset size (React Flow's store, what fits frame); `extent` is

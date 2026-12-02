@@ -129,24 +129,26 @@ export const areaChartParts = (model: Model, inputs: AreaChartInputs) => {
 	return { legend, spec }
 }
 
-export const view = Submodel.defineView<Model, Message, AreaChartInputs>((model, inputs, h) => {
-	const parts = areaChartParts(model, inputs)
-	const legend = timeseriesLegend(h, model, parts.legend)
-	return h.div(
-		[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
-		[
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				className: "h-full w-full",
-				ariaLabel: "Time series",
-				spec: parts.spec,
-				reportPlot: inputs.reportPlot,
-				// A hoisted legend renders nothing here, but the plot frame still gets an element.
-				legend,
-				legendPlacement: inputs.legend === "right" ? "right" : "bottom",
-				tooltipBody: (portal) =>
-					Option.flatMap(model.tooltip, (tooltip) => tooltipBody(h, tooltip, portal)),
-			}),
-		],
-	)
-})
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, AreaChartInputs>(
+	(model, inputs, h) => {
+		const parts = areaChartParts(model, inputs)
+		const legend = timeseriesLegend(h, model, parts.legend)
+		return h.div(
+			[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
+			[
+				plotFrame(h, {
+					chartId: inputs.chartId,
+					className: "h-full w-full",
+					ariaLabel: "Time series",
+					spec: parts.spec,
+					reportPlot: inputs.reportPlot,
+					// A hoisted legend renders nothing here, but the plot frame still gets an element.
+					legend,
+					legendPlacement: inputs.legend === "right" ? "right" : "bottom",
+					tooltipBody: (portal) =>
+						Option.flatMap(model.tooltip, (tooltip) => tooltipBody(h, tooltip, portal)),
+				}),
+			],
+		)
+	},
+)

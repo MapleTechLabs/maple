@@ -201,7 +201,7 @@ export const resourceAttributesOf = (model: Model): Readonly<Record<string, stri
 	loadedOr(model, (detail) => detail.resourceAttributes, model.span.resourceAttributes)
 
 /** The span panel's root, as the page's resizable panel holds it. */
-export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, ViewInputs>((model, inputs, h) => {
 	const { span } = model
 	const serviceColor = getServiceColor(span.serviceName)
 	const spanAttrs = loadedOr(model, (detail) => detail.spanAttributes, span.spanAttributes)

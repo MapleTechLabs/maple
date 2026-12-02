@@ -184,7 +184,7 @@ const tabPanel = (
 		children,
 	)
 
-export const view = defineView<Model, Message, TabsViewInputs>((model, inputs, h) => {
+export const view = /* @__PURE__ */ defineView<Model, Message, TabsViewInputs>((model, inputs, h) => {
 	// Each panel is built once: a panel holding a Submodel may only render it once per pass.
 	const content = inputs.panel(model.selected)
 	const hasPanel =

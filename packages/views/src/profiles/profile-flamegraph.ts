@@ -45,7 +45,7 @@ export const reset = (model: Model): Model => ({
 	resetToken: model.resetToken + 1,
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	SelectedFrame: { nodeId: Schema.NullOr(Schema.String) },
 	ChangedZoom: { isZoomed: Schema.Boolean },
 	ClickedReset: {},
@@ -82,7 +82,7 @@ const ChartMessage = Schema.Union([Message.SelectedFrame, Message.ChangedZoom])
 type ChartMessage = typeof ChartMessage.Type
 
 /** Builds the canvas chart inside the element and keeps it on the props published for `chartId`. */
-export const MountFlameChart = Mount.defineStream("MountProfileFlameChart", {
+export const MountFlameChart = /* @__PURE__ */ Mount.defineStream("MountProfileFlameChart", {
 	args: { chartId: Schema.String, maxRows: Schema.Number },
 	messages: [Message.SelectedFrame, Message.ChangedZoom],
 	execute: ({ element, chartId, maxRows }) =>

@@ -468,79 +468,87 @@ const chip = (
 	)
 
 /** `<Combobox multiple>` with `ComboboxChips`: chips for the selection, then the chips input. */
-export const chipsView = Submodel.defineView<Model, Message, ChipsViewInputs>((model, inputs, h) => {
-	const chipsSelector = `[data-slot=combobox-chips]:has(> #${inputId(model.id)})`
-	const listed = inputs.isUnfiltered === true ? inputs.items : visibleItems(model, inputs.items)
-	// No Empty line and no item: the field reads closed, whatever opened it.
-	const hasList = inputs.emptyText !== undefined || listed.length > 0
-	const isOpen = hasList && isMounted(model.isOpen, model.animation)
-	const isDisabled = inputs.isDisabled ?? false
-	const chips = h.div(
-		[
-			h.Key("chips"),
-			...(isDisabled ? [h.AriaDisabled(true)] : []),
-			h.Class(
-				cn(C.comboboxChipsStyles, isDisabled && "pointer-events-none opacity-64", inputs.className),
-			),
-			h.DataAttribute("slot", "combobox-chips"),
-			// Base UI's chips are a toolbar once there is a chip to move between.
-			...(model.selected.length === 0 ? [] : [h.Role("toolbar")]),
-		],
-		[
-			...Arr.map(model.selected, (value) => {
-				const label = inputs.chipLabel?.(value) ?? value
-				const isLabelShared = Arr.some(
-					model.selected,
-					(other) => other !== value && (inputs.chipLabel?.(other) ?? other) === label,
-				)
-				return chip(h, value, isOpen, inputs, isLabelShared)
-			}),
-			...(isOpen ? [dismissButton(h)] : []),
-			h.input([
+export const chipsView = /* @__PURE__ */ Submodel.defineView<Model, Message, ChipsViewInputs>(
+	(model, inputs, h) => {
+		const chipsSelector = `[data-slot=combobox-chips]:has(> #${inputId(model.id)})`
+		const listed = inputs.isUnfiltered === true ? inputs.items : visibleItems(model, inputs.items)
+		// No Empty line and no item: the field reads closed, whatever opened it.
+		const hasList = inputs.emptyText !== undefined || listed.length > 0
+		const isOpen = hasList && isMounted(model.isOpen, model.animation)
+		const isDisabled = inputs.isDisabled ?? false
+		const chips = h.div(
+			[
+				h.Key("chips"),
+				...(isDisabled ? [h.AriaDisabled(true)] : []),
 				h.Class(
 					cn(
-						C.comboboxChipsInputStyles,
-						inputs.size === "sm"
-							? C.comboboxChipsInputSmStyles
-							: C.comboboxChipsInputDefaultStyles,
+						C.comboboxChipsStyles,
+						isDisabled && "pointer-events-none opacity-64",
+						inputs.className,
 					),
 				),
-				h.DataAttribute("size", inputs.size ?? "default"),
-				...(isDisabled ? [h.Disabled(true)] : []),
-				...inputAttributes(
-					h,
-					hasList ? model : { ...model, isOpen: false },
-					{
-						slot: "combobox-chips-input",
-						ariaLabel: inputs.ariaLabel,
-						placeholder: inputs.placeholder,
-						items: inputs.items,
-						isUnfiltered: inputs.isUnfiltered,
-					},
-					(message) => message,
-				),
-				...(inputs.ariaLabelledBy === undefined ? [] : [h.AriaLabelledBy(inputs.ariaLabelledBy)]),
-				...(inputs.ariaDescribedBy === undefined ? [] : [h.AriaDescribedBy(inputs.ariaDescribedBy)]),
-			]),
-		],
-	)
-	return inputs.toView([
-		chips,
-		hiddenInput(h, model),
-		...(isOpen
-			? [
-					listPopup(h, model, {
-						slot: "combobox",
-						items: inputs.items,
-						emptyText: inputs.emptyText ?? "",
-						anchorSelector: chipsSelector,
-						isUnfiltered: inputs.isUnfiltered,
-						renderItem: (value: string) => inputs.renderItem?.(h, value) ?? [value],
-					}),
-				]
-			: []),
-	])
-})
+				h.DataAttribute("slot", "combobox-chips"),
+				// Base UI's chips are a toolbar once there is a chip to move between.
+				...(model.selected.length === 0 ? [] : [h.Role("toolbar")]),
+			],
+			[
+				...Arr.map(model.selected, (value) => {
+					const label = inputs.chipLabel?.(value) ?? value
+					const isLabelShared = Arr.some(
+						model.selected,
+						(other) => other !== value && (inputs.chipLabel?.(other) ?? other) === label,
+					)
+					return chip(h, value, isOpen, inputs, isLabelShared)
+				}),
+				...(isOpen ? [dismissButton(h)] : []),
+				h.input([
+					h.Class(
+						cn(
+							C.comboboxChipsInputStyles,
+							inputs.size === "sm"
+								? C.comboboxChipsInputSmStyles
+								: C.comboboxChipsInputDefaultStyles,
+						),
+					),
+					h.DataAttribute("size", inputs.size ?? "default"),
+					...(isDisabled ? [h.Disabled(true)] : []),
+					...inputAttributes(
+						h,
+						hasList ? model : { ...model, isOpen: false },
+						{
+							slot: "combobox-chips-input",
+							ariaLabel: inputs.ariaLabel,
+							placeholder: inputs.placeholder,
+							items: inputs.items,
+							isUnfiltered: inputs.isUnfiltered,
+						},
+						(message) => message,
+					),
+					...(inputs.ariaLabelledBy === undefined ? [] : [h.AriaLabelledBy(inputs.ariaLabelledBy)]),
+					...(inputs.ariaDescribedBy === undefined
+						? []
+						: [h.AriaDescribedBy(inputs.ariaDescribedBy)]),
+				]),
+			],
+		)
+		return inputs.toView([
+			chips,
+			hiddenInput(h, model),
+			...(isOpen
+				? [
+						listPopup(h, model, {
+							slot: "combobox",
+							items: inputs.items,
+							emptyText: inputs.emptyText ?? "",
+							anchorSelector: chipsSelector,
+							isUnfiltered: inputs.isUnfiltered,
+							renderItem: (value: string) => inputs.renderItem?.(h, value) ?? [value],
+						}),
+					]
+				: []),
+		])
+	},
+)
 
 export type SingleViewInputs = Readonly<{
 	items: ReadonlyArray<string>
@@ -652,27 +660,28 @@ export const inputField = (h: H, model: Model, inputs: InputFieldOptions): Html 
 }
 
 /** `<Combobox>` with `<ComboboxInput startAddon>`: input group, chevron trigger and its popup. */
-export const view = Submodel.defineView<Model, Message, SingleViewInputs>((model, inputs, h) =>
-	inputs.toView({
-		field: inputField(h, model, inputs),
-		rest: [
-			hiddenInput(h, model),
-			...(isMounted(model.isOpen, model.animation)
-				? [
-						listPopup(h, model, {
-							slot: "combobox",
-							items: inputs.items,
-							emptyText: inputs.emptyText,
-							anchorSelector: `[data-slot=combobox-input-group]:has(#${inputId(model.id)})`,
-							positionSelector:
-								inputs.anchorsInput === true ? `#${inputId(model.id)}` : undefined,
-							renderItem: inputs.renderItem,
-							isUnfiltered: inputs.isUnfiltered,
-						}),
-					]
-				: []),
-		],
-	}),
+export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, SingleViewInputs>(
+	(model, inputs, h) =>
+		inputs.toView({
+			field: inputField(h, model, inputs),
+			rest: [
+				hiddenInput(h, model),
+				...(isMounted(model.isOpen, model.animation)
+					? [
+							listPopup(h, model, {
+								slot: "combobox",
+								items: inputs.items,
+								emptyText: inputs.emptyText,
+								anchorSelector: `[data-slot=combobox-input-group]:has(#${inputId(model.id)})`,
+								positionSelector:
+									inputs.anchorsInput === true ? `#${inputId(model.id)}` : undefined,
+								renderItem: inputs.renderItem,
+								isUnfiltered: inputs.isUnfiltered,
+							}),
+						]
+					: []),
+			],
+		}),
 )
 
 /** The trigger button with its chevron. */

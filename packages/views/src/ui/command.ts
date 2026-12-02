@@ -155,14 +155,14 @@ export type ListOptions<M> = Readonly<{
 	hasMeasuredScrollbar?: boolean
 }>
 
-const MeasureMessage = defineMessageUnion({ CompletedMeasureCommandList: {} })
+const MeasureMessage = /* @__PURE__ */ defineMessageUnion({ CompletedMeasureCommandList: {} })
 
 /**
  * On the list's ScrollArea viewport (`viewportAttributes`): its overflow (fades, gutter,
  * scrollbar) kept current on scroll and resize, and option presses keep focus in the input.
  * Map its one message with `Mount.mapMessage`.
  */
-export const MeasureCommandList = Mount.defineStream("MeasureCommandList", {
+export const MeasureCommandList = /* @__PURE__ */ Mount.defineStream("MeasureCommandList", {
 	messages: [MeasureMessage.CompletedMeasureCommandList],
 	execute: ({ element }) =>
 		Stream.callback<typeof MeasureMessage.CompletedMeasureCommandList.Type>((queue) =>

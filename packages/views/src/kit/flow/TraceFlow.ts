@@ -8,6 +8,7 @@ import { findSpanById } from "../../service-map/trace-flow/flow-graph"
 import {
 	buildFlowGraph,
 	type FlowGraph,
+	FIT_ALL,
 	FLOW_FIT,
 	init as initFlow,
 	isNodeSelected,
@@ -52,6 +53,8 @@ export const TraceFlowProps = Schema.Struct({
 	/** The services the legend lists, in the order they first appear. */
 	services: Schema.Array(Schema.String),
 	selectedSpanId: Schema.NullOr(Schema.String),
+	/** The first fit frames every node however small (`FIT_ALL`), not the legible default zoom. */
+	isFitAll: Schema.optional(Schema.Boolean),
 })
 export type TraceFlowProps = typeof TraceFlowProps.Type
 
@@ -227,7 +230,7 @@ const toCanvas = (message: CanvasMessage) => TraceFlowMessage.GotCanvasMessage({
 
 /** The flow: `TraceFlow(h, { props, onEmit: { SelectedSpan } })`. */
 export const TraceFlow = TraceFlowDef.make({
-	init: () => initFlow(FLOW_FIT),
+	init: ($) => initFlow($.props.isFitAll === true ? FIT_ALL : FLOW_FIT),
 	update: ($, message) => {
 		if (message._tag === "ClickedSpanNode") {
 			const span = findSpanById([...flowGraphOf($.props).input.rootSpans], message.nodeId)

@@ -36,7 +36,7 @@ export type ProfileFetch = typeof ProfileFetch.Type
 export const AttributeScope = Schema.Literals(["span", "resource"])
 export type AttributeScope = typeof AttributeScope.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	CompletedFetchDetail: result(SpanDetail),
 	CompletedFetchLogs: result(Schema.Array(LogEntry)),
 	CompletedFetchProfile: result(Schema.NullOr(SpanProfile)),
@@ -65,7 +65,7 @@ export const Message = defineMessageUnion({
 export type Message = typeof Message.Type
 
 /** What the panel asks of the page: close it, select another span, open a log, or filter the list. */
-export const OutMessage = defineMessageUnion({
+export const OutMessage = /* @__PURE__ */ defineMessageUnion({
 	Closed: {},
 	SelectedSpanId: { spanId: Schema.String },
 	SelectedLog: { key: Schema.String },

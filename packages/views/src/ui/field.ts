@@ -40,7 +40,7 @@ export const stateOf = (model: Model, isInvalid: boolean): FieldState => ({
 	isTouched: model.isTouched,
 })
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	ChangedValue: { value: Schema.String },
 	FocusedControl: {},
 	BlurredControl: {},

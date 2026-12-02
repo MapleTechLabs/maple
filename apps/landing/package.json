@@ -43,13 +43,11 @@
 		"astro": "^7.4.13",
 		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
-		"foldkit": "0.171.0",
 		"tailwindcss": "catalog:tailwind",
 		"tw-animate-css": "catalog:tailwind"
 	},
 	"devDependencies": {
 		"@effect/platform-node": "catalog:effect",
-		"@foldkit/vite-plugin": "0.29.1",
 		"@inlang/paraglide-js": "^3.2.2",
 		"@types/bun": "^1.4.5",
 		"@vitest/browser-playwright": "catalog:",
