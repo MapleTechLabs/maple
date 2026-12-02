@@ -1,6 +1,7 @@
 // The web analytics page's fixture data: one week of a small shop's traffic, its AI visits and
 // its Search Console numbers. Shared by the parity baselines, the tests and the lab.
 import type { SearchConsoleIntegrationStatus } from "@maple/domain/http"
+import { Array as Arr } from "effect"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import type { Breakdowns } from "../../kit/AnalyticsFilterRail"
 
@@ -70,7 +71,7 @@ export const BOT_MIX = { ...SUMMARY, sessions: 226, botSessions: 45, botShare: 0
 
 const DAYS = ["2026-09-25", "2026-09-26", "2026-09-27", "2026-09-28", "2026-09-29", "2026-09-30"]
 
-export const TIMESERIES = DAYS.map((day, index) => ({
+export const TIMESERIES = Arr.map(DAYS, (day, index) => ({
 	bucket: `${day} 00:00:00`,
 	visitors: 20 + index * 5,
 	sessions: 22 + index * 5,
@@ -81,13 +82,13 @@ export const TIMESERIES = DAYS.map((day, index) => ({
 	avgDurationMs: 240_000 + index * 4_000,
 }))
 
-export const PAGEVIEWS = DAYS.map((day, index) => ({
+export const PAGEVIEWS = Arr.map(DAYS, (day, index) => ({
 	bucket: `${day} 00:00:00`,
 	pageViews: 80 + index * 9,
 	sessions: 22 + index * 5,
 }))
 
-export const PREVIOUS_PAGEVIEWS = DAYS.map((day, index) => ({
+export const PREVIOUS_PAGEVIEWS = Arr.map(DAYS, (day, index) => ({
 	bucket: `${day} 00:00:00`,
 	pageViews: 70 + index * 6,
 	sessions: 20 + index * 4,
