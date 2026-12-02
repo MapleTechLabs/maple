@@ -18,6 +18,8 @@ export type HeadingOptions = Readonly<{
 	className?: string | undefined
 	/** Tight line height for a dense header bar; `7` for a title that wraps over a card. */
 	leading?: "tight" | "7" | undefined
+	/** `muted`: a heading that stands in for missing content (a group with no message). */
+	tone?: "muted" | undefined
 }>
 
 const element = <M>(h: Html.H<M>, level: HeadingOptions["level"]) => {
@@ -41,6 +43,7 @@ export const Heading = <M>(h: Html.H<M>, options: HeadingOptions) =>
 			options.className,
 			options.leading === "tight" && "leading-tight",
 			options.leading === "7" && "leading-7",
+			options.tone === "muted" && "text-muted-foreground",
 		),
 		"data-slot": "heading",
 		id: options.id,
