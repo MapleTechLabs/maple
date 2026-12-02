@@ -7,7 +7,7 @@ import { keyOf } from "../../data/local-query"
 import { type PageContext, rangeOf } from "../contract"
 import { queryOf } from "../../route"
 import { FetchFacets, FetchTraces } from "./command"
-import { filtersOf } from "./filters"
+import { filtersOf } from "../../native/pages/traces/filters"
 import type { Message } from "./message"
 import type { Model } from "./model"
 

@@ -8,7 +8,7 @@ import { type RangePreset, rangeFilterSection } from "@maple/views/ui/filters/ra
 import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import type { TraceFilters } from "./filters"
+import type { TraceFilters } from "../../native/pages/traces/filters"
 import { type FacetParam, Message } from "./message"
 import type { DurationStats, FacetOption, Model } from "./model"
 import { filterRailFrame } from "../kit/filter-rail"

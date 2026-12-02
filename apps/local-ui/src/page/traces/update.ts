@@ -15,8 +15,8 @@ import {
 	WaitDurationDebounce,
 	WaitSearchDebounce,
 } from "./command"
-import { nextCursor } from "./fetch-traces"
-import { clearedFilters, filtersOf } from "./filters"
+import { nextCursor } from "../../native/pages/traces/fetch-traces"
+import { clearedFilters, filtersOf } from "../../native/pages/traces/filters"
 import { boundsOf, fetchAfterCache, load } from "./load"
 import { Message } from "./message"
 import type { Model, TraceRow } from "./model"

@@ -1,11 +1,11 @@
 import { CH } from "@maple/query-engine"
-import type { TimeBounds } from "../../lib/time"
+import type { TimeBounds } from "../../../lib/time"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
 import { type DateTime, Effect, Array as Arr } from "effect"
-import { localParams, queryRows } from "../../data/local-query"
+import { localParams, queryRows } from "../../../data/local-query"
 import { facetOpts } from "./fetch-facets"
 import { durationBoundsOf, spanMatchOf, type TraceFilters } from "./filters"
-import type { TraceRow } from "./model"
+import type { TraceRow } from "./rows"
 
 // The traces list: keyset-paged on (root timestamp, TraceId).
 

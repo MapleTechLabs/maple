@@ -11,7 +11,7 @@ import {
 	toolbarStat,
 	toolbarStats,
 } from "../kit/toolbar"
-import type { TraceFilters } from "./filters"
+import type { TraceFilters } from "../../native/pages/traces/filters"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { hstack } from "@maple/views/ui/stack"

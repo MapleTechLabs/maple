@@ -17,7 +17,7 @@ import { FetchFacets, FetchTraces } from "./command"
 import { lanes } from "./lanes"
 import { Message } from "./message"
 import type { Model, TraceRow } from "./model"
-import { PAGE_SIZE } from "./fetch-traces"
+import { PAGE_SIZE } from "../../native/pages/traces/fetch-traces"
 import { init, locationChanged, update } from "./update"
 import { view as pageView } from "./view"
 

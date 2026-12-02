@@ -11,9 +11,9 @@ import {
 	pagesToCached,
 	tracesKey,
 } from "./cache"
-import { fetchTraceFacets } from "./fetch-facets"
-import { fetchTracePage, nextCursor, type TraceCursor } from "./fetch-traces"
-import { filtersOf } from "./filters"
+import { fetchTraceFacets } from "../../native/pages/traces/fetch-facets"
+import { fetchTracePage, nextCursor, type TraceCursor } from "../../native/pages/traces/fetch-traces"
+import { filtersOf } from "../../native/pages/traces/filters"
 import { Message } from "./message"
 import { TraceRow } from "./model"
 

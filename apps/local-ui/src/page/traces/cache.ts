@@ -1,8 +1,8 @@
 import { Option, Schema, Array as Arr } from "effect"
 import type { CacheValue, QueryKey } from "../../data/cache-store"
 import { cachedAs } from "../../data/cached"
-import { nextCursor } from "./fetch-traces"
-import { filtersOf } from "./filters"
+import { nextCursor } from "../../native/pages/traces/fetch-traces"
+import { filtersOf } from "../../native/pages/traces/filters"
 import { DurationStats, FacetOption, type TraceFacets, type TracePages, TraceRow } from "./model"
 
 // The list's and the facets' cache keys and data, as the result cache keeps them.

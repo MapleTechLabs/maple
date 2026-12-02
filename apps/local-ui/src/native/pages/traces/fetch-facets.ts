@@ -1,9 +1,9 @@
 import { CH } from "@maple/query-engine"
-import type { TimeBounds } from "../../lib/time"
+import type { TimeBounds } from "../../../lib/time"
 import { Effect, Option, Array as Arr, Record as Rec, Struct } from "effect"
-import { localParams, queryRows } from "../../data/local-query"
+import { localParams, queryRows } from "../../../data/local-query"
 import { durationBoundsOf, spanMatchOf, type TraceFilters } from "./filters"
-import type { DurationStats, FacetOption, TraceFacets } from "./model"
+import type { DurationStats, FacetOption, TraceFacets } from "./rows"
 
 // The trace facets: every section counts under all the other
 // filters but not its own: one union for the rest, one single-branch query per picked dimension.

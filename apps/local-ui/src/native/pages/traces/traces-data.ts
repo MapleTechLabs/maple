@@ -1,7 +1,7 @@
 /** Trace rows and facets for the Local traces list's tests and baselines. */
 import { Array as Arr, DateTime, Option } from "effect"
 import { TEST_NOW_MS } from "../../testing/context"
-import type { TraceFacets, TraceRow } from "../../../page/traces/model"
+import type { TraceFacets, TraceRow } from "./rows"
 
 const at = (agoMs: number) => DateTime.makeUnsafe(TEST_NOW_MS - agoMs)
 
