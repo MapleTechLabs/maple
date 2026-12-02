@@ -6,16 +6,18 @@ const at = (agoMs: number) => DateTime.makeUnsafe(TEST_NOW_MS - agoMs)
 
 export const FIXTURE_SUMMARY = { totalErrors: 1204.4, errorRate: 2.37, affectedTracesCount: 311 }
 
+export const FIXTURE_TYPE_ERROR = {
+	fingerprintHash: "fp-1",
+	errorLabel: "TypeError",
+	sampleMessage: "Cannot read properties of undefined (reading 'id')",
+	count: 812,
+	affectedServicesCount: 4,
+	serviceNames: ["checkout", "web"],
+	lastSeen: at(45_000),
+}
+
 export const FIXTURE_ERROR_TYPES = [
-	{
-		fingerprintHash: "fp-1",
-		errorLabel: "TypeError",
-		sampleMessage: "Cannot read properties of undefined (reading 'id')",
-		count: 812,
-		affectedServicesCount: 4,
-		serviceNames: ["checkout", "web"],
-		lastSeen: at(45_000),
-	},
+	FIXTURE_TYPE_ERROR,
 	{
 		fingerprintHash: "fp-2",
 		errorLabel: "",
