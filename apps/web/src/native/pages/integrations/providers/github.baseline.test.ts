@@ -45,7 +45,9 @@ const messagesOf = (c: GithubCase): ReadonlyArray<Message> => [
 	...(c.saving === "securityAlerts"
 		? [gh(GithubMessage.ToggledAuditCategory({ id: "securityAlerts" }))]
 		: []),
-	...(c.repoDelete === undefined ? [] : [gh(GithubMessage.ClickedRepoDelete({ repoId: repoIdOf(REPO_OLD) }))]),
+	...(c.repoDelete === undefined
+		? []
+		: [gh(GithubMessage.ClickedRepoDelete({ repoId: repoIdOf(REPO_OLD) }))]),
 	...(c.repoDelete === "pending" ? [gh(GithubMessage.ConfirmedRepoDelete())] : []),
 	...(c.branchChange === undefined
 		? []

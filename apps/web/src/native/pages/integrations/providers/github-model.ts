@@ -132,7 +132,11 @@ export const auditLogOf = (card: GithubCardModel, status: Status): boolean => {
 }
 
 /** An audit category's switch: its value switched here, else the server's, else its default. */
-export const auditCategoryOf = (card: GithubCardModel, status: Status, id: GithubAuditCategoryId): boolean => {
+export const auditCategoryOf = (
+	card: GithubCardModel,
+	status: Status,
+	id: GithubAuditCategoryId,
+): boolean => {
 	const local = Arr.findFirst(card.auditCategories, (entry) => entry.id === id)
 	if (Option.isSome(local)) return local.value.enabled
 	return (
@@ -167,7 +171,10 @@ export const isPolling = (card: GithubCardModel, status: Status, isAttemptOut: b
 	const syncing =
 		status?.connected === true &&
 		status.repositoryDiscovery?._tag !== "Failed" &&
-		Arr.some(status.repositories, (repo) => repo.syncStatus === "pending" || repo.syncStatus === "backfilling")
+		Arr.some(
+			status.repositories,
+			(repo) => repo.syncStatus === "pending" || repo.syncStatus === "backfilling",
+		)
 	return isAttemptOut || card.isForcePolling || status?.repositoryDiscovery?._tag === "Pending" || syncing
 }
 
@@ -179,11 +186,14 @@ export const SpinGithubRefresh = Command.make(
 		Effect.as(Effect.sleep(Duration.millis(700)), GithubCardMessage.CompletedRefreshSpin({ version })),
 )
 
-export class SetGithubCiTraces extends Command.Service<SetGithubCiTraces>()("integrations/SetGithubCiTraces", {
-	args: { enabled: Schema.Boolean },
-	error: LoadFailure,
-	invalidates: () => [GithubStatus],
-}) {
+export class SetGithubCiTraces extends Command.Service<SetGithubCiTraces>()(
+	"integrations/SetGithubCiTraces",
+	{
+		args: { enabled: Schema.Boolean },
+		error: LoadFailure,
+		invalidates: () => [GithubStatus],
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const client = yield* MapleInternalApiClient
@@ -195,11 +205,14 @@ export class SetGithubCiTraces extends Command.Service<SetGithubCiTraces>()("int
 	)
 }
 
-export class SetGithubAuditLog extends Command.Service<SetGithubAuditLog>()("integrations/SetGithubAuditLog", {
-	args: { enabled: Schema.Boolean },
-	error: LoadFailure,
-	invalidates: () => [GithubStatus],
-}) {
+export class SetGithubAuditLog extends Command.Service<SetGithubAuditLog>()(
+	"integrations/SetGithubAuditLog",
+	{
+		args: { enabled: Schema.Boolean },
+		error: LoadFailure,
+		invalidates: () => [GithubStatus],
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const client = yield* MapleInternalApiClient
@@ -247,7 +260,10 @@ export class SetGithubTrackedBranch extends Command.Service<SetGithubTrackedBran
 						payload: new GithubSetTrackedBranchRequest({ trackedBranch: branch }),
 					})
 					.pipe(
-						Effect.mapBoth({ onSuccess: (response) => response.backfillQueued, onFailure: toLoadFailure }),
+						Effect.mapBoth({
+							onSuccess: (response) => response.backfillQueued,
+							onFailure: toLoadFailure,
+						}),
 					)
 		}),
 	)

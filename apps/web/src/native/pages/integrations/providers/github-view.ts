@@ -29,7 +29,13 @@ import { FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import { IntegrationIconPlate } from "../../../kit/IntegrationEmpty"
 import { SwitchRow } from "../../../kit/SwitchRow"
 import { manageLockOf, type ProviderCardProps } from "../detail/provider-card"
-import { auditCategoryOf, auditLogOf, ciTracesOf, GithubCardMessage as Msg, type GithubCardModel } from "./github-model"
+import {
+	auditCategoryOf,
+	auditLogOf,
+	ciTracesOf,
+	GithubCardMessage as Msg,
+	type GithubCardModel,
+} from "./github-model"
 import { RepositoriesPanels } from "./github-repos"
 
 type H = Html.H<Msg>
@@ -95,14 +101,20 @@ const InstallationPicker = (
 					className: "rounded-md border border-border p-3",
 				}).children(
 					VStack(h, { gap: "1", shrink: true }).children(
-						Typography(h, { size: "sm", weight: "medium", truncate: true }).children(choice.accountLogin),
+						Typography(h, { size: "sm", weight: "medium", truncate: true }).children(
+							choice.accountLogin,
+						),
 						Typography(h, { size: "xs", tone: "muted" }).children(
 							ACCOUNT_TYPE[choice.accountType],
 							" · ",
-							choice.repositorySelection === "selected" ? "Selected repositories" : "All repositories",
+							choice.repositorySelection === "selected"
+								? "Selected repositories"
+								: "All repositories",
 						),
 					),
-					Button(h, { isDisabled: selecting !== null, isLoading: selecting === choice.id }, ["Connect"])
+					Button(h, { isDisabled: selecting !== null, isLoading: selecting === choice.id }, [
+						"Connect",
+					])
 						.attr("aria-label", `Connect ${choice.accountLogin}`)
 						.on("click", Msg.ClickedSelectInstallation({ installationId: choice.id })),
 				),
@@ -136,9 +148,15 @@ const AuditCategoryList = (
 				className: "px-3 py-2",
 				size: "sm",
 				label: spec.title,
-				description: "needsPermission" in spec ? `${spec.summary} Needs ${spec.needsPermission}.` : spec.summary,
+				description:
+					"needsPermission" in spec
+						? `${spec.summary} Needs ${spec.needsPermission}.`
+						: spec.summary,
 				isChecked: auditCategoryOf(model, status, spec.id),
-				isDisabled: Arr.some(model.auditCategories, (entry) => entry.id === spec.id && entry.isSaving),
+				isDisabled: Arr.some(
+					model.auditCategories,
+					(entry) => entry.id === spec.id && entry.isSaving,
+				),
 				onToggle: Msg.ToggledAuditCategory({ id: spec.id }),
 				lockReason,
 			}),
@@ -155,7 +173,9 @@ const Features = (h: H, props: Props, model: GithubCardModel, status: GithubInte
 	] = INTEGRATION_FEATURES.github
 	const lockReason = manageLockOf(props)
 	const active = Arr.filter(status.repositories, (repo) => repo.status === "active")
-	const collected = Arr.filter(GITHUB_AUDIT_CATEGORIES, (spec) => auditCategoryOf(model, status, spec.id)).length
+	const collected = Arr.filter(GITHUB_AUDIT_CATEGORIES, (spec) =>
+		auditCategoryOf(model, status, spec.id),
+	).length
 	const auditLogOn = auditLogOf(model, status)
 	const reviewed = Arr.filter(active, (repo) => repo.prReviewEnabled).length
 	const rows: ReadonlyArray<FeatureRow<Msg>> = [
@@ -178,7 +198,10 @@ const Features = (h: H, props: Props, model: GithubCardModel, status: GithubInte
 		{
 			spec: prReview,
 			link: { href: hrefOf(AppRoute.CodeReviewSettings()), label: "Choose repositories" },
-			note: { _tag: "Info", text: `${reviewed} of ${countLabel(active.length, "repository", "repositories")}` },
+			note: {
+				_tag: "Info",
+				text: `${reviewed} of ${countLabel(active.length, "repository", "repositories")}`,
+			},
 		},
 	]
 	return FeaturePanel(h, { idPrefix: "github", title: "What Maple does", rows, error: null, lockReason })
@@ -201,7 +224,8 @@ const Connected = (h: H, props: Props, model: GithubCardModel, status: GithubInt
 								TextLink(h, {
 									href: `https://github.com/${login}`,
 									tone: "inherit",
-									className: "inline font-semibold",
+									className: "inline",
+									weight: "semibold",
 								})
 									.attrs({ target: "_blank", rel: "noreferrer" })
 									.children("@", login),
@@ -222,7 +246,12 @@ const Connected = (h: H, props: Props, model: GithubCardModel, status: GithubInt
 				]).on("click", Msg.ClickedConnect()),
 				Button(
 					h,
-					{ size: "sm", variant: "outline", isDisabled: busy, isLoading: props.disconnect.isPending },
+					{
+						size: "sm",
+						variant: "outline",
+						isDisabled: busy,
+						isLoading: props.disconnect.isPending,
+					},
 					["Disconnect"],
 				).on("click", Msg.ClickedDisconnect()),
 			),
@@ -233,28 +262,40 @@ const Connected = (h: H, props: Props, model: GithubCardModel, status: GithubInt
 }
 
 export const Loading = (h: H) =>
-	h.div.class("space-y-4").children(
-		SkeletonBlock(h, { height: "16" }),
-		Panel(h, { className: "overflow-hidden" }).children(
-			Skeleton(h, { className: "h-11 w-full rounded-none" }),
-			h.div.class("divide-y").children(...Arr.map([0, 1, 2], () => Skeleton(h, { className: "m-3 h-9 rounded-md" }))),
-		),
-	)
+	h.div
+		.class("space-y-4")
+		.children(
+			SkeletonBlock(h, { height: "16" }),
+			Panel(h, { className: "overflow-hidden" }).children(
+				Skeleton(h, { className: "h-11 w-full rounded-none" }),
+				h.div
+					.class("divide-y")
+					.children(...Arr.map([0, 1, 2], () => Skeleton(h, { className: "m-3 h-9 rounded-md" }))),
+			),
+		)
 
 /** A source page whose installation was removed: the way back is the connect flow. */
 const NotConnected = (h: H) =>
 	IntegrationNotice(h, {
 		message: "GitHub is not connected.",
-		action: LinkButton(h, { size: "sm", href: hrefOf(AppRoute.SourcesNew({ search: { integration: "github" } })) }, [
-			"Reconnect",
-		]),
+		action: LinkButton(
+			h,
+			{ size: "sm", href: hrefOf(AppRoute.SourcesNew({ search: { integration: "github" } })) },
+			["Reconnect"],
+		),
 	})
 
 const Deactivated = (h: H, props: Props, status: GithubIntegrationStatus) => {
 	const suspended = status.state === "suspended"
 	const account =
 		status.accountLogin !== null && status.accountLogin !== ""
-			? [" ", "for ", Typography(h, { tone: "foreground", weight: "medium" }).children(`@${status.accountLogin}`)]
+			? [
+					" ",
+					"for ",
+					Typography(h, { tone: "foreground", weight: "medium" }).children(
+						`@${status.accountLogin}`,
+					),
+				]
 			: []
 	const repoCount = status.repositories.length
 	return VStack(h, {
@@ -297,10 +338,10 @@ const Deactivated = (h: H, props: Props, status: GithubIntegrationStatus) => {
 				" and their commit history are preserved.",
 			),
 		VStack(h, { gap: "2", align: "center" }).children(
-			Button(h, { isLoading: props.isStarting }, [Icon(h, "ArrowRotateClockwiseIcon"), "Reconnect GitHub"]).on(
-				"click",
-				Msg.ClickedConnect(),
-			),
+			Button(h, { isLoading: props.isStarting }, [
+				Icon(h, "ArrowRotateClockwiseIcon"),
+				"Reconnect GitHub",
+			]).on("click", Msg.ClickedConnect()),
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 				"GitHub opens in a new window to reconnect the Maple app.",
 			),

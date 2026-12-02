@@ -4,9 +4,10 @@
  * GitHub's repositories on its card, as `page/integrations/view-github-repos`: the synced list with
  * each repository's tracked branch picker, the removed ones, and their two confirmations.
  */
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { GithubIntegrationStatus, GithubRepoSummary, VcsRepoSyncStatus } from "@maple/domain/http"
-import { EMPTY_VALUE } from "@maple/ui/lib/format"
+import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
@@ -67,7 +68,8 @@ const RepoLink = (h: H, repo: GithubRepoSummary) =>
 				Typography(h, { truncate: true }).attr("title", repo.fullName).children(repo.fullName),
 				RevealIcon(h, "ExternalLinkIcon", { size: 12 }),
 			),
-		repo.isPrivate && Badge(h, { variant: "outline", size: "sm", className: "shrink-0" }).children("Private"),
+		repo.isPrivate &&
+			Badge(h, { variant: "outline", size: "sm", className: "shrink-0" }).children("Private"),
 	)
 
 const RepoRow = (h: H, props: ProviderCardProps, model: GithubCardModel, repo: GithubRepoSummary) => {
@@ -77,7 +79,7 @@ const RepoRow = (h: H, props: ProviderCardProps, model: GithubCardModel, repo: G
 		ItemMedia(h).children(
 			Icon(h, presentation.icon, {
 				size: 16,
-				className: `${presentation.tone} ${presentation.spin ? "animate-spin" : ""}`,
+				className: cn(presentation.tone, presentation.spin && "animate-spin"),
 			}),
 		),
 		ItemContent(h, "gap-0").children(
@@ -85,15 +87,20 @@ const RepoRow = (h: H, props: ProviderCardProps, model: GithubCardModel, repo: G
 			HStack(h, { gap: "1.5", align: "center", className: "text-xs" }).children(
 				h.span.class(presentation.tone).children(presentation.label),
 				error
-					? TruncatedText(h, { text: repo.lastSyncError ?? "", className: "text-muted-foreground" }, [
-							"· ",
-							repo.lastSyncError ?? "",
-						])
+					? TruncatedText(
+							h,
+							{ text: repo.lastSyncError ?? "", className: "text-muted-foreground" },
+							["· ", repo.lastSyncError ?? ""],
+						)
 					: repo.lastSyncedAt !== null &&
 							repo.lastSyncedAt !== 0 &&
 							Typography(h, { tone: "muted" }).children(
 								"· ",
-								RelativeTime(h, { value: repo.lastSyncedAt, nowMs: props.nowMs, timeZone: props.timeZone }),
+								RelativeTime(h, {
+									value: repo.lastSyncedAt,
+									nowMs: props.nowMs,
+									timeZone: props.timeZone,
+								}),
 							),
 			),
 		),
@@ -105,7 +112,7 @@ const RepoRow = (h: H, props: ProviderCardProps, model: GithubCardModel, repo: G
 	)
 }
 
-const SyncCount = (h: H, glyph: Html.Node<Msg>, count: number, label: string) =>
+const SyncCount = (h: H, glyph: View.Content<Msg>, count: number, label: string) =>
 	HStack(h, { gap: "1", as: "span" }).children(glyph, String(count), ` ${label}`)
 
 const RemovedRow = (h: H, model: GithubCardModel, repo: GithubRepoSummary) =>
@@ -139,21 +146,32 @@ const Counts = (h: H, active: ReadonlyArray<GithubRepoSummary>) => {
 	const failed = Arr.filter(active, (repo) => repo.syncStatus === "error").length
 	return HStack(h, { gap: "3", className: typographyClass({ size: "xs", tone: "muted" }) }).children(
 		synced > 0 &&
-			SyncCount(h, Icon(h, "CircleCheckIcon", { size: 14, className: "text-severity-info" }), synced, "synced"),
+			SyncCount(
+				h,
+				Icon(h, "CircleCheckIcon", { size: 14, className: "text-severity-info" }),
+				synced,
+				"synced",
+			),
 		syncing > 0 && SyncCount(h, Spinner(h, "text-severity-info", 13), syncing, "syncing"),
 		failed > 0 &&
-			SyncCount(h, Icon(h, "CircleWarningIcon", { size: 14, className: "text-severity-error" }), failed, "failed"),
+			SyncCount(
+				h,
+				Icon(h, "CircleWarningIcon", { size: 14, className: "text-severity-error" }),
+				failed,
+				"failed",
+			),
 	)
 }
 
 /** A discovery in flight or failed sits above repositories already synced, never in their place. */
-const DiscoveryNotice = (h: H, status: GithubIntegrationStatus) => {
+const DiscoveryNotice = (h: H, status: GithubIntegrationStatus): View.Content<Msg> | null => {
 	const discovery = status.repositoryDiscovery
 	if (discovery?._tag === "Pending")
-		return HStack(h, { gap: "2.5", align: "center", className: "px-4 py-6 text-sm text-muted-foreground" }).children(
-			Spinner(h, undefined, 16),
-			"Discovering repositories…",
-		)
+		return HStack(h, {
+			gap: "2.5",
+			align: "center",
+			className: "px-4 py-6 text-sm text-muted-foreground",
+		}).children(Spinner(h, undefined, 16), "Discovering repositories…")
 	if (discovery?._tag === "Failed")
 		return ErrorState(h, {
 			failure: DISCOVERY_FAILURE,
@@ -203,7 +221,10 @@ export const RepositoriesPanels = (
 						level: 3,
 						variant: "subsection",
 						className: hstackClass({ gap: "1.5" }),
-					}).children(Icon(h, "CircleWarningIcon", { size: 16, className: "text-severity-warn" }), "Needs attention"),
+					}).children(
+						Icon(h, "CircleWarningIcon", { size: 16, className: "text-severity-warn" }),
+						"Needs attention",
+					),
 				}),
 				DividedList(h, { as: "ul", bordered: false }).children(
 					...Arr.map(removed, (repo) => RemovedRow(h, model, repo)),

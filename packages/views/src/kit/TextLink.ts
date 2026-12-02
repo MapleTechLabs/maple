@@ -12,8 +12,8 @@ export { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeigh
 export type TextLinkLook = Readonly<{
 	tone?: TextLinkTone | undefined
 	size?: TextLinkSize | undefined
-	/** Defaults to `medium` on `primary`, otherwise the surrounding weight. */
-	weight?: TextLinkWeight | undefined
+	/** Defaults to `medium` on `primary`, otherwise the surrounding weight; `semibold` for a name in a sentence. */
+	weight?: TextLinkWeight | "semibold" | undefined
 	isMono?: boolean | undefined
 	className?: string | undefined
 	/** A signal colour over the tone: `debug` for a link into trace data. */
@@ -24,10 +24,14 @@ const classOf = (options: TextLinkLook) =>
 	textLinkClass(
 		options.tone,
 		options.isMono,
-		cn(options.className, options.accent === "debug" && "text-severity-debug"),
+		cn(
+			options.className,
+			options.accent === "debug" && "text-severity-debug",
+			options.weight === "semibold" && "font-semibold",
+		),
 		{
 			size: options.size,
-			weight: options.weight,
+			weight: options.weight === "semibold" ? undefined : options.weight,
 		},
 	)
 
