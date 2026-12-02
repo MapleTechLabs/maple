@@ -4,11 +4,11 @@ import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as TabsUi from "@maple/views/ui/tabs"
-import { Array as Arr, Result, Schema } from "effect"
+import { Array as Arr, Effect, Result, Schema, String as Str } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
-import { describe, expect, it } from "vitest"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
+import { beforeAll, describe, expect, it } from "vitest"
 import type { PageContext } from "../../../../page/contract"
-import * as CreateKey from "../../../../page/settings/keys/create-dialog"
 import * as McpMessage from "../../../../page/settings/mcp/message"
 import * as McpView from "../../../../page/settings/mcp/view"
 import {
@@ -38,7 +38,6 @@ const html = (model: Model) =>
 const steps = (model: Model, messages: ReadonlyArray<Message>) =>
 	Arr.reduce(messages, model, (current, message) => update(current, message, context).model)
 const mcp = (message: McpMessage.Message) => toMcp(message)
-const createKey = (message: CreateKey.Message) => mcp(McpMessage.Message.GotCreateKeyMessage({ message }))
 
 const entered = steps(init({ _tag: "Mcp" }, context).model, [
 	toSettings(SettingsMessage.ReadClock({ nowMs: MCP_NOW })),
@@ -47,8 +46,14 @@ const loaded = steps(entered, [
 	mcp(McpMessage.Message.CompletedFetchConnections({ result: Result.succeed(mcpConnections()) })),
 	mcp(McpMessage.Message.CompletedFetchTools({ result: Result.succeed(mcpTools()) })),
 ])
-const tab = (index: number) =>
-	mcp(McpMessage.Message.GotClientTabsMessage({ message: TabsUi.Message.ClickedTab({ index }) }))
+/** The client tab picked, with no click direction: the port's seeded tab has none either. */
+const onClient = (model: Model, selected: string): Model => ({
+	...model,
+	mcp: {
+		...model.mcp,
+		client: TabsUi.init({ idBase: 12, values: ["claude-code", "cursor", "windsurf", "other"], selected }),
+	},
+})
 
 const STATES: ReadonlyArray<readonly [string, Model]> = [
 	["loading", entered],
@@ -67,9 +72,9 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 			mcp(McpMessage.Message.CompletedFetchTools({ result: Result.succeed([]) })),
 		]),
 	],
-	["client-cursor", steps(loaded, [tab(1)])],
-	["client-windsurf", steps(loaded, [tab(2)])],
-	["client-other", steps(loaded, [tab(3)])],
+	["client-cursor", onClient(loaded, "cursor")],
+	["client-windsurf", onClient(loaded, "windsurf")],
+	["client-other", onClient(loaded, "other")],
 	["tools-search", steps(loaded, [mcp(McpMessage.Message.ChangedToolSearch({ value: "error" }))])],
 	["tools-search-miss", steps(loaded, [mcp(McpMessage.Message.ChangedToolSearch({ value: "zzz" }))])],
 	[
@@ -87,20 +92,19 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 		]),
 	],
 	["create-key-open", steps(loaded, [mcp(McpMessage.Message.ClickedCreateMcpKey())])],
-	[
-		"create-key-created",
-		steps(loaded, [
-			mcp(McpMessage.Message.ClickedCreateMcpKey()),
-			createKey(
-				CreateKey.Message.CompletedCreate({ kind: "mcp", result: Result.succeed(createdMcpKey()) }),
-			),
-		]),
-	],
+	// The created key's dialog is held at the dialog level (`keys/__parity__/dialog-created.html`).
+	["key-in-snippets", { ...loaded, mcp: { ...loaded.mcp, createdSecret: createdMcpKey().secret } }],
 ]
+
+// A dialog opened by a message draws its first frame (`data-starting-style`); the baseline is the
+// settled open dialog, as the port draws one mounted open.
+const settled = (html: string) => Str.replaceAll(' data-starting-style=""', "")(html)
+
+beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 describe("Foldkit /mcp page baselines", () => {
 	it.each(STATES)("%s", async (name, model) => {
-		await expect(await html(model)).toMatchFileSnapshot(`__parity__/${name}.html`)
+		await expect(settled(await html(model))).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 
 	// The tab alone, for a viewer who sees only their own clients (the page above holds every permission).

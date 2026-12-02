@@ -12,6 +12,8 @@ export type InlineCodeOptions = Readonly<{
 	/** `2xs` for ids in dense detail grids; otherwise it follows the surrounding text. */
 	size?: keyof typeof INLINE_CODE_SIZE | undefined
 	tone?: keyof typeof INLINE_CODE_TONE | undefined
+	/** Tight tracking, for a key prefix beside a name. */
+	isTight?: boolean | undefined
 	className?: string | undefined
 }>
 
@@ -22,6 +24,7 @@ export const InlineCode = <M>(h: Html.H<M>, options: InlineCodeOptions = {}) =>
 			cn(
 				INLINE_CODE_SIZE[options.size ?? "inherit"],
 				INLINE_CODE_TONE[options.tone ?? "inherit"],
+				options.isTight === true && "tracking-tight",
 				options.className,
 			),
 		),

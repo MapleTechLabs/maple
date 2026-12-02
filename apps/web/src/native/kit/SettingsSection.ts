@@ -16,7 +16,7 @@ import { SectionHeading } from "./SectionHeading"
 
 export { INLINE_LINK_CLASS } from "../../page/kit/settings-section"
 
-type Children<M> = ReadonlyArray<View.Content<M> | string>
+type Children<M, R = never> = ReadonlyArray<View.Content<M, R> | string>
 
 export type SettingsSectionOptions<M> = Readonly<{
 	/** The heading id: stable per section so `aria-labelledby` resolves. */
@@ -35,7 +35,11 @@ export type SettingsSectionOptions<M> = Readonly<{
 	isLead?: boolean | undefined
 }>
 
-export const SettingsSection = <M>(h: Html.H<M>, options: SettingsSectionOptions<M>, children: Children<M>) =>
+export const SettingsSection = <M, R = never>(
+	h: Html.H<M>,
+	options: SettingsSectionOptions<M>,
+	children: Children<M, R>,
+) =>
 	h.section
 		.attrs({
 			id: options.anchorId,
@@ -69,7 +73,7 @@ export const SettingsSection = <M>(h: Html.H<M>, options: SettingsSectionOptions
 			options.footer,
 		)
 
-export const SettingsSections = <M>(h: Html.H<M>, children: Children<M>) =>
+export const SettingsSections = <M, R = never>(h: Html.H<M>, children: Children<M, R>) =>
 	VStack(h, { className: "w-full gap-10" }).children(children)
 
 export const AdminOnlyNote = <M>(h: Html.H<M>, children: Children<M>, className?: string) =>
