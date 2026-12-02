@@ -6,6 +6,8 @@ import { DashboardDocument } from "@maple/domain/http"
 import { HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema } from "effect"
+import type { Suggestion } from "../../../../page/dashboards/widget/suggestions"
+import type { AutocompleteSlots } from "../../../queries/rule-editor"
 import { EDITOR, EDITOR_BOARD, WIDGET_NOW } from "../widget-states"
 import type { Widget } from "../../../../page/dashboards/widget/lowering"
 import type { WidgetEditorModel } from "./def"
@@ -38,6 +40,10 @@ type Opened = Readonly<{
 	board?: DashboardDocument
 	widgetId?: string
 	grants?: ReadonlyArray<Policy.Permission>
+	/** The where editors' provider lookups, once answered. */
+	autocomplete?: AutocompleteSlots
+	/** The funnel and paths panels' suggestions, once answered. */
+	suggestions?: Readonly<Record<string, ReadonlyArray<Suggestion>>>
 }>
 
 /** The editor's update over its real Commands, on `widgetId` of `board`, seeded. */
@@ -61,11 +67,22 @@ export const openedStory = ({
 /** The editor drawn as `model` (from a Story's edits), on `widgetId` of `board`. */
 export const drawnScene = (
 	model: WidgetEditorModel,
-	{ board = EDITOR_BOARD, widgetId = "throughput", grants = EDITOR }: Opened = {},
+	{
+		board = EDITOR_BOARD,
+		widgetId = "throughput",
+		grants = EDITOR,
+		autocomplete,
+		suggestions,
+	}: Opened = {},
 ) =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(WidgetEditorPageNoDeps, widgetFixtureProps("org_story", { widgetId }))
-		s.given(model, { board, grants })
+		s.given(model, {
+			board,
+			grants,
+			...(autocomplete === undefined ? undefined : { autocomplete }),
+			...(suggestions === undefined ? undefined : { suggestions }),
+		})
 		s.keepPending("themeColors").keepPending("chartRuntime")
 		if (model.state !== null) s.expectMount(MeasurePreview())
 		return s
