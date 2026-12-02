@@ -5,7 +5,7 @@
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import type { PinnedDashboardRow } from "../../shell/dashboards-shape"
+import type { PinnedDashboardRow } from "../root/shell/dashboards-shape"
 import { PinnedDashboards } from "./PinnedDashboards"
 
 const row = (index: number): PinnedDashboardRow => ({

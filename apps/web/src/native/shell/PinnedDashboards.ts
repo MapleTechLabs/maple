@@ -12,8 +12,8 @@ import {
 } from "@maple/views/kit/Sidebar"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, String as Str } from "effect"
-import type { PinnedDashboardRow } from "../../shell/dashboards-shape"
-import { GROUP_LABEL } from "../../shell/view-sidebar"
+import type { PinnedDashboardRow } from "../root/shell/dashboards-shape"
+import { GROUP_LABEL } from "../root/shell/nav"
 
 // The sidebar's starred dashboards (Effect UI), as `shell/view-nav`'s `pinnedGroup`: device-local
 // favorites, capped at five with a "N more…" row, hidden on the collapsed rail.

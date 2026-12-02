@@ -19,7 +19,7 @@ import {
 	createOrganization,
 	openOrganization,
 	type OrganizationCreateError,
-} from "../../shell/clerk-org-switcher"
+} from "../../native/root/shell/org-switcher"
 import { startDitherField } from "@maple/views/ui/dither-field"
 
 // `/org-required`: a signed-in user with no organization names their first one (the name guessed from

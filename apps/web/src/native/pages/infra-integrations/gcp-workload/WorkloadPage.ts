@@ -12,7 +12,7 @@ import {
 	gcpWorkloadProject,
 } from "../../../../page/infra-integrations/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../../route"
-import { platformSource } from "../../../../shell/source-link"
+import { platformSource } from "../../../root/shell/source-link"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"

@@ -16,7 +16,7 @@ import { loadSources as readSources, sourcesListKey } from "../../../page/source
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { clearSessionToken } from "../../../platform/auth-api"
 import { readEffectiveTimeZone } from "../../../platform/time-zone"
-import { isNoSchedulesFresh } from "../../../shell/oncall"
+import { isNoSchedulesFresh } from "./oncall"
 import { ShellMessage } from "./message"
 import { deployedCommit } from "./version"
 

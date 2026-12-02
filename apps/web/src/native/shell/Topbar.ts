@@ -21,8 +21,8 @@ import { Array as Arr } from "effect"
 import type { NoCardTrial } from "../../page/kit/billing/plan-gating"
 import { platformMeta } from "../../page/sources/kit/platforms"
 import { AppRoute, hrefOf } from "../../route"
-import type { SourceLink } from "../../shell/source-link"
-import type { BreadcrumbEntry } from "../../shell/view-topbar"
+import type { SourceLink } from "../root/shell/source-link"
+import type { BreadcrumbEntry } from "../breadcrumb"
 
 // The app's top bar (Effect UI), as `shell/view-topbar`: the sidebar toggle, the page's trail, and
 // on the right the trial chip, the onboarding checklist, Connect, the page's rail triggers, its

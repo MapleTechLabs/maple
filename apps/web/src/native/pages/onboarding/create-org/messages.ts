@@ -12,7 +12,7 @@ import {
 	signOutOfClerk,
 	UserInvitation,
 } from "../../../../platform/clerk"
-import { createOrganization, openOrganization } from "../../../../shell/clerk-org-switcher"
+import { createOrganization, openOrganization } from "../../../root/shell/org-switcher"
 
 /**
  * One thing at a time. `Created`: Clerk made the org but `setActive` has not landed; it keeps the

@@ -1,13 +1,13 @@
 import type { ChatConnectorManifest } from "@maple/chat-platform/manifests"
-import { isClerkAuthEnabled } from "../../platform/auth-mode"
+import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { Array as Arr, Option, Schema } from "effect"
 import { DashboardId } from "@maple/domain/http"
-import { CATALOG } from "../../page/integrations/catalog"
-import { AppRoute, hrefOf } from "../../route"
+import { CATALOG } from "../../../page/integrations/catalog"
+import { AppRoute, hrefOf } from "../../../route"
 import type { IconName } from "@maple/views/ui/icon"
-import type { PinnedDashboardRow } from "../dashboards-shape"
-import type { Theme } from "../message"
-import { type NavAudience, type NavGroup, navGroups } from "../nav"
+import type { PinnedDashboardRow } from "./dashboards-shape"
+import type { Theme } from "./storage"
+import { type NavAudience, type NavGroup, navGroups } from "./nav"
 
 // The palette's entries.
 

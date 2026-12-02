@@ -1,6 +1,6 @@
 import { Array as Arr, Stream } from "effect"
-import { type OrgCollections, orgLive } from "../data/collections/org-collections"
-import { liveQueryStream } from "../data/live-query"
+import { type OrgCollections, orgLive } from "../../../data/collections/org-collections"
+import { liveQueryStream } from "../../../data/live-query"
 
 /**
  * The Alerts › Inbox count: open incidents nobody has acknowledged, over the org's live

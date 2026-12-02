@@ -12,7 +12,7 @@ import {
 	type OnCallSnapshot,
 	scheduleAfterAnswer,
 	scheduleAfterFailure,
-} from "../../../shell/oncall"
+} from "./oncall"
 import { loadInfraSurfaces, loadNamespaces, loadOnCall, loadSources } from "./effects"
 import { ShellMessage, ShellOut } from "./message"
 import {

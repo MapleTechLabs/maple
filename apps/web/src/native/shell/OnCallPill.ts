@@ -8,7 +8,7 @@ import { SidebarMenuButton, SidebarMenuItem } from "@maple/views/kit/Sidebar"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { oncallTabHref } from "../../page/alerts/shared/oncall-schedules"
-import { isPillShown, onCallDetail, onCallLabel, type OnCallStatus } from "../../shell/oncall"
+import { isPillShown, onCallDetail, onCallLabel, type OnCallStatus } from "../root/shell/oncall"
 
 // The sidebar's on-call pill (Effect UI), as `shell/view-sidebar`'s `onCallPill`: one 32px footer row,
 // a status dot and "On call until Mon 09:00" (or a muted "Not on call") linking to the schedules. On the

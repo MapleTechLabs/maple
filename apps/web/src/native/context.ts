@@ -11,7 +11,7 @@ import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
 import type { PageContext, PageViewInputs } from "./page-context"
-import { NavAudience, NavSurface } from "../shell/nav"
+import { NavAudience, NavSurface } from "./root/shell/nav"
 
 /** The shell's infra surfaces (`ShellInfraSurfaces`), `remembered` as `null` when there is none. */
 export const NativeInfraSurfaces = Schema.Struct({

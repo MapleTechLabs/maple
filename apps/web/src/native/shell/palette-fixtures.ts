@@ -1,5 +1,5 @@
-import type { NavAudience } from "../../shell/nav"
-import type { Context } from "../../shell/palette/update"
+import type { NavAudience } from "../root/shell/nav"
+import type { Context } from "../root/shell/palette"
 
 // The command palette's fixtures: what it reads from the shell, and the query typed.
 

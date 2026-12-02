@@ -22,9 +22,9 @@ import {
 	TIMEZONE_STORAGE_KEY,
 } from "../../platform/time-zone"
 import { hrefOf } from "../../route"
-import { alertsInboxCounts } from "../../shell/alerts-inbox"
-import { pinnedDashboardRows } from "../../shell/dashboards-shape"
-import { isAlertsOpenAt } from "../../shell/nav"
+import { alertsInboxCounts } from "./shell/alerts-inbox"
+import { pinnedDashboardRows } from "./shell/dashboards-shape"
+import { isAlertsOpenAt } from "./shell/nav"
 import { navigated, type RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { PageChannels } from "./pages"

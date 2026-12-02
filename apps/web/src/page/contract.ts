@@ -9,8 +9,8 @@ import type { IntegrationFlags } from "../data/infra-surfaces"
 import type { Resources } from "../platform/resources"
 import type { AppRoute, RouteTag } from "../route"
 import type { BreadcrumbEntry } from "../native/breadcrumb"
-import type { NavAudience, NavSurface } from "../shell/nav"
-import type { PageSourceRef } from "../shell/source-link"
+import type { NavAudience, NavSurface } from "../native/root/shell/nav"
+import type { PageSourceRef } from "../native/root/shell/source-link"
 import { ToastType } from "@maple/views/ui/toast"
 
 /** The page contract: every routed page is a Submodel registered once in `registry.ts`. See docs/foldkit-decisions/s8-pages.md. */

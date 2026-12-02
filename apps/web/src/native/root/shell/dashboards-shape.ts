@@ -1,6 +1,6 @@
 import { Array as Arr, Order, Schema, Stream } from "effect"
-import { type OrgCollections, orgLive } from "../data/collections/org-collections"
-import { liveQueryStream } from "../data/live-query"
+import { type OrgCollections, orgLive } from "../../../data/collections/org-collections"
+import { liveQueryStream } from "../../../data/live-query"
 
 /** What the Pinned group reads from a `dashboards` row. */
 export const PinnedDashboardRow = Schema.Struct({

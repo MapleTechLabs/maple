@@ -19,10 +19,10 @@ import {
 } from "../../../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../../platform/clerk"
-import { PinnedDashboardRow } from "../../../shell/dashboards-shape"
-import { type NavAudience, type NavGroup, navGroups, NavSurface } from "../../../shell/nav"
-import { OnCallSnapshot } from "../../../shell/oncall"
-import { Platform } from "../../../shell/palette/shortcuts"
+import { PinnedDashboardRow } from "./dashboards-shape"
+import { type NavAudience, type NavGroup, navGroups, NavSurface } from "./nav"
+import { OnCallSnapshot } from "./oncall"
+import { Platform } from "./shortcuts"
 import { Menu } from "../../shell/menu"
 import { type ShellFlags, Theme } from "./storage"
 
@@ -53,6 +53,10 @@ export const Integrations = Schema.Struct({
 /** The page rail held open as a sheet below `lg`. */
 export const OpenRail = Schema.NullOr(Schema.Literals(["filters", "right"]))
 export type OpenRail = typeof OpenRail.Type
+
+/** The page's filter rail and right rail as sheets below `lg`: their dialog ids. */
+export const FILTER_SHEET_ID = "page-filter-sheet"
+export const RIGHT_SHEET_ID = "page-right-sheet"
 
 export const ShellState = Schema.Struct({
 	/** Desktop rail expanded (`SidebarProvider` `open`). */

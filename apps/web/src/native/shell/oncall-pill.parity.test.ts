@@ -6,7 +6,7 @@
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import type { OnCallStatus } from "../../shell/oncall"
+import type { OnCallStatus } from "../root/shell/oncall"
 import { NO_TIP, OnCallPill, plainTip } from "./OnCallPill"
 
 interface State {

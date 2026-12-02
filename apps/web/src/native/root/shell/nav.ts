@@ -1,7 +1,7 @@
-import { KUBERNETES_ROOT, KUBERNETES_VIEWS } from "../page/infra/kubernetes/views"
+import { KUBERNETES_ROOT, KUBERNETES_VIEWS } from "../../../page/infra/kubernetes/views"
 import { Schema, Array as Arr, String as Str } from "effect"
 import type { IconName } from "@maple/views/ui/icon"
-import { PROVIDERS } from "../page/kit/providers"
+import { PROVIDERS } from "../../../page/kit/providers"
 
 // The sidebar's nav tree and helpers, with generated icon names.
 
@@ -408,3 +408,6 @@ export const partitionSubItems = (
 		matchSubItem(currentPath, sub) !== undefined
 	return { shown: Arr.filter(subItems, keep), hidden: Arr.filter(subItems, (sub) => !keep(sub)) }
 }
+
+/** A sidebar group heading's classes. */
+export const GROUP_LABEL = "h-6 text-muted-foreground"

@@ -11,7 +11,7 @@ import { DashboardWidgetSchema, type InfraSurfaceLiteral } from "@maple/domain/h
 import { ToastType } from "@maple/views/ui/toast"
 import { Schema } from "effect"
 import type { IntegrationFlags } from "../data/infra-surfaces"
-import type { NavAudience, NavSurface } from "../shell/nav"
+import type { NavAudience, NavSurface } from "./root/shell/nav"
 
 /** Root-owned state every page reads; never copied into a page Model. */
 export interface PageContext {

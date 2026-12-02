@@ -18,7 +18,7 @@ import { Array as Arr, Schema, String as Str } from "effect"
 import { suggestOrganizationName } from "../../../../page/onboarding/onboarding-org-name"
 import { ClerkOrganization } from "../../../../platform/clerk"
 import { currentRegion, hasMultipleRegions } from "../../../../platform/region"
-import { createdTargetOf } from "../../../../shell/clerk-org-switcher"
+import { createdTargetOf } from "../../../root/shell/org-switcher"
 import {
 	DitherBackdrop,
 	OnboardingHeaderBand,

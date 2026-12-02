@@ -1,14 +1,10 @@
 import type { V2Source } from "@maple/domain/http/v2"
 import type { PullSourcePlatform } from "@maple/primitives"
 import { Option, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { platformMeta } from "../page/sources/kit/platforms"
-import { sourceHref, toPublicSourceId } from "../page/sources/kit/shared"
-import { AppRoute, hrefOf } from "../route"
-import { linkButton } from "@maple/views/ui/button"
-import { icon } from "@maple/views/ui/icon"
-import { typography } from "@maple/views/ui/typography"
+import * as AsyncData from "@maple/views/data/async-data"
+import { platformMeta } from "../../../page/sources/kit/platforms"
+import { sourceHref, toPublicSourceId } from "../../../page/sources/kit/shared"
+import { AppRoute, hrefOf } from "../../../route"
 
 // The top bar's link from a page to the source its data came from.
 
@@ -72,20 +68,3 @@ export const resolveSourceLink = (
 				source: null,
 			}
 }
-
-/** An outline button with the source's platform icon and name. */
-export const sourceLinkButton = <M>(h: HtmlBuilder<M>, link: SourceLink): Html =>
-	linkButton(
-		h,
-		{
-			size: "sm",
-			variant: "outline",
-			href: link.href,
-			className: "max-w-56",
-			attributes: [h.Title(`Source: ${link.label}`)],
-		},
-		[
-			icon(h, link.source === null ? "ConnectionIcon" : platformMeta(link.source.platform).icon),
-			typography(h, { truncate: true }, [link.label]),
-		],
-	)
