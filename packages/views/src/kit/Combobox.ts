@@ -56,6 +56,8 @@ export const ComboboxProps = Schema.Struct({
 	autoHighlight: Schema.optional(Schema.Boolean),
 	/** `defaultOpen`: read once, at mount. */
 	initialOpen: Schema.optional(Schema.Boolean),
+	/** What a closed single combobox's input reads for its value (a name for a `name::type` value). */
+	selectedLabel: Schema.optional(Schema.String),
 })
 export type ComboboxProps = typeof ComboboxProps.Type
 
@@ -339,7 +341,7 @@ const initialModel = (props: ComboboxProps): ComboboxModel => ({
 	generation: 0,
 	side: "bottom",
 	align: "start",
-	inputValue: props.mode === "single" ? (props.selected[0] ?? "") : "",
+	inputValue: props.mode === "single" ? (props.selectedLabel ?? props.selected[0] ?? "") : "",
 	highlighted: props.autoHighlight === true ? 0 : null,
 })
 
@@ -362,7 +364,10 @@ export const Combobox = ComboboxDef.make({
 			const fields = {
 				highlighted: null,
 				inputValue:
-					inputValue ?? (props.mode === "single" ? (props.selected[0] ?? "") : $.model.inputValue),
+					inputValue ??
+					(props.mode === "single"
+						? (props.selectedLabel ?? props.selected[0] ?? "")
+						: $.model.inputValue),
 			}
 			return next === undefined
 				? $.evolve(fields)
