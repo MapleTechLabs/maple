@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": null,
+	"chosen": null,
+	"live": "pending",
+	"hint": {
+		"connect": "Fix the ID to continue.",
+		"choose": "Create the connection to continue.",
+		"live": "Saved. Leave any time; progress shows on the source page."
+	}
+}

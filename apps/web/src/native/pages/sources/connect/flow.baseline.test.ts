@@ -15,7 +15,18 @@ import type { Model } from "../../../../page/integrations/model"
 import { flowView } from "../../../../page/integrations/view-flow"
 import { foldkitModelOf } from "../../integrations/detail/foldkit-model"
 import { PS_ORGANIZATIONS } from "../../integrations/providers/planetscale-states"
-import { FLOW_STATES, type FlowCase, type PlanetscaleSeed, type ScrapeSeed } from "./flow-states"
+import * as ToggleGroup from "@maple/views/ui/toggle-group"
+import { initConfigure } from "../../../../page/infra-integrations/gcp/integration/gcp-configure"
+import { gcpConnectors } from "../../../../page/infra-integrations/gcp/integration/update-gcp"
+import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
+import { GCP_SCRIPTS } from "../../integrations/providers/gcp-data"
+import {
+	FLOW_STATES,
+	type FlowCase,
+	type GcpSeed,
+	type PlanetscaleSeed,
+	type ScrapeSeed,
+} from "./flow-states"
 
 const idOf = Schema.decodeSync(ScrapeTargetId)
 
@@ -79,10 +90,48 @@ const seededPlanetscale = (model: Model, seed: PlanetscaleSeed): Model => {
 	}
 }
 
+const seededGcp = (model: Model, seed: GcpSeed): Model => {
+	const connectors = gcpConnectors(model)
+	const base = model.gcpCard.configure ?? initConfigure({ _tag: "New" }, connectors, true)
+	const scopeType = seed.scopeType ?? "project"
+	const created = seed.created === true ? (connectors[0] ?? null) : null
+	return {
+		...model,
+		gcpCard: {
+			...model.gcpCard,
+			configure: {
+				...base,
+				scopeType,
+				scopeGroup: ToggleGroup.init({ label: "What should Maple watch?", values: [scopeType] }),
+				scopeId: Field.init(seed.scopeId ?? ""),
+				hostProjectId: Field.init(seed.hostProjectId ?? ""),
+				method: seed.method ?? "script",
+				isCreating: seed.isCreating === true,
+				createError: seed.createError ?? null,
+				...(created !== null && {
+					target: { _tag: "Connection", id: created.id, stage: "apply" },
+					created,
+					scripts: { key: "scripts", data: AsyncData.Success({ data: GCP_SCRIPTS }) },
+					sinkExisted: created.applied_logs_enabled === true,
+				}),
+				...(created !== null &&
+					seed.openedAgoMs !== undefined && {
+						opened: {
+							at: INTEGRATIONS_NOW - seed.openedAgoMs,
+							rerun: false,
+							seen: created.setup_reported_at,
+						},
+					}),
+			},
+		},
+	}
+}
+
 export const foldkitFlowModel = (c: FlowCase): Model => {
 	const model = foldkitModelOf({ integration: c.integration, statuses: c.statuses })
 	const scraped = c.scrape === undefined ? model : seededScrape(model, c.scrape)
-	return c.planetscale === undefined ? scraped : seededPlanetscale(scraped, c.planetscale)
+	const planetscaled = c.planetscale === undefined ? scraped : seededPlanetscale(scraped, c.planetscale)
+	return c.gcp === undefined ? planetscaled : seededGcp(planetscaled, c.gcp)
 }
 
 const context = (c: FlowCase) => ({ hasAddedTarget: c.hasAddedTarget === true })

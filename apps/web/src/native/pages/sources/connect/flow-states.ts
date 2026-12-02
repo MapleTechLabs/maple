@@ -3,7 +3,9 @@
  * second page): states the page cannot be seeded into, because they live in the provider card's own
  * model. The Foldkit baselines draw `page/integrations`' flow view at each, the parity test the card.
  */
-import type { V2PlanetScaleIntegration, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
+import type { V2GcpIntegration, V2PlanetScaleIntegration, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
+import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
+import { GCP_HEALTHY, GCP_WAITING, gcpConnector, gcpStatus } from "../../integrations/providers/gcp-data"
 import { Array as Arr } from "effect"
 import type { FlowStage } from "../../../../page/integrations/flow"
 import type { DataIntegration } from "../../../../route/data-integrations"
@@ -47,6 +49,20 @@ export type PlanetscaleSeed = Readonly<{
 	isSelecting?: boolean
 }>
 
+/** Google Cloud's new-connection wizard: the scope typed, the setup method, the create, its setup. */
+export type GcpSeed = Readonly<{
+	scopeType?: "project" | "folder" | "organization"
+	scopeId?: string
+	hostProjectId?: string
+	method?: "script" | "manual" | "terraform" | "alchemy"
+	isCreating?: boolean
+	createError?: string
+	/** The status's first connection is the one this visit created; its setup read answered. */
+	created?: boolean
+	/** When Go live's setup step opened (ms before the fixture clock). */
+	openedAgoMs?: number
+}>
+
 export type FlowCase = Readonly<{
 	integration: DataIntegration
 	stage: FlowStage
@@ -54,6 +70,7 @@ export type FlowCase = Readonly<{
 	hasAddedTarget?: boolean
 	scrape?: ScrapeSeed
 	planetscale?: PlanetscaleSeed
+	gcp?: GcpSeed
 }>
 
 const scrapeTargets = { ...ALL_ABSENT, scrapeTargets: { ok: TARGETS } }
@@ -231,8 +248,85 @@ const PLANETSCALE_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
 	["planetscale-live-degraded", psCase("live", PS_DEGRADED, {})],
 ]
 
+const MIN = 60_000
+const minutesAgo = (minutes: number) => new Date(INTEGRATIONS_NOW - minutes * MIN).toISOString()
+
+/** Created a minute ago; the script has not reported. */
+const GCP_FRESH = gcpStatus([
+	gcpConnector(1, {
+		created_at: minutesAgo(1),
+		setup_reported_at: null,
+		applied_logs_enabled: null,
+		applied_metrics_enabled: null,
+		last_log_received_at: null,
+		last_metrics_received_at: null,
+	}),
+])
+
+/** Created 40 minutes ago and the script never reported. */
+const GCP_SILENT = gcpStatus([
+	gcpConnector(1, {
+		created_at: minutesAgo(40),
+		setup_reported_at: null,
+		applied_logs_enabled: null,
+		applied_metrics_enabled: null,
+		last_log_received_at: null,
+		last_metrics_received_at: null,
+	}),
+])
+
+const gcpCase = (stage: FlowStage, status: V2GcpIntegration, gcp: GcpSeed): FlowCase => ({
+	integration: "gcp",
+	stage,
+	statuses: { ...ALL_ABSENT, gcp: { ok: status } },
+	gcp,
+})
+
+const PROJECT = { scopeId: "acme-prod" } as const
+const EMPTY = gcpStatus([])
+
+const GCP_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
+	["gcp-project-typed", gcpCase("connect", EMPTY, PROJECT)],
+	["gcp-project-bad", gcpCase("connect", EMPTY, { scopeId: "Acme Prod!" })],
+	["gcp-folder-no-host", gcpCase("connect", EMPTY, { scopeType: "folder", scopeId: "123456789012" })],
+	[
+		"gcp-folder-bad-host",
+		gcpCase("connect", EMPTY, { scopeType: "folder", scopeId: "123456789012", hostProjectId: "X" }),
+	],
+	[
+		"gcp-organization-ready",
+		gcpCase("connect", EMPTY, {
+			scopeType: "organization",
+			scopeId: "998877665544",
+			hostProjectId: "acme-host",
+		}),
+	],
+	["gcp-method-terraform", gcpCase("connect", EMPTY, { ...PROJECT, method: "terraform" })],
+	["gcp-choose-new", gcpCase("choose", EMPTY, PROJECT)],
+	["gcp-choose-creating", gcpCase("choose", EMPTY, { ...PROJECT, isCreating: true })],
+	[
+		"gcp-choose-error",
+		gcpCase("choose", EMPTY, { ...PROJECT, createError: "Maple can't reach project acme-prod." }),
+	],
+	["gcp-connect-created", gcpCase("connect", GCP_FRESH, { ...PROJECT, created: true })],
+	["gcp-choose-created", gcpCase("choose", GCP_FRESH, { ...PROJECT, created: true })],
+	["gcp-live-script", gcpCase("live", GCP_FRESH, { ...PROJECT, created: true, openedAgoMs: MIN })],
+	[
+		"gcp-live-manual",
+		gcpCase("live", GCP_FRESH, { ...PROJECT, method: "manual", created: true, openedAgoMs: MIN }),
+	],
+	[
+		"gcp-live-terraform",
+		gcpCase("live", GCP_FRESH, { ...PROJECT, method: "terraform", created: true, openedAgoMs: MIN }),
+	],
+	["gcp-live-silent", gcpCase("live", GCP_SILENT, { ...PROJECT, created: true, openedAgoMs: 40 * MIN })],
+	["gcp-live-waiting", gcpCase("live", GCP_WAITING, { ...PROJECT, created: true, openedAgoMs: 10 * MIN })],
+	["gcp-live-healthy", gcpCase("live", GCP_HEALTHY, { ...PROJECT, created: true, openedAgoMs: 10 * MIN })],
+]
+
 export const FLOW_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
 	...scrapeStates("prometheus"),
 	...scrapeStates("warpstream"),
 	...PLANETSCALE_STATES,
+	...GCP_STATES,
 ]
