@@ -38,7 +38,7 @@ export const GcpValue = (h: H, value: GcpStepField["value"], copy = true): View.
 		as: "span",
 		className: "max-w-full",
 	}).children(
-		InlineCode(h, { className: "min-w-0 break-all text-xs/5" }).children(value),
+		InlineCode(h, { size: "xs", className: "min-w-0 break-all" }).children(value),
 		CopyButton(h, {
 			key: `value-${value}`,
 			props: { value, label: "value", iconSize: 12, className: "size-6 shrink-0" },
