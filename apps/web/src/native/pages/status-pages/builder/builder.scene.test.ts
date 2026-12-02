@@ -3,7 +3,7 @@
 // What the builder draws, as the Foldkit builder's scene tests read it.
 import { HtmlLocator } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { Effect } from "effect"
+import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {
 	downMonitor,
@@ -77,9 +77,7 @@ describe("status page builder view", () => {
 					const pending = yield* drawn(story.model, [httpMonitor()])
 					pending.expect(role("textbox", { name: "Address" })).toHaveValue("acme-status")
 					pending.expect(text("/s/")).toBeAbsent()
-					const keyed = yield* drawn({ ...story.model, orgKey: { _tag: "Some", value: KEY } }, [
-						httpMonitor(),
-					])
+					const keyed = yield* drawn({ ...story.model, orgKey: Option.some(KEY) }, [httpMonitor()])
 					keyed.expect(text(`/s/${KEY}/acme-status`)).toExist()
 				}),
 			),
