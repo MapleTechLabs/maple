@@ -75,7 +75,7 @@ export type EditorStep =
 	| { readonly _tag: "PickPreset"; readonly preset: StatusPageThemePreset }
 	| { readonly _tag: "ThemeColor"; readonly field: ThemeColorField; readonly value: string }
 	| { readonly _tag: "Publish" }
-	| { readonly _tag: "PreviewState"; readonly state: "live" | "degraded" | "outage" | "maintenance" }
+	| { readonly _tag: "PreviewState"; readonly state: "live" | "operational" | "outage" | "maintenance" }
 	| { readonly _tag: "PreviewWidth"; readonly width: "desktop" | "mobile" }
 
 export type EditorCase = Readonly<{

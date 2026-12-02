@@ -54,6 +54,7 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	/** A page, components, custom domain or config read answered. */
 	ChangedPage: {},
 	ChangedComponents: {},
+	ChangedIncidents: {},
 	ChangedDomain: {},
 	ChangedConfig: {},
 	ClickedRetry: {},
