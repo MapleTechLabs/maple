@@ -12,5 +12,5 @@ export const settingsPageSpec: NativePageSpec<"Settings", SettingsPageProps> = {
 	breadcrumbs: [{ label: "Settings" }],
 }
 
-/** `/settings?tab=`: one instance per org. Registered once every tab is on Effect UI. */
+/** `/settings/<tab>`: one instance per org. */
 export const page = defineNativePage("SettingsPage", SettingsPage, settingsPageSpec)
