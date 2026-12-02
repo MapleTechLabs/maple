@@ -817,6 +817,38 @@ least live Foldkit module it imports), and a native test that renders a Foldkit 
 
 Z3c to Z3f are sized by (d): 623 files, 130k lines. Re-run the survey after each lane to find what became dead.
 
+**Z3a status (2026-12-02, `eui/z3-a`):** 927 Foldkit-importing files are down to 849; 62 files deleted, 14.8k lines out
+(1.9k in), every build and test green.
+
+- (a) deleted: the 12 unreached modules (931 lines).
+- Parity tests no longer render Foldkit. The shell tests' "Foldkit baseline" cases are gone (their `__parity__/*.html`
+  already held the markup). Every live `parityDifference(foldkit, effectUi)` and `foldkitHtml(...)` in a test (466 calls
+  in 80 files) now reads the Foldkit markup it rendered, frozen once into `__parity__/<test>.foldkit.json` beside the test
+  (1,958 renders, keyed by test name and call order): `baselineDifference(effectUi)` and `baselineHtml()` in
+  `@maple/views/parity/baseline`. A changed port still fails against them; a baseline is never re-recorded (the Foldkit
+  view is gone). The three `*.baseline.test.ts` files that only copied Foldkit output into the html snapshots went.
+  `parity/probe.test.ts` still renders both frameworks and goes with `foldkitHtml` in Z3g.
+- Then dead and deleted: the Foldkit destination and silence dialogs and their scene tests, `views/traces/{flamegraph,
+  flamegraph-view,span-tooltip}` (+ test), and `views/ui/{drag-grip,file-input,lane-link,message-scroller,removable-chip,
+  sql-editor}`, `ui/filters/{excluded-empty-hint,pinned-namespace-notice}` (4.7k lines). Nine more only lent types to
+  native code; the types moved into their native twins (`NavShell`, `DetailRail`, `ToneBars`, `PlotBoxChart`,
+  `ActiveFilterChips`, `LogsStreamToolbar`; `RangePreset` and `RangeBucket` into the framework-free
+  `ui/filters/range-distribution`) and the views went (1.5k lines).
+- Labs dropped as covered: `/lab/fleet`, `/lab/search-console`, `/lab/vercel`, `/lab/gcp-connections`,
+  `/lab/integration-features` drew the Foldkit `page/integrations` cards the app no longer shows; `/lab/integrations`
+  draws each of those providers natively (connected and failing), and each card's states are held by
+  `native/pages/integrations/providers/*.parity.test.ts` (1.3k lines).
+- Groups now: (a) 6 files (tests of live code that borrow `foldkit/url`, the patch guard, `lazy-move.browser.test`:
+  all go in Z3c/Z3g), (b) 193 files 31.6k lines, (c) 28 files 5.9k lines (native tests that still import a Foldkit
+  module for data, e.g. `AsyncData`, or the native Calendar's `foldkit/calendar`: Z3c), (d) 622 files 129.7k lines.
+- Left for Z3b: 38 Foldkit lab entries. Ten draw Effect UI content inside a Foldkit `defineLab` program (`sign-in`,
+  `onboarding`, `onboarding-screens`, `empty-states`, `loaders`, `promql-hints`, `nodes`, `verdict`, `service-map-3d`,
+  `service-map-tiles`): they need a plain native mount (`BrowserHost`) in place of `define.ts`. The rest draw Foldkit
+  views with no native lab yet: the shell pieces (`shell`, `ios-app-prompt`, `trial-banners`, `onboarding-checklist`,
+  `index`), `time-range`, `condition-builder`, `query-builder`, `flow`, `timeline`, `anomaly-alerts`, `gcp`,
+  `gcp-connect`, `charts`, `widgets`, `worst-case`, `logs`, `crash`, `data-probe`, the kit galleries (`kit/*`) and the
+  three Foldkit benches. Native entries also import constants from Foldkit lab files (`ANALYST_CLERK` in `shell-frame`).
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
