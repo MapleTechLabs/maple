@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The agent sessions pages on fixture data, for their tests and lab entries: no API, no writes. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Stream } from "effect"
 import { EVALS_NOW_MS, EVALS_WINDOW } from "../../../lab/agent-evals-fixture"
 import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -16,6 +16,22 @@ import {
 	ListAiEvaluators,
 	ResolveAgentWindow,
 } from "../../queries/agent-evals"
+import {
+	type Breakdowns,
+	type Facets,
+	type FacetsArgs,
+	GetAgentFacets,
+	GetAiToolBreakdowns,
+	GetAiToolSeries,
+	GetAiToolTotals,
+	ReadAgentPresence,
+	type SelectionArgs,
+	type SeriesArgs,
+	type ToolSeries,
+	type TotalsResult,
+} from "../../queries/agent-tools"
+import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
+import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { RefreshAgentSessions } from "./Parts"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
@@ -24,6 +40,13 @@ export type Answer<Args, A> = (args: Args) => Effect.Effect<A, LoadFailure>
 export type AgentAnswers = Readonly<{
 	evaluators?: Answer<EvaluatorsArgs, Evaluators> | undefined
 	evaluator?: Answer<EvaluatorArgs, EvaluatorDetail> | undefined
+	toolSeries?: Answer<SeriesArgs, ToolSeries> | undefined
+	toolTotals?: Answer<SelectionArgs, TotalsResult> | undefined
+	toolBreakdowns?: Answer<SelectionArgs, Breakdowns> | undefined
+	facets?: Answer<FacetsArgs, Facets> | undefined
+	presence?: Answer<{ orgId: string }, SignalPresences> | undefined
+	/** The chart chunk and theme colours have loaded; absent keeps them loading. */
+	isChartReady?: boolean | undefined
 }>
 
 const pending = () => Effect.never
@@ -41,6 +64,13 @@ const agentData = (answers: AgentAnswers) =>
 		fixtureWindow,
 		ListAiEvaluators.toLayer(answers.evaluators ?? pending),
 		GetAiEvaluator.toLayer(answers.evaluator ?? pending),
+		GetAiToolSeries.toLayer(answers.toolSeries ?? pending),
+		GetAiToolTotals.toLayer(answers.toolTotals ?? pending),
+		GetAiToolBreakdowns.toLayer(answers.toolBreakdowns ?? pending),
+		GetAgentFacets.toLayer(answers.facets ?? pending),
+		ReadAgentPresence.toLayer(answers.presence ?? pending),
+		LoadChartRuntime.toLayer(() => (answers.isChartReady === true ? Effect.succeed({}) : Effect.never)),
+		ReadThemeColors.toLayer(() => (answers.isChartReady === true ? Stream.make({}) : Stream.never)),
 		RefreshAgentSessions.toLayer(() => Effect.void),
 	)
 
