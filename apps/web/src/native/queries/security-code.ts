@@ -14,7 +14,7 @@ import {
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Record as Rec, type Result, Result as Res, Schema } from "effect"
+import { Array as Arr, Effect, Record as Rec, type Result, Result as Res, Schema } from "effect"
 import {
 	getRun,
 	getSettings,
@@ -25,7 +25,6 @@ import {
 	listRuns,
 	listTargets,
 } from "../../page/security/kit/api"
-import { gateOf } from "../../page/security/kit/format"
 import { cachedRead } from "./define"
 
 /** Targets: a target added invalidates them. */
@@ -194,12 +193,21 @@ const answersOf = <Id extends string, A, E>(
 		),
 	)
 
-/** Each target's findings; a 403 on any target gates them all, else the first failure stands. */
+/**
+ * Each target's findings, and each target whose read failed with its failure: one target failing
+ * leaves the others' findings in place, as the Foldkit page held one slot per target.
+ */
+export const AllSecurityFindings = Schema.Struct({
+	byTarget: Schema.Record(Schema.String, SecurityAuditFindingsResponse),
+	failed: Schema.Record(Schema.String, LoadFailure),
+})
+export type AllSecurityFindings = typeof AllSecurityFindings.Type
+
 export class ListAllSecurityFindings extends Query.Service<ListAllSecurityFindings>()(
 	"maple/SecurityCodeAllFindings",
 	{
 		args: { orgId: Schema.String, targetIds: TargetIds },
-		success: Schema.Record(Schema.String, SecurityAuditFindingsResponse),
+		success: AllSecurityFindings,
 		error: LoadFailure,
 		staleTime: STALE,
 		tags: [SecurityFindingsTag],
@@ -210,23 +218,18 @@ export class ListAllSecurityFindings extends Query.Service<ListAllSecurityFindin
 			findingsRead.fetcher,
 			(one) =>
 				({ orgId, targetIds }) =>
-					Effect.flatMap(
+					Effect.map(
 						settleEach(targetIds, (targetId) => one({ orgId, targetId })),
-						(settled) => {
-							const failures = Arr.flatMap(settled, ([, result]) =>
-								Res.isFailure(result) ? [result.failure] : [],
-							)
-							return Option.match(
-								Option.orElse(
-									Arr.findFirst(failures, (each) => gateOf(each) !== null),
-									() => Arr.head(failures),
+						(settled): AllSecurityFindings => ({
+							byTarget: answersOf(settled),
+							failed: Rec.fromEntries(
+								Arr.flatMap(
+									settled,
+									([id, result]): ReadonlyArray<readonly [string, LoadFailure]> =>
+										Res.isFailure(result) ? [[id, result.failure]] : [],
 								),
-								{
-									onSome: (failure) => Effect.fail(failure),
-									onNone: () => Effect.succeed(answersOf(settled)),
-								},
-							)
-						},
+							),
+						}),
 					),
 		),
 	)

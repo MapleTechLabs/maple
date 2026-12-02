@@ -72,12 +72,32 @@ const fixtureData = (answers: TabsAnswers) => {
 		ListSecurityRuns.toLayer(() => Effect.succeed(runs)),
 		GetSecuritySettings.toLayer(() => Effect.succeed(settingsOf(now))),
 		GithubStatus.toLayer(() => Effect.succeed(githubStatusOf())),
+		// A member's role is refused every target's findings, each on its own read.
 		ListAllSecurityFindings.toLayer(({ targetIds }) =>
-			answers === "member"
-				? Effect.fail(toLoadFailure(new SecurityAuditForbiddenError({ message: "Admins only" })))
-				: Effect.succeed(
-						Rec.fromEntries(Arr.map(targetIds, (id) => [id, findingsOf(now, id)] as const)),
-					),
+			Effect.succeed(
+				answers === "member"
+					? {
+							byTarget: {},
+							failed: Rec.fromEntries(
+								Arr.map(
+									targetIds,
+									(id) =>
+										[
+											id,
+											toLoadFailure(
+												new SecurityAuditForbiddenError({ message: "Admins only" }),
+											),
+										] as const,
+								),
+							),
+						}
+					: {
+							byTarget: Rec.fromEntries(
+								Arr.map(targetIds, (id) => [id, findingsOf(now, id)] as const),
+							),
+							failed: {},
+						},
+			),
 		),
 		ListAllSecurityTargetRuns.toLayer(({ targetIds }) =>
 			Effect.succeed(
