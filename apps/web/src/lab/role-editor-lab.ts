@@ -16,7 +16,7 @@ import {
 	roleList,
 	roleMembers,
 	STATUS_EDITOR,
-} from "../page/settings/roles/test-roles"
+} from "../native/pages/settings/roles/test-roles"
 import type { Resources } from "../platform/resources"
 import { keepLocal } from "./local-commands"
 

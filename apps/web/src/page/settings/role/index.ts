@@ -1,6 +1,6 @@
 import { definePage } from "../../contract"
 import { settingsTabLabels } from "../../../native/pages/settings/page/nav"
-import { rolesHref } from "../roles/roles"
+import { rolesHref } from "../../../native/pages/settings/roles/roles"
 import { Message } from "./message"
 import { Model } from "./model"
 import { init, update } from "./update"

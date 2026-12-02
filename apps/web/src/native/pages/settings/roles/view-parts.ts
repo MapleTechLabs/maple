@@ -15,7 +15,7 @@ import {
 	PERMISSION_TOTAL,
 	permissionCountLabel,
 	type RoleEntry,
-} from "../../../../page/settings/roles/roles"
+} from "./roles"
 
 /** "Built-in" with a lock, or "Custom": the same quiet chip, since neither is a status. */
 export const RoleTypeBadge = <M>(h: Html.H<M>, isBuiltIn: boolean) =>

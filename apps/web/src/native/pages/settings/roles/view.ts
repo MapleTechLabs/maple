@@ -36,7 +36,7 @@ import {
 	type RoleEntry,
 	roleHref,
 	tickedPermissions,
-} from "../../../../page/settings/roles/roles"
+} from "./roles"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { CreateRoleDialog } from "./create-view"
 import {

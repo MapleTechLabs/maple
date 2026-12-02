@@ -51,7 +51,7 @@ import {
 	membersHref,
 	namespacesLabel,
 	type RoleEntry,
-} from "../roles/roles"
+} from "../../../native/pages/settings/roles/roles"
 import { entriesOf } from "./roles-data"
 import { holderLabel, namespaceLimitBadge, roleTextField, roleTypeBadge } from "../roles/view-parts"
 import { Message } from "./message"

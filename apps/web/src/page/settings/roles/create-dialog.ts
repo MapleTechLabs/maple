@@ -23,7 +23,7 @@ import {
 	isValidRoleName,
 	RoleDraft,
 	type RoleEntry,
-} from "./roles"
+} from "../../../native/pages/settings/roles/roles"
 import { roleTextField } from "./view-parts"
 
 // The create-role dialog, one Submodel shared by the Roles tab and the role editor (Duplicate):

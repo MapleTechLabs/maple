@@ -3,7 +3,7 @@ import { RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { AsyncData } from "foldkit"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { builtInEntries, type RoleEntry, roleEntries } from "../roles/roles"
+import { builtInEntries, type RoleEntry, roleEntries } from "../../../native/pages/settings/roles/roles"
 
 export const RoleListData = AsyncData.Schema(RoleListResponse, LoadFailure)
 export const RoleMembersData = AsyncData.Schema(RoleMembersResponse, LoadFailure)

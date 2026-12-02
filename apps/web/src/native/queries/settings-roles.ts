@@ -7,7 +7,7 @@ import { Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { listRoleMembers, listRoles } from "../../page/settings/roles/roles"
+import { listRoleMembers, listRoles } from "../pages/settings/roles/roles"
 
 /** A role was created, changed, deleted or given to someone: the list (and its counts) reads again. */
 export const RolesTag = Query.Tag("orgRoles")

@@ -19,7 +19,7 @@ import {
 	type RoleEntry,
 	roleHref,
 	tickedPermissions,
-} from "../roles/roles"
+} from "../../../native/pages/settings/roles/roles"
 import { entriesOf } from "./roles-data"
 import { canManageRoles } from "./roles-data"
 import { FetchNamespaces, FetchRoleMembers, FetchRoles, FetchSession, SaveRole } from "./command"

@@ -7,7 +7,7 @@ import { meter } from "@maple/views/ui/meter"
 import { personLabel } from "@maple/views/ui/person-avatar"
 import { hstack } from "@maple/views/ui/stack"
 import { typography } from "@maple/views/ui/typography"
-import { hasNamespaceLimit, PERMISSION_TOTAL, permissionCountLabel, type RoleEntry } from "./roles"
+import { hasNamespaceLimit, PERMISSION_TOTAL, permissionCountLabel, type RoleEntry } from "../../../native/pages/settings/roles/roles"
 
 // Pieces the Roles tab, the role editor and the create dialog draw the same way.
 

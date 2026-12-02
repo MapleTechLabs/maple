@@ -6,7 +6,7 @@ import { Command } from "foldkit"
 import { settleTo } from "@maple/views/data/load-failure"
 import { loadServicesFacets } from "../../../data/services-facets-probe"
 import { fetchSessionGrants } from "../../kit/session-grants"
-import { listRoleMembers, listRoles, RoleDraft, updateRole } from "../roles/roles"
+import { listRoleMembers, listRoles, RoleDraft, updateRole } from "../../../native/pages/settings/roles/roles"
 import { Message } from "./message"
 
 export const FetchSession = fetchSessionGrants("FetchRoleEditorSession", Message.CompletedFetchSession)

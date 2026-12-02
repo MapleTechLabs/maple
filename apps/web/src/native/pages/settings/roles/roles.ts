@@ -11,8 +11,8 @@ import {
 import * as Policy from "@maple/domain/policy"
 import type { UserId } from "@maple/primitives"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
-import { MapleInternalApiClient } from "../../../platform/api-clients"
-import { AppRoute, hrefOf } from "../../../route"
+import { MapleInternalApiClient } from "../../../../platform/api-clients"
+import { AppRoute, hrefOf } from "../../../../route"
 
 // The roles the Roles tab, the role editor and the Members page share: one entry per role, built-in
 // roles first, and the reads and writes behind them.
