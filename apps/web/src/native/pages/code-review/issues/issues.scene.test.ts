@@ -7,12 +7,14 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
+import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
 import { Navigate } from "../../../app-requests"
+import { failure } from "../analytics/states"
 import { ANALYTICS, GITHUB, NOW, ORG, WINDOW } from "../fixture-data"
 import { ReviewSheet } from "../sheet/ReviewSheet"
 import { ReviewSheetEvents } from "../sheet/def"
 import { REVIEW } from "../sheet/fixture-data"
-import { entryModel, IssuesMessage as Msg, type Search, WaitIssuesSearchDebounce } from "./def"
+import { entryModel, IssuesMessage as Msg, RefreshIssues, type Search, WaitIssuesSearchDebounce } from "./def"
 import { issuesFixtureProps } from "./fixtures"
 import { IssuesPageNoDeps } from "./IssuesPage"
 import { FINDINGS, MORE_FINDINGS, NO_FINDINGS } from "./states"
@@ -202,6 +204,20 @@ describe("code review issues", () => {
 					s.props((current) => ({ ...current, search: {} }))
 					s.subscription(`issues-url-q:""`, Msg.ChangedUrlQuery({ q: "" }))
 					assert.strictEqual(boxValue(s), "")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a failed list offers Try again, which reads only the list again", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* loadedScene({}, null)
+					s.loadFailed("findings", failure)
+					s.expect(text("Couldn't load issues")).toExist()
+					s.expectMount(NetworkAutoRetry({ retryKey: JSON.stringify(Msg.ClickedRetry()) }))
+					s.click(button("Try again")).expectExact(RefreshIssues)
+					s.resolve(RefreshIssues, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

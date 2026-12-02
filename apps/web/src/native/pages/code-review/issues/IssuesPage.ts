@@ -40,7 +40,6 @@ import {
 	ReadCodeReviewSheetClock,
 } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
-import { RefreshCodeReview } from "../analytics/def"
 import { ALL, CodeReviewFilters, FilterSelect, item } from "../kit/Filters"
 import { breadcrumbsOf, CodeReviewLayout } from "../kit/Layout"
 import { FindingsListSkeleton } from "../kit/ListSkeletons"
@@ -60,6 +59,7 @@ import {
 	MAX_ROWS,
 	PAGE,
 	type Queries,
+	RefreshIssues,
 	type Search,
 	WaitIssuesSearchDebounce,
 } from "./def"
@@ -189,7 +189,7 @@ const navigate = ($: Step, patch: Partial<Search>) => {
 }
 
 const update: Update = {
-	ClickedRetry: ($) => $.run(RefreshCodeReview.make({})),
+	ClickedRetry: ($) => $.run(RefreshIssues.make({})),
 	ClickedClearFilters: ($) =>
 		navigate($, {
 			repo: undefined,
@@ -337,7 +337,7 @@ export const issuesLayers = [
 	GetCodeReviewDetail.layer,
 	ReadCodeReviewSheetClock.layer,
 	ListCodeReviewCiRuns.layer,
-	RefreshCodeReview.layer,
+	RefreshIssues.layer,
 	...reviewSheetLayers,
 ] as const
 

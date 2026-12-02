@@ -12,12 +12,11 @@ import {
 	ResolveCodeReviewWindow,
 } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
-import { RefreshCodeReview } from "../analytics/def"
 import type { Answer } from "../analytics/states"
 import { ANALYTICS, GITHUB, NOW, WINDOW } from "../fixture-data"
 import { RefreshReviewCiRuns, RefreshReviewDetail } from "../sheet/def"
 import { sheetFixtureData } from "../sheet/fixtures"
-import { entryModel, IssuesDef, type IssuesModel, MAX_ROWS, PAGE } from "./def"
+import { entryModel, IssuesDef, type IssuesModel, MAX_ROWS, PAGE, RefreshIssues } from "./def"
 import { issuesImpl } from "./IssuesPage"
 import type { IssuesAnswers } from "./states"
 
@@ -32,7 +31,7 @@ export const issuesFixtureData = (answers: IssuesAnswers) =>
 		ListCodeReviewFindings.toLayer(() => answer(answers.findings)),
 		GetCodeReviewAnalytics.toLayer(() => Effect.succeed(ANALYTICS)),
 		sheetFixtureData(answers.sheet ?? {}),
-		RefreshCodeReview.toLayer(() => Effect.void),
+		RefreshIssues.toLayer(() => Effect.void),
 		RefreshReviewDetail.toLayer(() => Effect.void),
 		RefreshReviewCiRuns.toLayer(() => Effect.void),
 	)

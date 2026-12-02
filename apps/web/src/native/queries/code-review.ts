@@ -154,6 +154,9 @@ export class ListCodeReviewCiRuns extends Query.Service<ListCodeReviewCiRuns>()(
 	static readonly layer = this.toLayer(ciRunsRead.fetcher)
 }
 
+/** The Issues list; its Try again refetches only it. */
+export const CodeReviewFindingsTag = Query.Tag("code-review-findings")
+
 const FindingsArgs = { orgId: Schema.String, query: CodeReviewFindingsQuery }
 type FindingsArgs = Readonly<{ orgId: string; query: CodeReviewFindingsQuery }>
 
@@ -174,7 +177,7 @@ export class ListCodeReviewFindings extends Query.Service<ListCodeReviewFindings
 		success: CodeReviewFindingsResponse,
 		error: LoadFailure,
 		staleTime: "1 minute",
-		tags: [CodeReviewTag],
+		tags: [CodeReviewTag, CodeReviewFindingsTag],
 	},
 ) {
 	static readonly layer = this.toLayer(findingsRead.fetcher)

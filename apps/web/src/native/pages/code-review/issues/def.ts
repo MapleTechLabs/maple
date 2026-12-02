@@ -15,6 +15,7 @@ import { nativePageProps } from "../../../context"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import {
 	type CodeReviewWindow,
+	CodeReviewFindingsTag,
 	GetCodeReviewAnalytics,
 	ListCodeReviewFindings,
 	ResolveCodeReviewWindow,
@@ -73,6 +74,13 @@ export const WaitIssuesSearchDebounce = Command.make(
 			IssuesMessage.ElapsedSearchDebounce({ generation }),
 		),
 )
+
+/** Try again: only the list refetches. */
+export class RefreshIssues extends Command.Service<RefreshIssues>()("codeReview/RefreshIssues", {
+	invalidates: () => [CodeReviewFindingsTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
 
 export const IssuesModel = Schema.Struct({
 	/** Rows asked for: Load more adds a page, up to `MAX_ROWS`; a filter change starts over. */
