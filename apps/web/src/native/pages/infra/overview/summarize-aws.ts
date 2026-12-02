@@ -2,9 +2,9 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr } from "effect"
 import { AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { countLabel } from "@maple/ui/lib/format"
-import type { FleetRead } from "../../infra-integrations/aws/data"
-import { type ResourceView, resourceViews, summaryOf } from "../../infra-integrations/aws/derive"
-import type { Finding, SourceSummary } from "./model"
+import type { FleetRead } from "../../../../page/infra-integrations/aws/data"
+import { type ResourceView, resourceViews, summaryOf } from "../../../../page/infra-integrations/aws/derive"
+import type { Finding, SourceSummary } from "./sources"
 
 // The /infra/aws page's health, as the overview's row and findings.
 

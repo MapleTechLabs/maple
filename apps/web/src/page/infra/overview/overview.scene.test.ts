@@ -14,7 +14,7 @@ import {
 	withViewInputs,
 } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
-import { summarizeVercel } from "./summaries"
+import { summarizeVercel } from "../../../native/pages/infra/overview/summaries"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { PageContext } from "../../contract"
 import * as Frame from "../../kit/time-frame"

@@ -10,7 +10,7 @@ import {
 	summarizeRailway,
 	summarizeVercel,
 	summarizeSupabase,
-} from "./summaries"
+} from "../../../native/pages/infra/overview/summaries"
 import { getCloudflareZones } from "@maple/web-data/warehouse/cloudflare-infra"
 import { getAwsInfraFleet } from "@maple/web-data/warehouse/aws-infra"
 import { getGcpInfraFleet } from "@maple/web-data/warehouse/gcp-infra"
@@ -27,7 +27,7 @@ import { settleTo } from "@maple/views/data/load-failure"
 import { TimeWindow } from "../../../data/time-range"
 import { Message } from "./message"
 import { SourceId, type SourceReading } from "./model"
-import { summarizeAws } from "./summarize-aws"
+import { summarizeAws } from "../../../native/pages/infra/overview/summarize-aws"
 
 // One read per source.
 

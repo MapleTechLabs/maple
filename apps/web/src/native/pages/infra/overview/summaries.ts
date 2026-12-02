@@ -24,14 +24,14 @@ import {
 	gcpWorkloadName,
 	gcpWorkloadTone,
 	type GcpFleetService,
-} from "../../infra-integrations/gcp/tabs"
-import type { ContainerScopeCounts } from "../kit/container-scopes"
-import { HOST_LIST_LIMIT, countHostScopes, hostPeak } from "../kit/host-scopes"
+} from "../../../../page/infra-integrations/gcp/tabs"
+import type { ContainerScopeCounts } from "../../../../page/infra/kit/container-scopes"
+import { HOST_LIST_LIMIT, countHostScopes, hostPeak } from "../../../../page/infra/kit/host-scopes"
 import type { ListHostsResponse } from "@maple/domain/http"
-import { lagTone, utilizationTone } from "../../infra-integrations/planetscale/metrics"
+import { lagTone, utilizationTone } from "../../../../page/infra-integrations/planetscale/metrics"
 import { formatLag, formatStoragePercent } from "@maple/views/charts/planetscale-metric-series"
-import { railwayInScope } from "../../infra-integrations/railway/railway-scope"
-import type { Tone } from "../../kit/severity-tokens"
+import { railwayInScope } from "../../../../page/infra-integrations/railway/railway-scope"
+import type { Tone } from "../../../../page/kit/severity-tokens"
 import { replaceWith } from "@maple/strings"
 
 type HostRow = ListHostsResponse["data"][number]

@@ -136,9 +136,9 @@ export type OverviewAnswers = Readonly<{
 }>
 
 const ok = <A>(value: A) => ({ ok: value })
-const okAll = (
-	readings: Readonly<Partial<Record<SourceId, SourceReading>>>,
-): Readonly<Partial<Record<SourceId, Answer<SourceReading>>>> => Rec.map(readings, ok)
+const okAll = <K extends SourceId>(
+	readings: Readonly<Record<K, SourceReading>>,
+): Readonly<Record<K, Answer<SourceReading>>> => Rec.map(readings, ok)
 
 const LOADED = { presence: ok(PRESENT), sources: okAll(READINGS) } satisfies OverviewAnswers
 

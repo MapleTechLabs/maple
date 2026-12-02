@@ -1,8 +1,8 @@
-import { gcpWorkloadSearch } from "../../infra-integrations/gcp/tabs"
-import { resourceSearch } from "../../infra-integrations/aws/derive"
-import { AppRoute, hrefOf } from "../../../route"
-import type { TimeSearch } from "../../kit/view-tabs"
-import type { FindingTarget, SourceId } from "./model"
+import { gcpWorkloadSearch } from "../../../../page/infra-integrations/gcp/tabs"
+import { resourceSearch } from "../../../../page/infra-integrations/aws/derive"
+import { AppRoute, hrefOf } from "../../../../route"
+import type { TimeSearch } from "../../../../page/kit/view-tabs"
+import type { FindingTarget, SourceId } from "./sources"
 
 export const findingHref = (target: FindingTarget, time: TimeSearch): string => {
 	switch (target.kind) {
