@@ -1,7 +1,7 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain"
 import { BillingCustomer } from "@maple/domain/http"
-import { Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
+import { Option, Record as Rec, Schema, Array as Arr } from "effect"
 import { UrlRequest } from "foldkit/navigation"
 import { fromString as urlFromString } from "foldkit/url"
 import { assert, describe, expect, test, vi } from "vitest"
@@ -70,14 +70,11 @@ describe("root navigation", () => {
 		expect(popped.model.route).toEqual(AppRoute.Services({ search: {} }))
 	})
 
-	test("a new zone preference becomes the page context: the open page re-resolves under it", () => {
+	// Native pages read the zone from the page context the root hands them; no page re-resolves here.
+	test("a new zone preference becomes the page context, and the same zone again changes nothing", () => {
 		const entered = settle(base(AppRoute.AgentSessionTools({ search: {} }))).model
 		const zoned = update(entered, Message.ChangedTimeZonePreference({ timeZone: "Asia/Tokyo" }))
 		expect(zoned.model.timeZone).toBe("Asia/Tokyo")
-		const resolve = Arr.filter(commandsOf(zoned), ({ args }) =>
-			Str.includes("Asia/Tokyo")(JSON.stringify(args)),
-		)
-		expect(resolve).toHaveLength(1)
 		expect(
 			update(zoned.model, Message.ChangedTimeZonePreference({ timeZone: "Asia/Tokyo" })).commands ?? [],
 		).toEqual([])
