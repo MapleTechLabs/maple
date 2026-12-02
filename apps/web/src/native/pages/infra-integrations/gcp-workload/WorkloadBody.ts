@@ -15,7 +15,7 @@ import { gcpExplorerWhere } from "../../../../page/infra-integrations/gcp/invent
 import { gcpWorkloadName, gcpWorkloadNoun } from "../../../../page/infra-integrations/gcp/tabs"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { type ChartsContext, CorrelationStrips, type TimeSearch, WorkloadCharts } from "./Charts"
-import type { WorkloadMessage } from "./def"
+import { WorkloadMessage as Msg, type WorkloadMessage } from "./def"
 import type { PageData } from "./derive"
 import { AppWaitCallout, TopQueries } from "./Sql"
 import { LoadingGrid, TraceGapCallout } from "./view"
@@ -98,6 +98,8 @@ export const WorkloadBody = (h: H, inputs: BodyInputs, onRetry: WorkloadMessage)
 							unavailableReason: data.unavailableReason,
 							traced: sql.traced,
 							showAll: inputs.showAllQueries,
+							onStatement: (queryHash) => Msg.ClickedStatement({ queryHash }),
+							onShowAll: Msg.ClickedShowAllQueries(),
 							peekHash: inputs.peekHash,
 						}),
 				h.section.class("space-y-3").children(

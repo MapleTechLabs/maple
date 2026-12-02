@@ -57,10 +57,10 @@ export const appP95Tone = (db: number | null, app: number | undefined): string =
 export const lockTone = (share: number): string =>
 	share >= LOCK_CRIT ? TONE_TEXT.crit : share >= LOCK_WARN ? TONE_TEXT.warn : "text-muted-foreground"
 
-const head = (h: H, label: string, width: string, align?: "right", hidden?: string) =>
+const head = <M>(h: Html.H<M>, label: string, width: string, align?: "right", hidden?: string) =>
 	ColumnHead(h, { label, width, align, hidden })
 
-const callers = (h: H, traced: GcpTracedStatement | undefined) => {
+const callers = <M>(h: Html.H<M>, traced: GcpTracedStatement | undefined) => {
 	if (traced === undefined) return h.div.class(cn(SUB, TONE_TEXT.warn)).children("not traced")
 	const more = traced.serviceCount - traced.services.length
 	return h.div
@@ -68,7 +68,13 @@ const callers = (h: H, traced: GcpTracedStatement | undefined) => {
 		.children("called by ", Arr.join(traced.services, " · "), more > 0 ? ` +${more}` : null)
 }
 
-const statementRow = (h: H, row: GcpStatement, traced: GcpTracedStatement | undefined, isPeeked: boolean) => {
+const statementRow = <M>(
+	h: Html.H<M>,
+	row: GcpStatement,
+	traced: GcpTracedStatement | undefined,
+	isPeeked: boolean,
+	onStatement: (queryHash: string) => M,
+) => {
 	const rowsPerCall = row.calls > 0 ? row.rows / row.calls : undefined
 	const db = row.p95LatencyMillis
 	const app = traced?.appP95Ms
@@ -81,7 +87,7 @@ const statementRow = (h: H, row: GcpStatement, traced: GcpTracedStatement | unde
 		),
 	})
 		.attr("aria-current", isPeeked ? "true" : undefined)
-		.on("click", Message.ClickedStatement({ queryHash: row.queryHash }))
+		.on("click", onStatement(row.queryHash))
 		.children(
 			h.div
 				.class(cn(STATEMENT, "space-y-0.5"))
@@ -125,10 +131,12 @@ const statementRow = (h: H, row: GcpStatement, traced: GcpTracedStatement | unde
 		)
 }
 
-const notice = (h: H, text: string) =>
+const notice = <M>(h: Html.H<M>, text: string) =>
 	EmptyMessage(h, { dashed: true, fill: "faint", size: "xs", className: "px-3 py-4" }).children(text)
 
-export type TopQueriesInputs = Readonly<{
+export type TopQueriesInputs<M> = Readonly<{
+	onStatement: (queryHash: string) => M
+	onShowAll: M
 	/** The statements read: answered (refreshing or not), failed, or neither while it loads. */
 	read: Readonly<{ isLoaded: boolean; isWaiting: boolean; failure: LoadFailure | null }>
 	rows: ReadonlyArray<GcpStatement>
@@ -139,7 +147,7 @@ export type TopQueriesInputs = Readonly<{
 	peekHash: string | undefined
 }>
 
-export const TopQueries = (h: H, inputs: TopQueriesInputs) => {
+export const TopQueries = <M>(h: Html.H<M>, inputs: TopQueriesInputs<M>) => {
 	const body = (isWaiting: boolean) => {
 		const { rows } = inputs
 		if (inputs.unavailableReason !== null) return notice(h, inputs.unavailableReason)
@@ -160,7 +168,13 @@ export const TopQueries = (h: H, inputs: TopQueriesInputs) => {
 			],
 			[
 				...Arr.map(shown, (row) =>
-					statementRow(h, row, inputs.traced.get(row.queryHash), row.queryHash === inputs.peekHash),
+					statementRow(
+						h,
+						row,
+						inputs.traced.get(row.queryHash),
+						row.queryHash === inputs.peekHash,
+						inputs.onStatement,
+					),
 				),
 				HStack(h, {
 					gap: "4",
@@ -174,7 +188,7 @@ export const TopQueries = (h: H, inputs: TopQueriesInputs) => {
 					),
 					rows.length > SHOWN
 						? TextLinkButton(h, { className: "shrink-0" })
-								.on("click", Message.ClickedShowAllQueries())
+								.on("click", inputs.onShowAll)
 								.children(inputs.showAll ? "Show fewer" : `Show all ${rows.length}`)
 						: null,
 				),
