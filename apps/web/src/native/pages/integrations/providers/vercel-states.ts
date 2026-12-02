@@ -53,7 +53,8 @@ const PROJECTS = [
 
 export const ACME_TEAM = { id: "team_acme", slug: "acme", name: "Acme", plan: "pro" }
 
-const status = (fields: Partial<StatusEncoded>): VercelIntegrationStatus =>
+/** A connected status: three drains live on four projects, with `fields` over it. */
+export const vercelStatus = (fields: Partial<StatusEncoded>): VercelIntegrationStatus =>
 	Schema.decodeSync(VercelIntegrationStatus)({
 		...Schema.encodeSync(VercelIntegrationStatus)(ABSENT.vercel),
 		connected: true,
@@ -74,10 +75,10 @@ const status = (fields: Partial<StatusEncoded>): VercelIntegrationStatus =>
 	})
 
 /** Healthy: three drains live on every project, synced five minutes ago. */
-export const VERCEL_CONNECTED = status({})
+export const VERCEL_CONNECTED = vercelStatus({})
 
 /** Connected a minute ago: nothing synced, no projects listed, drains not checked yet. */
-export const VERCEL_FIRST_SYNC = status({
+export const VERCEL_FIRST_SYNC = vercelStatus({
 	connectedAt: INTEGRATIONS_NOW - 60_000,
 	lastSuccessAt: null,
 	projects: [],
@@ -92,7 +93,7 @@ export const VERCEL_FIRST_SYNC = status({
 })
 
 /** Two of four projects picked, a quarter of logs and traces, Speed Insights on; no plan read. */
-export const VERCEL_SOME = status({
+export const VERCEL_SOME = vercelStatus({
 	team: { id: "team_acme", slug: "acme", name: "Acme" },
 	projectScope: "some",
 	projectIds: ["prj_web", "prj_api"],
@@ -113,7 +114,7 @@ export const VERCEL_SOME = status({
 })
 
 /** Every drain problem at once: failing, refused (no id), disabled, deleted, and one never made. */
-export const VERCEL_ISSUES = status({
+export const VERCEL_ISSUES = vercelStatus({
 	speedInsightsEnabled: true,
 	webAnalyticsEnabled: true,
 	auditLogEnabled: true,
@@ -131,7 +132,7 @@ export const VERCEL_ISSUES = status({
 	},
 })
 
-export const VERCEL_REJECTED = status({ authFailed: true })
+export const VERCEL_REJECTED = vercelStatus({ authFailed: true })
 
 export const team = (id: string, name: string, plan: string | null): VercelTeam =>
 	Schema.decodeSync(VercelTeam)({ id, slug: name.toLowerCase(), name, plan })
