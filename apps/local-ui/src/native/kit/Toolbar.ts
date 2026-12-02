@@ -8,6 +8,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
 import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
 import { RefreshButton as KitRefreshButton } from "@maple/views/kit/RefreshButton"
+import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
@@ -96,3 +97,25 @@ export const TimeRangeSelect = <M>(h: Html.H<M>, value: string, onChange: (next:
 			.attr("aria-label", "Time range")
 			.on("change", ({ value: next }) => onChange(next)),
 	)
+
+/** The toolbar's search box, at the toolbar's control size. */
+export const ToolbarSearch = <M>(
+	h: Html.H<M>,
+	options: Readonly<{
+		id: string
+		value: string
+		placeholder: string
+		onInput: (value: string) => M
+		onClear: M
+		className?: string
+	}>,
+) =>
+	SearchInput(h, {
+		id: options.id,
+		size: "default",
+		value: options.value,
+		placeholder: options.placeholder,
+		onInput: options.onInput,
+		onClear: options.onClear,
+		className: cn("max-w-sm", options.className),
+	})
