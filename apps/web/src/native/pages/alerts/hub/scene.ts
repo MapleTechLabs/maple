@@ -1,0 +1,179 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The alerts hub in an HtmlScene on fixture reads, for its scene tests. */
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { Locator, Story } from "@effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Effect, Result, type Scope } from "effect"
+import { NOW, ORG } from "../../../../page/kit/alert-test-rows"
+import type { HubModel } from "./def"
+import { hubFixtureProps, hubSeed } from "./fixtures"
+import { HubPageNoDeps } from "./HubPage"
+import { HubMessage as Msg } from "./messages"
+import type { Answer, HubAnswers } from "./states"
+import { ReadHubClock } from "./writes"
+
+/** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
+export const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+
+/** The innermost elements whose text contains `value`, or matches it. */
+export const text = (value: string | RegExp) =>
+	typeof value === "string"
+		? Locator.text(value)
+		: Locator.make(`text ${String(value)}`, (root) => {
+				const matches = (node: typeof root) => value.test(Locator.textOf(node))
+				return Arr.filter(
+					Locator.elements(root),
+					(node) => matches(node) && !Arr.some(Locator.elements(node).slice(1), matches),
+				)
+			})
+export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
+export const heading = (name: string | RegExp) => HtmlLocator.role("heading", { name })
+export const menuitem = (name: string | RegExp) => HtmlLocator.role("menuitem", { name })
+export const inside = Locator.inside
+
+export type Given = HubAnswers &
+	Readonly<{
+		/** Model fields over the seed the answers imply. */
+		model?: Partial<HubModel>
+		/** Self-hosted: no session to read, every permission held. */
+		isSelfHosted?: boolean
+	}>
+
+type Name =
+	| "rules"
+	| "incidents"
+	| "states"
+	| "destinations"
+	| "grants"
+	| "deliveries"
+	| "routingDeliveries"
+	| "monitors"
+	| "namespaces"
+	| "slos"
+	| "chains"
+	| "schedules"
+	| "members"
+	| "silences"
+	| "windows"
+
+const NAMES: ReadonlyArray<Name> = [
+	"rules",
+	"incidents",
+	"states",
+	"destinations",
+	"grants",
+	"deliveries",
+	"routingDeliveries",
+	"monitors",
+	"namespaces",
+	"slos",
+	"chains",
+	"schedules",
+	"members",
+	"silences",
+	"windows",
+]
+
+const failureOf = (answer: Answer<unknown>) =>
+	answer !== undefined && "failed" in answer ? toLoadFailure(new globalThis.Error(answer.failed)) : null
+
+const valueOf = <A>(answer: Answer<A>): A | undefined =>
+	answer !== undefined && "ok" in answer ? answer.ok : undefined
+
+type Seeded = Readonly<{
+	queryInfo: ReadonlyArray<{ readonly name: string; readonly args: unknown }>
+}>
+
+/** What `options` gives each enabled query: a value, a failure, or nothing (it stays pending). */
+const seedOf = (s: Seeded, options: Given) => {
+	const live = <A>(rows: ReadonlyArray<A> | undefined) =>
+		rows !== undefined
+			? { _tag: "Rows" as const, rows }
+			: options.isSyncFailed === true
+				? { _tag: "Unavailable" as const }
+				: undefined
+	const schedules = valueOf(options.schedules)
+	const values: Partial<Record<Name, unknown>> = {
+		rules: live(options.rules),
+		incidents: live(options.incidents),
+		states: options.states,
+		destinations: options.destinations,
+		grants: options.isSelfHosted === true ? undefined : options.grants,
+		deliveries: valueOf(options.deliveries),
+		routingDeliveries: valueOf(options.routingDeliveries),
+		monitors: valueOf(options.monitors),
+		namespaces: valueOf(options.namespaces),
+		slos: valueOf(options.slos),
+		chains: valueOf(options.chains),
+		schedules: schedules === undefined ? undefined : { schedules, readAtMs: NOW },
+		members: options.members,
+		silences: valueOf(options.silences),
+		windows: valueOf(options.windows),
+	}
+	const failed: Partial<Record<Name, Answer<unknown>>> = {
+		deliveries: options.deliveries,
+		routingDeliveries: options.routingDeliveries,
+		monitors: options.monitors,
+		namespaces: options.namespaces,
+		slos: options.slos,
+		chains: options.chains,
+		schedules: options.schedules,
+		silences: options.silences,
+		windows: options.windows,
+	}
+	const enabled = (name: string) =>
+		Arr.some(s.queryInfo, (info) => info.name === name && info.args !== undefined)
+	const given = Object.fromEntries(
+		Arr.filter(Object.entries(values), ([name, value]) => value !== undefined && enabled(name)),
+	)
+	const rest = Arr.filter(NAMES, (name) => enabled(name) && !(name in given))
+	return {
+		model: { ...hubSeed(options), ...options.model },
+		given,
+		failures: Arr.filterMap(rest, (name) => {
+			const failure = failureOf(failed[name])
+			return failure === null ? Result.failVoid : Result.succeed([name, failure] as const)
+		}),
+		pending: Arr.filter(rest, (name) => failureOf(failed[name]) === null),
+	}
+}
+
+const propsOf = (options: Given) => {
+	const props = hubFixtureProps(ORG, options)
+	return options.isSelfHosted === true ? { ...props, context: { ...props.context, requiresSession: false } } : props
+}
+
+/** The hub drawn on the answers' reads, its clock read at `NOW`; a read left unanswered stays pending. */
+export const given = (options: Given) =>
+	Effect.gen(function* () {
+		const s = yield* HtmlScene.make(HubPageNoDeps, propsOf(options))
+		const seed = seedOf(s, options)
+		s.given(seed.model, seed.given)
+		Arr.forEach(seed.failures, ([name, failure]) => {
+			if (name !== "rules" && name !== "incidents" && name !== "states" && name !== "destinations")
+				s.loadFailed(name, failure)
+		})
+		Arr.forEach(seed.pending, (name) => {
+			s.keepPending(name)
+		})
+		return s
+	})
+
+/** The hub's update on the answers' reads, without a DOM: for what a message sends. */
+export const story = (options: Given) =>
+	Effect.gen(function* () {
+		const s = yield* Story.make(HubPageNoDeps, propsOf(options))
+		s.expectExact(ReadHubClock).resolve(ReadHubClock, Msg.TickedClock({ nowMs: NOW }))
+		const seed = seedOf(s, options)
+		s.given(seed.model, seed.given)
+		Arr.forEach(seed.failures, ([name, failure]) => {
+			if (name !== "rules" && name !== "incidents" && name !== "states" && name !== "destinations")
+				s.loadFailed(name, failure)
+		})
+		Arr.forEach(seed.pending, (name) => {
+			s.keepPending(name)
+		})
+		return s
+	})
