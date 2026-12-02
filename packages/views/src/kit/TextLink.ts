@@ -18,13 +18,18 @@ export type TextLinkLook = Readonly<{
 	className?: string | undefined
 	/** A signal colour over the tone: `debug` for a link into trace data. */
 	accent?: "debug" | undefined
+	/** Underlined in the accent colour, for a link inside prose (a markdown note, a list cell). */
+	isUnderlined?: boolean | undefined
 }>
+
+const UNDERLINED = "inline underline decoration-primary-a3 hover:decoration-primary active:decoration-primary"
 
 const classOf = (options: TextLinkLook) =>
 	textLinkClass(
 		options.tone,
 		options.isMono,
 		cn(
+			options.isUnderlined === true && UNDERLINED,
 			options.className,
 			options.accent === "debug" && "text-severity-debug",
 			options.weight === "semibold" && "font-semibold",

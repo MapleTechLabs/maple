@@ -287,8 +287,7 @@ const listCell = <M>(h: Html.H<M>, column: Column, index: number, row: Row) => {
 						),
 						isMono: true,
 						weight: "normal",
-						className:
-							"inline underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
+						isUnderlined: true,
 					})
 						.attr("target", "_blank")
 						.children(shortId(value, "trace"))

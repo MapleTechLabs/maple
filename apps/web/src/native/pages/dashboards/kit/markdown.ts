@@ -52,8 +52,7 @@ const inlineToken = <M>(h: Html.H<M>, segment: string): ReadonlyArray<View.Conte
 					TextLink(h, {
 						href: safeHref,
 						weight: "normal",
-						className:
-							"inline underline decoration-primary-a3 hover:decoration-primary active:decoration-primary",
+						isUnderlined: true,
 					})
 						.attrs({ target: "_blank", rel: "noreferrer" })
 						.children(label),
