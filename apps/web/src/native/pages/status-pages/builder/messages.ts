@@ -102,7 +102,7 @@ export const ComputeBuilderOrgKey = Command.make(
 /** The pause after an edit before the preview is asked for again. */
 export const WaitBuilderPreview = Command.make(
 	"statusPageBuilder/WaitPreview",
-	{ args: { generation: Schema.Number } },
+	{ args: { generation: Schema.Number }, mode: "switch" },
 	({ generation }) =>
 		Effect.as(
 			Effect.sleep(Duration.millis(PREVIEW_DEBOUNCE_MS)),
@@ -227,6 +227,7 @@ export class TrackBuilderMonitorCreated extends Command.Service<TrackBuilderMoni
 /** Focus back on a control once the list redraws (a moved row's grip, the refused address). */
 export class FocusBuilderField extends Command.Service<FocusBuilderField>()("statusPageBuilder/Focus", {
 	args: { id: Schema.String },
+	mode: "switch",
 }) {
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.sync(() => {
