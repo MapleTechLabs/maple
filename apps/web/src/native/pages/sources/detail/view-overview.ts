@@ -213,9 +213,8 @@ const RulesSummary = (h: H, inputs: OverviewInputs) => {
 					ConfigRow(h, "Resource attributes", [
 						h.div.class("space-y-1 font-mono text-xs").children(
 							...Arr.map(source.resource_attributes, (attribute) =>
-								h.div
+								HStack(h, { wrap: true, align: "stretch", className: "gap-x-3" })
 									.key(attribute.key)
-									.class("flex flex-wrap gap-x-3")
 									.children(
 										h.span
 											.class("break-all")
