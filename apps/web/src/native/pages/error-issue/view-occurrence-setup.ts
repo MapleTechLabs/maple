@@ -16,7 +16,7 @@ import {
 	type MissingContext,
 	missingContextItems,
 	missingContextLine,
-} from "../../../page/errors/kit/context-setup-prompt"
+} from "./context-setup-prompt"
 import type { IssueMessage } from "./messages"
 import { occurrenceColumnsOf } from "./view-tables"
 import type { View } from "@effect/ui"

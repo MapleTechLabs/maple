@@ -16,8 +16,6 @@
 		"apps/web/src/page/dashboards/list/view-list.ts": 2,
 		"apps/web/src/page/dashboards/view/picker.ts": 1,
 		"apps/web/src/page/dashboards/widget/view-query.ts": 2,
-		"apps/web/src/page/errors/issue/view-activity.ts": 2,
-		"apps/web/src/page/errors/kit/state-chip.ts": 2,
 		"apps/web/src/page/infra-integrations/gcp/integration/view-gcp-setup-methods.ts": 1,
 		"apps/web/src/page/infra-integrations/supabase/project/view-callers.ts": 2,
 		"apps/web/src/page/integrations/view-chat.ts": 1,

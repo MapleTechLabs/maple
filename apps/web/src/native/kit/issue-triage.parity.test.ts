@@ -2,12 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The pickers' triggers, readouts and quick-pick are held to the HTML their Foldkit originals
 // (`page/errors/kit/pickers`, `quick-pick`) drew before they were removed (`__parity__/triage-*.html`);
-// the severity dot and investigation chip to their live Foldkit originals.
+// the severity dot to its live Foldkit original, the investigation chip to the HTML its original drew
+// (`__parity__/triage-investigation-*.html`).
 import type { IssueSeverity, WorkflowState } from "@maple/domain/http"
 import { componentHtml, effectUiHtml, parityDifference } from "@maple/views/parity/render"
 import { Layer } from "effect"
 import { describe, expect, it } from "vitest"
-import { investigationChip } from "../../page/errors/kit/state-chip"
 import { severityDot } from "../../page/kit/issue-severity"
 import {
 	InvestigationChip,
@@ -58,12 +58,11 @@ describe("issue triage kit parity", () => {
 		["failed", null, true],
 	] as const)("investigation chip %s (%s, compact %s)", async (status, confidence, compact) => {
 		const investigation = { id: "inv_1", status, confidence }
-		expect(
-			await parityDifference(
-				(h) => investigationChip(h, investigation, { compact, onOpen: null }),
-				(h) => InvestigationChip(h, investigation, { compact, onOpen: null }),
-			),
-		).toBeNull()
+		await expect(
+			await effectUiHtml((h) => InvestigationChip(h, investigation, { compact, onOpen: null })),
+		).toMatchFileSnapshot(
+			`__parity__/triage-investigation-${status}-${confidence ?? "none"}-${compact}.html`,
+		)
 	})
 })
 
