@@ -1,6 +1,6 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import { Schema } from "effect"
-import { defineTaggedUnion } from "foldkit/schema"
+import { defineTaggedUnion } from "@maple/views/data/tagged-union"
 import {
 	withAddedSection,
 	withAddedTab,
