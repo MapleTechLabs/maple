@@ -14,7 +14,7 @@ import {
 	traceTitle,
 } from "@maple/views/ui/trace"
 import { dotLoader } from "./dot-loader"
-import { toolActivity, toolIcon, toolLabel } from "./tool-metadata"
+import { toolActivity, toolIcon, toolLabel } from "../../../../native/pages/investigations/conversation/tool-metadata"
 import {
 	extractOutputText,
 	extractStructuredData,

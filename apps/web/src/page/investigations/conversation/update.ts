@@ -14,7 +14,7 @@ import { transcriptMarkdown } from "../../../native/pages/investigations/convers
 import { initMinimap, updateMinimap } from "./kit/turn-minimap"
 import { TextPart } from "../../../native/pages/investigations/conversation/ui-message"
 import { isHighlighterReady } from "@maple/views/lib/highlight"
-import { highlight, highlightedFences, highlightKey } from "./kit/code-highlight"
+import { highlight, highlightedFences, highlightKey } from "../../../native/pages/investigations/conversation/code-highlight"
 import {
 	AbortTurn,
 	CopyCode,

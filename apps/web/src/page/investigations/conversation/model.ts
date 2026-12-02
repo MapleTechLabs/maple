@@ -5,7 +5,7 @@ import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Dialog from "@maple/views/ui/dialog"
-import { HighlightedCode } from "./kit/code-highlight"
+import { HighlightedCode } from "../../../native/pages/investigations/conversation/code-highlight"
 import { MinimapState } from "./kit/turn-minimap"
 import { ChatStatus, UIMessage } from "../../../native/pages/investigations/conversation/ui-message"
 
