@@ -121,7 +121,7 @@ export const ABSENT = {
 	}),
 	github: Schema.decodeSync(GithubIntegrationStatus)({
 		connected: false,
-		state: "disconnected",
+		state: "not_connected",
 		accountLogin: null,
 		accountType: null,
 		repositorySelection: null,
