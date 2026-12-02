@@ -51,7 +51,8 @@ import {
 	readOnlyReason,
 	SnapshotBanner,
 } from "./view-header"
-import { DashboardRow, ListSectionHeader, ListSkeleton, type RowContext } from "./view-rows"
+import { ListSectionHeader } from "../kit/list-parts"
+import { DashboardRow, ListSkeleton, type RowContext } from "./view-rows"
 import { rowMenuEntries, Toolbar } from "./view-toolbar"
 import {
 	CreateDashboard,

@@ -12,7 +12,6 @@ import { LockedControl } from "@maple/views/kit/LockedControl"
 import { Menu } from "@maple/views/kit/Menu"
 import { type MenuEntry, MenuView } from "@maple/views/kit/MenuView"
 import { isPopupMounted, isPopupOpen } from "@maple/views/kit/presence"
-import { SearchInput } from "@maple/views/kit/SearchInput"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -21,6 +20,7 @@ import { Array as Arr } from "effect"
 import { DASHBOARD_SORT_OPTIONS, type DashboardSortOption } from "../../../../page/dashboards/kit/summary"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
 import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
+import { ToolbarSearch } from "../kit/list-parts"
 import { isFilteringOf, type Scope, type Search, scopeOf, tagsOf } from "./data"
 import { ListMessage } from "./messages"
 
@@ -198,14 +198,12 @@ export const Toolbar = (h: H, inputs: ToolbarInputs) =>
 			className: "shrink-0",
 		}),
 		trailing: [
-			SearchInput(h, {
+			ToolbarSearch(h, {
 				id: "dashboards-search",
-				size: "sm",
-				className: cn("max-w-sm", "w-full min-w-0 sm:w-70"),
+				draft: inputs.searchDraft,
 				placeholder: "Search dashboards…",
-				value: inputs.searchDraft,
+				className: "w-full min-w-0 sm:w-70",
 				onInput: (value) => ListMessage.ChangedSearchDraft({ value }),
-				onClear: ListMessage.ChangedSearchDraft({ value: "" }),
 			}),
 			TagFilter(h, inputs.search, inputs.allTags),
 			SortMenu(h, inputs.sort),

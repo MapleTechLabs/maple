@@ -5,12 +5,10 @@ import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { Html } from "@effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "@maple/views/kit/RowFocus"
 import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
-import { FillRule } from "@maple/views/kit/Rule"
 import { Skeleton, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -27,28 +25,6 @@ type H = Html.H<ListMessage>
 export const DashboardsFocusedRow = Html.ref("DashboardsFocusedRow", "div")
 
 export const rowMenuIdOf = (id: string): string => `dashboard-row-menu-${id}`
-
-/** Heading, count, rule, note. */
-export const ListSectionHeader = <M>(
-	h: Html.H<M>,
-	options: Readonly<{ title: string; count: number; accent?: boolean; note?: string; className?: string }>,
-) =>
-	h.div
-		.class(cn("flex items-center gap-2 pb-2", options.className))
-		.children(
-			Eyebrow(h, { variant: "label", as: "h3" }, [options.title]),
-			h.span
-				.class(
-					cn(
-						typographyClass({ size: "2xs", mono: true }),
-						options.accent === true ? "text-primary" : "text-muted-foreground",
-					),
-				)
-				.children(String(options.count)),
-			FillRule(h),
-			options.note !== undefined &&
-				Typography(h, { size: "2xs", tone: "muted" }).children(options.note),
-		)
 
 export type RowContext = Readonly<{
 	nowMs: number
