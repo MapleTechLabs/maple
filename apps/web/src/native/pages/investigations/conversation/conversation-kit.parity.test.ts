@@ -1,13 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-// The chat's view pieces, each held to the Foldkit original it replaces.
+// The chat's view pieces, each held to the HTML of the Foldkit original it replaced.
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { dotLoader } from "../../../../page/investigations/conversation/kit/dot-loader"
-import { codeBlock } from "../../../../page/investigations/conversation/kit/view-code"
-import { composer, failureNotice } from "../../../../page/investigations/conversation/kit/view-composer"
 import { highlight, highlightKey } from "./code-highlight"
-import { held, nulls, pair } from "./parity-pairs"
+import { held, nulls, rendered } from "./parity-pairs"
 import { CodeBlock } from "./view-code"
 import { Composer, type ComposerOptions, FailureNotice } from "./view-composer"
 import { DotLoader } from "./view-dot-loader"
@@ -24,25 +21,19 @@ describe("chat kit parity", () => {
 	it("draws the dot loader, labelled and not", async () => {
 		const options = [{}, { label: "Thinking", color: "red", className: "size-4" }] as const
 		expect(
-			await held("dot-loader", 
-				Arr.map(options, (option) =>
-					pair(
-						(h) => dotLoader(h, option),
-						(h) => DotLoader(h, option),
-					),
-				),
+			await held(
+				"dot-loader",
+				Arr.map(options, (option) => rendered((h) => DotLoader(h, option))),
 			),
 		).toEqual(nulls(2))
 	})
 
 	it("draws a code block, plain and highlighted", async () => {
 		expect(
-			await held("code-block", 
+			await held(
+				"code-block",
 				Arr.map([false, true], (highlighted) =>
-					pair(
-						(h) => codeBlock(h, codeHost(highlighted), CODE, "ts"),
-						(h) => CodeBlock(h, codeHost(highlighted), CODE, "ts"),
-					),
+					rendered((h) => CodeBlock(h, codeHost(highlighted), CODE, "ts")),
 				),
 			),
 		).toEqual(nulls(2))
@@ -66,11 +57,7 @@ describe("chat kit parity", () => {
 				{ ...base, status: "submitted" as const },
 				{ ...base, status: "error" as const, isDisabled: true },
 			],
-			(options) =>
-				pair(
-					(h) => composer(h, options),
-					(h) => Composer(h, options),
-				),
+			(options) => rendered((h) => Composer(h, options)),
 		)
 		const notices = Arr.map(
 			[
@@ -82,11 +69,7 @@ describe("chat kit parity", () => {
 					truncateTitle: "Message not sent: offline",
 				},
 			],
-			(options) =>
-				pair(
-					(h) => failureNotice(h, options),
-					(h) => FailureNotice(h, options),
-				),
+			(options) => rendered((h) => FailureNotice(h, options)),
 		)
 		expect(await held("composer", [...composers, ...notices])).toEqual(nulls(6))
 	})

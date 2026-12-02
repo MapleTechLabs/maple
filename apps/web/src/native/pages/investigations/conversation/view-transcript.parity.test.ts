@@ -2,17 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { parseMarkdown } from "@foldkit/markdown/vite"
 import { Array as Arr } from "effect"
-import { Mount } from "foldkit"
 import { describe, expect, it } from "vitest"
-import {
-	MountMessageScroller as FoldkitScroller,
-	MountJumpToMessage as FoldkitJump,
-} from "../../../../page/investigations/conversation/kit/scroller"
-import { MountTurnMinimap as FoldkitMinimap } from "../../../../page/investigations/conversation/kit/turn-minimap-mount"
-import { MountRunningClock as FoldkitClock } from "../../../../page/investigations/conversation/kit/view-tool"
-import { transcript } from "../../../../page/investigations/conversation/kit/view-transcript"
 import { FIXTURE_ANSWER, FIXTURE_THREAD, THREAD_START_MS } from "./fixture-thread"
-import { held, nulls, pair } from "./parity-pairs"
+import { held, nulls, rendered } from "./parity-pairs"
 import { initMinimap, type MinimapState } from "./turn-minimap"
 import type { UIMessage } from "./ui-message"
 import { Transcript } from "./view-transcript"
@@ -81,52 +73,23 @@ const shared = (variant: Variant) => ({
 describe("transcript parity", () => {
 	it("draws a thread in each state", async () => {
 		expect(
-			await held("transcript", 
+			await held(
+				"transcript",
 				Arr.map(VARIANTS, (variant) =>
-					pair(
-						(h) =>
-							transcript(
-								h,
-								{
-									...shared(variant),
-									clockMount: Mount.mapMessage(FoldkitClock(), () => ({ clock: true })),
-									copies: {},
-									onCopy: (id, message) => ({ id, message }),
-									scrollerMount: Mount.mapMessage(
-										FoldkitScroller({ focusMessageId: null }),
-										() => ({ s: 1 }),
-									),
-									minimapMount: Mount.mapMessage(FoldkitMinimap(), (message) => ({
-										message,
-									})),
-									...(variant.fallback && { fallback: h.p([], ["Report"]) }),
-									...(variant.jump !== null && {
-										jump: {
-											messageId: variant.jump,
-											mount: Mount.mapMessage(
-												FoldkitJump({ messageId: variant.jump }),
-												() => ({ j: 1 }),
-											),
-										},
-									}),
-								},
-								variant.messages,
-								() => h.p([], ["Empty"]),
-							),
-						(h) =>
-							Transcript(
-								h,
-								{
-									...shared(variant),
-									hasClock: true,
-									focusMessageId: null,
-									onMinimap: (event) => ({ event }),
-									...(variant.fallback && { fallback: h.p("Report") }),
-									...(variant.jump !== null && { jumpMessageId: variant.jump }),
-								},
-								variant.messages,
-								() => h.p("Empty"),
-							),
+					rendered((h) =>
+						Transcript(
+							h,
+							{
+								...shared(variant),
+								hasClock: true,
+								focusMessageId: null,
+								onMinimap: (event) => ({ event }),
+								...(variant.fallback && { fallback: h.p("Report") }),
+								...(variant.jump !== null && { jumpMessageId: variant.jump }),
+							},
+							variant.messages,
+							() => h.p("Empty"),
+						),
 					),
 				),
 			),
