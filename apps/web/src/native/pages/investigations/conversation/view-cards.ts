@@ -1,0 +1,184 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { encodeJson } from "@maple/views/data/request-key"
+import { humanize } from "../humanize"
+import { EMPTY_VALUE } from "@maple/ui/lib/format"
+import { TONE_TEXT } from "@maple/ui/lib/tone"
+import { cn } from "@maple/ui/lib/utils"
+import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import type { IconName } from "@maple/views/kit/Icon"
+import { toolLabel } from "./tool-metadata"
+import { inputRecord } from "./tool-output"
+import { DashboardSummary } from "./view-approval"
+import type { Html } from "@effect/ui/html"
+import { Button } from "@maple/views/kit/Button"
+import { Icon } from "@maple/views/kit/Icon"
+import { Item, ItemContent, ItemMedia, ItemTitle } from "@maple/views/kit/Item"
+import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"
+import { HStack } from "@maple/views/kit/Stack"
+import { TextLinkButton } from "@maple/views/kit/TextLink"
+import { Timestamp } from "@maple/views/kit/Timestamp"
+import { Typography } from "@maple/views/kit/Typography"
+
+const encodePrettyJsonOption = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown, { space: 2 }))
+
+const stringify = (input: unknown): string =>
+	Option.getOrElse(encodePrettyJsonOption(input), () => String(input))
+
+type Formatted =
+	| { readonly kind: "scalar"; readonly text: string }
+	| { readonly kind: "time"; readonly instant: string }
+	| { readonly kind: "blob"; readonly chars: number }
+
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
+/** Zone-less tool arguments are UTC instants; `new Date` would read them as browser-local. */
+export const asUtcInstant = (iso: string): string => (/(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`)
+
+/** An argument key for display: `RuleId`, `rule_id` and `ruleId` all read "Rule id". */
+const argumentLabel = (key: string): string => {
+	const words = Arr.map(
+		Arr.filter(Str.split(/[-_\s]+/)(Str.replace(/([a-z\d])([A-Z])/g, "$1 $2")(key)), Boolean),
+		(word) => Str.toLowerCase(word),
+	)
+	const sentence = Arr.join(words, " ")
+	return Str.toUpperCase(Str.slice(0, 1)(sentence)) + Str.slice(1)(sentence)
+}
+
+const formatValue = (value: unknown): Formatted => {
+	if (value === null || value === undefined) return { kind: "scalar", text: EMPTY_VALUE }
+	if (typeof value === "boolean") return { kind: "scalar", text: value ? "true" : "false" }
+	if (typeof value === "number") return { kind: "scalar", text: String(value) }
+	if (typeof value === "string" && ISO_TIMESTAMP.test(value))
+		return { kind: "time", instant: asUtcInstant(value) }
+	const text = typeof value === "string" ? value : encodeJson(value)
+	return text.length > 200 ? { kind: "blob", chars: text.length } : { kind: "scalar", text }
+}
+
+const RAW_CLASS =
+	"max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-surface-sunken p-2 font-mono text-2xs leading-snug"
+
+const approvalSummary = <M>(h: Html.H<M>, input: unknown, timeZone: string) =>
+	Option.match(inputRecord(input), {
+		onNone: () => h.pre.class(RAW_CLASS).children(stringify(input)),
+		onSome: (record) => {
+			const entries = Arr.filter(
+				Rec.toEntries(record),
+				([, value]) => value !== undefined && value !== null && value !== "",
+			)
+			if (entries.length === 0)
+				return Typography(h, { size: "xs", tone: "muted", as: "div" }).children("No input fields")
+			return KeyValueList(h, { layout: "grid", className: "gap-x-2 gap-y-1" }).children(
+				Arr.map(entries, ([key, value]) => {
+					const formatted = formatValue(value)
+					const label = argumentLabel(key)
+					return KeyValue(h, { label, labelContent: h.span.class("font-prose").children(label) }, [
+						formatted.kind === "scalar"
+							? Typography(h, { weight: "medium" }).children(formatted.text)
+							: formatted.kind === "time"
+								? Timestamp(h, {
+										value: formatted.instant,
+										timeZone,
+										withYear: true,
+										className: "font-medium",
+									})
+								: Typography(h, { tone: "muted", className: "italic" }).children(
+										"JSON · ",
+										String(formatted.chars),
+										" chars",
+									),
+					])
+				}),
+			)
+		},
+	})
+
+/** "Update Alert Rule" reads "Update alert rule"; acronyms like "SQL" keep their case. */
+const sentenceCase = (label: string): string =>
+	Arr.join(
+		Arr.map(Str.split(" ")(label), (word, index) =>
+			index > 0 && /^[A-Z][a-z]+$/.test(word) ? Str.toLowerCase(word) : word,
+		),
+		" ",
+	)
+
+export type ApprovalCardOptions<M> = Readonly<{
+	toolName: string
+	input: unknown
+	timeZone: string
+	resolved: "applied" | "denied" | undefined
+	isRawOpen: boolean
+	isDeciding: boolean
+	onToggleRaw: M
+	onApprove: M
+	onDeny: M
+}>
+
+export const ApprovalCard = <M>(h: Html.H<M>, options: ApprovalCardOptions<M>) =>
+	h.div
+		.class("overflow-hidden rounded-md border border-severity-warn-a4 bg-severity-warn-a1 text-xs")
+		.children(
+			Item(h, { size: "xs", variant: "flush", className: "gap-2 px-3" }).children(
+				ItemMedia(h, { variant: "icon" }).children(
+					Icon(h, "CircleWarningIcon", { className: cn("size-3.5", TONE_TEXT.warn) }),
+				),
+				ItemContent(h).children(
+					ItemTitle(h).children(
+						h.span
+							.class("font-prose")
+							.children("Approval required: ", sentenceCase(toolLabel(options.toolName))),
+					),
+				),
+			),
+			h.div.class("border-t border-severity-warn-a3 bg-surface-well p-3").children(
+				DashboardSummary(h, options.toolName, options.input) ??
+					approvalSummary(h, options.input, options.timeZone),
+				TextLinkButton(h, { tone: "muted", size: "ui", weight: "medium", className: "mt-3 gap-1.5" })
+					.on("click", options.onToggleRaw)
+					.children(
+						Icon(h, options.isRawOpen ? "ChevronDownIcon" : "ChevronRightIcon"),
+						options.isRawOpen ? "Hide raw input" : "Show raw input",
+					),
+				options.isRawOpen
+					? [h.pre.class(cn("mt-2", RAW_CLASS)).children(stringify(options.input))]
+					: [],
+				options.resolved === "applied"
+					? HStack(h, {
+							gap: "1.5",
+							align: "center",
+							className: "mt-3 font-medium text-severity-info",
+						}).children(Icon(h, "CircleCheckIcon", { className: "size-3.5 shrink-0" }), "Applied")
+					: options.resolved === "denied"
+						? HStack(h, {
+								gap: "1.5",
+								align: "center",
+								className: "mt-3 font-medium text-muted-foreground",
+							}).children(
+								Icon(h, "CircleXmarkIcon", { className: "size-3.5 shrink-0" }),
+								"Denied",
+							)
+						: HStack(h, { gap: "2", align: "stretch", className: "mt-3" }).children(
+								Button(h, { size: "sm", isLoading: options.isDeciding }, ["Approve"]).on(
+									"click",
+									options.onApprove,
+								),
+								Button(h, { size: "sm", variant: "ghost", isDisabled: options.isDeciding }, [
+									"Deny",
+								]).on("click", options.onDeny),
+							),
+			),
+		)
+
+type AgentPresentation = Readonly<{ label: string; activity: string; icon: IconName }>
+
+const AGENTS = new Map<string, AgentPresentation>([
+	["explore", { label: "Explore", activity: "Exploring", icon: "MagnifierIcon" }],
+	["investigation-planner", { label: "Planner", activity: "Planning", icon: "CompassIcon" }],
+	["investigation-validator", { label: "Validator", activity: "Validating", icon: "ShieldIcon" }],
+])
+
+/** `agentPresentation`: a sub-agent's label and look. */
+export const agentPresentation = (agent: string): AgentPresentation =>
+	AGENTS.get(agent) ??
+	(Str.startsWith("hypothesis-")(agent)
+		? { label: "Hypothesis", activity: "Testing", icon: "CompassIcon" }
+		: { label: humanize(agent), activity: "Working", icon: "FaceRobotIcon" })
