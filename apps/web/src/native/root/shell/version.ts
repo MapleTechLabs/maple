@@ -106,38 +106,41 @@ export const probeStaleBuild = (
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : typeof error === "string" ? error : "unknown"
 
-const staleSignals: Stream.Stream<StaleSignal> = Stream.mergeAll(
-	[
-		// Vite reports every failed dynamic import (and its CSS/dep preloads) here.
-		Stream.map(
-			Stream.fromEventListener<VitePreloadErrorEvent>(window, "vite:preloadError"),
-			(event): StaleSignal => ({ trigger: "chunk_load", detail: errorMessage(event.payload) }),
-		),
-		Stream.filterMap(
-			Stream.fromEventListener<PromiseRejectionEvent>(window, "unhandledrejection"),
-			(event) =>
-				isChunkLoadError(event.reason)
-					? Result.succeed<StaleSignal>({
-							trigger: "chunk_load",
-							detail: errorMessage(event.reason),
-						})
-					: Result.fail(undefined),
-		),
-		Stream.callback<StaleSignal>((queue) =>
-			Effect.acquireRelease(
-				Effect.sync(() =>
-					onUndecodableRow((row) => {
-						Queue.offerUnsafe(queue, {
-							trigger: "undecodable_row",
-							detail: `${row.collection} ${row.rowId}: ${row.message}`,
-						})
-					}),
-				),
-				(unsubscribe) => Effect.sync(unsubscribe),
+// Suspended: `window` is read on subscribe, so importing this needs no DOM.
+const staleSignals: Stream.Stream<StaleSignal> = Stream.suspend(() =>
+	Stream.mergeAll(
+		[
+			// Vite reports every failed dynamic import (and its CSS/dep preloads) here.
+			Stream.map(
+				Stream.fromEventListener<VitePreloadErrorEvent>(window, "vite:preloadError"),
+				(event): StaleSignal => ({ trigger: "chunk_load", detail: errorMessage(event.payload) }),
 			),
-		),
-	],
-	{ concurrency: "unbounded" },
+			Stream.filterMap(
+				Stream.fromEventListener<PromiseRejectionEvent>(window, "unhandledrejection"),
+				(event) =>
+					isChunkLoadError(event.reason)
+						? Result.succeed<StaleSignal>({
+								trigger: "chunk_load",
+								detail: errorMessage(event.reason),
+							})
+						: Result.fail(undefined),
+			),
+			Stream.callback<StaleSignal>((queue) =>
+				Effect.acquireRelease(
+					Effect.sync(() =>
+						onUndecodableRow((row) => {
+							Queue.offerUnsafe(queue, {
+								trigger: "undecodable_row",
+								detail: `${row.collection} ${row.rowId}: ${row.message}`,
+							})
+						}),
+					),
+					(unsubscribe) => Effect.sync(unsubscribe),
+				),
+			),
+		],
+		{ concurrency: "unbounded" },
+	),
 )
 
 const reloadPage = Effect.sync(() => window.location.reload())
