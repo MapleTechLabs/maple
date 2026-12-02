@@ -248,7 +248,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/oncall",
 		title: "On-call schedules",
 		description:
-			"The On-call tab empty and populated, the inbox's who-is-on-call strip (the schedule form is `/lab/schedule-form`), the week calendar with overrides and a DST week, the override dialog and its delete confirmation, the chain dialog with people and schedules, and an incident timeline with pages (`?state=`).",
+			"The On-call tab empty and populated, the inbox's who-is-on-call strip and the chain dialog with people and schedules (`?state=`); a schedule's page is `/lab/schedule`, its form `/lab/schedule-form`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/schedule",
+		title: "On-call schedule page",
+		description:
+			"The on-call schedule page (Effect UI) inside the real shell: loaded, loading, a DST week, a participant who left, nobody on call, four weeks, failed shift and override reads, the override dialog and its missing-person error, the delete confirm, the calendar feed on, just made and asking to replace, a member without the right, and an unknown schedule (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
