@@ -11,6 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Badge } from "@maple/views/kit/Display"
 import * as Field from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
+import { Input } from "@maple/views/kit/Input"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Option, Schema, String as Str } from "effect"
@@ -94,12 +95,13 @@ export const TokenFields = (h: H, configure: VercelConfigure) => {
 	return VStack(h, { gap: "4" }).children(
 		Field.Field(h, { className: "items-stretch gap-2", state }).children(
 			Field.FieldLabel(h, { ids, state }).children("Vercel access token"),
-			Field.FieldInput(h, { ids, state })
+			// The plain input, as the Foldkit card draws it: labelled, not described.
+			Input(h, { id: ids.control, type: "password", fieldState: state })
 				.attrs({
-					type: "password",
 					autocomplete: "off",
 					spellcheck: "false",
 					placeholder: "Paste a token",
+					"aria-labelledby": ids.label,
 					"aria-invalid": hasError ? "true" : undefined,
 				})
 				.value(configure.token.value)
