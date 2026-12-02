@@ -15,10 +15,7 @@ describe("cloudflare lab", () => {
 	})
 
 	test("a zone dimension change keeps the fixture breakdown and asks the warehouse nothing", () => {
-		const zone = update(
-			update(opened().model, Message.ClickedLabPage({ page: "worker" })).model,
-			Message.ClickedLabPage({ page: "zone" }),
-		).model
+		const zone = update(opened().model, Message.ClickedLabPage({ page: "zone" })).model
 		const next = update(
 			zone,
 			Message.GotZoneMessage({ message: Zone.Message.ClickedDimension({ dimension: "country" }) }),

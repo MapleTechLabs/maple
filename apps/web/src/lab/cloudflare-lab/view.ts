@@ -1,7 +1,5 @@
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import type * as Worker from "../../page/infra-integrations/cloudflare/worker/model"
-import { workerPage } from "../../page/infra-integrations/cloudflare/worker/view"
 import type * as Zone from "../../page/infra-integrations/cloudflare/zone/model"
 import { zonePage } from "../../page/infra-integrations/cloudflare/zone/view"
 import type * as Shell from "../../shell"
@@ -15,30 +13,14 @@ const zoneView = Submodel.defineView<Zone.Model, Zone.Message, Readonly<{ timeZo
 	(model, inputs, h) => zonePage(h, model, inputs.timeZone, { isTimed: false, hasFilters: false }),
 )
 
-const workerView = Submodel.defineView<Worker.Model, Worker.Message, Readonly<{ timeZone: string }>>(
-	(model, inputs, h) => workerPage(h, model, inputs.timeZone, false),
-)
-
-export const view = (model: Model, h: H): Html => {
-	switch (model.page) {
-		case "zone":
-			return h.submodel({
-				slotId: "cloudflare-lab-zone",
-				model: model.zone,
-				view: zoneView,
-				viewInputs: { timeZone: model.timeZone },
-				toParentMessage: (message) => Message.GotZoneMessage({ message }),
-			})
-		default:
-			return h.submodel({
-				slotId: "cloudflare-lab-worker",
-				model: model.worker,
-				view: workerView,
-				viewInputs: { timeZone: model.timeZone },
-				toParentMessage: (message) => Message.GotWorkerMessage({ message }),
-			})
-	}
-}
+export const view = (model: Model, h: H): Html =>
+	h.submodel({
+		slotId: "cloudflare-lab-zone",
+		model: model.zone,
+		view: zoneView,
+		viewInputs: { timeZone: model.timeZone },
+		toParentMessage: (message) => Message.GotZoneMessage({ message }),
+	})
 
 /** The floating "Lab page" pivot, before the shell in `#app`. */
 export const toolbar = (model: Model, h: H): Html =>
@@ -60,12 +42,8 @@ export const toolbar = (model: Model, h: H): Html =>
 		],
 	)
 
-export const breadcrumbs = (model: Model): ReadonlyArray<Shell.BreadcrumbEntry> => [
+export const breadcrumbs = (_model: Model): ReadonlyArray<Shell.BreadcrumbEntry> => [
 	{ label: "Infrastructure" },
 	{ label: "Cloudflare" },
-	...(model.page === "zone"
-		? [{ label: "maple.dev" }]
-		: model.page === "worker"
-			? [{ label: "maple-api" }]
-			: []),
+	{ label: "maple.dev" },
 ]

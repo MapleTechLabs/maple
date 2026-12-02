@@ -7,11 +7,6 @@ import {
 import {
 	DEMO_NOW,
 	MAKI_ACCOUNT_ID,
-	MAKI_DURABLE_OBJECTS,
-	MAKI_QUEUES,
-	MAKI_WORKERS,
-	MAPLE_API_DETAIL,
-	MAPLE_API_RELEASES,
 	MAPLE_DEV_CACHE,
 	MAPLE_DEV_PATHS,
 	MAPLE_DEV_ROW,
@@ -22,7 +17,6 @@ import { AsyncData, type Command } from "foldkit"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { PageContext } from "../../page/contract"
 import type { Resources } from "../../platform/resources"
-import type { Model as WorkerModel } from "../../page/infra-integrations/cloudflare/worker/model"
 import type { Model as ZoneModel } from "../../page/infra-integrations/cloudflare/zone/model"
 
 // The Cloudflare fixture as the Cloudflare pages' slots: a copy of production data.
@@ -74,18 +68,6 @@ const ZONE_STATUS = new CloudflareIntegrationStatus({
 	workers: null,
 })
 
-const WORKER_STATUS = new CloudflareIntegrationStatus({
-	connected: true,
-	accountId: MAKI_ACCOUNT_ID,
-	accountName: ACCOUNT_NAME,
-	connectedByUserId: null,
-	scope: "analytics",
-	analyticsCapable: true,
-	accounts: [],
-	zones: [],
-	workers: null,
-})
-
 /** The rail's DNS: 4.4M queries, 4 names that only NXDOMAIN. */
 const MAPLE_DEV_DNS = {
 	buckets: [{ bucket: "2026-10-14 00:00:00", responseCode: "NOERROR", queries: 4_400_000 }],
@@ -115,20 +97,6 @@ export const pinZone = (model: ZoneModel): ZoneModel => ({
 	security: loaded({ buckets: [], top: [], ignoredFilters: [] }),
 	zones: loaded([MAPLE_DEV_ROW]),
 	breakdown: loaded(MAPLE_DEV_PATHS),
-})
-
-/** The Worker page's reads: maple-api's rollup, outcomes and releases. */
-export const pinWorker = (model: WorkerModel): WorkerModel => ({
-	...model,
-	// Deploys snap to 30-minute buckets from 00:00; a 48h window is what buckets so.
-	window: { startTime: WINDOW.startTime, endTime: "2026-10-16 00:00:00" },
-	nowMs: DEMO_NOW,
-	status: loaded(WORKER_STATUS),
-	usage: { key: null, data: AsyncData.Idle() },
-	detail: loaded(MAPLE_API_DETAIL),
-	workers: loaded(MAKI_WORKERS),
-	platform: loaded({ queues: MAKI_QUEUES, durableObjects: MAKI_DURABLE_OBJECTS }),
-	releases: loaded(Arr.map(MAPLE_API_RELEASES, (release) => ({ ...release, serviceName: "maple-api" }))),
 })
 
 /** The pages' own UI Commands (charts, popovers, focus, Reload's spin), without their warehouse and API reads. */
