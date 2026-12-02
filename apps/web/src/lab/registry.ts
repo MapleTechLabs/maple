@@ -1000,7 +1000,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-devices",
 		title: "Security devices",
 		description:
-			"Security > Devices over Fleet fixtures: a Premium and a Free fleet, not connected, first sync, token rejected, sync error, all clear, forbidden, error and loading. Pick one with ?state=.",
+			"Security > Devices (Effect UI) inside the real shell over Fleet fixtures: a Premium and a Free fleet, two sources, not connected, first sync, token rejected, sync error, all clear (and stale), forbidden, error and loading. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},

@@ -51,14 +51,20 @@ const FailingDevices = (h: H, policy: DevicePolicyFinding) =>
 				.attr("aria-label", `Devices failing ${policy.name}`)
 				.children(
 					...Arr.map(policy.failingDevices, (device) =>
-						h.li.key(device.id).children(
-							Typography(h, { size: "xs" }).children(
-								TextLink(h, { href: device.url }).attrs(EXTERNAL).children(device.name),
-								...(device.platform === null
-									? []
-									: [Typography(h, { tone: "muted" }).children(` ${platformLabel(device.platform)}`)]),
+						h.li
+							.key(device.id)
+							.children(
+								Typography(h, { size: "xs" }).children(
+									TextLink(h, { href: device.url }).attrs(EXTERNAL).children(device.name),
+									...(device.platform === null
+										? []
+										: [
+												Typography(h, { tone: "muted" }).children(
+													` ${platformLabel(device.platform)}`,
+												),
+											]),
+								),
 							),
-						),
 					),
 				)
 

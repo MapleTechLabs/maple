@@ -77,7 +77,11 @@ const connectedBody = (
 		(source) => source.syncedAt === null && !source.authFailed && source.error === null,
 	)
 	if (!Arr.some(sources, (source) => source.syncedAt !== null))
-		return [SourceLines(h, sources, clock), ...notices, ...(waiting.length > 0 ? [FirstSyncPending(h)] : [])]
+		return [
+			SourceLines(h, sources, clock),
+			...notices,
+			...(waiting.length > 0 ? [FirstSyncPending(h)] : []),
+		]
 	return [
 		...notices,
 		...Arr.map(waiting, (source) => PendingNotice(h, source)),

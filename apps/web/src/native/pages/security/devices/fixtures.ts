@@ -1,11 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Devices page on fixture data, for its tests and lab entries: no API. */
-import {
-	type DevicesResponse,
-	IntegrationsForbiddenError,
-	IntegrationsPersistenceError,
-} from "@maple/domain/http"
+import { DevicesResponse, IntegrationsForbiddenError, IntegrationsPersistenceError } from "@maple/domain/http"
 import { Component } from "@effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
@@ -27,7 +23,7 @@ import { DevicesPageNoDeps } from "./DevicesPage"
 import { RetryDevices } from "./messages"
 
 /** The findings read's answer; `null` never answers (still loading). */
-export type DevicesFixture = Effect.Effect<typeof DevicesResponse.Type, LoadFailure> | null
+export type DevicesFixture = Effect.Effect<DevicesResponse, LoadFailure> | null
 
 const fixtureData = (devices: DevicesFixture) =>
 	Layer.mergeAll(
@@ -44,7 +40,7 @@ export const devicesFixtureLayer = (devices: DevicesFixture) =>
 export const devicesIslandFixturePage = (devices: DevicesFixture) =>
 	DevicesPageNoDeps.pipe(Component.provide([fixtureData(devices), ...appRequestsLayer]))
 
-const ok = (devices: typeof DevicesResponse.Type): DevicesFixture => Effect.succeed(devices)
+const ok = (devices: DevicesResponse): DevicesFixture => Effect.succeed(devices)
 const now = SECURITY_NOW_MS
 
 /** Each state the page draws, as the lab and the baselines name it. */
@@ -62,6 +58,9 @@ export const DEVICES_STATES: ReadonlyArray<readonly [string, DevicesFixture]> = 
 		"forbidden",
 		Effect.fail(toLoadFailure(new IntegrationsForbiddenError({ message: "Missing security:manage" }))),
 	],
-	["error", Effect.fail(toLoadFailure(new IntegrationsPersistenceError({ message: "Database unavailable" })))],
+	[
+		"error",
+		Effect.fail(toLoadFailure(new IntegrationsPersistenceError({ message: "Database unavailable" }))),
+	],
 	["loading", null],
 ]

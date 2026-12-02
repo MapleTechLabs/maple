@@ -46,7 +46,10 @@ export type Clock = Readonly<{ nowMs: number; timeZone: string }>
 export const EXTERNAL = { target: "_blank", rel: "noopener noreferrer" } as const
 
 const connectButton = <M>(h: H<M>, brand: DeviceSourceBrand) =>
-	LinkButton(h, { href: brand.connectHref }, [`Connect ${brand.name}`, Icon(h, "ArrowRightIcon", { size: 14 })])
+	LinkButton(h, { href: brand.connectHref }, [
+		`Connect ${brand.name}`,
+		Icon(h, "ArrowRightIcon", { size: 14 }),
+	])
 
 /** Not any one source's mark: the card offers every device source Maple reads. */
 const DEVICES_MEDIA: IntegrationBrand = {
@@ -68,7 +71,8 @@ export const NotConnected = <M>(h: H<M>) =>
 			{
 				label: "Vulnerabilities",
 				title: "Vulnerable software",
-				description: "CVEs in the software installed on your devices, and the version that fixes each.",
+				description:
+					"CVEs in the software installed on your devices, and the version that fixes each.",
 			},
 			{
 				label: "Audit log",
@@ -126,7 +130,9 @@ const AuthFailedNotice = <M>(h: H<M>, source: DeviceSource, many: boolean) => {
 	const brand = brandOf(source.kind)
 	return Alert(h, { variant: "crit", size: "sm" }).children(
 		Icon(h, "LockIcon"),
-		AlertTitle(h).children(`${brand.name} rejected the saved ${brand.credential}${whichSource(source, many)}`),
+		AlertTitle(h).children(
+			`${brand.name} rejected the saved ${brand.credential}${whichSource(source, many)}`,
+		),
 		AlertDescription(h).children(
 			source.syncedAt !== null
 				? "Syncing is paused, so what shows here is from the last sync. "
@@ -175,11 +181,17 @@ const SourceLine = <M>(h: H<M>, source: DeviceSource, clock: Clock) =>
 			? []
 			: [Typography(h, { size: "xs", tone: "muted" }).children(brandOf(source.kind).name)]),
 		Typography(h, { size: "xs", weight: "medium" }).children(
-			TextLink(h, { href: source.url, tone: "inherit" }).attrs(EXTERNAL).children(sourceLabelOf(source)),
+			TextLink(h, { href: source.url, tone: "inherit" })
+				.attrs(EXTERNAL)
+				.children(sourceLabelOf(source)),
 		),
 		...(source.deviceCount === null
 			? []
-			: [Typography(h, { size: "xs", tone: "muted" }).children(`· ${devicesLabel(source.deviceCount)}`)]),
+			: [
+					Typography(h, { size: "xs", tone: "muted" }).children(
+						`· ${devicesLabel(source.deviceCount)}`,
+					),
+				]),
 		...(source.syncedAt === null
 			? []
 			: [

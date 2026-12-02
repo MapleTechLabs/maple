@@ -8,7 +8,7 @@ import { osName } from "../../../../page/kit/platform-label"
 import type { ProviderId } from "../../../../page/kit/providers"
 import type { DevicesResponse } from "@maple/domain/http"
 
-export type Devices = typeof DevicesResponse.Type
+export type Devices = DevicesResponse
 
 // Pure readings of the Devices page (Effect UI): which state it is in, and the words each row shows.
 

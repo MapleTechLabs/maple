@@ -37,15 +37,19 @@ const SoftwareLines = (h: H, vulnerability: DeviceVulnerabilityFinding) =>
 		.attr("aria-label", `Software affected by ${vulnerability.cve}`)
 		.children(
 			...Arr.map(vulnerability.software, (software) =>
-				h.li.key(`${software.packageSource ?? ""}:${software.name}@${software.version}`).children(
-					Typography(h, { size: "xs" }).children(
-						Typography(h, { mono: true }).children(softwareLabel(software)),
-						Typography(h, { tone: "muted" }).children(
-							` · ${devicesLabel(software.deviceCount)}`,
-							...(software.resolvedInVersion === null ? [] : [` · fixed in ${software.resolvedInVersion}`]),
+				h.li
+					.key(`${software.packageSource ?? ""}:${software.name}@${software.version}`)
+					.children(
+						Typography(h, { size: "xs" }).children(
+							Typography(h, { mono: true }).children(softwareLabel(software)),
+							Typography(h, { tone: "muted" }).children(
+								` · ${devicesLabel(software.deviceCount)}`,
+								...(software.resolvedInVersion === null
+									? []
+									: [` · fixed in ${software.resolvedInVersion}`]),
+							),
 						),
 					),
-				),
 			),
 		)
 
@@ -98,7 +102,10 @@ const VulnerabilityRow = (
 							: [
 									Typography(h, { size: "xs", tone: "muted" }).children(
 										TextLink(h, { href: vulnerability.detailsLink, tone: "inherit" })
-											.attrs({ ...EXTERNAL, "aria-label": `Details of ${vulnerability.cve}` })
+											.attrs({
+												...EXTERNAL,
+												"aria-label": `Details of ${vulnerability.cve}`,
+											})
 											.children("Details"),
 									),
 								]),
@@ -109,9 +116,13 @@ const VulnerabilityRow = (
 			),
 			...(scored ? [ScoreCell(h, vulnerability)] : []),
 			TableCell(h, `${WIDE_COLUMN} align-top`).children(
-				Typography(h, { size: "xs", numeric: true }).children(formatNumber(vulnerability.deviceCount)),
+				Typography(h, { size: "xs", numeric: true }).children(
+					formatNumber(vulnerability.deviceCount),
+				),
 			),
-			TableCell(h, `${WIDE_COLUMN} whitespace-normal align-top`).children(SoftwareLines(h, vulnerability)),
+			TableCell(h, `${WIDE_COLUMN} whitespace-normal align-top`).children(
+				SoftwareLines(h, vulnerability),
+			),
 		)
 
 /** Why some or all CVEs carry no score, naming the sources that give none. */
@@ -153,7 +164,12 @@ export const VulnerabilitiesSection = (h: H, devices: Devices) => {
 						),
 						TableBody(h).children(
 							...Arr.map(vulnerabilities, (vulnerability) =>
-								VulnerabilityRow(h, vulnerability, scored, sourceTagOf(sources, vulnerability)),
+								VulnerabilityRow(
+									h,
+									vulnerability,
+									scored,
+									sourceTagOf(sources, vulnerability),
+								),
 							),
 						),
 					),
