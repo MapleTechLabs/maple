@@ -80,9 +80,12 @@ const stepsOf = (answers: ScheduleAnswers): ReadonlyArray<Step> => {
 		// The range is picked before the schedule lands, so the shifts are read for it once.
 		() => (answers.rangeDays === undefined ? [] : [Message.PickedRange({ days: answers.rangeDays })]),
 		() =>
-			Arr.makeBy(Math.abs(weekOffset), () =>
-				weekOffset > 0 ? Message.ClickedNextWeek() : Message.ClickedPreviousWeek(),
-			),
+			// `makeBy` makes at least one: week 0 moves nowhere.
+			weekOffset === 0
+				? []
+				: Arr.makeBy(Math.abs(weekOffset), () =>
+						weekOffset > 0 ? Message.ClickedNextWeek() : Message.ClickedPreviousWeek(),
+					),
 		(model) =>
 			schedule === undefined
 				? []
