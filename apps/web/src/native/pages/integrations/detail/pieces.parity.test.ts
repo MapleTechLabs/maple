@@ -15,7 +15,8 @@ import { describe, expect, it } from "vitest"
 import { catalogEntry } from "../../../../page/integrations/catalog"
 import { StatusBadge } from "../../../kit/StatusBadge"
 import { INTEGRATIONS_NOW, LINEAR_CONNECTED } from "../fixture-data"
-import { foldkitModelOf } from "./foldkit-model"
+import { statusResultsOf } from "../hub-fixtures"
+import { statusesOf } from "../statuses"
 import {
 	ConnectedIntegrationCard,
 	DisconnectButton,
@@ -43,7 +44,7 @@ const header = (h: H, c: HeaderCase) =>
 		{
 			entry: catalogEntry(c.integration),
 			// The header reads only the slots' data, so the Foldkit page's slots stand in for the queries'.
-			statuses: foldkitModelOf({ statuses: c.statuses }).statuses,
+			statuses: statusesOf(statusResultsOf(c.statuses)),
 			nowMs: INTEGRATIONS_NOW,
 			timeZone: "UTC",
 		},

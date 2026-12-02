@@ -8,7 +8,8 @@ import * as Policy from "@maple/domain/policy"
 import { componentHtml } from "@maple/views/parity/render"
 import { Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { foldkitModelOf } from "../detail/foldkit-model"
+import { statusResultsOf } from "../hub-fixtures"
+import { statusesOf } from "../statuses"
 import { providerHeaderSlots } from "../detail/provider-cards"
 import { INTEGRATIONS_NOW } from "../fixture-data"
 import { GCP_HEADER_STATES } from "./gcp-states"
@@ -28,7 +29,7 @@ const hostOf = (status: V2GcpIntegration) =>
 		view: (h) =>
 			providerHeaderSlots(h, "gcp", {
 				// The statuses as the page holds them once Google Cloud's read answered.
-				statuses: foldkitModelOf({ integration: "gcp", statuses: { gcp: { ok: status } } }).statuses,
+				statuses: statusesOf(statusResultsOf({ gcp: { ok: status } })),
 				nowMs: INTEGRATIONS_NOW,
 				timeZone: "UTC",
 				grants: Policy.allPermissions,

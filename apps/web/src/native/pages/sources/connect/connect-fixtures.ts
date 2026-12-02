@@ -3,9 +3,7 @@
 /** `/sources/new` on fixture data, for its tests and lab entries: no API, writes never answer. */
 import { Component } from "@effect/ui"
 import * as Policy from "@maple/domain/policy"
-import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Option } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import { overviewOf } from "../../../../page/integrations/derive"
 import { defaultSourceName } from "../../../../page/sources/kit/platforms"
 import * as Rules from "../../../../page/sources/kit/rules"
@@ -15,8 +13,7 @@ import { Outbox } from "../../../outbox"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
-import { hubFixtureData } from "../../integrations/hub-fixtures"
-import type { StatusAnswers } from "../../integrations/hub-states"
+import { hubFixtureData, statusResultsOf } from "../../integrations/hub-fixtures"
 import { awsLayer } from "../../integrations/providers/aws-fixtures"
 import { prometheusLayer } from "../../integrations/providers/prometheus-fixtures"
 import { planetscaleFlowSpec } from "../../integrations/providers/planetscale-flow"
@@ -53,7 +50,7 @@ import { supabaseFlowSpec } from "../../integrations/providers/supabase-flow"
 import { initSupabaseCard } from "../../integrations/providers/supabase-model"
 import { AsyncData } from "foldkit"
 import type { ProviderCardProps } from "../../integrations/detail/provider-card"
-import { type StatusResults, statusesOf } from "../../integrations/statuses"
+import { statusesOf } from "../../integrations/statuses"
 import { RetrySources } from "../list-messages"
 import { connectImpl } from "./ConnectPage"
 import { type ConnectCase, createdSource } from "./connect-states"
@@ -120,35 +117,6 @@ export const connectFixtureProps = (orgId: string, c: ConnectCase): ConnectProps
 	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: c.grants !== undefined }),
 	media: DESKTOP_MEDIA,
 })
-
-/** The status answers as the components read them: answered slots succeed, the rest are out. */
-const resultsOf = (answers: StatusAnswers): StatusResults => {
-	const result = <A>(
-		value: Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined,
-	): AsyncResult.AsyncResult<A, LoadFailure> =>
-		value === undefined
-			? AsyncResult.initial(true)
-			: "ok" in value
-				? AsyncResult.success(value.ok)
-				: AsyncResult.fail(value.failed)
-	return {
-		cloudflare: result(answers.cloudflare),
-		railway: result(answers.railway),
-		vercel: result(answers.vercel),
-		planetscale: result(answers.planetscale),
-		planetscaleDatabases: result(answers.planetscaleDatabases),
-		gcp: result(answers.gcp),
-		aws: result(answers.aws),
-		supabase: result(answers.supabase),
-		linear: result(answers.linear),
-		github: result(answers.github),
-		searchConsole: result(answers.searchConsole),
-		fleet: result(answers.fleet),
-		chat: result(answers.chat),
-		scrapeTargets: result(answers.scrapeTargets),
-		dataSources: result(answers.dataSources),
-	}
-}
 
 /** A provider card's props as the flow host passes them on the page's first render. */
 const FLOW_CARD_PROPS: ProviderCardProps = {
@@ -221,7 +189,7 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 		})
 	return hasOwnFlow(c.integration)
 		? null
-		: genericFlowOf(overviewOf(statusesOf(resultsOf(statuses)), INTEGRATIONS_NOW, c.integration))
+		: genericFlowOf(overviewOf(statusesOf(statusResultsOf(statuses)), INTEGRATIONS_NOW, c.integration))
 }
 
 /** The page in the case's state: its form, the created source, the step and the reported flow. */
