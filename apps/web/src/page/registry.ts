@@ -15,7 +15,6 @@ import type {
 	PageStep,
 	PageViewInputs,
 } from "./contract"
-import * as AgentSessionsList from "./agent-sessions/list"
 import * as AgentSession from "./agent-sessions/session"
 import * as AgentSessionsNative from "../native/pages/agent-sessions"
 import * as McpNative from "../native/pages/mcp"
@@ -202,7 +201,7 @@ export const pages = [
 	SecurityDetectionNew.page,
 	SecurityRun.page,
 	SecurityFinding.page,
-	AgentSessionsList.page,
+	AgentSessionsNative.agentSessionsPage,
 	AgentSessionsNative.toolsPage,
 	AgentSessionsNative.evalsPage,
 	AgentSessionsNative.evaluatorPage,

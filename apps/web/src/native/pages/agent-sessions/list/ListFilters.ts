@@ -1,25 +1,10 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The sessions list's filter rail (Effect UI): the counted lists, the evaluation scores and the ranges. */
+import type { Html } from "@effect/ui/html"
 import type { AiEvaluatorSummary, AiSessionDistribution } from "@maple/domain/http"
 import { getServiceColor } from "@maple/ui/lib/colors"
-import { Option, Order, Array as Arr } from "effect"
-import { AsyncData } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import * as Checkbox from "@maple/views/ui/checkbox"
-import { filterDescriptionMark, filterSection } from "@maple/views/ui/filters/filter-section"
-import {
-	filterSidebarBody,
-	filterSidebarEmpty,
-	filterSidebarError,
-	filterSidebarFrame,
-	filterSidebarHeader,
-	filterSidebarLoading,
-	filterSidebarDivider,
-} from "@maple/views/ui/filters/filter-sidebar"
-import { percentilePresets, toLogBuckets } from "@maple/views/ui/filters/range-distribution"
-import { type RangePreset, rangeFilterSection } from "@maple/views/ui/filters/range-filter-section"
-import type { RangeUnit } from "@maple/views/ui/filters/range-format"
-import type { RangeBucket } from "@maple/views/ui/filters/range-histogram"
-import { label } from "@maple/views/ui/label"
-import { detectLookup } from "../kit/detected-models"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	modelVendorColor,
 	modelVendorIcon,
@@ -27,27 +12,53 @@ import {
 	vendorIcon,
 	vendorLabel,
 } from "@maple/views/lib/ai-vendor"
+import { Checkbox, labelId } from "@maple/views/kit/Checkbox"
+import {
+	FilterDescriptionMark,
+	FilterSection,
+	type FilterSectionConfig,
+} from "@maple/views/kit/filters/FilterSection"
+import type { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
+import {
+	FilterSidebarBody,
+	FilterSidebarDivider,
+	FilterSidebarEmpty,
+	FilterSidebarError,
+	FilterSidebarFrame,
+	FilterSidebarHeader,
+	FilterSidebarLoading,
+} from "@maple/views/kit/filters/FilterSidebar"
+import { RangeFilterSection } from "@maple/views/kit/filters/RangeFilterSection"
+import { Label } from "@maple/views/kit/Label"
+import { HStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+import { percentilePresets, toLogBuckets } from "@maple/views/ui/filters/range-distribution"
+import type { RangePreset } from "@maple/views/ui/filters/range-filter-section"
+import type { RangeUnit } from "@maple/views/ui/filters/range-format"
+import type { RangeBucket } from "@maple/views/ui/filters/range-histogram"
+import { Array as Arr, Order } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import type { DetectedModel } from "../../../../page/agent-sessions/kit/detected-models"
 import {
 	evaluationOf,
 	evaluationOptionKey,
 	hasFilters,
 	parseEvaluationOptionKey,
 	RANGE_PARAMS,
+	type Search,
 } from "./derive"
-import { MountFilterRail } from "./command"
-import { type ListFacet, Message } from "./message"
-import type { Distributions, Facets, Model, RangeKey } from "./model"
-import { RANGE_UNITS } from "./update"
-import { hstack } from "@maple/views/ui/stack"
-import { typography } from "@maple/views/ui/typography"
+import type { ListFacet } from "./schemas"
+import type { Distributions, Facets, RangeKey } from "./schemas"
+import { RANGE_UNITS } from "./schemas"
+import { ListMessage as Msg } from "./messages"
 
-type H = HtmlBuilder<Message>
+type H = Html.H<Msg>
 
 const QUICK_PRESET: RangePreset = { key: "quick", label: "Quick", value: "<10s", max: 10 }
 const SINGLE_CALL_PRESET: RangePreset = { key: "single", label: "Single call", value: "1", min: 1, max: 1 }
 const NO_TOOLS_PRESET: RangePreset = { key: "none", label: "No tools", value: "0", max: 0 }
 
-/** One range section's histogram and presets (`distributionControls`). */
+/** One range section's histogram and presets. */
 const distributionControls = (
 	distribution: AiSessionDistribution | undefined,
 	unit: RangeUnit,
@@ -71,13 +82,15 @@ const distributionControls = (
 				],
 			}
 
-const RANGES: ReadonlyArray<{
+type RangeSpec = Readonly<{
 	range: RangeKey
 	title: string
 	description?: string
 	unitLabel?: string
 	controls: (distributions: Distributions | undefined) => ReturnType<typeof distributionControls>
-}> = [
+}>
+
+const RANGES: ReadonlyArray<RangeSpec> = [
 	{
 		range: "duration",
 		title: "Session length",
@@ -108,98 +121,86 @@ const RANGES: ReadonlyArray<{
 	},
 ]
 
-const toSections = (message: Parameters<typeof Message.GotFilterSectionsMessage>[0]["message"]) =>
-	Message.GotFilterSectionsMessage({ message })
+/** What the rail reads from the page's Model and reads. */
+export type RailState = Readonly<{
+	search: Search
+	hasEvals: boolean
+	sections: FilterSectionsModel
+	rangeDrafts: Readonly<Record<string, Readonly<{ min: string; max: string }>>>
+	histogramHover: Readonly<Record<string, number>>
+	histogramDrag: Readonly<Record<string, number>>
+	detect: (model: string) => DetectedModel
+	distributions: Distributions | undefined
+	evaluators: ReadonlyArray<AiEvaluatorSummary>
+}>
+
+const toSections = (message: FilterSectionsMessage) => Msg.GotFilterSections({ message })
 
 const numberOrUndefined = (value: unknown): number | undefined =>
 	typeof value === "number" ? value : undefined
 
-const rangeSection = (
-	h: H,
-	model: Model,
-	distributions: Distributions | undefined,
-	spec: (typeof RANGES)[number],
-) => {
+const RangeSection = (h: H, state: RailState, spec: RangeSpec) => {
 	const [minKey, maxKey] = RANGE_PARAMS[spec.range]
-	const { histogram, presets } = spec.controls(distributions)
+	const { histogram, presets } = spec.controls(state.distributions)
 	const ids = `agent-sessions-range-${spec.range}`
-	return rangeFilterSection(h, {
+	return RangeFilterSection(h, {
 		title: spec.title,
 		description: spec.description,
 		unit: RANGE_UNITS[spec.range],
 		histogram,
 		histogramUnitLabel: spec.unitLabel,
-		histogramHover: model.histogramHover[spec.range],
-		histogramDrag: model.histogramDrag[spec.range],
-		onHistogram: (message) => Message.GotHistogramMessage({ range: spec.range, message }),
-		minValue: numberOrUndefined(model.search[minKey]),
-		maxValue: numberOrUndefined(model.search[maxKey]),
-		draft: model.rangeDrafts[spec.range] ?? { min: "", max: "" },
+		histogramHover: state.histogramHover[spec.range],
+		histogramDrag: state.histogramDrag[spec.range],
+		onHistogram: (event) => Msg.GotHistogramEvent({ range: spec.range, event }),
+		minValue: numberOrUndefined(state.search[minKey]),
+		maxValue: numberOrUndefined(state.search[maxKey]),
+		draft: state.rangeDrafts[spec.range] ?? { min: "", max: "" },
 		presets,
 		ids: { panel: `${ids}-panel`, min: `${ids}-min`, max: `${ids}-max` },
-		sections: model.filterSections,
+		sections: state.sections,
 		toSectionsMessage: toSections,
-		onDraftChange: (min, max) => Message.ChangedRangeDraft({ range: spec.range, min, max }),
-		onCommitDraft: Message.CommittedRangeDraft({ range: spec.range }),
-		onApply: (min, max) => Message.AppliedRange({ range: spec.range, min, max }),
+		onDraftChange: (min, max) => Msg.ChangedRangeDraft({ range: spec.range, min, max }),
+		onCommitDraft: Msg.CommittedRangeDraft({ range: spec.range }),
+		onApply: (min, max) => Msg.AppliedRange({ range: spec.range, min, max }),
 	})
 }
 
-type FacetSpec = Readonly<{
-	title: string
-	facet: ListFacet
-	isSearchable: boolean
-	description?: string
-}>
+type FacetSpec = Readonly<{ title: string; facet: ListFacet; isSearchable: boolean; description?: string }>
 
-const facetSection = (
+const FacetSection = (
 	h: H,
-	model: Model,
+	state: RailState,
 	spec: FacetSpec,
 	options: Facets[ListFacet],
-	extra: Partial<Parameters<typeof filterSection<Message>>[1]> = {},
-): Html | null =>
-	filterSection(h, {
+	extra: Partial<FilterSectionConfig<Msg>> = {},
+) =>
+	FilterSection(h, {
 		title: spec.title,
 		options,
-		selected: model.search[spec.facet] ?? [],
+		selected: state.search[spec.facet] ?? [],
 		isSearchable: spec.isSearchable,
 		description: spec.description,
-		sections: model.filterSections,
+		sections: state.sections,
 		toSectionsMessage: toSections,
-		onToggle: (name) => Message.ToggledFacetOption({ facet: spec.facet, name }),
+		onToggle: (name) => Msg.ToggledFacetOption({ facet: spec.facet, name }),
 		...extra,
 	})
 
-const singleCheckbox = (
-	h: H,
-	title: string,
-	description: string,
-	isChecked: boolean,
-	onToggle: Message,
-): Html => {
+/** One checkbox with its info mark; the title sits on the text only, so the mark's tooltip is the one it shows. */
+const SingleCheckbox = (h: H, title: string, description: string, isChecked: boolean, onToggle: Msg) => {
 	const inputId = `filter-${title}`
-	return hstack(h, { gap: "2", align: "center", className: "py-1.5" }, [
-		...Checkbox.view(h, {
-			model: { isChecked },
-			toParentMessage: () => onToggle,
-			id: `${inputId}-checkbox`,
-			inputId,
-		}),
-		label(
-			h,
-			{
-				className:
-					"flex-1 min-w-0 flex items-center gap-1.5 cursor-pointer text-xs text-foreground font-normal sm:text-xs",
-				attributes: [h.For(inputId), h.Id(Checkbox.labelId(inputId))],
-			},
-			// The title on the text only, so the info mark's tooltip is the one it shows.
-			[
-				typography(h, { truncate: true, attributes: [h.Title(title)] }, [title]),
-				filterDescriptionMark(h, title, description),
-			],
-		),
-	])
+	return HStack(h, { gap: "2", align: "center", className: "py-1.5" }).children(
+		...Checkbox(h, { id: `${inputId}-checkbox`, inputId, isChecked, onToggle }),
+		Label(h, {
+			className:
+				"flex-1 min-w-0 flex items-center gap-1.5 cursor-pointer text-xs text-foreground font-normal sm:text-xs",
+		})
+			.attrs({ for: inputId, id: labelId(inputId) })
+			.children(
+				Typography(h, { truncate: true }).attr("title", title).children(title),
+				FilterDescriptionMark(h, title, description),
+			),
+	)
 }
 
 /** Maple's own session checks: listed after the org's evaluators, which they would crowd out. */
@@ -207,12 +208,12 @@ const isSessionCheck = (evaluator: { readonly sources: ReadonlyArray<string> }) 
 	Arr.contains(evaluator.sources, "maple_check")
 
 /** The evaluation score options: each evaluator once per verdict it gave, counted in scores. */
-const evaluationOptions = (model: Model) => {
-	const evaluators: ReadonlyArray<AiEvaluatorSummary> = Arr.sort(
-		Option.getOrElse(AsyncData.getData(model.evaluators.data), () => []),
+const evaluationOptions = (evaluators: ReadonlyArray<AiEvaluatorSummary>) => {
+	const sorted: ReadonlyArray<AiEvaluatorSummary> = Arr.sort(
+		evaluators,
 		Order.mapInput(Order.Boolean, isSessionCheck),
 	)
-	return Arr.flatMap(evaluators, (evaluator) => [
+	return Arr.flatMap(sorted, (evaluator) => [
 		...(evaluator.filterableFailCount > 0
 			? [
 					{
@@ -239,58 +240,58 @@ const evaluationOptionLabel = (key: string): string => {
 }
 
 /** The evaluation score section, for `llmEvals` orgs with scores in the window or a filter set. */
-const evaluationSection = (h: H, model: Model): Html | null => {
-	if (!model.hasEvals) return null
-	const current = evaluationOf(model.search)
-	const options = evaluationOptions(model)
+const EvaluationSection = (h: H, state: RailState) => {
+	if (!state.hasEvals) return null
+	const current = evaluationOf(state.search)
+	const options = evaluationOptions(state.evaluators)
 	if (options.length === 0 && current === undefined) return null
-	return filterSection(h, {
+	return FilterSection(h, {
 		title: "Evaluation score",
 		options,
 		selected: current === undefined ? [] : [evaluationOptionKey(current)],
 		isSearchable: options.length > 8,
 		description:
 			"Sessions whose latest score from this evaluator has this verdict, on any of their traces or on the session itself. Counts are scores, not sessions.",
-		sections: model.filterSections,
+		sections: state.sections,
 		toSectionsMessage: toSections,
-		onToggle: (key) => Message.ToggledEvaluation({ key }),
+		onToggle: (key) => Msg.ToggledEvaluation({ key }),
 		getOptionLabel: evaluationOptionLabel,
 	})
 }
 
-const loadedRail = (h: H, model: Model, facets: Facets): Html => {
-	const { search } = model
+const LoadedRail = (h: H, state: RailState, facets: Facets, isWaiting: boolean) => {
+	const { search, detect } = state
 	const isFiltered = hasFilters(search)
 	if (facets.vendors.length === 0 && facets.services.length === 0 && !isFiltered)
-		return filterSidebarEmpty(h)
-	const detect = detectLookup(model.detections)
-	const distributions = Option.getOrUndefined(AsyncData.getData(model.distributions.data))
-	return filterSidebarFrame(h, { isWaiting: AsyncData.isRefreshing(model.facets.data) }, [
-		filterSidebarHeader(h, isFiltered ? { onClear: Message.ClickedClearAllFilters() } : {}),
-		...filterSidebarBody(h, "agent-sessions-filters", [
-			singleCheckbox(
+		return FilterSidebarEmpty(h)
+	return FilterSidebarFrame(h, { isWaiting }).children(
+		FilterSidebarHeader(h, isFiltered ? { onClear: Msg.ClickedClearAllFilters() } : {}),
+		FilterSidebarBody(h, "agent-sessions-filters", [
+			SingleCheckbox(
 				h,
 				"Hide single-trace sessions",
 				"A framework that reports no session ID gets one session per trace. This hides those; a session with its own ID stays, however many traces it spans.",
 				search.grouped === true,
-				Message.ToggledGrouped(),
+				Msg.ToggledGrouped(),
 			),
-			facetSection(
+			FacetSection(
 				h,
-				model,
+				state,
 				{ title: "Environment", facet: "environments", isSearchable: false },
 				facets.environments,
 			),
-			facetSection(
+			FacetSection(
 				h,
-				model,
+				state,
 				{ title: "Service", facet: "services", isSearchable: true },
 				facets.services,
-				{ colorOf: getServiceColor },
+				{
+					colorOf: getServiceColor,
+				},
 			),
-			facetSection(
+			FacetSection(
 				h,
-				model,
+				state,
 				{
 					title: "Agent",
 					facet: "agents",
@@ -299,9 +300,9 @@ const loadedRail = (h: H, model: Model, facets: Facets): Html => {
 				},
 				facets.agents,
 			),
-			facetSection(
+			FacetSection(
 				h,
-				model,
+				state,
 				{
 					title: "Tool",
 					facet: "tools",
@@ -310,10 +311,10 @@ const loadedRail = (h: H, model: Model, facets: Facets): Html => {
 				},
 				facets.tools,
 			),
-			evaluationSection(h, model),
-			facetSection(
+			EvaluationSection(h, state),
+			FacetSection(
 				h,
-				model,
+				state,
 				{
 					title: "Framework",
 					facet: "vendors",
@@ -324,9 +325,9 @@ const loadedRail = (h: H, model: Model, facets: Facets): Html => {
 				facets.vendors,
 				{ getOptionLabel: vendorLabel, getOptionIcon: vendorIcon, getOptionIconColor: vendorColor },
 			),
-			facetSection(
+			FacetSection(
 				h,
-				model,
+				state,
 				{
 					title: "Model",
 					facet: "models",
@@ -340,27 +341,22 @@ const loadedRail = (h: H, model: Model, facets: Facets): Html => {
 					getOptionIconColor: (name) => modelVendorColor(detect(name)),
 				},
 			),
-			filterSidebarDivider(h),
-			...Arr.map(RANGES, (spec) => rangeSection(h, model, distributions, spec)),
+			FilterSidebarDivider(h),
+			...Arr.map(RANGES, (spec) => RangeSection(h, state, spec)),
 		]),
-	])
+	)
 }
 
-/** The filter rail; its Mount starts the rail's model detection. */
-export const filtersRail = (h: H, model: Model): Html =>
-	h.div(
-		[h.Class("contents"), h.OnMount(MountFilterRail())],
-		[
-			AsyncData.matchData(model.facets.data, {
-				onEmpty: () => filterSidebarLoading(h, 4),
-				onFailure: (failure) =>
-					filterSidebarError(
-						h,
-						failure,
-						undefined,
-						Option.getOrUndefined(AsyncData.getError(model.firstPage.data)),
-					),
-				onData: (facets) => loadedRail(h, model, facets),
-			}),
-		],
-	)
+/** The rail: loading, its failure (quiet when the list shows the same one), or its sections. */
+export const FiltersRail = (
+	h: H,
+	state: RailState,
+	facets: AsyncResult.AsyncResult<Facets, LoadFailure>,
+	listFailure: LoadFailure | undefined,
+) =>
+	AsyncResult.matchWithError(facets, {
+		onInitial: () => FilterSidebarLoading(h, 4),
+		onDefect: () => FilterSidebarLoading(h, 4),
+		onError: (failure) => FilterSidebarError(h, failure, undefined, listFailure),
+		onSuccess: ({ value, waiting }) => LoadedRail(h, state, value, waiting),
+	})

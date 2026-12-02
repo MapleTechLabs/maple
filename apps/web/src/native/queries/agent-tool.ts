@@ -17,7 +17,7 @@ import {
 } from "@maple/web-data/warehouse/ai-session-tools"
 import { Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
-import { presentInputs } from "../../page/agent-sessions/list/derive"
+import { presentInputs } from "../pages/agent-sessions/list/derive"
 import { ErrorDetail, SamplesPage } from "../pages/agent-sessions/tool/modal-data"
 import { ToolErrorRow, TotalsResult } from "../../page/kit/tools/model"
 import { Selection, toInput } from "../../page/kit/tools/reads"
