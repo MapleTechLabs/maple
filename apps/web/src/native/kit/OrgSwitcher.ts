@@ -16,16 +16,26 @@ import {
 import { Menu } from "@maple/views/kit/Menu"
 import { type MenuTriggerRender, MenuView } from "@maple/views/kit/MenuView"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
+import { Icon } from "@maple/views/kit/Icon"
+import { IdentityLabel } from "@maple/views/kit/IdentityLabel"
+import { SidebarMenu, SidebarMenuItem, SidebarMenuTriggerButton } from "@maple/views/kit/Sidebar"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { CREATE_VALUE, ORG_PREFIX, createdTargetOf, switchTargetOf } from "../../shell/clerk-org-switcher"
 import { ClerkOrganization } from "../../platform/clerk"
 import { currentRegion } from "../../platform/region"
-import { CreateOrganization, OrgSwitcherMessage, SwitchOrganization } from "./org-switcher-messages"
+import {
+	CreateOrganization,
+	OrgSwitcherEvents,
+	OrgSwitcherMessage,
+	SwitchOrganization,
+} from "./org-switcher-messages"
+import { NamespaceScope, namespaceOfValue, namespaceSubmenu } from "./org-switcher-namespaces"
 import {
 	CreateActions,
 	CreateFields,
+	OrgAvatar,
 	OrgSwitcherModel,
 	initialOrgSwitcher,
 	switcherEntries,
@@ -41,6 +51,8 @@ export const OrgSwitcherLayout = UiSchema.TaggedEnum({
 	WorkspaceCard: {},
 	/** "Open in <region>" (`openHref`, absent when that region has no app URL) beside "Switch organization". */
 	RegionActions: { openHref: Schema.NullOr(Schema.String), openLabel: Schema.String },
+	/** The sidebar header's row: the org's avatar, name and pin (or "Organization"), opening to the right. */
+	Sidebar: { imageUrl: Schema.String, pinned: Schema.NullOr(Schema.String), regionSuffix: Schema.String },
 })
 export type OrgSwitcherLayout = typeof OrgSwitcherLayout.Type
 
@@ -53,6 +65,8 @@ export const OrgSwitcherProps = Schema.Struct({
 	name: Schema.String,
 	/** Where the trigger sits: the workspace card (default), or the wrong-region notice's actions. */
 	layout: Schema.optional(OrgSwitcherLayout),
+	/** The sidebar's namespace submenu, after "Create organization". */
+	namespaceScope: Schema.optional(NamespaceScope),
 	/** Starts with the menu open (a lab state). */
 	initialMenuOpen: Schema.optional(Schema.Boolean),
 	/** Starts with the create dialog open (a lab state). */
@@ -129,29 +143,97 @@ const RegionActionsLayout = (
 		CreateDialog(h, `${props.id}-create`, model),
 	)
 
+const OPEN_STATE = "data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+
+/** The sidebar header's switcher row, as the Foldkit shell's `clerkOrgSwitcher`. */
+const SidebarLayout = (
+	h: H,
+	props: OrgSwitcherProps,
+	model: OrgSwitcherModel,
+	render: Trigger,
+	layout: Extract<OrgSwitcherLayout, { _tag: "Sidebar" }>,
+) =>
+	SidebarMenu(h).children(
+		SidebarMenuItem(h).children(
+			...render.withTrigger(
+				render.trigger(
+					SidebarMenuTriggerButton(h, {
+						size: "lg",
+						className: OPEN_STATE,
+						slot: "dropdown-menu-trigger",
+					}).children(
+						OrgAvatar(h, props.name, undefined, layout.imageUrl),
+						IdentityLabel(h).children(
+							Typography(h, { weight: "medium", truncate: true })
+								.attr("title", props.name)
+								.children(props.name),
+							layout.pinned === null
+								? Typography(h, { size: "xs", tone: "muted", truncate: true }).children(
+										...(layout.regionSuffix === ""
+											? ["Organization"]
+											: ["Organization", layout.regionSuffix]),
+									)
+								: Typography(h, { size: "xs", truncate: true }).children(
+										Typography(h, { tone: "primary", weight: "medium" }).children(
+											layout.pinned,
+										),
+										Typography(h, { tone: "muted" }).children(layout.regionSuffix),
+									),
+						),
+						Icon(h, "ChevronExpandYIcon", { size: 16, className: "ml-auto" }),
+					),
+				),
+			),
+			CreateDialog(h, `${props.id}-create`, model),
+		),
+	)
+
 /** The trigger in its layout, its menu, and the create dialog beside the trigger. */
 export const OrgSwitcherView = (h: H, props: OrgSwitcherProps, model: OrgSwitcherModel) => {
 	const layout = props.layout ?? OrgSwitcherLayout.WorkspaceCard()
 	return Menu(h, {
 		props: {
 			id: props.id,
-			side: "bottom",
+			side: layout._tag === "Sidebar" ? "right" : "bottom",
 			align: layout._tag === "WorkspaceCard" ? "end" : "start",
 			sideOffset: 4,
 			initialOpen: props.initialMenuOpen,
+			reportsOpen: layout._tag === "Sidebar",
 		},
-		onEmit: (event) =>
-			event._tag === "SelectedItem"
-				? OrgSwitcherMessage.PickedMenuItem({ value: event.value })
-				: undefined,
+		onEmit: (event) => {
+			switch (event._tag) {
+				case "SelectedItem":
+					return OrgSwitcherMessage.PickedMenuItem({ value: event.value })
+				case "SelectedSubmenuItem":
+					return OrgSwitcherMessage.PickedSubmenuItem({ value: event.value })
+				case "ChangedOpen":
+					return OrgSwitcherMessage.ChangedMenuOpen({ open: event.open })
+				default:
+					return undefined
+			}
+		},
 		view: (menu) =>
 			MenuView(h, menu, {
-				entries: switcherEntries(h, props.memberships, props.activeOrgId),
+				entries: [
+					...switcherEntries(h, props.memberships, props.activeOrgId),
+					...(props.namespaceScope === undefined
+						? []
+						: [
+								{ _tag: "Separator" } as const,
+								namespaceSubmenu(h, props.id, props.namespaceScope, model.namespaceQuery),
+							]),
+				],
 				className: "min-w-56",
-				toView: (render) =>
-					layout._tag === "WorkspaceCard"
-						? WorkspaceCardLayout(h, props, model, render)
-						: RegionActionsLayout(h, props, model, render, layout),
+				toView: (render) => {
+					switch (layout._tag) {
+						case "WorkspaceCard":
+							return WorkspaceCardLayout(h, props, model, render)
+						case "RegionActions":
+							return RegionActionsLayout(h, props, model, render, layout)
+						case "Sidebar":
+							return SidebarLayout(h, props, model, render, layout)
+					}
+				},
 			}),
 	})
 }
@@ -163,6 +245,7 @@ const OrgSwitcherDef = Html.component({
 	props: OrgSwitcherProps,
 	model: OrgSwitcherModel,
 	message: OrgSwitcherMessage,
+	events: OrgSwitcherEvents,
 })
 
 /** The switcher with no requests wired: tests and labs give its two Commands fakes. */
@@ -204,6 +287,12 @@ export const OrgSwitcherNoDeps = OrgSwitcherDef.make({
 		FailedCreateOrganization: ($, { message }) => $.evolve({ isCreating: false, errorMessage: message }),
 		CompletedSwitchOrganization: ($) => $.model,
 		CompletedFocusRegion: ($) => $.model,
+		ChangedNamespaceQuery: ($, { value }) => $.evolve({ namespaceQuery: value }),
+		PickedSubmenuItem: ($, { value }) =>
+			$.emit(OrgSwitcherEvents.PickedNamespace({ namespace: namespaceOfValue(value) })),
+		// Each opening starts the namespace search empty, and the root reads the namespaces.
+		ChangedMenuOpen: ($, { open }) =>
+			open ? $.evolve({ namespaceQuery: "" }).emit(OrgSwitcherEvents.OpenedMenu()) : $.model,
 	},
 	view: (h, model) => OrgSwitcherView(h, h.props, model),
 })

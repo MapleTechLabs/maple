@@ -284,15 +284,14 @@ export const SidebarMenuSub = <M>(
 export type SidebarMenuButtonOptions = Omit<FoldkitSidebarMenuButtonOptions<never>, "attributes">
 
 /** `<SidebarMenuButton>`, as a `<button>`, a router `<a>` (`link`) or a plain anchor (`href`). */
-export const SidebarMenuButton = <M>(h: Html.H<M>, options: SidebarMenuButtonOptions) => {
+const menuButtonAttributes = (options: SidebarMenuButtonOptions, linkActive: boolean) => {
 	const size = options.size ?? "default"
-	const linkActive = options.link !== undefined && isLinkActive(options.link.currentPath, options.link.href)
 	const className = cn(
 		sidebarMenuButtonVariants({ size, variant: "default" }),
 		options.rail === undefined ? undefined : sidebarMenuButtonRailClass[options.rail],
 		options.className,
 	)
-	const attributes = {
+	return {
 		class: linkActive ? `${className} active` : className,
 		"data-active": options.hasActiveChild === true ? "child" : String(options.isActive ?? false),
 		"data-base-ui-tooltip-trigger": options.hasTooltip === true ? "" : undefined,
@@ -300,6 +299,17 @@ export const SidebarMenuButton = <M>(h: Html.H<M>, options: SidebarMenuButtonOpt
 		"data-size": size,
 		"data-slot": options.slot ?? "sidebar-menu-button",
 	}
+}
+
+/** `<SidebarMenuButton>` as a `<button>` only: a menu or popover trigger that needs the element's type. */
+export const SidebarMenuTriggerButton = <M>(
+	h: Html.H<M>,
+	options: Omit<SidebarMenuButtonOptions, "link" | "href">,
+) => h.button.attrs({ type: "button", ...menuButtonAttributes(options, false) })
+
+export const SidebarMenuButton = <M>(h: Html.H<M>, options: SidebarMenuButtonOptions) => {
+	const linkActive = options.link !== undefined && isLinkActive(options.link.currentPath, options.link.href)
+	const attributes = menuButtonAttributes(options, linkActive)
 	if (options.href !== undefined) return h.a.attrs({ href: options.href, ...attributes })
 	if (options.link === undefined) return h.button.attrs({ type: "button", ...attributes })
 	return h.a.attrs({

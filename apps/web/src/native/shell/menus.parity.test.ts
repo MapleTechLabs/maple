@@ -2,8 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The shell's open-menu content (user, support, the self-hosted namespace list, a rail section), held to
 // what the Foldkit shell draws (`shell/view-menus` `menuContent`): `__parity__/menu-<state>.html`.
-import { effectUiHtml, foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Option } from "effect"
+import { Html } from "@effect/ui/html"
+import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { Array as Arr, Layer, Option, Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { describe, expect, it } from "vitest"
 import type { Message as ShellMessage } from "../../shell/message"
@@ -60,12 +61,29 @@ const inputsOf = (state: MenuState): MenuInputs<string> => {
 	}
 }
 
+/** The open menu's content for a given state. */
+const Probe = Html.component({
+	name: "MenuProbe",
+	props: Schema.Struct({ state: Schema.String }),
+	model: Schema.Struct({}),
+	message: Schema.String,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) =>
+		Option.match(
+			Arr.findFirst(MENU_STATES, (state) => state.name === h.props.state),
+			{
+				onNone: () => h.text(""),
+				onSome: (state) => h.div.children(...MenuContent(h, state.menu, inputsOf(state))),
+			},
+		),
+})
+
 describe("shell menus parity (Effect UI)", () => {
 	Arr.forEach(MENU_STATES, (state) => {
 		it(`${state.name}: the Effect UI menu holds it`, async () => {
-			const html = await effectUiHtml((h) =>
-				h.div.children(...MenuContent(h, state.menu, inputsOf(state))),
-			)
+			const html = await componentHtml(Probe, { state: state.name }, Layer.empty)
 			await expect(html).toMatchFileSnapshot(`__parity__/menu-${state.name}.html`)
 		})
 	})

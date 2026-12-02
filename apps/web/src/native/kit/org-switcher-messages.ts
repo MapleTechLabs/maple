@@ -18,6 +18,16 @@ export const OrgSwitcherMessage = UiSchema.TaggedEnum({
 	FailedCreateOrganization: { message: Schema.String },
 	CompletedSwitchOrganization: {},
 	CompletedFocusRegion: {},
+	/** The sidebar switcher's namespace search. */
+	ChangedNamespaceQuery: { value: Schema.String },
+	PickedSubmenuItem: { value: Schema.String },
+	ChangedMenuOpen: { open: Schema.Boolean },
+})
+
+/** What the sidebar switcher tells the root: a namespace pinned (`null` for all), or the menu opened. */
+export const OrgSwitcherEvents = UiSchema.TaggedEnum({
+	PickedNamespace: { namespace: Schema.NullOr(Schema.String) },
+	OpenedMenu: {},
 })
 export type OrgSwitcherMessage = typeof OrgSwitcherMessage.Type
 

@@ -59,7 +59,7 @@ export type MenuInputs<M> = Readonly<{
 }>
 
 type Item<M> = Readonly<{
-	content: View.Children<M>
+	content: View.Children<M, never>
 	href?: string
 	external?: Readonly<{ ariaLabel: string; isNewTab: boolean }>
 	onSelect?: M

@@ -44,6 +44,7 @@ const foldkitModel = (state: State): Foldkit.Model => {
 			: base.createDialog,
 		name: state.typed,
 		isCreating: state.isCreating,
+		namespaceQuery: "",
 		errorMessage: state.error,
 	}
 }
@@ -79,6 +80,7 @@ const nativeModel = (state: State): OrgSwitcherModel => ({
 	region: Foldkit.init(ID).region,
 	isCreating: state.isCreating,
 	errorMessage: state.error,
+	namespaceQuery: "",
 })
 
 const Probe = Html.component({
