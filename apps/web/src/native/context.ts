@@ -10,7 +10,7 @@ import { InfraSurfaceLiteral } from "@maple/domain/http"
 import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
-import type { PageContext, PageViewInputs } from "./page-context"
+import type { PageContext } from "./page-context"
 import { NavAudience, NavSurface } from "./root/shell/nav"
 
 /** The shell's infra surfaces (`ShellInfraSurfaces`), `remembered` as `null` when there is none. */
@@ -73,10 +73,6 @@ export interface NativePageEnvelope {
 	readonly openRail?: typeof RailSheetSide.Type
 }
 
-/** The rail sheet the shell holds open, as the envelope carries it (absent: none). */
-export const openRailOf = (inputs: PageViewInputs): Pick<NativePageEnvelope, "openRail"> =>
-	inputs.openRail === undefined || inputs.openRail === null ? {} : { openRail: inputs.openRail }
-
 export const toNativeContext = (context: PageContext): NativePageContext => ({
 	orgId: context.orgId,
 	pinnedNamespace: context.pinnedNamespace,
@@ -96,12 +92,6 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	aiCardGate: context.aiCardGate ?? null,
 	requiresSession: isClerkAuthEnabled,
-})
-
-export const mediaFlagsOf = (inputs: PageViewInputs): MediaFlags => ({
-	isMobile: inputs.isMobile ?? false,
-	isBelowSm: inputs.isBelowSm ?? false,
-	isBelowLg: inputs.isBelowLg ?? false,
 })
 
 /** A desktop viewport: what tests, labs and parity renders draw at. */

@@ -2,7 +2,6 @@ import type * as ToolAnalytics from "@maple/web-data/lib/tool-analytics"
 import { TOOL_METRICS, TOOL_PERCENTILES } from "@maple/web-data/lib/tool-analytics"
 import { Schema, String as Str } from "effect"
 import type { PresetValue } from "../../model/kit/time-controls"
-import type { RequestMode } from "@maple/views/data/keyed"
 
 // Schemas for the tool analytics reads (`@maple/web-data/lib/tool-analytics` types), shared by
 // `/agent-sessions/tools` and the tool detail page. Each is checked against the type it decodes.
@@ -88,14 +87,6 @@ export type ToolSearch = Readonly<{
 
 export const DEFAULT_TOOL_PRESET: PresetValue = "1w"
 
-/** A tools page's resolve args: the URL window, the `1w` default, the viewer's zone. */
-export const toolWindowArgs = (search: ToolSearch, timeZone: string, mode: RequestMode) => ({
-	mode,
-	startTime: search.startTime,
-	endTime: search.endTime,
-	preset: search.timePreset ?? DEFAULT_TOOL_PRESET,
-	timeZone,
-})
 export const selectedMetric = (search: ToolSearch): ToolMetric => search.metric ?? "calls"
 export const selectedPercentile = (search: ToolSearch): ToolPercentile => search.percentile ?? "p90"
 

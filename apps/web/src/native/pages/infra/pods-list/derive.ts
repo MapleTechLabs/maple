@@ -100,9 +100,6 @@ export const pageIndexOf = (
 	debouncedQuery: string,
 ) => (page.resetKey === resetKeyOf(search, debouncedQuery) ? page.index : 0)
 
-/** The search with only its time window. */
-export { pickTimeSearch as windowOnly } from "../../../model/kit/view-tabs"
-
 /** The peeked pod, where it sits in the page and the page's length; a key no row matches is none. */
 export type Peek = Readonly<{ pod: PodRow; index: number; count: number }>
 

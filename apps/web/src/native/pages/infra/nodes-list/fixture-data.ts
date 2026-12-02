@@ -7,7 +7,7 @@ export type NodeRow = ListNodesResponse["data"][number]
 export type NodeFacets = NodeFacetsResponse["data"]
 export type NodesSearch = typeof InfraKubernetesNodesSearch.Type
 
-export { INGEST_KEY, NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
+export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
 export const node = (
 	nodeName: string,

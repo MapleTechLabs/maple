@@ -14,9 +14,9 @@ import type {
 	SupabaseProjectTimeseriesRow,
 } from "../../../model/infra-integrations/supabase/model"
 import type { InfraSupabaseProjectSearch } from "../../../../route/search"
-import { NOW, orgId, project, row, status } from "../supabase-list/fixture-data"
+import { NOW, project, row, status } from "../supabase-list/fixture-data"
 
-export { NOW, orgId }
+export { NOW }
 
 export type ProjectSearch = typeof InfraSupabaseProjectSearch.Type
 

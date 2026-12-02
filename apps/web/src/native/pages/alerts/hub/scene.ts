@@ -30,7 +30,6 @@ export const text = (value: string | RegExp) =>
 export const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
 export const link = (name: string | RegExp) => HtmlLocator.role("link", { name })
 export const heading = (name: string | RegExp) => HtmlLocator.role("heading", { name })
-export const menuitem = (name: string | RegExp) => HtmlLocator.role("menuitem", { name })
 export const inside = Locator.inside
 
 export type Given = HubAnswers &

@@ -20,7 +20,7 @@ import type { FilterSectionsModel } from "@maple/views/kit/filters/FilterSection
 import type { Breakdowns } from "../../kit/AnalyticsFilterRail"
 import type { AnalyticsWindow } from "../../queries/analytics"
 import type { AnalyticsMessage } from "./messages"
-import { type Search, searchSortOf as sortOf, showsOverviewContent as showsOverview } from "./reads"
+import { type Search, searchSortOf as sortOf } from "./reads"
 import type {
 	AiCrawlers,
 	AiReferralPoint,
@@ -92,9 +92,6 @@ export const panelOf = (model: Pick<Model, "panels">, panel: string): PanelState
 
 export const searchSortOf = (model: Pick<Model, "searchSorts">, table: SearchTable): SearchSort =>
 	sortOf(model.searchSorts, table)
-
-export const showsOverviewContent = (model: Pick<Model, "search" | "presence">): boolean =>
-	showsOverview(model.search, model.presence)
 
 /** The Search tab's reads that need the status's property. */
 export const SEARCH_DATA_SLOTS = [

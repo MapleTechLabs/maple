@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Command, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { CreateSavedViewRequest, SavedViewId, UpdateSavedViewRequest } from "@maple/domain/http"
 import {
@@ -904,5 +904,3 @@ export const savedViewsLayers = [
 	SetSavedViewVisibility.layer,
 	DeleteSavedView.layer,
 ] as const
-
-export const SavedViews = SavedViewsNoDeps.pipe(Component.provide(savedViewsLayers))

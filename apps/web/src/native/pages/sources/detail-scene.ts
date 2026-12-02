@@ -15,7 +15,7 @@ import { SOURCES_NOW } from "./fixture-data"
 import { SourceDetailPageNoDeps } from "./detail/SourceDetailPage"
 import type { SourceDetailModel } from "./detail/def"
 
-export { button, exactText, link, run, text } from "./list-scene"
+export { button, link, run, text } from "./list-scene"
 
 export type DetailGiven = Readonly<{
 	source: V2Source | null

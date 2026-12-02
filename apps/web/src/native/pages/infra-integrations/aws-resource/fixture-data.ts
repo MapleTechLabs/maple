@@ -4,9 +4,9 @@ import { Array as Arr } from "effect"
 import type { BucketPoint } from "../../../model/infra-integrations/aws/data"
 import type { TracedService } from "../../../model/infra-integrations/kit/traced"
 import type { InfraAwsResourceSearch } from "../../../../route/search"
-import { type Answer, FAILURE, NOW, orgId } from "../aws-list/fixture-data"
+import { type Answer, FAILURE, NOW } from "../aws-list/fixture-data"
 
-export { type Answer, FAILURE, NOW, orgId }
+export { type Answer, FAILURE, NOW }
 
 export type AwsResourceSearch = typeof InfraAwsResourceSearch.Type
 

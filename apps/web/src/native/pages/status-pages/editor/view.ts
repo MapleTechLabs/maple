@@ -18,7 +18,6 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
-import { AsyncResult } from "effect/reactivity"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import {
 	COMPONENT_STATUS_LABEL,
@@ -325,6 +324,3 @@ export const breadcrumbsOf = (c: Ctx): ReadonlyArray<BreadcrumbEntry> => {
 					]),
 	]
 }
-
-/** Whether the page read is still the first one: nothing to show yet. */
-export const isPageLoading = (c: Ctx): boolean => AsyncResult.isInitial(c.queries.page)

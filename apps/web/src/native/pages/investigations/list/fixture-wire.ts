@@ -15,14 +15,13 @@ type Overrides = Partial<V2Investigation> & Readonly<{ title?: string; scope?: s
 /** An investigation numbered `n` (1 to 9: it spells the id), updated `minutes` ago, with `overrides` on top. */
 export const listInvestigation = (n: number, minutes: number, overrides: Overrides = {}): V2Investigation => {
 	const { title, scope, ...rest } = overrides
+	const snapshot = { ...BASE.snapshot }
+	if (title !== undefined) snapshot.title = title
+	if (scope !== undefined) snapshot.scope = scope
 	return {
 		...BASE,
 		id: decodeId(`${n}${n}${n}${n}${n}${n}${n}${n}-1111-4111-8111-111111111111`),
-		snapshot: {
-			...BASE.snapshot,
-			...(title === undefined ? {} : { title }),
-			...(scope === undefined ? {} : { scope }),
-		},
+		snapshot,
 		updated_at: minutesAgo(minutes),
 		...rest,
 	}

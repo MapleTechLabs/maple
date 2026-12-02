@@ -440,9 +440,6 @@ const ERROR_GROUPS = new Map<string, ReadonlyArray<ErrorGroupSpec>>([
 	],
 ])
 
-/** The tools the lab's detail view can open, and the shape each one shows. */
-export const DETAIL_TOOLS = ["submit_candidate", "query_data", "sandbox_exec", "grep"] as const
-
 /** Which of a group's variants the `index`-th sample is, spread by their counts. */
 function variantIndex(index: number, counts: ReadonlyArray<number>): number {
 	const total = Arr.reduce(counts, 0, (sum, count) => sum + count)

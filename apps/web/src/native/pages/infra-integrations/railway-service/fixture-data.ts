@@ -1,7 +1,6 @@
 /** The Railway service page's fixture rows and states, shared by its baselines, parity, story tests and lab. */
-import { OrgId } from "@maple/domain"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr } from "effect"
 import type { TracedService } from "../../../model/infra-integrations/kit/traced"
 import type {
 	RailwayServiceRow,
@@ -11,7 +10,6 @@ import type { InfraRailwayServiceSearch } from "../../../../route/search"
 
 export type ServiceSearch = typeof InfraRailwayServiceSearch.Type
 
-export const orgId = Schema.decodeSync(OrgId)("org_acme")
 export const SERVICE_ID = "svc_api"
 export const NOW = Date.UTC(2026, 9, 1, 12)
 

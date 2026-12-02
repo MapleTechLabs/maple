@@ -1,5 +1,4 @@
 /** The AWS list's fixture rows and states, shared by its baselines, parity, story tests and lab. */
-import { OrgId } from "@maple/domain"
 import { AwsMetricStream } from "@maple/domain/aws"
 import { Timestamp, type V2AwsConnection, type V2AwsIntegration } from "@maple/domain/http/v2"
 import { AwsAccountId, AwsConnectionId } from "@maple/primitives"
@@ -11,7 +10,6 @@ import type { InfraAwsSearch } from "../../../../route/search"
 
 export type AwsSearch = typeof InfraAwsSearch.Type
 
-export const orgId = Schema.decodeSync(OrgId)("org_acme")
 export const NOW = Date.UTC(2026, 9, 23, 12)
 
 export type Answer<A> = { readonly ok: A } | { readonly failed: LoadFailure }

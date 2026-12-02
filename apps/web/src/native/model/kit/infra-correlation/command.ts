@@ -94,9 +94,3 @@ const load = (request: SeriesRequest) => {
 
 /** One chart's read, for a native panel's query. */
 export const seriesReadOf = (request: SeriesRequest) => load(request).read
-
-/** The request key of one chart's read. */
-export const operationOf = (request: SeriesRequest): Readonly<{ operation: string; data: unknown }> => {
-	const { operation, data } = load(request)
-	return { operation, data }
-}

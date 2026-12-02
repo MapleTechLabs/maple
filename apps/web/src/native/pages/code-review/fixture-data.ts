@@ -1,10 +1,8 @@
 /** Code Review fixture answers both page versions are drawn from (baselines, native tests, the lab). */
-import { OrgId } from "@maple/domain"
 import { CodeReviewAnalytics, GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
 import { Array as Arr, Schema } from "effect"
 
 export const ORG = "org_acme"
-export const orgId = Schema.decodeSync(OrgId)(ORG)
 
 /** 1 October 2026, noon UTC. */
 export const NOW = Date.UTC(2026, 9, 1, 12)

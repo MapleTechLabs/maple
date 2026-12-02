@@ -1,8 +1,7 @@
 /** The PlanetScale pages' fixture status, inventory and stats, and the list's states (baselines, parity, stories, lab). */
-import { OrgId } from "@maple/domain"
 import type { V2PlanetScaleDatabase } from "@maple/domain/http/v2"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr } from "effect"
 import type {
 	DatabaseList,
 	DatabaseStat,
@@ -12,7 +11,6 @@ import type { InfraPlanetscaleSearch } from "../../../../route/search"
 
 export type PlanetscaleSearch = typeof InfraPlanetscaleSearch.Type
 
-export const orgId = Schema.decodeSync(OrgId)("org_acme")
 export const NOW = Date.UTC(2026, 9, 1, 12)
 export const WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:00:00" }
 const JUST_NOW = "2026-10-01T11:58:00.000Z"

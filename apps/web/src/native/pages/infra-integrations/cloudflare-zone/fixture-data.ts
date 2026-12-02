@@ -18,9 +18,9 @@ import {
 	MAPLE_DEV_ROW,
 	MAPLE_DEV_STATUS,
 } from "../../../../lab/cloudflare-fixture"
-import { type Answer, FAILURE, NOW, orgId, status } from "../cloudflare-list/fixture-data"
+import { type Answer, FAILURE, NOW, status } from "../cloudflare-list/fixture-data"
 
-export { type Answer, FAILURE, NOW, orgId }
+export { type Answer, FAILURE, NOW }
 
 export type ZoneSearch = typeof InfraCloudflareZoneSearch.Type
 

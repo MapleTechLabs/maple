@@ -217,7 +217,6 @@ export const IncidentDef = Html.component({
 })
 
 export type IncidentModel = Parameters<Parameters<typeof IncidentDef.view>[0]>[1]
-export type IncidentQueries = Parameters<Parameters<typeof IncidentDef.view>[0]>[0]["queries"]
 
 /** The Model on entry: the clock not read yet, nothing open. */
 export const ENTRY_MODEL: IncidentModel = {

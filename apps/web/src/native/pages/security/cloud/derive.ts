@@ -238,10 +238,6 @@ export const accountsOf = (overview: Overview): ReadonlyArray<string> =>
 export const regionsOf = (overview: Overview): ReadonlyArray<string> =>
 	Arr.sort(Arr.dedupe(Arr.map(overview.services, (service) => service.region)), Order.String)
 
-/** A finding's identity: the store's key past the org. */
-export const findingKeyOf = (finding: CloudFinding) =>
-	`${finding.connectionId}\n${finding.region}\n${finding.source}\n${finding.findingId}`
-
 /** Whether the telemetry match answered for every page loaded. */
 export const isTelemetryMatched = (pages: ReadonlyArray<FindingsPage>): boolean =>
 	Arr.every(pages, (page) => page.telemetryMatched)

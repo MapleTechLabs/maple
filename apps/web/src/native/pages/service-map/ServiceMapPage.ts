@@ -27,14 +27,7 @@ import {
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
 import { DB_CHART_TOKENS } from "./DbCharts"
-import {
-	ALL_ENVIRONMENTS,
-	DEFAULT_PRESET,
-	deploymentEnvOf,
-	scopedRows,
-	selectedEnvironment,
-	sourceGraphOf,
-} from "./derive"
+import { DEFAULT_PRESET, deploymentEnvOf, scopedRows, selectedEnvironment, sourceGraphOf } from "./derive"
 import {
 	LoadServiceMapWorld,
 	RefreshServiceMap,
@@ -181,8 +174,6 @@ export const grantsOf = (queries: Pick<ServiceMapQueries, "grants">): ReadonlyAr
 				Option.flatMapNullishOr(heldOf(queries.grants), (grants) => grants),
 				() => [],
 			)
-
-export { ALL_ENVIRONMENTS }
 
 const contextOf = (props: ServiceMapProps): StepContext => ({
 	orgId: props.context.orgId,

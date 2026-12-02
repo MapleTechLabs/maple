@@ -5,16 +5,15 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema, String as Str } from "effect"
 import type { FleetRead, GcpStatus, Resources, SparkRead } from "../../../model/infra-integrations/gcp/data"
 import type { InfraGcpSearch } from "../../../../route/search"
-import { CLOUD_SQL_INSTANCES, END, FLEET, SPARKLINE_READS, START } from "../../../../lab/gcp-infra-fixture"
-import { type Answer, FAILURE, orgId } from "../cloudflare-list/fixture-data"
+import { CLOUD_SQL_INSTANCES, END, FLEET, SPARKLINE_READS } from "../../../../lab/gcp-infra-fixture"
+import { type Answer, FAILURE } from "../cloudflare-list/fixture-data"
 
-export { type Answer, FAILURE, orgId }
+export { type Answer, FAILURE }
 
 export type GcpSearch = typeof InfraGcpSearch.Type
 
 /** The fixture's window ends now. */
 export const NOW = new Date(`${Str.replace(" ", "T")(END)}Z`).getTime()
-export const WINDOW = { startTime: START, endTime: END }
 
 const iso = (ms: number) => new Date(ms).toISOString()
 

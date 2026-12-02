@@ -11,7 +11,7 @@ import {
 	seriesOf,
 } from "../kit/k8s-fixture-data"
 
-export { INGEST_KEY, NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
+export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
 export type PodsSearch = typeof InfraKubernetesPodsSearch.Type
 export type PodCounts = Readonly<{

@@ -96,8 +96,6 @@ export const CHARTS = {
 	],
 } satisfies Record<AwsInfraKindId, ReadonlyArray<MetricChart<BucketRow>>>
 
-export const chartIds = (kind: AwsInfraKindId) => Arr.map(CHARTS[kind], (chart) => chart.id)
-
 /** A metric over the window: the mean of a gauge's buckets or the sum of a counter's, its peak, and its trend. */
 export type Figure = Readonly<{ value: number; peak: number; trend: ReadonlyArray<number> }>
 

@@ -1,8 +1,5 @@
-import type { AiToolsPeriod } from "@maple/domain/http"
-import { type AiToolsSelection, getAiToolTotals } from "@maple/web-data/warehouse/ai-session-tools"
-import { Effect, Schema } from "effect"
-import { settled } from "@maple/views/data/load-failure"
-import type { TotalsResult } from "./model"
+import { type AiToolsSelection } from "@maple/web-data/warehouse/ai-session-tools"
+import { Schema } from "effect"
 
 // The reads both tools pages make, as Effects returning the Model's shapes.
 
@@ -20,17 +17,3 @@ export const Selection = Schema.Struct({
 export type Selection = typeof Selection.Type
 
 export const toInput = (selection: Selection): AiToolsSelection => ({ ...selection })
-
-/** Tool totals; `periods` absent asks for the comparison window and the population too. */
-export const fetchTotals = (selection: Selection, periods?: ReadonlyArray<AiToolsPeriod>) =>
-	getAiToolTotals({ data: { ...toInput(selection), periods } }).pipe(
-		Effect.map((value): TotalsResult => ({
-			current: value.current,
-			previous: value.previous,
-			allSessions: value.allSessions,
-			firstSeen: value.firstSeen,
-			lastSeen: value.lastSeen,
-			description: value.description,
-		})),
-		settled,
-	)

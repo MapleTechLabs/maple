@@ -33,8 +33,6 @@ export const RULES = [
 const CHAINS = populatedChains([ruleId(1), ruleId(2), ruleId(3)])
 /** Three steps, used by rules 1 and 2. */
 export const CHAIN_1 = CHAINS[0] ?? EVERYDAY
-/** Two steps, used by rule 3. */
-export const CHAIN_2 = CHAINS[1] ?? EVERYDAY
 /** Ten steps, used by no rule. */
 export const CHAIN_3 = CHAINS[2] ?? EVERYDAY
 

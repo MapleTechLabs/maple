@@ -1,5 +1,4 @@
 /** The Supabase list's fixture rows and states, shared by its baselines, parity, story tests and lab. */
-import { OrgId } from "@maple/domain"
 import {
 	SupabaseIntegrationStatus,
 	SupabaseLogIssuesResponse,
@@ -15,7 +14,6 @@ import type { InfraSupabaseSearch } from "../../../../route/search"
 
 export type SupabaseSearch = typeof InfraSupabaseSearch.Type
 
-export const orgId = Schema.decodeSync(OrgId)("org_acme")
 export const NOW = Date.UTC(2026, 9, 1, 12)
 export const WINDOW = { startTime: "2026-10-01 06:00:00", endTime: "2026-10-01 12:00:00" }
 

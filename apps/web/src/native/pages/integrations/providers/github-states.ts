@@ -8,7 +8,7 @@ import {
 import type * as Policy from "@maple/domain/policy"
 import { Array as Arr, Schema } from "effect"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
-import { FAILURE, MEMBER } from "../detail/piece-states"
+import { MEMBER } from "../detail/piece-states"
 
 type StatusInput = typeof GithubIntegrationStatus.Encoded
 type RepoInput = typeof GithubRepoSummary.Encoded
@@ -140,13 +140,6 @@ export type GithubCase = Readonly<{
 	/** The branch change confirmation, or its save in flight. */
 	branchChange?: Readonly<{ repoId: string; branch: string; isSaving: boolean }>
 }>
-
-export const statusAnswerOf = (c: GithubCase) =>
-	c.status === undefined
-		? undefined
-		: c.status === "failed"
-			? { failed: FAILURE }
-			: { ok: GITHUB_STATUSES[c.status] }
 
 export const GITHUB_STATES: ReadonlyArray<readonly [string, GithubCase]> = [
 	["loading", {}],

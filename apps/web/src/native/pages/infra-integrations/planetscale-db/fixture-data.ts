@@ -10,9 +10,9 @@ import type {
 	TimeseriesRow,
 } from "../../../model/infra-integrations/planetscale/data"
 import type { InfraPlanetscaleDatabaseSearch } from "../../../../route/search"
-import { database, inventory, NOW, orgId, status } from "../planetscale-list/fixture-data"
+import { database, inventory, NOW, status } from "../planetscale-list/fixture-data"
 
-export { NOW, orgId }
+export { NOW }
 
 export type DatabaseSearch = typeof InfraPlanetscaleDatabaseSearch.Type
 

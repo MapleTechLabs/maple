@@ -4,7 +4,7 @@
  * The add-source dialog's GitHub step: the organizations the GitHub App is installed on, each added
  * with a click. Its primary action connects one, while the org has none to pick.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import type { GithubCostInstallation } from "@maple/domain/http"
 import { VcsInstallationId } from "@maple/domain/vcs"
@@ -242,7 +242,3 @@ export const githubStepImpl: Parameters<typeof GithubStepDef.make>[0] = {
 }
 
 export const GithubStepNoDeps = GithubStepDef.make(githubStepImpl)
-
-export const GithubStep = GithubStepNoDeps.pipe(
-	Component.provide([ListGithubCostInstallations.layer, AddGithubCostSource.layer]),
-)

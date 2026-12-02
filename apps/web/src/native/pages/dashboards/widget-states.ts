@@ -18,7 +18,6 @@ import {
 import { Array as Arr, Schema } from "effect"
 
 export const WIDGET_NOW = toEpochMs("2026-10-01T12:00:00Z")
-export const WIDGET_ORG = "org_parity"
 export const EDITOR = Policy.grantsOf(["org:engineer"])
 export const READER: ReadonlyArray<Policy.Permission> = ["telemetry:read"]
 

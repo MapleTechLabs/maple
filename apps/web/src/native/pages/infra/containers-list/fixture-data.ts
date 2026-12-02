@@ -15,7 +15,7 @@ export type ContainerCounts = Readonly<{
 export type ContainerFacets = ContainerFacetsResponse["data"]
 export type ContainersSearch = typeof InfraContainersSearch.Type
 
-export { INGEST_KEY, NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
+export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
 export const container = (
 	containerName: string,

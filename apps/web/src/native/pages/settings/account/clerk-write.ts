@@ -1,4 +1,4 @@
-import { Effect, Result } from "effect"
+import { Effect } from "effect"
 import type { ClerkUserResource } from "../../../../platform/clerk"
 import {
 	type ClerkActionError,
@@ -22,17 +22,6 @@ export const withUserReverified = <A>(
 	run: (user: ClerkUserResource) => Promise<A>,
 ): Effect.Effect<A, ClerkActionError> =>
 	Effect.flatMap(currentClerkUser, (user) => clerkTryReverified(fallback, () => run(user)))
-
-/** The write's outcome as `Result<void, message>` for a Completed message. */
-export const settled =
-	<B>(toMessage: (result: Result.Result<void, string>) => B) =>
-	<A>(effect: Effect.Effect<A, ClerkActionError>): Effect.Effect<B> =>
-		effect.pipe(
-			Effect.asVoid,
-			Effect.mapError((error) => error.message),
-			Effect.result,
-			Effect.map(toMessage),
-		)
 
 /** The write's outcome as one of two messages, the failure in Clerk's own words. */
 export const settledWith =

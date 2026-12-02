@@ -6,7 +6,7 @@ import type { InfraSearch } from "../../../../route/search"
 import { type Answer, FAILURE } from "../kit/k8s-fixture-data"
 import type { Finding, SourceId, SourceReading, SourceSummary } from "./sources"
 
-export { INGEST_KEY, NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
+export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
 export type OverviewSearch = typeof InfraSearch.Type
 

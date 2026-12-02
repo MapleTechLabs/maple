@@ -194,9 +194,6 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 		return s
 	})
 
-/** A story's Model drawn over the same reads. */
-export const drawnStory = (s: Cursor, fixture: Fixture = {}) => drawn(s.model, fixture)
-
 /** A navigation asked for is the root's to carry out: acknowledged, it no longer holds the story. */
 export const acknowledgeNavigations = (s: Cursor) =>
 	Arr.some(s.pending, (pending) => pending.command.name === "app/Navigate") ? s.keepPending(Navigate) : s

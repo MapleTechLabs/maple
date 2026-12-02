@@ -5,7 +5,7 @@
  * telemetry service its cost belongs to. The services traced in the last day are suggested; any
  * name works. The page keys it per opening, holds `open`, and hears `RequestedClose` and `ChangedLinks`.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { COST_SERVICE_NAME_MAX_LENGTH, CostLinkMatch, CostServiceName } from "@maple/domain/cost"
 import { CostServiceLink } from "@maple/domain/http"
@@ -286,7 +286,3 @@ export const linkDialogImpl: Parameters<typeof LinkDialogDef.make>[0] = {
 }
 
 export const LinkDialogNoDeps = LinkDialogDef.make(linkDialogImpl)
-
-export const LinkDialog = LinkDialogNoDeps.pipe(
-	Component.provide([ListRecentServiceNames.layer, PutCostServiceLink.layer, RemoveCostServiceLink.layer]),
-)

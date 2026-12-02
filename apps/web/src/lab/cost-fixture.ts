@@ -619,12 +619,6 @@ const LAB_GITHUB_ORGS = [
 	},
 ]
 
-/** The organization of a lab installation, as the add's answer names it. */
-export const labGithubLogin = (installationId: string): string =>
-	Arr.findFirst(LAB_GITHUB_ORGS, (org) => org.installationId === installationId).pipe(
-		Option.match({ onNone: () => installationId, onSome: (org) => org.login }),
-	)
-
 /**
 /**
  * What happened to a pasted-credential source: `added` (or its credential replaced), `removed`, or

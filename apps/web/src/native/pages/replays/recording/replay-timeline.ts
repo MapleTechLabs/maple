@@ -1,3 +1,4 @@
+import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
 import { String as Str } from "effect"
 // Span ⇄ recording alignment
 //
@@ -8,15 +9,12 @@ import { String as Str } from "effect"
 
 /**
  * Parse a ClickHouse DateTime64 string (`"YYYY-MM-DD HH:mm:ss[.fff]"`, UTC, no
- * zone) to ms-since-epoch. Normalizes to ISO 8601 UTC first so the result is
- * deterministic across JS engines (a bare space-separated string is
- * implementation-defined for `Date.parse`). Returns `NaN` for unparseable input.
+ * zone) to ms-since-epoch, read as UTC. A zoned or `T`-separated string keeps
+ * its zone. Returns `NaN` for unparseable input.
  */
 export function parseChTimestampMs(ts: string): number {
 	if (!ts) return Number.NaN
-	const normalized = Str.includes("T")(ts) ? ts : Str.replace(" ", "T")(ts)
-	const hasZone = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(normalized)
-	return Date.parse(hasZone ? normalized : `${normalized}Z`)
+	return parseWarehouseDateTime(Str.includes("T")(ts) ? ts : Str.replace(" ", "T")(ts))
 }
 
 interface SpanRange {

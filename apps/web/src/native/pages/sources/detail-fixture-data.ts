@@ -9,9 +9,9 @@ import {
 import { Schema } from "effect"
 import { RECEIVING } from "../integrations/providers/aws-states"
 import { TARGET_DOWN } from "../integrations/providers/prometheus-states"
-import { CHECKOUT, DEFAULT_SOURCE, fixtureSource, sourceHealth, SOURCE_USAGE } from "./fixture-data"
+import { DEFAULT_SOURCE, fixtureSource, sourceHealth, SOURCE_USAGE } from "./fixture-data"
 
-export { CHECKOUT, DEFAULT_SOURCE, SOURCE_USAGE }
+export { DEFAULT_SOURCE, SOURCE_USAGE }
 
 /** A token source with every rule set. */
 export const RULED = fixtureSource(2, {

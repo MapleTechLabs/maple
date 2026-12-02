@@ -10,11 +10,6 @@ import type { MapBundle } from "../native/pages/service-map/data"
 // `/lab/service-map-runtimes`: the fleet topology over one hour. `fleet-web` and `fleet-worker`
 // call `fleet-api` (Google Cloud Run), which reads Postgres. No Kubernetes anywhere.
 
-/** 2026-10-24T15:00:00Z. */
-export const MAP_RUNTIMES_NOW = 1_792_854_000_000
-
-export const MAP_RUNTIMES_SELECTED = "fleet-api"
-
 const DURATION_SECONDS = 3600
 const name = Schema.decodeSync(ServiceName)
 

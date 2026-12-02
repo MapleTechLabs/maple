@@ -3,7 +3,6 @@ import type * as Policy from "@maple/domain/policy"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { downMonitor, heartbeatMonitor, httpMonitor, monitorId } from "../../model/kit/uptime/test-monitors"
-import { SLUG_TAKEN } from "../../model/status-pages/shared/slug"
 import { MEMBER } from "./list-states"
 
 export const BUILDER_NOW = Date.UTC(2026, 9, 1, 12)
@@ -45,7 +44,6 @@ export type BuilderCase = Readonly<{
 }>
 
 const FAILURE = toLoadFailure(new Error("down"))
-export const SLUG_TAKEN_FAILURE: LoadFailure = { ...toLoadFailure(new Error("taken")), code: SLUG_TAKEN }
 
 const READY = { setup: "manual", monitors: { ok: BUILDER_MONITORS } } as const
 

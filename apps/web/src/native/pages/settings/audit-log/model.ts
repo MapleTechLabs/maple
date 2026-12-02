@@ -15,7 +15,7 @@ import {
 import { SettingsSearch } from "../../../../route/search"
 import { CustomRangeSeed } from "../../../kit/CustomRange"
 import type { LiveApiKeys } from "../../../queries/settings-keys"
-import type { AuditCursor, AuditPage, AuditRequest, PersonOption } from "../../../queries/settings-audit"
+import type { AuditPage, AuditRequest, PersonOption } from "../../../queries/settings-audit"
 
 export const ANYONE = "anyone"
 /** The "no filter" value of the resource type, action and affected user selects. */
@@ -151,8 +151,6 @@ export const canLoadMore = (entries: AuditEntries): boolean =>
 	AsyncResult.isSuccess(entries) &&
 	!entries.waiting &&
 	(entries.value.more._tag === "Available" || entries.value.more._tag === "Failed")
-
-export type { AuditCursor }
 
 const presetMsOf = (range: AuditDateRange): number | undefined =>
 	range.kind === "preset"

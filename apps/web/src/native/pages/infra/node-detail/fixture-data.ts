@@ -10,7 +10,7 @@ import {
 	seriesOf,
 } from "../kit/k8s-fixture-data"
 
-export { NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
+export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
 export type NodeSummary = NodeDetailSummaryResponse["data"]
 export type NodeDetailSearch = typeof InfraKubernetesNodeSearch.Type

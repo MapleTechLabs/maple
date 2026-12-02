@@ -10,7 +10,7 @@ import { normalizeLayout } from "@maple/grid-engine"
 import { GRID_ROW_HEIGHT, projectLayout, tierForWidth } from "../kit/grid-breakpoints"
 import { type CanvasGrid, widgetsOfContainer } from "./lib/grid"
 
-export { type CanvasGrid, rootWidgetsOf, widgetsOfContainer } from "./lib/grid"
+export { type CanvasGrid, rootWidgetsOf } from "./lib/grid"
 
 export const canvasGridFor = (
 	document: DashboardDocument,

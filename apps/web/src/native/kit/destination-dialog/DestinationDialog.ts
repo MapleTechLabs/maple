@@ -12,8 +12,6 @@ import { destinationWriteLayers } from "./messages"
 import { destinationSubscriptions, destinationUpdate } from "./update"
 import { DestinationDialogView } from "./view"
 
-export { DestinationDialogEvents, DestinationDialogProps } from "./messages"
-
 /** The dialog's init, update, subscriptions and view; tests make it again over a seeded Model. */
 export const destinationDialogImpl: Parameters<typeof DestinationDialogDef.make>[0] = {
 	init: ($) => $.set(entryModel($.props)),

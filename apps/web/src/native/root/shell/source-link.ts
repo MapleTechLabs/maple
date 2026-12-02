@@ -1,7 +1,6 @@
 import type { V2Source } from "@maple/domain/http/v2"
 import type { PullSourcePlatform } from "@maple/primitives"
 import { Option, Array as Arr } from "effect"
-import * as AsyncData from "@maple/views/data/async-data"
 import { platformMeta } from "../../model/sources/kit/platforms"
 import { sourceHref, toPublicSourceId } from "../../model/sources/kit/shared"
 import { AppRoute, hrefOf } from "../../../route"
@@ -20,15 +19,6 @@ export const platformSource = (platform: PullSourcePlatform): PageSourceRef => (
 
 export const idSource = (sourceId: string): PageSourceRef | null =>
 	sourceId === "" ? null : { _tag: "Id", sourceId }
-
-/** The source stamped on a loaded summary row (a host, a container, a pod). */
-export const summarySource = <E>(
-	summary: AsyncData.AsyncData<Readonly<{ sourceId?: string }> | null, E>,
-): PageSourceRef | null =>
-	Option.match(AsyncData.getData(summary), {
-		onNone: () => null,
-		onSome: (row) => (row === null ? null : idSource(row.sourceId ?? "")),
-	})
 
 export type SourceLink = Readonly<{ label: string; href: string; source: V2Source | null }>
 

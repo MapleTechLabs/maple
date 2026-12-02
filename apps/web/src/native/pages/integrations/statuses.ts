@@ -10,7 +10,6 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
-import type { HubState } from "../../model/integrations/hub-rows"
 import type { Statuses } from "../../model/integrations/model"
 
 type Result<A> = AsyncResult.AsyncResult<A, LoadFailure>
@@ -74,5 +73,3 @@ export const grantsOf = (
 /** The `dataSources` flag: always on without a session, else the org's once read (off until then). */
 export const hasDataSourcesOf = (requiresSession: boolean, flag: AsyncResult.AsyncResult<boolean>): boolean =>
 	!requiresSession || (AsyncResult.isSuccess(flag) && flag.value)
-
-export const hubStateOf = (fields: HubState): HubState => fields

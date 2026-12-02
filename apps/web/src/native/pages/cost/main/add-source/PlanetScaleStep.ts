@@ -4,7 +4,7 @@
  * The add-source dialog's PlanetScale step: the organization the org has connected, added with one
  * click. Nothing is typed: the connection already holds the authorization.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import {
 	PLANETSCALE_COST_RECONNECT_CODE,
@@ -238,7 +238,3 @@ export const planetScaleStepImpl: Parameters<typeof PlanetScaleStepDef.make>[0] 
 }
 
 export const PlanetScaleStepNoDeps = PlanetScaleStepDef.make(planetScaleStepImpl)
-
-export const PlanetScaleStep = PlanetScaleStepNoDeps.pipe(
-	Component.provide([ReadPlanetScaleCostStatus.layer, AddPlanetScaleCostSource.layer]),
-)

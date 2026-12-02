@@ -1,14 +1,11 @@
 /** The Railway list's fixture rows and states, shared by its baselines, parity, story tests and lab. */
-import { OrgId } from "@maple/domain"
 import { RailwayEnvironmentStatus, RailwayIntegrationStatus } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Schema } from "effect"
 import type { RailwayServiceRow } from "../../../model/infra-integrations/railway/model"
 import type { InfraRailwaySearch } from "../../../../route/search"
 
 export type RailwaySearch = typeof InfraRailwaySearch.Type
 
-export const orgId = Schema.decodeSync(OrgId)("org_acme")
 export const WINDOW = { startTime: "2026-10-01 06:00:00", endTime: "2026-10-01 12:00:00" }
 export const NOW = Date.UTC(2026, 9, 1, 12)
 const SYNCED = NOW - 4 * 60_000
