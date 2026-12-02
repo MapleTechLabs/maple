@@ -5,12 +5,13 @@ import { skeletonBlock } from "@maple/views/ui/skeleton"
 import { typography } from "@maple/views/ui/typography"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
+import * as FoldkitDialog from "@maple/views/ui/dialog"
 import { AsyncData } from "foldkit"
 import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import type { LinearIntegrationStatus } from "@maple/domain/http"
 import { catalogEntry } from "../../../../page/integrations/catalog"
-import { Message } from "../../../../page/integrations/message"
+import type { Message } from "../../../../page/integrations/message"
 import type { Model } from "../../../../page/integrations/model"
 import { connectButton } from "../../../../page/integrations/view"
 import { integrationHeader } from "../../../../page/integrations/view-header"
@@ -67,17 +68,20 @@ const header = (h: H, c: HeaderCase) => {
 	)
 }
 
-const cardModel = (c: CardCase): Model =>
-	foldkitModelOf({
-		integration: "linear",
-		statuses: { linear: { ok: LINEAR_CONNECTED } },
-		after:
-			c.dialog === undefined
-				? []
-				: c.dialog === "open"
-					? [Message.ClickedDisconnect()]
-					: [Message.ClickedDisconnect(), Message.ConfirmedDisconnect()],
-	})
+// The dialog settled open, as the kit's dialog baselines draw it: `ClickedDisconnect` would catch its
+// opening transition (`data-starting-style`), a frame no one sees.
+const cardModel = (c: CardCase): Model => {
+	const model = foldkitModelOf({ integration: "linear", statuses: { linear: { ok: LINEAR_CONNECTED } } })
+	return c.dialog === undefined
+		? model
+		: {
+				...model,
+				disconnect: {
+					dialog: FoldkitDialog.init("integration-disconnect", "alert-dialog", { isOpen: true }),
+					isPending: c.dialog === "pending",
+				},
+			}
+}
 
 const card = (h: H, c: CardCase) => {
 	const model = cardModel(c)
