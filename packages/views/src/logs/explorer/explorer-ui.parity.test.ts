@@ -163,6 +163,9 @@ const STATES: ReadonlyArray<readonly [string, LogsQuery, Answers]> = [
 	["list with patterns on offer", {}, { hasPatterns: true }],
 ]
 
+/** The stored baseline of one piece in one state. */
+const snapshot = (piece: string, state: string) => `__parity__/${piece}-${state.replaceAll(" ", "-")}.html`
+
 describe("explorer parity", () => {
 	it("draws the rail like the Foldkit rail", async () => {
 		for (const [name, query, answers] of [...STATES, ["pinned", {}, {}] as const]) {
@@ -180,6 +183,7 @@ describe("explorer parity", () => {
 				logFixtureLayer(fixtureAnswers(answers)),
 			)
 			expect({ name, diff: firstDifference(want, got) }).toEqual({ name, diff: null })
+			await expect(got).toMatchFileSnapshot(snapshot("rail", name))
 		}
 	})
 
@@ -195,6 +199,7 @@ describe("explorer parity", () => {
 				logFixtureLayer(fixtureAnswers(answers)),
 			)
 			expect({ name, diff: firstDifference(want, got) }).toEqual({ name, diff: null })
+			await expect(got).toMatchFileSnapshot(snapshot("volume", name))
 		}
 	})
 
@@ -217,12 +222,14 @@ describe("explorer parity", () => {
 				logFixtureLayer(fixtureAnswers(answers)),
 			)
 			expect({ name, diff: firstDifference(want, got) }).toEqual({ name, diff: null })
+			await expect(got).toMatchFileSnapshot(snapshot("stream", name))
 		}
 	})
 
 	it("draws the filter chips like the Foldkit chips", async () => {
-		for (const [query, pinned] of [
+		for (const [name, query, pinned] of [
 			[
+				"mixed",
 				{
 					severities: ["ERROR"],
 					excludedServices: ["api"],
@@ -230,8 +237,8 @@ describe("explorer parity", () => {
 				},
 				null,
 			],
-			[{ namespaces: ["shop"], services: ["checkout"] }, "shop"],
-			[{}, null],
+			["pinned", { namespaces: ["shop"], services: ["checkout"] }, "shop"],
+			["none", {}, null],
 		] as const) {
 			const model = LogsExplorer.init({ id: "logs" }).model
 			const want = await chipsHtml(model, { query, pinnedNamespace: pinned })
@@ -239,6 +246,7 @@ describe("explorer parity", () => {
 				LogsFilterChips(h, { query, pinnedNamespace: pinned, onChange: (next) => next }),
 			)
 			expect(firstDifference(want, got)).toBeNull()
+			await expect(got).toMatchFileSnapshot(snapshot("chips", name))
 		}
 	})
 })
@@ -273,5 +281,6 @@ describe("volume plot parity", () => {
 			logFixtureLayer(),
 		)
 		expect(firstDifference(want, got)).toBeNull()
+		await expect(got).toMatchFileSnapshot(snapshot("volume", "plotted"))
 	})
 })
