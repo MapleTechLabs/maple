@@ -19,7 +19,6 @@ import { RoleTextField } from "./view-parts"
 type H = Html.H<Msg>
 
 const DIALOG_ID = "role-create"
-const TEMPLATE_ID = `${DIALOG_ID}-template`
 const NO_TEMPLATE_LABEL = "No role"
 
 const permissionCount = (role: RoleEntry): string => {
@@ -56,18 +55,38 @@ const templateEntries = (entries: ReadonlyArray<RoleEntry>): ReadonlyArray<Selec
 	]
 }
 
-const TemplateSelect = (h: H, template: string, entries: ReadonlyArray<RoleEntry>) => {
+/** The dialog's draft and where its changes go: the Roles tab's create and the role editor's duplicate. */
+export type RoleCreateDialogOptions<M> = Readonly<{
+	/** `role-create` on the Roles tab, `role-duplicate` in the role editor. */
+	id: string
+	isOpen: boolean
+	name: string
+	description: string
+	template: string
+	isCreating: boolean
+	error: string | null
+	entries: ReadonlyArray<RoleEntry>
+	onClose: M
+	onName: (value: string) => M
+	onDescription: (value: string) => M
+	onTemplate: (value: string) => M
+	onSubmit: M
+}>
+
+const TemplateSelect = <M>(h: Html.H<M>, options: RoleCreateDialogOptions<M>) => {
+	const templateId = `${options.id}-template`
+	const { entries } = options
 	const list = templateEntries(entries)
 	return Select(h, {
-		key: TEMPLATE_ID,
-		props: { id: TEMPLATE_ID, value: template, entries: list },
-		onEmit: { ChangedValue: ({ value }) => Msg.ChangedTemplate({ value }) },
+		key: templateId,
+		props: { id: templateId, value: options.template, entries: list },
+		onEmit: { ChangedValue: ({ value }) => options.onTemplate(value) },
 		view: (select) =>
 			h.div.class("contents").children(
 				SelectView(h, select, {
 					entries: list,
-					labelledBy: `${TEMPLATE_ID}-label`,
-					describedBy: `${TEMPLATE_ID}-detail`,
+					labelledBy: `${templateId}-label`,
+					describedBy: `${templateId}-detail`,
 					className: "w-full",
 					renderValue: (value) => [
 						Option.match(findRole(entries, value), {
@@ -80,56 +99,76 @@ const TemplateSelect = (h: H, template: string, entries: ReadonlyArray<RoleEntry
 	})
 }
 
-export const CreateRoleDialog = (h: H, ctx: RolesCtx, entries: ReadonlyArray<RoleEntry>) => {
-	const { model } = ctx
+/** The create-role dialog: a name, a description, and the role it starts from. */
+export const RoleCreateDialog = <M>(h: Html.H<M>, options: RoleCreateDialogOptions<M>) => {
+	const templateId = `${options.id}-template`
 	return FormDialog(h, {
-		id: DIALOG_ID,
-		open: isCreateOpen(model, ctx.props),
-		onClose: Msg.ClosedCreate(),
+		id: options.id,
+		open: options.isOpen,
+		onClose: options.onClose,
 		title: "Create role",
 		description: "Choose its permissions next. Nobody holds it until you assign it on the Members page.",
-		onSubmit: Msg.SubmittedCreate(),
+		onSubmit: options.onSubmit,
 		submitLabel: "Create and choose permissions",
-		isPending: model.isCreating,
-		isSubmitDisabled: !canSubmitCreate(model),
+		isPending: options.isCreating,
+		isSubmitDisabled: !canSubmitCreate(options),
 		fields: [
 			RoleTextField(h, {
-				id: `${DIALOG_ID}-name`,
+				id: `${options.id}-name`,
 				label: "Name",
-				value: model.name,
+				value: options.name,
 				placeholder: "On-call responder",
 				maxLength: Policy.CUSTOM_ROLE_NAME_MAX,
-				isInvalid: model.createError !== null,
-				onInput: (value) => Msg.ChangedName({ value }),
+				isInvalid: options.error !== null,
+				onInput: options.onName,
 			}),
 			RoleTextField(h, {
-				id: `${DIALOG_ID}-description`,
+				id: `${options.id}-description`,
 				label: "Description (optional)",
-				value: model.description,
+				value: options.description,
 				description: "Shown in the role picker.",
 				maxLength: Policy.CUSTOM_ROLE_DESCRIPTION_MAX,
-				onInput: (value) => Msg.ChangedDescription({ value }),
+				onInput: options.onDescription,
 			}),
 			VStack(h, { gap: "2" }).children(
-				FieldGroupLabel(h).attr("id", `${TEMPLATE_ID}-label`).children("Start from"),
-				TemplateSelect(h, model.template, entries),
+				FieldGroupLabel(h).attr("id", `${templateId}-label`).children("Start from"),
+				TemplateSelect(h, options),
 				// Two lines held whatever the pick, so the dialog never resizes under the picker.
 				h.div
-					.attrs({ id: `${TEMPLATE_ID}-detail`, class: "min-h-8" })
+					.attrs({ id: `${templateId}-detail`, class: "min-h-8" })
 					.children(
 						Typography(h, { size: "xs", tone: "muted", className: "line-clamp-2" }).children(
-							templateDetail(model.template, entries),
+							templateDetail(options.template, options.entries),
 						),
 					),
 			),
-			...(model.createError === null
+			...(options.error === null
 				? []
 				: [
 						Alert(h, { variant: "crit", size: "sm" }).children(
 							Icon(h, "CircleXmarkIcon"),
-							AlertDescription(h).children(model.createError),
+							AlertDescription(h).children(options.error),
 						),
 					]),
 		],
+	})
+}
+
+export const CreateRoleDialog = (h: H, ctx: RolesCtx, entries: ReadonlyArray<RoleEntry>) => {
+	const { model } = ctx
+	return RoleCreateDialog(h, {
+		id: DIALOG_ID,
+		isOpen: isCreateOpen(model, ctx.props),
+		name: model.name,
+		description: model.description,
+		template: model.template,
+		isCreating: model.isCreating,
+		error: model.createError,
+		entries,
+		onClose: Msg.ClosedCreate(),
+		onName: (value) => Msg.ChangedName({ value }),
+		onDescription: (value) => Msg.ChangedDescription({ value }),
+		onTemplate: (value) => Msg.ChangedTemplate({ value }),
+		onSubmit: Msg.SubmittedCreate(),
 	})
 }
