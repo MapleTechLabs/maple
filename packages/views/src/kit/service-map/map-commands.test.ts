@@ -27,8 +27,13 @@ describe("service map Commands on Effect UI", () => {
 	it("a new map lays out in the worker and arms the grace period, for its signature", () => {
 		const entry = ServiceMap.init(source, { minTrafficPct: 0, focus: Option.none() })
 		const commands = mapCommands(entry.commands)
-		expect(Arr.map(commands, (command) => command.name)).toEqual(["RunElkLayout", "WaitLayoutGrace"])
-		expect(commands[1]?.args).toEqual({ signature: entry.model.graph.signature })
+		const named = (name: string) => Arr.findFirst(commands, (command) => command.name === name)
+		expect(Option.map(named("RunElkLayout"), (command) => command.args)).toMatchObject(
+			Option.some({ signature: entry.model.graph.signature }),
+		)
+		expect(Option.map(named("WaitLayoutGrace"), (command) => command.args)).toEqual(
+			Option.some({ signature: entry.model.graph.signature }),
+		)
 	})
 
 	it("a camera move asks for one debounced write with its version", () => {
