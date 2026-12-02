@@ -308,6 +308,14 @@ export const ServiceMapPageNoDeps = ServiceMapDef.make({
 	view: (h, model) => ServiceMapView(h, model, h.props, h.queries),
 })
 
+/** The page drawn at a given Model (a laid-out, selected map): parity renders and lab stills. */
+export const serviceMapProbe = (model: ServiceMapModel) =>
+	ServiceMapDef.make({
+		init: ($) => $.set(model),
+		update: ($) => $.model,
+		view: (h, current) => ServiceMapView(h, current, h.props, h.queries),
+	})
+
 /** Every read and write the page needs from the app. */
 export const serviceMapLayers = [
 	ResolveServiceMapWindow.layer,
