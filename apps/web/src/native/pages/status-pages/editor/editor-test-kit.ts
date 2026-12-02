@@ -55,12 +55,15 @@ export type Fixture = Readonly<{
 	customDomain?: V2StatusPageCustomDomain
 	/** The org key not derived yet. */
 	withoutKey?: boolean
+	/** The viewer's zone; UTC by default. */
+	timeZone?: string
 }>
 
 export const propsOf = (fixture: Fixture) => {
 	const props = editorFixtureProps(ORG, {})
 	return {
 		...props,
+		context: { ...props.context, timeZone: fixture.timeZone ?? "UTC" },
 		pageId: fixture.rawPageId ?? props.pageId,
 		search: { view: fixture.tab, section: fixture.section },
 	}
