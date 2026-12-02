@@ -1,0 +1,191 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * The detail view's part of the integrations page: a step's effects as Commands, the popup,
+ * callback and relay subscriptions, and the view under the integration's header.
+ */
+import { Command, Subscription } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import type * as Policy from "@maple/domain/policy"
+import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
+import type { CatalogEntry } from "../../../../page/integrations/catalog"
+import { type ConnectAttempt, ConnectProvider } from "../../../../page/integrations/connect"
+import type { Statuses } from "../../../../page/integrations/model"
+import { Navigate, ShowToast } from "../../../app-requests"
+import { type IntegrationsHubMessage, IntegrationsHubMessage as Msg, RetryStatuses } from "../hub-messages"
+import type { DetailEffect, DetailState } from "./connect-flow"
+import { ConnectWindow, type PopupEvent } from "./connect-window"
+import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail-commands"
+import { ConnectButton, IntegrationHeader } from "./IntegrationHeader"
+import { ProviderCardEvents, type ProviderCardEvent } from "./provider-card"
+import { mountProviderCard } from "./provider-cards"
+
+type PageMsg = IntegrationsHubMessage
+type PageStream = Stream.Stream<PageMsg, never, ConnectWindow>
+const connectWindow = Effect.service(ConnectWindow)
+
+/** One effect as the Command that runs it. */
+const commandOf = (effect: DetailEffect) => {
+	switch (effect._tag) {
+		case "Refresh":
+			return RetryStatuses.make({ names: effect.names })
+		case "Toast":
+			return ShowToast.make({ type: effect.type, title: effect.title, description: effect.description })
+		case "Track":
+			return TrackIntegration.make({ event: effect.event, provider: effect.provider })
+		case "Navigate":
+			return Navigate.make({ url: effect.url, isReplace: effect.isReplace })
+		case "Disconnect":
+			return DisconnectIntegration.make({ integration: effect.integration }).pipe(
+				Command.match({
+					onSuccess: (reported) =>
+						Msg.CompletedDisconnect({ integration: reported, failure: null }),
+					onFailure: (failure) =>
+						Msg.CompletedDisconnect({ integration: effect.integration, failure }),
+				}),
+			)
+	}
+}
+
+export const commandsOf = (effects: ReadonlyArray<DetailEffect>) => Arr.map(effects, commandOf)
+
+/** Finishes the provider return this load carries, if any. */
+export const completeOAuthReturn = CompleteOAuthReturn.make({}).pipe(
+	Command.map((outcome) => Msg.CompletedOAuthReturn({ outcome })),
+)
+
+const popupMessage =
+	(attempt: number) =>
+	(event: PopupEvent): PageMsg => {
+		switch (event._tag) {
+			case "Started":
+				return Msg.SucceededStartConnect({ attempt })
+			case "Failed":
+				return Msg.FailedStartConnect({ attempt, title: event.title, description: event.description })
+			case "Blocked":
+				return Msg.BlockedConnectPopup({ attempt })
+			case "Polled":
+				return Msg.PolledConnect({ attempt })
+			case "Closed":
+				return Msg.ClosedConnectPopup({ attempt })
+			case "GraceEnded":
+				return Msg.EndedConnectGrace({ attempt })
+		}
+	}
+
+const isProvider = Schema.is(ConnectProvider)
+
+/**
+ * The attempt's popup while it is out, then its grace; the callback of the provider the page shows;
+ * and every relayed return (every provider's status lives on this page).
+ */
+export const connectSubscriptions = (state: DetailState, listening: string | null) => {
+	const active = state.connect.active
+	const phase = active === null ? "idle" : state.connect.isClosed ? "grace" : "popup"
+	return [
+		Subscription.make(
+			"connect-popup",
+			[active?.provider ?? "", active?.attempt ?? 0, active?.githubMode ?? "", phase],
+			([provider, attempt, githubMode, current]): PageStream =>
+				!isProvider(provider) || current === "idle"
+					? Stream.empty
+					: Stream.unwrap(
+							Effect.map(connectWindow, (window) => {
+								const value: ConnectAttempt =
+									githubMode === "install"
+										? { provider, attempt, githubMode }
+										: { provider, attempt }
+								return Stream.map(
+									current === "popup" ? window.popup(value) : window.grace(value),
+									popupMessage(attempt),
+								)
+							}),
+						),
+		),
+		Subscription.make("connect-callback", listening ?? "", (provider): PageStream =>
+			!isProvider(provider)
+				? Stream.empty
+				: Stream.unwrap(
+						Effect.map(connectWindow, (window) =>
+							Stream.map(window.returns(provider), (callback) =>
+								Msg.ReceivedConnectMessage({
+									provider: callback.provider,
+									status: callback.status,
+									message: callback.message,
+								}),
+							),
+						),
+					),
+		),
+		Subscription.make<PageMsg, ConnectWindow>(
+			"connect-relay",
+			Stream.unwrap(
+				Effect.map(connectWindow, (window) =>
+					Stream.map(window.relays, (relay) =>
+						Msg.ReceivedConnectRelay({
+							provider: relay.provider,
+							status: relay.status,
+							message: relay.message ?? "",
+						}),
+					),
+				),
+			),
+		),
+	]
+}
+
+/** A card's event as the page's message. */
+export const cardMessage = (event: ProviderCardEvent): PageMsg =>
+	ProviderCardEvents.match(event, {
+		ClickedConnect: () => Msg.ClickedConnect(),
+		ClickedDisconnect: () => Msg.ClickedDisconnect(),
+		ClosedDisconnect: () => Msg.ClosedDisconnect(),
+		ConfirmedDisconnect: () => Msg.ConfirmedDisconnect(),
+		ClickedRetryStatus: ({ name }) => Msg.ClickedRetryStatus({ name }),
+		RequestedToast: ({ type, title, description }) => Msg.RequestedToast({ type, title, description }),
+	})
+
+export type DetailInputs = Readonly<{
+	entry: CatalogEntry
+	state: DetailState
+	statuses: Statuses
+	nowMs: number
+	orgId: string
+	timeZone: string
+	grants: ReadonlyArray<Policy.Permission>
+}>
+
+/** The integration's header, its Connect button among the header's controls. */
+export const DetailHeader = (h: Html.H<Msg>, inputs: DetailInputs) =>
+	IntegrationHeader(
+		h,
+		{ entry: inputs.entry, statuses: inputs.statuses, nowMs: inputs.nowMs, timeZone: inputs.timeZone },
+		{
+			connect: ConnectButton(h, {
+				integration: inputs.entry.id,
+				grants: inputs.grants,
+				isStarting: inputs.state.connect.isStarting,
+				onConnect: Msg.ClickedConnect(),
+			}),
+		},
+	)
+
+/** The integration's own card under the header; nothing while its provider is not ported. */
+export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
+	Option.getOrNull(
+		mountProviderCard(
+			h,
+			inputs.entry.id,
+			{
+				integration: inputs.entry.id,
+				orgId: inputs.orgId,
+				timeZone: inputs.timeZone,
+				nowMs: inputs.nowMs,
+				grants: inputs.grants,
+				isStarting: inputs.state.connect.isStarting,
+				disconnect: inputs.state.disconnect,
+				connectedVersion: inputs.state.connected[inputs.entry.id] ?? 0,
+			},
+			cardMessage,
+		),
+	)

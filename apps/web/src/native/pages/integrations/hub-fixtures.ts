@@ -12,6 +12,10 @@ import { ReadSessionGrants } from "../../queries/session-grants"
 import { INTEGRATIONS_NOW } from "./fixture-data"
 import { RetryStatuses, STATUS_QUERY } from "./hub-messages"
 import type { HubAnswers } from "./hub-states"
+import { initDetail } from "./detail/connect-flow"
+import { ConnectWindow } from "./detail/connect-window"
+import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail/detail-commands"
+import { SaveLinearFeatures } from "./providers/linear"
 import { IntegrationsHubDef, integrationsHubImpl } from "./IntegrationsHubPage"
 
 const answer = <A, E>(value: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>
@@ -46,6 +50,11 @@ export const hubFixtureData = (answers: HubAnswers) =>
 		ReadSessionGrants.toLayer(() => Effect.succeed(answers.grants ?? Policy.allPermissions)),
 		ReadDataSourcesFlag.toLayer(() => Effect.succeed(answers.hasDataSources ?? true)),
 		RetryStatuses.toLayer(() => Effect.void),
+		ConnectWindow.inert,
+		CompleteOAuthReturn.toLayer(() => Effect.succeed(null)),
+		DisconnectIntegration.toLayer(({ integration }) => Effect.succeed(integration)),
+		TrackIntegration.toLayer(() => Effect.void),
+		SaveLinearFeatures.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -73,7 +82,7 @@ export const hubFixtureProps = (orgId: string, answers: HubAnswers) => ({
 export const seededHubPage = (answers: HubAnswers) =>
 	IntegrationsHubDef.make({
 		...integrationsHubImpl,
-		init: ($) => $.set({ filter: answers.filter ?? "all" }),
+		init: ($) => $.set({ filter: answers.filter ?? "all", ...initDetail() }),
 	})
 
 /** The hub on fixture data with the real app requests, for the shell lab, which mounts it as an island. */

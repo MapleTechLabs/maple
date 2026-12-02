@@ -39,7 +39,7 @@ const interimDocument = (label: string) => `<!doctype html>
  * A popup still open from an earlier click is reused by name; once it is on the provider's page it
  * is cross-origin and its document throws, so it keeps that page until it is sent to the new URL.
  */
-const openPopup = (name: string, features: string, label: string) =>
+export const openPopup = (name: string, features: string, label: string) =>
 	Effect.sync(() => window.open("", name, features)).pipe(
 		Effect.tap((popup) =>
 			popup === null

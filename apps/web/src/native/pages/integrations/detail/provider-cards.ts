@@ -1,0 +1,40 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * Each ported provider's card, by module id (every chat connector shares `chat`), and the layers
+ * their writes need. Adding a provider is its module plus one line here; a provider not listed yet
+ * is still the Foldkit page's (the route stays Foldkit until every one is here).
+ */
+import type { Html } from "@effect/ui/html"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import type { IntegrationId } from "../../../../page/integrations/catalog"
+import { mountLinearCard, SaveLinearFeatures } from "../providers/linear"
+import type { ProviderCardEvent, ProviderCardProps } from "./provider-card"
+
+export const PROVIDER_CARDS = {
+	linear: mountLinearCard,
+}
+
+/** Every layer the ported cards' own writes need. */
+export const providerCardLayers = [SaveLinearFeatures.layer] as const
+
+/** The module id a page id mounts: every chat connector's page is the chat module's. */
+export const moduleIdOf = (integration: IntegrationId): string =>
+	Str.startsWith("chat-")(integration) ? "chat" : integration
+
+/** The integration's card, or `None` while its provider is not ported. */
+const mountOf = (integration: IntegrationId) =>
+	Option.map(
+		Arr.findFirst(Rec.toEntries(PROVIDER_CARDS), ([id]) => id === moduleIdOf(integration)),
+		([, mount]) => mount,
+	)
+
+export const mountProviderCard = <M>(
+	h: Html.H<M>,
+	integration: IntegrationId,
+	props: ProviderCardProps,
+	onEvent: (event: ProviderCardEvent) => M,
+) => Option.map(mountOf(integration), (mount) => mount(h, props, onEvent))
+
+/** Whether the integration's card is ported. */
+export const isPorted = (integration: IntegrationId): boolean => Option.isSome(mountOf(integration))

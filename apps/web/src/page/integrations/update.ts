@@ -82,7 +82,10 @@ const handleChatCallback = (model: Model, withToast: boolean): Return => {
 }
 
 /** A chat return's outcome, as the `chat*` search params `chatCallbackOf` toasts and strips. */
-const chatSearchOf = (outcome: OAuthReturnOutcome, chat: NonNullable<OAuthReturnOutcome["chat"]>): Search => {
+export const chatSearchOf = (
+	outcome: OAuthReturnOutcome,
+	chat: NonNullable<OAuthReturnOutcome["chat"]>,
+): Search => {
 	const ok = outcome.status === "success"
 	const integration = outcome.connector === null ? {} : { integration: `chat-${outcome.connector}` }
 	const reason = ok || chat.reason === null ? {} : { chat_reason: chat.reason }

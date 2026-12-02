@@ -1,17 +1,21 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** `/integrations`: what the org has connected, and the catalog of what it can add. */
+/**
+ * `/integrations`: what the org has connected and the catalog of what it can add; with
+ * `?integration=<id>`, that integration's header and card, its OAuth connect and disconnect.
+ */
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
+import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { IntegrationsSearch } from "../../../route/search"
-import { HubFilter } from "../../../page/integrations/catalog"
+import { entryOfSearch, HubFilter, integrationOfSearch } from "../../../page/integrations/catalog"
 import { settingsNavVisibility } from "../../../page/integrations/derive"
 import type { HubState } from "../../../page/integrations/hub-rows"
 import { hrefOfSearch } from "../../../page/integrations/update"
 import { visibleSections } from "../../../page/settings/nav"
-import { appRequestsLayer, CloseRailSheet, Navigate } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
 import { reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
@@ -43,6 +47,17 @@ import { IntegrationsHubMessage as Msg, RetryStatuses } from "./hub-messages"
 import { failedStatusNames, HubTitle, IntegrationCatalog, IntegrationsSummary } from "./HubView"
 import { grantsOf, hasDataSourcesOf, keyedOf, statusesOf } from "./statuses"
 import { AsyncResult } from "effect/reactivity"
+import * as Flow from "./detail/connect-flow"
+import { ConnectWindow } from "./detail/connect-window"
+import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail/detail-commands"
+import {
+	commandsOf,
+	completeOAuthReturn,
+	connectSubscriptions,
+	DetailCard,
+	DetailHeader,
+} from "./detail/detail-page"
+import { providerCardLayers } from "./detail/provider-cards"
 
 export const IntegrationsHubProps = nativePageProps({ search: IntegrationsSearch })
 
@@ -55,7 +70,7 @@ const SETTINGS_RAIL: PageRails = { filters: { label: "Settings" }, right: false 
 export const IntegrationsHubDef = Html.component({
 	name: "IntegrationsHubPage",
 	props: IntegrationsHubProps,
-	model: Schema.Struct({ filter: HubFilter }),
+	model: Schema.Struct({ filter: HubFilter, ...Flow.DetailState.fields }),
 	message: Msg,
 	queries: {
 		clock: { query: ReadIntegrationsClock, args: org },
@@ -109,7 +124,7 @@ const navigate = (url: string) => Navigate.make({ url, isReplace: false })
 
 /** The page's init, update and view; tests make it again over a seeded Model. */
 export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] = {
-	init: ($) => $.set({ filter: "all" }),
+	init: ($) => $.set({ filter: "all", ...Flow.initDetail() }).run(completeOAuthReturn),
 	update: {
 		SelectedFilter: ($, { filter }) => $.evolve({ filter }),
 		ClickedIntegration: ($, { integration }) => $.run(navigate(hrefOfSearch({ integration }))),
@@ -133,8 +148,67 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 		ClickedRetryFailedStatuses: ($) =>
 			$.run(RetryStatuses.make({ names: failedStatusNames(hubStateOf($.props, $.queries)) })),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
+		ClickedConnect: ($) => {
+			const step = Flow.clickedConnect(
+				$.model,
+				integrationOfSearch($.props.search.integration),
+				Policy.can(hubStateOf($.props, $.queries).grants, "integrations:manage"),
+			)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		SucceededStartConnect: ($, { attempt }) => {
+			const step = Flow.succeededStart($.model, attempt)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		FailedStartConnect: ($, { attempt, title, description }) => {
+			const step = Flow.failedStart($.model, attempt, title, description)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		BlockedConnectPopup: ($, { attempt }) => {
+			const step = Flow.blockedPopup($.model, attempt)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		PolledConnect: ($, { attempt }) => {
+			const step = Flow.polled($.model, attempt)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		ClosedConnectPopup: ($, { attempt }) => {
+			const step = Flow.closedPopup($.model, attempt)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		EndedConnectGrace: ($, { attempt }) => {
+			const step = Flow.endedGrace($.model, attempt)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		ReceivedConnectMessage: ($, { provider, status, message }) => {
+			const step = Flow.receivedCallback($.model, provider, status, message)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		ReceivedConnectRelay: ($, { provider, status, message }) => {
+			const step = Flow.receivedRelay($.model, provider, status, message)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		CompletedOAuthReturn: ($, { outcome }) => {
+			const step = Flow.completedOAuthReturn($.model, outcome)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		ClickedDisconnect: ($) => $.evolve(Flow.clickedDisconnect($.model).state),
+		ClosedDisconnect: ($) => $.evolve(Flow.closedDisconnect($.model).state),
+		ConfirmedDisconnect: ($) => {
+			const step = Flow.confirmedDisconnect($.model, integrationOfSearch($.props.search.integration))
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		CompletedDisconnect: ($, { integration, failure }) => {
+			const step = Flow.completedDisconnect($.model, integration, failure)
+			return $.evolve(step.state).run(...commandsOf(step.effects))
+		},
+		ClickedRetryStatus: ($, { name }) => $.run(RetryStatuses.make({ names: [name] })),
+		RequestedToast: ($, toast) => $.run(ShowToast.make(toast)),
 	},
-	subscriptions: () => [reportRails(SETTINGS_RAIL)],
+	subscriptions: ($) => [
+		reportRails(SETTINGS_RAIL),
+		...connectSubscriptions($.model, integrationOfSearch($.props.search.integration)),
+	],
 	view: (h, model) => {
 		const { props, queries } = h
 		const state = hubStateOf(props, queries)
@@ -146,18 +220,44 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 			},
 			props.context.requiresSession,
 		)
+		const filters = NavShell(h, visibleSections(visibility), "integrations", (tab) =>
+			Msg.ClickedSettingsTab({ tab }),
+		)
+		const rails = railSheetsOf(props, Msg.ClosedRailSheet())
+		const entry = entryOfSearch(props.search.integration)
+		if (entry !== null) {
+			const inputs = {
+				entry,
+				state: model,
+				statuses: state.statuses,
+				nowMs: state.nowMs,
+				orgId: props.context.orgId,
+				timeZone: props.context.timeZone,
+				grants: state.grants,
+			}
+			return DashboardPage(
+				h,
+				{
+					filtersLabel: "Settings",
+					filters,
+					titleContent: DetailHeader(h, inputs),
+					width: "settings",
+					gap: "md",
+					rails,
+				},
+				[DetailCard(h, inputs)],
+			)
+		}
 		return DashboardPage(
 			h,
 			{
 				titleContent: HubTitle(h),
 				filtersLabel: "Settings",
-				filters: NavShell(h, visibleSections(visibility), "integrations", (tab) =>
-					Msg.ClickedSettingsTab({ tab }),
-				),
+				filters,
 				// An empty actions slot still draws the header's actions box, as the Foldkit hub's `h.empty` did.
 				actions: IntegrationsSummary(h, state) ?? h.text(""),
 				width: "settings",
-				rails: railSheetsOf(props, Msg.ClosedRailSheet()),
+				rails,
 			},
 			[IntegrationCatalog(h, state, model.filter)],
 		)
@@ -171,6 +271,11 @@ export const IntegrationsHubPage = IntegrationsHubPageNoDeps.pipe(
 		...integrationQueryLayers,
 		ReadSessionGrants.layer,
 		RetryStatuses.layer,
+		ConnectWindow.layer,
+		DisconnectIntegration.layer,
+		CompleteOAuthReturn.layer,
+		TrackIntegration.layer,
+		...providerCardLayers,
 		...appRequestsLayer,
 	]),
 )
