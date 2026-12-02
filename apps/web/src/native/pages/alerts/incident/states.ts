@@ -32,29 +32,29 @@ import { incidentChecks, incidentInvestigation, incidentPreview, incidentSilence
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: string }> | undefined
 
 export type IncidentAnswers = Readonly<{
-	incidentId?: string
+	incidentId?: string | undefined
 	/** `undefined` while the live rows have not arrived. */
-	incidents?: ReadonlyArray<AlertIncidentRow>
-	rules?: ReadonlyArray<AlertRuleRow>
-	states?: ReadonlyArray<AlertRuleStateRow>
+	incidents?: ReadonlyArray<AlertIncidentRow> | undefined
+	rules?: ReadonlyArray<AlertRuleRow> | undefined
+	states?: ReadonlyArray<AlertRuleStateRow> | undefined
 	/** `undefined` until the session answers. */
-	grants?: ReadonlyArray<Policy.Permission>
+	grants?: ReadonlyArray<Policy.Permission> | undefined
 	/** Theme and chart runtime read. */
-	isChartReady?: boolean
-	preview?: Answer<AlertRulePreviewResponse>
-	checks?: Answer<CheckSummary>
-	deliveries?: Answer<ReadonlyArray<AlertDeliveryEventDocument>>
-	activity?: Answer<ReadonlyArray<V2AlertIncidentEvent>>
-	investigation?: Answer<V2Investigation | null>
-	escalation?: Answer<V2AlertIncidentEscalation | null>
-	silences?: Answer<ReadonlyArray<V2AlertSilence>>
-	slos?: Answer<ReadonlyArray<V2Slo>>
-	monitors?: Answer<ReadonlyArray<V2UptimeMonitor>>
-	anomaly?: Answer<V2AnomalyIncident>
-	anomalyTimeseries?: Answer<V2AnomalyIncidentTimeseries>
+	isChartReady?: boolean | undefined
+	preview?: Answer<AlertRulePreviewResponse> | undefined
+	checks?: Answer<CheckSummary> | undefined
+	deliveries?: Answer<ReadonlyArray<AlertDeliveryEventDocument>> | undefined
+	activity?: Answer<ReadonlyArray<V2AlertIncidentEvent>> | undefined
+	investigation?: Answer<V2Investigation | null> | undefined
+	escalation?: Answer<V2AlertIncidentEscalation | null> | undefined
+	silences?: Answer<ReadonlyArray<V2AlertSilence>> | undefined
+	slos?: Answer<ReadonlyArray<V2Slo>> | undefined
+	monitors?: Answer<ReadonlyArray<V2UptimeMonitor>> | undefined
+	anomaly?: Answer<V2AnomalyIncident> | undefined
+	anomalyTimeseries?: Answer<V2AnomalyIncidentTimeseries> | undefined
 	/** A dialog the header's buttons opened. */
-	open?: "resolve" | "silence"
-	aiCardGate?: "trial" | "no_plan"
+	open?: "resolve" | "silence" | undefined
+	aiCardGate?: "trial" | "no_plan" | undefined
 }>
 
 export const ENGINEER = Policy.grantsOf(["org:engineer"])

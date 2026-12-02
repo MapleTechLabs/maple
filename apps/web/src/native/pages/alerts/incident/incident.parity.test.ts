@@ -119,6 +119,22 @@ const BASE_CONTEXT: PageContext = {
 const contextOf = (answers: IncidentAnswers): PageContext =>
 	answers.aiCardGate === undefined ? BASE_CONTEXT : { ...BASE_CONTEXT, aiCardGate: answers.aiCardGate }
 
+/** The dialogs as they draw once their entering transition has run, as a native dialog draws them. */
+const settled = (model: Model): Model => ({
+	...model,
+	resolveDialog: {
+		...model.resolveDialog,
+		animation: { ...model.resolveDialog.animation, transitionState: "Idle" },
+	},
+	silenceDialog: {
+		...model.silenceDialog,
+		dialog: {
+			...model.silenceDialog.dialog,
+			animation: { ...model.silenceDialog.dialog.animation, transitionState: "Idle" },
+		},
+	},
+})
+
 const modelOf = (answers: IncidentAnswers): Model => {
 	const context = contextOf(answers)
 	const route = {
@@ -126,8 +142,10 @@ const modelOf = (answers: IncidentAnswers): Model => {
 		incidentId: answers.incidentId ?? INCIDENT_ID,
 		search: {},
 	}
-	return Arr.reduce(stepsOf(answers), init(route, context).model, (model, step) =>
-		Arr.reduce(step(model), model, (current, message) => update(current, message, context).model),
+	return settled(
+		Arr.reduce(stepsOf(answers), init(route, context).model, (model, step) =>
+			Arr.reduce(step(model), model, (current, message) => update(current, message, context).model),
+		),
 	)
 }
 

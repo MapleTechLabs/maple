@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { AlertRulePreviewResponse } from "@maple/domain/http"
+import { AlertRulePreviewResponse, IsoDateTimeString } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"
 import { parityDifference } from "@maple/views/parity/render"
 import { rowToAlertIncidentDocument, rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
@@ -28,15 +28,15 @@ const multi = new AlertRulePreviewResponse({
 	wouldFire: [
 		{
 			groupKey: "checkout",
-			start: new Date(NOW - HOUR).toISOString(),
-			end: new Date(NOW - HOUR / 2).toISOString(),
+			start: IsoDateTimeString.make(new Date(NOW - HOUR).toISOString()),
+			end: IsoDateTimeString.make(new Date(NOW - HOUR / 2).toISOString()),
 			severity: "critical",
 		},
 	],
 })
 const truncated = new AlertRulePreviewResponse({
 	...preview,
-	truncatedToStart: new Date(NOW - HOUR).toISOString(),
+	truncatedToStart: IsoDateTimeString.make(new Date(NOW - HOUR).toISOString()),
 })
 
 type Case = Omit<FoldkitInputs<never>, "chart" | "toChartMessage">

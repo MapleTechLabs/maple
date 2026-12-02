@@ -4,7 +4,11 @@ import type { AlertComparator, AlertSignalType } from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
-import { SIGNAL_SOURCE_LABEL, type SignalSource } from "@maple/web-data/alerts/chart-series"
+import {
+	type ResolvedSource,
+	SIGNAL_SOURCE_LABEL,
+	type SignalSource,
+} from "@maple/web-data/alerts/chart-series"
 import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
 import { Badge } from "@maple/views/kit/Display"
 import { HStack } from "@maple/views/kit/Stack"
@@ -19,7 +23,7 @@ export type RuleChartNotesInputs = Readonly<{
 	hasSignal: boolean
 	fellBack: boolean
 	hasGhost: boolean
-	source: SignalSource
+	source: ResolvedSource
 	otherSource: SignalSource
 	divergence: number | null
 	threshold: number
