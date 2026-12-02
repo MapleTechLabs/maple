@@ -88,6 +88,7 @@ describe("onboarding reward pill", () => {
 					.send(ChecklistMessage.RequestedOpen())
 					.expectExact(LoadChecklist.make())
 					.resolve(LoadChecklist, landed("claimable"))
+				assert.isFalse(s.model.isLoading)
 			}),
 		))
 
@@ -103,6 +104,7 @@ describe("onboarding reward pill", () => {
 				// The open asked for no second read beside the claim's.
 				s.expectExact(LoadChecklist.make())
 				s.resolve(LoadChecklist, landed("claimed")).expectExact()
+				assert.strictEqual(s.model.checklist?.status, "claimed")
 			}),
 		))
 
@@ -130,6 +132,7 @@ describe("onboarding reward pill", () => {
 					.send(ChecklistMessage.TickedClock({ nowMs: 40_000 }))
 					.send(ChecklistMessage.Navigated())
 					.expectExact()
+				assert.strictEqual(s.model.readAtMs, 30_000)
 			}),
 		))
 
@@ -140,6 +143,7 @@ describe("onboarding reward pill", () => {
 				s.send(ChecklistMessage.TickedClock({ nowMs: 600_000 }))
 					.send(ChecklistMessage.Navigated())
 					.expectExact()
+				assert.isFalse(s.model.isLoading)
 			}),
 		))
 })
