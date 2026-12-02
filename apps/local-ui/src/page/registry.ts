@@ -21,9 +21,9 @@ import {
 	NativeServiceDetailPage,
 	NativeTracesPage,
 	NativeTraceDetailPage,
+	NativeServiceMapPage,
 } from "../native/pages"
 import type { PageViewInputs } from "./kit/inputs"
-import * as ServiceMap from "./service-map"
 
 // Every page: its Model in the root, its Messages lifted, one entry per route.
 
@@ -33,12 +33,11 @@ export type PlaceholderPage = typeof PlaceholderPage.Type
 
 export const placeholder = (route: string): PlaceholderPage => ({ _tag: "PlaceholderPage", route })
 
-export const PageModel = Schema.Union([NativeIslandModel, ServiceMap.Model, PlaceholderPage])
+export const PageModel = Schema.Union([NativeIslandModel, PlaceholderPage])
 export type PageModel = typeof PageModel.Type
 
 export const PageMessage = defineMessageUnion({
 	GotNativeMessage: { message: NativeIslandMessage },
-	GotServiceMapMessage: { message: ServiceMap.Message },
 })
 export type PageMessage = typeof PageMessage.Type
 
@@ -61,9 +60,8 @@ const lift = <M>(
 })
 
 const toNative = (message: NativeIslandMessage) => PageMessage.GotNativeMessage({ message })
-const toServiceMap = (message: ServiceMap.Message) => PageMessage.GotServiceMapMessage({ message })
 
-export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
+export const initPage = (route: AppRoute, _context: PageContext): PageReturn =>
 	AppRoute.match<PageReturn>(route, {
 		Traces: () => lift(NativeTracesPage.init("traces"), toNative),
 		TraceDetail: ({ traceId }) => lift(NativeTraceDetailPage.init(traceId), toNative),
@@ -72,7 +70,7 @@ export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 		MetricDetail: ({ metricName }) => lift(NativeMetricDetailPage.init(metricName), toNative),
 		Services: () => lift(NativeServicesPage.init("services"), toNative),
 		ServiceDetail: ({ serviceName }) => lift(NativeServiceDetailPage.init(serviceName), toNative),
-		ServiceMap: () => lift(ServiceMap.init(context), toServiceMap),
+		ServiceMap: () => lift(NativeServiceMapPage.init("service-map"), toNative),
 		Errors: () => lift(NativeErrorsPage.init("errors"), toNative),
 		Sessions: () => lift(NativeSessionsPage.init("sessions"), toNative),
 		SessionDetail: ({ sessionId }) => lift(NativeSessionDetailPage.init(sessionId), toNative),
@@ -80,41 +78,25 @@ export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 	})
 
 /** A page's Message reaches it only while it is the open page (a late answer for another is dropped). */
-export const updatePage = (page: PageModel, message: PageMessage, context: PageContext): PageReturn => {
+export const updatePage = (page: PageModel, message: PageMessage, _context: PageContext): PageReturn => {
 	const unchanged: PageReturn = { model: page }
 	return PageMessage.match<PageReturn>(message, {
 		GotNativeMessage: ({ message: m }) =>
 			page._tag === "NativePage" ? lift(updateNativePage(page, m), toNative) : unchanged,
-		GotServiceMapMessage: ({ message: m }) =>
-			page._tag === "ServiceMapPage"
-				? lift(ServiceMap.update(page, m, context), toServiceMap)
-				: unchanged,
 	})
 }
 
 /** The notice's Try again: the open page's own refresh, where it has one. */
-export const refreshPage = (page: PageModel, context: PageContext): PageReturn => {
+export const refreshPage = (page: PageModel, _context: PageContext): PageReturn => {
 	if (page._tag === "NativePage") return lift(refreshNativePage(page), toNative)
-	if (page._tag === "ServiceMapPage")
-		return updatePage(
-			page,
-			PageMessage.GotServiceMapMessage({ message: ServiceMap.Message.ClickedRefresh() }),
-			context,
-		)
 	return { model: page }
 }
 
-/** The open page sees a new fragment (filters, range, selection) without being rebuilt. */
-export const locationChanged = (page: PageModel, context: PageContext): PageReturn => {
-	if (page._tag === "ServiceMapPage") return lift(ServiceMap.locationChanged(page, context), toServiceMap)
-	return { model: page }
-}
+/** The open page sees a new fragment (filters, range, selection) as new props: nothing to do here. */
+export const locationChanged = (page: PageModel, _context: PageContext): PageReturn => ({ model: page })
 
-/** The requests the page may have in flight; the root stops those a step supersedes or abandons. */
-export const lanesOf = (page: PageModel): ReadonlyArray<Lane> => {
-	if (page._tag === "ServiceMapPage") return ServiceMap.lanes(page)
-	return []
-}
+/** Native pages own their reads (queries), so the root has no request lanes to stop. */
+export const lanesOf = (_page: PageModel): ReadonlyArray<Lane> => []
 
 /** The open page as a Submodel view; its Messages arrive lifted into `PageMessage`. */
 export const viewPage = <P>(
@@ -138,7 +120,5 @@ export const viewPage = <P>(
 					view: native.value.view,
 				})
 	}
-	if (page._tag === "ServiceMapPage")
-		return h.submodel({ ...slot("page:service-map", toServiceMap), model: page, view: ServiceMap.view })
 	return h.div([], [])
 }

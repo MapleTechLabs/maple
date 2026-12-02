@@ -1,5 +1,4 @@
-import { Option, Array as Arr, String as Str } from "effect"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import { fromString } from "foldkit/url"
 import { describe, expect, test } from "vitest"
@@ -7,10 +6,8 @@ import { FetchSignalPresence, LoadExternal, ProbeServer, WaitBeforeProbe } from 
 import { init } from "./main"
 import type { Model } from "./model"
 import { PageOutMessage } from "./page/contract"
-import { Message as ServiceMapMessage } from "./page/service-map/message"
-import { PageMessage } from "./page/registry"
 import { update } from "./update"
-import { foldPageOut, updatePageMessage } from "./update-page"
+import { foldPageOut } from "./update-page"
 import { Message } from "./message"
 import { ProbeOutcome } from "./server/state"
 
@@ -48,43 +45,6 @@ describe("refresh in place", () => {
 	test("without a refresh, a fresh presence read is offered for reuse", () => {
 		const requested = foldPageOut(settled(), PageOutMessage.RequestedSignalPresence())
 		expect(argsOf(requested.commands)).toEqual([{ apiBase: "", lastReadAtMs: 1_000 }])
-	})
-})
-
-describe("superseded requests", () => {
-	const urlOf = (hash: string) => Option.getOrThrow(fromString(`http://localhost/${hash}`))
-	const NOW = Date.parse("2026-10-01T12:00:30Z")
-	/** /service-map (the last Foldkit page with requests) with its map in flight. */
-	const loadingMap = (search = ""): Model => {
-		const opened = update(settled(), Message.ChangedUrl({ url: urlOf(`#/service-map${search}`) })).model
-		const clocked = PageMessage.GotServiceMapMessage({
-			message: ServiceMapMessage.CompletedReadClock({ nowMs: NOW }),
-		})
-		return updatePageMessage(opened, clocked).model
-	}
-	const stops = (commands: ReadonlyArray<{ readonly name: string }> | undefined) =>
-		Arr.filter(names(commands), (name) => Str.endsWith(".Interrupt")(name))
-
-	test("a new filter stops the list request it supersedes", () => {
-		const ranged = update(loadingMap(), Message.ChangedUrl({ url: urlOf("#/service-map?range=6h") }))
-		expect(stops(ranged.commands)).toContain("FetchLocalServiceMap.Interrupt")
-	})
-
-	test("leaving the page stops what it still has in flight", () => {
-		const left = update(loadingMap(), Message.ChangedUrl({ url: urlOf("#/sessions") }))
-		expect(stops(left.commands)).toEqual(["FetchLocalServiceMap.Interrupt"])
-	})
-
-	test("an answer that lands stops nothing", () => {
-		const model = loadingMap()
-		const key = model.page._tag === "ServiceMapPage" ? (model.page.data.key ?? "") : ""
-		const answer = ServiceMapMessage.FailedFetchServiceMap({
-			key,
-			failure: toLoadFailure(new Error("down")),
-		})
-		expect(
-			stops(updatePageMessage(model, PageMessage.GotServiceMapMessage({ message: answer })).commands),
-		).toEqual([])
 	})
 })
 
