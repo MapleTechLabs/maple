@@ -10,7 +10,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { SkeletonSlowNoteBelow } from "@maple/views/kit/Skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Array as Arr } from "effect"
-import { Bar, ChipBar, Line, META_WIDTHS, pick, rows, TITLE_WIDTHS } from "./Skeletons"
+import { ChipBar, Line, META_WIDTHS, pick, rows, TITLE_WIDTHS } from "./Skeletons"
 
 const ROWS = 8
 
