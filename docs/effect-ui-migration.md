@@ -606,8 +606,8 @@ is ported. Until then labs keep running in the Foldkit shell.
 sources/integrations modules) runs only when `page/registry.ts` on `eui/phase4` lists no Foldkit page. No
 hosting of Foldkit pages inside the native root is built: it would be a reverse island used for days.
 
-**Z1 status (2026-12-02):** shell pieces in `apps/web/src/native/shell`, each held to HTML baselines from the
-Foldkit shell (`__parity__/`) with its scene tests ported. Nothing is wired to the app yet.
+**Z1 status (2026-12-02, `eui/z1b-root`):** shell pieces in `apps/web/src/native/shell`, each held to HTML
+baselines from the Foldkit shell (`__parity__/`) with its scene tests ported. Nothing is wired to the app yet.
 
 | Piece                                 | Native                                    | Baselines |
 | ------------------------------------- | ----------------------------------------- | --------- |
@@ -619,15 +619,36 @@ Foldkit shell (`__parity__/`) with its scene tests ported. Nothing is wired to t
 | rail triggers below `lg`              | `RailTriggers` (views)                    | 3         |
 | nav groups                            | `NavGroups` (view)                        | 7         |
 | pinned dashboards                     | `PinnedDashboards` (view)                 | 4         |
+| Connect panel                         | `ConnectPanel` (popover + body component) | 9         |
+| onboarding checklist (reward pill)    | `OnboardingChecklist` (component)         | 11        |
+| shell menus (user, support, ns, rail) | `MenuContent` (view)                      | 12        |
+| sidebar account (header, footer)      | `ShellAccount` (views)                    | 9         |
+| Clerk sidebar header                  | `OrgSwitcher` `Sidebar` layout            | 3         |
+| command palette                       | `CommandPalette` (component, query)       | 7         |
+| keyboard shortcuts dialog             | `ShortcutsDialog` (view)                  | 2         |
 
 - Views take the root's state as inputs and name the messages they send; the root (step 3) owns the state
   the Foldkit shell's `update` holds today (fold set, open menu, dismissals) and the Commands that save it.
 - The rail's shared tooltip (`RailTip`) is stubbed with a plain tooltip trigger in the baselines; the real
   rail tooltip ports with the frame. The on-call reads schedule (`shell/oncall`) is reused as is.
-- Left, in order: connect panel, onboarding checklist, account cluster with the org and user menus and the
-  sidebar header and footer, palette and shortcuts, the frame (desktop rail, mobile sheet, layout, menus,
-  version pill); then step 3 (the root behind `VITE_MAPLE_NATIVE_ROOT`) and step 4. On `eui/phase4` at
-  2026-12-02 five Foldkit routes remain (Cloudflare zone, GCP list and workload, Vercel list and project).
+- The Connect panel's body is mounted per opening and keyed by org, so the Foldkit model's request counters
+  (late keys, a mint or overview answer from an earlier opening, another org's answer) are structural.
+- The reward pill re-reads on navigation through a Subscription keyed by its `path` prop (restarted per page).
+- The sidebar org switcher (`native/kit/OrgSwitcher`, `Sidebar` layout) reads the namespaces when its menu
+  opens (`OpenedMenu`) and empties the search then; the Foldkit one did both when the Namespace submenu opened.
+  Its namespace pick is the `PickedNamespace` event; switching orgs runs in the switcher (`SwitchOrganization`).
+- The palette's ranking is shared with the Foldkit palette (`shell/palette/update` `shownFor`); its services
+  read goes through `ReadCache` under the Foldkit key. The list's `Combobox` wraps the dialog, so its parts reach
+  the body with no wrapper element.
+- Repeated looks moved into `native/kit`: `KeysNote`, `MenuLoadingRow`, `MenuAccountRow`.
+- Not held to baselines yet: the open sidebar org menu with its namespace submenu (the closed row is), the
+  analyst footer (no Sources or Settings; same code path as `isOperator: false`).
+- Left, in order: the frame (desktop rail with the shared `RailTip` tooltip, mobile sheet, layout, the open-menu
+  popup layer around `MenuContent`, page rail sheets, version pill), then `nativeShellLab` on the native frame;
+  then step 3 (the root behind `VITE_MAPLE_NATIVE_ROOT`) and step 4. The shell's own scene tests
+  (`shell/shell.scene.test.ts`, `page-sheets.scene.test.ts`) port with the frame and the root. On `eui/phase4`
+  at 2026-12-02 (`1ff36dbc1c`) three Foldkit routes remain in `page/registry.ts`: Cloudflare zone, GCP list
+  and GCP workload, so step 4 waits.
 
 ## Risks
 
