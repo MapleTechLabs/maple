@@ -11,7 +11,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
-import { ALL, type FacetOption, facetValue } from "../../page/kit/tools/toolbar"
+import { ALL, type FacetOption, facetValue } from "./tools/facets"
 import { ListToolbar } from "./ListToolbar"
 
 // The tool filter toolbar and its facet selects (Effect UI), as `page/kit/tools/toolbar`.

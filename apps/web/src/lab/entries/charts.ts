@@ -27,8 +27,7 @@ import * as HistogramChart from "@maple/views/charts/histogram-chart"
 import * as PieChart from "@maple/views/charts/pie-chart"
 import { ResolveThemeColors, ThemeColors, ThemeMessage } from "@maple/views/charts/theme-colors"
 import { eyebrow } from "@maple/views/ui/eyebrow"
-import { chartEmpty } from "@maple/views/ui/chart-state"
-import { widgetShell } from "../../page/dashboards/kit/tile-shell"
+import { emptyMetricsGrid } from "../charts/empty-metrics-grid"
 import { inlineCode } from "@maple/views/ui/inline-code"
 import { ARM_TITLES, type ChartsLabArm, SECTIONS } from "../charts/arms"
 import {
@@ -387,32 +386,6 @@ const page = (model: Model, h: HtmlBuilder<Message>): Html =>
 			onNone: () => [],
 			onSome: (theme) => gallery(model, h, theme),
 		}),
-	)
-
-/** `MetricsGrid` handed no rows: each card says so over bare axes (the service-detail grid, empty). */
-const emptyMetricsGrid = (h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.DataAttribute("metrics-grid", ""), h.Class("grid grid-cols-1 md:grid-cols-2 gap-3")],
-		Arr.map(["Latency", "Throughput", "Apdex", "Error rate"], (title) =>
-			h.div(
-				[h.Class("h-[240px] md:h-[280px]")],
-				[
-					widgetShell(
-						h,
-						{
-							widgetId: title,
-							hasGrip: false,
-							title,
-							isEdit: false,
-							menu: null,
-							isMenuOpen: false,
-							contentClassName: undefined,
-						},
-						[chartEmpty(h, { hint: "Try a wider time range" }, ["No data in this window"])],
-					),
-				],
-			),
-		),
 	)
 
 /** The page itself, painted in one go once the theme is read and the chart library is loaded. */

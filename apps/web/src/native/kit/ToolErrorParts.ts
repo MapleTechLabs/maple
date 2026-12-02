@@ -3,7 +3,7 @@
 import { formatErrorRate, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import type { ErrorPathPart, ErrorTextToken, FailureStatus } from "../../page/kit/tools/tool-error-display"
+import type { ErrorPathPart, ErrorTextToken, FailureStatus } from "./tools/tool-error-display"
 import { formatDateInTimezone, formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { inlineCodeClassName } from "@maple/views/ui/inline-code"
 import { RelativeTime } from "./RelativeTime"

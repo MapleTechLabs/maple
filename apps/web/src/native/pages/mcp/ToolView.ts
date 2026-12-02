@@ -14,8 +14,8 @@ import { columnClass } from "@maple/views/ui/column"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Schema, String as Str } from "effect"
 import { formatClock } from "../../../page/kit/timezone-zones"
-import type { ToolPercentile } from "../../../page/kit/tools/model"
-import { durationSeries } from "../../../page/kit/tools/series-chart"
+import type { ToolPercentile } from "../../kit/tools/model"
+import { durationSeries } from "../../kit/tools/plot"
 import {
 	ShareCell,
 	Th,

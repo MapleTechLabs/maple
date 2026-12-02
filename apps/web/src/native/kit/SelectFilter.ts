@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** A compact toolbar select that shows its label before the value (Effect UI), as `page/security/kit/select-filter`. */
+/** A compact toolbar select that shows its label before the value (Effect UI), shared by the list toolbars. */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
@@ -13,6 +13,8 @@ export type SelectFilterOptions<M> = Readonly<{
 	entries: ReadonlyArray<SelectEntry>
 	/** Read before the value, muted: "Status". */
 	label: string
+	/** The trigger's name, when its label alone should name it. */
+	ariaLabel?: string | undefined
 	/** The value as the trigger shows it after the label. */
 	renderValue: (value: string) => string
 	onPick: (value: string) => M
@@ -34,6 +36,7 @@ export const SelectFilter = <M>(h: Html.H<M>, options: SelectFilterOptions<M>): 
 				...SelectView(h, select, {
 					entries: options.entries,
 					size: "sm",
+					ariaLabel: options.ariaLabel,
 					className: "h-7 w-auto min-w-28 text-xs",
 					renderValue: (value) => [
 						Typography(h, { tone: "muted" }).children(`${options.label} `),

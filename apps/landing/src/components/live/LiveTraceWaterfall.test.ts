@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import renderer from "../../foldkit-island/server"
+import renderer from "../../effect-island/server"
 import { LiveTraceWaterfall } from "./LiveTraceWaterfall"
 
 describe("Trace waterfall island", () => {

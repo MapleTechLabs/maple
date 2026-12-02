@@ -7,7 +7,7 @@ import {
 	type SectionViewSearch,
 	withActiveTab,
 	withSectionCollapsed,
-} from "../../../../page/dashboards/kit/section-view-state"
+} from "../kit/section-view-state"
 import { SectionEdit } from "./lib/section-edit"
 import { AppRoute, hrefOf } from "../../../../route"
 import { pickDashboardControlParams } from "../../../../route/dashboard-controls"

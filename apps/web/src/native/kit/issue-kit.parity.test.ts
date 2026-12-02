@@ -8,12 +8,11 @@ import { ActorDocument, type IssueSeverity } from "@maple/domain/http"
 import { detailRailField } from "@maple/views/ui/detail-rail"
 import { DetailRailField } from "@maple/views/kit/DetailRail"
 import { effectUiHtml, parityDifference } from "@maple/views/parity/render"
-import { Schema } from "effect"
+import { Schema, pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { anomalyIncidentFromV2 } from "../../data/anomaly-incidents"
 import type { SignalState } from "../../page/errors/kit/error-signal"
 import { anomalyRow } from "../../page/kit/anomaly-row"
-import { disclosureStrip, monospaceBlock } from "../../page/kit/disclosure-strip"
 import { actorChip } from "../../page/kit/issue-actor"
 import { severityBadge } from "../../page/kit/issue-severity"
 import { anomalyIncident, ERROR_SPIKE, RESOLVED } from "../pages/anomalies/fixture-wire"
@@ -22,6 +21,22 @@ import { DisclosureStrip, MonospaceBlock } from "./DisclosureStrip"
 import { ActorChip } from "./IssueActor"
 import { clampPriority, IssueSeverityBadge, PriorityBarsIcon, SignalStateChip } from "./IssueMarks"
 import { InvestigationChip } from "./IssueTriage"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/issue-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const decodeActor = Schema.decodeUnknownSync(ActorDocument)
 const AGENT = decodeActor({
@@ -92,18 +107,8 @@ describe("error issue kit parity", () => {
 	})
 
 	it("disclosure strip and its block", async () => {
-		expect(
-			await parityDifference(
-				(h) => disclosureStrip(h, { label: "Full stack trace", text: "at a (b.js:1:2)" }),
-				(h) => DisclosureStrip(h, { label: "Full stack trace", text: "at a (b.js:1:2)" }),
-			),
-		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => monospaceBlock(h, "raw"),
-				(h) => MonospaceBlock(h, "raw"),
-			),
-		).toBeNull()
+		await expectHeld((h) => DisclosureStrip(h, { label: "Full stack trace", text: "at a (b.js:1:2)" }))
+		await expectHeld((h) => MonospaceBlock(h, "raw"))
 	})
 
 	it.each([

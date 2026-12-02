@@ -1,13 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
+import { formatNumber } from "@maple/ui/lib/format"
 import { presetLabel } from "@maple/ui/lib/time-preset"
+import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
 import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
 import { RefreshButton as KitRefreshButton } from "@maple/views/kit/RefreshButton"
+import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
+import { Typography } from "@maple/views/kit/Typography"
+import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { TIME_RANGES } from "../../lib/time"
 
@@ -24,6 +29,37 @@ export const Toolbar = <M>(h: Html.H<M>, className?: string) =>
 
 /** Right-hand cluster of stats and controls; chain `.children(...)`. */
 export const ToolbarStats = <M>(h: Html.H<M>, className?: string) => HStack(h, { gap: "4", className })
+
+/** One count in the toolbar: a number (or text) and its label. */
+export const ToolbarStat = <M>(
+	h: Html.H<M>,
+	options: Readonly<{
+		value: number | string
+		label: string
+		hasDot?: boolean
+		isDanger?: boolean
+		tone?: Tone
+	}>,
+) =>
+	HStack(h, {
+		as: "span",
+		gap: "1.5",
+		className: cn(typographyClass({ size: "sm" }), "whitespace-nowrap"),
+	}).children(
+		options.hasDot === true && StatusDot(h, { tone: "ok" }),
+		Typography(h, {
+			weight: "medium",
+			numeric: true,
+			className: cn(
+				options.tone && TONE_TEXT[options.tone],
+				options.isDanger === true &&
+					typeof options.value === "number" &&
+					options.value > 0 &&
+					TONE_TEXT.crit,
+			),
+		}).children(typeof options.value === "number" ? formatNumber(options.value) : options.value),
+		Typography(h, { tone: "muted" }).children(options.label),
+	)
 
 /** The "New data" pill once the server took telemetry after the list loaded, then the reload button. */
 export const RefreshButton = <M>(
@@ -60,3 +96,25 @@ export const TimeRangeSelect = <M>(h: Html.H<M>, value: string, onChange: (next:
 			.attr("aria-label", "Time range")
 			.on("change", ({ value: next }) => onChange(next)),
 	)
+
+/** The toolbar's search box, at the toolbar's control size. */
+export const ToolbarSearch = <M>(
+	h: Html.H<M>,
+	options: Readonly<{
+		id: string
+		value: string
+		placeholder: string
+		onInput: (value: string) => M
+		onClear: M
+		className?: string
+	}>,
+) =>
+	SearchInput(h, {
+		id: options.id,
+		size: "default",
+		value: options.value,
+		placeholder: options.placeholder,
+		onInput: options.onInput,
+		onClear: options.onClear,
+		className: cn("max-w-sm", options.className),
+	})

@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import type { LevelRamp } from "@maple/views/ui/meter"
 import { Array as Arr } from "effect"
-import { modelLabel } from "../../../../page/security/kit/format"
+import { modelLabel } from "./format"
 import { SECURITY_AUDIT_INTELLIGENCE_SOURCE, SECURITY_AUDIT_MODELS } from "@maple/domain/security-audit"
 
 export type ModelStage = "discovery" | "validation"

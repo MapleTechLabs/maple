@@ -62,6 +62,22 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-supabase-project",
+		title: "Infra Supabase project",
+		description:
+			"One Supabase project (Effect UI) inside the real shell over fixture reads: loaded, saturated, quiet, logs or metrics off, no metrics, slowest queries failing, panels or metrics failing, an unknown project, a custom range, charts loading, reads loading, the status failing and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-planetscale-database",
+		title: "Infra PlanetScale database",
+		description:
+			"One PlanetScale database (Effect UI) inside the real shell over fixture reads: loaded, one or two branches picked, filtered, an unknown or quiet branch, never collected, revoked, metrics failing, the reads failing, Query Insights off, quiet, an unknown database, a custom range, charts or reads loading, not connected and loading (`?item=`); `data=worst` gives it a dozen long branch names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-overview",
 		title: "Infra overview",
 		description:
@@ -502,14 +518,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/install-modal",
-		title: "Install a collector",
-		description:
-			"The collector install dialog on the infra pages, open on a fixture key: Kubernetes (Helm, Alchemy or Terraform), Docker and Host (`?tab=`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/ios-app-prompt",
 		title: "iPhone app prompt",
 		description:
@@ -553,7 +561,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/planetscale",
 		title: "PlanetScale",
 		description:
-			"The PlanetScale databases table over fixtures: Postgres and MySQL engines, hot metrics and a sleeping database.",
+			"The PlanetScale list (Effect UI) inside the real shell over fixture databases: loaded, stats loading or failing, never collected, revoked, metrics failing, a stale or failing inventory, a custom range, no databases, not connected, the inventory loading or failing, loading and failing (`?item=`); `data=worst` gives the databases long names.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1461,6 +1469,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Agent transcript",
 		description:
 			"The session Transcript view over a synthetic session of `?turns=` turns (default 40) whose tool results run to hundreds of kilobytes: row mount cost and scroll perf, via window.__transcriptBench.",
+		kind: "bench",
+		session: "none",
+	},
+	{
+		path: "/lab/bench/dashboard-grid",
+		title: "Dashboard grid",
+		description:
+			"The native dashboard view in edit mode over a `?n=`-widget board (default 50): drag, resize, keyboard rearranging and mount timing via window.__dashboardGridBench.",
 		kind: "bench",
 		session: "none",
 	},

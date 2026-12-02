@@ -22,6 +22,8 @@ export type TextLinkLook = Readonly<{
 	isUnderlined?: boolean | undefined
 	/** A compact target that fills on hover, as a matrix cell's mark: no underline, a sunken square. */
 	isFilledOnHover?: boolean | undefined
+	/** Turns primary on hover and press, for a name that leads a row (a service in a table). */
+	isPrimaryOnHover?: boolean | undefined
 }>
 
 const FILLED_ON_HOVER = "rounded-sm hover:bg-surface-sunken active:bg-surface-sunken"
@@ -35,6 +37,7 @@ const classOf = (options: TextLinkLook) =>
 		cn(
 			options.isUnderlined === true && UNDERLINED,
 			options.className,
+			options.isPrimaryOnHover === true && "hover:text-primary active:text-primary",
 			options.isFilledOnHover === true && FILLED_ON_HOVER,
 			options.accent === "debug" && "text-severity-debug",
 			options.weight === "semibold" && "font-semibold",

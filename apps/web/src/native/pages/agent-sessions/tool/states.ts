@@ -8,7 +8,7 @@ import {
 	buildToolErrorsFixture,
 } from "../../../../lab/agent-tools-detail-fixture"
 import type { ErrorDetail } from "./modal-data"
-import type { TotalsResult } from "../../../../page/kit/tools/model"
+import type { TotalsResult } from "../../../kit/tools/model"
 import type { AgentSessionToolSearch } from "../../../../route/search"
 import { failure } from "../evals/states"
 import { TOOLS_NOW, TOOLS_WINDOW } from "../tools/states"

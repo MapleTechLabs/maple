@@ -24,7 +24,7 @@ import {
 	SECURITY_SEVERITY_LABEL,
 	shortId,
 	VERDICT_LABEL,
-} from "../../../../page/security/kit/format"
+} from "../kit/format"
 import { denialReason } from "../../../../page/kit/session-grants"
 import { AppRoute, hrefOf } from "../../../../route"
 import { DetailTitle } from "../../../kit/DetailHeader"

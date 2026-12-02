@@ -10,7 +10,7 @@ import {
 	payloadLinesBytes,
 	unwrapToolErrorText,
 	whatsWrong,
-} from "../../../../page/kit/tools/tool-error-display"
+} from "../../../kit/tools/tool-error-display"
 import { type ModalState as Model, type ToolErrorOccurrenceRow } from "./modal-data"
 import { ToolMessage as Message } from "./messages"
 import type { View } from "@effect/ui"

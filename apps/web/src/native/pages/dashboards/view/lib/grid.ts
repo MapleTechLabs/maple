@@ -1,7 +1,7 @@
 import { type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import type { GridGeometry, Layout } from "@maple/grid-engine"
 import { groupWidgetsByContainer } from "@maple/widgets/dashboard"
-import type { GridTier } from "../../../../../page/dashboards/kit/grid-breakpoints"
+import type { GridTier } from "../../kit/grid-breakpoints"
 
 // One container's grid (the root canvas, or a section tab): the tier for the one measured width
 // every grid shares, the stored layout projected onto it, and the pixel geometry a gesture resolves

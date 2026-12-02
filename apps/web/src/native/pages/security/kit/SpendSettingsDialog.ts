@@ -27,7 +27,7 @@ import { vstackClass } from "@maple/views/ui/stack"
 import { Effect, Schema, String as Str } from "effect"
 import { updateSettings } from "./api"
 import { MapleAiClient } from "../../../../platform/api-clients"
-import { formatUsd } from "../../../../page/security/kit/format"
+import { formatUsd } from "./format"
 import { SecuritySettingsTag } from "../../../queries/security-code"
 import { ModelPicker } from "./ModelPicker"
 

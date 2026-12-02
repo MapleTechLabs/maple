@@ -10,7 +10,7 @@ import type { Distributions, Facets, SessionRow } from "./schemas"
 import type { AgentSessionsSearch } from "../../../../route/search"
 import { failure } from "../evals/states"
 import { toolsFixtureOf, toolsTotalsOf } from "../tools/states"
-import { toolSelection } from "../../../../page/kit/tools/model"
+import { toolSelection } from "../../../kit/tools/model"
 
 export { failure }
 

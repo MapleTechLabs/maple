@@ -8,13 +8,13 @@ import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr } from "effect"
-import type { ToolPlotInputs } from "../../page/kit/tools/series-chart"
+import type { ToolPlotInputs } from "./tools/plot"
 
 // A tool series plot (Effect UI), as `page/kit/tools/series-chart`'s `toolPlotView`: the lines at a
 // fixed height, the crosshair and the bucket tooltip. The owner keeps the chart Model and folds its
 // messages with `@maple/views/charts/chart`'s `update`.
 
-export type { ToolPlotInputs } from "../../page/kit/tools/series-chart"
+export type { ToolPlotInputs } from "./tools/plot"
 
 export const ToolPlot = <M>(
 	h: Html.H<M>,

@@ -13,7 +13,7 @@ import { columnClass } from "@maple/views/ui/column"
 import { typographyClass } from "@maple/views/ui/typography"
 import { errorRate, formatDurationNs } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr } from "effect"
-import { errorTone } from "../../../page/kit/tools/table"
+import { errorTone } from "../../kit/tools/error-tone"
 import {
 	ShareCell,
 	Th,

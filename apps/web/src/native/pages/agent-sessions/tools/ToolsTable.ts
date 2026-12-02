@@ -30,8 +30,8 @@ import {
 	toolDetailLinkSearch,
 	type ToolPercentile,
 	type ToolSearch,
-} from "../../../../page/kit/tools/model"
-import { errorTone } from "../../../../page/kit/tools/table"
+} from "../../../kit/tools/model"
+import { errorTone } from "../../../kit/tools/error-tone"
 import { AppRoute, hrefOf } from "../../../../route"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import {

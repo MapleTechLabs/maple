@@ -41,6 +41,7 @@
 		"@takumi-rs/helpers": "2.22.1",
 		"@takumi-rs/wasm": "2.22.1",
 		"astro": "^7.4.13",
+		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
 		"foldkit": "0.171.0",
 		"tailwindcss": "catalog:tailwind",

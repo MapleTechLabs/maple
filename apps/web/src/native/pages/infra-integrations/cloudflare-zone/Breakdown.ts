@@ -259,6 +259,7 @@ export const BreakdownPanel = <M>(h: Html.H<M>, inputs: BreakdownInputs<M>) => {
 		filters: inputs.filters,
 		ignoredFilters: inputs.breakdown.value?.ignoredFilters,
 		reason: breakdownReason(dimension),
+		id: "cf-scope-breakdown",
 	})
 	return Panel(h, { className: "overflow-visible" }).children(
 		PanelHeader(h, {

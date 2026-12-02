@@ -5,7 +5,7 @@ import { AuditDetectionListResponse } from "@maple/domain/http"
 import { Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { listDetections } from "../../page/security/kit/detection-api"
+import { listDetections } from "../pages/security/kit/detection-api"
 import { cachedRead } from "./define"
 
 /** Every query of detections; a toggle, a delete or a save invalidates it. */

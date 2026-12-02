@@ -10,7 +10,7 @@ import {
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
-import { createDetection, updateDetection } from "../../../../page/security/kit/detection-api"
+import { createDetection, updateDetection } from "../kit/detection-api"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import { DetectionsTag } from "../../../queries/security-detections"
 import { SelectField, TextField } from "./form"

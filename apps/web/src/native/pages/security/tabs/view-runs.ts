@@ -37,7 +37,7 @@ import {
 	runTotalUsd,
 	scopeLabel,
 	shortId,
-} from "../../../../page/security/kit/format"
+} from "../kit/format"
 import { stopSummaryOf } from "../kit/outcome"
 import { denialReason } from "../../../../page/kit/session-grants"
 import { AppRoute, hrefOf } from "../../../../route"

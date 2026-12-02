@@ -26,14 +26,7 @@ import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { ParsedMarkdown } from "../../../../page/kit/markdown"
 import { bucketOf, countByBucket, sectionsOf } from "../kit/findings"
-import {
-	FINDING_STATUS_LABEL,
-	gateOf,
-	isLive,
-	locationOf,
-	REPORT_TITLE,
-	type ReportDoc,
-} from "../../../../page/security/kit/format"
+import { FINDING_STATUS_LABEL, gateOf, isLive, locationOf, REPORT_TITLE, type ReportDoc } from "../kit/format"
 import { AppRoute, hrefOf } from "../../../../route"
 import { MessageResponse } from "../../../kit/MessageResponse"
 import { SectionHeading } from "../../../kit/SectionHeading"

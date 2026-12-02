@@ -23,10 +23,12 @@ export type PanelScopeOptions = Readonly<{
 	filters: CloudflareFilters
 	ignoredFilters: ReadonlyArray<string> | undefined
 	reason?: string
+	/** The explanation tooltip's trigger id. */
+	id: string
 }>
 
 /** The tooltip text behind `zone-wide` and `partial`. */
-export const panelScopeExplanation = (options: Omit<PanelScopeOptions, "filters">): string => {
+export const panelScopeExplanation = (options: Omit<PanelScopeOptions, "filters" | "id">): string => {
 	const ignored = filterKeysFromServer(options.ignoredFilters)
 	return [
 		options.reason === undefined || options.reason === "" ? "" : `${options.reason}. `,
@@ -43,7 +45,7 @@ export const PanelScope = <M>(h: Html.H<M>, options: PanelScopeOptions) => {
 	if (active.length === 0) return undefined
 	const ignored = filterKeysFromServer(options.ignoredFilters)
 	const honored = Arr.filter(active, (chip) => !ignored.includes(chip.key))
-	const explanation = panelScopeExplanation(options)
+	const explanation = { id: options.id, text: panelScopeExplanation(options) }
 	if (honored.length === 0) return ScopeChip(h, { tone: "muted", explanation }).children("zone-wide")
 	const shown = honored.slice(0, 2)
 	const extra = honored.length - shown.length

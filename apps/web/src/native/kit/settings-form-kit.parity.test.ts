@@ -1,21 +1,33 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
-import { definedFields, parityDifference } from "@maple/views/parity/render"
-import { button } from "@maple/views/ui/button"
+import { definedFields, parityDifference, effectUiHtml } from "@maple/views/parity/render"
 import { Button } from "@maple/views/kit/Button"
+import { pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { dangerRow, dangerZone } from "../../page/kit/danger-zone"
-import { imageDropzone, typeToConfirmField } from "../../page/kit/image-dropzone"
 import { saveBar, type SaveBarOptions } from "../../page/kit/save-bar"
-import { accountSectionSkeleton, noOrganization } from "../../page/settings/kit/account-skeleton"
-import { adminOnlyNotice } from "../../page/settings/kit/members"
 import { AccountSectionSkeleton, AdminOnlyNotice, NoOrganization } from "./AccountSkeleton"
 import { DangerRow, DangerZone } from "./DangerZone"
 import { ImageDropzone, type ImageDropzoneOptions, TypeToConfirmField } from "./ImageDropzone"
 import { SaveBar } from "./SaveBar"
 import { MeaningBadge, StatusBadge } from "./StatusBadge"
 import { meaningBadge, statusBadge } from "../../page/kit/status-badge"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/settings-form-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 describe("save bar parity", () => {
 	const cases: ReadonlyArray<Omit<SaveBarOptions<string>, "onDiscard" | "onSave">> = [
@@ -37,38 +49,21 @@ describe("save bar parity", () => {
 
 describe("danger zone parity", () => {
 	it("rows with and without details", async () => {
-		expect(
-			await parityDifference(
-				(h) =>
-					dangerZone(h, { id: "danger", description: ["Careful."] }, [
-						dangerRow(h, {
-							title: "Leave",
-							description: ["You lose access."],
-							action: button(h, { size: "sm" }, ["Leave"]),
-						}),
-						dangerRow(h, {
-							title: "Delete",
-							description: ["Gone ", "for good."],
-							details: h.p([], ["Facts"]),
-							action: button(h, { size: "sm", variant: "destructive" }, ["Delete"]),
-						}),
-					]),
-				(h) =>
-					DangerZone(h, { id: "danger", description: ["Careful."] }, [
-						DangerRow(h, {
-							title: "Leave",
-							description: ["You lose access."],
-							action: Button(h, { size: "sm" }, ["Leave"]),
-						}),
-						DangerRow(h, {
-							title: "Delete",
-							description: ["Gone ", "for good."],
-							details: h.p("Facts"),
-							action: Button(h, { size: "sm", variant: "destructive" }, ["Delete"]),
-						}),
-					]),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			DangerZone(h, { id: "danger", description: ["Careful."] }, [
+				DangerRow(h, {
+					title: "Leave",
+					description: ["You lose access."],
+					action: Button(h, { size: "sm" }, ["Leave"]),
+				}),
+				DangerRow(h, {
+					title: "Delete",
+					description: ["Gone ", "for good."],
+					details: h.p("Facts"),
+					action: Button(h, { size: "sm", variant: "destructive" }, ["Delete"]),
+				}),
+			]),
+		)
 	})
 })
 
@@ -95,52 +90,29 @@ describe("image dropzone parity", () => {
 			onDragOver: "over",
 			onDragLeave: "leave",
 		}
-		expect(
-			await parityDifference(
-				(h) =>
-					imageDropzone(h, {
-						...base,
-						preview: h.span([], ["AS"]),
-						onFiles: () => "files",
-						...(canRemove && { onRemove: "remove" }),
-					}),
-				(h) =>
-					ImageDropzone(h, {
-						...base,
-						preview: h.span("AS"),
-						onFiles: () => "files",
-						...(canRemove && { onRemove: "remove" }),
-					}),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			ImageDropzone(h, {
+				...base,
+				preview: h.span("AS"),
+				onFiles: () => "files",
+				...(canRemove && { onRemove: "remove" }),
+			}),
+		)
 	})
 	it("type to confirm", async () => {
 		const options = { id: "confirm", expected: "Acme Shop", value: "Acme", onInput: () => "typed" }
-		expect(
-			await parityDifference(
-				(h) => typeToConfirmField(h, options),
-				(h) => TypeToConfirmField(h, options),
-			),
-		).toBeNull()
+		await expectHeld((h) => TypeToConfirmField(h, options))
 	})
 })
 
 describe("account skeleton and notices parity", () => {
 	it("skeleton, default and with children", async () => {
-		expect(
-			await parityDifference(
-				(h) => h.div([], [accountSectionSkeleton(h), accountSectionSkeleton(h, [h.p([], ["x"])])]),
-				(h) => h.div.children(AccountSectionSkeleton(h), AccountSectionSkeleton(h, [h.p("x")])),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			h.div.children(AccountSectionSkeleton(h), AccountSectionSkeleton(h, [h.p("x")])),
+		)
 	})
 	it("no organization", async () => {
-		expect(
-			await parityDifference(
-				(h) => noOrganization(h, "Pick one."),
-				(h) => NoOrganization(h, "Pick one."),
-			),
-		).toBeNull()
+		await expectHeld((h) => NoOrganization(h, "Pick one."))
 	})
 	it.each([
 		[true, "Ada Lovelace"],
@@ -153,12 +125,7 @@ describe("account skeleton and notices parity", () => {
 			adminName,
 			className: "mb-2",
 		} as const
-		expect(
-			await parityDifference(
-				(h) => h.div([], adminOnlyNotice(h, options)),
-				(h) => h.div.children(AdminOnlyNotice(h, options)),
-			),
-		).toBeNull()
+		await expectHeld((h) => h.div.children(AdminOnlyNotice(h, options)))
 	})
 })
 

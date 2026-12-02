@@ -7,7 +7,7 @@ import {
 	parityDifference,
 } from "@maple/views/parity/render"
 import * as FoldkitCopyButton from "@maple/views/ui/copy-button"
-import { Array as Arr, Layer } from "effect"
+import { Array as Arr, Layer, pipe, String as Str } from "effect"
 import * as Dates from "foldkit/calendar"
 import { describe, expect, it } from "vitest"
 import { init as customRangeInit } from "../../page/kit/custom-range"
@@ -18,14 +18,6 @@ import { listToolbar, toolbarStat } from "../../page/kit/list-toolbar"
 import { statRail, statRailItem, statRailItemSkeleton } from "../../page/kit/stat-rail"
 import { timeControls } from "../../page/kit/time-controls"
 import * as FoldkitPicker from "../../page/kit/time-range-picker"
-import {
-	th,
-	toolTable,
-	toolTableBody,
-	toolTableFooter,
-	toolTableHead,
-	toolTableRow,
-} from "../../page/kit/tools/table"
 import { linkTabStrip } from "../../page/kit/underline-tabs"
 import { AgentPromptButton } from "./AgentPromptButton"
 import { CustomRange } from "./CustomRange"
@@ -37,6 +29,22 @@ import { TimeControls } from "./TimeControls"
 import { TimeRangePicker } from "./TimeRangePicker"
 import { Th, ToolTable, ToolTableBody, ToolTableFooter, ToolTableHead, ToolTableRow } from "./ToolTable"
 import { WorkflowRingIcon } from "./WorkflowRing"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/tool-table-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const MCP_CLIENT_BASELINES: Readonly<Record<string, string>> = import.meta.glob(
 	"./__parity__/mcp-client-*.html",
@@ -120,70 +128,33 @@ describe("stat rail parity", () => {
 describe("tool table parity", () => {
 	it("heads, link, button and plain rows, and the footer", async () => {
 		for (const hasShrinkingLanes of [true, false]) {
-			expect(
-				await parityDifference(
-					(h) =>
-						h.div(
-							[],
-							[
-								toolTable(
-									h,
-									[
-										toolTableHead(h, [
-											th(h, { label: "User", width: "w-40" }),
-											th(h, {
-												label: "Errors",
-												width: "w-14",
-												align: "right",
-												hidden: "hidden md:flex",
-											}),
-										]),
-										toolTableBody(h, [
-											toolTableRow(h, { href: "/users/1", className: "h-12" }, [
-												h.span([], ["Ada"]),
-											]),
-											toolTableRow(
-												h,
-												{ onClick: "pick", isSelected: true, isToggle: true },
-												[h.span([], ["Bo"])],
-											),
-											toolTableRow(h, {}, [h.span([], ["Cy"])]),
-										]),
-									],
-									undefined,
-									{ hasShrinkingLanes },
-								),
-								toolTableFooter(h, "3 users", "· sorted by last seen"),
-							],
+			await expectHeld((h) =>
+				h.div.children(
+					ToolTable(h, { hasShrinkingLanes }).children(
+						ToolTableHead(h).children(
+							Th(h, { label: "User", width: "w-40" }),
+							Th(h, {
+								label: "Errors",
+								width: "w-14",
+								align: "right",
+								hidden: "hidden md:flex",
+							}),
 						),
-					(h) =>
-						h.div.children(
-							ToolTable(h, { hasShrinkingLanes }).children(
-								ToolTableHead(h).children(
-									Th(h, { label: "User", width: "w-40" }),
-									Th(h, {
-										label: "Errors",
-										width: "w-14",
-										align: "right",
-										hidden: "hidden md:flex",
-									}),
-								),
-								ToolTableBody(h).children(
-									ToolTableRow(h, { href: "/users/1", className: "h-12" }).children(
-										h.span.children("Ada"),
-									),
-									ToolTableRow(h, {
-										onClick: "pick",
-										isSelected: true,
-										isToggle: true,
-									}).children(h.span.children("Bo")),
-									ToolTableRow(h, {}).children(h.span.children("Cy")),
-								),
+						ToolTableBody(h).children(
+							ToolTableRow(h, { href: "/users/1", className: "h-12" }).children(
+								h.span.children("Ada"),
 							),
-							ToolTableFooter(h, "3 users", "· sorted by last seen"),
+							ToolTableRow(h, {
+								onClick: "pick",
+								isSelected: true,
+								isToggle: true,
+							}).children(h.span.children("Bo")),
+							ToolTableRow(h, {}).children(h.span.children("Cy")),
 						),
+					),
+					ToolTableFooter(h, "3 users", "· sorted by last seen"),
 				),
-			).toBeNull()
+			)
 		}
 	})
 })

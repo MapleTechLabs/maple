@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The data table, chart card, metric grid, expand footer and integration empty state, each held to
 // its Foldkit original.
-import { parityDifference } from "@maple/views/parity/render"
+import { parityDifference, effectUiHtml } from "@maple/views/parity/render"
+import { pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { chartCard, chartCardMessage } from "../../page/kit/chart-card"
 import { columnHead, dataTable, dataTableEmpty, skeletonRows } from "../../page/kit/data-table"
-import { expandTableFooter } from "../../page/kit/expand-table-footer"
 import {
 	integrationEmpty,
 	integrationEmptyCard,
@@ -29,6 +29,22 @@ import {
 	IntegrationEmptyMedia,
 } from "./IntegrationEmpty"
 import { METRIC_TILE, MetricGrid, StatRailItem } from "./StatRail"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/table-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const SORTS = [
 	undefined,
@@ -157,12 +173,7 @@ describe("chart card, metric grid and footer parity", () => {
 	})
 
 	it("the expand footer", async () => {
-		expect(
-			await parityDifference(
-				(h) => expandTableFooter(h, { onClick: "open", count: "42 queries" }),
-				(h) => ExpandTableFooter(h, { onClick: "open", count: "42 queries" }),
-			),
-		).toBeNull()
+		await expectHeld((h) => ExpandTableFooter(h, { onClick: "open", count: "42 queries" }))
 	})
 })
 

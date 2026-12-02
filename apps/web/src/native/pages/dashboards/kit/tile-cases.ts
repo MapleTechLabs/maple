@@ -2,7 +2,7 @@
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { WidgetDataState } from "../../../../page/dashboards/kit/data-state"
-import type { TileWidget } from "../../../../page/dashboards/kit/tiles"
+import type { TileWidget } from "./tiles"
 
 export const TILE_NOW = toEpochMs("2026-10-01T12:30:00.000Z")
 

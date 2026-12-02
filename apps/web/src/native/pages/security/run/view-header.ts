@@ -29,7 +29,7 @@ import {
 	runElapsed,
 	runTotalUsd,
 	scopeLabel,
-} from "../../../../page/security/kit/format"
+} from "../kit/format"
 import { leadsLine, type StopAction, stopNoteOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../../route"
 import { AiCardAction } from "../../../kit/AiCardGate"

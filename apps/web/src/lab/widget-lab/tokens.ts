@@ -1,5 +1,5 @@
 import { pieChartTokens } from "@maple/views/charts/pie-chart"
-import { WIDGET_CHART_TOKENS } from "../../page/dashboards/kit/chart-tokens"
+import { WIDGET_CHART_TOKENS } from "../../native/pages/dashboards/kit/chart-tokens"
 import { ALL_CELLS } from "./catalog"
 import { Array as Arr } from "effect"
 

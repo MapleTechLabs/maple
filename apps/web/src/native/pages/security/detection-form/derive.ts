@@ -13,11 +13,7 @@ import {
 } from "@maple/domain/http"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import type { SecurityDetectionNewSearch } from "../../../../route/search"
-import {
-	type DetectionTemplate,
-	DETECTION_TEMPLATES,
-	templateOf,
-} from "../../../../page/security/kit/detection-templates"
+import { type DetectionTemplate, DETECTION_TEMPLATES, templateOf } from "../kit/detection-templates"
 import { emptyForm, type Form } from "./form"
 
 const isProvider = Schema.is(AuditTrailProvider)

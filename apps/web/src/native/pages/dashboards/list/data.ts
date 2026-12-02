@@ -9,7 +9,7 @@ import {
 	type DashboardSortOption,
 	isDashboardSortOption,
 	readsFromLabel,
-} from "../../../../page/dashboards/kit/summary"
+} from "../kit/summary"
 import type { DashboardsSearch } from "../../../../route/search"
 
 export type Search = typeof DashboardsSearch.Type

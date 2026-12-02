@@ -5,29 +5,34 @@ import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 
-// `ScopeChip` (Effect UI), as `page/infra-integrations/kit/scope-chip`: what a panel is scoped to.
-// With an explanation it is a trigger for the app tooltip.
+// What a panel is scoped to (Effect UI), as `page/infra-integrations/kit/scope-chip`. With an
+// explanation it is a trigger of the app's delegated tooltip, which shows the explanation.
 
 export type ScopeChipOptions = Readonly<{
-	tone?: "default" | "muted"
-	className?: string
-	/** The tooltip text when the chip carries an explanation. */
-	explanation?: string
+	tone?: "default" | "muted" | undefined
+	className?: string | undefined
+	/** The trigger's id and the explanation its tooltip shows. */
+	explanation?: Readonly<{ id: string; text: string }> | undefined
 }>
 
-/** A small mono chip naming a panel's scope; chain `.children(...)`. */
-export const ScopeChip = <M>(h: Html.H<M>, options: ScopeChipOptions = {}) => {
+export const ScopeChip = <M>(h: Html.H<M>, options: ScopeChipOptions) => {
 	const chipClass = cn(
 		"bg-surface-well font-normal",
 		options.tone === "muted" ? "text-foreground-subtle" : "text-muted-foreground",
 		options.className,
 	)
-	return options.explanation === undefined
+	const explanation = options.explanation
+	return explanation === undefined
 		? Badge(h, { variant: "meta", size: "xs", mono: true, className: chipClass })
 		: Badge(h, {
 				variant: "meta",
 				size: "xs",
 				mono: true,
 				className: cn(chipClass, "cursor-default"),
-			}).attrs({ ...tooltipTrigger(options.explanation), "data-slot": "tooltip-trigger" })
+			}).attrs({
+				...tooltipTrigger(explanation.text),
+				"data-base-ui-tooltip-trigger": "",
+				"data-slot": "tooltip-trigger",
+				id: explanation.id,
+			})
 }

@@ -8,14 +8,26 @@
  * does more (org, revive, top bar, rails, toasts); Local needs none of it.
  */
 import { BrowserHost, type Html } from "@effect/ui/html"
-import { type Context, Deferred, Effect, Exit, Layer, Option, Queue, Schema, Scope, Stream } from "effect"
+import {
+	type Context,
+	Deferred,
+	Effect,
+	Exit,
+	Layer,
+	Option,
+	PubSub,
+	Queue,
+	Schema,
+	Scope,
+	Stream,
+} from "effect"
 import { Command, Mount, Submodel } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import { PageOutMessage } from "../page/contract"
 import type { PageViewInputs } from "../page/kit/inputs"
 import type { Resources } from "../platform/resources"
 import { NativePageProps, toNativeContext } from "./context"
-import { Outbox } from "./outbox"
+import { Inbox, IslandEvent, Outbox } from "./outbox"
 
 /** The island element's attribute holding the page's props as JSON; a change reaches `setProps`. */
 const PROPS_ATTRIBUTE = "data-native-props"
@@ -30,6 +42,7 @@ export type NativeIslandModel = typeof NativeIslandModel.Type
 export const NativeIslandMessage = defineMessageUnion({
 	Reported: { out: PageOutMessage },
 	CapturedResources: {},
+	DeliveredIslandEvent: {},
 })
 export type NativeIslandMessage = typeof NativeIslandMessage.Type
 
@@ -47,8 +60,51 @@ const CaptureResources = Command.define("CaptureLocalNativeResources", {
 	}),
 })
 
+/** The inbox of each mounted page, by island key; a page leaves it when its island closes. */
+const inboxes = new Map<string, PubSub.PubSub<IslandEvent>>()
+
+/** Tells the mounted page `islandKey` something; dropped when no page is mounted under it. */
+export const deliverToIsland = (islandKey: string, event: IslandEvent): Effect.Effect<void> =>
+	Option.match(Option.fromUndefinedOr(inboxes.get(islandKey)), {
+		onNone: () => Effect.void,
+		onSome: (inbox) => Effect.asVoid(PubSub.publish(inbox, event)),
+	})
+
+/** Opens an inbox for `islandKey` for the scope's life. */
+export const openInbox = (islandKey: string) =>
+	Effect.acquireRelease(
+		Effect.tap(PubSub.unbounded<IslandEvent>(), (inbox) =>
+			Effect.sync(() => inboxes.set(islandKey, inbox)),
+		),
+		(inbox) =>
+			Effect.andThen(
+				Effect.sync(() => {
+					if (inboxes.get(islandKey) === inbox) inboxes.delete(islandKey)
+				}),
+				PubSub.shutdown(inbox),
+			),
+	)
+
+const DeliverToIsland = Command.define("DeliverToLocalNativePage", {
+	args: { islandKey: Schema.String, event: IslandEvent },
+	messages: [NativeIslandMessage.DeliveredIslandEvent],
+	execute: ({ islandKey, event }) =>
+		Effect.as(deliverToIsland(islandKey, event), NativeIslandMessage.DeliveredIslandEvent()),
+})
+
+/** The stale-data notice's Try again for a native page: it refetches its reads. */
+export const refreshNativePage = (
+	model: NativeIslandModel,
+): Readonly<{
+	model: NativeIslandModel
+	commands: ReadonlyArray<Command.Command<NativeIslandMessage, never, Resources>>
+}> => ({
+	model,
+	commands: [DeliverToIsland({ islandKey: model.islandKey, event: { _tag: "RequestedRefresh" } })],
+})
+
 /** What a native page component may need from the island. */
-export type IslandServices = Resources | Outbox
+export type IslandServices = Resources | Outbox | Inbox
 
 type NativePageComponent<Name extends string, Model, Msg, Events> = Parameters<
 	typeof BrowserHost.mountEffect<Name, NativePageProps, Model, Msg, Events, IslandServices, Html.Elements>
@@ -92,6 +148,7 @@ export const updateNativePage = (
 	NativeIslandMessage.match(message, {
 		Reported: ({ out }) => ({ model, outMessage: out }),
 		CapturedResources: () => ({ model }),
+		DeliveredIslandEvent: () => ({ model }),
 	})
 
 /** Registers an Effect UI page with Local's root under `id`. */
@@ -112,6 +169,7 @@ export const defineNativePage = <const Id extends string, Name extends string, M
 						onNone: () => Effect.never,
 						onSome: Effect.succeed,
 					})
+					const inbox = yield* openInbox(islandKey)
 					const scope = yield* Effect.acquireRelease(Scope.make(), (made) =>
 						Scope.close(made, Exit.void),
 					)
@@ -128,6 +186,7 @@ export const defineNativePage = <const Id extends string, Name extends string, M
 							Outbox.make((out) =>
 								Queue.offerUnsafe(queue, NativeIslandMessage.Reported({ out })),
 							),
+							Inbox.fromPubSub(inbox),
 						]),
 						Scope.provide(scope),
 					)
@@ -153,6 +212,8 @@ export const defineNativePage = <const Id extends string, Name extends string, M
 				model.pageId === id
 					? h.div(
 							[
+								// Keyed, so another native page (or another id) gets a new element and mount.
+								h.Key(model.islandKey),
 								h.Class("contents"),
 								h.DataAttribute("native-page", id),
 								h.DataAttribute("native-props", islandPropsJson(inputs)),
