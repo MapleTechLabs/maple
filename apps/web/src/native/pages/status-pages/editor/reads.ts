@@ -127,7 +127,9 @@ export const canBreakGlass = (c: Pick<Ctx, "props" | "queries">): boolean =>
 
 /** What the settings form shows: the edits, else the saved page. */
 export const settingsOf = (c: Ctx): Option.Option<SettingsForm> =>
-	c.model.settingsEdits === null ? Option.map(pageOf(c), settingsFormOf) : Option.some(c.model.settingsEdits)
+	c.model.settingsEdits === null
+		? Option.map(pageOf(c), settingsFormOf)
+		: Option.some(c.model.settingsEdits)
 
 export const isSettingsDirty = (c: Ctx): boolean => {
 	const edits = c.model.settingsEdits

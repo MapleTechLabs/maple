@@ -89,7 +89,9 @@ const readHandlers = {
 	ClickedIncident: ($, { incidentId }) => stepWith($, (c) => I.selectIncident(c, incidentId)),
 	// The sheet closed itself (Escape, backdrop, close button), unless a write in it is in flight.
 	RequestedCloseSheet: ($) =>
-		$.model.isAddingComponents || $.model.addPicker.isCreatingMonitor ? $.model : $.evolve({ panel: null }),
+		$.model.isAddingComponents || $.model.addPicker.isCreatingMonitor
+			? $.model
+			: $.evolve({ panel: null }),
 	PressedEscape: ($) => stepWith($, closePanel),
 } satisfies Partial<EditorHandlers>
 
@@ -104,7 +106,8 @@ const componentHandlers = {
 	FailedSaveComponent: ($, { failure }) => stepWith($, (c) => C.failedSaveComponent(c, failure)),
 	ClickedConfirmDiscardComponent: ($) => stepWith($, C.confirmDiscardComponent),
 	RequestedCloseDiscard: ($) => $.evolve({ isDiscardOpen: false }),
-	DroppedComponent: ($, { componentId, index }) => stepWith($, (c) => C.moveComponent(c, componentId, index)),
+	DroppedComponent: ($, { componentId, index }) =>
+		stepWith($, (c) => C.moveComponent(c, componentId, index)),
 	PressedMoveComponent: ($, { componentId, offset }) =>
 		stepWith($, (c) => C.nudgeComponent(c, componentId, offset)),
 	DroppedGroup: ($, { group, index }) => stepWith($, (c) => C.moveGroup(c, group, index)),
@@ -123,9 +126,11 @@ const componentHandlers = {
 	GotAddPickerMessage: ($, { message }) => stepWith($, (c) => C.addPickerStep(c, message)),
 	SucceededCreateMonitor: ($, { session, monitor }) =>
 		stepWith($, (c) => C.addMonitorCreated(c, session, monitor)),
-	FailedCreateMonitor: ($, { session, failure }) => stepWith($, (c) => C.addMonitorFailed(c, session, failure)),
+	FailedCreateMonitor: ($, { session, failure }) =>
+		stepWith($, (c) => C.addMonitorFailed(c, session, failure)),
 	ClickedSubmitAdd: ($) => stepWith($, C.submitAdd),
-	SucceededAddComponents: ($, { session, added }) => stepWith($, (c) => C.addedComponents(c, session, added)),
+	SucceededAddComponents: ($, { session, added }) =>
+		stepWith($, (c) => C.addedComponents(c, session, added)),
 	FailedAddComponents: ($, { session, failure }) =>
 		stepWith($, (c) => C.addComponentsFailed(c, session, failure)),
 } satisfies Partial<EditorHandlers>
@@ -135,7 +140,8 @@ const incidentHandlers = {
 	RequestedCloseCompose: ($) => ($.model.isCreatingIncident ? $.model : $.evolve({ isComposeOpen: false })),
 	ChangedIncidentKind: ($, { kind }) => stepWith($, (c) => I.changeIncidentKind(c, kind)),
 	ChangedIncidentField: ($, { field, value }) => stepWith($, (c) => I.changeIncident(c, field, value)),
-	ToggledIncidentComponent: ($, { componentId }) => stepWith($, (c) => I.toggleIncidentComponent(c, componentId)),
+	ToggledIncidentComponent: ($, { componentId }) =>
+		stepWith($, (c) => I.toggleIncidentComponent(c, componentId)),
 	ChangedIncidentAutoComplete: ($, { autoComplete }) =>
 		$.evolve({ incidentForm: { ...$.model.incidentForm, autoComplete } }),
 	SubmittedIncidentWrite: ($) => stepWith($, I.reviewIncident),
@@ -145,7 +151,8 @@ const incidentHandlers = {
 	FailedCreateIncident: ($, { failure }) => stepWith($, (c) => I.createIncidentFailed(c, failure)),
 	ClickedPostUpdate: ($, { incidentId, isResolving }) =>
 		stepWith($, (c) => I.openUpdate(c, incidentId, isResolving)),
-	RequestedCloseUpdate: ($) => ($.model.updateForm._tag === "Posting" ? $.model : $.evolve({ isUpdateOpen: false })),
+	RequestedCloseUpdate: ($) =>
+		$.model.updateForm._tag === "Posting" ? $.model : $.evolve({ isUpdateOpen: false }),
 	ChangedUpdateField: ($, { field, value }) => stepWith($, (c) => I.changeUpdate(c, field, value)),
 	SubmittedUpdateWrite: ($) => stepWith($, I.reviewUpdate),
 	ClickedUpdateBack: ($) => stepWith($, I.backToUpdateWrite),
@@ -157,8 +164,10 @@ const incidentHandlers = {
 	FailedPublishIncident: ($, { incidentId, failure }) =>
 		stepWith($, (c) => I.publishIncidentFailed(c, incidentId, failure)),
 	ClickedEditIncident: ($, { incidentId }) => stepWith($, (c) => I.openIncidentEdit(c, incidentId)),
-	RequestedCloseEditIncident: ($) => ($.model.isSavingIncident ? $.model : $.evolve({ isEditIncidentOpen: false })),
-	ChangedIncidentEditField: ($, { field, value }) => stepWith($, (c) => I.changeIncidentEdit(c, field, value)),
+	RequestedCloseEditIncident: ($) =>
+		$.model.isSavingIncident ? $.model : $.evolve({ isEditIncidentOpen: false }),
+	ChangedIncidentEditField: ($, { field, value }) =>
+		stepWith($, (c) => I.changeIncidentEdit(c, field, value)),
 	ToggledIncidentEditComponent: ($, { componentId }) =>
 		stepWith($, (c) => I.toggleIncidentEditComponent(c, componentId)),
 	ChangedIncidentEditAutoComplete: ($, { autoComplete }) =>
@@ -208,16 +217,20 @@ const settingsHandlers = {
 			return { model: access.model, run: [...saved.run, ...access.run] }
 		}),
 	FailedSaveSettings: ($, { failure }) =>
-		stepWith($, (c) => S.saveSettingsFailed({ ...c, model: { ...c.model, savesAccessNext: false } }, failure)),
+		stepWith($, (c) =>
+			S.saveSettingsFailed({ ...c, model: { ...c.model, savesAccessNext: false } }, failure),
+		),
 	ClickedPublish: ($) => stepWith($, S.publish),
 	SucceededPublish: ($, { result }) => stepWith($, (c) => S.published(c, result)),
 	FailedPublish: ($, { failure }) => stepWith($, (c) => S.publishFailed(c, failure)),
 	ClickedRotateToken: ($) => stepWith($, (c) => S.askBreakGlass(c, "rotate")),
 	ClickedRevokeToken: ($) => stepWith($, (c) => S.askBreakGlass(c, "revoke")),
 	ClickedConfirmBreakGlass: ($) => stepWith($, S.runBreakGlass),
-	RequestedCloseBreakGlass: ($) => ($.model.isChangingBreakGlass ? $.model : $.evolve({ isBreakGlassOpen: false })),
+	RequestedCloseBreakGlass: ($) =>
+		$.model.isChangingBreakGlass ? $.model : $.evolve({ isBreakGlassOpen: false }),
 	SucceededRotateToken: ($, { token }) => stepWith($, (c) => S.rotated(c, token)),
-	FailedRotateToken: ($, { failure }) => stepWith($, (c) => S.breakGlassFailed(c, "Couldn't issue a token", failure)),
+	FailedRotateToken: ($, { failure }) =>
+		stepWith($, (c) => S.breakGlassFailed(c, "Couldn't issue a token", failure)),
 	SucceededRevokeToken: ($, { page }) => stepWith($, (c) => S.revoked(c, page)),
 	FailedRevokeToken: ($, { failure }) =>
 		stepWith($, (c) => S.breakGlassFailed(c, "Couldn't revoke the token", failure)),
@@ -227,7 +240,9 @@ const settingsHandlers = {
 	ClickedDiscardAccess: ($) => stepWith($, A.discardAccess),
 	ClickedSaveAccess: ($) => stepWith($, A.saveAccess),
 	ClickedDiscardBasic: ($) =>
-		stepWith($, (c) => A.discardAccess({ ...c, model: { ...c.model, settingsEdits: null, settingsFailure: null } })),
+		stepWith($, (c) =>
+			A.discardAccess({ ...c, model: { ...c.model, settingsEdits: null, settingsFailure: null } }),
+		),
 	ClickedSaveBasic: ($) =>
 		stepWith($, (c) => {
 			const settings = S.saveSettings(c)
@@ -254,7 +269,8 @@ const settingsHandlers = {
 		stepWith($, (c) => D.domainActionFailed(c, "Couldn't remove the domain", failure)),
 	ClickedDeletePage: ($) => $.evolve({ isDeletePageOpen: true }),
 	ClickedConfirmDeletePage: ($) => stepWith($, S.confirmDeletePage),
-	RequestedCloseDeletePage: ($) => ($.model.isDeletingPage ? $.model : $.evolve({ isDeletePageOpen: false })),
+	RequestedCloseDeletePage: ($) =>
+		$.model.isDeletingPage ? $.model : $.evolve({ isDeletePageOpen: false }),
 	SucceededDeletePage: ($) => stepWith($, S.deletedPage),
 	FailedDeletePage: ($, { failure }) => stepWith($, (c) => S.deletePageFailed(c, failure)),
 	ClickedEditJson: ($) => stepWith($, D.editJson),

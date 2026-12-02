@@ -16,7 +16,12 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Result } from "effect"
 import { type DraftResult, formatConfig, parseDraft } from "../../../../page/status-pages/editor/config-json"
 import { isSameSettings, settingsFormOf } from "../../../../page/status-pages/shared/form"
-import { ApplyEditorConfig, CheckEditorCustomDomain, RemoveEditorCustomDomain, SetEditorCustomDomain } from "./commands-writes"
+import {
+	ApplyEditorConfig,
+	CheckEditorCustomDomain,
+	RemoveEditorCustomDomain,
+	SetEditorCustomDomain,
+} from "./commands-writes"
 import type { EditorModel } from "./model"
 import { canManage, configOf, type Ctx, customDomainOf, isSettingsDirty, pageIdOf, pageOf } from "./reads"
 import { errorToast, out, type Out, toast } from "./step"
@@ -30,7 +35,9 @@ export const customDomainInput = (c: Ctx): string =>
 
 /** Why the typed hostname cannot be saved yet, or null; an untouched field shows nothing. */
 export const customDomainDraftIssue = (c: Pick<Ctx, "model">): string | null =>
-	c.model.customDomainDraft === null ? null : customDomainIssue(normalizeCustomDomain(c.model.customDomainDraft))
+	c.model.customDomainDraft === null
+		? null
+		: customDomainIssue(normalizeCustomDomain(c.model.customDomainDraft))
 
 export const changeCustomDomain = (c: Ctx, value: string): Out =>
 	out({ ...c.model, customDomainDraft: value, customDomainFailure: null })
@@ -117,7 +124,9 @@ export const removedCustomDomain = (c: Ctx, domain: V2StatusPageCustomDomain): O
 
 /** The draft parsed against the document it was opened from; none while not editing. */
 export const draftOf = (c: Pick<Ctx, "model">): Option.Option<DraftResult> =>
-	c.model.jsonEdit === null ? Option.none() : Option.some(parseDraft(c.model.jsonEdit.draft, c.model.jsonEdit.base))
+	c.model.jsonEdit === null
+		? Option.none()
+		: Option.some(parseDraft(c.model.jsonEdit.draft, c.model.jsonEdit.base))
 
 const hasChanges = (draft: DraftResult): boolean =>
 	Result.match(draft, {

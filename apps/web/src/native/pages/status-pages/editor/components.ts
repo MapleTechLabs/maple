@@ -10,7 +10,12 @@ import type { V2StatusPageComponent, V2UptimeMonitor } from "@maple/domain/http/
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr, Option, String as Str } from "effect"
-import { groupIndexOf, groupOrder, moved, movedGroup } from "../../../../page/status-pages/shared/component-order"
+import {
+	groupIndexOf,
+	groupOrder,
+	moved,
+	movedGroup,
+} from "../../../../page/status-pages/shared/component-order"
 import {
 	type ComponentForm,
 	componentFormOf,
@@ -42,10 +47,12 @@ import { andRun, chain, errorToast, out, type Out, toast } from "./step"
 export const ADD_PICKER_ID = "status-page-add"
 
 /** A component's row in the Monitors list: the button that opens and closes it. */
-export const componentRowId = (componentId: StatusPageComponentId): string => `status-page-item-${componentId}`
+export const componentRowId = (componentId: StatusPageComponentId): string =>
+	`status-page-item-${componentId}`
 
 /** A component's drag grip in the Monitors list. */
-export const componentGripId = (componentId: StatusPageComponentId): string => `status-page-grip-${componentId}`
+export const componentGripId = (componentId: StatusPageComponentId): string =>
+	`status-page-grip-${componentId}`
 
 /** A group's drag grip in the Monitors list. */
 export const groupGripId = (group: string | null): string =>
@@ -58,14 +65,18 @@ const isSame = (form: ComponentForm, other: ComponentForm): boolean =>
 export const unsavedComponent = (c: Ctx): Option.Option<V2StatusPageComponent> =>
 	Arr.findFirst(
 		componentsOf(c),
-		(row) => row.id === c.model.componentForm.editingId && !isSame(c.model.componentForm, componentFormOf(row)),
+		(row) =>
+			row.id === c.model.componentForm.editingId &&
+			!isSame(c.model.componentForm, componentFormOf(row)),
 	)
 
 /** Unsaved edits that leaving would lose: not the form a save in flight is sending. */
 const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> =>
 	Option.filter(
 		unsavedComponent(c),
-		() => c.model.componentSave?._tag !== "Saving" || !isSame(c.model.componentSave.form, c.model.componentForm),
+		() =>
+			c.model.componentSave?._tag !== "Saving" ||
+			!isSame(c.model.componentSave.form, c.model.componentForm),
 	)
 
 /** Opens the component in its row; its unsaved edits, left there by a tab switch, open with it. */
@@ -129,7 +140,10 @@ export const leaveComponent = (c: Ctx, action: ComponentLeave): Out =>
 export const confirmDiscardComponent = (c: Ctx): Out => {
 	const pending = c.model.pendingLeave
 	if (pending === null || !c.model.isDiscardOpen) return out(c.model)
-	return leave({ ...c, model: { ...c.model, isDiscardOpen: false, componentForm: emptyComponentForm } }, pending.action)
+	return leave(
+		{ ...c, model: { ...c.model, isDiscardOpen: false, componentForm: emptyComponentForm } },
+		pending.action,
+	)
 }
 
 /** An edit only changes the form; a "Saved" from before it no longer holds. */
@@ -184,7 +198,8 @@ const discardComponent = (c: Ctx): Out =>
 				...c.model,
 				componentForm: componentFormOf(component),
 				componentSave:
-					c.model.componentSave?._tag === "Failed" && c.model.componentSave.componentId === component.id
+					c.model.componentSave?._tag === "Failed" &&
+					c.model.componentSave.componentId === component.id
 						? null
 						: c.model.componentSave,
 			}),
@@ -231,7 +246,9 @@ export const moveComponent = (c: Ctx, componentId: StatusPageComponentId, index:
 export const nudgeComponent = (c: Ctx, componentId: StatusPageComponentId, offset: number): Out => {
 	const from = groupIndexOf(listedComponentsOf(c), componentId)
 	const next = from === null ? null : reorder(c, componentId, from + offset)
-	return next === null ? out(c.model) : out(next, FocusEditorElement.make({ id: componentGripId(componentId) }))
+	return next === null
+		? out(c.model)
+		: out(next, FocusEditorElement.make({ id: componentGripId(componentId) }))
 }
 
 const reorderGroup = (c: Ctx, group: string | null, index: number) => {
@@ -297,7 +314,10 @@ export const confirmDeleteComponent = (c: Ctx): Out => {
 	const pageId = pageIdOf(c)
 	return pageId === null || id === null || c.model.isDeletingComponent
 		? out(c.model)
-		: out({ ...c.model, isDeletingComponent: true }, DeleteEditorComponent.make({ pageId, componentId: id }))
+		: out(
+				{ ...c.model, isDeletingComponent: true },
+				DeleteEditorComponent.make({ pageId, componentId: id }),
+			)
 }
 
 export const deletedComponent = (c: Ctx): Out => {
@@ -319,7 +339,9 @@ export const deletedComponent = (c: Ctx): Out => {
 export const openAdd = (c: Ctx): Out => {
 	if (!canManage(c) || c.model.isAddingComponents) return out(c.model)
 	const used = new Set(
-		Arr.flatMap(componentsOf(c), (component) => (component.monitor_id === null ? [] : [component.monitor_id])),
+		Arr.flatMap(componentsOf(c), (component) =>
+			component.monitor_id === null ? [] : [component.monitor_id],
+		),
 	)
 	const session = c.model.addSession + 1
 	return out({
@@ -343,14 +365,20 @@ export const addPickerStep = (c: Ctx, message: PickerMessage): Out => {
 	return Option.match(step.createMonitor, {
 		onNone: () => out({ ...c.model, addPicker: step.picker }),
 		onSome: (url) =>
-			out({ ...c.model, addPicker: step.picker }, CreateEditorMonitor.make({ session: c.model.addSession, url })),
+			out(
+				{ ...c.model, addPicker: step.picker },
+				CreateEditorMonitor.make({ session: c.model.addSession, url }),
+			),
 	})
 }
 
 export const submitAdd = (c: Ctx): Out => {
 	const components = draftComponents(c.model.addPicker)
 	const pageId = pageIdOf(c)
-	return pageId === null || c.model.isAddingComponents || components.length === 0 || hasRowIssues(c.model.addPicker)
+	return pageId === null ||
+		c.model.isAddingComponents ||
+		components.length === 0 ||
+		hasRowIssues(c.model.addPicker)
 		? out(c.model)
 		: out(
 				{ ...c.model, isAddingComponents: true },
@@ -401,4 +429,8 @@ export const addedComponents = (c: Ctx, session: number, added: ReadonlyArray<V2
  * that would add them twice; the read lists what landed.
  */
 export const addComponentsFailed = (c: Ctx, session: number, failure: LoadFailure): Out =>
-	out(settleAdd(c, session), RefreshEditorReads.make({}), errorToast("Couldn't add every component", failure))
+	out(
+		settleAdd(c, session),
+		RefreshEditorReads.make({}),
+		errorToast("Couldn't add every component", failure),
+	)

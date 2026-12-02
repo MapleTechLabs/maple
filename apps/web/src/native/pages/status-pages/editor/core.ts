@@ -117,7 +117,10 @@ export const selectFromPreview = (c: Ctx, kind: PreviewSelection["kind"], id: st
 		const target = PREVIEW_FIELD_TARGETS[id]
 		if (here.tab === "settings" && here.section === target.section)
 			return out(c.model, RevealEditorField.make({ id: target.id }))
-		return out({ ...c.model, revealFieldId: target.id }, navigate(statusPageHref(pageId, "settings", target.section)))
+		return out(
+			{ ...c.model, revealFieldId: target.id },
+			navigate(statusPageHref(pageId, "settings", target.section)),
+		)
 	}
 	// A group's name is edited on its components: a click on it opens its first one.
 	if (kind === "component" || kind === "group")
@@ -126,10 +129,20 @@ export const selectFromPreview = (c: Ctx, kind: PreviewSelection["kind"], id: st
 			{
 				onNone: () => out(c.model),
 				onSome: (component) => {
-					const opened = leaveComponent(c, { _tag: "Open", componentId: component.id, isRevealed: true })
+					const opened = leaveComponent(c, {
+						_tag: "Open",
+						componentId: component.id,
+						isRevealed: true,
+					})
 					return isMonitors(here)
 						? opened
-						: { ...opened, run: [...opened.run, navigate(statusPageHref(pageId, "settings", "monitors"))] }
+						: {
+								...opened,
+								run: [
+									...opened.run,
+									navigate(statusPageHref(pageId, "settings", "monitors")),
+								],
+							}
 				},
 			},
 		)
@@ -143,7 +156,12 @@ export const selectFromPreview = (c: Ctx, kind: PreviewSelection["kind"], id: st
 					...selected,
 					run: [
 						...selected.run,
-						navigate(statusPageHref(pageId, incident.kind === "incident" ? "incidents" : "maintenance")),
+						navigate(
+							statusPageHref(
+								pageId,
+								incident.kind === "incident" ? "incidents" : "maintenance",
+							),
+						),
 					],
 				}
 			},
@@ -161,7 +179,9 @@ export const pickPageMenuItem = (c: Ctx, value: string): Out => {
 				onNone: () => out(c.model),
 				onSome: (page) => {
 					const link = publicPageLink(page, pageUrlOf(c, page))
-					return link._tag === "Open" ? out(c.model, OpenPublicPage.make({ url: link.url })) : out(c.model)
+					return link._tag === "Open"
+						? out(c.model, OpenPublicPage.make({ url: link.url }))
+						: out(c.model)
 				},
 			})
 		case OPEN_PREVIEW_VALUE:
@@ -169,7 +189,9 @@ export const pickPageMenuItem = (c: Ctx, value: string): Out => {
 		case "break-glass":
 			return out(
 				c.model,
-				navigate(`${statusPageHref(pageId, "settings", "advanced")}#status-page-settings-break-glass`),
+				navigate(
+					`${statusPageHref(pageId, "settings", "advanced")}#status-page-settings-break-glass`,
+				),
 			)
 		case "delete":
 			return out({ ...c.model, isDeletePageOpen: true })

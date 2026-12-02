@@ -28,4 +28,3 @@ export const withSheet = (c: Ctx): EditorModel => {
 		sheetIncident: shownIncident(c),
 	}
 }
-

@@ -93,7 +93,10 @@ const saveNext = (model: EditorModel, page: V2StatusPage): Out => {
 			SaveEditorVisibility.make({ pageId: page.id, visibility: model.visibilityDraft }),
 		)
 	if (removesPassword({ model }, page))
-		return out({ ...model, accessAction: "removePassword" }, RemoveEditorPassword.make({ pageId: page.id }))
+		return out(
+			{ ...model, accessAction: "removePassword" },
+			RemoveEditorPassword.make({ pageId: page.id }),
+		)
 	return out({ ...model, accessAction: null }, toast("success", "Access saved"))
 }
 

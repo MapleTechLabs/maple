@@ -2,7 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab: the page's fields behind a save bar, Publish now, the break-glass token, delete. */
 import { StatusPageAutoIncidents } from "@maple/domain"
-import type { V2StatusPage, V2StatusPageBreakGlassToken, V2StatusPagePublishResult } from "@maple/domain/http/v2"
+import type {
+	V2StatusPage,
+	V2StatusPageBreakGlassToken,
+	V2StatusPagePublishResult,
+} from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema, String as Str } from "effect"
 import {
@@ -222,7 +226,13 @@ export const rotated = (c: Ctx, token: V2StatusPageBreakGlassToken): Out =>
 
 export const revoked = (c: Ctx, page: V2StatusPage): Out =>
 	out(
-		{ ...c.model, isChangingBreakGlass: false, isBreakGlassOpen: false, revealedToken: null, savedPage: page },
+		{
+			...c.model,
+			isChangingBreakGlass: false,
+			isBreakGlassOpen: false,
+			revealedToken: null,
+			savedPage: page,
+		},
 		toast("success", "Break-glass token revoked"),
 	)
 

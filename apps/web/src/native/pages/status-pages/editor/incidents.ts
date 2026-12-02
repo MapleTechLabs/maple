@@ -86,7 +86,13 @@ export const openComposer = (c: Ctx, kind: StatusPageIncidentKind): Out => {
 			: { ...blank, componentIds, impact: IMPACT_OF_STATUS[worstStatus(Arr.map(affected, statusOf))] }
 	// The editor may have sat open: the window's checks and derived status read a fresh clock.
 	return withClock(
-		out({ ...c.model, incidentForm: form, composeStep: "write", incidentFailure: null, isComposeOpen: true }),
+		out({
+			...c.model,
+			incidentForm: form,
+			composeStep: "write",
+			incidentFailure: null,
+			isComposeOpen: true,
+		}),
 	)
 }
 
@@ -128,7 +134,9 @@ export const toggleIncidentComponent = (c: Ctx, componentId: StatusPageComponent
 		...c.model,
 		incidentForm: {
 			...c.model.incidentForm,
-			componentIds: ids.includes(componentId) ? Arr.filter(ids, (id) => id !== componentId) : [...ids, componentId],
+			componentIds: ids.includes(componentId)
+				? Arr.filter(ids, (id) => id !== componentId)
+				: [...ids, componentId],
 		},
 	})
 }
@@ -174,7 +182,11 @@ export const createdIncident = (c: Ctx, incident: V2StatusPageIncident): Out => 
 			// Shown even while the incident list is read again.
 			sheetIncident: incident,
 		},
-		toast("success", incident.published ? `${noun} published` : `${noun} saved as a draft`, incident.title),
+		toast(
+			"success",
+			incident.published ? `${noun} published` : `${noun} saved as a draft`,
+			incident.title,
+		),
 	)
 }
 
@@ -189,7 +201,11 @@ export const selectIncident = (c: Ctx, incidentId: StatusPageIncidentId): Out =>
 		: out(c.model)
 
 /** The next status along, or the closing one when the API would refuse it (maintenance past its window). */
-const allowedUpdateForm = (incident: V2StatusPageIncident, isResolving: boolean, nowMs: number): UpdateForm => {
+const allowedUpdateForm = (
+	incident: V2StatusPageIncident,
+	isResolving: boolean,
+	nowMs: number,
+): UpdateForm => {
 	const form = updateFormFor(incident, isResolving)
 	return updateStatusIssue(incident, form.status, nowMs) === null
 		? form
