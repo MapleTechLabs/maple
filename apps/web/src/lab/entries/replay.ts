@@ -5,13 +5,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { defineNativePage } from "../../native/island"
 import { replayDetailPageSpec } from "../../native/pages/replays"
 import { ReplayDetailPageNoDeps } from "../../native/pages/replays/detail/ReplayDetailPage"
-import {
-	MANIFEST,
-	REPLAY_SESSION,
-	SEED_ROWS,
-	SESSION_ID,
-	TRANSCRIPT,
-} from "../../native/pages/replays/fixture-data"
+import { MANIFEST, REPLAY_SESSION, SESSION_ID, TRANSCRIPT } from "../../native/pages/replays/fixture-data"
 import { type ReplayDetailFixture, replayDetailIslandLayers } from "../../native/pages/replays/fixtures"
 import { AppRoute } from "../../route"
 import type { LabData } from "../native-shell-program"
@@ -22,6 +16,37 @@ import { nativeShellLab } from "../native-shell-lab"
 
 const ITEMS = ["studio", "loading", "failed", "missing", "unrecorded"] as const
 type Item = (typeof ITEMS)[number]
+
+/** A page rrweb can rebuild: a heading on a plain body, so the studio plays a real frame. */
+const element = (id: number, tagName: string, childNodes: ReadonlyArray<unknown>) => ({
+	type: 2,
+	id,
+	tagName,
+	attributes: {},
+	childNodes,
+})
+const SNAPSHOT = {
+	node: {
+		type: 0,
+		id: 1,
+		childNodes: [
+			element(2, "html", [
+				element(3, "head", []),
+				element(4, "body", [element(5, "h1", [{ type: 3, id: 6, textContent: "Checkout" }])]),
+			]),
+		],
+	},
+	initialOffset: { top: 0, left: 0 },
+}
+const RANGE_ROWS = [
+	{
+		chunk_seq: 0,
+		events: [
+			{ type: 4, timestamp: 1, data: { width: 1280, height: 720, href: "https://shop.acme.test/" } },
+		],
+	},
+	{ chunk_seq: 1, events: [{ type: 2, timestamp: 2, data: SNAPSHOT }] },
+]
 
 const failure = (data: LabData) =>
 	toLoadFailure(
@@ -38,7 +63,7 @@ const fixtureOf = (item: Item, data: LabData): ReplayDetailFixture => {
 		manifest: { ok: MANIFEST },
 		transcript: { ok: TRANSCRIPT },
 		summaries: { ok: [] },
-		range: { ok: SEED_ROWS },
+		range: { ok: RANGE_ROWS },
 		spans: { ok: [] },
 	}
 	switch (item) {
