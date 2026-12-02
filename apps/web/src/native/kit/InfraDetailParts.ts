@@ -7,6 +7,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { DetailRailGroup } from "@maple/views/kit/DetailRail"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Badge } from "@maple/views/kit/Display"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
@@ -95,3 +96,9 @@ export const AttributeSection = <M, R = never>(h: Html.H<M>, title: string, rows
 			Typography(h, { size: "2xs", tone: "muted", weight: "medium", as: "div" }).children(title),
 			h.div.children(rows),
 		)
+
+/** A detail page's summary when the resource sent nothing in the window. */
+export const NoMetricsMessage = <M>(h: Html.H<M>, noun: string) =>
+	EmptyMessage(h, { dashed: true, className: "py-12" }).children(
+		`No metrics arrived for this ${noun} in this window`,
+	)
