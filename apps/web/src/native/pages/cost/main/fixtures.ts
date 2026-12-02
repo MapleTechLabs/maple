@@ -379,9 +379,17 @@ export const costSeed = (seed: Partial<CostModel> = {}): CostModel => ({
 /** The page entered over `seed`. */
 export const seededCostPage = (seed: CostModel) => CostDef.make({ ...costImpl, init: ($) => $.set(seed) })
 
-/** The page on fixtures with the real app requests, for the shell lab, which mounts it as an island. */
+/**
+ * The page on fixtures with the real app requests, for the shell lab, which mounts it as an island.
+ * The chart host and theme load for real there, so the lab draws the chart.
+ */
 export const costIslandFixturePage = (answers: CostAnswers, seed: CostModel) =>
-	seededCostPage(seed).pipe(Component.provide([costFixtureData(answers), ...appRequestsLayer]))
+	seededCostPage(seed).pipe(
+		Component.provide([
+			Layer.mergeAll(costFixtureData(answers), LoadChartRuntime.layer, ReadThemeColors.layer),
+			...appRequestsLayer,
+		]),
+	)
 
 /** The first installation a start offers to add. */
 export const firstAvailable = (start: CostStart) =>
