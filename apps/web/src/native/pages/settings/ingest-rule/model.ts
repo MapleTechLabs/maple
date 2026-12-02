@@ -184,3 +184,16 @@ export const canManage = (queries: Pick<IngestRuleQueries, "grants">): boolean =
 /** A read's failure, once it failed. */
 export const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
 	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
+
+/**
+ * A read drawn as the Foldkit page drew its `AsyncData`: not answered yet, or asked again after a
+ * failure, is empty; a failure; or its data.
+ */
+export const matchRead = <A, E, R>(
+	result: AsyncResult.AsyncResult<A, E>,
+	cases: Readonly<{ onEmpty: () => R; onFailure: (error: E) => R; onData: (data: A) => R }>,
+): R => {
+	if (AsyncResult.isSuccess(result)) return cases.onData(result.value)
+	const failure = result.waiting ? null : failureOf(result)
+	return failure === null ? cases.onEmpty() : cases.onFailure(failure)
+}
