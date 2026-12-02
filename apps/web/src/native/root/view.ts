@@ -1,18 +1,16 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * The native root's view, as the Foldkit root's `view.ts`: the toast regions and the delegated
- * tooltip first, then the boot splash, an onboarding or auth screen, the self-hosted sign-in, or the
+ * The native root's view, as the Foldkit root's `view.ts`: the toast regions and the app tooltip
+ * first, then the boot splash, an onboarding or auth screen, the self-hosted sign-in, or the
  * shell around the open page.
  */
 import type { Html } from "@effect/ui/html"
+import { AppTooltip } from "@maple/views/kit/AppTooltip"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { ToastRegions } from "@maple/views/kit/ToastView"
-import { TooltipHostPortal } from "@maple/views/kit/TooltipHostView"
 import * as Toast from "@maple/views/ui/toast"
-import * as Tooltip from "@maple/views/ui/tooltip"
-import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { Array as Arr, Option, Redacted, String as Str } from "effect"
 import { breadcrumbsOf, documentTitleOf, rendersShell } from "../../page/chrome"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
@@ -21,7 +19,6 @@ import { BootSplash } from "../kit/BootSplash"
 import { DashboardPage } from "../kit/DashboardPage"
 import { ResourceNotFound } from "../kit/ResourceNotFound"
 import { SignInPage } from "../pages/sign-in/SignInPage"
-import { makeMountBridge } from "./bridge"
 import { RootMessage, type RootModel } from "./model"
 import { OnboardingScreen } from "./onboarding-view"
 import type { NativePageEntry } from "./pages"
@@ -38,34 +35,6 @@ import { ShellView } from "./shell-view"
 type H = Html.H<RootMessage>
 
 const toToast = (message: Toast.Message) => RootMessage.GotToastMessage({ message })
-const toTooltip = (message: Tooltip.Message) =>
-	RootMessage.GotTooltipMessage({ message: TooltipHost.Message.GotTooltipMessage({ message }) })
-
-const tooltipMount = makeMountBridge<RootMessage>("RootTooltipHostMount")
-
-/** The app tooltip's portal, placed by the Foldkit tooltip's Mount through the bridge. */
-const TooltipLayer = (h: H, model: RootModel) => {
-	const tooltip = model.tooltip.tooltip
-	return h.div.attrs({ class: "contents", "data-slot": "tooltip-host" }).children(
-		TooltipHostPortal(
-			h,
-			model.tooltip,
-			tooltipMount(
-				`${tooltip.id}:${tooltip.triggerId}`,
-				Tooltip.MountTooltip({
-					id: tooltip.id,
-					triggerId: tooltip.triggerId,
-					side: tooltip.requestedSide,
-					align: tooltip.requestedAlign,
-					sideOffset: tooltip.sideOffset,
-				}),
-				toTooltip,
-			),
-			toTooltip(Tooltip.Message.PressedEscape()),
-		),
-	)
-}
-
 /** A route without its page up yet. */
 const PageLoading = (h: H) =>
 	VStack(h, { gap: "4", className: "p-4" })
@@ -187,7 +156,8 @@ const Content = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>
 export const rootView = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry>) => [
 	// The regions go first: they move themselves to <body>.
 	...ToastRegions(h, model.toasts, toToast),
-	TooltipLayer(h, model),
+	// The app's one tooltip: every `tooltipTrigger` opens it.
+	AppTooltip(h, { key: "app-tooltip" }),
 	...Content(h, model, entries),
 ]
 

@@ -2,12 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's update steps (pure): a step is the next Model and the Commands to run. The
- * shell, toast and tooltip steps fold the Foldkit modules through the bridge; the rest is the
+ * shell and toast steps fold the Foldkit modules through the bridge; the rest is the
  * Foldkit root's `update.ts` (settle, navigation, toasts, page reports) for native pages.
  */
 import { Array as Arr, Option, Schema, String as Str, Struct } from "effect"
 import * as Toast from "@maple/views/ui/toast"
-import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { fromString as urlFromString } from "foldkit/url"
 import type { NavigationToast } from "../../page/contract"
 import { rendersShell } from "../../page/chrome"
@@ -62,7 +61,7 @@ const bridged = <A>(
 
 type RootCommandEffect<A> = Parameters<typeof parked.park<A>>[0]["effect"]
 
-// SHELL, TOASTS, TOOLTIP
+// SHELL, TOASTS
 
 const toShell = (message: Shell.Message) => RootMessage.GotShellMessage({ message })
 const toToast = (message: Toast.Message) => RootMessage.GotToastMessage({ message })
@@ -118,16 +117,6 @@ export const foldShell = (
 export const foldToast = (model: RootModel, message: Toast.Message): Step => {
 	const result = Toast.update(model.toasts, message)
 	return stay({ ...model, toasts: result.model }, bridged(result.commands, toToast))
-}
-
-export const foldTooltip = (model: RootModel, message: TooltipHost.Message): Step => {
-	const result = TooltipHost.update(model.tooltip, message)
-	return stay(
-		{ ...model, tooltip: result.model },
-		bridged(result.commands, (child: TooltipHost.Message) =>
-			RootMessage.GotTooltipMessage({ message: child }),
-		),
-	)
 }
 
 type ToastRequest = typeof NavigationToast.Type & {

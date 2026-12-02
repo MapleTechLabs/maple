@@ -2,11 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The native root's Subscriptions, as the Foldkit root's `subscription.ts`: the URL (Back, Forward
- * and in-app links), the session, the shell's streams, the delegated tooltip, the page guard's unload
+ * and in-app links), the session, the shell's streams, the page guard's unload
  * prompt, and every hosted page's reports.
  */
 import { Subscription } from "@effect/ui"
-import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { Array as Arr, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { pollTicks } from "../../data/poll"
 import { rendersShell } from "../../page/chrome"
@@ -34,7 +33,6 @@ import { isLabMode } from "./session"
 type RootSubscription = Subscription.Subscription<RootMessage, RootServices>
 
 const toShell = (message: Shell.Message) => RootMessage.GotShellMessage({ message })
-const toTooltip = (message: TooltipHost.Message) => RootMessage.GotTooltipMessage({ message })
 
 /** A same-origin link the router follows: a plain left click, no target, no download. */
 const internalHrefOf = (event: MouseEvent): Option.Option<string> => {
@@ -238,11 +236,6 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			Subscription.make("shell-stale-build", isBlocking, (blocking) =>
 				Stream.map(staleBuildRecovery(blocking), toShell),
 			),
-		),
-		Subscription.make("tooltip-triggers", Stream.map(TooltipHost.triggerEvents, toTooltip)),
-		...when(
-			TooltipHost.isEngaged(model.tooltip),
-			Subscription.make("tooltip-engaged", Stream.map(TooltipHost.whileEngaged, toTooltip)),
 		),
 		...when(isBlocking, Subscription.make("unload-guard", unloadPrompt)),
 		Subscription.make("alt-click-exclude", altClickExclude),

@@ -2,13 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * Runs the Foldkit-era state machines the native root still reuses (the shell's `update`, the toast
- * stack, the delegated tooltip host) inside Effect UI: their Commands are plain Effects, so each is
- * parked under an id and the root's `RunBridged` Command runs it by that id; their Mounts run as one
- * Effect UI Mount the same way. Removed with Foldkit (Z3), once those modules are ported.
+ * stack) inside Effect UI: their Commands are plain Effects, so each is parked under an id and the
+ * root's `RunBridged` Command runs it by that id. Removed with Foldkit (Z3), once those are ported.
  */
-import { Mount } from "@effect/ui"
-import { Array as Arr, Effect, Schema, Stream } from "effect"
-import type { MountAction } from "foldkit/mount"
+import { Array as Arr, Effect } from "effect"
 
 /** What the bridge needs of a Foldkit Command: its name and its Effect. */
 export interface FoldkitCommandLike<A, R> {
@@ -43,26 +40,5 @@ export class ParkedEffects<M, R> {
 			this.parked.delete(id)
 			return effect ?? Effect.never
 		})
-	}
-}
-
-/** A Foldkit Mount as an Effect UI Mount: its messages mapped to `M`, view-state changes never sent. */
-export const makeMountBridge = <M>(name: string) => {
-	const parked = new Map<string, MountAction<M>>()
-	const RunParkedMount = Mount.makeStream(
-		name,
-		{ args: { id: Schema.String } },
-		(element: Element, { id }): Stream.Stream<M> => {
-			const action = parked.get(id)
-			return action === undefined ? Stream.empty : action.f(element, Stream.never)
-		},
-	)
-	/** Keyed by `id`: the same id while the element lives keeps its Mount running. */
-	return <A>(id: string, action: MountAction<A>, toMessage: (message: A) => M) => {
-		parked.set(id, {
-			...action,
-			f: (element, changes) => Stream.map(action.f(element, changes), toMessage),
-		})
-		return RunParkedMount({ id })
 	}
 }

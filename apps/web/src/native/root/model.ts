@@ -5,7 +5,6 @@ import { BillingCustomer } from "@maple/domain/http"
 import { UiSchema } from "@effect/ui"
 import { Schema } from "effect"
 import * as Toast from "@maple/views/ui/toast"
-import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { RootToastAction } from "../../page/contract"
 import { CustomerSlot } from "../../page/onboarding/plan-gate"
 import { ClerkSnapshot } from "../../platform/clerk"
@@ -16,7 +15,7 @@ import { PopupPosition } from "@maple/views/ui/anchor"
 import { Breadcrumb, IslandEvent, IslandReport, PageRails, SourceRef } from "../outbox"
 
 // The native root's state (Effect UI), as the Foldkit root's `model.ts`: the route and session, the
-// shell (its Foldkit Model, run through the bridge until Z3), toasts and the delegated tooltip, and
+// shell (its Foldkit Model, run through the bridge until Z3), toasts, and
 // the open page's chrome as it reported it.
 
 /** The session: unknown until resolved (boot splash), then settled. */
@@ -79,8 +78,6 @@ export const RootModel = Schema.Struct({
 	toasts: Toast.Model,
 	toastActions: Schema.Record(Schema.String, PageToastAction),
 	toastRootActions: Schema.Record(Schema.String, RootToastAction),
-	/** The app-wide tooltip every `tooltipTrigger` opens. */
-	tooltip: TooltipHost.Model,
 	page: Schema.NullOr(OpenPage),
 	/** Bumped on entering `/sign-in`: the form remounts empty. */
 	signInVisit: Schema.Number,
@@ -118,7 +115,6 @@ export const RootMessage = UiSchema.TaggedEnum({
 	ChangedTimeZonePreference: { timeZone: Schema.String },
 	GotShellMessage: { message: Shell.Message },
 	GotToastMessage: { message: Toast.Message },
-	GotTooltipMessage: { message: TooltipHost.Message },
 	/** A page (or an onboarding screen) reported something. */
 	PageReported: { islandKey: Schema.String, report: IslandReport },
 	/** The open page's top bar actions emitted an event for the page. */

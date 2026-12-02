@@ -8,7 +8,6 @@
 import { Component, Head, type View } from "@effect/ui"
 import { BrowserHost, Html } from "@effect/ui/html"
 import * as Toast from "@maple/views/ui/toast"
-import * as TooltipHost from "@maple/views/ui/tooltip-host"
 import { OrgId } from "@maple/domain"
 import { Effect, Option, Schema } from "effect"
 import { fromString as urlFromString } from "foldkit/url"
@@ -51,7 +50,6 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 		toasts: Toast.init("toasts"),
 		toastActions: {},
 		toastRootActions: {},
-		tooltip: TooltipHost.init("tooltip"),
 		page: null,
 		signInVisit: 0,
 		isPaletteOpen: false,

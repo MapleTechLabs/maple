@@ -32,7 +32,6 @@ import {
 	andThen,
 	foldShell,
 	foldToast,
-	foldTooltip,
 	navigateTo,
 	refreshCustomer,
 	settle,
@@ -409,8 +408,6 @@ export const update = (
 				? foldToast(withoutToastActions(model, toast.toastId), toast)
 				: foldToast(model, toast)
 		}
-		case "GotTooltipMessage":
-			return foldTooltip(model, message.message)
 		case "PageReported":
 			return reported(model, message.islandKey, message.report, entries)
 		case "EmittedTopbar":
