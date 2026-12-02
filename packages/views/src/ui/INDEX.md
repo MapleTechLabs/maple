@@ -260,7 +260,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/guided-setup.ts` `keyFor`, `setupBlocks`, `serverKey`, `isSetupTab`, `frameworkIconStrip`, `frameworkPicker`, `setupAgentPrompt`, `agentPromptButton`, `connectInstructions`: The SDK setup guide: the stack picker, then the Install / Instrument / coding-agent tabs filled in with the org's ingest keys.
 - `apps/web/src/page/kit/health-gap-notice.ts` `healthGapOf`, `healthGapCopy`, `healthGapText`, `healthGapNotice`: A notice that service health is partial because firing alerts or baseline anomalies failed to load.
 - `apps/web/src/page/kit/image-dropzone.ts` `checkImage`, `clickFileInput`, `imageDropzone`, `typeToConfirmField`: An image picker with a drop target and a preview.
-- `apps/web/src/page/kit/image-source-field.ts` `imageSourceInputId`, `imageSourceField`, `imageSourceDialog`: An image a user uploads or links (a logo, a favicon).
 - `apps/web/src/page/kit/infra-correlation/command.ts` `seriesReadOf`, `operationOf`: The four `*InfraTimeseries` reads the panel's charts make, through the read cache under the atom key (`requestKey(org, "<function>", { data })`), so a reopened panel reuses them.
 - `apps/web/src/page/kit/infra-correlation/correlations.ts` `getActiveInfraCorrelations`: Declarative trace/log -> infrastructure correlation config.
 - `apps/web/src/page/kit/infra-correlation/update.ts` `chartIdOf`, `requestsOf` (stateful: Model, init, update): The infra correlation panel's update: chart reads per slot and the linked cursor.
