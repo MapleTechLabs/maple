@@ -44,12 +44,12 @@ export const update: Impl["update"] = {
 		width === $.model.gridWidth
 			? $.model
 			: $.evolve({
-					gridWidth: width,
 					...cancelStaleMoves($.model, {
 						document: documentOf($.model, $.queries),
 						gridWidth: width,
 						isEditing: writeGateOf($.props, $.model, $.queries).isEditing,
 					}).state,
+					gridWidth: width,
 				}),
 	MeasuredTile: ($, { widgetId, widthPx }) =>
 		slotOf($.model, widgetId).widthPx === widthPx

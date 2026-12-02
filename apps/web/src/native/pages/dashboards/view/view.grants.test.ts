@@ -4,7 +4,7 @@
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { VIEW_NOW } from "../view-states"
 import { entryModel, type ViewModel } from "./def"
@@ -26,7 +26,7 @@ const BOARD = Schema.decodeSync(DashboardDocument)({
 	schemaVersion: 3,
 })
 
-const run = <E>(steps: Effect.Effect<void, E, never>) => Effect.runPromise(Effect.scoped(steps))
+const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
 const over = (
 	grants: ReadonlyArray<Policy.Permission>,
@@ -37,10 +37,13 @@ const over = (
 			ViewPageNoDeps,
 			viewFixtureProps("org_grants", { search: options.search ?? {} }),
 		)
-		s.given({ ...entryModel, nowMs: VIEW_NOW, gridWidth: 1200, ...options.seed }, {
-			board: { _tag: "Document", document: BOARD },
-			grants,
-		})
+		s.given(
+			{ ...entryModel, nowMs: VIEW_NOW, gridWidth: 1200, ...options.seed },
+			{
+				board: { _tag: "Document", document: BOARD },
+				grants,
+			},
+		)
 		s.keepPending("themeColors").keepPending("chartRuntime").keepPending("shares")
 		return s
 	})
@@ -79,10 +82,14 @@ describe("sharing a dashboard", () => {
 			run(
 				Effect.gen(function* () {
 					const editor = yield* over(EDITOR_NO_SHARE, { seed: { isMoreMenuInitiallyOpen: true } })
-					editor.expect(role("menuitem", { name: "Share…" })).toHaveAttribute("aria-disabled", "true")
+					editor
+						.expect(role("menuitem", { name: "Share…" }))
+						.toHaveAttribute("aria-disabled", "true")
 					editor.expect(role("button", { name: "Edit dashboard" })).toBeDisabled(false)
 					const reader = yield* over(READER, { seed: { isMoreMenuInitiallyOpen: true } })
-					reader.expect(role("menuitem", { name: "Share…" })).toHaveAttribute("aria-disabled", false)
+					reader
+						.expect(role("menuitem", { name: "Share…" }))
+						.toHaveAttribute("aria-disabled", false)
 				}),
 			),
 		).resolves.toBeUndefined())
