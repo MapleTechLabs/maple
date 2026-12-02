@@ -59,7 +59,7 @@ const presence = (status: "absent" | "present") =>
 	Message.CompletedLoadSignalPresence({
 		result: Result.succeed({ traces: { status, lastSeenMs: status === "present" ? LIST_NOW : null } }),
 	})
-const grants = (roles: ReadonlyArray<Policy.RoleName>) =>
+const grants = (roles: Parameters<typeof Policy.grantsOf>[0]) =>
 	Message.CompletedReadGrants({ orgId: context.orgId, grants: Policy.grantsOf(roles) })
 
 const ONLY_HISTORY = [Arr.getUnsafe(LIST_ROWS, 2), Arr.getUnsafe(LIST_ROWS, 3)]
@@ -72,7 +72,10 @@ const STATES: ReadonlyArray<Case> = [
 	[
 		"failed",
 		run(entered(), [
-			Message.CompletedFetchFirstPage({ key: entered().firstPage.key ?? "", result: Result.fail(DOWN) }),
+			Message.CompletedFetchFirstPage({
+				key: entered().firstPage.key ?? "",
+				result: Result.fail(DOWN),
+			}),
 		]),
 	],
 	["first-run", loaded({}, [], null, [presence("present")])],
@@ -93,17 +96,26 @@ const STATES: ReadonlyArray<Case> = [
 	["typed", run(loaded(), [Message.ChangedSubject({ value: "Why is checkout slow?" })])],
 	[
 		"creating",
-		run(loaded(), [Message.ChangedSubject({ value: "Why is checkout slow?" }), Message.SubmittedSubject()]),
+		run(loaded(), [
+			Message.ChangedSubject({ value: "Why is checkout slow?" }),
+			Message.SubmittedSubject(),
+		]),
 	],
 	["budget-paused", run(loaded(), [budget(entered())])],
-	["budget-paused-member", { ...run(loaded(), [budget(entered())]), grants: Policy.grantsOf(["org:member"]) }],
+	[
+		"budget-paused-member",
+		{ ...run(loaded(), [budget(entered())]), grants: Policy.grantsOf(["org:member"]) },
+	],
 	["analyst", run(loaded(), [grants(["org:analyst"])])],
 	["card-gate", loaded(), "trial"],
 	["search-draft", run(loaded(), [Message.ChangedSearchDraft({ value: "pay" })])],
 ]
 
 describe("Foldkit investigations list baselines", () => {
-	it.each(STATES)("%s", async (name, model, gate) => {
-		await expect(await html(model, gate)).toMatchFileSnapshot(`__parity__/${name}.html`)
-	})
+	it.each(Arr.map(STATES, ([name, model, gate]) => [name, { model, gate }] as const))(
+		"%s",
+		async (name, { model, gate }) => {
+			await expect(await html(model, gate)).toMatchFileSnapshot(`__parity__/${name}.html`)
+		},
+	)
 })

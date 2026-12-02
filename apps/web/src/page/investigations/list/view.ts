@@ -38,7 +38,7 @@ import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { presenceOf } from "@maple/views/data/signal-presence"
 import { severityBadge } from "../../kit/issue-severity"
 import { confidenceMeter, investigateBar, kindMarker, investigationStatusBadge } from "../kit"
-import { ROW_ATTRIBUTE } from "../clicks"
+import { ROW_ATTRIBUTE } from "../../../native/pages/investigations/clicks"
 import { MountInvestigationRows } from "./command"
 import {
 	allOf,

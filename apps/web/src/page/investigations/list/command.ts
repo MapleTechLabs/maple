@@ -5,7 +5,7 @@ import { readGrants } from "../../../data/session-tenant"
 import { settleTo, settled } from "@maple/views/data/load-failure"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../../platform/api-clients"
 import { loadSignalPresences } from "../../kit/signal-presence"
-import { clickStream, factsOf, rowClickId } from "../clicks"
+import { clickStream, factsOf, rowClickId } from "../../../native/pages/investigations/clicks"
 import { Message } from "./message"
 
 export const PAGE_SIZE = 100
