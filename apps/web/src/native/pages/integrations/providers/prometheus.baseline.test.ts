@@ -1,6 +1,7 @@
 // Baselines: the Foldkit Prometheus/WarpStream card's HTML per state (the card under the header, its
-// dialogs included), written while it still renders. The card draws several siblings, so each state is
-// wrapped in one `div`; the native card's parity test wraps the same way.
+// dialogs included), written while it still renders. The card draws several siblings; an Effect UI view
+// has one root, so the native card holds them in a `display: contents` div, and each baseline wraps
+// them in the same div (intended: a framework limit, no layout change).
 import { ScrapeTargetId } from "@maple/domain/http"
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as FoldkitDialog from "@maple/views/ui/dialog"
@@ -73,7 +74,7 @@ describe("Prometheus card baselines", () => {
 	it.each(PROMETHEUS_STATES)("draws %s", async (name, c) => {
 		const html = await foldkitHtml<Message>((h) =>
 			h.div(
-				[],
+				[h.Class("contents")],
 				cardView(
 					h,
 					prometheusFoldkitModelOf(c),
