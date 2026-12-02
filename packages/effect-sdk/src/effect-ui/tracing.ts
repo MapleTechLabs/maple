@@ -21,6 +21,7 @@ import {
 import type { CaptureExceptionOptions } from "../shared/flushable-tracer.js"
 import { makeRecentMessages, messageTag } from "../foldkit/message.js"
 import { nowNanos } from "../foldkit/tracer.js"
+import { discardSpan } from "./navigation.js"
 
 /** Command args export as `maple.effect_ui.arg.<key>`. */
 const ARG_PREFIX = "maple.effect_ui.arg."
@@ -187,7 +188,8 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 				!this.hasChildren &&
 				isQuiet(exit) &&
 				!options.keepCommands.has(this.real.name)
-			if (isUiOnly) return
+			// A navigation's child still stops holding it open.
+			if (isUiOnly) return discardSpan(this.real)
 			this.real.end(endTime, exit)
 		}
 	}

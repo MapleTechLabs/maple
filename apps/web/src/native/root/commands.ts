@@ -132,11 +132,27 @@ export const scopeReadsTo = (orgId: string): RootEffect =>
 export const publishToPage = (islandKey: string, event: IslandEvent): RootEffect =>
 	completed(Effect.flatMap(Effect.service(PageChannels), (channels) => channels.publish(islandKey, event)))
 
+/** Who hears each in-app navigation (the root's telemetry opens its `navigate` span); none in a lab. */
+interface NavigationListener {
+	current: (pathname: string) => void
+}
+
+const navigationListener: NavigationListener = { current: () => undefined }
+
+export const listenToNavigations = (listener: (pathname: string) => void): void => {
+	navigationListener.current = listener
+}
+
+/** The URL moved (a link, Back or Forward, a navigation the root ran). */
+export const navigated = (): void => navigationListener.current(window.location.pathname)
+
 /** `history.pushState` / `replaceState`, then the root reads the new URL. */
 export const navigateUrl = (url: string, isReplace: boolean): RootEffect =>
 	Effect.sync(() => {
+		const before = window.location.pathname
 		if (isReplace) window.history.replaceState(null, "", url)
 		else window.history.pushState(null, "", url)
+		if (window.location.pathname !== before) navigated()
 		return RootMessage.ChangedUrl({ href: window.location.href })
 	})
 
@@ -192,9 +208,18 @@ export class RunRootWork extends Command.Service<RunRootWork>()("root/RunRootWor
 /** Each issued Command's name, for tests and devtools (every one is `RunRootWork`). */
 const names = new WeakMap<RootCommand, string>()
 
+/** The root's work traced under its own name, as the Foldkit root's Commands were. */
+const NAMED_WORK: ReadonlySet<string> = new Set([
+	"LoadClerk",
+	"CheckSession",
+	"LoadCustomer",
+	"IdentifySession",
+])
+
 /** An Effect as a Command the root runs, named `name`. */
 export const run = (name: string, effect: RootEffect): RootCommand => {
-	const command = RunRootWork.make({ id: parked.park(name, effect) })
+	const traced = NAMED_WORK.has(name) ? Effect.withSpan(effect, name) : effect
+	const command = RunRootWork.make({ id: parked.park(name, traced) })
 	names.set(command, name)
 	return command
 }

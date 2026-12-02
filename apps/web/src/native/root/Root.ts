@@ -18,7 +18,7 @@ import { ResourcesLive } from "../../platform/resources"
 import { makeNativeRootTelemetry } from "../../platform/telemetry"
 import { readEffectiveTimeZone } from "../../platform/time-zone"
 import { AppRoute, urlToAppRoute } from "../../route"
-import { checkSession, loadClerkSession, run, RunRootWork } from "./commands"
+import { checkSession, listenToNavigations, loadClerkSession, run, RunRootWork } from "./commands"
 import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
 import { type NativePageEntry, PageChannels } from "./pages"
 import { enterLabMode, isLabMode } from "./session"
@@ -107,6 +107,7 @@ export const makeRoot = (
 export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<NativePageEntry>) => {
 	const Root = makeRoot(entries)
 	const telemetry = makeNativeRootTelemetry()
+	listenToNavigations(telemetry.navigated)
 	const program = Effect.gen(function* () {
 		const initial = yield* readInitialModel
 		yield* BrowserHost.mountEffect(Root, Effect.succeed({ initial }), container, { key: "maple-root" })

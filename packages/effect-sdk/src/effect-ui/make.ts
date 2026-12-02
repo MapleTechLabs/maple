@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { MessageLog, Renderer } from "@effect/ui"
+import { scrubUrl } from "@maple/browser-session"
 import { Duration, Effect, Layer, Tracer } from "effect"
 import {
 	type FlushableTelemetry,
@@ -10,6 +11,8 @@ import {
 import { withIntegration } from "../client/flushable-integration.js"
 import { type CommandArgsPolicy, makeArgsScrubber } from "../foldkit/args.js"
 import type { CaptureExceptionOptions } from "../shared/flushable-tracer.js"
+import { documentStartNanos, nowNanos } from "../foldkit/tracer.js"
+import { makeNavigations, type Navigations } from "./navigation.js"
 import { makeEffectUiTracing } from "./tracing.js"
 
 type SlowPhase = "Update" | "View" | "Flush"
@@ -37,13 +40,42 @@ export interface MapleEffectUiOptions {
 export interface MapleEffectUiObserveOptions extends MapleEffectUiOptions {
 	/** Where a failed instance is reported, e.g. the app's `MapleFlush` telemetry. */
 	readonly captureException: (cause: unknown, options?: CaptureExceptionOptions) => void
+	/** Navigation spans root Command and query spans are parented under (`make` sets these up). */
+	readonly navigations?: Navigations | undefined
 }
 
-export interface MapleEffectUiConfig extends MapleClientFlushableConfig, MapleEffectUiOptions {}
+export interface MapleEffectUiConfig extends MapleClientFlushableConfig, MapleEffectUiOptions {
+	/**
+	 * Span name suffix for a navigation, from the URL path: a route name like `ServiceDetail`, never
+	 * the raw path (it can hold ids). With it, `make` opens a `pageload <route>` span from the
+	 * document's navigation start, which web vitals link to, and `navigated` opens `navigate <route>`.
+	 */
+	readonly routeName?: ((pathname: string) => string) | undefined
+}
 
 export interface MapleEffectUi extends FlushableTelemetry {
 	/** The telemetry and the runtime observation: provide it to `BrowserHost.mount`. */
 	readonly layer: Layer.Layer<never>
+	/** The app moved to `pathname` (a link, Back or Forward): a `navigate <route>` span starts. */
+	readonly navigated: (pathname: string) => void
+}
+
+// Not `instanceof`: test DOMs and older engines have no `PerformanceNavigationTiming` global.
+const isNavigationTiming = (entry: PerformanceEntry | undefined): entry is PerformanceNavigationTiming =>
+	entry?.entryType === "navigation"
+
+/** Where the page load's time went before the app started, in ms since navigation start. */
+const bootTiming = (): Record<string, number> => {
+	if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") return {}
+	const entry = performance.getEntriesByType("navigation")[0]
+	const document =
+		isNavigationTiming(entry) && entry.responseEnd > 0
+			? {
+					"maple.pageload.response_start_ms": Math.round(entry.responseStart),
+					"maple.pageload.response_end_ms": Math.round(entry.responseEnd),
+				}
+			: undefined
+	return { ...document, "maple.pageload.init_ms": Math.round(performance.now()) }
 }
 
 const DEFAULT_SLOW = { Update: 16, View: 50, Flush: 50 } satisfies Record<SlowPhase, number>
@@ -78,8 +110,14 @@ export const observe = (options: MapleEffectUiObserveOptions): Layer.Layer<never
 					flush: Duration.millis(thresholds.Flush),
 					onSlow: tracing.recordSlow,
 				})
+	const navigations = options.navigations
 	return Layer.mergeAll(
-		Layer.effect(Tracer.Tracer, Effect.map(Effect.tracer, tracing.wrap)),
+		Layer.effect(
+			Tracer.Tracer,
+			Effect.map(Effect.tracer, (tracer) =>
+				tracing.wrap(navigations === undefined ? tracer : navigations.wrap(tracer)),
+			),
+		),
 		// Beside any log already provided (DevTools, a test host), not in its place.
 		Layer.effect(
 			MessageLog.MessageLog,
@@ -105,14 +143,43 @@ export const observe = (options: MapleEffectUiObserveOptions): Layer.Layer<never
  * ```
  */
 export const make = (config: MapleEffectUiConfig): MapleEffectUi => {
-	const telemetry = makeFlushable(withIntegration({ ...config }, {}))
+	const routeName = config.routeName
+	const navigations = routeName === undefined ? undefined : makeNavigations()
+	const telemetry = makeFlushable(
+		withIntegration(
+			{ ...config },
+			navigations === undefined ? {} : { pageloadLink: navigations.pageloadLink },
+		),
+	)
+	if (navigations !== undefined && routeName !== undefined && typeof window !== "undefined")
+		navigations.start({
+			kind: "pageload",
+			route: routeName(window.location.pathname),
+			path: scrubUrl(window.location.pathname),
+			// The page load began at navigation start, not when the app's JS got here.
+			startTime: documentStartNanos(),
+			attributes: bootTiming(),
+		})
 	const observed = observe({
 		...config,
+		navigations,
 		captureException: (cause, options) => {
 			telemetry.captureException(cause, options)
 			// A root that failed stops sending anything that would trigger a flush.
 			void telemetry.flush()
 		},
 	})
-	return { ...telemetry, layer: observed.pipe(Layer.provideMerge(telemetry.layer)) }
+	return {
+		...telemetry,
+		layer: observed.pipe(Layer.provideMerge(telemetry.layer)),
+		navigated: (pathname) => {
+			if (navigations === undefined || routeName === undefined) return
+			navigations.start({
+				kind: "navigate",
+				route: routeName(pathname),
+				path: scrubUrl(pathname),
+				startTime: nowNanos(),
+			})
+		},
+	}
 }

@@ -25,7 +25,7 @@ import { hrefOf } from "../../route"
 import { alertsInboxCounts } from "../../shell/alerts-inbox"
 import { pinnedDashboardRows } from "../../shell/dashboards-shape"
 import { isAlertsOpenAt } from "../../shell/nav"
-import type { RootServices } from "./commands"
+import { navigated, type RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { PageChannels } from "./pages"
 import { linkIntents } from "./preload"
@@ -85,7 +85,12 @@ const linkClicks: Stream.Stream<RootMessage> = Stream.fromEventListener<MouseEve
 const poppedUrls: Stream.Stream<RootMessage> = Stream.fromEventListener<PopStateEvent>(
 	window,
 	"popstate",
-).pipe(Stream.map(() => RootMessage.PoppedUrl({ href: window.location.href })))
+).pipe(
+	Stream.map(() => {
+		navigated()
+		return RootMessage.PoppedUrl({ href: window.location.href })
+	}),
+)
 
 /** Emits nothing: the browser's own leave prompt on reload or tab close, while subscribed. */
 const unloadPrompt: Stream.Stream<RootMessage> = Stream.fromEventListener<BeforeUnloadEvent>(

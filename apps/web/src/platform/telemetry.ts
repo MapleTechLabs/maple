@@ -20,7 +20,7 @@ const routeName = (pathname: string): string =>
  * The app's own telemetry: service, ingest, anticipated errors, replay and privacy switches.
  * `maple.web.app` names the frontend that sent it.
  */
-const maple = MapleFoldkit.make({
+const sharedConfig = {
 	serviceName: WEB_SERVICE_NAME,
 	endpoint: selfIngestUrl,
 	ingestKey: import.meta.env.VITE_MAPLE_INGEST_KEY,
@@ -42,8 +42,6 @@ const maple = MapleFoldkit.make({
 	routeName,
 	// Starts no child span, but it is the boot's longest step before the first data read.
 	keepCommands: ["LoadClerk"],
-	// One frame: a view or patch over 16ms drops a frame, which the SDK's 50ms default does not report.
-	slowPhases: { View: 16, Patch: 16 },
 	// LCP, INP and CLS as `browser.web_vital` logs, linked to the pageload span.
 	webVitals: true,
 	// A developer turns self-recording off with VITE_MAPLE_REPLAY=off (see .env.example).
@@ -60,6 +58,12 @@ const maple = MapleFoldkit.make({
 			? { cookieDomain: import.meta.env.VITE_MAPLE_COOKIE_DOMAIN }
 			: undefined),
 	},
+}
+
+const maple = MapleFoldkit.make({
+	...sharedConfig,
+	// One frame: a view or patch over 16ms drops a frame, which the SDK's 50ms default does not report.
+	slowPhases: { View: 16, Patch: 16 },
 })
 
 export const instrument = maple.instrument
@@ -75,24 +79,14 @@ export const nativeTelemetry = MapleEffectUi.observe({
 })
 
 /**
- * The native root's own telemetry (`VITE_MAPLE_NATIVE_ROOT`): the same service, ingest and
- * attributes on the Effect UI adapter, which observes every Command, query and failed instance.
- * Replay and web vitals stay with the Foldkit adapter until the Effect UI one carries them.
+ * The native root's own telemetry: the same service, ingest, attributes, replay, web vitals and
+ * privacy switches on the Effect UI adapter, which observes every Command, query and failed
+ * instance and opens the `pageload <Route>` / `navigate <Route>` spans they parent under.
  */
 export const makeNativeRootTelemetry = () =>
 	MapleEffectUi.make({
-		serviceName: WEB_SERVICE_NAME,
-		endpoint: selfIngestUrl,
-		ingestKey: import.meta.env.VITE_MAPLE_INGEST_KEY,
-		environment: import.meta.env.VITE_MAPLE_ENVIRONMENT || import.meta.env.MODE,
-		serviceVersion: import.meta.env.VITE_COMMIT_SHA,
-		attributes: {
-			"service.namespace": "core",
-			"maple.web.app": "effect-ui",
-			"vcs.repository.url.full": "https://github.com/MapleTechLabs/maple",
-			...(import.meta.env.VITE_COMMIT_SHA
-				? { "vcs.ref.head.revision": import.meta.env.VITE_COMMIT_SHA }
-				: undefined),
-		},
+		...sharedConfig,
+		attributes: { ...sharedConfig.attributes, "maple.web.app": "effect-ui" },
+		// One frame, as for Foldkit's view and patch.
 		slowPhases: { View: 16, Flush: 16 },
 	})
