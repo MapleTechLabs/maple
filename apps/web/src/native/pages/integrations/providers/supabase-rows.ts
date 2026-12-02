@@ -38,7 +38,7 @@ export type SupabaseMetricsSlot = Keyed<ReadonlyArray<SupabaseProjectRow>, LoadF
 type Clock = Readonly<{ nowMs: number; timeZone: string }>
 
 /** The project's metrics row, or `null` while the rows load, failed, or hold none for it. */
-const metricsRowOf = (metrics: SupabaseMetricsSlot, ref: string): SupabaseProjectRow | null =>
+export const metricsRowOf = (metrics: SupabaseMetricsSlot, ref: string): SupabaseProjectRow | null =>
 	Option.getOrNull(
 		Option.flatMap(AsyncData.getData(metrics.data), (rows) =>
 			Arr.findFirst(rows, (row) => row.projectRef === ref),
@@ -128,7 +128,7 @@ const NoteLine = (h: H, text: string, tone: "muted" | "error") =>
 		.children(text)
 
 /** The project's Metrics, Logs and Drain switches. */
-const ProjectSwitches = (h: H, pending: ReadonlyArray<PendingSupabaseSwitch>, project: Project) => {
+export const ProjectSwitches = (h: H, pending: ReadonlyArray<PendingSupabaseSwitch>, project: Project) => {
 	const { isLocked, values } = projectSwitches(pending, project)
 	const manual = manualMapleDrain(project)
 	const toggle = (kind: "metrics" | "logs" | "drain", enabled: boolean) =>
@@ -163,7 +163,7 @@ const ProjectSwitches = (h: H, pending: ReadonlyArray<PendingSupabaseSwitch>, pr
 }
 
 /** The drains Supabase lists and the last drain or logs error, under the project's name. */
-const ProjectNotes = (h: H, project: Project) => [
+export const ProjectNotes = (h: H, project: Project) => [
 	project.logDrains.length > 0 &&
 		NoteLine(
 			h,

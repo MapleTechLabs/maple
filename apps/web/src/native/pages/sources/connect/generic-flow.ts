@@ -13,7 +13,12 @@ import { STATUS_QUERY } from "../../integrations/hub-messages"
 import type { FlowSpec, LiveHealth } from "./flow"
 
 /** The providers whose card draws its own connect flow (`flow` props) and reports where it stands. */
-const OWN_FLOW: ReadonlySet<DataIntegration> = new Set<DataIntegration>(["railway", "cloudflare", "github"])
+const OWN_FLOW: ReadonlySet<DataIntegration> = new Set<DataIntegration>([
+	"railway",
+	"cloudflare",
+	"github",
+	"supabase",
+])
 
 export const hasOwnFlow = (integration: DataIntegration): boolean => OWN_FLOW.has(integration)
 

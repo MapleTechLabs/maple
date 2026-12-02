@@ -27,6 +27,10 @@ import { cloudflareFlowSpec } from "../../integrations/providers/cloudflare-flow
 import { initCloudflareCard } from "../../integrations/providers/cloudflare-model"
 import { githubFlowSpec } from "../../integrations/providers/github-flow"
 import { initGithubCard } from "../../integrations/providers/github-model"
+import { supabaseLayer } from "../../integrations/providers/supabase-fixtures"
+import { supabaseFlowSpec } from "../../integrations/providers/supabase-flow"
+import { initSupabaseCard } from "../../integrations/providers/supabase-model"
+import { AsyncData } from "foldkit"
 import type { ProviderCardProps } from "../../integrations/detail/provider-card"
 import { type StatusResults, statusesOf } from "../../integrations/statuses"
 import { RetrySources } from "../list-messages"
@@ -51,6 +55,7 @@ export const connectFixtureData = (c: ConnectCase) => {
 		awsLayer(statuses.aws === undefined ? {} : { status: statuses.aws }),
 		vercelLayer(statuses.vercel === undefined ? {} : { status: statuses.vercel }),
 		railwayLayer(statuses.railway === undefined ? {} : { status: statuses.railway }),
+		supabaseLayer(statuses.supabase === undefined ? {} : { status: statuses.supabase }),
 		ReadSessionGrants.toLayer(() => grantsOf(c)),
 		ListSources.toLayer(() =>
 			c.list === undefined || c.list === "loading" ? Effect.never : Effect.succeed(c.list),
@@ -134,6 +139,14 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 		answer !== undefined && "ok" in answer ? answer.ok : null
 	if (c.integration === undefined) return null
 	if (c.integration === "railway") return railwayFlowSpec(ok(statuses.railway), initRailwayCard())
+	if (c.integration === "supabase")
+		return supabaseFlowSpec({
+			props: { ...FLOW_CARD_PROPS, integration: "supabase" },
+			model: initSupabaseCard(),
+			status: ok(statuses.supabase),
+			metrics: { key: null, data: AsyncData.Loading() },
+			nowMs: INTEGRATIONS_NOW,
+		})
 	if (c.integration === "github")
 		return githubFlowSpec({
 			props: { ...FLOW_CARD_PROPS, integration: "github" },
