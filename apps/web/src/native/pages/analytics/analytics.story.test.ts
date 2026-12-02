@@ -11,7 +11,8 @@ import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { Navigate } from "../../app-requests"
+import { CloseRailSheet, Navigate } from "../../app-requests"
+import { DESKTOP_MEDIA } from "../../context"
 import { GetSearchConsoleStatus } from "../../queries/analytics"
 import { AnalyticsPageNoDeps } from "./AnalyticsPage"
 import {
@@ -69,9 +70,16 @@ type QueryArgs = Readonly<Record<string, unknown>>
 const decodeArgs = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))
 
 /** The page entered on `search`, drawn: its window, presence and theme read, every other read out. */
-const page = (search: Search, presence: SignalPresences = PRESENT) =>
+const page = (
+	search: Search,
+	presence: SignalPresences = PRESENT,
+	props: ReturnType<typeof analyticsFixtureProps> & { openRail?: "filters" } = analyticsFixtureProps(
+		"org_story",
+		search,
+	),
+) =>
 	Effect.gen(function* () {
-		const s = yield* HtmlScene.make(AnalyticsPageNoDeps, analyticsFixtureProps("org_story", search))
+		const s = yield* HtmlScene.make(AnalyticsPageNoDeps, props)
 		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
 		s.loaded("window", { ...FIXTURE_WINDOW, nowMs: FIXTURE_NOW })
 		s.loaded("presence", presence)
@@ -685,6 +693,52 @@ describe("web analytics drawn", () => {
 					const s = yield* page({ tab: "ai" })
 					answered(s.loaded("aiCrawlers", AI_CRAWLERS), "aiCrawlers")
 					s.expect(text("GPTBot")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+const PHONE = { ...DESKTOP_MEDIA, isMobile: true, isBelowSm: true, isBelowLg: true }
+const inlineRail = Locator.attr("data-slot", "page-filter-sidebar")
+const filterSheet = HtmlLocator.role("dialog", { name: "Filters" })
+
+describe("analytics: the filter rail below lg", () => {
+	it("draws the rail in the sheet the shell holds open, not inline", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const props = {
+						...analyticsFixtureProps("org_story", {}, PHONE),
+						openRail: "filters" as const,
+					}
+					const s = yield* page({}, PRESENT, props)
+					s.expect(filterSheet).toExist()
+					s.expect(inlineRail).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("draws no rail while the sheet is closed, and the inline rail at lg and up", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const phone = yield* page({}, PRESENT, analyticsFixtureProps("org_story", {}, PHONE))
+					phone.expect(filterSheet).toBeAbsent()
+					phone.expect(inlineRail).toBeAbsent()
+					const desktop = yield* page({})
+					desktop.expect(inlineRail).toExist()
+					desktop.expect(filterSheet).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("asks the shell to close the sheet", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({})
+					s.send(AnalyticsMessage.ClosedRailSheet()).expectExact(CloseRailSheet)
+					s.resolve(CloseRailSheet, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

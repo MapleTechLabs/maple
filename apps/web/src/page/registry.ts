@@ -102,7 +102,7 @@ import * as Overview from "../native/pages/overview"
 import * as Recommendation from "../native/pages/recommendations"
 import * as ServiceMap from "./service-map"
 import * as ReplayDetail from "./replays/detail"
-import * as ReplaysList from "./replays/list"
+import * as Replays from "../native/pages/replays"
 import * as Users from "../native/pages/users"
 import * as ServicesList from "../native/pages/services"
 import * as ServiceDetail from "../native/pages/service-detail"
@@ -221,7 +221,7 @@ export const pages = [
 	SourcesNew.page,
 	SourceDetail.page,
 	Account.page,
-	ReplaysList.page,
+	Replays.listPage,
 	ReplayDetail.page,
 	Users.listPage,
 	Users.detailPage,

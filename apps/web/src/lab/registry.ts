@@ -560,7 +560,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/filter-rail",
 		title: "Filter rail",
 		description:
-			"The `/replays` filter rail over a day of facets: list, range and identity sections, to judge the kit sections' density.",
+			"The `/replays` page (Effect UI) over a day of facets: the rail's list, range and identity sections, to judge their density (`?item=rail|filtered`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -600,7 +600,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/replays",
 		title: "Session replays list",
 		description:
-			"The `/replays` list over a day of mostly bots, bounces and idle tabs, with an errored bot and a live bounce that must not fold into a low-signal run.",
+			"The `/replays` list (Effect UI) over a day of mostly bots, bounces and idle tabs, with an errored bot and a live bounce that must not fold into a low-signal run; one state at a time (`?item=list|has-more|next-failed|filtered|empty|no-telemetry|loading|failed`).",
 		kind: "lab",
 		session: "none",
 	},

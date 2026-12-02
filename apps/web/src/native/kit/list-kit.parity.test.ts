@@ -14,7 +14,7 @@ import { init as customRangeInit } from "../../page/kit/custom-range"
 import { view as customRangeView } from "../../page/kit/custom-range-view"
 import { agentPromptButton } from "../../page/kit/guided-setup"
 import { workflowRingIcon } from "../../page/kit/issue-workflow"
-import { listToolbar } from "../../page/kit/list-toolbar"
+import { listToolbar, toolbarStat } from "../../page/kit/list-toolbar"
 import { statRail, statRailItem, statRailItemSkeleton } from "../../page/kit/stat-rail"
 import { timeControls } from "../../page/kit/time-controls"
 import * as FoldkitPicker from "../../page/kit/time-range-picker"
@@ -29,7 +29,7 @@ import {
 import { linkTabStrip } from "../../page/kit/underline-tabs"
 import { AgentPromptButton } from "./AgentPromptButton"
 import { CustomRange } from "./CustomRange"
-import { ListToolbar } from "./ListToolbar"
+import { ListToolbar, ToolbarStat } from "./ListToolbar"
 import { LinkTabStrip } from "./LinkTabStrip"
 import { McpClientIcon, McpKindTag } from "./McpClient"
 import { StatRail, StatRailItem, StatRailItemSkeleton } from "./StatRail"
@@ -212,6 +212,26 @@ describe("list toolbar, tabs, rings and client marks parity", () => {
 							className: "px-4",
 						}),
 						ListToolbar(h, { framed: true }),
+					),
+			),
+		).toBeNull()
+	})
+
+	it("toolbar stats with and without a status dot", async () => {
+		expect(
+			await parityDifference(
+				(h) =>
+					h.div(
+						[],
+						[
+							toolbarStat(h, { value: "1,204", label: "sessions" }),
+							toolbarStat(h, { value: "3", label: "live", dot: "ok" }),
+						],
+					),
+				(h) =>
+					h.div.children(
+						ToolbarStat(h, { value: "1,204", label: "sessions" }),
+						ToolbarStat(h, { value: "3", label: "live", dot: "ok" }),
 					),
 			),
 		).toBeNull()
