@@ -20,7 +20,7 @@ import type {
 	DatabaseStat,
 	PlanetscaleStatus as Status,
 } from "../../../../page/infra-integrations/planetscale/data"
-import { SortKey } from "../../../../page/infra-integrations/planetscale/list/model"
+import { SortKey } from "./sort"
 import { lagTone, utilizationTone } from "../../../../page/infra-integrations/planetscale/metrics"
 import {
 	derivePlanetScaleSetup,

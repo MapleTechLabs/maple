@@ -15,7 +15,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
 import { formatWholePercent } from "../../../../page/infra/kit/format"
 import type { DatabaseStat } from "../../../../page/infra-integrations/planetscale/data"
-import type { SortKey } from "../../../../page/infra-integrations/planetscale/list/model"
+import type { SortKey } from "./sort"
 import {
 	abnormalState,
 	lagClass,

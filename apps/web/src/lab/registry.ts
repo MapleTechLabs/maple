@@ -529,7 +529,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/planetscale",
 		title: "PlanetScale",
 		description:
-			"The PlanetScale databases table over fixtures: Postgres and MySQL engines, hot metrics and a sleeping database.",
+			"The PlanetScale list (Effect UI) inside the real shell over fixture databases: loaded, stats loading or failing, never collected, revoked, metrics failing, a stale or failing inventory, a custom range, no databases, not connected, the inventory loading or failing, loading and failing (`?item=`); `data=worst` gives the databases long names.",
 		kind: "lab",
 		session: "none",
 	},
