@@ -9,7 +9,7 @@ import { DashboardVariableSchema } from "@maple/widgets/dashboard"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Query } from "@effect/ui"
-import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { rowToDocument } from "../../data/collections/dashboards"
 import { liveQueryStream } from "../../data/live-query"
 import { COLLECTION_LOAD_TIMEOUT_MS } from "../../page/dashboards/kit/live-sync"
@@ -198,11 +198,15 @@ export class ReadDashboardShares extends Query.Service<ReadDashboardShares>()("m
 }
 
 /** The board's versions, newest first; `generation` reads them again when the panel reopens. */
+/** A board's versions, and when the list was read: a row saved after page load never reads as future. */
+export const VersionList = Schema.Struct({ rows: Schema.Array(VersionRow), listedAtMs: Schema.Number })
+export type VersionList = typeof VersionList.Type
+
 export class ReadDashboardVersions extends Query.Service<ReadDashboardVersions>()(
 	"maple/ReadDashboardVersions",
 	{
 		args: { dashboardId: Schema.String, generation: Schema.Number },
-		success: Schema.Array(VersionRow),
+		success: VersionList,
 		error: LoadFailure,
 		staleTime: "Infinity",
 	},
@@ -218,7 +222,7 @@ export class ReadDashboardVersions extends Query.Service<ReadDashboardVersions>(
 							params: { id },
 							query: { limit: 100 },
 						})
-						return Arr.map(page.data, (version) => ({
+						const rows = Arr.map(page.data, (version) => ({
 							id: version.id,
 							versionNumber: version.versionNumber,
 							changeKind: version.changeKind,
@@ -227,6 +231,7 @@ export class ReadDashboardVersions extends Query.Service<ReadDashboardVersions>(
 							createdAt: version.createdAt,
 							createdBy: version.createdBy,
 						}))
+						return { rows, listedAtMs: yield* Clock.currentTimeMillis }
 					}).pipe(Effect.mapError(toLoadFailure)),
 		),
 	)

@@ -188,10 +188,16 @@ const canvasOf = <R>(
 const versionsStateOf = (queries: Queries): VersionsState =>
 	AsyncResult.matchWithError(queries.versions, {
 		onInitial: (): VersionsState => ({ _tag: "Loading" }),
-		onSuccess: ({ value }): VersionsState => ({ _tag: "Ready", versions: value }),
+		onSuccess: ({ value }): VersionsState => ({ _tag: "Ready", versions: value.rows }),
 		onError: (failure): VersionsState => ({ _tag: "Failed", failure }),
 		onDefect: (): VersionsState => ({ _tag: "Loading" }),
 	})
+
+/** The history list's clock: never before the list was read, as the Foldkit view drew it. */
+const listClockOf = (queries: Queries, clock: Readonly<{ nowMs: number; timeZone: string }>) =>
+	AsyncResult.isSuccess(queries.versions)
+		? { ...clock, nowMs: Math.max(clock.nowMs, queries.versions.value.listedAtMs) }
+		: clock
 
 /** A previewed version: its banner, then its snapshot through the sectioned canvas, read-only. */
 const Preview = (h: H, frame: Frame, version: VersionRow) => {
@@ -297,7 +303,7 @@ const view: Impl["view"] = (h, model) => {
 										h,
 										versionsStateOf(queries),
 										model.previewedVersionId,
-										clock,
+										listClockOf(queries, clock),
 									),
 									rightPanelWidth: "w-80",
 								}

@@ -344,7 +344,7 @@ export const writeGateOf = (props: ViewProps, model: ViewModel, queries: Queries
 
 /** The version list, newest first, once read. */
 export const versionsOf = (queries: Queries): ReadonlyArray<VersionRow> =>
-	AsyncResult.isSuccess(queries.versions) ? queries.versions.value : []
+	AsyncResult.isSuccess(queries.versions) ? queries.versions.value.rows : []
 
 /** The previewed version's row, while one is previewed. */
 export const previewedOf = (model: ViewModel, queries: Queries): VersionRow | null =>
