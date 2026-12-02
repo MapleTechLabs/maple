@@ -2,10 +2,8 @@ import type { InfraCorrelation } from "./correlations"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Chart from "@maple/views/charts/chart"
-import {
-	INFRA_METRIC_CHART_HEIGHT,
-	metricView as metricChartView,
-} from "@maple/views/charts/infra-metric-chart"
+import { INFRA_METRIC_CHART_HEIGHT } from "@maple/views/charts/infra-metric-chart"
+import { metricView as metricChartView } from "@maple/views/charts/foldkit/infra-metric-chart"
 import { chartError, chartLoading, chartPlotArea } from "@maple/views/ui/chart-state"
 import { panel } from "@maple/views/ui/panel"
 import { hostSeriesSummary } from "../series-legend"
