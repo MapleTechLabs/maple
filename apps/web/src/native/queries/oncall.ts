@@ -2,11 +2,11 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** On-call reads: a schedule, its overrides, the org's members and the browser's zone. */
 import { OnCallScheduleId } from "@maple/domain/http"
-import { V2OnCallOverride, V2OnCallSchedule } from "@maple/domain/http/v2"
+import { V2OnCallOverride, V2OnCallSchedule, V2OnCallShifts } from "@maple/domain/http/v2"
 import { Command, Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { listOverrides, retrieveOnCallSchedule } from "../../page/alerts/shared/oncall-schedules"
+import { listOverrides, listShifts, retrieveOnCallSchedule } from "../../page/alerts/shared/oncall-schedules"
 import { listOrgMembers, OrgMember } from "../../page/alerts/shared/org-members"
 import { browserZone } from "../../platform/time-zone"
 
@@ -42,6 +42,44 @@ export class ListScheduleOverrides extends Query.Service<ListScheduleOverrides>(
 	},
 ) {
 	static readonly layer = this.toLayer(({ scheduleId }) => listOverrides(scheduleId))
+}
+
+/**
+ * A schedule's shifts over a range, by layer and the final row. Overrides change them, so an
+ * override write invalidates them with the overrides.
+ */
+export class ListOnCallShifts extends Query.Service<ListOnCallShifts>()("maple/ListOnCallShifts", {
+	args: { orgId: Schema.String, scheduleId: OnCallScheduleId, fromMs: Schema.Number, toMs: Schema.Number },
+	success: V2OnCallShifts,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [OnCallSchedulesTag, OnCallOverridesTag],
+}) {
+	static readonly layer = this.toLayer(({ scheduleId, fromMs, toMs }) =>
+		listShifts(scheduleId, fromMs, toMs),
+	)
+}
+
+/** Reads the schedule alone again: its header's "on call now" after a handoff, or Try again. */
+export class RefreshScheduleHeader extends Command.Service<RefreshScheduleHeader>()("oncall/RefreshHeader", {
+	invalidates: () => [RetrieveOnCallSchedule],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Reads a schedule's shifts again (the calendar's Try again). */
+export class RefreshScheduleShifts extends Command.Service<RefreshScheduleShifts>()("oncall/RefreshShifts", {
+	invalidates: () => [ListOnCallShifts],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** After an override write: the overrides, the shifts they change and the header's "on call now". */
+export class RefreshAfterOverrideWrite extends Command.Service<RefreshAfterOverrideWrite>()(
+	"oncall/RefreshAfterOverrideWrite",
+	{ invalidates: () => [OnCallOverridesTag, RetrieveOnCallSchedule] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 /** The org's members, for picking who is on call; the failure is the directory's own words. */
