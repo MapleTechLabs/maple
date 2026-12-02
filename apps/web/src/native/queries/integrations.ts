@@ -1,0 +1,257 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * The integrations hub's reads as queries keyed by org: one per provider status (the reads the
+ * Foldkit hub keeps in `Statuses`), the clock, the billing customer and the `dataSources` flag.
+ */
+import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
+import {
+	BillingCustomer,
+	CloudflareIntegrationStatus,
+	FleetIntegrationStatus,
+	GithubIntegrationStatus,
+	LinearIntegrationStatus,
+	RailwayIntegrationStatus,
+	SearchConsoleIntegrationStatus,
+	SupabaseIntegrationStatus,
+	VercelIntegrationStatus,
+} from "@maple/domain/http"
+import {
+	V2AwsIntegration,
+	V2ChatConnectorList,
+	V2DataSource,
+	V2GcpIntegration,
+	V2PlanetScaleDatabaseList,
+	V2PlanetScaleIntegration,
+	V2ScrapeTarget,
+} from "@maple/domain/http/v2"
+import { Query } from "@effect/ui"
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { Clock, Effect, Ref, Schema } from "effect"
+import { BillingCustomerCache } from "../../data/billing-customer"
+import { AWS_STATUS_READ } from "../../page/infra-integrations/aws/integration/aws"
+import { CLOUDFLARE_STATUS_READ } from "../../page/infra-integrations/cloudflare/integration/cloudflare"
+import { GCP_STATUS_READ } from "../../page/infra-integrations/gcp/integration/gcp"
+import { PLANETSCALE_STATUS_READ } from "../../page/infra-integrations/planetscale/integration/planetscale"
+import { RAILWAY } from "../../page/infra-integrations/railway/integration/railway-provider"
+import { SUPABASE } from "../../page/infra-integrations/supabase/integration/supabase-provider"
+import { VERCEL_STATUS_READ } from "../../page/infra-integrations/vercel/integration/vercel"
+import { CHAT_STATUS_READ } from "../../page/integrations/chat"
+import { FLEET_STATUS_READ } from "../../page/integrations/fleet/fleet"
+import { GITHUB_STATUS_READ } from "../../page/integrations/github"
+import { LINEAR_STATUS_READ } from "../../page/integrations/linear-provider"
+import { SCRAPE_TARGETS_STATUS_READ } from "../../page/integrations/prometheus"
+import { SEARCH_CONSOLE_STATUS_READ } from "../../page/integrations/search-console"
+import { MapleApiV2Client } from "../../platform/api-clients"
+import { readAllPages } from "../../platform/read-all-pages"
+import type { Resources } from "../../platform/resources"
+
+/** Every integration status query; a connect, disconnect or settings write invalidates it. */
+export const IntegrationStatusTag = Query.Tag("integration-status")
+
+type OrgArgs = { readonly orgId: string }
+
+/**
+ * A status read as a query's fetcher: its first fetch may join the shared answer the sidebar holds,
+ * every later one (invalidated, retried) asks again, as the Foldkit hub's `Load` and re-reads did.
+ */
+const statusFetcher = <A, E>(read: (refresh: boolean) => Effect.Effect<A, E, Resources>) =>
+	Effect.gen(function* () {
+		const context = yield* Effect.context<Resources>()
+		const fetched = yield* Ref.make(false)
+		return (_args: OrgArgs) =>
+			Effect.flatMap(Ref.getAndSet(fetched, true), read).pipe(
+				Effect.mapError(toLoadFailure),
+				Effect.provideContext(context),
+			)
+	})
+
+const STATUS = { args: { orgId: Schema.String }, error: LoadFailure, staleTime: "1 minute" } as const
+
+export class CloudflareStatus extends Query.Service<CloudflareStatus>()(
+	"maple/IntegrationsCloudflareStatus",
+	{
+		...STATUS,
+		success: CloudflareIntegrationStatus,
+		tags: [IntegrationStatusTag],
+	},
+) {
+	static readonly layer = this.toLayer(statusFetcher(CLOUDFLARE_STATUS_READ.read))
+}
+
+export class RailwayStatus extends Query.Service<RailwayStatus>()("maple/IntegrationsRailwayStatus", {
+	...STATUS,
+	success: RailwayIntegrationStatus,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(RAILWAY.statusRead.read))
+}
+
+export class VercelStatus extends Query.Service<VercelStatus>()("maple/IntegrationsVercelStatus", {
+	...STATUS,
+	success: VercelIntegrationStatus,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(VERCEL_STATUS_READ.read))
+}
+
+export class PlanetscaleStatus extends Query.Service<PlanetscaleStatus>()(
+	"maple/IntegrationsPlanetscaleStatus",
+	{ ...STATUS, success: V2PlanetScaleIntegration, tags: [IntegrationStatusTag] },
+) {
+	static readonly layer = this.toLayer(statusFetcher(PLANETSCALE_STATUS_READ.read))
+}
+
+/** The poller's inventory of PlanetScale databases. */
+export class PlanetscaleDatabases extends Query.Service<PlanetscaleDatabases>()(
+	"maple/IntegrationsPlanetscaleDatabases",
+	{ ...STATUS, success: V2PlanetScaleDatabaseList, tags: [IntegrationStatusTag] },
+) {
+	static readonly layer = this.toLayer(
+		statusFetcher(() =>
+			Effect.flatMap(MapleApiV2Client, (client) => client.planetscaleIntegration.databases()),
+		),
+	)
+}
+
+export class GcpStatus extends Query.Service<GcpStatus>()("maple/IntegrationsGcpStatus", {
+	...STATUS,
+	success: V2GcpIntegration,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(GCP_STATUS_READ.read))
+}
+
+export class AwsStatus extends Query.Service<AwsStatus>()("maple/IntegrationsAwsStatus", {
+	...STATUS,
+	success: V2AwsIntegration,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(AWS_STATUS_READ.read))
+}
+
+export class SupabaseStatus extends Query.Service<SupabaseStatus>()("maple/IntegrationsSupabaseStatus", {
+	...STATUS,
+	success: SupabaseIntegrationStatus,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(SUPABASE.statusRead.read))
+}
+
+export class LinearStatus extends Query.Service<LinearStatus>()("maple/IntegrationsLinearStatus", {
+	...STATUS,
+	success: LinearIntegrationStatus,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(LINEAR_STATUS_READ.read))
+}
+
+export class GithubStatus extends Query.Service<GithubStatus>()("maple/IntegrationsGithubStatus", {
+	...STATUS,
+	success: GithubIntegrationStatus,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(GITHUB_STATUS_READ.read))
+}
+
+export class SearchConsoleStatus extends Query.Service<SearchConsoleStatus>()(
+	"maple/IntegrationsSearchConsoleStatus",
+	{ ...STATUS, success: SearchConsoleIntegrationStatus, tags: [IntegrationStatusTag] },
+) {
+	static readonly layer = this.toLayer(statusFetcher(SEARCH_CONSOLE_STATUS_READ.read))
+}
+
+export class FleetStatus extends Query.Service<FleetStatus>()("maple/IntegrationsFleetStatus", {
+	...STATUS,
+	success: FleetIntegrationStatus,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(FLEET_STATUS_READ.read))
+}
+
+export class ChatConnectors extends Query.Service<ChatConnectors>()("maple/IntegrationsChatConnectors", {
+	...STATUS,
+	success: V2ChatConnectorList,
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(CHAT_STATUS_READ.read))
+}
+
+export class ScrapeTargets extends Query.Service<ScrapeTargets>()("maple/IntegrationsScrapeTargets", {
+	...STATUS,
+	success: Schema.Array(V2ScrapeTarget),
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(statusFetcher(SCRAPE_TARGETS_STATUS_READ.read))
+}
+
+/** The org's data sources, every page, read only while the `dataSources` flag is on. */
+export class DataSources extends Query.Service<DataSources>()("maple/IntegrationsDataSources", {
+	...STATUS,
+	success: Schema.Array(V2DataSource),
+	tags: [IntegrationStatusTag],
+}) {
+	static readonly layer = this.toLayer(
+		statusFetcher(() =>
+			Effect.flatMap(MapleApiV2Client, (client) =>
+				readAllPages((cursor) => client.dataSources.list({ query: { limit: 100, cursor } })),
+			),
+		),
+	)
+}
+
+/** The clock the hub's relative times read at: once per visit. */
+export class ReadIntegrationsClock extends Query.Service<ReadIntegrationsClock>()(
+	"maple/ReadIntegrationsClock",
+	{ args: { orgId: Schema.String }, success: Schema.Number, staleTime: "Infinity" },
+) {
+	static readonly layer = this.toLayer(() => Clock.currentTimeMillis)
+}
+
+/** The billing customer: the settings rail's Data platform row needs the BYOC add-on. */
+export class IntegrationsCustomer extends Query.Service<IntegrationsCustomer>()(
+	"maple/IntegrationsCustomer",
+	{ args: { orgId: Schema.String }, success: BillingCustomer, error: LoadFailure, staleTime: "5 minutes" },
+) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const cache = yield* BillingCustomerCache
+			return ({ orgId }: OrgArgs) => Effect.mapError(cache.get({ orgId }), toLoadFailure)
+		}),
+	)
+}
+
+/** The org's `dataSources` rollout flag, read from the session's organization. */
+export class ReadDataSourcesFlag extends Query.Service<ReadDataSourcesFlag>()("maple/ReadDataSourcesFlag", {
+	args: { orgId: Schema.String },
+	success: Schema.Boolean,
+	staleTime: "5 minutes",
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.sync(
+			() => organizationFeatureFlagsFrom(window.Clerk?.organization?.publicMetadata).dataSources,
+		),
+	)
+}
+
+/** Every layer the hub's queries need. */
+export const integrationQueryLayers = [
+	CloudflareStatus.layer,
+	RailwayStatus.layer,
+	VercelStatus.layer,
+	PlanetscaleStatus.layer,
+	PlanetscaleDatabases.layer,
+	GcpStatus.layer,
+	AwsStatus.layer,
+	SupabaseStatus.layer,
+	LinearStatus.layer,
+	GithubStatus.layer,
+	SearchConsoleStatus.layer,
+	FleetStatus.layer,
+	ChatConnectors.layer,
+	ScrapeTargets.layer,
+	DataSources.layer,
+	ReadIntegrationsClock.layer,
+	IntegrationsCustomer.layer,
+	ReadDataSourcesFlag.layer,
+] as const
