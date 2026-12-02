@@ -34,7 +34,15 @@ export type PanelOptions = Readonly<{
 	className?: string | undefined
 	/** A `figure` or `pre`; a `section` by default. */
 	as?: "figure" | "pre" | undefined
+	/** Lifted off the page with the raised shadow. */
+	raised?: boolean | undefined
+	/** Joined to a panel below (`bottom`: square bottom corners, no shadow) or above (`top`: no top edge). */
+	joined?: "top" | "bottom" | undefined
+	/** Edge to edge on the media backdrop, for a figure taken fullscreen. */
+	bleed?: boolean | undefined
 }>
+
+const JOINED_STYLES = { top: "rounded-t-none border-t-0", bottom: "rounded-b-none shadow-none" } as const
 
 const element = <M>(h: Html.H<M>, as: PanelOptions["as"]) => {
 	switch (as) {
@@ -60,6 +68,9 @@ export const Panel = <M>(h: Html.H<M>, options: PanelOptions = {}) =>
 					? panelPaddingStyles.md
 					: null,
 			options.className,
+			options.raised === true && "shadow-raised",
+			options.joined === undefined ? null : JOINED_STYLES[options.joined],
+			options.bleed === true && "rounded-none border-0 bg-media-backdrop",
 		),
 		"data-slot": "panel",
 	})

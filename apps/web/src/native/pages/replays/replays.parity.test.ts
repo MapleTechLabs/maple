@@ -1,45 +1,42 @@
-// Baselines: the Foldkit replay detail page's HTML per state, written while it still renders.
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each replay detail state's HTML is held to the baseline the Foldkit page drew (`__parity__/detail-<state>.html`).
 import { OrgId } from "@maple/domain"
 import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
-import { foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Result, Schema } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
+import { Array as Arr, Layer, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import type { PageContext } from "../../../page/contract"
-import { Message as DetailMessage } from "../../../page/replays/detail/message"
-import type { Model as DetailModel } from "./detail/model"
-import { init as detailInit, update as detailUpdate } from "../../../page/replays/detail/update"
-import { view as detailView } from "../../../page/replays/detail/view"
+import { ReplayDetailMessage as Msg } from "./detail/messages"
+import type { Model } from "./detail/model"
+import { replayDetailProbe } from "./detail/ReplayDetailPage"
+import { init, update } from "./detail/update"
 import { DETAIL_NOW, MANIFEST, REPLAY_SESSION, SEED_ROWS, SESSION_ID, TRANSCRIPT } from "./fixture-data"
+import { replayDetailFixtureProps } from "./fixtures"
 
 const failure: LoadFailure = toLoadFailure(new Error("The warehouse is down"))
-
-const context: PageContext = {
-	orgId: Schema.decodeSync(OrgId)("org_parity"),
-	pinnedNamespace: null,
-	timeZone: "UTC",
-}
-
-const detailStep = (model: DetailModel, message: DetailMessage) => detailUpdate(model, message, context).model
+const context = { orgId: Schema.decodeSync(OrgId)("org_parity") }
+const step = (model: Model, message: Msg) => update(model, message, context).model
 
 /** A detail state: the session read (or still out), and how far its replay loaded. */
 type DetailState = readonly [
 	name: string,
 	detail: "session" | "missing" | "failed" | "loading",
 	stage: "entered" | "loaded" | "seeded",
-	local: ReadonlyArray<DetailMessage>,
+	local: ReadonlyArray<Msg>,
 ]
 
-const detailModelOf = ([, detail, stage, local]: DetailState): DetailModel => {
-	const start = detailStep(
-		detailInit({ sessionId: SESSION_ID, search: {} }, context).model,
-		DetailMessage.CompletedResolveClock({ nowMs: DETAIL_NOW }),
+/** The page's Model for a state, folded through its own `init` and `update` as the reads answer. */
+export const detailModelOf = ([, detail, stage, local]: DetailState): Model => {
+	const start = step(
+		init({ sessionId: SESSION_ID, search: {} }, context).model,
+		Msg.CompletedResolveClock({ nowMs: DETAIL_NOW }),
 	)
 	const answered =
 		detail === "loading"
 			? start
-			: detailStep(
+			: step(
 					start,
-					DetailMessage.CompletedFetchDetail({
+					Msg.CompletedFetchDetail({
 						key: start.detail.key ?? "",
 						result:
 							detail === "failed"
@@ -52,29 +49,29 @@ const detailModelOf = ([, detail, stage, local]: DetailState): DetailModel => {
 			? answered
 			: Arr.reduce(
 					[
-						DetailMessage.CompletedFetchManifest({
+						Msg.CompletedFetchManifest({
 							key: answered.manifest.key ?? "",
 							result: Result.succeed(MANIFEST),
 						}),
-						DetailMessage.CompletedFetchTranscript({
+						Msg.CompletedFetchTranscript({
 							key: answered.transcript.key ?? "",
 							result: Result.succeed(TRANSCRIPT),
 						}),
 					],
 					answered,
-					detailStep,
+					step,
 				)
 	const seeded =
 		stage === "seeded"
-			? detailStep(
+			? step(
 					loaded,
-					DetailMessage.CompletedFetchRange({
+					Msg.CompletedFetchRange({
 						key: loaded.loader.range.key ?? "",
 						result: Result.succeed(SEED_ROWS),
 					}),
 				)
 			: loaded
-	return Arr.reduce(local, seeded, detailStep)
+	return Arr.reduce(local, seeded, step)
 }
 
 export const DETAIL_STATES: ReadonlyArray<DetailState> = [
@@ -83,13 +80,17 @@ export const DETAIL_STATES: ReadonlyArray<DetailState> = [
 	["detail-missing", "missing", "entered", []],
 	["detail-loaded", "session", "loaded", []],
 	["detail-seeded", "session", "seeded", []],
-	["detail-errors-filter", "session", "seeded", [DetailMessage.PickedEventFilter({ filter: "error" })]],
-	["detail-session-tab", "session", "seeded", [DetailMessage.PickedRailTab({ tab: "session" })]],
+	["detail-errors-filter", "session", "seeded", [Msg.PickedEventFilter({ filter: "error" })]],
+	["detail-session-tab", "session", "seeded", [Msg.PickedRailTab({ tab: "session" })]],
 ]
 
-describe("replays (Foldkit baselines)", () => {
+describe("replay detail parity", () => {
 	it.each(DETAIL_STATES)("%s", async (...state) => {
-		const html = await foldkitHtml<DetailMessage>((h) => detailView(detailModelOf(state), { context }, h))
+		const html = await componentHtml(
+			replayDetailProbe(detailModelOf(state)),
+			replayDetailFixtureProps(SESSION_ID),
+			Layer.empty,
+		)
 		await expect(html).toMatchFileSnapshot(`__parity__/${state[0]}.html`)
 	})
 })

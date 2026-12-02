@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
 import { textLinkClass, type TextLinkSize, type TextLinkTone, type TextLinkWeight } from "../ui/text-link"
 
 // `TextLink` (Effect UI): an inline action that reads as a link, as `../ui/text-link`. With
@@ -15,13 +16,20 @@ export type TextLinkLook = Readonly<{
 	weight?: TextLinkWeight | undefined
 	isMono?: boolean | undefined
 	className?: string | undefined
+	/** A signal colour over the tone: `debug` for a link into trace data. */
+	accent?: "debug" | undefined
 }>
 
 const classOf = (options: TextLinkLook) =>
-	textLinkClass(options.tone, options.isMono, options.className, {
-		size: options.size,
-		weight: options.weight,
-	})
+	textLinkClass(
+		options.tone,
+		options.isMono,
+		cn(options.className, options.accent === "debug" && "text-severity-debug"),
+		{
+			size: options.size,
+			weight: options.weight,
+		},
+	)
 
 export const TextLink = <M>(h: Html.H<M>, options: TextLinkLook & Readonly<{ href: string }>) =>
 	h.a.attrs({ class: classOf(options), href: options.href })
