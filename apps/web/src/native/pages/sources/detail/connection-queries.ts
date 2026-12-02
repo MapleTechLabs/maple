@@ -5,6 +5,7 @@
  * Connect follows the integration's overview); the card only Cloudflare's, for its disconnect key.
  * Both share the island's cache with the card's own reads.
  */
+import { ReadIntegrationsClock } from "../../../queries/integrations"
 import { STATUS_QUERY } from "../../integrations/hub-messages"
 
 type Args = { readonly props: { readonly orgId: string; readonly part: "card" | "actions" } }
@@ -12,6 +13,8 @@ type Args = { readonly props: { readonly orgId: string; readonly part: "card" | 
 const onHeader = ({ props }: Args) => (props.part === "actions" ? { orgId: props.orgId } : undefined)
 
 export const connectionQueries = {
+	/** The integrations page's clock, which its cards' relative times read, as the Foldkit embed read it. */
+	clock: { query: ReadIntegrationsClock, args: ({ props }: Args) => ({ orgId: props.orgId }) },
 	cloudflare: { query: STATUS_QUERY.cloudflare, args: ({ props }: Args) => ({ orgId: props.orgId }) },
 	railway: { query: STATUS_QUERY.railway, args: onHeader },
 	vercel: { query: STATUS_QUERY.vercel, args: onHeader },

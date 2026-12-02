@@ -6,7 +6,7 @@
  * source's PATCH and the retention PATCH, each answering on its own, with one toast between them.
  * The page keys it by the source's `updated_at`, so a saved source rebuilds the form.
  */
-import { Component, UiSchema } from "@effect/ui"
+import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
@@ -257,11 +257,12 @@ export const settingsTabImpl: Impl = {
 	},
 }
 
-export const SettingsTab = SettingsTabDef.make(settingsTabImpl).pipe(
-	Component.provide([
-		SaveSource.layer,
-		SaveSourceRetention.layer,
-		ReadRetentionPolicy.layer,
-		RetryRetention.layer,
-	]),
-)
+/** Its layers come from the page (`settingsTabLayers`), so a test or the lab can answer them. */
+export const SettingsTab = SettingsTabDef.make(settingsTabImpl)
+
+export const settingsTabLayers = [
+	SaveSource.layer,
+	SaveSourceRetention.layer,
+	ReadRetentionPolicy.layer,
+	RetryRetention.layer,
+] as const

@@ -15,6 +15,7 @@ import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AppRoute, hrefOf } from "../../../../route"
 import { DataIntegration } from "../../../../route/data-integrations"
@@ -179,7 +180,10 @@ export const sourceConnectionImpl: Impl = {
 		),
 	view: (h, model) => {
 		const props = h.props
-		return props.part === "card" ? Card(h, props, model) : Actions(h, props, model, h.queries)
+		const queries = h.queries
+		const nowMs = AsyncResult.isSuccess(queries.clock) ? queries.clock.value : props.nowMs
+		const clocked = { ...props, nowMs }
+		return props.part === "card" ? Card(h, clocked, model) : Actions(h, clocked, model, queries)
 	},
 }
 
