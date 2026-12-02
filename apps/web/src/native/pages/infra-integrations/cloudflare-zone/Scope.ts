@@ -30,13 +30,16 @@ export type PanelScopeOptions = Readonly<{
 /** The tooltip text behind `zone-wide` and `partial`. */
 export const panelScopeExplanation = (options: Omit<PanelScopeOptions, "filters" | "id">): string => {
 	const ignored = filterKeysFromServer(options.ignoredFilters)
-	return [
-		options.reason === undefined || options.reason === "" ? "" : `${options.reason}. `,
-		listNames(ignored),
-		" ",
-		ignored.length === 1 ? "does" : "do",
-		" not apply here.",
-	].join("")
+	return Arr.join(
+		[
+			options.reason === undefined || options.reason === "" ? "" : `${options.reason}. `,
+			listNames(ignored),
+			" ",
+			ignored.length === 1 ? "does" : "do",
+			" not apply here.",
+		],
+		"",
+	)
 }
 
 /** Nothing without active filters; `zone-wide` when the panel honours none of them. */
