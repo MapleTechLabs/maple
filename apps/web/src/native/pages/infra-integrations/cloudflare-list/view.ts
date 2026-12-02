@@ -1,0 +1,260 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The Cloudflare list's body (Effect UI), as the Foldkit `cloudflare/list/view`: bands, toolbars, tables. */
+import { refreshingClass } from "@maple/ui/lib/refreshing"
+import { TONE_FILL } from "@maple/ui/lib/tone"
+import { cn } from "@maple/ui/lib/utils"
+import { DocsLink } from "@maple/views/kit/DocsLink"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
+import { Icon } from "@maple/views/kit/Icon"
+import { Label } from "@maple/views/kit/Label"
+import { SwitchControl } from "@maple/views/kit/Switch"
+import { Array as Arr, Option, String as Str } from "effect"
+import type { ZoneRow } from "../../../../page/infra-integrations/cloudflare/data"
+import type { CloudflareIngestPhase } from "../../../../page/infra-integrations/cloudflare/ingest-phase"
+import {
+	CPU_HEAVY_P99_MS,
+	MIN_RATED_REQUESTS,
+	sortWorkersByAttention,
+	type WorkerListRow,
+	type WorkerScope,
+	workerHealth,
+	workerInScope,
+	type ZoneScope,
+	zoneHealth,
+	zoneInScope,
+} from "../../../../page/infra-integrations/cloudflare/list-model"
+import type { QueueSortKey, ZoneSortKey } from "../../../../page/infra-integrations/cloudflare/list/model"
+import { docsUrl } from "../../../../page/kit/docs"
+import type { Sort } from "../../../../page/kit/table-sort"
+import { WORKER_SCOPES, ZONE_SCOPES } from "../../../../route/search"
+import { FLEET_BAND_BOXED, FleetBand, FleetBandLoading, SearchToolbar } from "../../../kit/InfraListParts"
+import { AccountHealthLine, AccountsStrip } from "./Accounts"
+import { CloudflareListMessage as Msg, type CloudflareSearch, type H } from "./def"
+import { accountCounts, accountShares, type ListData, type ListScope } from "./derive"
+import { IngestBanner } from "./ingest"
+import { QueueTable, WorkerTable } from "./WorkerTables"
+import { type SparkContext, ZoneTable, ZoneTableLoading } from "./ZoneTable"
+
+export const BandLoading = (h: H) => FleetBandLoading(h, 3, FLEET_BAND_BOXED)
+
+const count = <T>(rows: ReadonlyArray<T>, keep: (row: T) => boolean) => Arr.filter(rows, keep).length
+
+/** Counts over the unfiltered fleet. */
+const ZoneBand = (h: H, zones: ReadonlyArray<ZoneRow>, activeScope: ZoneScope | undefined) => {
+	const serving5xx = count(zones, (z) => zoneHealth(z) === "serving5xx")
+	const mostly4xx = count(zones, (z) => zoneHealth(z) === "mostly4xx")
+	const lowVolume = count(zones, (z) => zoneHealth(z) === "lowVolume")
+	return FleetBand<ZoneScope, Msg>(h, {
+		total: zones.length,
+		noun: "zone",
+		caption: "worst signal per zone",
+		segments: [
+			{ key: "healthy", count: zones.length - serving5xx - mostly4xx - lowVolume, className: TONE_FILL.ok },
+			{ key: "mostly 4xx", count: mostly4xx, className: TONE_FILL.warn },
+			{ key: "serving 5xx", count: serving5xx, className: TONE_FILL.crit },
+			{ key: "low volume", count: lowVolume, className: TONE_FILL.neutral },
+		],
+		cells: [
+			{ scope: "serving5xx", label: "Serving 5xx", hint: "1% or more of requests", value: serving5xx, tone: "crit" },
+			{ scope: "mostly4xx", label: "Mostly 4xx", hint: "half or more of requests", value: mostly4xx, tone: "warn" },
+			{
+				scope: "lowVolume",
+				label: "Low volume",
+				hint: `under ${MIN_RATED_REQUESTS} requests, not rated`,
+				value: lowVolume,
+				tone: "neutral",
+			},
+		],
+		activeScope,
+		onScopeChange: (scope) => Msg.ClickedScope({ scope }),
+		className: FLEET_BAND_BOXED,
+	})
+}
+
+const WorkerBand = (h: H, rows: ReadonlyArray<WorkerListRow>, activeScope: WorkerScope | undefined) => {
+	const erroring = count(rows, (r) => workerHealth(r) === "erroring")
+	const slow = count(rows, (r) => workerHealth(r) === "slow")
+	return FleetBand<WorkerScope, Msg>(h, {
+		total: rows.length,
+		noun: "Worker",
+		caption: "each Worker by its worst signal: errors, then p99 duration",
+		segments: [
+			{ key: "healthy", count: rows.length - erroring - slow, className: TONE_FILL.ok },
+			{ key: "slow", count: slow, className: TONE_FILL.warn },
+			{ key: "erroring", count: erroring, className: TONE_FILL.crit },
+		],
+		cells: [
+			{ scope: "erroring", label: "Erroring", hint: "1% or more of invocations or DO calls", value: erroring, tone: "crit" },
+			{
+				scope: "slow",
+				label: "Slow",
+				hint: "p99 duration of 1s or more",
+				value: count(rows, (r) => workerInScope(r, "slow")),
+				tone: "warn",
+			},
+			{
+				scope: "cpuHeavy",
+				label: "CPU heavy",
+				hint: `CPU p99 of ${CPU_HEAVY_P99_MS}ms or more`,
+				value: count(rows, (r) => workerInScope(r, "cpuHeavy")),
+				tone: "neutral",
+			},
+		],
+		activeScope,
+		onScopeChange: (scope) => Msg.ClickedScope({ scope }),
+		className: FLEET_BAND_BOXED,
+	})
+}
+
+const matches = (query: string, ...fields: ReadonlyArray<string>) =>
+	query === "" || Arr.some(fields, (field) => Str.includes(query)(Str.toLowerCase(field)))
+
+const Busy = (h: H, waiting: boolean) =>
+	h.div.attrs({ class: cn("space-y-4", refreshingClass(waiting)), "aria-busy": waiting ? "true" : undefined })
+
+export type BodyInputs = Readonly<{
+	search: CloudflareSearch
+	data: ListData
+	scope: ListScope
+	phase: CloudflareIngestPhase | null
+	zoneSort: Sort<ZoneSortKey>
+	queueSort: Sort<QueueSortKey>
+	spark: SparkContext
+	waiting: Readonly<{ zones: boolean; workers: boolean; platform: boolean }>
+}>
+
+const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
+	const { search, scope } = inputs
+	const query = search.q ?? ""
+	const q = Str.toLowerCase(Str.trim(query))
+	const zoneScope = Option.getOrUndefined(Arr.findFirst(ZONE_SCOPES, (s) => s === search.scope))
+	const filtered = Arr.filter(
+		zones,
+		(zone) => (zoneScope === undefined || zoneInScope(zone, zoneScope)) && matches(q, zone.zoneName),
+	)
+	return Busy(h, inputs.waiting.zones).children(
+		ZoneBand(h, zones, zoneScope),
+		SearchToolbar(h, {
+			id: "cloudflare-search",
+			value: query,
+			placeholder: "Filter zones…",
+			onInput: (value) => Msg.ChangedSearch({ value }),
+			onClear: Msg.ClickedClearSearch(),
+			trailing:
+				filtered.length === zones.length
+					? `${zones.length} zones · by requests`
+					: `${filtered.length} of ${zones.length} zones`,
+		}),
+		ZoneTable(h, {
+			zones: filtered,
+			sparks: inputs.data.sparks,
+			accounts: scope.showAccountColumn
+				? new Map(Arr.map([...scope.zoneAccount], ([zone, id]) => [zone, scope.accountNames.get(id) ?? id]))
+				: undefined,
+			sort: inputs.zoneSort,
+			onSort: (key) => Msg.ClickedZoneSort({ key }),
+			emptyMessage: filtered.length === zones.length ? undefined : "No zones match these filters",
+			spark: inputs.spark,
+			onSpark: () => Msg.GotSparklineMessage(),
+		}),
+	)
+}
+
+const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow>) => {
+	const { search, scope } = inputs
+	const query = search.q ?? ""
+	const q = Str.toLowerCase(Str.trim(query))
+	const workerScope = Option.getOrUndefined(Arr.findFirst(WORKER_SCOPES, (s) => s === search.scope))
+	const showPreviews = search.previews ?? false
+	const previews = Arr.filter(rows, (row) => row.isPreview).length
+	const filtered = sortWorkersByAttention(
+		Arr.filter(
+			rows,
+			(row) =>
+				(showPreviews || !row.isPreview) &&
+				(workerScope === undefined || workerInScope(row, workerScope)) &&
+				matches(q, row.scriptName),
+		),
+	)
+	return Busy(h, inputs.waiting.workers).children(
+		WorkerBand(h, rows, workerScope),
+		SearchToolbar(h, {
+			id: "cloudflare-search",
+			value: query,
+			placeholder: "Filter Workers…",
+			onInput: (value) => Msg.ChangedSearch({ value }),
+			onClear: Msg.ClickedClearSearch(),
+			trailing:
+				filtered.length === rows.length
+					? `${rows.length} Workers · problems first`
+					: `${filtered.length} of ${rows.length} · problems first`,
+			children:
+				previews > 0
+					? [
+							Label(h, { className: "flex text-xs font-normal text-muted-foreground sm:text-xs" }).children(
+								...SwitchControl(h, {
+									id: "cloudflare-previews",
+									inputId: "cloudflare-previews-input",
+									isChecked: showPreviews,
+									onToggle: Msg.ToggledPreviews(),
+								}),
+								`Show ${previews} preview ${previews === 1 ? "deploy" : "deploys"}`,
+							),
+						]
+					: [],
+		}),
+		WorkerTable(h, {
+			rows: filtered,
+			accounts: scope.showAccountColumn ? scope.accountNames : undefined,
+			emptyMessage: filtered.length === 0 && rows.length > 0 ? "No Workers match these filters" : undefined,
+		}),
+	)
+}
+
+/** Banner, accounts strip and the current view. */
+export const ListBody = (h: H, inputs: BodyInputs) => {
+	const { data, scope } = inputs
+	const body =
+		scope.view === "zones"
+			? scope.zones === null
+				? h.div.class("space-y-4").children(BandLoading(h), ZoneTableLoading(h))
+				: ZonesView(h, inputs, scope.zones)
+			: scope.view === "workers"
+				? scope.workerRows === null
+					? BandLoading(h)
+					: WorkersView(h, inputs, scope.workerRows)
+				: QueueTable(h, {
+						queues: scope.queues ?? [],
+						sort: inputs.queueSort,
+						onSort: (key) => Msg.ClickedQueueSort({ key }),
+						isWaiting: inputs.waiting.platform,
+					})
+	return h.div.class("space-y-6").children(
+		inputs.phase === null ? null : IngestBanner(h, inputs.phase),
+		scope.showAccountColumn
+			? AccountsStrip(
+					h,
+					scope.accounts,
+					accountShares(scope.view, data, scope.zoneAccount),
+					accountCounts(scope.accounts, data, scope.zoneAccount),
+					(accountId) => Msg.ClickedAccount({ accountId }),
+				)
+			: scope.scopedAccount === undefined
+				? null
+				: AccountHealthLine(h, scope.scopedAccount),
+		body,
+	)
+}
+
+export const NoTraffic = (h: H) =>
+	Empty(h, "py-16").children(
+		EmptyHeader(h).children(
+			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "CloudflareBrandIcon", { size: 16 })),
+			EmptyTitle(h).children("No Cloudflare traffic in this window"),
+			EmptyDescription(h).children(
+				"No zone, Worker or queue reported anything in this window. Widen the time range, or check back once more traffic has been collected.",
+			),
+		),
+		DocsLink(h, docsUrl("cloudflare")),
+	)

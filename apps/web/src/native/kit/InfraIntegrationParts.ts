@@ -40,13 +40,22 @@ import {
 	IntegrationEmptyMedia,
 } from "./IntegrationEmpty"
 
-/** A static label-and-value chip in a page's title row, titled with its full text. */
-export const HeroFieldChip = <M>(h: Html.H<M>, options: Omit<HeroFieldChipOptions, "isPicker">) => {
+/** The muted label, the value at full contrast and, for a picker, the caret. */
+export const HeroFieldChipParts = <M>(h: Html.H<M>, options: HeroFieldChipOptions) => {
 	const value = Typography(h, { tone: "foreground", truncate: true, className: "min-w-0" }).children(
 		options.value,
 	)
+	// An empty label leaves the value alone, with no stray gap before it.
 	const label = options.label === "" ? [] : [h.span.class("shrink-0").children(options.label)]
-	return h.span
+	return [
+		...(options.isValueFirst === true ? [value, ...label] : [...label, value]),
+		...(options.isPicker === true ? [Icon(h, "ChevronDownIcon", { className: "size-3 shrink-0" })] : []),
+	]
+}
+
+/** A static label-and-value chip in a page's title row, titled with its full text. */
+export const HeroFieldChip = <M>(h: Html.H<M>, options: Omit<HeroFieldChipOptions, "isPicker">) =>
+	h.span
 		.attrs({
 			class: heroFieldChipClass(false),
 			"data-slot": "badge",
@@ -55,8 +64,7 @@ export const HeroFieldChip = <M>(h: Html.H<M>, options: Omit<HeroFieldChipOption
 					? `${options.value} ${options.label}`
 					: `${options.label} ${options.value}`,
 		})
-		.children(...(options.isValueFirst === true ? [value, ...label] : [...label, value]))
-}
+		.children(...HeroFieldChipParts(h, options))
 
 export type WindowSparklineOptions = Readonly<{
 	points: ReadonlyArray<SparkPoint>
