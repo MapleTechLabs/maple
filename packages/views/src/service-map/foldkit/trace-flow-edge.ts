@@ -3,7 +3,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { getSmoothStepPath, Position } from "@xyflow/system"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { XY } from "../xyflow/geometry"
-import type { FlowEdgeData } from "./flow-graph"
+import type { FlowEdgeData } from "../trace-flow/flow-graph"
 import { typography } from "../../ui/typography"
 import { hstack } from "../../ui/stack"
 

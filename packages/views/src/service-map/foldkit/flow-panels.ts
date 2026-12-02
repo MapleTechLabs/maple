@@ -1,8 +1,8 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { pressable } from "../../ui/pressable"
-import { Message, type Model } from "./canvas"
-import type { PlacedNode } from "./geometry"
-import { measuredBounds } from "./viewport"
+import { Message, type Model } from "../xyflow/canvas"
+import type { PlacedNode } from "../xyflow/geometry"
+import { measuredBounds } from "../xyflow/viewport"
 import { Array as Arr } from "effect"
 import { nonZeroOr } from "@maple/ui/lib/number"
 

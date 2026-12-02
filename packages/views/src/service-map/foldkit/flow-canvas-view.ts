@@ -1,10 +1,9 @@
-import "./react-flow.css"
+import "../xyflow/react-flow.css"
 import { Mount } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Option } from "effect"
 import {
 	ANIMATION_ATTRIBUTE,
-	AttachFlowCanvas,
 	animationAttribute,
 	DEFAULT_GESTURES,
 	type FlowGestures,
@@ -13,10 +12,11 @@ import {
 	MEASURE_EPOCH_ATTRIBUTE,
 	VIEWPORT_ATTRIBUTE,
 	viewportAttribute,
-} from "./attach"
-import type { Message, Model } from "./canvas"
-import type { XY } from "./geometry"
-import { viewportTransform } from "./viewport"
+} from "../xyflow/attach"
+import { AttachFlowCanvas } from "./flow-attach"
+import type { Message, Model } from "../xyflow/canvas"
+import type { XY } from "../xyflow/geometry"
+import { viewportTransform } from "../xyflow/viewport"
 
 // React Flow's DOM (`@xyflow/react` 12: ReactFlow, ZoomPane, Pane, Viewport, NodeRenderer,
 // EdgeRenderer, A11yDescriptions), class for class and style for style.
@@ -145,12 +145,7 @@ export const flowCanvas = <M>(h: HtmlBuilder<M>, canvas: FlowCanvasView<M>): Htm
 					h.Style(FILL),
 					h.Attribute(MEASURE_EPOCH_ATTRIBUTE, String(canvas.model.measureEpoch)),
 					h.Attribute(LIMITS_ATTRIBUTE, limitsAttribute(limitsOf(canvas))),
-					h.OnMount(
-						Mount.mapMessage(
-							AttachFlowCanvas(limitsOf(canvas)),
-							canvas.toMessage,
-						),
-					),
+					h.OnMount(Mount.mapMessage(AttachFlowCanvas(limitsOf(canvas)), canvas.toMessage)),
 				],
 				[
 					h.div(
@@ -167,7 +162,10 @@ export const flowCanvas = <M>(h: HtmlBuilder<M>, canvas: FlowCanvasView<M>): Htm
 								],
 								[
 									canvas.edges,
-									h.div([h.Class("react-flow__edgelabel-renderer")], canvas.edgeLabels ?? []),
+									h.div(
+										[h.Class("react-flow__edgelabel-renderer")],
+										canvas.edgeLabels ?? [],
+									),
 									canvas.nodes,
 									h.div([
 										h.Class("react-flow__viewport-portal"),

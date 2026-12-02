@@ -11,13 +11,13 @@ import {
 	type PlacedNode,
 	type Viewport,
 } from "../xyflow/geometry"
-import { controls, dotBackground, miniMap } from "../xyflow/panels"
-import { edgesLayer, flowCanvas, flowEdge, flowNode, nodesLayer } from "../xyflow/view"
+import { controls, dotBackground, miniMap } from "./flow-panels"
+import { edgesLayer, flowCanvas, flowEdge, flowNode, nodesLayer } from "./flow-canvas-view"
 import { isRectVisible } from "../xyflow/viewport"
-import { traceFlowEdge } from "./edge"
-import { flowLegend } from "./legend"
-import { flowSpanNode } from "./node-card"
-import { type FlowGraph, isNodeSelected, MAX_FLOW_NODES, Message, type Model } from "./trace-flow"
+import { traceFlowEdge } from "./trace-flow-edge"
+import { flowLegend } from "./trace-flow-legend"
+import { flowSpanNode } from "./trace-flow-node-card"
+import { type FlowGraph, isNodeSelected, MAX_FLOW_NODES, Message, type Model } from "../trace-flow/trace-flow"
 import { typography } from "../../ui/typography"
 import { hstack, vstack } from "../../ui/stack"
 
