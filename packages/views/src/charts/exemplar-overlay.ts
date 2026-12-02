@@ -1,9 +1,6 @@
 import { Array as Arr, Option } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
 import type { PlotGeometry } from "./chart"
 import { cn } from "@maple/ui/lib/utils"
-import { pressable } from "../ui/pressable"
-import { tooltipTrigger } from "../ui/tooltip-host"
 
 // Exemplars over a time chart: one dot per sampled trace, at its time and value. A dot opens its
 // trace; the app tooltip names the value, service and time. Only dots that stand clear of the line
@@ -94,52 +91,4 @@ export const placedExemplars = (
 				return [{ dot, left, top, active, shown: active || standsOut(plot, dot, top) }]
 			},
 		}),
-	)
-
-/** `ExemplarOverlay`: exemplar dots over a time chart's plot, each a button that opens its trace. */
-export const exemplarOverlay = <M>(
-	h: HtmlBuilder<M>,
-	options: Readonly<{
-		plot: PlotGeometry
-		dots: ReadonlyArray<ExemplarDot>
-		onSelect: (key: string) => M
-		/** The time the chart's cursor is on, which reveals that bucket's quiet dot. */
-		activeMs?: number | undefined
-	}>,
-): Html =>
-	h.div(
-		[h.DataAttribute("exemplar-overlay", ""), h.Class("pointer-events-none absolute inset-0")],
-		Arr.map(
-			placedExemplars(options.plot, options.dots, options.activeMs),
-			({ dot, left, top, active, shown }) =>
-				pressable(
-					h,
-					{
-						onClick: options.onSelect(dot.key),
-						label: `Open the trace behind ${dot.title}`,
-						className: exemplarHitClass(shown),
-						attributes: [
-							h.Key(dot.key),
-							h.DataAttribute("chart-overlay", ""),
-							h.Style({
-								left: `${left - EXEMPLAR_HIT / 2}px`,
-								top: `${top - EXEMPLAR_HIT / 2}px`,
-								width: `${EXEMPLAR_HIT}px`,
-								height: `${EXEMPLAR_HIT}px`,
-							}),
-							...tooltipTrigger(h, "Exemplar", {
-								title: dot.title,
-								rows: dot.rows,
-								footer: "Click to open the trace",
-							}),
-						],
-					},
-					[
-						h.span([
-							h.Class(exemplarDotClass(active, shown)),
-							h.Style({ width: `${EXEMPLAR_DOT}px`, height: `${EXEMPLAR_DOT}px` }),
-						]),
-					],
-				),
-		),
 	)
