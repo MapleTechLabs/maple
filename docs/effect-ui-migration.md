@@ -478,17 +478,17 @@ session (plan refreshes, the customer read). The ports live in `native/pages/onb
 its Foldkit view's HTML per state and shown at `/lab/onboarding-screens`; the Foldkit screens stay until
 Z1, which mounts the component for the screen key and drops `page/onboarding`'s container.
 
-| Screen (key)                                 | Component          | The root gives it                                                 |
-| -------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
-| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                    |
-| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                          |
-| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                 |
-| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)               |
-| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
-| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
-| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
+| Screen (key)                                 | Component          | The root gives it                                                            |
+| -------------------------------------------- | ------------------ | ---------------------------------------------------------------------------- |
+| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                               |
+| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                                     |
+| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                            |
+| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)                          |
+| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                                        |
+| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs            |
+| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)                   |
 | `/select-plan` (`SelectPlan`)                | `SelectPlanPage`   | `orgId`, `isReactivating`, `isCheckoutReturn`, `isPlanActive`, `redirectUrl` |
-| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props (with `connectContext`), the `account` slot      |
+| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props (with `connectContext`), the `account` slot                 |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
@@ -550,6 +550,84 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
   stays for the Vercel lab.
 - The Foldkit screens stay until Z1. Their scene tests are ported (`quick-start*.scene.test.ts`, 39 tests);
   `account-cluster.scene.test.ts` stays with the root's account cluster, which the shell port owns.
+
+## Z1 plan: the native root (branch `eui/z1-root`, 2026-12-02)
+
+Survey at the `eui/phase4` tip `045c20d5d7`: the Foldkit root is `main.ts`, `model.ts`, `update.ts` (1.3k),
+`view.ts`, `subscription.ts`, `command.ts`; the shell is `src/shell` (about 8k lines without tests); 8
+infra-integration routes are still Foldkit (GCP list and workload, PlanetScale list and database, Vercel list
+and project, Supabase project, Cloudflare zone), owned by two running lanes.
+
+**Root component** (`native/root/`): one `Html.component` mounted by `BrowserHost.mount` on `#root`.
+
+- **Session**: the root Model holds `Session` (Resolving, SignedOut, SignedIn) and `ClerkPhase` as
+  `model.ts` does; `CheckSession`, `LoadClerk`, the customer read and the plan gate become root
+  `Command.Service`s with the same outcomes as today's `update.ts` steps.
+- **Context**: the root builds `NativePageContext` (org, pinned namespace, time zone, infra surfaces,
+  audience, rollouts, AI gate) and the media flags in its Model and passes them as props, exactly the shape
+  an island receives today, so no page changes. Media flags come from one `HtmlSubscription.onMediaQuery`
+  set on the root (the shell's reader); there is no second reader per page.
+- **Router**: `AppRoute` keeps its parser (`urlToAppRoute`, `hrefOf`); the root follows `BrowserRouter`'s
+  location and maps it to `AppRoute`, so links, `hrefOf` and lab URLs are unchanged. Navigation guards are the
+  router's `blocked` hook fed by the page's `reportBlocking`.
+- **Pages**: the root reads `defineNativePage` specs (`spec.component`, `spec.props`) from a native
+  registry and mounts the page as a keyed child (`instanceKey` as today), with no Mount, no
+  `data-native-props` attribute and no MutationObserver. Revive keeps `h.keepAlive` for up to 4 parked pages.
+- **App requests answered natively**: `appRequestsLayer` gets a root implementation whose services publish
+  to the root's own request stream (a `Subscription` on the root), so `Navigate`, `ShowToast`,
+  `PinNamespace`, `RefreshCustomer`, `ReconnectOrgCollections`, `ReadInfraSurfaces`, `CloseRailSheet` and
+  `LeavePage` become root messages directly, with no Outbox, no `PageOutMessage` and no Foldkit Command.
+  Chrome reports (breadcrumbs, rails, source, top bar) become events of the page component.
+- **One query cache**: every page is a child of one root, so Effect UI's cache is shared app-wide.
+  `cachedRead` keeps its `ReadCache` path until the swap lands, then reads straight through `Query`
+  (preload on hover becomes `Router.prefetch`); `ReadCache` goes with Z3.
+- **Telemetry**: `nativeTelemetry` (`@maple-dev/effect-sdk/effect-ui`) is provided once at the root mount;
+  the `MapleFoldkit` adapter in `platform/telemetry.ts` goes at the swap. Span names stay as F4 defined them.
+
+**Shell port order** (each a component or view in `native/shell/`, held to HTML baselines rendered from the
+current Foldkit shell first, its scene tests ported to Story tests), smallest and leaf first:
+
+1. billing banners, 2. iOS app prompt, 3. support channel, 4. on-call pill and detail, 5. top bar
+   (breadcrumbs, source link, connect), 6. page rail sheets, 7. nav groups, pinned dashboards and favorites,
+2. account cluster (reusing `native/kit/OrgSwitcher`), 9. alerts inbox, 10. connect panel, 11. onboarding
+   checklist, 12. palette and shortcuts dialog, 13. the frame (desktop rail, mobile sheet, layout, menus).
+
+**Both roots**: the native root sits behind `VITE_MAPLE_NATIVE_ROOT=1` (build time; dev reads it from
+`.env.local`). `main.ts` picks the root at startup; with the flag off nothing changes. Sign-in and the
+onboarding screens mount per the tables in "Sign-in" and "Onboarding screens" above, keyed by
+`Onboarding.keyOf`.
+
+**Labs**: `nativeShellLab` keeps its signature; its body moves from `shellLabProgram` (a Foldkit program
+around an island) to mounting the native shell frame with the page's fixture Layers, once the frame (step 13)
+is ported. Until then labs keep running in the Foldkit shell.
+
+**Last Foldkit pages**: the swap waits for them. Step 4 of Z1 (switching `main.ts`, deleting the Foldkit root,
+`page/contract.ts`, `page/registry.ts`, `PageOutMessage`, the island bridge, `page/onboarding` and the
+sources/integrations modules) runs only when `page/registry.ts` on `eui/phase4` lists no Foldkit page. No
+hosting of Foldkit pages inside the native root is built: it would be a reverse island used for days.
+
+**Z1 status (2026-12-02):** shell pieces in `apps/web/src/native/shell`, each held to HTML baselines from the
+Foldkit shell (`__parity__/`) with its scene tests ported. Nothing is wired to the app yet.
+
+| Piece                                 | Native                                    | Baselines |
+| ------------------------------------- | ----------------------------------------- | --------- |
+| billing banners                       | `BillingBanners` (view)                   | 14        |
+| iPhone app prompt                     | `IosAppPrompt` (view)                     | 4         |
+| support channel dialog                | `SupportChannelDialog` (component, query) | 9         |
+| on-call pill                          | `OnCallPill` (view)                       | 6         |
+| top bar (trail, trial, source, slots) | `Topbar` (view)                           | 8         |
+| rail triggers below `lg`              | `RailTriggers` (views)                    | 3         |
+| nav groups                            | `NavGroups` (view)                        | 7         |
+| pinned dashboards                     | `PinnedDashboards` (view)                 | 4         |
+
+- Views take the root's state as inputs and name the messages they send; the root (step 3) owns the state
+  the Foldkit shell's `update` holds today (fold set, open menu, dismissals) and the Commands that save it.
+- The rail's shared tooltip (`RailTip`) is stubbed with a plain tooltip trigger in the baselines; the real
+  rail tooltip ports with the frame. The on-call reads schedule (`shell/oncall`) is reused as is.
+- Left, in order: connect panel, onboarding checklist, account cluster with the org and user menus and the
+  sidebar header and footer, palette and shortcuts, the frame (desktop rail, mobile sheet, layout, menus,
+  version pill); then step 3 (the root behind `VITE_MAPLE_NATIVE_ROOT`) and step 4. On `eui/phase4` at
+  2026-12-02 five Foldkit routes remain (Cloudflare zone, GCP list and workload, Vercel list and project).
 
 ## Risks
 

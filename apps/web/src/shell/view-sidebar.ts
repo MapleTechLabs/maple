@@ -260,7 +260,7 @@ export const shellOnCallStatus = (model: Model): OnCallStatus =>
  * linking to the schedules. The zone, the date and the schedule names are its tooltip and
  * accessible name. On the collapsed rail it is a calendar glyph, badged with the dot.
  */
-const onCallPill = (
+export const onCallPill = (
 	h: HtmlBuilder<Message>,
 	status: OnCallStatus,
 	tip: RailTip,
