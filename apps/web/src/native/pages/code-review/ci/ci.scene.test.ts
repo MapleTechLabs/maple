@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The Foldkit CI tab's scene and update tests, on the native page.
-import { CodeReviewCiAnalytics, type CodeReviewCiRunsResponse } from "@maple/domain/http"
+import { CodeReviewCiAnalytics, CodeReviewCiRun, CodeReviewCiRunsResponse } from "@maple/domain/http"
 import { Component } from "@effect/ui"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
@@ -145,10 +145,12 @@ const TABLES_ONLY = Schema.decodeSync(CodeReviewCiAnalytics)({
 	current: Schema.encodeSync(CodeReviewCiAnalytics)(NO_CI_ANALYTICS).current,
 })
 
-const withRun = (startedAt: number): CodeReviewCiRunsResponse => ({
-	...CI_RUNS,
-	runs: [{ ...CI_RUNS.runs[1]!, startedAt }],
-})
+/** One run, a rerun with a pull request, started at `startedAt`. */
+const withRun = (startedAt: number) =>
+	CodeReviewCiRunsResponse.make({
+		nextCursor: null,
+		runs: Arr.map(CI_RUNS.runs.slice(1, 2), (run) => CodeReviewCiRun.make({ ...run, startedAt })),
+	})
 
 const pageWithRun = (startedAt: number) =>
 	Effect.gen(function* () {

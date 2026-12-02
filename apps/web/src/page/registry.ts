@@ -41,8 +41,8 @@ import * as DashboardsList from "./dashboards/list"
 import * as DashboardTemplates from "./dashboards/templates"
 import * as DashboardView from "./dashboards/view"
 import * as DashboardWidget from "./dashboards/widget"
-import * as CodeReview from "./code-review"
 import * as CodeReviewAnalytics from "../native/pages/code-review/analytics"
+import * as CodeReviewCi from "../native/pages/code-review/ci"
 import * as CodeReviewIssues from "../native/pages/code-review/issues"
 import * as CodeReviewPullRequests from "../native/pages/code-review/pull-requests"
 import * as CodeReviewTeam from "../native/pages/code-review/team"
@@ -190,7 +190,7 @@ export const pages = [
 	CodeReviewPullRequests.page,
 	CodeReviewTeam.page,
 	CodeReviewSettings.page,
-	CodeReview.page,
+	CodeReviewCi.page,
 	SecurityTabs.page,
 	SecurityTelemetry.page,
 	SecurityCloud.page,

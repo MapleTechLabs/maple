@@ -278,6 +278,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/code-review-ci",
+		title: "Code Review CI",
+		description:
+			"The Review & CI CI tab (Effect UI) inside the real shell over fixture runs: loaded with failing workflows, filtered by workflow, branch and result, a second runs page and its failure, the runs failing or filtered empty, the on-ramp without CI traces, empty, filtered empty, loading and failing (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/code-review-issues",
 		title: "Code Review issues",
 		description:
