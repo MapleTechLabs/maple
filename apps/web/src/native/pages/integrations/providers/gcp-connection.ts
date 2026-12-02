@@ -7,6 +7,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
 import { countLabel } from "@maple/ui/lib/format"
 import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
@@ -186,6 +187,8 @@ export const GcpConnection = (h: H, connector: V2GcpConnector, inputs: Connectio
 		bordered: false,
 		className: "border-t border-border-subtle",
 		rows: connectionFeatureRows(connector, log, metrics, inputs),
+		// Intended: a viewer who may not manage sees why every switch is locked (Foldkit had no grants).
+		lockReason: inputs.canManage ? undefined : Policy.denialFor("integrations:manage").message,
 	})
 	if (issues.length === 0)
 		return Panel(h, { className: "@container" }).children(

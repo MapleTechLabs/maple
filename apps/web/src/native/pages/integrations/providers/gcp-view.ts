@@ -17,6 +17,7 @@ import { Array as Arr, Option, Order } from "effect"
 import { GCP_STATE_ORDER, gcpConnectionState } from "../../../../page/infra-integrations/gcp/connector-state"
 import { AppRoute, hrefOf } from "../../../../route"
 import { IntegrationNotice } from "../../../kit/ConnectFlowParts"
+import { GatedLinkButton } from "../../../kit/GatedControl"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { IntegrationStatusCard } from "../detail/IntegrationCard"
 import type { ProviderCardProps } from "../detail/provider-card"
@@ -123,9 +124,14 @@ const ByStatus = (h: H, inputs: GcpViewInputs, status: V2GcpIntegration) => {
 			SectionHeading(h, {
 				title: "Connections",
 				count: connectors.length > 1 ? String(connectors.length) : undefined,
-				actions: LinkButton(h, { size: "sm", variant: "outline", href: FLOW_HREF }, [
-					"Add another account",
-				]),
+				// Intended: locked with the denial for a viewer who may not manage (Foldkit had no grants).
+				actions: GatedLinkButton(
+					h,
+					inputs.props,
+					"integrations:manage",
+					{ size: "sm", variant: "outline", href: FLOW_HREF },
+					["Add another account"],
+				),
 			}),
 			...Arr.map(ordered, (connector) => GcpConnection(h, connector, connection)),
 		),
