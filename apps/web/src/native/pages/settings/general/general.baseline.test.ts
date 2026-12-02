@@ -1,11 +1,15 @@
 // Baselines: the Foldkit /settings page's HTML (shell and General tab) per state, in Clerk mode.
-import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Result } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import { Message as GeneralMessage } from "../../../../page/settings/general/model"
-import { Message } from "../../../../page/settings/message"
+import type { OrgInfo } from "../../../queries/settings-general"
 import type { Model } from "../../../../page/settings/model"
-import {
+
+// The Foldkit page reads the auth mode once, when its module loads: set Clerk mode, then load it.
+vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
+const { toLoadFailure } = await import("@maple/views/data/load-failure")
+const { Result } = await import("effect")
+const { Message: GeneralMessage } = await import("../../../../page/settings/general/model")
+const { Message } = await import("../../../../page/settings/message")
+const {
 	ADMIN,
 	BASELINE_NOW,
 	MEMBER,
@@ -16,13 +20,13 @@ import {
 	sessionFailed,
 	settled,
 	steps,
-} from "../page/baseline-support"
-import { ACME_ORG } from "./fixtures"
+} = await import("../page/baseline-support")
+const { ACME_ORG } = await import("./fixtures")
 
-vi.mock("../../../../platform/auth-mode", () => ({ isClerkAuthEnabled: true }))
+type GeneralMessage = typeof GeneralMessage.Type
 
 const general = (message: GeneralMessage) => Message.GotGeneralMessage({ message })
-const orgRead = (org: typeof ACME_ORG | null = ACME_ORG) =>
+const orgRead = (org: OrgInfo | null = ACME_ORG) =>
 	general(GeneralMessage.CompletedFetchOrganization({ result: Result.succeed(org) }))
 const adminsRead = (count: number, firstAdminName: string | null = "Ada Lovelace") =>
 	general(GeneralMessage.CompletedFetchAdmins({ result: Result.succeed({ count, firstAdminName }) }))

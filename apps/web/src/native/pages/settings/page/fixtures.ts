@@ -1,0 +1,117 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The /settings page on fixture data, for its tests and lab entries: no API, no writes. */
+import { BillingCustomer } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { Component } from "@effect/ui"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { Effect, Layer } from "effect"
+import type { SettingsSearch } from "../../../../route/search"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+import { Outbox } from "../../../outbox"
+import { ListMcpConnections, ListMcpTools } from "../../../queries/mcp-settings"
+import {
+	ReadSettingsCustomer,
+	ReadSettingsSession,
+	type SettingsSession,
+} from "../../../queries/settings-session"
+import {
+	type AdminsInfo,
+	type OrgInfo,
+	ReadClerkOrganization,
+	ReadOrganizationAdmins,
+} from "../../../queries/settings-general"
+import {
+	DeleteOrganization,
+	LeaveOrganization,
+	PickLogo,
+	RenameOrganization,
+	SetLogo,
+	SwitchAwayFromOrganization,
+} from "../general/commands"
+import { seededGeneralTab } from "../general/GeneralTab"
+import type { GeneralTabModel } from "../general/model"
+import { CreateApiKey } from "../keys/create-key"
+import { McpTab, RevokeMcpConnection } from "../mcp/McpTab"
+import { makeSettingsPage, type SettingsPageModel } from "./SettingsPage"
+
+export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
+
+type Answer<A> = Effect.Effect<A, LoadFailure> | null
+
+/** What each read answers; `null` never answers (still loading). */
+export type SettingsAnswers = Readonly<{
+	session?: Answer<SettingsSession> | undefined
+	customer?: Answer<BillingCustomer> | undefined
+	org?: Answer<OrgInfo | null> | undefined
+	admins?: Answer<AdminsInfo> | undefined
+}>
+
+export const sessionOf = (grants: ReadonlyArray<Policy.Permission>): SettingsSession => ({
+	grants,
+	userId: "user_viewer",
+	hasAiAutoTriage: true,
+	hasDataSources: true,
+})
+
+const answer = <A>(value: Answer<A> | undefined, fallback: A) =>
+	value === undefined ? Effect.succeed(fallback) : (value ?? Effect.never)
+
+const fixtureData = (answers: SettingsAnswers) =>
+	Layer.mergeAll(
+		ReadSettingsSession.toLayer(() => answer(answers.session, sessionOf(Policy.allPermissions))),
+		ReadSettingsCustomer.toLayer(() =>
+			answer(answers.customer, new BillingCustomer({ id: "org_parity", subscriptions: [] })),
+		),
+		ReadClerkOrganization.toLayer(() => answer(answers.org, null)),
+		ReadOrganizationAdmins.toLayer(() => answer(answers.admins, { count: 2, firstAdminName: null })),
+		RenameOrganization.toLayer(() => Effect.never),
+		PickLogo.toLayer(() => Effect.void),
+		SetLogo.toLayer(() => Effect.never),
+		LeaveOrganization.toLayer(() => Effect.never),
+		DeleteOrganization.toLayer(() => Effect.never),
+		SwitchAwayFromOrganization.toLayer(() => Effect.never),
+		ListMcpConnections.toLayer(() => Effect.succeed([])),
+		ListMcpTools.toLayer(() => Effect.succeed([])),
+		RevokeMcpConnection.toLayer(() => Effect.never),
+		CreateApiKey.toLayer(() => Effect.never),
+	)
+
+/** Every service the page needs, app requests dropped: no root to answer them. */
+export const settingsFixtureLayer = (answers: SettingsAnswers) =>
+	Layer.mergeAll(
+		fixtureData(answers),
+		ShowToast.toLayer(() => Effect.void),
+		Navigate.toLayer(() => Effect.void),
+		CloseRailSheet.toLayer(() => Effect.void),
+		Outbox.silent,
+	)
+
+/** The page's props in `org_parity` at UTC on a desktop viewport; Clerk mode reads the session. */
+export const settingsFixtureProps = (
+	search: typeof SettingsSearch.Type = {},
+	requiresSession = true,
+	orgId = "org_parity",
+) => ({
+	search,
+	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession }),
+	media: DESKTOP_MEDIA,
+})
+
+export type SettingsSeeds = Readonly<{
+	page?: Partial<SettingsPageModel> | undefined
+	general?: Partial<GeneralTabModel> | undefined
+}>
+
+/** The page with its Model and tabs entered with `seeds`, not yet provided. */
+export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
+	makeSettingsPage(
+		{ general: seededGeneralTab(seeds.general ?? {}), mcp: McpTab },
+		SETTINGS_NOW,
+		seeds.page,
+	)
+
+/** The page on fixture data with the real app requests, for the shell lab. */
+export const settingsIslandFixturePage = (answers: SettingsAnswers, seeds: SettingsSeeds = {}) =>
+	seededSettingsPage(seeds).pipe(Component.provide([fixtureData(answers), ...appRequestsLayer]))

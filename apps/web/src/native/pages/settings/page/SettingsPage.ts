@@ -1,0 +1,213 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/settings?tab=`: the nav rail and the active tab, each tab a component kept while the page lives. */
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Clock, Effect, Schema, Stream } from "effect"
+import { SettingsSearch, SettingsTab } from "../../../../route/search"
+import { AppRoute, hrefOf } from "../../../../route"
+import { settingsTabLabels, visibleSections } from "../../../../page/settings/nav"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails } from "../../../chrome"
+import { nativePageProps } from "../../../context"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { NavShell } from "../../../kit/NavShell"
+import type { PageRails } from "../../../outbox"
+import { ReadSettingsCustomer, ReadSettingsSession } from "../../../queries/settings-session"
+import { GeneralTab, generalTabLayers } from "../general/GeneralTab"
+import { McpTab, mcpTabLayers } from "../mcp/McpTab"
+import {
+	activeTabOf,
+	deniedRequestOf,
+	grantsOf,
+	isKnownMember,
+	isEmpty,
+	isSettingsLoading,
+	pageNoteOf,
+	type SettingsReads,
+	visibilityOf,
+} from "./state"
+import { tabActions, tabDescription, type SettingsTabs } from "./tabs"
+import { LoadingBody, LoadingTitle, LockedDataPlatform, NoSettings, PageNoteAlert } from "./view"
+
+export const SettingsPageProps = nativePageProps({ search: SettingsSearch })
+export type SettingsPageProps = typeof SettingsPageProps.Type
+
+export const SettingsPageModel = Schema.Struct({
+	/** The clock at entry, for relative times. */
+	nowMs: Schema.Number,
+	/** A `?tab=` deep link the viewer could not open; its note outlives the URL rewrite. */
+	deniedTab: Schema.NullOr(SettingsTab),
+})
+export type SettingsPageModel = typeof SettingsPageModel.Type
+
+export const SettingsPageMessage = UiSchema.TaggedEnum({
+	ReadClock: { nowMs: Schema.Number },
+	ClickedTab: { tab: SettingsTab },
+	/** The URL names a tab the viewer cannot open, now that the nav can tell. */
+	DeniedTab: { tab: SettingsTab },
+	ClosedRailSheet: {},
+})
+export type SettingsPageMessage = typeof SettingsPageMessage.Type
+
+export const ReadSettingsClock = Command.make("settings/ReadClock", {}, () =>
+	Effect.map(Clock.currentTimeMillis, (nowMs) => SettingsPageMessage.ReadClock({ nowMs })),
+)
+
+/** The settings rail as a filter rail, named like the Foldkit page's. */
+const SETTINGS_RAIL: PageRails = { filters: { label: "Settings" }, right: false }
+
+/** The audit filters ride along on a tab switch. */
+const auditLogSearchOf = (search: SettingsPageProps["search"]) => ({
+	range: search.range,
+	since: search.since,
+	until: search.until,
+	actor: search.actor,
+	actor_type: search.actor_type,
+	outcome: search.outcome,
+})
+
+const readsOf = ($: {
+	readonly props: SettingsPageProps
+	readonly queries: Pick<SettingsReads, "session" | "customer">
+}): SettingsReads => ({
+	requiresSession: $.props.context.requiresSession,
+	requestedTab: $.props.search.tab,
+	session: $.queries.session,
+	customer: $.queries.customer,
+})
+
+/**
+ * The page around given tab components (seeded ones in tests and labs), its clock at `entryNowMs`
+ * until read, its Model entered with `seed`.
+ */
+export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Partial<SettingsPageModel> = {}) =>
+	Html.component({
+		name: "SettingsPage",
+		props: SettingsPageProps,
+		model: SettingsPageModel,
+		message: SettingsPageMessage,
+		queries: {
+			// Self-hosted mode has no session and holds every permission.
+			session: {
+				query: ReadSettingsSession,
+				args: ({ props }) =>
+					props.context.requiresSession ? { orgId: props.context.orgId } : undefined,
+			},
+			customer: { query: ReadSettingsCustomer, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		},
+	}).make({
+		init: ($) => $.set({ nowMs: entryNowMs, deniedTab: null, ...seed }).run(ReadSettingsClock.make({})),
+		update: {
+			ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
+			ClickedTab: ($, { tab }) =>
+				$.evolve({ deniedTab: null }).run(
+					Navigate.make({
+						url: hrefOf(
+							AppRoute.Settings({ search: { tab, ...auditLogSearchOf($.props.search) } }),
+						),
+						isReplace: false,
+					}),
+				),
+			DeniedTab: ($, { tab }) => {
+				const { tab: _hidden, ...search } = $.props.search
+				return $.evolve({ deniedTab: tab }).run(
+					Navigate.make({ url: hrefOf(AppRoute.Settings({ search })), isReplace: true }),
+				)
+			},
+			ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
+		},
+		subscriptions: ($) => {
+			const reads = readsOf($)
+			const denied = deniedRequestOf(reads)
+			const isBare = isSettingsLoading(reads) || isEmpty(reads)
+			return [
+				reportRails(SETTINGS_RAIL),
+				reportBreadcrumbs(
+					isBare
+						? [{ label: "Settings" }]
+						: [
+								{ label: "Settings", href: "/settings" },
+								{ label: settingsTabLabels[activeTabOf(reads)] },
+							],
+				),
+				denied !== null &&
+					Subscription.make("denied-tab", denied, (tab) =>
+						Stream.make(SettingsPageMessage.DeniedTab({ tab })),
+					),
+			]
+		},
+		view: (h, model) => {
+			const reads = readsOf(h)
+			const isLoading = isSettingsLoading(reads)
+			const isBare = isLoading || isEmpty(reads)
+			const active = activeTabOf(reads)
+			const visibility = visibilityOf(reads)
+			const note = pageNoteOf(reads, model.deniedTab)
+			const ctx = { reads, nowMs: model.nowMs, tabs }
+			const orgId = h.props.context.orgId
+			const grants = grantsOf(reads)
+			// Each tab is kept once opened, so coming back shows it as it was left (a draft, an open
+			// dialog) while its reads refresh, as the Foldkit page's kept tabs did.
+			const tabContent =
+				active === "general"
+					? h.keepAlive((s) =>
+							tabs.general(s, {
+								key: "general",
+								props: { orgId, grants, isKnownMember: isKnownMember(reads) },
+							}),
+						)
+					: active === "mcp"
+						? h.keepAlive((s) =>
+								tabs.mcp(s, {
+									key: "mcp",
+									props: {
+										orgId,
+										grants,
+										nowMs: model.nowMs,
+										timeZone: h.props.context.timeZone,
+									},
+								}),
+							)
+						: // Not yet on Effect UI: the page is registered only once every tab is.
+							undefined
+			return DashboardPage(
+				h,
+				{
+					title: isBare ? undefined : settingsTabLabels[active],
+					description: isBare ? undefined : tabDescription(ctx, active),
+					actions: isBare ? undefined : tabActions(ctx, active),
+					width: "settings",
+					titleContent: isLoading ? LoadingTitle(h) : undefined,
+					filtersLabel: "Settings",
+					filters: isBare
+						? undefined
+						: NavShell(h, visibleSections(visibility), active, (tab) =>
+								SettingsPageMessage.ClickedTab({ tab }),
+							),
+					rails: railSheetsOf(h.props, SettingsPageMessage.ClosedRailSheet()),
+				},
+				isLoading
+					? [LoadingBody(h)]
+					: isBare
+						? [NoSettings(h)]
+						: active === "data-platform" && visibility.isDataPlatformLocked === true
+							? [LockedDataPlatform(h)]
+							: [note !== null && PageNoteAlert(h, note), tabContent],
+			)
+		},
+	})
+
+export const SETTINGS_TABS: SettingsTabs = { general: GeneralTab, mcp: McpTab }
+
+export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
+
+export const SettingsPage = SettingsPageNoDeps.pipe(
+	Component.provide([
+		ReadSettingsSession.layer,
+		ReadSettingsCustomer.layer,
+		...generalTabLayers,
+		...mcpTabLayers,
+		...appRequestsLayer,
+	]),
+)

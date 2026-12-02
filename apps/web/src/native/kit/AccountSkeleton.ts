@@ -37,7 +37,7 @@ export const NoOrganization = <M>(h: Html.H<M>, description: string) =>
 
 /**
  * The slim notice atop a tab a viewer can see but not change, naming the `permission` the change
- * needs. Only once the session says the viewer lacks it (`isKnownMember`).
+ * needs, as a list to spread. Only once the session says the viewer lacks it (`isKnownMember`).
  */
 export const AdminOnlyNotice = <M>(
 	h: Html.H<M>,
@@ -48,10 +48,14 @@ export const AdminOnlyNotice = <M>(
 		className?: string | undefined
 	}>,
 ) => {
-	if (!options.isKnownMember) return null
+	if (!options.isKnownMember) return []
 	const lead = denialReason(options.permission)
-	return Alert(h, { size: "sm", className: options.className }).children(
-		Icon(h, "ShieldIcon"),
-		AlertDescription(h).children(options.adminName === null ? lead : `${lead} Ask ${options.adminName}.`),
-	)
+	return [
+		Alert(h, { size: "sm", className: options.className }).children(
+			Icon(h, "ShieldIcon"),
+			AlertDescription(h).children(
+				options.adminName === null ? lead : `${lead} Ask ${options.adminName}.`,
+			),
+		),
+	]
 }

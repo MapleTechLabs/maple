@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
-import { parityDifference } from "@maple/views/parity/render"
+import { definedFields, parityDifference } from "@maple/views/parity/render"
 import { button } from "@maple/views/ui/button"
 import { Button } from "@maple/views/kit/Button"
 import { describe, expect, it } from "vitest"
@@ -85,7 +85,7 @@ describe("image dropzone parity", () => {
 	]
 	it.each(cases)("%o", async ({ canRemove, ...flags }) => {
 		const base = {
-			...flags,
+			...definedFields(flags),
 			inputId: "logo",
 			targetLabel: "Change logo",
 			changeLabel: "Change",
