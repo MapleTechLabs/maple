@@ -3,6 +3,7 @@
 /** Group steps: view state rides the URL with replace; every structural change is one write. */
 import { Array as Arr, Option, String as Str } from "effect"
 import {
+	localSectionView,
 	type SectionViewSearch,
 	withActiveTab,
 	withSectionCollapsed,
@@ -20,6 +21,9 @@ type $ = Parameters<Update["ReadClock"]>[0]
 
 /** The update applied to the picked controls, `mode` kept as the URL had it. */
 const applySectionView = ($: $, update: (search: SectionViewSearch) => SectionViewSearch) => {
+	// A previewed version's groups are browsed locally, never in the URL.
+	if ($.model.previewedVersionId !== null)
+		return $.evolve({ previewSectionView: localSectionView(update($.model.previewSectionView)) })
 	const { collapsed, expanded, tab, widget, ...rest } = pickDashboardControlParams($.props.search)
 	// The update may drop a key (an emptied list); only what it hands back is written.
 	const controls = { ...rest, ...update({ collapsed, expanded, tab, widget }) }

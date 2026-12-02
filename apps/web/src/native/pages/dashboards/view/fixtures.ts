@@ -22,6 +22,8 @@ import {
 	LiveOrgDashboardTags,
 	type LiveBoard,
 	ReadDashboardShares,
+	ReadDashboardVersions,
+	ReadDashboardVersionSnapshot,
 	ReadVariableOptions,
 } from "../../../queries/dashboard-view"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
@@ -29,7 +31,7 @@ import { ReadSessionGrants } from "../../../queries/session-grants"
 import { EDITOR, RESPONSES, VIEW_NOW, type ViewCase } from "../view-states"
 import type { ViewModel, ViewProps } from "./def"
 import { ReloadViewPage } from "./messages"
-import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
+import { ReadShareOrigin, RestoreBoardVersion, WriteBoardShare } from "./share-writes"
 import { seededViewPage } from "./ViewPage"
 import {
 	AddBoardWidget,
@@ -121,6 +123,9 @@ const fixtureData = (c: ViewCase) =>
 		ReloadViewPage.toLayer(() => Effect.void),
 		ReadShareOrigin.toLayer(() => Effect.never),
 		WriteBoardShare.toLayer(() => Effect.never),
+		RestoreBoardVersion.toLayer(() => Effect.never),
+		ReadDashboardVersions.toLayer(() => Effect.never),
+		ReadDashboardVersionSnapshot.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */

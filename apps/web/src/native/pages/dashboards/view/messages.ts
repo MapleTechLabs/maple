@@ -86,6 +86,13 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ClickedWidgetPreset: { presetId: Schema.String },
 	ClickedChartStyle: { chartId: Schema.String },
 	GotPickerChartMessage: { slot: Schema.String, message: Chart.Message },
+	ClickedCloseHistory: {},
+	ClickedVersion: { versionId: Schema.String },
+	ClickedCancelPreview: {},
+	ClickedRestoreVersion: {},
+	ClosedRestoreDialog: {},
+	ConfirmedRestore: {},
+	CompletedRestore: { versionNumber: Schema.Number, error: Schema.NullOr(Schema.String) },
 	CompletedLayoutWrite: { generation: Schema.Number, result: Schema.Result(WriteSync, Schema.String) },
 	/** Export JSON's download: `error` is why it could not be written. */
 	CompletedExport: { error: Schema.NullOr(Schema.String) },

@@ -11,7 +11,7 @@ import { AppRoute, hrefOf } from "../../../../route"
 import { pickDashboardControlParams, timeRangeParams } from "../../../../route/dashboard-controls"
 import type { DashboardSearch } from "../../../../route/search"
 import { Navigate, ShowToast } from "../../../app-requests"
-import { documentOf, type ViewDef, writeGateOf } from "./def"
+import { documentOf, shownDocumentOf, type ViewDef, writeGateOf } from "./def"
 import { isSameTimeRange, viewerTimeRangeOf } from "./plan"
 import * as Chart from "@maple/views/charts/chart"
 import {
@@ -27,6 +27,7 @@ import {
 } from "./writes"
 import { EditBoardSections, ExportBoard } from "./writes-more"
 import { openEmbed, openShare } from "./update-share"
+import { openHistory } from "./update-history"
 import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 
 type Impl = Parameters<typeof ViewDef.make>[0]
@@ -109,10 +110,19 @@ const moreAction = ($: $, value: string) => {
 			return isEditing && documentOf($.model, $.queries) !== null
 				? $.evolve({ isTagEditorOpen: true, tagEditorOpening: $.model.tagEditorOpening + 1 })
 				: $.model
+		case "history":
+			return openHistory($)
 		case "share":
 			return openShare($)
 		case "export":
-			return $.run(ExportBoard.make({ ...targetOf($), snapshot: null }))
+			// A preview still loading has no snapshot yet; exporting now would export the live board.
+			if ($.model.previewedVersionId !== null && shownDocumentOf($.model, $.queries) === null) return $.model
+			return $.run(
+				ExportBoard.make({
+					...targetOf($),
+					snapshot: $.model.previewedVersionId === null ? null : shownDocumentOf($.model, $.queries),
+				}),
+			)
 		default:
 			return $.model
 	}

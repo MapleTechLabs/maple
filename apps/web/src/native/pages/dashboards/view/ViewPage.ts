@@ -17,12 +17,15 @@ import {
 	LiveDashboardBoard,
 	LiveOrgDashboardTags,
 	ReadDashboardShares,
+	ReadDashboardVersions,
+	ReadDashboardVersionSnapshot,
 } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ReadVariableOptions } from "../../../queries/dashboard-view"
 import {
 	boardOf,
+	previewedOf,
 	breadcrumbLabelOf,
 	chartRuntimeOf,
 	entryModel,
@@ -35,8 +38,10 @@ import {
 } from "./def"
 import { ReadViewClock, ReloadViewPage, ViewMessage } from "./messages"
 import { ShareDialog } from "./view-share"
+import { HistoryPanel, PreviewBanner, type VersionsState } from "./view-history"
+import type { VersionRow } from "../../../../page/dashboards/view/history"
 import { WidgetPicker } from "./view-picker"
-import { ReadShareOrigin, WriteBoardShare } from "./share-writes"
+import { ReadShareOrigin, RestoreBoardVersion, WriteBoardShare } from "./share-writes"
 import { viewerTimeRangeOf, gateOf, planContextOf, slotOf, sparkGateOf, timeRangeOf, windowOf } from "./plan"
 import { VariableSelects } from "./view-variables"
 import { optionsByNameOf } from "../../../../page/dashboards/kit/variables"
@@ -104,7 +109,7 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 				isEdit: gate.isEditing,
 				grants: gate.grants,
 				sections: gate.isEditing ? (document.sections ?? []) : [],
-				isSharesLoaded: AsyncResult.isSuccess(queries.shares),
+				isSharesLoaded: AsyncResult.isSuccess(queries.shares) && model.previewedVersionId === null,
 				nowMs: model.nowMs,
 				timeZone: props.context.timeZone,
 				themeColors,
@@ -132,7 +137,13 @@ const Sections = <R>(
 ) => {
 	const { props, model, gate } = frame
 	const sections = document.sections ?? []
-	const sectionView = resolveSectionView(sections, document.widgets, props.search)
+	// A preview browses its groups locally, from the URL's other controls.
+	const { collapsed: _c, expanded: _e, tab: _t, widget: _w, ...controls } = props.search
+	const sectionView = resolveSectionView(
+		sections,
+		document.widgets,
+		model.previewedVersionId === null ? props.search : { ...controls, ...model.previewSectionView },
+	)
 	const isEditable = gate.isEditing && gridOf(ROOT_CONTAINER_KEY)?.tier.canonical === true
 	return Arr.map(sections, (section, index) => {
 		const activeTabId = sectionView.activeTabs.get(section.id) ?? section.tabs[0]?.id ?? section.id
@@ -166,6 +177,43 @@ const canvasOf = <R>(
 	gridAnnouncement: "",
 	sections: () => [],
 })
+
+const versionsStateOf = (queries: Queries): VersionsState =>
+	AsyncResult.matchWithError(queries.versions, {
+		onInitial: (): VersionsState => ({ _tag: "Loading" }),
+		onSuccess: ({ value }): VersionsState => ({ _tag: "Ready", versions: value }),
+		onError: (failure): VersionsState => ({ _tag: "Failed", failure }),
+		onDefect: (): VersionsState => ({ _tag: "Loading" }),
+	})
+
+/** A previewed version: its banner, then its snapshot through the sectioned canvas, read-only. */
+const Preview = (h: H, frame: Frame, version: VersionRow) => {
+	const { model, queries, gate } = frame
+	const clock = { nowMs: model.nowMs ?? 0, timeZone: frame.props.context.timeZone }
+	const canvas = (document: DashboardDocument) => {
+		const tile = tileOf(h, frame, document)
+		return DashboardCanvas(h, {
+			...canvasOf(frame, document, tile),
+			sections: (gridOf) => Sections(h, frame, document, gridOf, tile),
+		})
+	}
+	return h.div.children(
+		...PreviewBanner(h, {
+			version,
+			clock,
+			grants: gate.grants,
+			isRestoreBlocked: gate.isWriteBlocked,
+			isRestoreOpen: model.isRestoreOpen,
+			isRestoring: model.isRestoring,
+		}),
+		AsyncResult.matchWithError(queries.versionSnapshot, {
+			onInitial: () => ViewSkeleton(h),
+			onSuccess: ({ value }) => canvas(value),
+			onError: (failure) => ErrorState(h, { failure, title: "Couldn't load version snapshot" }),
+			onDefect: () => ViewSkeleton(h),
+		}),
+	)
+}
 
 const Board = (h: H, frame: Frame, document: DashboardDocument) => {
 	const isBlank = document.widgets.length === 0 && (document.sections?.length ?? 0) === 0
@@ -203,6 +251,7 @@ const view: Impl["view"] = (h, model) => {
 	const board = boardOf(model, queries)
 	const gate = writeGateOf(props, model, queries)
 	const frame: Frame = { props, model, queries, gate }
+	const previewed = previewedOf(model, queries)
 	const body =
 		board._tag === "Loading"
 			? [ViewSkeleton(h)]
@@ -222,10 +271,11 @@ const view: Impl["view"] = (h, model) => {
 							model.persistenceError !== null &&
 								PersistenceBanner(h, model.persistenceError, ViewMessage.ClickedRetryPersistence()),
 							board.isSnapshot && SnapshotBanner(h, ViewMessage.ClickedRetrySync()),
-							...Board(h, frame, board.document),
+								...(previewed === null ? Board(h, frame, board.document) : [Preview(h, frame, previewed)]),
 						]
 	const document = board._tag === "Ready" ? board.document : null
-	const isReadOnly = gate.isWriteBlocked
+	const isReadOnly = gate.isWriteBlocked || model.previewedVersionId !== null
+	const clock = { nowMs: model.nowMs ?? 0, timeZone: props.context.timeZone }
 	return h.div.class("contents").children(
 		DashboardPage(
 			h,
@@ -233,6 +283,12 @@ const view: Impl["view"] = (h, model) => {
 				? { width: "full" }
 				: {
 						width: "full",
+						...(model.isHistoryOpen
+							? {
+									rightPanel: HistoryPanel(h, versionsStateOf(queries), model.previewedVersionId, clock),
+									rightPanelWidth: "w-80",
+								}
+							: undefined),
 						titleContent: BoardTitle(h, {
 							name: document.name,
 							draft: model.titleDraft,
@@ -387,6 +443,9 @@ export const viewPageLayers = [
 	ReloadViewPage.layer,
 	ReadShareOrigin.layer,
 	WriteBoardShare.layer,
+	RestoreBoardVersion.layer,
+	ReadDashboardVersions.layer,
+	ReadDashboardVersionSnapshot.layer,
 ] as const
 
 export const ViewPage = ViewPageNoDeps.pipe(Component.provide([...viewPageLayers, ...appRequestsLayer]))

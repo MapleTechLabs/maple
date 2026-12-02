@@ -11,6 +11,7 @@ import { KeyedSchema } from "@maple/views/data/keyed"
 import { Schema } from "effect"
 import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
 import { Access } from "../../../../page/dashboards/view/share"
+import type { VersionRow } from "../../../../page/dashboards/view/history"
 import { AsyncResult } from "effect/reactivity"
 import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-tokens"
 import { DashboardSearch } from "../../../../route/search"
@@ -21,6 +22,8 @@ import {
 	LiveDashboardBoard,
 	LiveOrgDashboardTags,
 	ReadDashboardShares,
+	ReadDashboardVersions,
+	ReadDashboardVersionSnapshot,
 } from "../../../queries/dashboard-view"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ViewMessage } from "./messages"
@@ -100,6 +103,18 @@ export const ViewModel = Schema.Struct({
 	embedWidgetId: Schema.NullOr(Schema.String),
 	embedTab: Schema.Literals(["html", "react"]),
 	embedNowMs: Schema.Number,
+	/** The history panel; each opening reads the version list again. */
+	isHistoryOpen: Schema.Boolean,
+	versionsGeneration: Schema.Number,
+	/** The version the canvas previews, read-only, with its own local group state. */
+	previewedVersionId: Schema.NullOr(Schema.String),
+	previewSectionView: Schema.Struct({
+		collapsed: Schema.optionalKey(Schema.String),
+		expanded: Schema.optionalKey(Schema.String),
+		tab: Schema.optionalKey(Schema.String),
+	}),
+	isRestoreOpen: Schema.Boolean,
+	isRestoring: Schema.Boolean,
 })
 export type ViewModel = typeof ViewModel.Type
 
@@ -142,6 +157,12 @@ export const entryModel: ViewModel = {
 	embedWidgetId: null,
 	embedTab: "html",
 	embedNowMs: 0,
+	isHistoryOpen: false,
+	versionsGeneration: 0,
+	previewedVersionId: null,
+	previewSectionView: {},
+	isRestoreOpen: false,
+	isRestoring: false,
 }
 
 type Args = { readonly props: ViewProps; readonly model: ViewModel }
@@ -188,6 +209,18 @@ export const ViewDef = Html.component({
 		orgTags: {
 			query: LiveOrgDashboardTags,
 			args: ({ props, model }: Args) => (model.isTagEditorOpen ? { orgId: props.context.orgId } : undefined),
+		},
+		versions: {
+			query: ReadDashboardVersions,
+			args: ({ props, model }: Args) =>
+				model.isHistoryOpen ? { dashboardId: props.dashboardId, generation: model.versionsGeneration } : undefined,
+		},
+		versionSnapshot: {
+			query: ReadDashboardVersionSnapshot,
+			args: ({ props, model }: Args) =>
+				model.previewedVersionId === null
+					? undefined
+					: { dashboardId: props.dashboardId, versionId: model.previewedVersionId },
 		},
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: WIDGET_CHART_TOKENS }) },
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
@@ -269,6 +302,24 @@ export const writeGateOf = (props: ViewProps, model: ViewModel, queries: Queries
 		grants,
 		canEdit,
 		isWriteBlocked,
-		isEditing: props.search.mode === "edit" && canEdit && !isWriteBlocked,
+		isEditing: props.search.mode === "edit" && canEdit && !isWriteBlocked && model.previewedVersionId === null,
 	}
 }
+
+/** The version list, newest first, once read. */
+export const versionsOf = (queries: Queries): ReadonlyArray<VersionRow> =>
+	AsyncResult.isSuccess(queries.versions) ? queries.versions.value : []
+
+/** The previewed version's row, while one is previewed. */
+export const previewedOf = (model: ViewModel, queries: Queries): VersionRow | null =>
+	model.previewedVersionId === null
+		? null
+		: (versionsOf(queries).find((row) => row.id === model.previewedVersionId) ?? null)
+
+/** What the canvas draws: a previewed version's snapshot once read, else the live board. */
+export const shownDocumentOf = (model: ViewModel, queries: Queries): DashboardDocument | null =>
+	model.previewedVersionId === null
+		? documentOf(model, queries)
+		: AsyncResult.isSuccess(queries.versionSnapshot)
+			? queries.versionSnapshot.value
+			: null

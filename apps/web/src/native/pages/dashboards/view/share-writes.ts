@@ -1,7 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The view's share link writes, and the page origin the links are built on. */
-import { DashboardId } from "@maple/domain/http"
+import { DashboardId, DashboardVersionId } from "@maple/domain/http"
+import { errorMessageOf } from "../../../../page/dashboards/kit/store"
 import { Command } from "@effect/ui"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Clock, DateTime, Effect, Schema } from "effect"
@@ -75,6 +76,33 @@ export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboa
 						Effect.match({
 							onFailure: (error) => ViewMessage.CompletedShareWrite({ error: displayError(error).message }),
 							onSuccess: () => ViewMessage.CompletedShareWrite({ error: null }),
+						}),
+					),
+		),
+	)
+}
+
+const decodeVersionId = Schema.decodeUnknownEffect(DashboardVersionId)
+
+/** Restores a version: the server cuts a new version from it, which the live board echoes. */
+export class RestoreBoardVersion extends Command.Service<RestoreBoardVersion>()("dashboard-view/RestoreVersion", {
+	args: { dashboardId: Schema.String, versionId: Schema.String, versionNumber: Schema.Number },
+	success: ViewMessage,
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.service(MapleApiV2Client),
+			(client) =>
+				({ dashboardId, versionId, versionNumber }) =>
+					Effect.gen(function* () {
+						const id = yield* decodeDashboardId(dashboardId)
+						const version_id = yield* decodeVersionId(versionId)
+						yield* client.dashboards.restoreVersion({ params: { id, version_id } })
+					}).pipe(
+						Effect.match({
+							onFailure: (error) =>
+								ViewMessage.CompletedRestore({ versionNumber, error: errorMessageOf(error) }),
+							onSuccess: () => ViewMessage.CompletedRestore({ versionNumber, error: null }),
 						}),
 					),
 		),

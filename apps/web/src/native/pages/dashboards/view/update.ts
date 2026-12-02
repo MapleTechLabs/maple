@@ -5,6 +5,7 @@ import { ReconnectOrgCollections } from "../../../app-requests"
 import { type TileSlot, type ViewDef, type ViewModel } from "./def"
 import { CompleteViewReloadSpin, ReadViewClock, ReloadViewPage } from "./messages"
 import { slotOf } from "./plan"
+import { historyUpdate } from "./update-history"
 import { sectionUpdate } from "./update-sections"
 import { shareUpdate } from "./update-share"
 import { variableUpdate } from "./update-variables"
@@ -60,6 +61,7 @@ export const update: Impl["update"] = {
 	...sectionUpdate,
 	...shareUpdate,
 	...pickerUpdate,
+	...historyUpdate,
 	// The variables manager arrives with its slice.
 	ClickedManageVariables: ($) => $.model,
 	// The layout commit arrives with its slice.
