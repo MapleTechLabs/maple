@@ -36,7 +36,7 @@ export const givenHub = (options: HubGiven) =>
 			...hubFixtureProps("org_scene", { statuses: options.statuses, grants: Policy.allPermissions }),
 			search: options.integration === undefined ? {} : { integration: options.integration },
 		})
-		s.given({ filter: options.filter ?? "all", ...initDetail() })
+		s.given({ filter: options.filter ?? "all", hasReadSearch: true, ...initDetail() })
 		s.loaded("clock", INTEGRATIONS_NOW)
 		s.loaded("grants", options.grants ?? Policy.allPermissions)
 		s.loaded("dataSourcesFlag", options.hasDataSources ?? true)

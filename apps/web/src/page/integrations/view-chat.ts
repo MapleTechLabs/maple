@@ -6,6 +6,7 @@ import { emptyMessage } from "@maple/views/ui/empty"
 import { item, itemActions, itemContent, itemDescription, itemTitle } from "@maple/views/ui/item"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { manifestGlyph } from "@maple/views/ui/manifest-glyph"
+import { IDENTITY_ROW_CLASS } from "../../native/pages/integrations/providers/chat-view"
 import { ChatMessage } from "./chat"
 import { Message } from "./message"
 import type { Model } from "./model"
@@ -21,7 +22,7 @@ export const identityRow = (
 	identity: V2ChatConnector["identity"],
 ): Html => {
 	const shown = identity === undefined ? undefined : (identity.display_name ?? identity.external_user_id)
-	return item(h, { variant: "card", className: "gap-3 px-4 py-3" }, [
+	return item(h, { variant: "card", className: IDENTITY_ROW_CLASS }, [
 		itemContent(
 			h,
 			[

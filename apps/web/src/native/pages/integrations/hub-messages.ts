@@ -73,6 +73,11 @@ export const IntegrationsHubMessage = UiSchema.TaggedEnum({
 		title: Schema.String,
 		description: Schema.String,
 	},
+	/**
+	 * The search as the page holds it, once at mount and on each change: a chat OAuth return's params
+	 * (`?chat=` / `?chat_identity=`) toast, then go. `href` is empty without them.
+	 */
+	ReadChatCallback: { href: Schema.String },
 })
 export type IntegrationsHubMessage = typeof IntegrationsHubMessage.Type
 
