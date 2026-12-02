@@ -25,7 +25,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { ParsedMarkdown } from "../../../../page/kit/markdown"
-import { bucketOf, countByBucket, sectionsOf } from "../../../../page/security/kit/findings"
+import { bucketOf, countByBucket, sectionsOf } from "../kit/findings"
 import {
 	FINDING_STATUS_LABEL,
 	gateOf,

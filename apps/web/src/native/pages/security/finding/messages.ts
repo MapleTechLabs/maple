@@ -11,7 +11,7 @@ import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
-import { updateFindingStatus } from "../../../../page/security/kit/api"
+import { updateFindingStatus } from "../kit/api"
 import { MapleAiClient } from "../../../../platform/api-clients"
 import { SecurityFindingsTag, SecurityTargetsTag } from "../../../queries/security-code"
 

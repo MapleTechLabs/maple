@@ -22,7 +22,7 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { isUnverified } from "../../../../page/security/kit/findings"
+import { isUnverified } from "../kit/findings"
 import {
 	formatElapsed,
 	formatUsd,
@@ -32,7 +32,7 @@ import {
 	RUN_KIND_LABEL,
 	runTotalUsd,
 } from "../../../../page/security/kit/format"
-import { stopSummaryOf } from "../../../../page/security/kit/outcome"
+import { stopSummaryOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { GateState, RepositoryName, RunStatusBadge } from "../kit/CodeParts"

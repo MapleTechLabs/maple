@@ -1,3 +1,9 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * Pure readings of All findings (Effect UI), as `page/security/findings/derive`: the URL's filters
+ * as a request, the page's state, and the words and links each row shows.
+ */
 import {
 	AlertDestinationId,
 	DEFAULT_SECURITY_DUE_DAYS,
@@ -11,19 +17,21 @@ import {
 	type SecurityFindingSourceSummary,
 	type SecurityFindingStatus,
 	type SecurityFindingsListRequest,
+	type SecurityFindingsListResponse,
 	SecuritySeverityFloor,
 } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
 import { SECURITY_AREAS, type SecurityArea, SecurityAreaLiteral } from "@maple/domain/mcp-outputs"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { dueOf, isOverdue } from "@maple/domain/security-finding-due"
 import { Array as Arr, DateTime, Option, Schema, String as Str } from "effect"
-import { AsyncData } from "foldkit"
-import { AppRoute, hrefOf } from "../../../route"
-import type { DueSeverity, FindingsPage, Model, PolicyDraft, Search } from "./model"
+import { AsyncResult } from "effect/reactivity"
+import { AppRoute, hrefOf } from "../../../../route"
+import type { SecurityAllFindingsSearch } from "../../../../route/search"
+import type { DueSeverity, FindingsModel, PolicyDraft } from "./messages"
 
-// Pure readings of All findings: the URL's filters as a request, the page's state, and the words
-// and links each row shows.
+type Search = SecurityAllFindingsSearch
+type FindingsPage = SecurityFindingsListResponse
 
 const isSource = Schema.is(SecurityAreaLiteral)
 const isSeverity = Schema.is(SecuritySeverityFloor)
@@ -129,32 +137,8 @@ export const linkHref = (entry: SecurityFindingEntry): string => {
 }
 
 /** A finding's key on the page: keys are unique per source. */
-export const rowKeyOf = (entry: SecurityFindingEntry): string => `${entry.source}:${entry.findingKey}`
-
-export const findingsOf = (
-	model: Pick<Model, "firstPage" | "laterPages">,
-): ReadonlyArray<SecurityFindingEntry> | null =>
-	AsyncData.matchData(model.firstPage.data, {
-		onEmpty: () => null,
-		onFailure: () => null,
-		onData: (first) =>
-			Arr.dedupeWith(
-				[...first.findings, ...Arr.flatMap(model.laterPages.pages, (page) => page.findings)],
-				(a, b) => rowKeyOf(a) === rowKeyOf(b),
-			),
-	})
-
-/** Where the next page starts; null on the last page. */
-export const nextOffsetOf = (model: Pick<Model, "firstPage" | "laterPages">): number | null =>
-	Option.match(Arr.last(model.laterPages.pages), {
-		onNone: () =>
-			AsyncData.matchData(model.firstPage.data, {
-				onEmpty: () => null,
-				onFailure: () => null,
-				onData: (page) => page.nextOffset,
-			}),
-		onSome: (page) => page.nextOffset,
-	})
+export const rowKeyOf = (entry: Pick<SecurityFindingEntry, "source" | "findingKey">): string =>
+	`${entry.source}:${entry.findingKey}`
 
 export type Screen =
 	| Readonly<{ _tag: "Loading" }>
@@ -163,16 +147,26 @@ export type Screen =
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
 	| Readonly<{ _tag: "Loaded"; page: FindingsPage }>
 
-export const screenOf = (model: Pick<Model, "firstPage">): Screen =>
-	AsyncData.matchData(model.firstPage.data, {
-		onEmpty: (): Screen => ({ _tag: "Loading" }),
-		onFailure: (failure): Screen =>
-			failure.code === "security_findings_forbidden"
-				? { _tag: "Forbidden" }
-				: failure.code === "security_posture_disabled"
-					? { _tag: "Disabled" }
-					: { _tag: "Failed", failure },
-		onData: (page): Screen => ({ _tag: "Loaded", page }),
+const screenOfFailure = (failure: LoadFailure): Screen =>
+	failure.code === "security_findings_forbidden"
+		? { _tag: "Forbidden" }
+		: failure.code === "security_posture_disabled"
+			? { _tag: "Disabled" }
+			: { _tag: "Failed", failure }
+
+/** The page's whole-screen state from the list's first page. */
+export const screenOf = <A extends Readonly<{ pages: ReadonlyArray<FindingsPage> }>>(
+	list: AsyncResult.AsyncResult<A, LoadFailure>,
+): Screen =>
+	AsyncResult.matchWithError(list, {
+		onInitial: (): Screen => ({ _tag: "Loading" }),
+		onError: screenOfFailure,
+		onDefect: (defect) => screenOfFailure(toLoadFailure(defect)),
+		onSuccess: ({ value }): Screen =>
+			Option.match(Arr.head(value.pages), {
+				onNone: (): Screen => ({ _tag: "Loading" }),
+				onSome: (page): Screen => ({ _tag: "Loaded", page }),
+			}),
 	})
 
 /** Sources that have nothing to read yet: not enabled for the org, or nothing connected. */
@@ -211,8 +205,8 @@ export const sourceNames = (sources: ReadonlyArray<SecurityFindingSourceSummary>
 
 /** A row's issue: the list's, under this page's own creates and unlinks. */
 export const rowTicketOf = (
-	entry: SecurityFindingEntry,
-	model: Pick<Model, "tickets">,
+	entry: Pick<SecurityFindingEntry, "source" | "findingKey" | "ticket">,
+	model: Pick<FindingsModel, "tickets">,
 ): SecurityFindingEntry["ticket"] => {
 	const local = model.tickets[rowKeyOf(entry)]
 	return local === undefined ? entry.ticket : local
@@ -221,13 +215,15 @@ export const rowTicketOf = (
 /** A row's owner, due date and overdue flag: the list's, under this page's own writes. */
 export const triageOf = (
 	entry: SecurityFindingEntry,
-	model: Pick<Model, "overrides" | "policy" | "nowMs">,
+	model: Pick<FindingsModel, "overrides">,
+	policy: SecurityFindingPolicy | null,
+	nowMs: number,
 ): Readonly<{ owner: SecurityFindingEntry["owner"]; due: SecurityFindingDue | null; overdue: boolean }> => {
 	const override = model.overrides[rowKeyOf(entry)]
 	if (override === undefined) return { owner: entry.owner, due: entry.due, overdue: entry.overdue }
-	const days = model.policy?.dueDays ?? DEFAULT_SECURITY_DUE_DAYS
+	const days = policy?.dueDays ?? DEFAULT_SECURITY_DUE_DAYS
 	const due = dueOf(entry, override.dueAt, days)
-	return { owner: override.owner, due, overdue: isOverdue(entry.status, due, model.nowMs) }
+	return { owner: override.owner, due, overdue: isOverdue(entry.status, due, nowMs) }
 }
 
 /** A member's name, else their email; "Former member" only once the member list has loaded. */

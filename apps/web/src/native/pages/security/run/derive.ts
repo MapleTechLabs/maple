@@ -10,7 +10,7 @@ import type {
 import type { Tone } from "@maple/ui/lib/tone"
 import { Array as Arr, Option } from "effect"
 import { isLive } from "../../../../page/security/kit/format"
-import { eventLineOf, matchesEventFilter } from "../../../../page/security/kit/outcome"
+import { eventLineOf, matchesEventFilter } from "../kit/outcome"
 import type { EventFilter, RunModel, UnitFilter } from "./messages"
 
 /** The log narrowed by the events panel's chip. */

@@ -1,18 +1,25 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** What the repository scan pages read off their queries and Model, as `page/security/repo-scan/derive`. */
 import {
 	REPO_SCAN_FINDING_REASON_MAX_LENGTH,
+	type RepoScanFindingsResponse,
 	type RepoScanFindingView,
+	type RepoScanRepositoriesResponse,
 	type RepoScanRepository,
 	type RepoScanSummary,
 	type VcsRepositoryId,
 } from "@maple/domain/http"
-import type { RepoScanFindingKind, RepoScanSeverity } from "@maple/domain/repo-scan"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Duration, Option, String as Str } from "effect"
-import { AsyncData } from "foldkit"
-import type { Model, PendingScan, StatusFilter } from "./model"
-import { StatusFilter as StatusFilterSchema } from "./model"
-
-// What the tabs read off their model: the page's state, the filtered rows, pending scans.
+import { AsyncResult } from "effect/reactivity"
+import {
+	type PendingScan,
+	type RepoScanModel,
+	type StatusFilter,
+	StatusFilter as StatusFilterSchema,
+} from "./messages"
 
 export const STATUS_FILTERS: ReadonlyArray<StatusFilter> = StatusFilterSchema.literals
 
@@ -36,12 +43,33 @@ export const PAGE_ROWS = 100
 
 export const ALL_REPOSITORIES = "all"
 
-export const repositoriesOf = (model: Model): ReadonlyArray<RepoScanRepository> =>
-	Option.getOrNull(AsyncData.getData(model.repositories.data))?.repositories ?? []
+type Slot<A> = AsyncResult.AsyncResult<A, LoadFailure>
+
+/** What the page reads: the org's rollout, its kind and the two queries. */
+export type RepoScanData = Readonly<{
+	kind: RepoScanFindingKind
+	/** The org is in the `securityPosture` rollout; without it nothing is read. */
+	isEnabled: boolean
+	repositories: Slot<RepoScanRepositoriesResponse>
+	findings: Slot<RepoScanFindingsResponse>
+}>
+
+const valueOf = <A>(slot: Slot<A>): A | null => (AsyncResult.isSuccess(slot) ? slot.value : null)
+
+const failureOf = <A>(slot: Slot<A>): LoadFailure | null =>
+	AsyncResult.matchWithError(slot, {
+		onInitial: () => null,
+		onSuccess: () => null,
+		onError: (error): LoadFailure | null => error,
+		onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
+	})
+
+export const repositoriesOf = (data: RepoScanData): ReadonlyArray<RepoScanRepository> =>
+	valueOf(data.repositories)?.repositories ?? []
 
 /** False on a deployment without the repository sandbox: nothing is scanned and Scan now is hidden. */
-export const scanAvailableOf = (model: Model): boolean =>
-	Option.getOrNull(AsyncData.getData(model.repositories.data))?.scanAvailable ?? true
+export const scanAvailableOf = (data: RepoScanData): boolean =>
+	valueOf(data.repositories)?.scanAvailable ?? true
 
 /**
  * How much history a secret scan read, for the scan line. Null for a misconfiguration page or a
@@ -75,8 +103,8 @@ export const secretCoverageOf = (
 	}
 }
 
-export const allFindingsOf = (model: Model): ReadonlyArray<RepoScanFindingView> =>
-	Option.getOrNull(AsyncData.getData(model.findings.data))?.findings ?? []
+export const allFindingsOf = (data: RepoScanData): ReadonlyArray<RepoScanFindingView> =>
+	valueOf(data.findings)?.findings ?? []
 
 export type PageState =
 	| Readonly<{ _tag: "Disabled" }>
@@ -89,34 +117,28 @@ export type PageState =
 			findings: ReadonlyArray<RepoScanFindingView>
 	  }>
 
-const failureOf = <A>(data: AsyncData.AsyncData<A, LoadFailure>): LoadFailure | null =>
-	AsyncData.isFailure(data) ? Option.getOrNull(AsyncData.getError(data)) : null
-
-/** Either read failing fails the tab; it shows once both are in. */
-export const pageStateOf = (model: Model): PageState => {
-	if (!model.isEnabled) return { _tag: "Disabled" }
-	const failure = failureOf(model.repositories.data) ?? failureOf(model.findings.data)
+/** Either read failing fails the page; it shows once both are in. */
+export const pageStateOf = (data: RepoScanData): PageState => {
+	if (!data.isEnabled) return { _tag: "Disabled" }
+	const failure = failureOf(data.repositories) ?? failureOf(data.findings)
 	if (failure !== null) return { _tag: "Failed", failure }
-	const repositories = Option.getOrNull(AsyncData.getData(model.repositories.data))
-	const findings = Option.getOrNull(AsyncData.getData(model.findings.data))
+	const repositories = valueOf(data.repositories)
+	const findings = valueOf(data.findings)
 	if (repositories === null || findings === null) return { _tag: "Loading" }
 	if (repositories.repositories.length === 0) return { _tag: "NotConnected" }
 	return { _tag: "Ready", repositories: repositories.repositories, findings: findings.findings }
 }
 
-export const statusFilterOf = (model: Model): StatusFilter =>
+export const statusFilterOf = (model: RepoScanModel): StatusFilter =>
 	Option.getOrElse(
-		Arr.findFirst(STATUS_FILTERS, (status) => status === model.statusSelect.value),
+		Arr.findFirst(STATUS_FILTERS, (status) => status === model.status),
 		(): StatusFilter => "open",
 	)
 
-export const repositoryFilterOf = (model: Model): VcsRepositoryId | null =>
+export const repositoryFilterOf = (data: RepoScanData, model: RepoScanModel): VcsRepositoryId | null =>
 	Option.getOrNull(
 		Option.map(
-			Arr.findFirst(
-				repositoriesOf(model),
-				(repository) => repository.id === model.repositorySelect.value,
-			),
+			Arr.findFirst(repositoriesOf(data), (repository) => repository.id === model.repository),
 			(repository) => repository.id,
 		),
 	)
@@ -137,17 +159,8 @@ export const filteredFindings = (
 export const openCountOf = (repository: RepoScanRepository, kind: RepoScanFindingKind): number =>
 	kind === "secret" ? repository.openSecrets : repository.openMisconfigurations
 
-export type SeverityCounts = Readonly<Record<RepoScanSeverity, number>>
-
-export const openSeverityCounts = (findings: ReadonlyArray<RepoScanFindingView>): SeverityCounts =>
-	Arr.reduce<RepoScanFindingView, SeverityCounts>(
-		Arr.filter(findings, (finding) => finding.status === "open"),
-		{ critical: 0, high: 0, medium: 0, low: 0, unknown: 0 },
-		(counts, finding) => ({ ...counts, [finding.severity]: counts[finding.severity] + 1 }),
-	)
-
-export const isScanPending = (model: Model, repositoryId: VcsRepositoryId): boolean =>
-	model.requestingScans.includes(repositoryId) ||
+export const isScanPending = (model: RepoScanModel, repositoryId: VcsRepositoryId): boolean =>
+	Arr.contains(model.requestingScans, repositoryId) ||
 	Arr.some(model.pendingScans, (pending) => pending.repositoryId === repositoryId)
 
 const isSettled = (pending: PendingScan, repositories: ReadonlyArray<RepoScanRepository>): boolean =>
@@ -172,10 +185,21 @@ export const unexpiredScans = (
 ): ReadonlyArray<PendingScan> =>
 	Arr.filter(pendingScans, (scan) => nowMs - scan.requestedAtMs < Duration.toMillis(SCAN_POLL_LIMIT))
 
-export const selectedFindingOf = (model: Model): RepoScanFindingView | null =>
+/** Each repository's latest scan, as one key: it changes whenever a scan starts or settles. */
+export const scansKeyOf = (data: RepoScanData): string =>
+	Arr.join(
+		Arr.map(
+			repositoriesOf(data),
+			(repository) =>
+				`${repository.id}:${repository.latestScan?.id ?? ""}:${repository.latestScan?.status ?? ""}`,
+		),
+		",",
+	)
+
+export const selectedFindingOf = (data: RepoScanData, model: RepoScanModel): RepoScanFindingView | null =>
 	model.selectedId === null
 		? null
-		: Option.getOrNull(Arr.findFirst(allFindingsOf(model), (finding) => finding.id === model.selectedId))
+		: Option.getOrNull(Arr.findFirst(allFindingsOf(data), (finding) => finding.id === model.selectedId))
 
 export const reasonErrorOf = (reason: string): string | null =>
 	Str.trim(reason) === ""

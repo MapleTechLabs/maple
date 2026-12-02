@@ -4,7 +4,7 @@ import {
 	ORG_NO_AI_CREDITS,
 	ORG_SPEND_LIMIT_REACHED,
 } from "@maple/domain/security-audit"
-import { incompleteReasonLabel } from "./format"
+import { incompleteReasonLabel } from "../../../../page/security/kit/format"
 import { Array as Arr, String as Str, Option } from "effect"
 
 // What a run found and why it stopped, in the words a person reads: stop reasons, leads, unit

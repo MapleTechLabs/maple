@@ -1,44 +1,41 @@
-import { Array as Arr, Clock, Effect } from "effect"
-import { Command } from "foldkit"
-import { breadcrumbsOf } from "../../page/security/kit/layout"
-import { Message, Model } from "../../page/security/repo-scan/model"
-import * as RepoScan from "../../page/security/repo-scan/update"
-import { view } from "../../page/security/repo-scan/view"
-import { context, isLocalCommand } from "../security-lab/scenarios"
-import { defineShellLab } from "../shell-lab"
-import { Flags, isKind, isState, labInit, param } from "../security-lab/repo-scan-states"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Array as Arr, String as Str } from "effect"
+import { defineNativePage } from "../../native/island"
+import { iacPageSpec, secretsPageSpec } from "../../native/pages/security/repo-scan"
+import {
+	REPO_SCAN_FIXTURES,
+	repoScanFixture,
+	repoScanFixtureProps,
+	repoScanIslandFixturePage,
+} from "../../native/pages/security/repo-scan/fixtures"
+import { AppRoute } from "../../route"
+import { nativeShellLab } from "../native-shell-lab"
+import { securityLabEnvelope, stateNamed } from "../security-lab/native"
 
-export const lab = defineShellLab("Security repository scans", {
-	Model,
-	Message,
-	Flags,
-	flags: Effect.all({
-		nowMs: Clock.currentTimeMillis,
-		state: Effect.sync(() => {
-			const state = param("state")
-			return isState(state) ? state : "populated"
-		}),
-		kind: Effect.sync(() => {
-			const kind = param("kind")
-			return isKind(kind) ? kind : "secret"
-		}),
-	}),
-	init: labInit,
-	update: (model, message) => {
-		const next = RepoScan.update(model, message, context)
-		return {
-			model: next.model,
-			commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) => child),
-		}
+// `/lab/security-repo-scan?item=<kind>-<state>`: the Secrets and Infrastructure as code pages
+// (Effect UI) in the real shell, over the answers their parity baselines are drawn from. The
+// fixtures' clock is pinned to their own time, so relative times read as the baselines do.
+
+const ITEMS = Arr.map(REPO_SCAN_FIXTURES, ([name]) => name)
+const [FIRST = "secret-populated", ...REST] = ITEMS
+
+const isSecret = (item: string) => Str.startsWith("secret-")(item)
+
+export const lab = nativeShellLab("Security repository scans", {
+	path: "/lab/security-repo-scan",
+	items: [FIRST, ...REST],
+	route: (item) => (isSecret(item) ? AppRoute.SecuritySecrets() : AppRoute.SecurityIac()),
+	orgId: "org_lab",
+	page: (item) => {
+		const fixture = stateNamed(REPO_SCAN_FIXTURES, item, repoScanFixture("secret", "populated"))
+		// One lab page for both routes: the fixture's kind decides which the page draws.
+		return defineNativePage("SecuritySecrets", repoScanIslandFixturePage(fixture), {
+			routes: ["SecuritySecrets", "SecurityIac"],
+			key: () => `security-repo-scan-${item}`,
+			propsSchema: secretsPageSpec.propsSchema,
+			breadcrumbs: (isSecret(item) ? secretsPageSpec : iacPageSpec).breadcrumbs,
+			props: (_route, envelope) => repoScanFixtureProps(securityLabEnvelope(envelope), fixture),
+		})
 	},
-	view: (model, h) =>
-		h.submodel({
-			slotId: "security-repo-scan-lab",
-			model,
-			view,
-			viewInputs: { context: { ...context, hasSecurityPosture: model.isEnabled } },
-			toParentMessage: (message) => message,
-		}),
-	currentPath: (model) => (model.kind === "secret" ? "/security/secrets" : "/security/iac"),
-	breadcrumbs: (model) => breadcrumbsOf(model.kind === "secret" ? "secrets" : "iac"),
 })
