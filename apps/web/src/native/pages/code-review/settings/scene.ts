@@ -5,7 +5,7 @@ import { GithubPrReviewSettingsResponse, type GithubIntegrationStatus } from "@m
 import type * as Policy from "@maple/domain/policy"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
-import { Effect, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { ORG } from "../fixture-data"
 import { ENTRY_MODEL, type SettingsModel } from "./def"
 import { settingsFixtureProps } from "./fixtures"
@@ -31,15 +31,11 @@ export type Given = Readonly<{
 	settings?: GithubPrReviewSettingsResponse | undefined
 }>
 
-const seed = <S extends { given: (model: SettingsModel, results: object) => unknown }>(s: S, options: Given) => {
-	s.given({ ...ENTRY_MODEL, ...options.model }, {})
-	return s
-}
-
 /** The page headless, every read answered. */
 export const story = (options: Given = {}) =>
 	Effect.gen(function* () {
-		const s = seed(yield* Story.make(SettingsPageNoDeps, settingsFixtureProps(ORG)), options)
+		const s = yield* Story.make(SettingsPageNoDeps, settingsFixtureProps(ORG))
+		s.given({ ...ENTRY_MODEL, ...options.model }, {})
 		s.loaded("settings", options.settings ?? SAVED)
 		s.loaded("github", options.status ?? STATUS)
 		s.loaded("grants", options.grants ?? null)
@@ -51,7 +47,8 @@ export const story = (options: Given = {}) =>
 /** The page drawn, every read answered. */
 export const given = (options: Given = {}) =>
 	Effect.gen(function* () {
-		const s = seed(yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps(ORG)), options)
+		const s = yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps(ORG))
+		s.given({ ...ENTRY_MODEL, ...options.model }, {})
 		s.loaded("settings", options.settings ?? SAVED)
 		s.loaded("github", options.status ?? STATUS)
 		s.loaded("grants", options.grants ?? null)
@@ -62,6 +59,14 @@ export const given = (options: Given = {}) =>
 
 /** The args of the pending command named `name`, in the order they were asked for. */
 export const argsOf = (
-	s: { readonly pending: ReadonlyArray<{ readonly command: { readonly name: string; readonly args: unknown } }> },
+	s: {
+		readonly pending: ReadonlyArray<{
+			readonly command: { readonly name: string; readonly args: unknown }
+		}>
+	},
 	name: string,
-) => s.pending.filter((entry) => entry.command.name === name).map((entry) => entry.command.args)
+) =>
+	Arr.map(
+		Arr.filter(s.pending, (entry) => entry.command.name === name),
+		(entry) => entry.command.args,
+	)

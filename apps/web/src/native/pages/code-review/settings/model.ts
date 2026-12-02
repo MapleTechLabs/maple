@@ -80,7 +80,9 @@ export const currentModel = (settings: PrReviewOrgSettings) =>
 		: DEFAULT_MODEL
 
 /** The installation's active repositories, as the server has them. */
-export const activeRepositories = (status: GithubIntegrationStatus | null): ReadonlyArray<GithubRepoSummary> =>
+export const activeRepositories = (
+	status: GithubIntegrationStatus | null,
+): ReadonlyArray<GithubRepoSummary> =>
 	status === null ? [] : Arr.filter(status.repositories, (repo) => repo.status === "active")
 
 export const statusOf = (queries: Pick<Reads, "github">): GithubIntegrationStatus | null =>
@@ -91,7 +93,10 @@ export const isRepoEnabled = (model: SettingsModel, repo: GithubRepoSummary): bo
 	model.optimistic[repo.id]?.isEnabled ?? repo.prReviewEnabled
 
 /** The server's `prReviewEnabled` for a repository. */
-export const serverValueOf = (status: GithubIntegrationStatus | null, repositoryId: string): boolean | undefined =>
+export const serverValueOf = (
+	status: GithubIntegrationStatus | null,
+	repositoryId: string,
+): boolean | undefined =>
 	Option.getOrUndefined(
 		Option.map(
 			Arr.findFirst(status?.repositories ?? [], (repo) => repo.id === repositoryId),
@@ -121,7 +126,10 @@ export const enqueueSave = (
 		: {
 				model: {
 					...next,
-					queuedSaves: [...Arr.filter(model.queuedSaves, (queued) => queued.purpose !== purpose), { purpose, label }],
+					queuedSaves: [
+						...Arr.filter(model.queuedSaves, (queued) => queued.purpose !== purpose),
+						{ purpose, label },
+					],
 				},
 				send: null,
 			}

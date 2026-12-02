@@ -1,11 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/settings`: props, Model, messages and reads. */
-import {
-	GithubIntegrationStatus,
-	PrReviewOrgSettings,
-	VcsRepositoryId,
-} from "@maple/domain/http"
+import { GithubIntegrationStatus, PrReviewOrgSettings, VcsRepositoryId } from "@maple/domain/http"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
@@ -44,7 +40,10 @@ export const SettingsModel = Schema.Struct({
 	 * A repository row's optimistic switch and the server value it was flipped from: a fresh server
 	 * value wins, an unchanged one keeps the switch where the user put it.
 	 */
-	optimistic: Schema.Record(Schema.String, Schema.Struct({ isEnabled: Schema.Boolean, server: Schema.Boolean })),
+	optimistic: Schema.Record(
+		Schema.String,
+		Schema.Struct({ isEnabled: Schema.Boolean, server: Schema.Boolean }),
+	),
 	busy: Schema.Array(Schema.String),
 	isDialogOpen: Schema.Boolean,
 	configuring: Schema.NullOr(VcsRepositoryId),
@@ -106,7 +105,8 @@ export const SettingsDef = Html.component({
 		settings: {
 			query: GetPrReviewSettings,
 			args: ({ props }) => ({ orgId: props.context.orgId }),
-			onChange: (result) => (AsyncResult.isSuccess(result) ? SettingsMessage.ArrivedSettings() : undefined),
+			onChange: (result) =>
+				AsyncResult.isSuccess(result) ? SettingsMessage.ArrivedSettings() : undefined,
 		},
 		// The repositories are read once the settings are in.
 		github: {
@@ -114,7 +114,9 @@ export const SettingsDef = Html.component({
 			args: ({ props, queries }) =>
 				AsyncResult.isSuccess(queries.settings) ? { orgId: props.context.orgId } : undefined,
 			onChange: (result) =>
-				AsyncResult.isSuccess(result) ? SettingsMessage.ArrivedStatus({ status: result.value }) : undefined,
+				AsyncResult.isSuccess(result)
+					? SettingsMessage.ArrivedStatus({ status: result.value })
+					: undefined,
 		},
 		repoConfig: {
 			query: GetPrReviewConfig,

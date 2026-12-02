@@ -64,7 +64,10 @@ export const ModelRow = <M>(h: Html.H<M>, control: View.Content<M>) =>
 	})
 
 export const NotConnected = <M>(h: Html.H<M>, isConnected: boolean) =>
-	EmptyMessage(h, { dashed: true, className: "flex flex-col items-start gap-3 px-5 py-6 text-left" }).children(
+	EmptyMessage(h, {
+		dashed: true,
+		className: "flex flex-col items-start gap-3 px-5 py-6 text-left",
+	}).children(
 		HStack(h, { gap: "2", align: "center", className: "text-sm font-medium text-foreground" }).children(
 			Icon(h, "GithubIcon", { size: 16 }),
 			isConnected ? "No repositories yet" : "Connect GitHub to review pull requests",

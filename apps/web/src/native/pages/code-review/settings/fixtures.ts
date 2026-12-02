@@ -66,7 +66,8 @@ export const settingsFixtureProps = (orgId: string) => ({
 
 /** The Model the answers' steps leave: edits, saves in flight, a switch, the open dialog. */
 export const settingsSeed = (answers: SettingsAnswers): SettingsModel => {
-	const settings = answers.settings !== undefined && "ok" in answers.settings ? answers.settings.ok.settings : null
+	const settings =
+		answers.settings !== undefined && "ok" in answers.settings ? answers.settings.ok.settings : null
 	const status = answers.github !== undefined && "ok" in answers.github ? answers.github.ok : null
 	const repositories = activeRepositories(status)
 	const config = settings?.defaults ?? EMPTY_CONFIG
@@ -77,7 +78,8 @@ export const settingsSeed = (answers: SettingsAnswers): SettingsModel => {
 	return {
 		...ENTRY_MODEL,
 		isSavingModel: answers.isSavingModel === true,
-		savingSettings: answers.isSavingModel === true ? "model" : answers.defaultsSave === "saving" ? "defaults" : null,
+		savingSettings:
+			answers.isSavingModel === true ? "model" : answers.defaultsSave === "saving" ? "defaults" : null,
 		defaultsForm: {
 			...initRulesForm(DEFAULTS_FORM_ID, "organization"),
 			edited,
@@ -92,11 +94,14 @@ export const settingsSeed = (answers: SettingsAnswers): SettingsModel => {
 			pinned: null,
 		},
 		optimistic:
-			busy === undefined ? {} : { [busy.id]: { isEnabled: !busy.prReviewEnabled, server: busy.prReviewEnabled } },
+			busy === undefined
+				? {}
+				: { [busy.id]: { isEnabled: !busy.prReviewEnabled, server: busy.prReviewEnabled } },
 		busy: busy === undefined ? [] : [busy.id],
 		isDialogOpen: configuring !== undefined,
 		configuring: configuring?.id ?? null,
-		repoForm: configuring === undefined ? null : initRulesForm(`code-review-${configuring.id}`, "repository"),
+		repoForm:
+			configuring === undefined ? null : initRulesForm(`code-review-${configuring.id}`, "repository"),
 	}
 }
 

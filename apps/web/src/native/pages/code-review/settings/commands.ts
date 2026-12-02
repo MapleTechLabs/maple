@@ -35,12 +35,18 @@ export class SaveCodeReviewSettings extends Command.Service<SaveCodeReviewSettin
 			(api) =>
 				({ purpose, label, settings }) =>
 					api.integrations
-						.githubSetPrReviewSettings({ payload: new GithubPrReviewSettingsRequest({ settings }) })
+						.githubSetPrReviewSettings({
+							payload: new GithubPrReviewSettingsRequest({ settings }),
+						})
 						.pipe(
 							Effect.match({
 								onSuccess: () => Msg.SettledSaveSettings({ purpose, label, failure: null }),
 								onFailure: (error) =>
-									Msg.SettledSaveSettings({ purpose, label, failure: toLoadFailure(error) }),
+									Msg.SettledSaveSettings({
+										purpose,
+										label,
+										failure: toLoadFailure(error),
+									}),
 							}),
 						),
 		),
@@ -48,10 +54,13 @@ export class SaveCodeReviewSettings extends Command.Service<SaveCodeReviewSettin
 }
 
 /** `githubSetPrReview`: turns reviews on or off for one repository. */
-export class SetCodeReviewPrReview extends Command.Service<SetCodeReviewPrReview>()("codeReview/SetPrReview", {
-	args: { repositoryId: VcsRepositoryId, isEnabled: Schema.Boolean },
-	success: Msg,
-}) {
+export class SetCodeReviewPrReview extends Command.Service<SetCodeReviewPrReview>()(
+	"codeReview/SetPrReview",
+	{
+		args: { repositoryId: VcsRepositoryId, isEnabled: Schema.Boolean },
+		success: Msg,
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
@@ -93,9 +102,14 @@ export class SaveCodeReviewRepoConfig extends Command.Service<SaveCodeReviewRepo
 						})
 						.pipe(
 							Effect.match({
-								onSuccess: () => Msg.SettledSaveRepoConfig({ repositoryId, fullName, failure: null }),
+								onSuccess: () =>
+									Msg.SettledSaveRepoConfig({ repositoryId, fullName, failure: null }),
 								onFailure: (error) =>
-									Msg.SettledSaveRepoConfig({ repositoryId, fullName, failure: toLoadFailure(error) }),
+									Msg.SettledSaveRepoConfig({
+										repositoryId,
+										fullName,
+										failure: toLoadFailure(error),
+									}),
 							}),
 						),
 		),
@@ -111,16 +125,22 @@ export class RefreshPrReviewSettings extends Command.Service<RefreshPrReviewSett
 }
 
 /** The GitHub status read again: after a repository's switch, and Try again. */
-export class RefreshGithubStatus extends Command.Service<RefreshGithubStatus>()("codeReview/RefreshGithubStatus", {
-	invalidates: () => [IntegrationStatusTag],
-}) {
+export class RefreshGithubStatus extends Command.Service<RefreshGithubStatus>()(
+	"codeReview/RefreshGithubStatus",
+	{
+		invalidates: () => [IntegrationStatusTag],
+	},
+) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 /** The open repository's rules read again after its save. */
-export class RefreshPrReviewConfig extends Command.Service<RefreshPrReviewConfig>()("codeReview/RefreshRepoConfig", {
-	invalidates: () => [PrReviewConfigTag],
-}) {
+export class RefreshPrReviewConfig extends Command.Service<RefreshPrReviewConfig>()(
+	"codeReview/RefreshRepoConfig",
+	{
+		invalidates: () => [PrReviewConfigTag],
+	},
+) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 

@@ -30,5 +30,7 @@ export const AiCardNotice = <M>(
 		Icon(h, "CreditCardIcon"),
 		AlertTitle(h, "text-foreground").children(AI_CARD_COPY[gate].title),
 		AlertDescription(h).children(AI_CARD_COPY[gate].body),
-		AlertAction(h).children(LinkButton(h, { size: "sm", href: BILLING_HREF }, [AI_CARD_COPY[gate].action])),
+		AlertAction(h).children(
+			LinkButton(h, { size: "sm", href: BILLING_HREF }, [AI_CARD_COPY[gate].action]),
+		),
 	)

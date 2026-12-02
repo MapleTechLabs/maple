@@ -13,14 +13,15 @@ import {
 	SetCodeReviewPrReview,
 } from "./commands"
 import { SettingsMessage as Msg } from "./def"
-import { argsOf, run, story } from "./scene"
+import { argsOf, given, role, run, story, text } from "./scene"
 import { REPO_CONFIG, STATUS } from "./states"
 import { failure } from "../analytics/states"
 
 const SAVE = "codeReview/SaveSettings"
 const [CHECKOUT, PAYMENTS] = STATUS.repositories
 const pickHaiku = Msg.PickedModel({ value: "openai/gpt-6.1-sol" })
-const typed = (value: string) => Msg.GotDefaultsForm({ message: Form.ChangedText({ field: "instructions", value }) })
+const typed = (value: string) =>
+	Msg.GotDefaultsForm({ message: Form.ChangedText({ field: "instructions", value }) })
 const saveRules = Msg.GotDefaultsForm({ message: Form.ClickedSave() })
 
 const noop = Component.noop
@@ -116,7 +117,11 @@ describe("code review settings", () => {
 				Effect.gen(function* () {
 					const s = yield* story()
 					const repositoryId = CHECKOUT!.id
-					const toggle = Msg.ToggledRepo({ repositoryId, fullName: CHECKOUT!.fullName, isEnabled: false })
+					const toggle = Msg.ToggledRepo({
+						repositoryId,
+						fullName: CHECKOUT!.fullName,
+						isEnabled: false,
+					})
 					s.send(toggle).expectExact(SetCodeReviewPrReview).keepPending(SetCodeReviewPrReview)
 					// One write while it is in flight.
 					s.send(toggle)
@@ -148,8 +153,14 @@ describe("code review settings", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* story()
-					s.send(Msg.ClickedConfigure({ repositoryId: CHECKOUT!.id })).loaded("repoConfig", REPO_CONFIG)
-					s.send(Msg.ClickedConfigure({ repositoryId: PAYMENTS!.id })).loaded("repoConfig", REPO_CONFIG)
+					s.send(Msg.ClickedConfigure({ repositoryId: CHECKOUT!.id })).loaded(
+						"repoConfig",
+						REPO_CONFIG,
+					)
+					s.send(Msg.ClickedConfigure({ repositoryId: PAYMENTS!.id })).loaded(
+						"repoConfig",
+						REPO_CONFIG,
+					)
 					const form = s.model.repoForm
 					s.send(
 						Msg.SettledSaveRepoConfig({
@@ -174,6 +185,36 @@ describe("code review settings", () => {
 				Effect.gen(function* () {
 					const s = yield* story()
 					assert.deepStrictEqual(s.model.repoList.pinned, [CHECKOUT!.id, PAYMENTS!.id])
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+describe("code review settings, drawn", () => {
+	it("the default rules show the saved settings once they are in", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given()
+					s.expect(role("textbox", { name: "Instructions" })).toHaveValue("Check OrgId.")
+					s.expect(role("spinbutton", { name: "Daily limit per repository" })).toHaveValue("40")
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("Configure opens the repository's rules over the organization's", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given()
+					s.click(role("button", { name: `Configure ${CHECKOUT!.fullName}` })).loaded(
+						"repoConfig",
+						REPO_CONFIG,
+					)
+					s.expect(text("Repository rules")).toExist()
+					s.expect(role("textbox", { name: "Additional instructions" })).toHaveValue(
+						"Payments code: check idempotency keys.",
+					)
 				}),
 			),
 		).resolves.toBeUndefined())

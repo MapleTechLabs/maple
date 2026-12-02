@@ -18,7 +18,11 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import { type RepositoryFilter, SEARCH_THRESHOLD, visibleRepositories } from "../../../../page/code-review/kit/repository-filter"
+import {
+	type RepositoryFilter,
+	SEARCH_THRESHOLD,
+	visibleRepositories,
+} from "../../../../page/code-review/kit/repository-filter"
 import { denialReason } from "../../../../page/kit/session-grants"
 import { AppRoute, hrefOf } from "../../../../route"
 
@@ -36,7 +40,10 @@ export type RepoListState = typeof RepoListState.Type
 export const initRepoList = (): RepoListState => ({ search: "", filter: "all", pinned: null })
 
 /** Pins the reviewed repositories the first time the list has rows. */
-export const pinOnce = (state: RepoListState, repositories: ReadonlyArray<GithubRepoSummary>): RepoListState =>
+export const pinOnce = (
+	state: RepoListState,
+	repositories: ReadonlyArray<GithubRepoSummary>,
+): RepoListState =>
 	state.pinned === null
 		? {
 				...state,
@@ -110,12 +117,17 @@ const RepositoryRow = <M>(h: Html.H<M>, repo: GithubRepoSummary, options: RepoLi
 					className: "group min-w-0",
 				})
 					.attrs({ rel: "noreferrer", target: "_blank" })
-					.children(RepositoryName(h, repo.fullName), RevealIcon(h, "ExternalLinkIcon", { size: 12 })),
+					.children(
+						RepositoryName(h, repo.fullName),
+						RevealIcon(h, "ExternalLinkIcon", { size: 12 }),
+					),
 				// Below sm the name needs the room more than the badge does; screen readers still hear it.
 				repo.isPrivate &&
-					Badge(h, { variant: "outline", size: "sm", className: "shrink-0 max-sm:sr-only" }).children(
-						"Private",
-					),
+					Badge(h, {
+						variant: "outline",
+						size: "sm",
+						className: "shrink-0 max-sm:sr-only",
+					}).children("Private"),
 			),
 			Button(h, { size: "sm", variant: "ghost-muted", className: "shrink-0", isDisabled: !isEnabled }, [
 				Icon(h, "GearIcon"),
@@ -124,7 +136,9 @@ const RepositoryRow = <M>(h: Html.H<M>, repo: GithubRepoSummary, options: RepoLi
 			])
 				.attrs({
 					"aria-label": `Configure ${repo.fullName}`,
-					title: isEnabled ? "Repository overrides" : "Turn reviews on to configure this repository",
+					title: isEnabled
+						? "Repository overrides"
+						: "Turn reviews on to configure this repository",
 				})
 				.on("click", options.onConfigure(repo)),
 			options.canEdit
@@ -204,7 +218,10 @@ export const RepositoryList = <M>(h: Html.H<M>, options: RepoListOptions<M>) => 
 								? "No repositories are reviewed yet"
 								: "Every repository is reviewed",
 					),
-					Button(h, { size: "sm", variant: "ghost" }, ["Show all repositories"]).on("click", options.onShowAll),
+					Button(h, { size: "sm", variant: "ghost" }, ["Show all repositories"]).on(
+						"click",
+						options.onShowAll,
+					),
 				)
 			: h.ul
 					.class(

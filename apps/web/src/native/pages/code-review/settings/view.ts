@@ -5,7 +5,13 @@ import type { AiCardGate } from "@maple/domain/billing"
 import type { View } from "@effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Dialog } from "@maple/views/kit/Dialog"
-import { DialogDescription, DialogHeader, DialogPanel, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
+import {
+	DialogDescription,
+	DialogHeader,
+	DialogPanel,
+	DialogPortal,
+	DialogTitle,
+} from "@maple/views/kit/DialogView"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { Select, SelectView } from "@maple/views/kit/Select"
@@ -21,7 +27,15 @@ import { Bar } from "../kit/Skeletons"
 import { viewOf } from "../rules-form/form"
 import { RulesForm } from "../rules-form/RulesForm"
 import { RulesFormSkeleton } from "../rules-form/skeleton"
-import { type H, MODEL_SELECT_ID, type Queries, REPO_DIALOG_ID, type SettingsMessage, type SettingsModel, SettingsMessage as Msg } from "./def"
+import {
+	type H,
+	MODEL_SELECT_ID,
+	type Queries,
+	REPO_DIALOG_ID,
+	type SettingsMessage,
+	type SettingsModel,
+	SettingsMessage as Msg,
+} from "./def"
 import {
 	activeRepositories,
 	canAutoApprove,
@@ -41,7 +55,10 @@ import { ModelRow, NotConnected, RepositoryListSkeleton, WithSlowNote } from "./
 
 const MODEL_ENTRIES = [
 	{ _tag: "Item" as const, item: { value: DEFAULT_MODEL, label: DEFAULT_MODEL_LABEL } },
-	...Arr.map(MODEL_OPTIONS, (model) => ({ _tag: "Item" as const, item: { value: model.id, label: model.label } })),
+	...Arr.map(MODEL_OPTIONS, (model) => ({
+		_tag: "Item" as const,
+		item: { value: model.id, label: model.label },
+	})),
 ]
 
 const failureOf = <A>(result: AsyncResult.AsyncResult<A, unknown>) =>
@@ -82,7 +99,11 @@ const ModelSetting = (h: H, model: SettingsModel, queries: Queries) => {
 const Repositories = (h: H, model: SettingsModel, queries: Queries) => {
 	const failure = failureOf(queries.github)
 	if (failure !== null)
-		return ErrorState(h, { failure, title: "Couldn't load repositories", onRetry: Msg.ClickedRetryStatus() })
+		return ErrorState(h, {
+			failure,
+			title: "Couldn't load repositories",
+			onRetry: Msg.ClickedRetryStatus(),
+		})
 	const status = statusOf(queries)
 	if (status === null) return RepositoryListSkeleton(h, ManageAccessLink(h))
 	const repositories = activeRepositories(status)
@@ -97,7 +118,11 @@ const Repositories = (h: H, model: SettingsModel, queries: Queries) => {
 		onFilter: (filter) => Msg.PickedRepoFilter({ filter }),
 		onShowAll: Msg.ClickedShowAllRepos(),
 		onToggle: (repo) =>
-			Msg.ToggledRepo({ repositoryId: repo.id, fullName: repo.fullName, isEnabled: !isRepoEnabled(model, repo) }),
+			Msg.ToggledRepo({
+				repositoryId: repo.id,
+				fullName: repo.fullName,
+				isEnabled: !isRepoEnabled(model, repo),
+			}),
 		onConfigure: (repo) => Msg.ClickedConfigure({ repositoryId: repo.id }),
 	})
 }
@@ -129,7 +154,10 @@ const RepoConfigBody = (h: H, model: SettingsModel, queries: Queries) => {
 
 const RepoDialog = (h: H, model: SettingsModel, queries: Queries) => {
 	const repoName = Option.match(
-		Arr.findFirst(activeRepositories(statusOf(queries)), (candidate) => candidate.id === model.configuring),
+		Arr.findFirst(
+			activeRepositories(statusOf(queries)),
+			(candidate) => candidate.id === model.configuring,
+		),
 		{ onNone: () => "", onSome: (repo) => repo.fullName },
 	)
 	return Dialog(h, {
@@ -174,7 +202,9 @@ const Sections = <R>(h: H, bodies: SectionBodies<R>) =>
 				{
 					id: "code-review-settings-defaults",
 					title: "Default review rules",
-					description: ["Every repository starts from these. A repository can override any of them."],
+					description: [
+						"Every repository starts from these. A repository can override any of them.",
+					],
 					framed: true,
 				},
 				bodies.defaults,
@@ -195,10 +225,20 @@ const Sections = <R>(h: H, bodies: SectionBodies<R>) =>
 const Content = (h: H, model: SettingsModel, queries: Queries) => {
 	const failure = failureOf(queries.settings)
 	if (failure !== null)
-		return ErrorState(h, { failure, title: "Couldn't load review settings", onRetry: Msg.ClickedRetrySettings() })
+		return ErrorState(h, {
+			failure,
+			title: "Couldn't load review settings",
+			onRetry: Msg.ClickedRetrySettings(),
+		})
 	if (!AsyncResult.isSuccess(queries.settings))
 		return Sections(h, {
-			reviewer: [WithSlowNote(h, "Loading the review model", ModelRow(h, Bar(h, "h-8 w-56 rounded-lg sm:h-7")))],
+			reviewer: [
+				WithSlowNote(
+					h,
+					"Loading the review model",
+					ModelRow(h, Bar(h, "h-8 w-56 rounded-lg sm:h-7")),
+				),
+			],
 			defaults: [RulesFormSkeleton(h, "organization")],
 			repositories: [RepositoryListSkeleton(h, ManageAccessLink(h), true)],
 		})

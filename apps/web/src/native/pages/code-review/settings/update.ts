@@ -55,7 +55,9 @@ const saveOf = (send: NonNullable<Send>) => SaveCodeReviewSettings.make(send)
 export const settingsUpdate: Update = {
 	// The server has caught up with this tab's writes once none is in flight.
 	ArrivedSettings: ($) =>
-		$.model.savingSettings === null ? $.evolve({ localSettings: null, confirmedSettings: null }) : $.model,
+		$.model.savingSettings === null
+			? $.evolve({ localSettings: null, confirmedSettings: null })
+			: $.model,
 	ArrivedStatus: ($, { status }) =>
 		$.evolve({
 			optimistic: Rec.fromEntries(
@@ -71,7 +73,11 @@ export const settingsUpdate: Update = {
 	PickedModel: ($, { value }) => {
 		const { model, queries } = $
 		if (settingsOf(queries) === null) return model
-		if (value === currentModel(baseSettings(model, queries)) || model.isSavingModel || !canManage(queries))
+		if (
+			value === currentModel(baseSettings(model, queries)) ||
+			model.isSavingModel ||
+			!canManage(queries)
+		)
 			return model
 		const picked = isModel(value) ? value : undefined
 		const queued = enqueueSave(
@@ -92,7 +98,9 @@ export const settingsUpdate: Update = {
 						...$.model,
 						defaultsForm: completeSave(
 							form,
-							failure === null ? Option.none() : Option.some(messageOf(failure, "Couldn't save the default rules")),
+							failure === null
+								? Option.none()
+								: Option.some(messageOf(failure, "Couldn't save the default rules")),
 						),
 					}
 		const settled = settleSave(before, $.queries, purpose, isFailure)
@@ -117,7 +125,12 @@ export const settingsUpdate: Update = {
 		)
 		const next: SettingsModel = { ...model, defaultsForm: step.model }
 		if (step.save === null) return $.set(next)
-		const queued = enqueueSave(next, "defaults", "", withDefaults(baseSettings(model, queries), step.save))
+		const queued = enqueueSave(
+			next,
+			"defaults",
+			"",
+			withDefaults(baseSettings(model, queries), step.save),
+		)
 		return queued.send === null ? $.set(queued.model) : $.set(queued.model).run(saveOf(queued.send))
 	},
 	ChangedRepoSearch: ($, { value }) => $.evolve({ repoList: { ...$.model.repoList, search: value } }),
@@ -141,7 +154,9 @@ export const settingsUpdate: Update = {
 		if (failure !== null)
 			return $.evolve({
 				busy,
-				optimistic: Rec.fromEntries(Arr.filter(Rec.toEntries($.model.optimistic), ([id]) => id !== repositoryId)),
+				optimistic: Rec.fromEntries(
+					Arr.filter(Rec.toEntries($.model.optimistic), ([id]) => id !== repositoryId),
+				),
 			}).run(toast("error", "Couldn't change pull request reviews", failure.message))
 		// No success toast: the switch already shows the state, and a toast over the
 		// bottom-right rows (held open while hovered) blocks toggling the next repo.
@@ -159,7 +174,10 @@ export const settingsUpdate: Update = {
 		const { model, queries } = $
 		const form = model.repoForm
 		if (form === null || !AsyncResult.isSuccess(queries.repoConfig)) return model
-		const step = updateRulesForm(viewOf(form, queries.repoConfig.value.config, defaultsOf(queries)), message)
+		const step = updateRulesForm(
+			viewOf(form, queries.repoConfig.value.config, defaultsOf(queries)),
+			message,
+		)
 		const next = $.evolve({ repoForm: step.model })
 		if (step.save === null) return next
 		const config = step.save
@@ -168,7 +186,13 @@ export const settingsUpdate: Update = {
 			{
 				onNone: () => next,
 				onSome: (repo) =>
-					next.run(SaveCodeReviewRepoConfig.make({ repositoryId: repo.id, fullName: repo.fullName, config })),
+					next.run(
+						SaveCodeReviewRepoConfig.make({
+							repositoryId: repo.id,
+							fullName: repo.fullName,
+							config,
+						}),
+					),
 			},
 		)
 	},

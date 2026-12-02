@@ -19,12 +19,7 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import {
-	getAnalytics,
-	getPrReviewConfig,
-	getPrReviewSettings,
-	getTeam,
-} from "../../page/code-review/kit/api"
+import { getAnalytics, getPrReviewConfig, getPrReviewSettings, getTeam } from "../../page/code-review/kit/api"
 import { cachedRead } from "./define"
 
 /** Every Code Review read; Try again invalidates it. */
