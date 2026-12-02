@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { cn } from "@maple/ui/lib/utils"
@@ -14,17 +13,17 @@ import { TIME_RANGES } from "../../lib/time"
 
 // Local's page toolbar (Effect UI), as `page/kit/toolbar`: stats, refresh and time range.
 
-export const Toolbar = <M, R = never>(h: Html.H<M>, children: View.Content<M, R>, className?: string) =>
+/** The toolbar row; chain `.children(...)`. */
+export const Toolbar = <M>(h: Html.H<M>, className?: string) =>
 	HStack(h, {
 		justify: "between",
 		gap: "3",
 		wrap: true,
 		className: cn("border-b px-4 py-3", className),
-	}).children(children)
+	})
 
-/** Right-hand cluster of stats and controls. */
-export const ToolbarStats = <M, R = never>(h: Html.H<M>, children: View.Content<M, R>, className?: string) =>
-	HStack(h, { gap: "4", className }).children(children)
+/** Right-hand cluster of stats and controls; chain `.children(...)`. */
+export const ToolbarStats = <M>(h: Html.H<M>, className?: string) => HStack(h, { gap: "4", className })
 
 /** The "New data" pill once the server took telemetry after the list loaded, then the reload button. */
 export const RefreshButton = <M>(
