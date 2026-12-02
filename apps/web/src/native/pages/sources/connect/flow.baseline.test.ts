@@ -5,7 +5,7 @@ import { awaitHighlighter } from "@maple/views/lib/highlight"
 import * as Field from "@maple/views/ui/field"
 import * as Select from "@maple/views/ui/select"
 import { ScrapeTargetId } from "@maple/domain/http"
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Schema } from "effect"
 import { AsyncData } from "foldkit"
 import type { HtmlBuilder } from "foldkit/html"
 import { beforeAll, describe, expect, it } from "vitest"
@@ -21,7 +21,12 @@ import { SCOPE_TYPES } from "../../../../page/infra-integrations/gcp/integration
 import { gcpConnectors } from "../../../../page/infra-integrations/gcp/integration/update-gcp"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
 import { GCP_SCRIPTS } from "../../integrations/providers/gcp-data"
+import type { V2AwsIntegration } from "@maple/domain/http/v2"
+import { AwsMetricNamespace } from "@maple/primitives"
+import { fold } from "../../../../page/integrations/derive"
+import { PENDING, SETUP } from "../../integrations/providers/aws-states"
 import {
+	type AwsSeed,
 	FLOW_STATES,
 	type FlowCase,
 	type GcpSeed,
@@ -132,11 +137,62 @@ const seededGcp = (model: Model, seed: GcpSeed): Model => {
 	}
 }
 
+const decodeNamespace = Schema.decodeUnknownSync(AwsMetricNamespace)
+
+const seededAws = (model: Model, seed: AwsSeed): Model => {
+	const card = model.awsCard
+	const status = fold(
+		model.statuses.aws,
+		(data): V2AwsIntegration | null => data,
+		() => null,
+	)
+	const flowConnection = status?.connections.at(-1) ?? null
+	const flowId = flowConnection?.id ?? null
+	const edited = seed.selection !== undefined || seed.metricsError !== undefined
+	return {
+		...model,
+		awsCard: {
+			...card,
+			isAdding: seed.isAdding === true,
+			accountId: Field.init(seed.accountId ?? ""),
+			isCreating: seed.isCreating === true,
+			createError: seed.createError ?? null,
+			newModules: seed.newModules ?? [],
+			flowId: seed.isMadeLoading === true ? PENDING.id : null,
+			...(seed.isSetupOpen === true &&
+				flowId !== null && {
+					setupId: flowId,
+					setup: { key: "setup", data: AsyncData.Success({ data: SETUP }) },
+				}),
+			...(edited &&
+				flowId !== null && {
+					metrics: {
+						_tag: "Editing",
+						id: flowId,
+						selection:
+							seed.selection === undefined
+								? null
+								: {
+										id: flowId,
+										regions: seed.selection.regions,
+										namespaces: Arr.map(seed.selection.namespaces, (namespace) =>
+											decodeNamespace(namespace),
+										),
+									},
+						isPanelOpen: false,
+						error: seed.metricsError ?? null,
+					},
+				}),
+		},
+	}
+}
+
 export const foldkitFlowModel = (c: FlowCase): Model => {
 	const model = foldkitModelOf({ integration: c.integration, statuses: c.statuses })
 	const scraped = c.scrape === undefined ? model : seededScrape(model, c.scrape)
 	const planetscaled = c.planetscale === undefined ? scraped : seededPlanetscale(scraped, c.planetscale)
-	return c.gcp === undefined ? planetscaled : seededGcp(planetscaled, c.gcp)
+	const gcped = c.gcp === undefined ? planetscaled : seededGcp(planetscaled, c.gcp)
+	return c.aws === undefined ? gcped : seededAws(gcped, c.aws)
 }
 
 const context = (c: FlowCase) => ({ hasAddedTarget: c.hasAddedTarget === true })

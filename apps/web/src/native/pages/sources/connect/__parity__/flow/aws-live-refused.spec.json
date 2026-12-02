@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": "Role in 666677778888",
+	"chosen": "2 regions, 3 services",
+	"live": "attention",
+	"hint": {
+		"connect": "Role works. Next, choose what to stream.",
+		"choose": "2 regions, 3 services picked. Next, deploy the stream that sends them.",
+		"live": "Saved. Safe to leave: Maple keeps checking and shows progress on the source page."
+	}
+}

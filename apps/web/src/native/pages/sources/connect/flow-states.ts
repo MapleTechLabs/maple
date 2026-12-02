@@ -3,8 +3,25 @@
  * second page): states the page cannot be seeded into, because they live in the provider card's own
  * model. The Foldkit baselines draw `page/integrations`' flow view at each, the parity test the card.
  */
-import type { V2GcpIntegration, V2PlanetScaleIntegration, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
+import type {
+	V2AwsIntegration,
+	V2GcpIntegration,
+	V2PlanetScaleIntegration,
+	V2ScrapeTargetCheck,
+} from "@maple/domain/http/v2"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
+import {
+	awsStatus,
+	METRICS_OFF,
+	MODULES_INFO,
+	OUTDATED,
+	PENDING,
+	PENDING_REFUSED,
+	REFUSED,
+	SILENT,
+	UNDELIVERED,
+	WAITING,
+} from "../../integrations/providers/aws-states"
 import { GCP_HEALTHY, GCP_WAITING, gcpConnector, gcpStatus } from "../../integrations/providers/gcp-data"
 import { Array as Arr } from "effect"
 import type { FlowStage } from "../../../../page/integrations/flow"
@@ -63,6 +80,22 @@ export type GcpSeed = Readonly<{
 	openedAgoMs?: number
 }>
 
+/** AWS's card: the account form, the connection this visit made, its setup open, the stream picked. */
+export type AwsSeed = Readonly<{
+	isAdding?: boolean
+	accountId?: string
+	isCreating?: boolean
+	createError?: string
+	newModules?: ReadonlyArray<"cost" | "audit" | "security">
+	/** The connection this visit made, before the status read that lists it. */
+	isMadeLoading?: boolean
+	/** The flow connection's setup open (role or stream script), its read answered. */
+	isSetupOpen?: boolean
+	/** The regions and services picked on Choose data, over the connection's own. */
+	selection?: Readonly<{ regions: ReadonlyArray<string>; namespaces: ReadonlyArray<string> }>
+	metricsError?: string
+}>
+
 export type FlowCase = Readonly<{
 	integration: DataIntegration
 	stage: FlowStage
@@ -71,6 +104,7 @@ export type FlowCase = Readonly<{
 	scrape?: ScrapeSeed
 	planetscale?: PlanetscaleSeed
 	gcp?: GcpSeed
+	aws?: AwsSeed
 }>
 
 const scrapeTargets = { ...ALL_ABSENT, scrapeTargets: { ok: TARGETS } }
@@ -324,9 +358,59 @@ const GCP_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
 	["gcp-live-healthy", gcpCase("live", GCP_HEALTHY, { ...PROJECT, created: true, openedAgoMs: 10 * MIN })],
 ]
 
+const awsCase = (stage: FlowStage, status: V2AwsIntegration, aws: AwsSeed): FlowCase => ({
+	integration: "aws",
+	stage,
+	statuses: { ...ALL_ABSENT, aws: { ok: status } },
+	aws,
+})
+
+const NO_ACCOUNTS = awsStatus([], { modules: MODULES_INFO })
+const PICKED = { regions: ["us-east-1", "eu-west-1"], namespaces: ["AWS/EC2", "AWS/Lambda"] }
+
+const AWS_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
+	["aws-new", awsCase("connect", NO_ACCOUNTS, {})],
+	["aws-new-typed", awsCase("connect", NO_ACCOUNTS, { accountId: "123456789012", newModules: ["cost"] })],
+	["aws-new-creating", awsCase("connect", NO_ACCOUNTS, { accountId: "123456789012", isCreating: true })],
+	[
+		"aws-new-refused",
+		awsCase("connect", NO_ACCOUNTS, {
+			accountId: "123456789012",
+			createError: "That account is already connected.",
+		}),
+	],
+	["aws-stack-creating", awsCase("connect", NO_ACCOUNTS, { isMadeLoading: true })],
+	["aws-unavailable", awsCase("connect", awsStatus([], { available: false }), {})],
+	["aws-role-waiting", awsCase("connect", awsStatus([PENDING]), {})],
+	["aws-role-open", awsCase("connect", awsStatus([PENDING]), { isSetupOpen: true })],
+	["aws-role-refused", awsCase("connect", awsStatus([PENDING_REFUSED]), { isSetupOpen: true })],
+	["aws-role-deployed", awsCase("connect", awsStatus([METRICS_OFF], { modules: MODULES_INFO }), {})],
+	["aws-adding-another", awsCase("connect", awsStatus([METRICS_OFF]), { isAdding: true })],
+	["aws-choose-pending", awsCase("choose", awsStatus([PENDING]), {})],
+	["aws-choose-default", awsCase("choose", awsStatus([METRICS_OFF]), {})],
+	["aws-choose-picked", awsCase("choose", awsStatus([METRICS_OFF]), { selection: PICKED })],
+	[
+		"aws-choose-none",
+		awsCase("choose", awsStatus([METRICS_OFF]), { selection: { regions: [], namespaces: [] } }),
+	],
+	["aws-live-unsaved", awsCase("live", awsStatus([METRICS_OFF]), {})],
+	[
+		"aws-live-unsaved-error",
+		awsCase("live", awsStatus([METRICS_OFF]), { metricsError: "Couldn't save the metric stream." }),
+	],
+	["aws-live-waiting", awsCase("live", awsStatus([WAITING]), {})],
+	["aws-live-script", awsCase("live", awsStatus([WAITING]), { isSetupOpen: true })],
+	["aws-live-undelivered", awsCase("live", awsStatus([UNDELIVERED]), {})],
+	["aws-live-refused", awsCase("live", awsStatus([REFUSED]), {})],
+	["aws-live-silent", awsCase("live", awsStatus([SILENT]), {})],
+	["aws-live-outdated", awsCase("live", awsStatus([OUTDATED]), {})],
+	["aws-live-repicked", awsCase("live", awsStatus([WAITING]), { selection: PICKED })],
+]
+
 export const FLOW_STATES: ReadonlyArray<readonly [string, FlowCase]> = [
 	...scrapeStates("prometheus"),
 	...scrapeStates("warpstream"),
 	...PLANETSCALE_STATES,
 	...GCP_STATES,
+	...AWS_STATES,
 ]
