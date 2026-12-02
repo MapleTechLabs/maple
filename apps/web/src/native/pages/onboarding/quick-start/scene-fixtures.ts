@@ -35,10 +35,10 @@ export const atStep = (step: StepId, completed: Readonly<Record<string, boolean>
 	completedSteps: completed,
 })
 
-type Steps = Effect.Success<ReturnType<typeof HtmlScene.make<typeof QuickStartPage>>>
+export type Steps = Effect.Success<ReturnType<typeof HtmlScene.make<typeof QuickStartPage>>>
 
 /** The page entered with `props`, its saved progress read as `state` and no OAuth return waiting. */
-export const entered = (props: QuickStartProps, state: QuickStartState, then: (s: Steps) => unknown) =>
+export const entered = (props: QuickStartProps, state: QuickStartState, then: (s: Steps) => Steps) =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(QuickStartPage, props)
 		s.expectHas(LoadQuickStartState.make({ key: `maple-onboarding-v6-${props.orgId}` }))
