@@ -46,8 +46,8 @@ export class ReadInfraPresence extends Query.Service<ReadInfraPresence>()("maple
 	staleTime: "30 seconds",
 	tags: [InfraTag],
 }) {
-	static readonly layer = this.toLayer(({ orgId, startTime, endTime }) =>
-		Effect.mapError(loadInfraPresence(orgId, { startTime, endTime }), toLoadFailure),
+	static readonly layer = this.toLayer(({ startTime, endTime }) =>
+		Effect.mapError(loadInfraPresence({ startTime, endTime }), toLoadFailure),
 	)
 }
 

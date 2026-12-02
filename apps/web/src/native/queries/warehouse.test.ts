@@ -8,28 +8,19 @@ import { WarehouseExecutor } from "@maple/web-data/warehouse/warehouse-services"
 import { Array as Arr, Effect, Exit, Layer, Ref, Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { makeExecuteBatcher } from "../../data/execute-batcher"
-import { ReadCache } from "../../data/read-cache"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 const Window = Schema.Struct({ startTime: Schema.String, endTime: Schema.String })
 type Args = { readonly orgId: string; readonly window: typeof Window.Type }
 
 /** A compiled warehouse read: the log line count over a window, typed as a number. */
-const logCountRead = cachedRead({
-	operation: "logsCount",
-	idleTtlMs: 30_000,
-	schema: Schema.Number,
-	orgId: ({ orgId }: Args) => orgId,
-	input: ({ window }) => window,
-	load: ({ window }) =>
-		warehouseRead(
-			executeQueryEngine(
-				"logsCount",
-				new QueryEngineExecuteRequest({ ...window, query: { kind: "count", source: "logs" } }),
-			).pipe(Effect.map(extractCount)),
-		),
-})
+const logCountRead = ({ window }: Args) =>
+	warehouseRead(
+		executeQueryEngine(
+			"logsCount",
+			new QueryEngineExecuteRequest({ ...window, query: { kind: "count", source: "logs" } }),
+		).pipe(Effect.map(extractCount)),
+	)
 
 class LogCount extends Query.Service<LogCount>()("test/LogCount", {
 	args: { orgId: Schema.String, window: Window },
@@ -37,7 +28,7 @@ class LogCount extends Query.Service<LogCount>()("test/LogCount", {
 	error: LoadFailure,
 	staleTime: "30 seconds",
 }) {
-	static readonly layer = this.toLayer(logCountRead.fetcher)
+	static readonly layer = this.toLayer(logCountRead)
 }
 
 const day = { startTime: "2026-11-11 10:00:00", endTime: "2026-11-12 10:00:00" }
@@ -60,7 +51,7 @@ const run = <A, E>(
 			return yield* body(batches).pipe(
 				Effect.provide(
 					Layer.merge(LogCount.layer, Query.layer()).pipe(
-						Layer.provide([ReadCache.layer, Layer.succeed(WarehouseExecutor, batcher)]),
+						Layer.provide(Layer.succeed(WarehouseExecutor, batcher)),
 					),
 				),
 			)

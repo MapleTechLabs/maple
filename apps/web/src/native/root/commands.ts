@@ -5,14 +5,13 @@
  * toast stack's work too, mapped into root messages), run by the one `RunRootWork` Command, so
  * every piece reads the app's resources and the page channels from the root's context.
  */
-import { Command } from "@effect/ui"
+import { Command, type Query } from "@effect/ui"
 import { DashboardWidgetSchema } from "@maple/domain/http"
 import { Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import { BillingCustomerCache } from "../../data/billing-customer"
 import { identifySession } from "../../data/analytics"
 import { OrgCollections } from "../../data/collections/org-collections"
 import { IntegrationStatuses } from "../../data/integration-statuses"
-import { ReadCache } from "../../data/read-cache"
 import { errorMessageOf, mutateDashboard } from "../model/dashboards/kit/store"
 import { saveSelectedPlanKnown } from "../model/onboarding/plan-gate"
 import { clearSessionToken, MapleAuthApi, readSessionToken, saveSessionToken } from "../../platform/auth-api"
@@ -28,7 +27,8 @@ import { PageChannels } from "./pages"
 /** What the root's work reads. */
 export type RootServices = Resources | PageChannels
 
-export type RootEffect = Effect.Effect<RootMessage, never, RootServices>
+/** The root's work; the query cache comes from the runtime with each run. */
+export type RootEffect = Effect.Effect<RootMessage, never, RootServices | Query.Cache>
 
 /** How long a signed-out Clerk answer may still turn into a session on a hard refresh. */
 const AUTH_SETTLE_TIMEOUT = Duration.seconds(2)
@@ -123,7 +123,6 @@ export const restoreDashboardWidgets = (
 export const scopeReadsTo = (orgId: string): RootEffect =>
 	completed(
 		Effect.gen(function* () {
-			yield* (yield* ReadCache).scopeTo(orgId)
 			yield* (yield* IntegrationStatuses).scopeTo(orgId)
 		}),
 	)

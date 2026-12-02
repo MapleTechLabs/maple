@@ -1,8 +1,9 @@
-import { Clock, DateTime, Effect, Option, Array as Arr, Record as Rec } from "effect"
-import { IdleTtl } from "../../../data/idle-ttl"
-import { settled } from "@maple/views/data/load-failure"
-import { readThrough } from "../../../data/read-cache"
-import { requestKey } from "@maple/views/data/request-key"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Query } from "@effect/ui"
+import { Clock, DateTime, Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { LoadFailure, settled, toLoadFailure } from "@maple/views/data/load-failure"
+import { readQuery } from "../../queries/define"
 import { type SignalPresence, SignalPresences, UNKNOWN_PRESENCE } from "@maple/views/data/signal-presence"
 import { MapleApiV2Client } from "../../../platform/api-clients"
 
@@ -30,23 +31,24 @@ const fetchSignalPresences = Effect.gen(function* () {
 	)
 })
 
-/** Presence is reused within one bucket only: reads keep an idle TTL alive, so "absent" must expire anyway. */
+/** Presence is reused within one bucket only, so "absent" expires however often it is read. */
 const PRESENCE_BUCKET_MS = 30_000
 
+/** The org's presence for the 30 s bucket `nowMs` falls in: one query entry per org and bucket. */
+export class GetSignalPresences extends Query.Service<GetSignalPresences>()("maple/GetSignalPresences", {
+	args: { orgId: Schema.String, bucket: Schema.Number },
+	success: SignalPresences,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+}) {
+	static readonly layer = this.toLayer(() => Effect.mapError(fetchSignalPresences, toLoadFailure))
+}
+
 /**
- * The org's presence through `ReadCache`: pages request it at init, so navigating between them
+ * The org's presence through the query cache: pages request it at init, so navigating between them
  * within a 30 s bucket reuses one read. A page's Command maps the Result into its Message.
  */
 export const loadSignalPresences = (orgId: string) =>
 	Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-		readThrough(
-			{
-				key: requestKey(orgId, "telemetrySignals", {
-					bucket: Math.floor(nowMs / PRESENCE_BUCKET_MS),
-				}),
-				idleTtlMs: IdleTtl.signalPresence,
-				schema: SignalPresences,
-			},
-			fetchSignalPresences,
-		),
+		readQuery(GetSignalPresences, { orgId, bucket: Math.floor(nowMs / PRESENCE_BUCKET_MS) }),
 	).pipe(settled)

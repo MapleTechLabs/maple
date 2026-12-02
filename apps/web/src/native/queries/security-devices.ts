@@ -6,23 +6,15 @@ import { Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
-import { cachedRead } from "./define"
 
 /** The device findings and the clock they are read at; Try again invalidates both. */
 export const DevicesTag = Query.Tag("securityDevices")
 
-/** The findings as a `ReadCache` read, under the key the Foldkit page built. */
-export const devicesRead = cachedRead({
-	operation: "deviceSecurity.devices",
-	idleTtlMs: 30_000,
-	schema: DevicesResponse,
-	orgId: ({ orgId }: { readonly orgId: string }) => orgId,
-	input: () => ({}),
-	load: () =>
-		Effect.flatMap(MapleInternalApiClient, (api) => api.deviceSecurity.devices()).pipe(
-			Effect.mapError(toLoadFailure),
-		),
-})
+/** The findings as the query reads it. */
+const devicesRead = () =>
+	Effect.flatMap(MapleInternalApiClient, (api) => api.deviceSecurity.devices()).pipe(
+		Effect.mapError(toLoadFailure),
+	)
 
 export class ListDevices extends Query.Service<ListDevices>()("maple/ListSecurityDevices", {
 	args: { orgId: Schema.String },
@@ -31,7 +23,7 @@ export class ListDevices extends Query.Service<ListDevices>()("maple/ListSecurit
 	staleTime: "30 seconds",
 	tags: [DevicesTag],
 }) {
-	static readonly layer = this.toLayer(devicesRead.fetcher)
+	static readonly layer = this.toLayer(devicesRead)
 }
 
 /** The clock "synced 4m ago" reads at, read again every minute so it moves. */

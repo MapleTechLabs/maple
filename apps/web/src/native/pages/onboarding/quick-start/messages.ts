@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s Model, messages and the requests that answer them (progress, region, the step flow). */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, type Query, UiSchema } from "@effect/ui"
 import { ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Option, Schema } from "effect"
@@ -26,8 +26,8 @@ import { clerkTry, currentClerkOrganization } from "../../../../platform/clerk"
 import { currentRegion, regionAppUrl } from "../../../../platform/region"
 import type { Resources } from "../../../../platform/resources"
 
-/** A request on the app's `Resources` (API clients, read cache, HTTP), captured when its layer is built. */
-const onResources = <Args, A>(run: (args: Args) => Effect.Effect<A, never, Resources>) =>
+/** A request on the app's `Resources` (API clients, HTTP), captured when its layer is built. */
+const onResources = <Args, A>(run: (args: Args) => Effect.Effect<A, never, Resources | Query.Cache>) =>
 	Effect.map(
 		Effect.context<Resources>(),
 		(context) => (args: Args) => run(args).pipe(Effect.provideContext(context)),

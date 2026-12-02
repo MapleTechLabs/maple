@@ -7,7 +7,7 @@ import {
 import { Effect, Schema } from "effect"
 import { SeriesData } from "../series"
 
-// The four `*InfraTimeseries` reads the panel's charts make, through the read cache under the
+// The four `*InfraTimeseries` reads the panel's charts make, through the app's query cache under the
 // atom key (`requestKey(org, "<function>", { data })`), so a reopened panel reuses them.
 
 const Window = { startTime: Schema.String, endTime: Schema.String, bucketSeconds: Schema.Number }

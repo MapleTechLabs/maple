@@ -4,7 +4,6 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { ingestUrl } from "../../../platform/ingest-url"
 import { TEST_TRACE_SERVICE } from "../kit/own-services"
 import { defineMessageUnion } from "@maple/views/data/tagged-union"
-import { baseKey } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { backoffPollTicks, type Presence } from "../../../data/poll"
 import { IntegrationStatuses } from "../../../data/integration-statuses"
@@ -12,7 +11,8 @@ import { type StackPlatform } from "./onboarding-stack"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as AgentHandoff from "../kit/agent-handoff"
 import * as Tabs from "@maple/views/ui/tabs"
-import { loadSources, sourcesListKey } from "../sources/kit/data"
+import { readQuery } from "../../queries/define"
+import { ListSources } from "../../queries/sources"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 
 // The connect step's state: the ingest key for the coding-agent prompt and SDK snippets, whether data
@@ -228,7 +228,7 @@ export const loadConnected = (orgId: string, platforms: ReadonlyArray<StackPlatf
 						),
 					{ concurrency: "unbounded" },
 				),
-				loadSources(baseKey(sourcesListKey(orgId)), true).pipe(Effect.option),
+				readQuery(ListSources, { orgId }, true).pipe(Effect.option),
 			],
 			{ concurrency: "unbounded" },
 		)

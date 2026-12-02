@@ -7,7 +7,6 @@ import { getSecurityExposure, getSecurityRuntimes } from "@maple/web-data/wareho
 import { Clock, Effect, Schema } from "effect"
 import { currentWindow } from "../../data/time-range"
 import { Exposure, Runtimes } from "../pages/security/telemetry/derive"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 export const WINDOW_PRESET = "7d"
@@ -22,30 +21,16 @@ type Args = { readonly orgId: string; readonly timeZone: string }
 const lastWeek = (timeZone: string) => currentWindow({ preset: WINDOW_PRESET, snap: true, timeZone })
 
 /** The week's scanner traffic, under the key the Foldkit page built. */
-export const exposureRead = cachedRead({
-	operation: "securityTelemetry.exposure",
-	idleTtlMs: 30_000,
-	schema: Exposure,
-	orgId: ({ orgId }: Args) => orgId,
-	input: () => ({}),
-	load: ({ timeZone }: Args) =>
-		warehouseRead(
-			Effect.flatMap(lastWeek(timeZone), (window) =>
-				getSecurityExposure({ data: { ...window, bucketSeconds: TIMELINE_BUCKET_SECONDS } }),
-			),
+export const exposureRead = ({ timeZone }: Args) =>
+	warehouseRead(
+		Effect.flatMap(lastWeek(timeZone), (window) =>
+			getSecurityExposure({ data: { ...window, bucketSeconds: TIMELINE_BUCKET_SECONDS } }),
 		),
-})
+	)
 
 /** The week's service runtimes, under the key the Foldkit page built. */
-export const runtimesRead = cachedRead({
-	operation: "securityTelemetry.runtimes",
-	idleTtlMs: 30_000,
-	schema: Runtimes,
-	orgId: ({ orgId }: Args) => orgId,
-	input: () => ({}),
-	load: ({ timeZone }: Args) =>
-		warehouseRead(Effect.flatMap(lastWeek(timeZone), (window) => getSecurityRuntimes({ data: window }))),
-})
+export const runtimesRead = ({ timeZone }: Args) =>
+	warehouseRead(Effect.flatMap(lastWeek(timeZone), (window) => getSecurityRuntimes({ data: window })))
 
 export class SecurityExposure extends Query.Service<SecurityExposure>()("maple/SecurityExposure", {
 	args: { orgId: Schema.String, timeZone: Schema.String },
@@ -54,7 +39,7 @@ export class SecurityExposure extends Query.Service<SecurityExposure>()("maple/S
 	staleTime: "30 seconds",
 	tags: [SecurityTelemetryTag],
 }) {
-	static readonly layer = this.toLayer(exposureRead.fetcher)
+	static readonly layer = this.toLayer(exposureRead)
 }
 
 export class SecurityRuntimes extends Query.Service<SecurityRuntimes>()("maple/SecurityRuntimes", {
@@ -64,7 +49,7 @@ export class SecurityRuntimes extends Query.Service<SecurityRuntimes>()("maple/S
 	staleTime: "30 seconds",
 	tags: [SecurityTelemetryTag],
 }) {
-	static readonly layer = this.toLayer(runtimesRead.fetcher)
+	static readonly layer = this.toLayer(runtimesRead)
 }
 
 /** The clock "last seen" reads at, read again every minute so it moves. */

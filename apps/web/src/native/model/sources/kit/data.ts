@@ -1,12 +1,10 @@
 import { V2Source } from "@maple/domain/http/v2"
 import { collectV2Pages } from "@maple/web-data/lib/v2-pagination"
 import { Effect, Schema } from "effect"
-import { toLoadFailure } from "@maple/views/data/load-failure"
-import { readThrough } from "../../../../data/read-cache"
 import { type RequestKey, requestKey } from "@maple/views/data/request-key"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
-// The sources list and the detail page's usage and retrieve reads, through the read cache.
+// The sources list and the detail page's usage and retrieve reads, through the app's query cache.
 
 const PAGE_LIMIT = 100
 
@@ -33,13 +31,6 @@ export const listSourcePages = Effect.gen(function* () {
 		}),
 	)
 })
-
-/** Every page of the org's sources. */
-export const loadSources = (key: RequestKey, refresh: boolean) =>
-	readThrough(
-		{ key, idleTtlMs: SOURCES_LIST_IDLE_TTL_MS, schema: SourceList, refresh },
-		listSourcePages,
-	).pipe(Effect.mapError(toLoadFailure))
 
 /** Every source's volume over the last 24 hours, straight from the API. */
 export const readSourcesUsage = Effect.flatMap(MapleApiV2Client, (client) => client.sources.usageSummary({}))

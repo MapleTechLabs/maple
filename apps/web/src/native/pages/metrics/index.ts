@@ -3,7 +3,6 @@
 import { resolveWindow } from "../../../data/time-range"
 import { CATALOG_LIMIT, TABLE_PAGE_SIZE } from "./browse-derive"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { metricsListRead, metricsSummaryRead } from "../../queries/metrics"
 import { DEFAULT_PRESET, listArgs, MetricsBrowsePage, MetricsBrowseProps } from "./MetricsBrowsePage"
 import {
 	backToMetricsHref,
@@ -12,6 +11,9 @@ import {
 	MetricDetailPage,
 	MetricDetailProps,
 } from "./MetricDetailPage"
+import { preloadQuery } from "../../queries/define"
+import { ListMetrics } from "../../queries/metrics"
+import { GetMetricsSummary } from "../../queries/metrics"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const metricsBrowsePageSpec: NativePageSpec<"Metrics", typeof MetricsBrowseProps.Type> = {
@@ -35,8 +37,8 @@ export const metricsBrowsePageSpec: NativePageSpec<"Metrics", typeof MetricsBrow
 		)
 		const limit = (search.view ?? "grid") === "grid" ? CATALOG_LIMIT : TABLE_PAGE_SIZE + 1
 		return [
-			metricsSummaryRead.preload({ orgId, ...window }),
-			metricsListRead.preload(listArgs(orgId, search, window, limit)),
+			preloadQuery(GetMetricsSummary, { orgId, ...window }),
+			preloadQuery(ListMetrics, listArgs(orgId, search, window, limit)),
 		]
 	},
 }
@@ -66,7 +68,7 @@ export const metricDetailPageSpec: NativePageSpec<"Metric", typeof MetricDetailP
 			nowMs,
 		)
 		return [
-			metricsListRead.preload({
+			preloadQuery(ListMetrics, {
 				orgId,
 				search: route.metricName,
 				metricType: undefined,

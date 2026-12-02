@@ -18,7 +18,7 @@ import {
 	getServiceMapPlanetScale,
 } from "@maple/web-data/warehouse/service-map"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
-import { loadServicesFacets } from "../../data/services-facets-probe"
+import { loadServicesFacets } from "./overview"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../platform/api-clients"
 import {
@@ -79,7 +79,7 @@ export class ResolveServiceMapWindow extends Query.Service<ResolveServiceMapWind
 	)
 }
 
-/** The environment names over the 24 h facets window; past the read cache once the page reloaded. */
+/** The environment names over the 24 h facets window; read again once the page reloaded. */
 export class GetServiceMapFacets extends Query.Service<GetServiceMapFacets>()("maple/GetServiceMapFacets", {
 	args: { orgId: Schema.String, window: TimeWindow, refresh: Schema.Boolean },
 	success: Schema.Array(Schema.String),
@@ -87,8 +87,8 @@ export class GetServiceMapFacets extends Query.Service<GetServiceMapFacets>()("m
 	staleTime: "1 minute",
 	tags: [ServiceMapFacetsTag],
 }) {
-	static readonly layer = this.toLayer(({ window, refresh }) =>
-		loadServicesFacets(window, { refresh }).pipe(
+	static readonly layer = this.toLayer(({ orgId, window, refresh }) =>
+		loadServicesFacets(orgId, window, refresh).pipe(
 			Effect.mapBoth({
 				onSuccess: ({ data }) => Arr.map(data.environments, (environment) => environment.name),
 				onFailure: toLoadFailure,

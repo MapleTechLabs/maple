@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * The `/agent-sessions/$sessionId` page's reads: the first page of spans (through `ReadCache` under
- * the Foldkit page's key, so link intent warms it), the background pages past it, the totals of a
+ * The `/agent-sessions/$sessionId` page's reads: the first page of spans (link intent warms it),
+ * the background pages past it, the totals of a
  * session larger than a page, the eval scores on its traces and the clock its header reads.
  */
 import { Query } from "@effect/ui"
@@ -19,11 +19,9 @@ import { snapTimestamp } from "@maple/web-data/lib/time-range"
 import { getAiSessionEvaluations } from "@maple/web-data/warehouse/ai-evaluations"
 import { getAiSessionSpans, getAiSessionSummary } from "@maple/web-data/warehouse/ai-sessions"
 import { Clock, Effect, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { TimeWindow } from "../../data/time-range"
 import { AgentSessionsTag } from "./agent-evals"
 import { parseMarkdownTexts } from "../model/kit/markdown"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 export const SESSION_TOO_LARGE_TAG = "@maple/http/ai-sessions/AiSessionTooLargeError"
@@ -59,13 +57,6 @@ const sessionInput = (sessionId: string, window: TimeWindow | null) =>
 		? { sessionId }
 		: { sessionId, startTime: snapTimestamp(window.startTime), endTime: snapTimestamp(window.endTime) }
 
-/** The Foldkit page's key input: the window as the link gave it. */
-const keyInput = ({ sessionId, window }: SessionArgs) => ({
-	sessionId,
-	startTime: window?.startTime,
-	endTime: window?.endTime,
-})
-
 const toPage = <
 	P extends {
 		readonly data: ReadonlyArray<AiSessionSpan>
@@ -75,15 +66,8 @@ const toPage = <
 	page: P,
 ): SpansPage => ({ data: page.data, nextCursor: page.nextCursor ?? null })
 
-export const firstSpansPageRead = cachedRead({
-	operation: "getAiSessionSpans",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: SpansPage,
-	orgId: (args: SessionArgs) => args.orgId,
-	input: keyInput,
-	load: ({ sessionId, window }: SessionArgs) =>
-		warehouseRead(Effect.map(getAiSessionSpans({ data: sessionInput(sessionId, window) }), toPage)),
-})
+export const firstSpansPageRead = ({ sessionId, window }: SessionArgs) =>
+	warehouseRead(Effect.map(getAiSessionSpans({ data: sessionInput(sessionId, window) }), toPage))
 
 /** The first page: the session's opening, bounded by the link's window when it carries one. */
 export class GetAgentSessionFirstPage extends Query.Service<GetAgentSessionFirstPage>()(
@@ -96,7 +80,7 @@ export class GetAgentSessionFirstPage extends Query.Service<GetAgentSessionFirst
 		tags: [AgentSessionsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(firstSpansPageRead.fetcher)
+	static readonly layer = this.toLayer(firstSpansPageRead)
 }
 
 export const MorePageArgs = Schema.Struct({
@@ -124,15 +108,8 @@ export class GetAgentSessionMorePage extends Query.Service<GetAgentSessionMorePa
 	)
 }
 
-export const totalsRead = cachedRead({
-	operation: "getAiSessionSummary",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: SessionTotals,
-	orgId: (args: SessionArgs) => args.orgId,
-	input: keyInput,
-	load: ({ sessionId, window }: SessionArgs) =>
-		warehouseRead(getAiSessionSummary({ data: sessionInput(sessionId, window) })),
-})
+export const totalsRead = ({ sessionId, window }: SessionArgs) =>
+	warehouseRead(getAiSessionSummary({ data: sessionInput(sessionId, window) }))
 
 /** The whole session's totals, read only for a session larger than one page. */
 export class GetAgentSessionTotals extends Query.Service<GetAgentSessionTotals>()(
@@ -145,7 +122,7 @@ export class GetAgentSessionTotals extends Query.Service<GetAgentSessionTotals>(
 		tags: [AgentSessionsTag],
 	},
 ) {
-	static readonly layer = this.toLayer(totalsRead.fetcher)
+	static readonly layer = this.toLayer(totalsRead)
 }
 
 export const ScoresArgs = Schema.Struct({

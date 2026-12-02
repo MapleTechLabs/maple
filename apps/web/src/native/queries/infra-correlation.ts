@@ -2,17 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The infra correlation panel's reads: its window around the record, and each chart's series
- * through `ReadCache` under the key the Foldkit panel built, so a reopened panel reuses them.
+ * through the app's query cache, so a reopened panel reuses them.
  */
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
+import { Schema } from "effect"
 import { TimeWindow } from "../../data/time-range"
-import { operationOf, SeriesRequest, seriesReadOf } from "../model/kit/infra-correlation/command"
+import { SeriesRequest, seriesReadOf } from "../model/kit/infra-correlation/command"
 import { correlationWindow } from "../model/kit/infra-correlation/window"
 import { SeriesData } from "../model/kit/series"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** Every correlation read; a panel's Try again would invalidate it. */
@@ -35,24 +33,6 @@ export class ResolveCorrelationWindow extends Query.Service<ResolveCorrelationWi
 const SeriesArgs = { orgId: Schema.String, request: SeriesRequest }
 type SeriesArgs = Schema.Struct.Type<typeof SeriesArgs>
 
-const seriesReadFor = (operation: string) =>
-	cachedRead({
-		operation,
-		idleTtlMs: IdleTtl.infraTimeseries,
-		schema: SeriesData,
-		orgId: (args: SeriesArgs) => args.orgId,
-		input: (args: SeriesArgs) => ({ data: operationOf(args.request).data }),
-		load: (args: SeriesArgs) => warehouseRead(seriesReadOf(args.request)),
-	})
-
-/** One read per kind, keyed `requestKey(org, "<function>", { data })` as the Foldkit panel keyed it. */
-const SERIES_READS = {
-	container: seriesReadFor("containerInfraTimeseries"),
-	pod: seriesReadFor("podInfraTimeseries"),
-	node: seriesReadFor("nodeInfraTimeseries"),
-	host: seriesReadFor("hostInfraTimeseries"),
-}
-
 export class ReadCorrelationSeries extends Query.Service<ReadCorrelationSeries>()(
 	"maple/ReadCorrelationSeries",
 	{
@@ -63,15 +43,5 @@ export class ReadCorrelationSeries extends Query.Service<ReadCorrelationSeries>(
 		tags: [InfraCorrelationTag],
 	},
 ) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			Effect.all({
-				container: SERIES_READS.container.fetcher,
-				pod: SERIES_READS.pod.fetcher,
-				node: SERIES_READS.node.fetcher,
-				host: SERIES_READS.host.fetcher,
-			}),
-			(fetchers) => (args: SeriesArgs) => fetchers[args.request._tag](args),
-		),
-	)
+	static readonly layer = this.toLayer((args: SeriesArgs) => warehouseRead(seriesReadOf(args.request)))
 }

@@ -20,13 +20,11 @@ import {
 	type GetServiceOverviewInput,
 } from "@maple/web-data/warehouse/services"
 import { Array as Arr, Clock, Effect, Record as Rec, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { ServicesFacetsResponse } from "../../data/services-facets-probe"
 import { resolveWindow } from "../../data/time-range"
 import { firstLine, readCommitDetails } from "../model/kit/commit-card"
 import { perSecondRates } from "../pages/services/list-derive"
 import { CommitSummaries, LatencyBaseline, ServiceRow, Sparklines } from "../pages/services/list-data"
-import { cachedRead } from "./define"
 import { openAnomaliesRead, overviewFacetsRead } from "./overview"
 import { warehouseRead } from "./warehouse"
 
@@ -101,19 +99,12 @@ const toWarehouseInput = (input: OverviewInput): GetServiceOverviewInput => ({
 })
 
 /** The overview rows; Maple's own services (uptime checks) stay off the list. */
-export const servicesOverviewRead = cachedRead({
-	operation: "getServiceOverview",
-	idleTtlMs: IdleTtl.serviceOverview,
-	schema: Schema.Array(ServiceRow),
-	orgId: (args: OverviewArgs) => args.orgId,
-	input: (args: OverviewArgs) => ({ data: args.input }),
-	load: (args: OverviewArgs) =>
-		warehouseRead(
-			Effect.map(getServiceOverview({ data: toWarehouseInput(args.input) }), (response) =>
-				Arr.filter(response.data, (row) => !isMapleService(row)),
-			),
+export const servicesOverviewRead = (args: OverviewArgs) =>
+	warehouseRead(
+		Effect.map(getServiceOverview({ data: toWarehouseInput(args.input) }), (response) =>
+			Arr.filter(response.data, (row) => !isMapleService(row)),
 		),
-})
+	)
 
 export class GetServicesOverview extends Query.Service<GetServicesOverview>()("maple/GetServicesOverview", {
 	args: OverviewArgs,
@@ -122,37 +113,30 @@ export class GetServicesOverview extends Query.Service<GetServicesOverview>()("m
 	staleTime: "30 seconds",
 	tags: [ServicesTag],
 }) {
-	static readonly layer = this.toLayer(servicesOverviewRead.fetcher)
+	static readonly layer = this.toLayer(servicesOverviewRead)
 }
 
 /** Each service's throughput per second and error rate per bucket. */
-export const servicesSparklinesRead = cachedRead({
-	operation: "getCustomChartServiceSparklines",
-	idleTtlMs: IdleTtl.serviceSparklines,
-	schema: Sparklines,
-	orgId: (args: OverviewArgs) => args.orgId,
-	input: (args: OverviewArgs) => ({ data: args.input }),
-	load: ({ input }: OverviewArgs) =>
-		warehouseRead(
-			Effect.map(getCustomChartServiceSparklines({ data: toWarehouseInput(input) }), (response) =>
-				Rec.fromEntries(
-					Arr.map(Rec.toEntries(response.data), ([service, points]) => [
-						service,
-						{
-							buckets: Arr.map(points, (point) => point.bucket),
-							// Per second, like the row's throughput, so a hovered point reads in the same unit.
-							throughput: perSecondRates(points, {
-								startMs: toEpochMs(input.startTime),
-								endMs: toEpochMs(input.endTime),
-								bucketSeconds: serviceSparklineBucketSeconds(input.startTime, input.endTime),
-							}),
-							errorRate: Arr.map(points, (point) => point.errorRate),
-						},
-					]),
-				),
+export const servicesSparklinesRead = ({ input }: OverviewArgs) =>
+	warehouseRead(
+		Effect.map(getCustomChartServiceSparklines({ data: toWarehouseInput(input) }), (response) =>
+			Rec.fromEntries(
+				Arr.map(Rec.toEntries(response.data), ([service, points]) => [
+					service,
+					{
+						buckets: Arr.map(points, (point) => point.bucket),
+						// Per second, like the row's throughput, so a hovered point reads in the same unit.
+						throughput: perSecondRates(points, {
+							startMs: toEpochMs(input.startTime),
+							endMs: toEpochMs(input.endTime),
+							bucketSeconds: serviceSparklineBucketSeconds(input.startTime, input.endTime),
+						}),
+						errorRate: Arr.map(points, (point) => point.errorRate),
+					},
+				]),
 			),
 		),
-})
+	)
 
 export class GetServicesSparklines extends Query.Service<GetServicesSparklines>()(
 	"maple/GetServicesSparklines",
@@ -164,7 +148,7 @@ export class GetServicesSparklines extends Query.Service<GetServicesSparklines>(
 		tags: [ServicesTag],
 	},
 ) {
-	static readonly layer = this.toLayer(servicesSparklinesRead.fetcher)
+	static readonly layer = this.toLayer(servicesSparklinesRead)
 }
 
 /** The facets, under the key the Overview and the shell's namespace list read. */
@@ -175,7 +159,7 @@ export class GetServicesFacets extends Query.Service<GetServicesFacets>()("maple
 	staleTime: "5 minutes",
 	tags: [ServicesTag, ServicesFacetsTag],
 }) {
-	static readonly layer = this.toLayer(overviewFacetsRead.fetcher)
+	static readonly layer = this.toLayer(overviewFacetsRead)
 }
 
 export const BaselineArgs = Schema.Struct({
@@ -217,7 +201,7 @@ export class ListServicesAnomalies extends Query.Service<ListServicesAnomalies>(
 		tags: [ServicesAnomaliesTag],
 	},
 ) {
-	static readonly layer = this.toLayer(openAnomaliesRead.fetcher)
+	static readonly layer = this.toLayer(() => openAnomaliesRead)
 }
 
 /** Every deploy and release sha on screen in one lookup (`commitsKey`), first lines by sha. */
@@ -230,8 +214,8 @@ export class GetCommitSummaries extends Query.Service<GetCommitSummaries>()(
 		staleTime: "5 minutes",
 	},
 ) {
-	static readonly layer = this.toLayer(({ key, shas }) =>
-		readCommitDetails(key, shas).pipe(
+	static readonly layer = this.toLayer(({ orgId, shas }) =>
+		readCommitDetails(orgId, shas).pipe(
 			Effect.mapBoth({
 				onFailure: toLoadFailure,
 				onSuccess: (response) =>

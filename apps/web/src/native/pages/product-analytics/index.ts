@@ -1,10 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { breakdownsRead, eventNamesRead } from "../../queries/product-analytics"
 import { resolveWindow } from "../../../data/time-range"
 import { readsOf } from "./reads"
 import { DEFAULT_PRESET, ProductAnalyticsPage, ProductAnalyticsProps } from "./ProductAnalyticsPage"
+import { preloadQuery } from "../../queries/define"
+import { GetProductAnalyticsBreakdowns } from "../../queries/product-analytics"
+import { ListProductEventNames } from "../../queries/product-analytics"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const productAnalyticsPageSpec: NativePageSpec<"ProductAnalytics", typeof ProductAnalyticsProps.Type> =
@@ -28,7 +30,10 @@ export const productAnalyticsPageSpec: NativePageSpec<"ProductAnalytics", typeof
 				nowMs,
 			)
 			const reads = readsOf(search, window, orgId)
-			return [breakdownsRead.preload(reads.breakdowns), eventNamesRead.preload(reads.events)]
+			return [
+				preloadQuery(GetProductAnalyticsBreakdowns, reads.breakdowns),
+				preloadQuery(ListProductEventNames, reads.events),
+			]
 		},
 	}
 

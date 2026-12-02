@@ -1,25 +1,16 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The detail page's reads, each carrying its request key back, and its DOM Commands. */
-import { Command } from "@effect/ui"
+import { Command, type Query } from "@effect/ui"
 import { TraceId } from "@maple/domain/http"
 import { settleTo } from "@maple/views/data/load-failure"
-import type { RequestKey } from "@maple/views/data/request-key"
-import {
-	getReplay,
-	getReplayEvents,
-	getReplayManifest,
-	getSessionTranscript,
-	getSessionTraceSummaries,
-} from "@maple/web-data/warehouse/replays"
+import { getReplayEvents, getSessionTraceSummaries } from "@maple/web-data/warehouse/replays"
 import { getSpanHierarchy } from "@maple/web-data/warehouse/traces"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { Array as Arr, Clock, Effect, Option, Result, Schema } from "effect"
-import { IdleTtl } from "../../../../data/idle-ttl"
-import { ReadCache, readThrough } from "../../../../data/read-cache"
-import type { NativePreload } from "../../../queries/define"
+import { readQuery } from "../../../queries/define"
+import { GetReplayDetail, GetReplayManifest, GetReplayTranscript } from "../../../queries/replay-detail"
 import { ReplayDetailMessage as Msg } from "./messages"
-import { EventRow, Manifest, ReplayDetail } from "./model"
 
 const Window = {
 	windowStart: Schema.optional(Schema.String),
@@ -32,46 +23,16 @@ type SessionData = Readonly<{
 }>
 
 const EntryArgs = { key: Schema.String, refresh: Schema.Boolean, sessionId: Schema.String, ...Window }
-type Services = ReadCache | WarehouseServices
+type Services = WarehouseServices
 
 /** A body that reads the app's services, run on the ones its Layer was built with. */
-const withServices = <A extends object, B>(body: (args: A) => Effect.Effect<B, never, Services>) =>
+const withServices = <A extends object, B>(
+	body: (args: A) => Effect.Effect<B, never, Services | Query.Cache>,
+) =>
 	Effect.map(
 		Effect.context<Services>(),
 		(context) => (args: A) => Effect.provideContext(body(args), context),
 	)
-
-/** The three entry reads, shared with the route's preload so a hovered link warms them. */
-export const entryReads = {
-	detail: (data: SessionData) => ({
-		spec: { idleTtlMs: IdleTtl.replay, schema: Schema.NullOr(ReplayDetail) },
-		load: Effect.map(getReplay({ data }), (response) => response.data),
-	}),
-	manifest: (data: SessionData) => ({
-		spec: { idleTtlMs: IdleTtl.replayManifest, schema: Manifest },
-		load: Effect.map(getReplayManifest({ data }), (manifest) => ({
-			chunks: manifest.chunks,
-			maxBytesPerRequest: manifest.max_bytes_per_request,
-			maxChunksPerRequest: manifest.max_chunks_per_request,
-		})),
-	}),
-	transcript: (data: SessionData) => ({
-		spec: { idleTtlMs: IdleTtl.sessionTranscript, schema: Schema.Array(EventRow) },
-		load: Effect.map(getSessionTranscript({ data }), (response) => response.data),
-	}),
-}
-
-/** One entry read warmed on link intent, under the key the page will read it by. */
-export const preloadEntry = <S extends Schema.Top, E, R>(
-	key: RequestKey,
-	entry: Readonly<{
-		spec: Readonly<{ idleTtlMs: number; schema: S }>
-		load: Effect.Effect<S["Type"], E, R>
-	}>,
-): NativePreload<R | ReadCache> => ({
-	key,
-	run: Effect.ignore(readThrough({ ...entry.spec, key, refresh: false }, entry.load)),
-})
 
 const dataOf = ({ sessionId, windowStart, windowEnd }: SessionData) => ({ sessionId, windowStart, windowEnd })
 
@@ -86,8 +47,7 @@ export class FetchReplayDetail extends Command.Service<FetchReplayDetail>()("rep
 				refresh,
 				...data
 			}: { readonly key: string; readonly refresh: boolean } & SessionData) => {
-				const { spec, load } = entryReads.detail(dataOf(data))
-				return readThrough({ ...spec, key, refresh }, load).pipe(
+				return readQuery(GetReplayDetail, { key, ...dataOf(data) }, refresh).pipe(
 					settleTo((result) => Msg.CompletedFetchDetail({ key, result })),
 				)
 			},
@@ -106,8 +66,7 @@ export class FetchReplayManifest extends Command.Service<FetchReplayManifest>()(
 				refresh,
 				...data
 			}: { readonly key: string; readonly refresh: boolean } & SessionData) => {
-				const { spec, load } = entryReads.manifest(dataOf(data))
-				return readThrough({ ...spec, key, refresh }, load).pipe(
+				return readQuery(GetReplayManifest, { key, ...dataOf(data) }, refresh).pipe(
 					settleTo((result) => Msg.CompletedFetchManifest({ key, result })),
 				)
 			},
@@ -129,8 +88,7 @@ export class FetchReplayTranscript extends Command.Service<FetchReplayTranscript
 				refresh,
 				...data
 			}: { readonly key: string; readonly refresh: boolean } & SessionData) => {
-				const { spec, load } = entryReads.transcript(dataOf(data))
-				return readThrough({ ...spec, key, refresh }, load).pipe(
+				return readQuery(GetReplayTranscript, { key, ...dataOf(data) }, refresh).pipe(
 					settleTo((result) => Msg.CompletedFetchTranscript({ key, result })),
 				)
 			},

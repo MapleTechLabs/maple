@@ -2,9 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Option } from "effect"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { spanHierarchyRead } from "../../queries/traces"
 import { decodeTraceId } from "./trace-route"
 import { TracePage, TracePageProps } from "./TracePage"
+import { preloadQuery } from "../../queries/define"
+import { ReadSpanHierarchy } from "../../queries/traces"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const tracePageSpec: NativePageSpec<"Trace", TracePageProps> = {
@@ -19,7 +20,7 @@ export const tracePageSpec: NativePageSpec<"Trace", TracePageProps> = {
 		Option.match(decodeTraceId(route.traceId), {
 			onNone: () => [],
 			onSome: (traceId) => [
-				spanHierarchyRead.preload({
+				preloadQuery(ReadSpanHierarchy, {
 					orgId: envelope.context.orgId,
 					traceId,
 					timestamp: route.search.t,

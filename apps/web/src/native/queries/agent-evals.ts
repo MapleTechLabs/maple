@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * The agent sessions pages' reads: the resolved window, the Evals tab's evaluators and one
- * evaluator's detail. Each goes through `ReadCache` under the key the Foldkit pages built, so a
+ * evaluator's detail. Each goes through the app's query cache, so a
  * hovered link warms it.
  */
 import { Query } from "@effect/ui"
@@ -15,9 +15,7 @@ import {
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getAiEvaluator, listAiEvaluators } from "@maple/web-data/warehouse/ai-evaluations"
 import { Clock, Effect, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** Every agent sessions read; Try again and Reload invalidate it. */
@@ -58,17 +56,10 @@ export type EvaluatorsArgs = typeof EvaluatorsArgs.Type
 export const Evaluators = Schema.Array(AiEvaluatorSummary)
 export type Evaluators = typeof Evaluators.Type
 
-export const evaluatorsRead = cachedRead({
-	operation: "listAiEvaluators",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: Evaluators,
-	orgId: (args: EvaluatorsArgs) => args.orgId,
-	input: ({ startTime, endTime }: EvaluatorsArgs) => ({ data: { startTime, endTime } }),
-	load: ({ startTime, endTime }: EvaluatorsArgs) =>
-		warehouseRead(
-			Effect.map(listAiEvaluators({ data: { startTime, endTime } }), (response) => response.evaluators),
-		),
-})
+export const evaluatorsRead = ({ startTime, endTime }: EvaluatorsArgs) =>
+	warehouseRead(
+		Effect.map(listAiEvaluators({ data: { startTime, endTime } }), (response) => response.evaluators),
+	)
 
 /** `/agent-sessions/evals`: every evaluator that scored the window's runs. */
 export class ListAiEvaluators extends Query.Service<ListAiEvaluators>()("maple/ListAiEvaluators", {
@@ -78,7 +69,7 @@ export class ListAiEvaluators extends Query.Service<ListAiEvaluators>()("maple/L
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(evaluatorsRead.fetcher)
+	static readonly layer = this.toLayer(evaluatorsRead)
 }
 
 /** One evaluator's read: summary (absent with no scores), series, breakdown and latest scores. */
@@ -103,22 +94,15 @@ export type EvaluatorArgs = typeof EvaluatorArgs.Type
 /** The request's inputs, as the request key spells them: everything but the org. */
 const dataOf = ({ orgId: _orgId, ...data }: EvaluatorArgs) => data
 
-export const evaluatorRead = cachedRead({
-	operation: "getAiEvaluator",
-	idleTtlMs: IdleTtl.agentSessions,
-	schema: EvaluatorDetail,
-	orgId: (args: EvaluatorArgs) => args.orgId,
-	input: (args: EvaluatorArgs) => ({ data: dataOf(args) }),
-	load: (args: EvaluatorArgs) =>
-		warehouseRead(
-			Effect.map(getAiEvaluator({ data: dataOf(args) }), (response): EvaluatorDetail => ({
-				...(response.summary !== undefined && { summary: response.summary }),
-				series: response.series,
-				breakdown: response.breakdown,
-				scores: response.scores,
-			})),
-		),
-})
+export const evaluatorRead = (args: EvaluatorArgs) =>
+	warehouseRead(
+		Effect.map(getAiEvaluator({ data: dataOf(args) }), (response): EvaluatorDetail => ({
+			...(response.summary !== undefined && { summary: response.summary }),
+			series: response.series,
+			breakdown: response.breakdown,
+			scores: response.scores,
+		})),
+	)
 
 /** `/agent-sessions/evals/$name`: one evaluator's verdicts, sources and latest scores. */
 export class GetAiEvaluator extends Query.Service<GetAiEvaluator>()("maple/GetAiEvaluator", {
@@ -128,5 +112,5 @@ export class GetAiEvaluator extends Query.Service<GetAiEvaluator>()("maple/GetAi
 	staleTime: "30 seconds",
 	tags: [AgentSessionsTag],
 }) {
-	static readonly layer = this.toLayer(evaluatorRead.fetcher)
+	static readonly layer = this.toLayer(evaluatorRead)
 }

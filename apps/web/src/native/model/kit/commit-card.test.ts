@@ -3,9 +3,8 @@ import { Array as Arr, Effect, Layer, Ref, Result, String as Str } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { describe, expect, test } from "vitest"
-import { ReadCache } from "../../../data/read-cache"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
-import { commitDetailKey, commitDetailsKey, loadCommitDetail, readCommitDetails } from "./commit-card"
+import { CommitLookupMemo, loadCommitDetail, readCommitDetail, readCommitDetails } from "./commit-card"
 
 const SHA_A = Str.repeat(40)("a")
 const SHA_B = Str.repeat(40)("b")
@@ -24,7 +23,7 @@ const disconnectedApi = Effect.gen(function* () {
 		),
 	)
 	const layer = Layer.mergeAll(
-		ReadCache.layer,
+		CommitLookupMemo.layer,
 		Layer.effect(
 			MapleInternalApiClient,
 			HttpApiClient.make(MapleInternalApi, { baseUrl: "https://api.test" }),
@@ -39,8 +38,8 @@ describe("commit lookups for an org without a connected repository", () => {
 			const { sent, layer } = yield* disconnectedApi
 			const [first, second] = yield* Effect.all(
 				[
-					loadCommitDetail(commitDetailKey("org_a", SHA_A), SHA_A),
-					loadCommitDetail(commitDetailKey("org_a", SHA_B), SHA_B),
+					Effect.result(loadCommitDetail("org_a", SHA_A)),
+					Effect.result(loadCommitDetail("org_a", SHA_B)),
 				],
 				{ concurrency: 1 },
 			).pipe(Effect.provide(layer))
@@ -56,14 +55,13 @@ describe("commit lookups for an org without a connected repository", () => {
 		await Effect.gen(function* () {
 			const { sent, layer } = yield* disconnectedApi
 			yield* Effect.gen(function* () {
-				const batch = readCommitDetails(commitDetailsKey("org_a", SHA_A), SHA_A)
-				yield* Effect.flip(batch)
-				yield* Effect.flip(readCommitDetails(commitDetailsKey("org_a", SHA_B), SHA_B))
+				yield* Effect.flip(readCommitDetail("org_a", SHA_A))
+				yield* Effect.flip(readCommitDetails("org_a", SHA_B))
 				expect(yield* Ref.get(sent)).toBe(1)
-				yield* Effect.flip(readCommitDetails(commitDetailsKey("org_b", SHA_A), SHA_A))
+				yield* Effect.flip(readCommitDetail("org_b", SHA_A))
 				expect(yield* Ref.get(sent)).toBe(2)
 				// Refresh asks again, so a repository connected meanwhile shows up.
-				yield* Effect.flip(readCommitDetails(commitDetailsKey("org_a", SHA_B), SHA_B, true))
+				yield* Effect.flip(readCommitDetail("org_a", SHA_B, true))
 				expect(yield* Ref.get(sent)).toBe(3)
 			}).pipe(Effect.provide(layer))
 		}).pipe(Effect.scoped, Effect.runPromise)

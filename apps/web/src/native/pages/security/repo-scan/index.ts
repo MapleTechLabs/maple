@@ -3,16 +3,18 @@
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
 import type { NativePageEnvelope } from "../../../context"
 import { defineNativePage, type NativePageSpec } from "../../../island"
-import { repoScanFindingsRead, repoScanRepositoriesRead } from "../../../queries/security-repo-scan"
 import { breadcrumbsOf } from "../sources"
 import { RepoScanPage, RepoScanProps } from "./RepoScanPage"
+import { preloadQuery } from "../../../queries/define"
+import { ListRepoScanRepositories } from "../../../queries/security-repo-scan"
+import { ListRepoScanFindings } from "../../../queries/security-repo-scan"
 
 /** A rail link warms both reads, inside the `securityPosture` rollout only (the endpoints refuse it outside). */
 const preloadOf = (kind: RepoScanFindingKind) => (_route: unknown, envelope: NativePageEnvelope) =>
 	envelope.context.hasSecurityPosture === true
 		? [
-				repoScanRepositoriesRead.preload({ orgId: envelope.context.orgId }),
-				repoScanFindingsRead.preload({ orgId: envelope.context.orgId, kind }),
+				preloadQuery(ListRepoScanRepositories, { orgId: envelope.context.orgId }),
+				preloadQuery(ListRepoScanFindings, { orgId: envelope.context.orgId, kind }),
 			]
 		: []
 

@@ -3,7 +3,7 @@
 /**
  * The users pages' reads: the directory (users, groups, facets), one user (overview, traces, logs,
  * calendar, group card), the resolved window and the signal presence. Each warehouse read goes
- * through `ReadCache` under the key the Foldkit users pages built, so a hovered link warms it.
+ * through the app's query cache, so a hovered link warms it.
  */
 import {
 	UserActivityItem,
@@ -34,11 +34,9 @@ import {
 	listUsers,
 } from "@maple/web-data/warehouse/users"
 import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
-import { IdleTtl } from "../../data/idle-ttl"
 import { TimeWindow } from "../../data/time-range"
 import { loadSignalPresences } from "../model/kit/signal-presence"
 import { resolveUsersWindow } from "../pages/users/window"
-import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
 
 /** Every users read; Try again and Reload invalidate it. */
@@ -105,19 +103,12 @@ const dataOf = <A extends { readonly orgId: string }>({ orgId: _orgId, ...data }
 export const UsersPage = Schema.Struct({ users: Schema.Array(UserListItem) })
 export type UsersPage = typeof UsersPage.Type
 
-export const usersRead = cachedRead({
-	operation: "listUsers",
-	idleTtlMs: IdleTtl.listUsers,
-	schema: UsersPage,
-	orgId: (args: ListUsersArgs) => args.orgId,
-	input: (args: ListUsersArgs) => ({ data: dataOf(args) }),
-	load: (args: ListUsersArgs) =>
-		warehouseRead(
-			Effect.map(listUsers({ data: dataOf(args) }), (response): UsersPage => ({
-				users: response.users,
-			})),
-		),
-})
+export const usersRead = (args: ListUsersArgs) =>
+	warehouseRead(
+		Effect.map(listUsers({ data: dataOf(args) }), (response): UsersPage => ({
+			users: response.users,
+		})),
+	)
 
 export class ListUsers extends Query.Service<ListUsers>()("maple/ListUsers", {
 	args: ListUsersArgs,
@@ -126,7 +117,7 @@ export class ListUsers extends Query.Service<ListUsers>()("maple/ListUsers", {
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(usersRead.fetcher)
+	static readonly layer = this.toLayer(usersRead)
 }
 
 export const ListUserGroupsArgs = Schema.Struct({
@@ -145,20 +136,13 @@ export const UsersGroupsPage = Schema.Struct({
 })
 export type UsersGroupsPage = typeof UsersGroupsPage.Type
 
-export const userGroupsRead = cachedRead({
-	operation: "listUserGroups",
-	idleTtlMs: IdleTtl.listUserGroups,
-	schema: UsersGroupsPage,
-	orgId: (args: ListUserGroupsArgs) => args.orgId,
-	input: (args: ListUserGroupsArgs) => ({ data: dataOf(args) }),
-	load: (args: ListUserGroupsArgs) =>
-		warehouseRead(
-			Effect.map(listUserGroups({ data: dataOf(args) }), (response): UsersGroupsPage => ({
-				groups: response.groups,
-				truncated: response.truncated,
-			})),
-		),
-})
+export const userGroupsRead = (args: ListUserGroupsArgs) =>
+	warehouseRead(
+		Effect.map(listUserGroups({ data: dataOf(args) }), (response): UsersGroupsPage => ({
+			groups: response.groups,
+			truncated: response.truncated,
+		})),
+	)
 
 export class ListUserGroups extends Query.Service<ListUserGroups>()("maple/ListUserGroups", {
 	args: ListUserGroupsArgs,
@@ -167,7 +151,7 @@ export class ListUserGroups extends Query.Service<ListUserGroups>()("maple/ListU
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(userGroupsRead.fetcher)
+	static readonly layer = this.toLayer(userGroupsRead)
 }
 
 const FacetItem = Schema.Struct({ name: Schema.String, count: Schema.Number })
@@ -187,25 +171,18 @@ export type UsersFacetsData = typeof UsersFacetsData.Type
 export const FacetsArgs = Schema.Struct(WindowFields)
 export type FacetsArgs = typeof FacetsArgs.Type
 
-export const usersFacetsRead = cachedRead({
-	operation: "getUsersFacets",
-	idleTtlMs: IdleTtl.usersFacets,
-	schema: UsersFacetsData,
-	orgId: (args: FacetsArgs) => args.orgId,
-	input: (args: FacetsArgs) => ({ data: dataOf(args) }),
-	load: (args: FacetsArgs) =>
-		warehouseRead(
-			Effect.map(getUsersFacets({ data: dataOf(args) }), (response): UsersFacetsData => ({
-				namespaces: response.namespaces,
-				groups: response.groups,
-				withErrors: response.withErrors,
-				withReplay: response.withReplay,
-				identified: response.identified,
-				activeToday: response.activeToday,
-				anonymousVisitors: response.anonymousVisitors,
-			})),
-		),
-})
+export const usersFacetsRead = (args: FacetsArgs) =>
+	warehouseRead(
+		Effect.map(getUsersFacets({ data: dataOf(args) }), (response): UsersFacetsData => ({
+			namespaces: response.namespaces,
+			groups: response.groups,
+			withErrors: response.withErrors,
+			withReplay: response.withReplay,
+			identified: response.identified,
+			activeToday: response.activeToday,
+			anonymousVisitors: response.anonymousVisitors,
+		})),
+	)
 
 export class GetUsersFacets extends Query.Service<GetUsersFacets>()("maple/GetUsersFacets", {
 	args: FacetsArgs,
@@ -214,7 +191,7 @@ export class GetUsersFacets extends Query.Service<GetUsersFacets>()("maple/GetUs
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(usersFacetsRead.fetcher)
+	static readonly layer = this.toLayer(usersFacetsRead)
 }
 
 /** Which signals the org ever sent, so an empty directory tells "never connected" from "quiet". */
@@ -255,29 +232,22 @@ const userData = ({ userId, startTime, endTime, namespaces }: UserArgs) => ({
 	namespaces,
 })
 
-export const userOverviewRead = cachedRead({
-	operation: "getUserOverview",
-	idleTtlMs: IdleTtl.userOverview,
-	schema: UserOverview,
-	orgId: (args: UserArgs) => args.orgId,
-	input: (args: UserArgs) => ({ data: userData(args) }),
-	load: (args: UserArgs) =>
-		warehouseRead(
-			Effect.map(
-				getUserOverview({ data: userData(args) }),
-				({ profile, activity, issues }): UserOverview => ({
-					profile,
-					issues: { issues: issues.issues, attributed: issues.attributed },
-					activity: {
-						sessions: activity.sessions,
-						events: activity.events,
-						mcpSessions: activity.mcpSessions,
-						activity: activity.activity,
-					},
-				}),
-			),
+export const userOverviewRead = (args: UserArgs) =>
+	warehouseRead(
+		Effect.map(
+			getUserOverview({ data: userData(args) }),
+			({ profile, activity, issues }): UserOverview => ({
+				profile,
+				issues: { issues: issues.issues, attributed: issues.attributed },
+				activity: {
+					sessions: activity.sessions,
+					events: activity.events,
+					mcpSessions: activity.mcpSessions,
+					activity: activity.activity,
+				},
+			}),
 		),
-})
+	)
 
 /** The profile, the activity and the issues in one request: one scope and one issues read. */
 export class GetUserOverview extends Query.Service<GetUserOverview>()("maple/GetUserOverview", {
@@ -287,7 +257,7 @@ export class GetUserOverview extends Query.Service<GetUserOverview>()("maple/Get
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(userOverviewRead.fetcher)
+	static readonly layer = this.toLayer(userOverviewRead)
 }
 
 /** `getUserTraces`: the Traces tab's requests, read only while the tab is open. */
@@ -297,20 +267,13 @@ export const UserTraces = Schema.Struct({
 })
 export type UserTraces = typeof UserTraces.Type
 
-export const userTracesRead = cachedRead({
-	operation: "getUserTraces",
-	idleTtlMs: IdleTtl.userTraces,
-	schema: UserTraces,
-	orgId: (args: UserArgs) => args.orgId,
-	input: (args: UserArgs) => ({ data: userData(args) }),
-	load: (args: UserArgs) =>
-		warehouseRead(
-			Effect.map(getUserTraces({ data: userData(args) }), (response): UserTraces => ({
-				traces: response.traces,
-				operations: response.operations,
-			})),
-		),
-})
+export const userTracesRead = (args: UserArgs) =>
+	warehouseRead(
+		Effect.map(getUserTraces({ data: userData(args) }), (response): UserTraces => ({
+			traces: response.traces,
+			operations: response.operations,
+		})),
+	)
 
 export class GetUserTraces extends Query.Service<GetUserTraces>()("maple/GetUserTraces", {
 	args: UserArgs,
@@ -319,26 +282,19 @@ export class GetUserTraces extends Query.Service<GetUserTraces>()("maple/GetUser
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(userTracesRead.fetcher)
+	static readonly layer = this.toLayer(userTracesRead)
 }
 
 /** `getUserLogs`: the Logs tab's lines, read only while the tab is open. */
 export const UserLogs = Schema.Struct({ logs: Schema.Array(UserLogItem) })
 export type UserLogs = typeof UserLogs.Type
 
-export const userLogsRead = cachedRead({
-	operation: "getUserLogs",
-	idleTtlMs: IdleTtl.userLogs,
-	schema: UserLogs,
-	orgId: (args: UserArgs) => args.orgId,
-	input: (args: UserArgs) => ({ data: userData(args) }),
-	load: (args: UserArgs) =>
-		warehouseRead(
-			Effect.map(getUserLogs({ data: userData(args) }), (response): UserLogs => ({
-				logs: response.logs,
-			})),
-		),
-})
+export const userLogsRead = (args: UserArgs) =>
+	warehouseRead(
+		Effect.map(getUserLogs({ data: userData(args) }), (response): UserLogs => ({
+			logs: response.logs,
+		})),
+	)
 
 export class GetUserLogs extends Query.Service<GetUserLogs>()("maple/GetUserLogs", {
 	args: UserArgs,
@@ -347,7 +303,7 @@ export class GetUserLogs extends Query.Service<GetUserLogs>()("maple/GetUserLogs
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(userLogsRead.fetcher)
+	static readonly layer = this.toLayer(userLogsRead)
 }
 
 /** `getUserCalendar`: the user's active days over the last year, read while Activity is open. */
@@ -357,20 +313,13 @@ export const UserCalendarData = Schema.Struct({
 })
 export type UserCalendarData = typeof UserCalendarData.Type
 
-export const userCalendarRead = cachedRead({
-	operation: "getUserCalendar",
-	idleTtlMs: IdleTtl.userCalendar,
-	schema: UserCalendarData,
-	orgId: (args: UserArgs) => args.orgId,
-	input: (args: UserArgs) => ({ data: userData(args) }),
-	load: (args: UserArgs) =>
-		warehouseRead(
-			Effect.map(getUserCalendar({ data: userData(args) }), (response): UserCalendarData => ({
-				days: response.days,
-				indexed: response.indexed,
-			})),
-		),
-})
+export const userCalendarRead = (args: UserArgs) =>
+	warehouseRead(
+		Effect.map(getUserCalendar({ data: userData(args) }), (response): UserCalendarData => ({
+			days: response.days,
+			indexed: response.indexed,
+		})),
+	)
 
 export class GetUserCalendar extends Query.Service<GetUserCalendar>()("maple/GetUserCalendar", {
 	args: UserArgs,
@@ -379,7 +328,7 @@ export class GetUserCalendar extends Query.Service<GetUserCalendar>()("maple/Get
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(userCalendarRead.fetcher)
+	static readonly layer = this.toLayer(userCalendarRead)
 }
 
 export const GroupStatsArgs = Schema.Struct({
@@ -395,26 +344,15 @@ export type GroupStatsArgs = typeof GroupStatsArgs.Type
 export const GroupStats = Schema.Struct({ group: Schema.NullOr(UsersGroupItem) })
 export type GroupStats = typeof GroupStats.Type
 
-export const groupStatsRead = cachedRead({
-	operation: "listUserGroups",
-	idleTtlMs: IdleTtl.listUserGroups,
-	schema: GroupStats,
-	orgId: (args: GroupStatsArgs) => args.orgId,
-	input: ({ groupId, startTime, endTime, namespaces }: GroupStatsArgs) => ({
-		data: { groupId, startTime, endTime, namespaces },
-	}),
-	load: ({ groupId, startTime, endTime, namespaces }: GroupStatsArgs) =>
-		warehouseRead(
-			Effect.map(
-				listUserGroups({ data: { startTime, endTime, namespaces, groups: [groupId] } }),
-				(response): GroupStats => ({
-					group: Option.getOrNull(
-						Arr.findFirst(response.groups, (group) => group.groupId === groupId),
-					),
-				}),
-			),
+export const groupStatsRead = ({ groupId, startTime, endTime, namespaces }: GroupStatsArgs) =>
+	warehouseRead(
+		Effect.map(
+			listUserGroups({ data: { startTime, endTime, namespaces, groups: [groupId] } }),
+			(response): GroupStats => ({
+				group: Option.getOrNull(Arr.findFirst(response.groups, (group) => group.groupId === groupId)),
+			}),
 		),
-})
+	)
 
 /** The user's group card: org-wide under the pin, since a group spans namespaces. */
 export class GetUserGroupStats extends Query.Service<GetUserGroupStats>()("maple/GetUserGroupStats", {
@@ -424,7 +362,7 @@ export class GetUserGroupStats extends Query.Service<GetUserGroupStats>()("maple
 	staleTime: "30 seconds",
 	tags: [UsersTag],
 }) {
-	static readonly layer = this.toLayer(groupStatsRead.fetcher)
+	static readonly layer = this.toLayer(groupStatsRead)
 }
 
 // --- the code sample ----------------------------------------------------------------------------

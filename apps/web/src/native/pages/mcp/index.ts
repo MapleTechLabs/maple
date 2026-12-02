@@ -2,13 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { resolveWindow } from "../../../data/time-range"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import {
-	mcpOverviewRead,
-	mcpServersRead,
-	mcpSessionRead,
-	mcpSessionsRead,
-	mcpToolRead,
-} from "../../queries/mcp"
+import { preloadQuery } from "../../queries/define"
+import { GetMcpOverview, GetMcpServers, GetMcpSession, GetMcpSessions, GetMcpTool } from "../../queries/mcp"
 import { McpSessionPage, McpSessionProps, sessionArgs } from "./McpSessionPage"
 import { McpSessionsPage, McpSessionsProps, sessionsArgs } from "./McpSessionsPage"
 import { McpToolPage, McpToolProps, toolArgs } from "./McpToolPage"
@@ -39,7 +34,7 @@ export const mcpServersPageSpec: NativePageSpec<"McpServers", McpServersProps> =
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone } = envelope.context
 		const window = linkWindow(route.search, timeZone, nowMs)
-		return [mcpServersRead.preload({ orgId, ...windowArgs(window) })]
+		return [preloadQuery(GetMcpServers, { orgId, ...windowArgs(window) })]
 	},
 }
 
@@ -55,7 +50,7 @@ export const mcpServerPageSpec: NativePageSpec<"McpServer", McpServerProps> = {
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone } = envelope.context
 		const window = linkWindow(route.search, timeZone, nowMs)
-		return [mcpOverviewRead.preload(overviewArgs(orgId, route.serviceName, route.search, window))]
+		return [preloadQuery(GetMcpOverview, overviewArgs(orgId, route.serviceName, route.search, window))]
 	},
 }
 
@@ -76,7 +71,12 @@ export const mcpToolPageSpec: NativePageSpec<"McpServerTool", McpToolProps> = {
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone } = envelope.context
 		const window = linkWindow(route.search, timeZone, nowMs)
-		return [mcpToolRead.preload(toolArgs(orgId, route.serviceName, route.toolName, route.search, window))]
+		return [
+			preloadQuery(
+				GetMcpTool,
+				toolArgs(orgId, route.serviceName, route.toolName, route.search, window),
+			),
+		]
 	},
 }
 
@@ -92,7 +92,7 @@ export const mcpSessionsPageSpec: NativePageSpec<"McpServerSessions", McpSession
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone } = envelope.context
 		const window = linkWindow(route.search, timeZone, nowMs)
-		return [mcpSessionsRead.preload(sessionsArgs(orgId, route.serviceName, route.search, window))]
+		return [preloadQuery(GetMcpSessions, sessionsArgs(orgId, route.serviceName, route.search, window))]
 	},
 }
 
@@ -113,7 +113,7 @@ export const mcpSessionPageSpec: NativePageSpec<"McpServerSession", McpSessionPr
 	preload: (route, envelope, nowMs) => {
 		const { orgId, timeZone } = envelope.context
 		const window = linkWindow(route.search, timeZone, nowMs)
-		return [mcpSessionRead.preload(sessionArgs(orgId, route.serviceName, route.sessionId, window))]
+		return [preloadQuery(GetMcpSession, sessionArgs(orgId, route.serviceName, route.sessionId, window))]
 	},
 }
 

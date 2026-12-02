@@ -9,7 +9,8 @@ import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { listRoleMembers, listRoles } from "../pages/settings/roles/roles"
-import { overviewFacetsRead } from "./overview"
+import { readQuery } from "./define"
+import { GetOverviewFacets } from "./overview"
 
 /** A role was created, changed, deleted or given to someone: the list (and its counts) reads again. */
 export const RolesTag = Query.Tag("orgRoles")
@@ -88,18 +89,17 @@ export class ListRecentNamespaces extends Query.Service<ListRecentNamespaces>()(
 		staleTime: "5 minutes",
 	},
 ) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			overviewFacetsRead.fetcher,
-			(read) =>
-				({ orgId }: { readonly orgId: string }) =>
-					Effect.flatMap(Clock.currentTimeMillis, (now) => {
-						const window = snapRangeForCache({
-							startTime: formatWarehouseDateTime(now - NAMESPACE_WINDOW_MS),
-							endTime: formatWarehouseDateTime(now),
-						})
-						return read({ orgId, startTime: window.startTime, endTime: window.endTime })
-					}).pipe(Effect.map((response) => Arr.map(response.data.namespaces, (item) => item.name))),
-		),
+	static readonly layer = this.toLayer(({ orgId }: { readonly orgId: string }) =>
+		Effect.flatMap(Clock.currentTimeMillis, (now) => {
+			const window = snapRangeForCache({
+				startTime: formatWarehouseDateTime(now - NAMESPACE_WINDOW_MS),
+				endTime: formatWarehouseDateTime(now),
+			})
+			return readQuery(GetOverviewFacets, {
+				orgId,
+				startTime: window.startTime,
+				endTime: window.endTime,
+			})
+		}).pipe(Effect.map((response) => Arr.map(response.data.namespaces, (item) => item.name))),
 	)
 }

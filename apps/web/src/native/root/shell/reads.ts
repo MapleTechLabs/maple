@@ -1,3 +1,6 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { Query } from "@effect/ui"
 /**
  * The shell's reads as update steps (pure): when the sidebar's boot reads go out, the on-call pill's
  * schedule, the org's surfaces, sources and namespaces, and how each org-stamped answer lands.
@@ -29,7 +32,8 @@ import { saveInfraSurfaces, saveNoSchedules } from "./storage"
 /** One piece of the shell's work: an Effect answering with its next message. */
 export interface ShellWork {
 	readonly name: string
-	readonly effect: Effect.Effect<ShellMessage, never, Resources>
+	/** The query cache comes from the root runtime with each run. */
+	readonly effect: Effect.Effect<ShellMessage, never, Resources | Query.Cache>
 }
 
 /** The shell's next state, the work to run and what it reports to the root. */

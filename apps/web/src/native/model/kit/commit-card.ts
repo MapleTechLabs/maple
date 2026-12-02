@@ -1,12 +1,6 @@
-import { Effect, Predicate, Schema, String as Str, Option } from "effect"
-import {
-	IntegrationsNotConnectedError,
-	VcsCommitDetailResponse,
-	VcsCommitDetailsResponse,
-} from "@maple/domain/http"
-import { IdleTtl } from "../../../data/idle-ttl"
-import { ReadCache } from "../../../data/read-cache"
-import { orgOfKey, requestKey, type RequestKey } from "@maple/views/data/request-key"
+import { Clock, Context, Effect, Layer, Option, Predicate, Ref, Schema, String as Str } from "effect"
+import { IntegrationsNotConnectedError } from "@maple/domain/http"
+import { requestKey, type RequestKey } from "@maple/views/data/request-key"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 
 // The commit SHA hover card: its state machine (arm, lookup, settle), the body it renders once the
@@ -46,18 +40,20 @@ export type CommitFailure = typeof CommitFailure.Type
 const errorTag = (error: unknown): string =>
 	Predicate.hasProperty(error, "_tag") && typeof error._tag === "string" ? error._tag : ""
 
-/** One commit's cache key: every page reading one commit shares its read. */
-export const commitDetailKey = (orgId: string, sha: string): RequestKey =>
-	requestKey(orgId, "vcsCommitDetail", { sha })
-
-/** Several commits' cache key (deduped, sorted, comma-joined). */
+/** Several commits' query key (deduped, sorted, comma-joined). */
 export const commitDetailsKey = (orgId: string, shasKey: string): RequestKey =>
 	requestKey(orgId, "vcsCommitDetails", { shas: shasKey })
 
-/** An org with no repository connected: every commit lookup answers the same 409. */
-const notConnectedKey = (orgId: string): RequestKey => requestKey(orgId, "vcsNotConnected", {})
+/** How long an org stays "no repository connected" after its 409 before a lookup asks again. */
+const NOT_CONNECTED_TTL_MS = 300_000
 
-const NotConnected = Schema.Literal(true)
+/** Orgs a lookup found without a connected repository, each until its memo runs out. */
+export class CommitLookupMemo extends Context.Service<
+	CommitLookupMemo,
+	Ref.Ref<ReadonlyMap<string, number>>
+>()("@maple/web/CommitLookupMemo") {
+	static readonly layer = Layer.effect(this, Ref.make<ReadonlyMap<string, number>>(new Map()))
+}
 
 const isNotConnected = (error: unknown): boolean =>
 	Str.endsWith("IntegrationsNotConnectedError")(errorTag(error))
@@ -67,64 +63,38 @@ const isNotConnected = (error: unknown): boolean =>
  * its TTL (counted from the 409, not from each check) instead of sending another request. A refresh
  * always asks.
  */
-const unlessNotConnected = <A, E, R>(key: RequestKey, lookup: Effect.Effect<A, E, R>, refresh = false) =>
+const unlessNotConnected = <A, E, R>(orgId: string, lookup: Effect.Effect<A, E, R>, refresh: boolean) =>
 	Effect.gen(function* () {
-		const cache = yield* ReadCache
-		const memoKey = notConnectedKey(orgOfKey(key))
-		const memo = refresh ? Option.none() : yield* cache.peek(memoKey, NotConnected)
-		if (Option.isSome(memo))
+		const memo = yield* CommitLookupMemo
+		const nowMs = yield* Clock.currentTimeMillis
+		const until = (yield* Ref.get(memo)).get(orgId)
+		if (!refresh && until !== undefined && nowMs < until)
 			return yield* new IntegrationsNotConnectedError({ message: "No repository is connected" })
 		return yield* lookup.pipe(
 			Effect.tapError((error) =>
 				isNotConnected(error)
-					? cache.read(
-							{
-								key: memoKey,
-								idleTtlMs: IdleTtl.commitDetail,
-								schema: NotConnected,
-								refresh: true,
-							},
-							Effect.succeed(true as const),
-						)
+					? Ref.update(memo, (orgs) => new Map([...orgs, [orgId, nowMs + NOT_CONNECTED_TTL_MS]]))
 					: Effect.void,
 			),
 		)
 	})
 
-/** `integrations.vcsCommitDetail` through the read cache, under `commitDetailKey`. */
-export const readCommitDetail = (key: RequestKey, sha: string) =>
-	Effect.gen(function* () {
-		const cache = yield* ReadCache
-		const client = yield* MapleInternalApiClient
-		return yield* unlessNotConnected(
-			key,
-			cache.read(
-				{ key, idleTtlMs: IdleTtl.commitDetail, schema: VcsCommitDetailResponse },
-				client.integrations.vcsCommitDetail({ params: { sha } }),
-			),
-		)
-	})
+/** `integrations.vcsCommitDetail`, unless the org is known to have no repository connected. */
+export const readCommitDetail = (orgId: string, sha: string, refresh = false) =>
+	Effect.flatMap(Effect.service(MapleInternalApiClient), (client) =>
+		unlessNotConnected(orgId, client.integrations.vcsCommitDetail({ params: { sha } }), refresh),
+	)
 
-/** `integrations.vcsCommitDetails` through the read cache, under `commitDetailsKey`. */
-export const readCommitDetails = (key: RequestKey, shas: string, refresh = false) =>
-	Effect.gen(function* () {
-		const cache = yield* ReadCache
-		const client = yield* MapleInternalApiClient
-		return yield* unlessNotConnected(
-			key,
-			cache.read(
-				{ key, idleTtlMs: IdleTtl.commitDetail, schema: VcsCommitDetailsResponse, refresh },
-				client.integrations.vcsCommitDetails({ query: { shas } }),
-			),
-			refresh,
-		)
-	})
+/** `integrations.vcsCommitDetails` for several commits, unless the org has no repository connected. */
+export const readCommitDetails = (orgId: string, shas: string, refresh = false) =>
+	Effect.flatMap(Effect.service(MapleInternalApiClient), (client) =>
+		unlessNotConnected(orgId, client.integrations.vcsCommitDetails({ query: { shas } }), refresh),
+	)
 
 /** One commit's lookup, as the hover card reads it. */
-export const loadCommitDetail = (key: RequestKey, sha: string) =>
-	Effect.gen(function* () {
-		const commit = yield* readCommitDetail(key, sha)
-		return {
+export const loadCommitDetail = (orgId: string, sha: string, refresh = false) =>
+	Effect.mapBoth(readCommitDetail(orgId, sha, refresh), {
+		onSuccess: (commit) => ({
 			provider: commit.provider,
 			sha: commit.sha,
 			message: commit.message,
@@ -134,8 +104,6 @@ export const loadCommitDetail = (key: RequestKey, sha: string) =>
 			committedAt: commit.committedAt,
 			htmlUrl: commit.htmlUrl,
 			repoFullName: commit.repoFullName,
-		}
-	}).pipe(
-		Effect.mapError((error): CommitFailure => ({ tag: errorTag(error) })),
-		Effect.result,
-	)
+		}),
+		onFailure: (error): CommitFailure => ({ tag: errorTag(error) }),
+	})

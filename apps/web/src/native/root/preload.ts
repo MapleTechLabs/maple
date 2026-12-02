@@ -1,17 +1,17 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 /**
  * Intent preload, TanStack's `defaultPreload: "intent"`: a link hovered or focused for
- * `PRELOAD_DELAY_MS` (touched: at once) runs its route's page preload. The reads go through the
- * `ReadCache`, so the page that opens joins or reuses them; unused ones are released after a hold.
+ * `PRELOAD_DELAY_MS` (touched: at once) runs its route's page preload. The reads land in the app's one
+ * query cache, so the page that opens joins or reuses them; an unwatched one goes after its idle TTL.
  */
-import { Array as Arr, Duration, Effect, Option, Result, Schema, Stream, Struct } from "effect"
-import { ReadCache } from "../../data/read-cache"
+import { Effect, Option, Result, Schema, Stream, Struct } from "effect"
+import type { Query } from "@effect/ui"
 import type { Resources } from "../../platform/resources"
 import type { NativePreload } from "../queries/define"
 
 /** TanStack's `defaultPreloadDelay`. */
 export const PRELOAD_DELAY_MS = 50
-/** An unused preload is released after this. */
-export const PRELOAD_HOLD_MS = 30_000
 
 /** Links under the pointer or focus, by href, with the version their delay timer carries. */
 export const PreloadState = Schema.Struct({
@@ -39,13 +39,9 @@ export const ended = (model: PreloadState, href: string): PreloadState =>
 export const elapsed = (model: PreloadState, href: string, version: number): Option.Option<PreloadState> =>
 	model.intents[href] === version ? Option.some(ended(model, href)) : Option.none()
 
-/** Runs a route's preloads, holds their reads, then releases what nothing read in the meantime. */
-export const runPreloads = (preloads: ReadonlyArray<NativePreload<Resources>>) =>
-	Effect.gen(function* () {
-		yield* Effect.forEach(preloads, (preload) => preload.run, { concurrency: "unbounded", discard: true })
-		yield* Effect.sleep(Duration.millis(PRELOAD_HOLD_MS))
-		yield* (yield* ReadCache).release(Arr.map(preloads, (preload) => preload.key))
-	})
+/** Runs a route's preloads together; a failed one is left for the page to show. */
+export const runPreloads = (preloads: ReadonlyArray<NativePreload<Resources | Query.Cache>>) =>
+	Effect.forEach(preloads, (preload) => preload.run, { concurrency: "unbounded", discard: true })
 
 export type LinkIntent =
 	| { readonly _tag: "Intended"; readonly href: string; readonly isImmediate: boolean }
