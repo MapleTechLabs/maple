@@ -10,7 +10,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { SkeletonSlowNoteBelow } from "@maple/views/kit/Skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Array as Arr } from "effect"
-import { Bar, Line, META_WIDTHS, pick, rows, TITLE_WIDTHS } from "./Skeletons"
+import { Bar, ChipBar, Line, META_WIDTHS, pick, rows, TITLE_WIDTHS } from "./Skeletons"
 
 const ROWS = 8
 
@@ -91,7 +91,7 @@ export const FindingsListSkeleton = <M>(h: Html.H<M>) =>
 						meta: Line(h, "h-4", cn("h-2.5", pick(META_WIDTHS, index))),
 						trailing: [
 							Line(h, "h-4", "h-2.5 w-16", "hidden sm:flex"),
-							Bar(h, "h-5 w-16 rounded-md"),
+							ChipBar(h),
 							Line(h, "h-4 w-20 justify-end", "h-2.5 w-12", "hidden md:flex"),
 						],
 					}),
@@ -126,7 +126,7 @@ const REVIEW_COLUMNS: ReadonlyArray<SkeletonColumn> = [
 	{
 		label: "Reviewed",
 		head: "hidden w-28 px-4 sm:table-cell",
-		cell: "hidden px-4 sm:table-cell",
+		cell: "hidden px-4 text-right sm:table-cell",
 		bar: "h-3 w-14",
 		align: "right",
 	},

@@ -12,7 +12,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { SHEET_STAT_LABELS } from "../sheet/def"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { Section } from "./Parts"
-import { Bar, pick, rows, TITLE_WIDTHS } from "./Skeletons"
+import { Bar, ChipBar, pick, rows, TITLE_WIDTHS } from "./Skeletons"
 
 const InlineBar = <M>(h: Html.H<M>, className: string) => Bar(h, cn("inline-block align-middle", className))
 
@@ -23,7 +23,7 @@ export const CiRunsSkeleton = <M>(h: Html.H<M>, isNested = false) =>
 		.children(
 			rows(3, (index) =>
 				HStack(h, { gap: "3", align: "center", as: "li", className: "h-8 px-2 py-1" }).children(
-					h.span.class("w-32 shrink-0").children(Bar(h, "h-5 w-16 rounded-md")),
+					h.span.class("w-32 shrink-0").children(ChipBar(h)),
 					h.span.class("min-w-0 flex-1").children(Bar(h, cn("h-3", pick(TITLE_WIDTHS, index)))),
 					Bar(h, "h-2.5 w-14"),
 					Bar(h, "h-2.5 w-10"),

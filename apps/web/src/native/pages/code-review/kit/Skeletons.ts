@@ -27,6 +27,9 @@ export const pick = (widths: ReadonlyArray<string>, index: number) => widths[ind
 
 export const rows = <T>(count: number, row: (index: number) => T): ReadonlyArray<T> => Arr.makeBy(count, row)
 
+/** A badge-sized bar: a result or state chip that has not loaded. */
+export const ChipBar = <M>(h: Html.H<M>) => Bar(h, "h-5 w-16 rounded-md")
+
 export const Bar = <M>(h: Html.H<M>, className: string) =>
 	Skeleton(h, { className: cn("block", className), as: "span" })
 
