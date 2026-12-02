@@ -64,7 +64,7 @@ import { VariablesManager } from "../kit/variables-manager/VariablesManager"
 import { type CanvasContext, DashboardCanvas, DashboardGrid } from "./view-grid"
 import type { CanvasGrid } from "./grid"
 import { SectionDialogs, SectionView } from "./view-sections"
-import { resolveSectionView } from "../../../../page/dashboards/kit/section-view-state"
+import { resolveSectionView } from "../kit/section-view-state"
 import { Toolbar } from "./view-toolbar"
 import { ViewTile, ViewTileEvents } from "./ViewTile"
 import {

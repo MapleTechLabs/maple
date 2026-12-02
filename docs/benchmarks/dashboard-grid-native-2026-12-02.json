@@ -1,0 +1,249 @@
+{
+	"date": "2026-12-02",
+	"page": "/lab/bench/dashboard-grid",
+	"renderer": "native dashboard view (Effect UI), real shell, Vite dev build",
+	"browser": "chromium headless shell 1255, 1440x1000, macOS arm64",
+	"driver": "playwright-core: drag = 60 pointer steps across the board, resize = 40 steps on the first chart corner, keyboard = Space, 6 ArrowDown, 2 ArrowRight, Space",
+	"notes": "commits = DOM mutation batches under the page that are more than the lifted tile following the pointer; contentRenders = batches reaching a tile card panel; layoutWrites = UpdateBoardLayouts calls and widgets in the last one; mountMs from lab start to every grip on the page",
+	"runs": {
+		"50": [
+			{
+				"n": 50,
+				"mount": {
+					"mountMs": 141.39999999850988,
+					"layoutShift": 0.000035833333333333335,
+					"commits": 4
+				},
+				"drag": {
+					"frames": 65,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 14,
+					"contentRenders": 0
+				},
+				"afterDrag": {
+					"count": 1,
+					"lastSize": 25
+				},
+				"resize": {
+					"frames": 43,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 11,
+					"contentRenders": 0
+				},
+				"afterResize": {
+					"count": 2,
+					"lastSize": 15
+				},
+				"keyboard": {
+					"frames": 4,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 10,
+					"contentRenders": 0
+				},
+				"afterKeys": {
+					"count": 3,
+					"lastSize": 14
+				}
+			},
+			{
+				"n": 50,
+				"mount": {
+					"mountMs": 170.09999999776483,
+					"layoutShift": 0.000035833333333333335,
+					"commits": 4
+				},
+				"drag": {
+					"frames": 65,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 14,
+					"contentRenders": 0
+				},
+				"afterDrag": {
+					"count": 1,
+					"lastSize": 25
+				},
+				"resize": {
+					"frames": 43,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 11,
+					"contentRenders": 0
+				},
+				"afterResize": {
+					"count": 2,
+					"lastSize": 15
+				},
+				"keyboard": {
+					"frames": 5,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 10,
+					"contentRenders": 0
+				},
+				"afterKeys": {
+					"count": 3,
+					"lastSize": 14
+				}
+			},
+			{
+				"n": 50,
+				"mount": {
+					"mountMs": 174.5,
+					"layoutShift": 0.000035833333333333335,
+					"commits": 4
+				},
+				"drag": {
+					"frames": 65,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 14,
+					"contentRenders": 0
+				},
+				"afterDrag": {
+					"count": 1,
+					"lastSize": 25
+				},
+				"resize": {
+					"frames": 43,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 11,
+					"contentRenders": 0
+				},
+				"afterResize": {
+					"count": 2,
+					"lastSize": 15
+				},
+				"keyboard": {
+					"frames": 4,
+					"frameP95Ms": 16.700000000000273,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 10,
+					"contentRenders": 0
+				},
+				"afterKeys": {
+					"count": 3,
+					"lastSize": 14
+				}
+			}
+		],
+		"200": [
+			{
+				"n": 200,
+				"mount": {
+					"mountMs": 303.0999999977648,
+					"layoutShift": 0.000035833333333333335,
+					"commits": 4
+				},
+				"drag": {
+					"frames": 77,
+					"frameP95Ms": 16.800000000000182,
+					"droppedFrames": 4,
+					"longTasks": 2,
+					"totalBlockingMs": 7,
+					"commits": 14,
+					"contentRenders": 0
+				},
+				"afterDrag": {
+					"count": 1,
+					"lastSize": 175
+				},
+				"resize": {
+					"frames": 68,
+					"frameP95Ms": 33.400000000000546,
+					"droppedFrames": 10,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 15,
+					"contentRenders": 0
+				},
+				"afterResize": {
+					"count": 2,
+					"lastSize": 165
+				},
+				"keyboard": {
+					"frames": 10,
+					"frameP95Ms": 16.73399999999947,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 10,
+					"contentRenders": 0
+				},
+				"afterKeys": {
+					"count": 3,
+					"lastSize": 14
+				}
+			},
+			{
+				"n": 200,
+				"mount": {
+					"mountMs": 268.3999999985099,
+					"layoutShift": 0.000035833333333333335,
+					"commits": 4
+				},
+				"drag": {
+					"frames": 81,
+					"frameP95Ms": 16.800000000000182,
+					"droppedFrames": 4,
+					"longTasks": 1,
+					"totalBlockingMs": 4,
+					"commits": 14,
+					"contentRenders": 0
+				},
+				"afterDrag": {
+					"count": 1,
+					"lastSize": 175
+				},
+				"resize": {
+					"frames": 67,
+					"frameP95Ms": 33.399999999999636,
+					"droppedFrames": 11,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 15,
+					"contentRenders": 0
+				},
+				"afterResize": {
+					"count": 2,
+					"lastSize": 165
+				},
+				"keyboard": {
+					"frames": 12,
+					"frameP95Ms": 16.699999999999818,
+					"droppedFrames": 0,
+					"longTasks": 0,
+					"totalBlockingMs": 0,
+					"commits": 10,
+					"contentRenders": 0
+				},
+				"afterKeys": {
+					"count": 3,
+					"lastSize": 14
+				}
+			}
+		]
+	}
+}

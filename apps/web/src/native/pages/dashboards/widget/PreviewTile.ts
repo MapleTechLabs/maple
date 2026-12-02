@@ -14,10 +14,9 @@ import { AsyncData } from "foldkit"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { dataStateOf, type RequestSlots } from "../../../../page/dashboards/kit/data-state"
-import { TableSort } from "../../../../page/dashboards/kit/tiles"
 import { type WidgetFailure, WidgetGate } from "../../../../page/dashboards/kit/widget-data"
 import { ReadWidgetPreview } from "../../../queries/dashboard-widget"
-import { widgetTile } from "../kit/tiles"
+import { TableSort, widgetTile } from "../kit/tiles"
 
 export const WidgetPreviewProps = Schema.Struct({
 	widget: DashboardWidgetSchema,

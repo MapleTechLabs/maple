@@ -12,7 +12,7 @@ import {
 	withReorderedSections,
 	withSectionCollapsedDefault,
 	withSectionCollapsible,
-} from "../../../../../page/dashboards/kit/sections"
+} from "../../kit/sections"
 import type { DocumentFields } from "../../../../../page/dashboards/kit/store"
 
 // A section or tab write as data: a Command carries one and applies it to the current document,

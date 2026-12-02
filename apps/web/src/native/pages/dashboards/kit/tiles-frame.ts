@@ -3,7 +3,7 @@
 import type { FrameOptions } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
 import { interpolateDisplayText } from "@maple/query-engine"
-import { widgetTimeRangeLabel } from "../../../../page/dashboards/kit/time-range-label"
+import { widgetTimeRangeLabel } from "./time-range-label"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 
 type Widget = TileWidget

@@ -11,12 +11,8 @@ import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { Duration, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
-import { WIDGET_CHART_TOKENS } from "../../../page/dashboards/kit/chart-tokens"
-import {
-	localSectionView,
-	withActiveTab,
-	withSectionCollapsed,
-} from "../../../page/dashboards/kit/section-view-state"
+import { WIDGET_CHART_TOKENS } from "../dashboards/kit/chart-tokens"
+import { localSectionView, withActiveTab, withSectionCollapsed } from "../dashboards/kit/section-view-state"
 import { AppRoute, hrefOf } from "../../../route"
 import { appRequestsLayer, Navigate } from "../../app-requests"
 import { reportBreadcrumbs } from "../../chrome"

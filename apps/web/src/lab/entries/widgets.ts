@@ -4,7 +4,6 @@ import * as Shell from "../../shell"
 import { liveQueryStream } from "../../data/live-query"
 import { dashboardsOf } from "../../page/dashboards/kit/store"
 import type { Resources } from "../../platform/resources"
-import { ViewerFlags, viewerFlags } from "../viewer-flags"
 import { LabShellFlags, labShellFlags } from "../app-shell"
 import { defineLabWithFlags } from "../define"
 import { Message, Model } from "../widget-lab/model"
@@ -51,11 +50,8 @@ const subscriptions = Subscription.make<Model, Message, Resources>()((entry) => 
 
 export const lab = defineLabWithFlags("Widgets", {
 	Model,
-	Flags: Schema.Struct({ ...ViewerFlags.fields, ...LabShellFlags.fields }),
-	flags: Effect.map(Effect.all([viewerFlags, labShellFlags]), ([viewer, shell]) => ({
-		...viewer,
-		...shell,
-	})),
+	Flags: LabShellFlags,
+	flags: labShellFlags,
 	init,
 	update,
 	view,

@@ -13,7 +13,7 @@ import { WidgetFailure, WidgetGate } from "../../../../page/dashboards/kit/widge
 import { Access } from "./lib/share"
 import type { VersionRow } from "./lib/history"
 import { AsyncResult } from "effect/reactivity"
-import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-tokens"
+import { WIDGET_CHART_TOKENS } from "../kit/chart-tokens"
 import { DashboardSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"

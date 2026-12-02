@@ -1473,6 +1473,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/bench/dashboard-grid",
+		title: "Dashboard grid",
+		description:
+			"The native dashboard view in edit mode over a `?n=`-widget board (default 50): drag, resize, keyboard rearranging and mount timing via window.__dashboardGridBench.",
+		kind: "bench",
+		session: "none",
+	},
+	{
 		path: "/lab/bench/logs",
 		title: "Logs table",
 		description: "The real LogsTableView over 2,000 synthetic rows × 12 chips: hover and scroll perf.",

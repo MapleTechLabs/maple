@@ -26,10 +26,7 @@ import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, DateTime, Option } from "effect"
-import {
-	SHAREABLE_WIDGET_KINDS,
-	unsupportedShareWidgets,
-} from "../../../../page/dashboards/kit/share-support"
+import { SHAREABLE_WIDGET_KINDS, unsupportedShareWidgets } from "../kit/share-support"
 import { type Access, EXPIRY_PRESETS, type ShareLinkRange, type ShareRow, shareUrl } from "./lib/share"
 import { ViewMessage } from "./messages"
 
