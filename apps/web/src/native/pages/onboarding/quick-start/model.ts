@@ -18,6 +18,34 @@ import { Team } from "../../../../page/onboarding/quick-start-team"
 import { Offer } from "../pricing/messages"
 import { Platform, RegionChoice, SaveEntry } from "./messages"
 import type { ScreenStep } from "./Shell"
+import type { StackPlatform } from "../../../../page/onboarding/onboarding-stack"
+import { NativePageContext } from "../../../context"
+
+/** The drawer's `/sources/new` flow: one per Set up, kept alive while the sheet is dismissed. */
+export const ConnectDrawer = Schema.Struct({
+	platform: Platform,
+	isOpen: Schema.Boolean,
+	/** Bumped for each new flow: it keys the flow, and a replaced flow's results are dropped. */
+	instance: Schema.Finite,
+	/** Left by Done or Back: the flow is over, and the next Set up starts another. */
+	isExited: Schema.Boolean,
+	/** A push source was made in it: its one-time token is still on its step. */
+	hasCreated: Schema.Boolean,
+})
+export type ConnectDrawer = typeof ConnectDrawer.Type
+
+/** Kubernetes and Docker push with a source token; the rest are data integrations Maple connects to. */
+const PUSH_PLATFORMS: ReadonlyArray<StackPlatform> = ["kubernetes", "docker"]
+
+export const isPushPlatform = (platform: StackPlatform): boolean => PUSH_PLATFORMS.includes(platform)
+
+/** A push source dismissed mid-way for this platform: Set up (or Show token) reopens it as it was. */
+export const isResumable = (drawer: ConnectDrawer | null, platform: StackPlatform): boolean =>
+	drawer !== null && drawer.platform === platform && !drawer.isExited && isPushPlatform(platform)
+
+/** The flow's search on `/sources/new`: a push platform, or an integration. */
+export const flowSearchOf = (platform: StackPlatform) =>
+	platform === "kubernetes" || platform === "docker" ? { platform } : { integration: platform }
 
 export const QuickStartProps = Schema.Struct({
 	/** The active org: its saved progress, its connect reads. */
@@ -37,6 +65,8 @@ export const QuickStartProps = Schema.Struct({
 	timeZone: Schema.String,
 	/** Where the last step sends them (`redirect_url`, else home). */
 	redirectUrl: Schema.optional(Schema.String),
+	/** The active org's page context, for the drawer's connect flow; `null` keeps the drawer shut. */
+	connectContext: Schema.NullOr(NativePageContext),
 })
 export type QuickStartProps = typeof QuickStartProps.Type
 
@@ -81,8 +111,8 @@ export const QuickStartModel = Schema.Struct({
 	live: LiveData.schema,
 	/** The team step's workspace and invitations, read when the step shows. */
 	team: Team,
-	/** The connect drawer's platform, kept while it animates out; `null` before one is picked. */
-	drawer: Schema.NullOr(Schema.Struct({ platform: Platform, isOpen: Schema.Boolean })),
+	/** The connect drawer's flow, kept while it animates out and after; `null` before one is picked. */
+	drawer: Schema.NullOr(ConnectDrawer),
 })
 export type QuickStartModel = typeof QuickStartModel.Type
 

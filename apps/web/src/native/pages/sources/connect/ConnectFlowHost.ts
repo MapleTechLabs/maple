@@ -89,7 +89,7 @@ const genericSpecOf = (props: ConnectFlowHostProps, queries: Queries) =>
 		? null
 		: genericFlowOf(overviewOf(statusesOf(queries), nowOf(queries, props.nowMs), props.integration))
 
-export const connectFlowHostImpl: Impl = {
+export const connectFlowHostImpl = {
 	// The provider return this load carries (a callback that landed on this page), finished here.
 	init: ($) =>
 		$.set(Detail.initDetail()).run(
@@ -159,7 +159,7 @@ export const connectFlowHostImpl: Impl = {
 		if (props.stage !== "live") return FlowColumns(h, [card], null)
 		return GenericLive(h, { ...props, nowMs }, h.queries)
 	},
-}
+} satisfies Impl
 
 /** A card event: the flow's report is the host's, the rest the hub's messages. */
 const onCardEvent = (event: ProviderCardEvent): Msg | undefined => {

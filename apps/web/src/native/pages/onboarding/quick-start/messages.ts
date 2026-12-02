@@ -85,6 +85,12 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	FoundOAuthReturn: { platform: Platform },
 	/** The drawer's close (button, Escape, backdrop): the picked providers are read again. */
 	ClosedConnectDrawer: {},
+	/** The flow `instance` was left (its first step's Back, Done): the sheet closes and the flow ends. */
+	ExitedConnectFlow: { instance: Schema.Finite },
+	/** The flow `instance` made a push source: its row reads Connected, its token stays on the flow. */
+	CreatedInConnectFlow: { instance: Schema.Finite },
+	/** The flow `instance` connected its integration: its row reads Connected. */
+	ConnectedInConnectFlow: { instance: Schema.Finite },
 	/** The team step showed: its workspace and invitations are read. */
 	RequestedTeam: {},
 	LoadedTeam: { name: Schema.String, canManage: Schema.Boolean, invitations: Schema.Array(Schema.String) },
@@ -261,13 +267,6 @@ export class TrackMemberInvited extends Command.Service<TrackMemberInvited>()(
 		trackProduct("member_invited", { role: "org:member" }).pipe(Effect.as(QuickStartMessage.Completed())),
 	)
 }
-
-/** What the drawer tells the root, which fills its flow: the platform opened, and its close. */
-export const QuickStartEvents = UiSchema.TaggedEnum({
-	OpenedConnectDrawer: { platform: Platform },
-	ClosedConnectDrawer: {},
-})
-export type QuickStartEvents = typeof QuickStartEvents.Type
 
 /** A provider's return that landed on `/quick-start` (its popup, or a redirect back). */
 export class PeekOAuthReturn extends Command.Service<PeekOAuthReturn>()("onboarding/PeekOAuthReturn", {

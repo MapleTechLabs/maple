@@ -12,6 +12,7 @@ import {
 import { LoadQuickStartState, PeekOAuthReturn, QuickStartMessage } from "./messages"
 import type { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"
+import { fixtureNativeContext } from "../../../context"
 
 export const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) =>
 	Effect.runPromise(Effect.scoped(steps))
@@ -26,6 +27,7 @@ export const PROPS: QuickStartProps = {
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",
+	connectContext: fixtureNativeContext({ orgId: "org_1", timeZone: "UTC" }),
 }
 
 /** A save resumed on `step`, with `completed` done. */

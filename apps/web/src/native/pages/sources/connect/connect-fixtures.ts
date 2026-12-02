@@ -13,6 +13,7 @@ import { Outbox } from "../../../outbox"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
+import { unansweredCardWrites } from "./card-write-fixtures"
 import { hubFixtureData, statusResultsOf } from "../../integrations/hub-fixtures"
 import { awsLayer } from "../../integrations/providers/aws-fixtures"
 import { prometheusLayer } from "../../integrations/providers/prometheus-fixtures"
@@ -95,6 +96,7 @@ export const connectFixtureData = (c: ConnectCase) => {
 		CreateSource.toLayer(() => Effect.never),
 		PollCreatedSource.toLayer(() => Effect.void),
 		RetrySources.toLayer(() => Effect.void),
+		unansweredCardWrites,
 	)
 }
 
@@ -193,27 +195,29 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 }
 
 /** The page in the case's state: its form, the created source, the step and the reported flow. */
-export const seededConnectPage = (c: ConnectCase) =>
-	ConnectDef.make({
-		...connectImpl,
-		init: ($) =>
-			$.set({
-				search: c.search ?? "",
-				name: c.name ?? (c.platform === undefined ? "" : defaultSourceName(c.platform)),
-				isAdvancedOpen: c.isAdvancedOpen === true,
-				rules: Rules.init(null, false),
-				isSaving: c.isSaving === true,
-				created: Option.getOrNull(
-					Option.map(Option.fromNullishOr(c.created), () => {
-						const { secret, ...source } = createdSource(false)
-						return { source, secret }
-					}),
-				),
-				spec: reportedSpecOf(c),
-				stage: c.stage ?? "connect",
-				hasAddedTarget: c.hasAddedTarget === true,
-			}),
-	})
+export const seededConnectImpl = (c: ConnectCase) => ({
+	...connectImpl,
+	init: ConnectDef.init(($) =>
+		$.set({
+			search: c.search ?? "",
+			name: c.name ?? (c.platform === undefined ? "" : defaultSourceName(c.platform)),
+			isAdvancedOpen: c.isAdvancedOpen === true,
+			rules: Rules.init(null, false),
+			isSaving: c.isSaving === true,
+			created: Option.getOrNull(
+				Option.map(Option.fromNullishOr(c.created), () => {
+					const { secret, ...source } = createdSource(false)
+					return { source, secret }
+				}),
+			),
+			spec: reportedSpecOf(c),
+			stage: c.stage ?? "connect",
+			hasAddedTarget: c.hasAddedTarget === true,
+		}),
+	),
+})
+
+export const seededConnectPage = (c: ConnectCase) => ConnectDef.make(seededConnectImpl(c))
 
 /** The page on fixture data with the real app requests, for the shell lab, which mounts it as an island. */
 export const connectIslandFixturePage = (c: ConnectCase) =>

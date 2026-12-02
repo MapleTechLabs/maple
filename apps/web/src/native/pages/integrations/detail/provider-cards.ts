@@ -5,8 +5,17 @@
  * their writes need. Adding a provider is its module plus one line here; a provider not listed yet
  * is still the Foldkit page's (the route stays Foldkit until every one is here).
  */
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Array as Arr, type Layer, Option, Record as Rec, String as Str } from "effect"
+import { integrationQueryLayers } from "../../../queries/integrations"
+import { ConnectWindow } from "./connect-window"
+import {
+	CompleteOAuthReturn,
+	DisconnectIntegration,
+	SelectGithubInstallation,
+	TrackIntegration,
+} from "./detail-commands"
 import type { IntegrationId } from "../../../../page/integrations/catalog"
 import { mountAwsCard } from "../providers/aws"
 import { awsCardLayers } from "../providers/aws-model"
@@ -46,6 +55,13 @@ import type { RetryStatuses } from "../hub-messages"
 import type { HeaderSlots } from "./IntegrationHeader"
 import type { HeaderActionsInputs, ProviderCardEvent, ProviderCardProps } from "./provider-card"
 
+/** A ported provider's card, mounted in a parent's view. */
+type CardMount = <M>(
+	h: Html.H<M>,
+	props: ProviderCardProps,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
+) => View.Child<M, ProviderCardServices>
+
 export const PROVIDER_CARDS = {
 	chat: mountChatCard,
 	railway: mountRailwayCard,
@@ -61,7 +77,7 @@ export const PROVIDER_CARDS = {
 	cloudflare: mountCloudflareCard,
 	aws: mountAwsCard,
 	gcp: mountGcpCard,
-}
+} satisfies Readonly<Record<string, CardMount>>
 
 /** Every layer the ported cards' own writes need. */
 export const providerCardLayers = [
@@ -84,12 +100,27 @@ export const providerCardLayers = [
 	...gcpCardLayers,
 ] as const
 
+/**
+ * What the ported cards need provided: their own writes', the status reads and the integration
+ * commands the detail page shares. Typed, so a page mounting a card names what it requires.
+ */
+export type ProviderCardServices =
+	| Layer.Success<(typeof providerCardLayers)[number]>
+	| Layer.Success<(typeof integrationQueryLayers)[number]>
+	| ConnectWindow
+	| DisconnectIntegration
+	| CompleteOAuthReturn
+	| TrackIntegration
+	| SelectGithubInstallation
+	| RetryStatuses
+	| ShowToast
+
 /** The module id a page id mounts: every chat connector's page is the chat module's. */
 export const moduleIdOf = (integration: IntegrationId): string =>
 	Str.startsWith("chat-")(integration) ? "chat" : integration
 
 /** The integration's card, or `None` while its provider is not ported. */
-const mountOf = (integration: IntegrationId) =>
+const mountOf = (integration: IntegrationId): Option.Option<CardMount> =>
 	Option.map(
 		Arr.findFirst(Rec.toEntries(PROVIDER_CARDS), ([id]) => id === moduleIdOf(integration)),
 		([, mount]) => mount,

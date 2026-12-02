@@ -55,12 +55,17 @@ import {
 	InviteTeammate,
 	TrackMemberInvited,
 	PeekOAuthReturn,
-	QuickStartEvents,
 } from "./messages"
 import { ConnectDrawerFrame } from "./ConnectDrawer"
+import { DESKTOP_MEDIA } from "../../../context"
+import { ConnectDrawerFlow } from "../../sources/connect/ConnectPage"
 import {
 	arrivedState,
 	initialConnect,
+	type ConnectDrawer,
+	flowSearchOf,
+	isPushPlatform,
+	isResumable,
 	QuickStartModel,
 	QuickStartProps,
 	screenStepOf,
@@ -75,10 +80,7 @@ const QuickStartDef = Html.component({
 	props: QuickStartProps,
 	model: QuickStartModel,
 	message: QuickStartMessage,
-	events: QuickStartEvents,
-	// `connectFlowHeader` and `connectFlowBody`: the open platform's flow in the drawer (the root's
-	// until `/sources/new` is native, see "Onboarding screens").
-	slots: ["account", "connectFlowHeader", "connectFlowBody"],
+	slots: ["account"],
 	queries: {
 		// Read once the connect step (or the live screen after it) shows; kept for the visit.
 		keys: {
@@ -129,13 +131,57 @@ const arrived = ($: Step, loaded: QuickStartState, hasPlan: boolean) => {
 	return isLeaving ? next.run(finishOf($.props.redirectUrl)) : next
 }
 
-/** Opens the drawer on `platform`, unless it is already open. */
-const openedDrawer = ($: Step, platform: StackPlatform) =>
-	$.model.drawer?.isOpen === true
-		? $.model
-		: $.evolve({ drawer: { platform, isOpen: true } }).emit(
-				QuickStartEvents.OpenedConnectDrawer({ platform }),
-			)
+/**
+ * Opens the drawer on `platform`, unless it is open already or there is no org to connect for. A push
+ * source dismissed mid-way resumes (its create, its one-time token); anything else starts a new flow,
+ * which reads the integration afresh.
+ */
+const openedDrawer = ($: Step, platform: StackPlatform) => {
+	const previous = $.model.drawer
+	if ($.props.connectContext === null || previous?.isOpen === true) return $.model
+	return $.evolve({
+		drawer:
+			previous !== null && isResumable(previous, platform)
+				? { ...previous, isOpen: true }
+				: {
+						platform,
+						isOpen: true,
+						instance: (previous?.instance ?? 0) + 1,
+						isExited: false,
+						hasCreated: false,
+					},
+	})
+}
+
+/** The picked providers read again: a closed sheet may have connected one. */
+const rereadConnected = ($: Step) => {
+	const platforms = $.model.state?.stack.platforms ?? []
+	return platforms.length === 0 ? [] : [LoadConnected.make({ orgId: $.props.orgId, platforms })]
+}
+
+/** The open flow's drawer, or `null` for a replaced flow's late word. */
+const flowDrawer = ($: Step, instance: number): ConnectDrawer | null =>
+	$.model.drawer?.instance === instance ? $.model.drawer : null
+
+/** The flow made its source: the row reads Connected for the visit. */
+const madeSource = ($: Step, drawer: ConnectDrawer, hasCreated: boolean) =>
+	$.evolve({
+		drawer: { ...drawer, hasCreated: drawer.hasCreated || hasCreated },
+		connect: { ...$.model.connect, connected: { ...$.model.connect.connected, [drawer.platform]: true } },
+	})
+
+/** The flow's key: one instance per Set up that starts a flow. */
+const flowKeyOf = (drawer: ConnectDrawer) => `connect-flow-${drawer.instance}`
+
+/** A push source made after its sheet was dismissed: Show token reopens it. */
+const resumableOf = (drawer: ConnectDrawer | null): ReadonlyArray<StackPlatform> =>
+	drawer !== null &&
+	drawer.hasCreated &&
+	!drawer.isOpen &&
+	isPushPlatform(drawer.platform) &&
+	isResumable(drawer, drawer.platform)
+		? [drawer.platform]
+		: []
 
 /** The keys query as the connect step reads it. */
 const keysOf = (result: AsyncResult.AsyncResult<SetupKeys>): ConnectKeys =>
@@ -270,15 +316,25 @@ export const QuickStartPage = QuickStartDef.make({
 		FoundOAuthReturn: ($, { platform }) => openedDrawer($, platform),
 		ClosedConnectDrawer: ($) => {
 			const { drawer } = $.model
-			if (drawer === null || !drawer.isOpen) return $.model
-			const platforms = $.model.state?.stack.platforms ?? []
-			return $.evolve({ drawer: { ...drawer, isOpen: false } })
-				.run(
-					...(platforms.length === 0
-						? []
-						: [LoadConnected.make({ orgId: $.props.orgId, platforms })]),
-				)
-				.emit(QuickStartEvents.ClosedConnectDrawer())
+			return drawer === null || !drawer.isOpen
+				? $.model
+				: $.evolve({ drawer: { ...drawer, isOpen: false } }).run(...rereadConnected($))
+		},
+		ExitedConnectFlow: ($, { instance }) => {
+			const drawer = flowDrawer($, instance)
+			return drawer === null
+				? $.model
+				: $.evolve({ drawer: { ...drawer, isOpen: false, isExited: true } }).run(
+						...rereadConnected($),
+					)
+		},
+		CreatedInConnectFlow: ($, { instance }) => {
+			const drawer = flowDrawer($, instance)
+			return drawer === null ? $.model : madeSource($, drawer, true)
+		},
+		ConnectedInConnectFlow: ($, { instance }) => {
+			const drawer = flowDrawer($, instance)
+			return drawer === null ? $.model : madeSource($, drawer, false)
 		},
 		RequestedTeam: ($) => $.evolve({ team: loadingTeam() }).run(LoadTeam.make()),
 		LoadedTeam: ($, { name, canManage, invitations }) =>
@@ -362,8 +418,7 @@ export const QuickStartPage = QuickStartDef.make({
 			keys,
 			live: model.live,
 			invited: model.team.invited.length,
-			// TODO(eui/p-quick-start): push sources whose sheet was dismissed, once the drawer is native.
-			resumable: [],
+			resumable: resumableOf(model.drawer),
 			setupLink: setupLinkOf(),
 			account: h.slots.account,
 			agentPrompt: AgentHandoff(h, {
@@ -376,15 +431,40 @@ export const QuickStartPage = QuickStartDef.make({
 			}),
 			teamStep: TeamStep(h, model.team, props.orgName),
 			teamPreview: TeamPreview(h),
-			drawer:
-				model.drawer === null
-					? null
-					: ConnectDrawerFrame<QuickStartMessage, never>(h, {
-							isOpen: model.drawer.isOpen,
-							onClose: QuickStartMessage.ClosedConnectDrawer(),
-							header: h.slots.connectFlowHeader,
-							body: h.slots.connectFlowBody,
-						}),
+			drawer: ConnectDrawerFrame(h, {
+				isOpen: model.drawer?.isOpen === true,
+				onClose: QuickStartMessage.ClosedConnectDrawer(),
+				// The flow lives until it is left or replaced, open sheet or not: a dismissed one still
+				// takes its create's answer and its OAuth popup's return.
+				flow: () =>
+					h.keepAlive(
+						({ model: current, key }) =>
+							current.drawer !== null &&
+							!current.drawer.isExited &&
+							key === flowKeyOf(current.drawer),
+						(s) => {
+							const { drawer } = model
+							const context = props.connectContext
+							if (drawer === null || drawer.isExited || context === null) return null
+							const { instance } = drawer
+							return ConnectDrawerFlow(s, {
+								key: flowKeyOf(drawer),
+								props: {
+									search: flowSearchOf(drawer.platform),
+									host: "drawer",
+									context,
+									// The drawer's flow stacks its rail at the sheet's width on any screen.
+									media: DESKTOP_MEDIA,
+								},
+								onEmit: {
+									Exited: () => QuickStartMessage.ExitedConnectFlow({ instance }),
+									Created: () => QuickStartMessage.CreatedInConnectFlow({ instance }),
+									Connected: () => QuickStartMessage.ConnectedInConnectFlow({ instance }),
+								},
+							})
+						},
+					),
+			}),
 			planStep:
 				step === "plan"
 					? PlanStep(
