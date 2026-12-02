@@ -4,15 +4,10 @@ import { foldkitHtml } from "@maple/views/parity/render"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import * as Devices from "../../../lab/security-lab/devices-states"
 import * as Findings from "../../../lab/security-lab/findings-states"
 import * as RepoScan from "../../../lab/security-lab/repo-scan-states"
 import { build, context, SCENARIOS } from "../../../lab/security-lab/scenarios"
-import { view as auditLogView } from "../../../page/security/audit-log/view"
-import { view as cloudView } from "../../../page/security/cloud/view"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
-import { view as detectionFormView } from "../../../page/security/detection-form/view"
-import { view as devicesView } from "../../../page/security/devices/view"
 import { view as findingView } from "../../../page/security/finding/view"
 import { view as findingsView } from "../../../page/security/findings/view"
 import { view as repoScanView } from "../../../page/security/repo-scan/view"
@@ -41,14 +36,8 @@ const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, P
 			return ["finding", drawView(findingView, built.step.model, inputs)]
 		case "Telemetry":
 			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
-		case "AuditLog":
-			return ["audit-log", drawView(auditLogView, built.step.model, inputs)]
-		case "DetectionForm":
-			return ["detection-form", drawView(detectionFormView, built.step.model, inputs)]
 		case "Dependencies":
 			return ["dependencies", drawView(dependenciesView, built.step.model, inputs)]
-		case "Cloud":
-			return ["cloud", drawView(cloudView, built.step.model, inputs)]
 	}
 }
 
@@ -58,13 +47,6 @@ describe("security baselines", () => {
 	it.each(SCENARIOS)("draws %s", async (scenario) => {
 		const [folder, html] = scenarioDraw(scenario)
 		await expect(await html).toMatchFileSnapshot(file(folder, scenario))
-	})
-
-	it.each(Devices.STATES)("draws devices %s", async (state) => {
-		const { model } = Devices.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await expect(await drawView(devicesView, model, { context })).toMatchFileSnapshot(
-			file("devices", state),
-		)
 	})
 
 	it.each(Findings.STATES)("draws findings %s", async (state) => {

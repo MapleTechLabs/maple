@@ -1029,6 +1029,30 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-audit-log",
+		title: "Security audit log",
+		description:
+			"Security > Audit log (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: every platform's events with their sources, an open event, none yet, filters that match nothing, an engineer's refusal, a failed read and a filtered list (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-detection-form",
+		title: "Security detection editor",
+		description:
+			"Security > Detections > New detection (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: a blank detection, one from a template, an edit and a save the API refused (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-cloud",
+		title: "Security cloud",
+		description:
+			"Security > Cloud (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: AWS, Google Cloud and both, every setup and service state, all clear, a failed read and a finding of each cloud (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-detections",
 		title: "Security detections",
 		description:
@@ -1040,7 +1064,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-devices",
 		title: "Security devices",
 		description:
-			"Security > Devices over Fleet fixtures: a Premium and a Free fleet, not connected, first sync, token rejected, sync error, all clear, forbidden, error and loading. Pick one with ?state=.",
+			"Security > Devices (Effect UI) inside the real shell over Fleet fixtures: a Premium and a Free fleet, two sources, not connected, first sync, token rejected, sync error, all clear (and stale), forbidden, error and loading. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
