@@ -171,7 +171,7 @@ export const SearchToolbar = <M>(h: Html.H<M>, options: SearchToolbarOptions<M>)
 	})
 
 /** Nothing reporting yet; the button opens the page's install modal. */
-export const SetupEmpty = <M>(
+export const SetupEmpty = <M, R = never>(
 	h: Html.H<M>,
 	options: Readonly<{
 		icon: View.Content<M>
@@ -181,6 +181,8 @@ export const SetupEmpty = <M>(
 		onAction: M
 		docs: DocsPage
 		extra?: ReadonlyArray<View.Content<M>> | undefined
+		/** The empty state's own install modal, when the page has none of its own: kept in a hidden span. */
+		modal?: View.Content<M, R> | undefined
 	}>,
 ) =>
 	Empty(h, "py-16").children(
@@ -197,6 +199,7 @@ export const SetupEmpty = <M>(
 			PageDocsLink(h, options.docs),
 			...(options.extra ?? []),
 		),
+		options.modal !== undefined && h.span.attr("hidden", "").children(options.modal),
 	)
 
 /** The tabs between sibling views; only the window travels between them. */
