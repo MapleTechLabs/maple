@@ -55,7 +55,10 @@ const readHandlers = {
 		isFresh($.queries.components)
 			? stepWith($, (c) => schedulePreview({ ...c, model: { ...c.model, savedComponents: null } }))
 			: $.model,
-	ChangedIncidents: ($) => (isFresh($.queries.incidents) ? $.run(ReadEditorClock.make({})) : $.model),
+	ChangedIncidents: ($) =>
+		isFresh($.queries.incidents)
+			? $.evolve({ createdIncident: null }).run(ReadEditorClock.make({}))
+			: $.model,
 	ChangedDomain: ($) => (isFresh($.queries.customDomain) ? $.evolve({ savedDomain: null }) : $.model),
 	// Only a fresh read may rebase the JSON draft after a conflict.
 	ChangedConfig: ($) => (isFresh($.queries.config) ? $.set(D.rebaseJsonDraft(ctxOf($))) : $.model),

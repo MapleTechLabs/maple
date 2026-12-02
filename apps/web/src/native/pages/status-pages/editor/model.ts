@@ -107,6 +107,8 @@ export const EditorModel = Schema.Struct({
 	savedPage: Schema.NullOr(V2StatusPage),
 	savedComponents: Schema.NullOr(Schema.Array(V2StatusPageComponent)),
 	savedDomain: Schema.NullOr(V2StatusPageCustomDomain),
+	/** An incident just created, listed until the incidents are read again. */
+	createdIncident: Schema.NullOr(V2StatusPageIncident),
 	nowMs: Schema.NullOr(Schema.Number),
 	/** `statusPageOrgKey` of the org, null until computed: the address is `/s/<org key>/<slug>`. */
 	orgKey: Schema.NullOr(Schema.String),
@@ -208,6 +210,7 @@ export const editorInitial = (publicBaseUrl: string): EditorModel => ({
 	savedPage: null,
 	savedComponents: null,
 	savedDomain: null,
+	createdIncident: null,
 	nowMs: null,
 	orgKey: null,
 	publicBaseUrl,

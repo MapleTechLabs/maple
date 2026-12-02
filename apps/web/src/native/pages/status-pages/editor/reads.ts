@@ -68,8 +68,16 @@ export const listedComponentsOf = (c: Ctx): ReadonlyArray<V2StatusPageComponent>
 	return Arr.sort(componentsOf(c), Order.mapInput(Order.Number, rank))
 }
 
-export const incidentsOf = (c: Ctx): ReadonlyArray<V2StatusPageIncident> =>
-	Option.getOrElse(valueOf(c.queries.incidents), () => [])
+export const incidentsOf = (c: Ctx): ReadonlyArray<V2StatusPageIncident> => {
+	const read = Option.getOrElse(valueOf(c.queries.incidents), () => [])
+	const created = c.model.createdIncident
+	// A just-created incident leads the list until the read brings it.
+	return created === null ||
+		!AsyncResult.isSuccess(c.queries.incidents) ||
+		Arr.some(read, (row) => row.id === created.id)
+		? read
+		: [created, ...read]
+}
 
 /** The monitors read and those created since, each once. */
 export const monitorsOf = (c: Ctx): ReadonlyArray<V2UptimeMonitor> =>

@@ -54,6 +54,11 @@ export type Fixture = Readonly<{
 	configFail?: boolean
 	/** The config read not answered yet. */
 	configPending?: boolean
+	/** A read failed, or has not answered yet (scenes only). */
+	incidentsFail?: boolean
+	incidentsPending?: boolean
+	componentsPending?: boolean
+	customDomainFail?: boolean
 	customDomain?: V2StatusPageCustomDomain
 	/** The org key not derived yet. */
 	withoutKey?: boolean
@@ -145,9 +150,9 @@ export const navigationsOf = (s: Cursor): ReadonlyArray<object> =>
 /** The reads a scene starts from, by query name. */
 type GivenReads = {
 	page: V2StatusPage
-	incidents: ReadonlyArray<V2StatusPageIncident>
-	customDomain: V2StatusPageCustomDomain
 	grants: ReadonlyArray<Policy.Permission>
+	incidents?: ReadonlyArray<V2StatusPageIncident>
+	customDomain?: V2StatusPageCustomDomain
 	components?: ReadonlyArray<V2StatusPageComponent>
 	monitors?: typeof EDITOR_MONITORS
 	config?: StatusPageConfig
@@ -164,13 +169,12 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 			s.given(model, { grants: fixture.grants ?? ADMIN })
 			return s
 		}
-		const given: GivenReads = {
-			page,
-			incidents: fixture.incidents ?? [],
-			customDomain: fixture.customDomain ?? customDomain(),
-			grants: fixture.grants ?? ADMIN,
-		}
-		if (fixture.componentsFail !== true) given.components = components
+		const given: GivenReads = { page, grants: fixture.grants ?? ADMIN }
+		if (fixture.incidentsFail !== true && fixture.incidentsPending !== true)
+			given.incidents = fixture.incidents ?? []
+		if (fixture.customDomainFail !== true) given.customDomain = fixture.customDomain ?? customDomain()
+		if (fixture.componentsFail !== true && fixture.componentsPending !== true)
+			given.components = components
 		if (fixture.monitorsFail !== true) given.monitors = EDITOR_MONITORS
 		if (isAdvanced(fixture) && fixture.configFail !== true && fixture.configPending !== true)
 			given.config = fixture.config ?? statusPageConfig(page, components)
@@ -182,6 +186,11 @@ export const drawn = (model: EditorModel, fixture: Fixture = {}) =>
 		if (isAdvanced(fixture) && fixture.configFail === true)
 			s.loadFailed("config", toLoadFailure(new Error("config unavailable")))
 		if (isAdvanced(fixture) && fixture.configPending === true) s.keepPending("config")
+		if (fixture.incidentsFail === true) s.loadFailed("incidents", toLoadFailure(new Error("down")))
+		if (fixture.incidentsPending === true) s.keepPending("incidents")
+		if (fixture.componentsPending === true) s.keepPending("components")
+		if (fixture.customDomainFail === true)
+			s.loadFailed("customDomain", toLoadFailure(new Error("unreachable")))
 		return s
 	})
 

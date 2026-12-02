@@ -181,6 +181,7 @@ export const createdIncident = (c: Ctx, incident: V2StatusPageIncident): Out => 
 			panel: { _tag: "Incident", incidentId: incident.id },
 			// Shown even while the incident list is read again.
 			sheetIncident: incident,
+			createdIncident: incident,
 		},
 		toast(
 			"success",
