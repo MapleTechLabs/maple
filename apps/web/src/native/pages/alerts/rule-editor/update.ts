@@ -255,7 +255,7 @@ export const ruleEditorUpdate: Handlers = {
 		$.model.brokenLogos.includes(type)
 			? $.model
 			: $.evolve({ brokenLogos: [...$.model.brokenLogos, type] }),
-	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 }
 
 type ChatConnectDeps = readonly [

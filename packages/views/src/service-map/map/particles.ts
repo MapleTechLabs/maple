@@ -1,7 +1,4 @@
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { Mount } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { VIEWPORT_ATTRIBUTE } from "../xyflow/attach"
 import {
 	compileTracks,
@@ -17,8 +14,6 @@ import { nonZeroOr } from "@maple/ui/lib/number"
 // from the renderer the canvas sits beside.
 
 export const TRACKS_ATTRIBUTE = "data-tracks"
-
-export const ParticleMessage = /* @__PURE__ */ defineMessageUnion({ CompletedMountParticles: {} })
 
 const decodeSpecs = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -192,25 +187,3 @@ export const animate = (canvas: HTMLCanvasElement) => {
 		retrack.disconnect()
 	}
 }
-
-const AnimateParticles = /* @__PURE__ */ Mount.define("AnimateParticles", {
-	messages: [ParticleMessage.CompletedMountParticles],
-	execute: ({ element }) =>
-		Effect.acquireRelease(
-			Effect.sync(() => (element instanceof HTMLCanvasElement ? animate(element) : () => {})),
-			(release) => Effect.sync(release),
-		).pipe(Effect.as(ParticleMessage.CompletedMountParticles())),
-})
-
-/** The particle canvas over the map; `tracks` is the serialized edge geometry. */
-export const particleCanvas = <M>(
-	h: HtmlBuilder<M>,
-	tracks: string,
-	toMessage: (message: typeof ParticleMessage.Type) => M,
-): Html =>
-	h.canvas([
-		h.Class("pointer-events-none absolute inset-0 h-full w-full"),
-		h.Style({ "z-index": "4" }),
-		h.Attribute(TRACKS_ATTRIBUTE, tracks),
-		h.OnMount(Mount.mapMessage(AnimateParticles(), toMessage)),
-	])

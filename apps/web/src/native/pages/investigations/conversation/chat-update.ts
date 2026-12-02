@@ -167,7 +167,7 @@ export const without = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<s
 /** A chart's own step, kept by the fence's source. */
 export const stepChart = (model: ChatModel, id: string, message: Chart.Message): ChatModel => ({
 	...model,
-	charts: { ...model.charts, [id]: Chart.update(model.charts[id] ?? Chart.init(), message).model },
+	charts: { ...model.charts, [id]: Chart.update(model.charts[id] ?? Chart.init(), message) },
 })
 
 /** After every step: the markdown cache and the chart flag follow the thread. */

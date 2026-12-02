@@ -1,22 +1,23 @@
-import { Effect, Schema } from "effect"
-import { Command } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
-import { defineTaggedUnion } from "foldkit/schema"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { UiSchema } from "@effect/ui"
+import { Schema } from "effect"
 
 /**
  * The lazily loaded chart library (`./chart-host` and `@tanstack/charts`). A page loads it once and
  * renders its charts when it is `Ready`, so each chart Mount finds the module cached and draws
  * before the first paint that shows the card. Without it the
- * cards paint empty and the canvases arrive frames later.
+ * cards paint empty and the canvases arrive frames later. Native pages load it with
+ * `kit/charts/ChartQueries` `LoadChartRuntime`.
  */
-export const ChartRuntime = defineTaggedUnion({
+export const ChartRuntime = UiSchema.TaggedEnum({
 	Loading: {},
 	Ready: {},
 	Failed: { reason: Schema.String },
 })
 export type ChartRuntime = typeof ChartRuntime.Type
 
-export const ChartRuntimeMessage = /* @__PURE__ */ defineMessageUnion({
+export const ChartRuntimeMessage = UiSchema.TaggedEnum({
 	CompletedLoadChartRuntime: {},
 	FailedLoadChartRuntime: { reason: Schema.String },
 })
@@ -26,18 +27,5 @@ export class ChartRuntimeLoadError extends Schema.TaggedError<ChartRuntimeLoadEr
 	"@maple/web/ChartRuntimeLoadError",
 	{ message: Schema.String, cause: Schema.Defect() },
 ) {}
-
-export const LoadChartRuntime = /* @__PURE__ */ Command.define("LoadChartRuntime", {
-	messages: [ChartRuntimeMessage.CompletedLoadChartRuntime, ChartRuntimeMessage.FailedLoadChartRuntime],
-	execute: Effect.tryPromise({
-		try: () => import("./chart-host"),
-		catch: (cause) => new ChartRuntimeLoadError({ message: String(cause), cause }),
-	}).pipe(
-		Effect.as(ChartRuntimeMessage.CompletedLoadChartRuntime()),
-		Effect.catch((error) =>
-			Effect.succeed(ChartRuntimeMessage.FailedLoadChartRuntime({ reason: error.message })),
-		),
-	),
-})
 
 export const isChartRuntimeReady = (runtime: ChartRuntime): boolean => runtime._tag === "Ready"

@@ -126,7 +126,7 @@ export const LocalMetricDetailPageNoDeps = LocalMetricDetailDef.make({
 					hash: paramsHash($.props, { range: WIDEST_RANGE }),
 				}),
 			),
-		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+		GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	},
 	// The stale-data notice's Try again refetches as Refresh does.
 	subscriptions: () => [onRefreshRequested(LocalMetricDetailMessage.ClickedRefresh())],

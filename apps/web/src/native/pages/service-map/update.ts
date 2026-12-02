@@ -128,7 +128,7 @@ const afterMap = (
 	}
 	const isFocusMoved = !sameFocus(map.focus, focusOf(context.search))
 	return step({ ...model, map: Option.some(map), serviceTab }, [
-		...Arr.map(mapCommands(result.commands), mapCommand),
+		...Arr.map(mapCommands(result.effects), mapCommand),
 		...(isSaveNeeded ? [SaveServiceMapStored.make({ orgId: context.orgId, stored })] : []),
 		...(isFocusMoved ? [navigateTo(withFocus(context.search, map.focus), true)] : []),
 	])
@@ -252,7 +252,7 @@ export const update = (model: Model, message: Msg, context: StepContext): Step =
 					...model,
 					dbCharts: {
 						...model.dbCharts,
-						[chart]: Chart.update(model.dbCharts[chart], inner).model,
+						[chart]: Chart.update(model.dbCharts[chart], inner),
 					},
 				}),
 			// An answer for another org (the user switched while it was in flight) is dropped.

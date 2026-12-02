@@ -1338,6 +1338,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/bench/service-map",
+		title: "Service map",
+		description:
+			"Synthetic topology at configurable size (?services=&edges=&rps=&seed=&groups=) with a window.__smBench FPS harness.",
+		kind: "bench",
+		session: "none",
+	},
+	{
 		path: "/lab/bench/agent-transcript",
 		title: "Agent transcript",
 		description:

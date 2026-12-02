@@ -125,7 +125,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message).model,
+					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message),
 				},
 			}),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.

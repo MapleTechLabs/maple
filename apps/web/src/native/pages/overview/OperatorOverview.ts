@@ -501,7 +501,7 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const chart = $.model.charts[chartId]
 			return chart === undefined
 				? $.model
-				: $.evolve({ charts: { ...$.model.charts, [chartId]: Chart.update(chart, message).model } })
+				: $.evolve({ charts: { ...$.model.charts, [chartId]: Chart.update(chart, message) } })
 		},
 		SettledFacets: ($) => {
 			const resolved = resolve($)

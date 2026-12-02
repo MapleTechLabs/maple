@@ -171,7 +171,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[metric]: Chart.update($.model.charts[metric] ?? INIT_CHART, message).model,
+					[metric]: Chart.update($.model.charts[metric] ?? INIT_CHART, message),
 				},
 			}),
 		ClickedReload: ($) => {

@@ -327,7 +327,7 @@ export const pickerUpdate = {
 		$.evolve({
 			pickerCharts: {
 				...$.model.pickerCharts,
-				[slot]: Chart.update($.model.pickerCharts[slot] ?? Chart.init(), message).model,
+				[slot]: Chart.update($.model.pickerCharts[slot] ?? Chart.init(), message),
 			},
 		}),
 }

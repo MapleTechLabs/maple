@@ -452,7 +452,7 @@ const facetsRead = (queries: Queries): FacetsRead =>
 const hoverSparkline = (model: Model, slotId: string, message: Chart.Message): Model["hoveredSparkline"] =>
 	message._tag !== "ChangedChartFocus"
 		? model.hoveredSparkline
-		: Option.match(hoveredIndex(Chart.update(Chart.init(), message).model), {
+		: Option.match(hoveredIndex(Chart.update(Chart.init(), message)), {
 				onSome: (index) => ({ slotId, index }),
 				onNone: () => (model.hoveredSparkline?.slotId === slotId ? null : model.hoveredSparkline),
 			})

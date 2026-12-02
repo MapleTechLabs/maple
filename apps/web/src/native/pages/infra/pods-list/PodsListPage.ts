@@ -126,7 +126,7 @@ export const PodsListPageNoDeps = PodsListDef.make({
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message).model,
+					[metric]: Chart.update($.model.charts[metric] ?? Chart.init(), message),
 				},
 			}),
 		GotFilterSections: ($, { message }) => {

@@ -4,12 +4,12 @@ import { Command } from "@effect/ui"
 import { Array as Arr, Duration, Effect, Option, Record as Rec, Schema } from "effect"
 import { DEFAULT_LAYOUT_CONFIG } from "../../service-map/graph/service-map-utils"
 import { EffectiveGraphSchema } from "../../service-map/map/graph"
-import { ElkLayoutError, Message } from "../../service-map/map/service-map"
+import { ElkLayoutError, MapEffect, Message } from "../../service-map/map/service-map"
 import { Positions } from "../../service-map/map/state"
 
-// The service map's Commands (Effect UI), as `service-map/map/service-map` defines them for Foldkit:
-// ELK in its worker, the layout grace, the bridge's paint and the camera write. `mapCommands`
-// turns what the map's `update` asked for into these, so the owner runs them with `$.run`.
+// The service map's Commands (Effect UI): ELK in its worker, the layout grace, the bridge's paint
+// and the camera write. `mapCommands` turns the `MapEffect`s a map step asked for into these, so
+// the owner runs them with `$.run`.
 
 /** ELK in its worker (`layoutServiceMapWithElk`); the module and elkjs load on first use. */
 export const RunElkLayout = Command.make(
@@ -75,38 +75,14 @@ export type MapCommand =
 	| ReturnType<typeof WaitBridgePaint.make>
 	| ReturnType<typeof WaitCameraWrite.make>
 
-/** What the map's `update` returns: Foldkit Command values, read by name and args. */
-type FoldkitCommand = Readonly<{ name: string; args?: Readonly<Record<string, unknown>> }>
+const commandOf = (effect: MapEffect): MapCommand =>
+	MapEffect.match(effect, {
+		RunElkLayout: ({ signature, graph, previous }) => RunElkLayout.make({ signature, graph, previous }),
+		WaitLayoutGrace: ({ signature }) => WaitLayoutGrace.make({ signature }),
+		WaitBridgePaint: ({ signature }) => WaitBridgePaint.make({ signature }),
+		WaitCameraWrite: ({ version }) => WaitCameraWrite.make({ version }),
+	})
 
-const isLayout = Schema.is(
-	Schema.Struct({
-		signature: Schema.String,
-		graph: EffectiveGraphSchema,
-		previous: Schema.Option(Positions),
-	}),
-)
-const isSignature = Schema.is(Schema.Struct({ signature: Schema.String }))
-const isVersion = Schema.is(Schema.Struct({ version: Schema.Number }))
-
-const commandOf = (command: FoldkitCommand): ReadonlyArray<MapCommand> => {
-	const args = command.args ?? {}
-	switch (command.name) {
-		case "RunElkLayout":
-			return isLayout(args) ? [RunElkLayout.make(args)] : []
-		case "WaitLayoutGrace":
-			return isSignature(args) ? [WaitLayoutGrace.make({ signature: args.signature })] : []
-		case "WaitServiceMapBridgePaint":
-			return isSignature(args) ? [WaitBridgePaint.make({ signature: args.signature })] : []
-		case "WaitServiceMapCameraWrite":
-			return isVersion(args) ? [WaitCameraWrite.make({ version: args.version })] : []
-		default:
-			return []
-	}
-}
-
-/**
- * The map's Commands as Effect UI Commands. The toolbar, legend and split no longer run Foldkit
- * submodels, so the map's own four are all it asks for here; anything else is dropped.
- */
-export const mapCommands = (commands: ReadonlyArray<FoldkitCommand> | undefined): ReadonlyArray<MapCommand> =>
-	Arr.flatMap(commands ?? [], commandOf)
+/** The work a map step asked for (`MapStep.effects`), as Effect UI Commands for the owner to run. */
+export const mapCommands = (effects: ReadonlyArray<MapEffect> | undefined): ReadonlyArray<MapCommand> =>
+	Arr.map(effects ?? [], commandOf)

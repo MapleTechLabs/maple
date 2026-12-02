@@ -1,6 +1,5 @@
 import { Virtualizer } from "@tanstack/virtual-core"
 import { type Stream, Array as Arr, Option } from "effect"
-import { Mount } from "foldkit"
 import {
 	batchedOnChange,
 	DOM_OPTIONS,
@@ -10,9 +9,8 @@ import {
 	sameRows,
 	splitAttribute,
 	virtualizerStream,
-	whileLive,
 } from "../../lib/virtualizer"
-import { Message, type VirtualRow } from "./model"
+import { type VirtualRow } from "./model"
 
 /** The scroller carries the visible rows' span ids and the selection, so the Mount sees each change. */
 export const KEYS_ATTRIBUTE = "waterfall-keys"
@@ -27,8 +25,6 @@ const keysOf = (scroller: HTMLElement): ReadonlyArray<string> => splitAttribute(
 
 const rowsOf = (scroller: HTMLElement): ReadonlyArray<HTMLElement> =>
 	Array.from(scroller.querySelectorAll<HTMLElement>(":scope > div > [data-index]"))
-
-type WindowMessage = typeof Message.ChangedVirtualWindow.Type
 
 /** What the virtualizer reports, built by each framework's binding. */
 export type WindowReport<A> = (window: { rows: ReadonlyArray<VirtualRow>; totalSize: number }) => A
@@ -183,11 +179,3 @@ export const virtualize = <A>(scroller: HTMLElement, report: WindowReport<A>): S
 		}
 		return attach(scroller, { state, virtualizer, emitWindow, options, measure, runScrollEffect })
 	})
-
-export const VirtualizeWaterfall = /* @__PURE__ */ Mount.defineStream("VirtualizeWaterfall", {
-	messages: [Message.ChangedVirtualWindow],
-	execute: ({ element, viewStateChanges }) =>
-		whileLive(element, viewStateChanges, (scroller) =>
-			virtualize<WindowMessage>(scroller, Message.ChangedVirtualWindow),
-		),
-})

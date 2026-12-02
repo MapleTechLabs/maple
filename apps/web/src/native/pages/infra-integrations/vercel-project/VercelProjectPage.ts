@@ -341,7 +341,7 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[chartId]: Chart.update($.model.charts[chartId] ?? Chart.init(), message).model,
+					[chartId]: Chart.update($.model.charts[chartId] ?? Chart.init(), message),
 				},
 			}),
 		GotLinkedCursor: ($) => $.model,

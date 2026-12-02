@@ -1,13 +1,14 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { UiSchema } from "@effect/ui"
 import { Option, Schema, Array as Arr } from "effect"
-import type { Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
-import { modifyFields } from "foldkit/struct"
 import { ChartTooltip } from "./chart-spec"
 
 /**
  * One chart's interaction state beside the chart: the hovered
  * datum (from the plot's focus or a legend row), the legend's pinned emphasis, the tooltip datum
  * and the measured container width. The library owns the canvas; this owns what the view reads.
+ * Plain state: the owner keeps a `Model` and folds each `Message` into it with `update`.
  */
 
 /** The plot rect and the x scale's domain-to-pixel mapping of the last render. */
@@ -59,7 +60,7 @@ export const init = (): Model => ({
 	activeGroup: Option.none(),
 })
 
-export const Message = /* @__PURE__ */ defineMessageUnion({
+export const Message = UiSchema.TaggedEnum({
 	CompletedMountChart: {},
 	FailedMountChart: { reason: Schema.String },
 	RenderedPlot: { plot: PlotGeometry },
@@ -113,34 +114,28 @@ const toggledHidden = (
 const toggled = (current: Option.Option<string>, key: string): Option.Option<string> =>
 	Option.isSome(current) && current.value === key ? Option.none() : Option.some(key)
 
-export const update = (model: Model, message: Message) =>
-	Message.match<Update.Return<Model, Message>>(message, {
-		CompletedMountChart: () => ({ model }),
-		FailedMountChart: () => ({ model }),
-		RenderedPlot: ({ plot }) => ({ model: modifyFields(model, { plot: () => Option.some(plot) }) }),
-		ChangedChartFocus: ({ maybeKey }) => ({ model: modifyFields(model, { activeKey: () => maybeKey }) }),
-		SelectedChartPoint: () => ({ model }),
-		ChangedChartTooltip: ({ maybeTooltip }) => ({
-			model: modifyFields(model, { tooltip: () => maybeTooltip }),
-		}),
-		CompletedPortalTooltipBody: () => ({ model }),
+/** The chart's next state; no message starts work, so this is the whole fold. */
+export const update = (model: Model, message: Message): Model =>
+	Message.match(message, {
+		CompletedMountChart: () => model,
+		FailedMountChart: () => model,
+		RenderedPlot: ({ plot }) => ({ ...model, plot: Option.some(plot) }),
+		ChangedChartFocus: ({ maybeKey }) => ({ ...model, activeKey: maybeKey }),
+		SelectedChartPoint: () => model,
+		ChangedChartTooltip: ({ maybeTooltip }) => ({ ...model, tooltip: maybeTooltip }),
+		CompletedPortalTooltipBody: () => model,
 		ResizedChartContainer: ({ width, height }) => ({
-			model: modifyFields(model, { containerWidth: () => width, containerHeight: () => height }),
+			...model,
+			containerWidth: width,
+			containerHeight: height,
 		}),
-		EnteredLegendItem: ({ key }) => ({
-			model: modifyFields(model, { activeKey: () => Option.some(key) }),
-		}),
-		LeftLegend: () => ({ model: modifyFields(model, { activeKey: () => Option.none() }) }),
-		ClickedLegendItem: ({ key }) => ({
-			model: modifyFields(model, { highlightedKey: (current) => toggled(current, key) }),
-		}),
-		ChangedActiveGroup: ({ maybeGroup }) => ({
-			model: modifyFields(model, { activeGroup: () => maybeGroup }),
-		}),
-		LeftChart: () => ({
-			model: modifyFields(model, { activeKey: () => Option.none(), activeGroup: () => Option.none() }),
-		}),
+		EnteredLegendItem: ({ key }) => ({ ...model, activeKey: Option.some(key) }),
+		LeftLegend: () => ({ ...model, activeKey: Option.none() }),
+		ClickedLegendItem: ({ key }) => ({ ...model, highlightedKey: toggled(model.highlightedKey, key) }),
+		ChangedActiveGroup: ({ maybeGroup }) => ({ ...model, activeGroup: maybeGroup }),
+		LeftChart: () => ({ ...model, activeKey: Option.none(), activeGroup: Option.none() }),
 		ToggledLegendSeries: ({ key, keys }) => ({
-			model: modifyFields(model, { hiddenKeys: (current) => toggledHidden(current, key, keys) }),
+			...model,
+			hiddenKeys: toggledHidden(model.hiddenKeys, key, keys),
 		}),
 	})

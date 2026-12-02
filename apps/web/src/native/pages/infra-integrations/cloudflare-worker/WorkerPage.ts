@@ -209,7 +209,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 			$.evolve({
 				charts: {
 					...$.model.charts,
-					[chartId]: Chart.update($.model.charts[chartId] ?? INIT_CHART, message).model,
+					[chartId]: Chart.update($.model.charts[chartId] ?? INIT_CHART, message),
 				},
 			}),
 		GotLinkedCursor: ($) => $.model,

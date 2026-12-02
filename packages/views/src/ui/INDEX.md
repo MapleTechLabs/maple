@@ -200,7 +200,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/alert-links.ts` `ruleHref`, `incidentHref`, `alertsHref`, `createHref`: URLs into the alerts pages: a rule, an incident, a hub tab with its filters and the create page.
 - `apps/web/src/page/kit/alert-time.ts` `msIso`, `formatSpan`, `everyMinutes`: How alert pages write times: ISO stamps, spans in their two largest units, check cadences.
 - `apps/web/src/page/kit/analytics-filter-rail.ts` `isHostLike`, `favicon`, `analyticsFilterRail`: The session-dimension filter rail of /analytics and /product-analytics, its options from `getWebAnalyticsBreakdowns`.
-- `apps/web/src/page/kit/anomaly-evidence.ts` `anomalySummary`, `anomalySignalChart`, `anomalyFingerprintRow`: The anomaly detector's evidence: the observed value against its baseline, the signal chart with its baseline and threshold, and the error fingerprints grouped into it.
 - `apps/web/src/page/kit/anomaly-row.ts` `anomalyHref`, `anomalyRow`: One anomaly as a list row.
 - `apps/web/src/page/kit/audit-entry-link.ts` `auditEntryHref`: The Settings audit log ending at one entry, with that entry open.
 - `apps/web/src/page/kit/autocomplete-lookups.ts` `names`, `lookupField`, `autocompleteLookup`: The autocomplete lookups a query builder fetches once it is first focused, each reduced to the names it suggests.
@@ -341,4 +340,4 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 ## apps/local-ui/src/page/kit
 
 - `apps/local-ui/src/page/kit/local-time.ts` `formatDateTime`, `formatTimestamp`: Local timestamps over a locale and zone read once in Flags, so the views never read the browser's locale or zone themselves.
-- `apps/local-ui/src/page/kit/log-sheet.ts` `openLocalLog`, `traceHash`, `sheetClock`: The shared log sheet as Maple Local opens it: no namespace pin, no page for one log, no Infrastructure tab.
+- `apps/local-ui/src/page/kit/log-sheet.ts` `traceHash`: The trace page with the log's span selected.

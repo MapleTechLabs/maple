@@ -72,7 +72,7 @@ export const uptimeMonitorUpdate: Update = {
 			? $.model
 			: $.evolve({ hoveredCheck: hovered })
 	},
-	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message).model }),
+	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	GotPhaseChartMessage: ($, { message }) =>
-		$.evolve({ phaseChart: Chart.update($.model.phaseChart, message).model }),
+		$.evolve({ phaseChart: Chart.update($.model.phaseChart, message) }),
 }

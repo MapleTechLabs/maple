@@ -200,7 +200,7 @@ export const ServiceLensPageNoDeps = ServiceLensDef.make({
 			const charts = $.model.chartsOf === $.props.serviceName ? $.model.charts : {}
 			return $.evolve({
 				chartsOf: $.props.serviceName,
-				charts: { ...charts, [id]: Chart.update(charts[id] ?? Chart.init(), message).model },
+				charts: { ...charts, [id]: Chart.update(charts[id] ?? Chart.init(), message) },
 			})
 		},
 		GotLinkedCursor: ($) => $.model,
