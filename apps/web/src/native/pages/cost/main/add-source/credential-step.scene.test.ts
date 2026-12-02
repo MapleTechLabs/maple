@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { COST_PROVIDERS, type CredentialProvider } from "../../shared/providers"
 import { button, link, run, text } from "../scene"
@@ -28,7 +28,7 @@ describe("the credential step", () => {
 						s.type(FIELD, "secret-0f1e2d3c4b5a")
 						s.click(button("Add source")).expectExact(SaveCostCredential)
 						const args = s.pending[0]?.command.args ?? {}
-						expect(Object.keys(args).filter((key) => key.endsWith("Id"))).toEqual([])
+						expect(Arr.filter(Rec.keys(args), Str.endsWith("Id"))).toEqual([])
 						expect(args).toEqual({ provider, secret: "secret-0f1e2d3c4b5a" })
 						s.emitted(StepEvents.ChangedSaving({ isSaving: true }))
 						s.resolve(SaveCostCredential, { _tag: "SucceededSave" })
