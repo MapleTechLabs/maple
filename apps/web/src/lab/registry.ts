@@ -727,7 +727,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/code-review-team",
 		title: "Code review team",
 		description:
-			"The Code Review Team tab over a month of a seven-person fixture team: KPIs, highlights, the scorecard against the team median and the Ranked view.",
+			"The Code Review Team tab (Effect UI) inside the real shell over a month of a seven-person fixture team: KPIs, highlights, the activity calendar, the scorecard against the team median and the Ranked view, the on-ramp, loading and failing (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

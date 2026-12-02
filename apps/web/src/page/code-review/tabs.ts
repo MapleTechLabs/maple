@@ -5,15 +5,13 @@ import * as IssuesModel from "./issues/model"
 import { Retained } from "./kit/retained"
 import * as PullRequestsModel from "./pull-requests/model"
 import * as SettingsModel from "./settings/model"
-import * as TeamModel from "./team/model"
 
-// The Code Review tabs still on Foldkit (Analytics is native) as one page instance (switching tabs
+// The Code Review tabs still on Foldkit (Analytics and Team are native) as one page instance (switching tabs
 // reuses what the last one read): the active tab's Model and what it hands on.
 
 export const Tab = Schema.Union([
 	Schema.TaggedStruct("PullRequests", { model: PullRequestsModel.Model }),
 	Schema.TaggedStruct("Ci", { model: CiModel.Model }),
-	Schema.TaggedStruct("Team", { model: TeamModel.Model }),
 	Schema.TaggedStruct("Issues", { model: IssuesModel.Model }),
 	Schema.TaggedStruct("Settings", { model: SettingsModel.Model }),
 ])
@@ -31,7 +29,6 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
 	GotPullRequestsMessage: { message: PullRequestsModel.Message },
 	GotCiMessage: { message: CiModel.Message },
-	GotTeamMessage: { message: TeamModel.Message },
 	GotIssuesMessage: { message: IssuesModel.Message },
 	GotSettingsMessage: { message: SettingsModel.Message },
 })
