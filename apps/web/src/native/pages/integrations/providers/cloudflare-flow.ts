@@ -14,6 +14,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { OutlinedBox } from "../../../kit/ConnectFlowParts"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
@@ -176,7 +177,7 @@ const ConnectButton = (h: H, props: ProviderCardProps, label: string, variant?: 
 	).on("click", Msg.ClickedConnect())
 
 const AccountList = (h: H, accounts: ReadonlyArray<ConnectedAccountEntry>) =>
-	VStack(h, { as: "ul", className: "rounded-md border border-border" })
+	OutlinedBox(h, { as: "ul" })
 		.attrs({ "aria-label": "Cloudflare accounts" })
 		.children(
 			Arr.map(accounts, (account) =>

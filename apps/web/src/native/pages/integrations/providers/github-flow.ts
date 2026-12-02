@@ -11,6 +11,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { OutlinedBox } from "../../../kit/ConnectFlowParts"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
@@ -178,12 +179,7 @@ const Muted = (h: H, text: string) => Typography(h, { size: "sm", tone: "muted",
 const Installation = (h: H, props: ProviderCardProps, status: GithubIntegrationStatus) => {
 	const repos = activeRepos(status)
 	return VStack(h, { gap: "3" }).children(
-		HStack(h, {
-			gap: "3",
-			align: "center",
-			wrap: true,
-			className: "rounded-md border border-border p-3",
-		}).children(
+		OutlinedBox(h, { direction: "row", gap: "3", align: "center", wrap: true, padded: true }).children(
 			Icon(h, "GithubIcon", { size: 18, className: "shrink-0" }),
 			VStack(h, { gap: "0.5", shrink: true, grow: true }).children(
 				HStack(h, {

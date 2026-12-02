@@ -11,6 +11,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
+import { NoticeWarnIcon, SunkenBox } from "../../../kit/ConnectFlowParts"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
@@ -145,7 +146,7 @@ export const Muted = (h: H, text: string) =>
 
 /** What happens in the Supabase window, before it opens. */
 const WindowSteps = (h: H) =>
-	VStack(h, { gap: "2", className: "rounded-md bg-surface-sunken p-4" }).children(
+	SunkenBox(h, { gap: "2" }).children(
 		Eyebrow(h, { variant: "mono" }, ["In the Supabase window"]),
 		VStack(h, { gap: "1.5", as: "ul", className: typographyClass({ size: "sm" }) }).children(
 			h.li.children("Pick the organization that owns your projects"),
@@ -155,7 +156,7 @@ const WindowSteps = (h: H) =>
 	)
 
 const WaitingBlock = (h: H) =>
-	HStack(h, { gap: "3", align: "center", className: "rounded-md bg-surface-sunken p-4" }).children(
+	SunkenBox(h, { direction: "row", gap: "3", align: "center" }).children(
 		Icon(h, "ClockIcon", { size: 16, className: "shrink-0 text-muted-foreground" }),
 		VStack(h, { gap: "0.5" }).children(
 			Typography(h, { size: "sm", weight: "medium" }).children(
@@ -202,7 +203,7 @@ const RevokedNotice = (h: H, status: SupabaseIntegrationStatus) =>
 	})
 		.attrs({ role: "alert" })
 		.children(
-			Icon(h, "CircleWarningIcon", { size: 14, className: "mt-0.5 shrink-0 text-severity-warn" }),
+			NoticeWarnIcon(h),
 			VStack(h, { gap: "1" }).children(
 				Typography(h, { size: "sm", weight: "medium" }).children("Access revoked"),
 				Typography(h, { size: "xs", tone: "muted" }).children(
