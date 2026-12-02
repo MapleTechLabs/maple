@@ -1,5 +1,0 @@
-import { Array as Arr } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
-
-const view = (h: HtmlBuilder<Message>) =>
-	h.div([h.OnPointerDown((pointerType, button) => (button === 0 ? Option.some(Message.Pressed({ pointerType })) : Option.none()))], Arr.empty())

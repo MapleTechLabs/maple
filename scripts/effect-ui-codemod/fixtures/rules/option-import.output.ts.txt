@@ -1,5 +1,0 @@
-import { Array as Arr, Option } from "effect"
-import type { Html } from "@effect/ui/html"
-
-const view = (h: Html.H<Message>) =>
-	h.div.on("pointerdown", ({ pointerType, button }) => Option.getOrUndefined(button === 0 ? Option.some(Message.Pressed({ pointerType })) : Option.none())).children(Arr.empty())
