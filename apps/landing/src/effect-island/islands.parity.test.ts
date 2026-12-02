@@ -39,7 +39,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 	{ name: "trace-visualization", html: () => foldkitIslandHtml(TraceVisualization, {}) },
 	{ name: "docs-search", html: () => foldkitIslandHtml(DocsSearch, {}) },
 	{ name: "lightbox", html: () => foldkitIslandHtml(Lightbox, {}) },
-	{ name: "live-cost-budgets", html: () => foldkitIslandHtml(LiveCostBudgets, {}) },
+	{ name: "live-cost-budgets", html: () => islandHtml(LiveCostBudgets, {}) },
 	{ name: "live-cost-explorer", html: () => foldkitIslandHtml(LiveCostExplorer, {}) },
 	{
 		name: "live-cost-sources",
@@ -50,7 +50,7 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 				docsLabel: "Docs",
 			}),
 	},
-	{ name: "live-cost-statement", html: () => foldkitIslandHtml(LiveCostStatement, {}) },
+	{ name: "live-cost-statement", html: () => islandHtml(LiveCostStatement, {}) },
 	{ name: "live-errors", html: () => foldkitIslandHtml(LiveErrors, {}) },
 	{ name: "live-logs-stream", html: () => foldkitIslandHtml(LiveLogsStream, {}) },
 	{ name: "live-logs-volume-chart", html: () => foldkitIslandHtml(LiveLogsVolumeChart, {}) },

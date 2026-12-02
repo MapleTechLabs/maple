@@ -22,8 +22,8 @@ const check = (component: unknown): Promise<boolean> => Promise.resolve(isIsland
 const renderToStaticMarkup = (
 	component: unknown,
 	props: unknown,
-	_children: unknown,
-	metadata: unknown,
+	_children?: unknown,
+	metadata?: unknown,
 ): Promise<{ html: string }> => {
 	if (!isIsland(component)) return Promise.resolve({ html: "" })
 	const live = hydrates(metadata)

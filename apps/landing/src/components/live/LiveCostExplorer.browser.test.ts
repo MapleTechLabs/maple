@@ -3,6 +3,7 @@ import { Option } from "effect"
 import { assert, describe, expect, it, vi } from "vitest"
 import start from "../../foldkit-island/client"
 import renderer from "../../foldkit-island/server"
+import staticRenderer from "../../effect-island/server"
 import { LiveCostBudgets } from "./LiveCostBudgets"
 import { LiveCostExplorer } from "./LiveCostExplorer"
 import { LiveCostStatement } from "./LiveCostStatement"
@@ -89,7 +90,7 @@ describe("LiveCostExplorer island", () => {
 describe("LiveCostBudgets island", () => {
 	it("draws a budget past its amount as full and critical", async () => {
 		const element = document.createElement("div")
-		element.innerHTML = (await renderer.renderToStaticMarkup(LiveCostBudgets, {})).html
+		element.innerHTML = (await staticRenderer.renderToStaticMarkup(LiveCostBudgets, {})).html
 		const row = [...element.querySelectorAll("tbody tr")].find((candidate) =>
 			candidate.textContent?.includes("AI models"),
 		)
@@ -105,7 +106,7 @@ describe("LiveCostBudgets island", () => {
 describe("LiveCostStatement island", () => {
 	it("lists every provider's bill, and the lines add up to the total it states", async () => {
 		const element = document.createElement("div")
-		element.innerHTML = (await renderer.renderToStaticMarkup(LiveCostStatement, {})).html
+		element.innerHTML = (await staticRenderer.renderToStaticMarkup(LiveCostStatement, {})).html
 		const amounts = [...element.querySelectorAll("li")].map((item) =>
 			Number((item.lastElementChild?.textContent ?? "").replace(/[$,]/gu, "")),
 		)
