@@ -76,18 +76,61 @@ Per page, shared in `packages/views` or Local's own port:
 
 Status (2026-12-02): the island (`src/native/island.ts`, `outbox.ts`, `context.ts`, `pages.ts`), the
 native kit (`src/native/kit`: page shell with its own Filters drawer, toolbar with stats and search,
-placeholders, signal empty state with the connect guide) and the shared window query
-(`src/native/data/window.ts`) are done. Native and registered, each held to its Foldkit baselines
-with its scene tests ported and its Foldkit page deleted: `/logs` (7/8 exact, `empty` gains the
-shared `gap-4`), `/query` (7/7), `/sessions` (7/7), `/sessions/<id>` (7/7), `/errors` (11/11).
-The island element is keyed by its island key, so moving between two native pages mounts the new
-one; the stale-data notice's Try again reaches a native page through its `Inbox`
-(`onRefreshRequested`). The Foldkit logs explorer in `packages/views/src/logs` is deleted; its
-HTML is kept as the explorer pieces' baselines (`logs/explorer/__parity__`). Native pages read
-through Effect UI queries, not `LocalQueryCache`, so returning to a page refetches instead of
-opening on the cached answer, and Refresh spins for `RELOAD_SPIN` rather than until the reads
-settle. Left: metrics, metric-detail, services, service-detail, traces, trace-detail, service-map
-(then the Foldkit map views in `packages/views/src/service-map`).
+placeholders, signal empty state with the connect guide, `LinkRow`, `SeriesChart`) and the shared
+window query (`src/native/data/window.ts`) are done. **Every Local page is native**, each held to
+its Foldkit baselines with its scene tests ported and its Foldkit page deleted: `/logs` (7/8 exact,
+`empty` gains the shared `gap-4`), `/query` (7/7), `/sessions` (7/7), `/sessions/<id>` (7/7),
+`/errors` (11/11), `/metrics` (9/9), `/metrics/<name>` (10/10), `/services` (8/8),
+`/services/<name>` (9/9), `/traces` (10/10; the next page loading is a scene test, a server render
+cannot start a load), `/traces/<id>` (7/7), `/service-map` (9/9). The island element is keyed by
+its island key, so moving between two native pages mounts the new one; the stale-data notice's Try
+again reaches a native page through its `Inbox` (`onRefreshRequested`). Native pages read through
+Effect UI queries, not `LocalQueryCache`, so returning to a page refetches instead of opening on the
+cached answer, and Refresh spins for `RELOAD_SPIN` rather than until the reads settle. Moved to the
+views kit on the way: the chart runtime and theme colour queries (`kit/charts/ChartQueries`, the
+dashboard re-exports them) and the trace anatomy's `ServiceSpectrumBar`. The Foldkit service panel
+(`service-map/panel/service-panel`) is deleted, its HTML frozen as the kit panel's baselines. The
+Foldkit map view (`service-map/map/view`, `loading`, `legend`) and the Foldkit trace views
+(`traces/timeline`, `waterfall`, `span-panel`) stay: the dashboard lab (`lab/entries/bench`,
+`timeline-lab`, `worst-case-lab`) and the kit parity tests still draw them.
+
+Known gaps against the Foldkit pages: the timeline's hover tooltip that followed the pointer is gone
+(the kit Timeline keeps hover inside; the dashboard has none either); a page's draft search box no
+longer follows a hash change made elsewhere (props do not reach `update`), as on `/sessions`.
+
+### Local root swap (planned, not started)
+
+What the root does today (`main.ts`, `update.ts`, `update-page.ts`, `view.ts`, `subscription.ts`,
+`shell/*`, `server/*`, about 1.5k lines of Foldkit): routing (`route.ts`: hash to `AppRoute`, the
+`visited` list for Back, replace vs push), the frame (sidebar and mobile sheet with the ⌘B
+shortcut, lockup, nav, the connect popover with install tabs and copy buttons, toasts, the tooltip
+host, theme from `prefers-color-scheme`), the server probe loop (`ProbeServer`, `WaitBeforeProbe`,
+the 401 redirect to `/login`), connection screens (disconnected, rejected), the stale-data notice,
+the shared signal presence read (`FetchSignalPresence`, reused inside `staleTime`) and the page slot,
+which now only holds the island. The lanes (`data/lanes.ts`) and the root Filters drawer are dead:
+every page owns its reads and its drawer.
+
+How it becomes Effect UI, one lane, in this order:
+
+1. **Root component** on `BrowserHost.mount` with an Effect UI `Route` over `AppRoute` and
+   `BrowserRouter` in hash mode (the G1 spike's shape): the route picks the page component, keyed by
+   `pageKeyOf(route)` so a route change mounts the next page as the island key does now.
+2. **Services instead of the Outbox.** `Navigate`, `RememberRange`, `GoBack`, `RequestPresence` and
+   `RefetchedInPlace` keep their names and args; their layers move from the island's `Outbox` to the
+   root's providers (router, remembered range in localStorage, the presence query's invalidation).
+   Pages do not change. `Inbox` becomes a root-owned `PubSub` the stale notice publishes to.
+3. **Root reads as queries:** the server probe as a `Query.StreamService` (poll with backoff, the
+   401 redirect as a Command), signal presence as a query the pages read directly instead of
+   `NativeContext.presence` (drop it from the props then), the clock as a stream.
+4. **Frame on the kit:** `Sidebar`, `Popover`, `Tabs`, `Toast`/`ToastView` and `TooltipTrigger`
+   exist in `packages/views/src/kit`; the connection screens, stale notice, lockup and nav are small
+   view functions. Baselines first from the Foldkit `view.ts` per frame state (connected, mobile
+   sheet open, disconnected, rejected, stale), held with `componentHtml` like the pages.
+5. **Delete** the island (`native/island.ts`, `outbox.ts`, `pages.ts`), `page/registry.ts`,
+   `page/contract.ts`'s `PageOutMessage`, `update-page.ts`, `data/lanes.ts`, `data/cached.ts` and
+   `LocalQueryCache` once `TraceSourceLocal`/`LogSourceLocal` read without it, `page/kit/*`, and
+   Foldkit from `apps/local-ui/package.json` (`@foldkit/vite-plugin` too). `root/*.test.ts`
+   (`update-page.test.ts`, `shell/*.test.ts`) become Story tests on the root.
 
 Order, smallest first: island, logs, query, sessions, session-detail, errors, metrics,
 metric-detail, services, service-detail, traces, trace-detail, service-map. Each page: Foldkit

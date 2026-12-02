@@ -1,5 +1,4 @@
-import { Option, Array as Arr, String as Str } from "effect"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Option, Array as Arr } from "effect"
 import { AsyncData } from "foldkit"
 import { fromString } from "foldkit/url"
 import { describe, expect, test } from "vitest"
@@ -7,10 +6,8 @@ import { FetchSignalPresence, LoadExternal, ProbeServer, WaitBeforeProbe } from 
 import { init } from "./main"
 import type { Model } from "./model"
 import { PageOutMessage } from "./page/contract"
-import { Message as TracesMessage } from "./page/traces/message"
-import { PageMessage } from "./page/registry"
 import { update } from "./update"
-import { foldPageOut, updatePageMessage } from "./update-page"
+import { foldPageOut } from "./update-page"
 import { Message } from "./message"
 import { ProbeOutcome } from "./server/state"
 
@@ -48,43 +45,6 @@ describe("refresh in place", () => {
 	test("without a refresh, a fresh presence read is offered for reuse", () => {
 		const requested = foldPageOut(settled(), PageOutMessage.RequestedSignalPresence())
 		expect(argsOf(requested.commands)).toEqual([{ apiBase: "", lastReadAtMs: 1_000 }])
-	})
-})
-
-describe("superseded requests", () => {
-	const urlOf = (hash: string) => Option.getOrThrow(fromString(`http://localhost/${hash}`))
-	const NOW = Date.parse("2026-10-01T12:00:30Z")
-	/** /traces with its list and facets in flight. */
-	const loadingTraces = (search = ""): Model => {
-		const opened = update(settled(), Message.ChangedUrl({ url: urlOf(`#/traces${search}`) })).model
-		const clocked = PageMessage.GotTracesMessage({
-			message: TracesMessage.CompletedReadClock({ nowMs: NOW }),
-		})
-		return updatePageMessage(opened, clocked).model
-	}
-	const stops = (commands: ReadonlyArray<{ readonly name: string }> | undefined) =>
-		Arr.filter(names(commands), (name) => Str.endsWith(".Interrupt")(name))
-
-	test("a new filter stops the list request it supersedes", () => {
-		const filtered = update(loadingTraces(), Message.ChangedUrl({ url: urlOf("#/traces?service=api") }))
-		expect(stops(filtered.commands)).toContain("FetchLocalTraces.Interrupt")
-	})
-
-	test("leaving the page stops what it still has in flight", () => {
-		const left = update(loadingTraces(), Message.ChangedUrl({ url: urlOf("#/sessions") }))
-		expect(stops(left.commands)).toEqual([
-			"FetchLocalTraces.Interrupt",
-			"FetchLocalTraceFacets.Interrupt",
-		])
-	})
-
-	test("an answer that lands stops nothing", () => {
-		const model = loadingTraces()
-		const key = model.page._tag === "TracesPage" ? (model.page.traces.key ?? "") : ""
-		const answer = TracesMessage.FailedFetchTraces({ key, failure: toLoadFailure(new Error("down")) })
-		expect(
-			stops(updatePageMessage(model, PageMessage.GotTracesMessage({ message: answer })).commands),
-		).toEqual([])
 	})
 })
 
