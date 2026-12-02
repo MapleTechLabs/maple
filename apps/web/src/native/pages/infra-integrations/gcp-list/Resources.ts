@@ -76,15 +76,13 @@ const FilterSelect = (
 		props: { id: options.id, value: options.value ?? ALL, entries },
 		onEmit: { ChangedValue: ({ value }) => options.onPick(value) },
 		view: (select) =>
-			h.div
-				.class("contents")
-				.children(
-					...SelectView(h, select, {
-						entries,
-						ariaLabel: options.label,
-						className: "w-auto min-w-0",
-					}),
-				),
+			h.div.class("contents").children(
+				...SelectView(h, select, {
+					entries,
+					ariaLabel: options.label,
+					className: "w-auto min-w-0",
+				}),
+			),
 	})
 }
 
@@ -219,27 +217,25 @@ export const ResourcesView = (
 	timeSearch: TimeSearch,
 	syncError: string | null,
 ) =>
-	h.div
-		.class("space-y-4")
-		.children(
-			...(syncError === null
-				? []
-				: [
-						Alert(h, { variant: "warn" }).children(
-							Icon(h, "CircleWarningIcon", { size: 16 }),
-							AlertTitle(h).children("Not every resource is listed"),
-							AlertDescription(h).children(GcpMessage(h, syncError)),
-						),
-					]),
-			...(read.value !== null
-				? ResourcesList(h, search, read.value, timeSearch, read.isWaiting)
-				: read.failure !== null
-					? [
-							ErrorState(h, {
-								failure: read.failure,
-								title: "Couldn't load resources",
-								onRetry: Msg.ClickedRetryResources(),
-							}),
-						]
-					: [Loading(h)]),
-		)
+	h.div.class("space-y-4").children(
+		...(syncError === null
+			? []
+			: [
+					Alert(h, { variant: "warn" }).children(
+						Icon(h, "CircleWarningIcon", { size: 16 }),
+						AlertTitle(h).children("Not every resource is listed"),
+						AlertDescription(h).children(GcpMessage(h, syncError)),
+					),
+				]),
+		...(read.value !== null
+			? ResourcesList(h, search, read.value, timeSearch, read.isWaiting)
+			: read.failure !== null
+				? [
+						ErrorState(h, {
+							failure: read.failure,
+							title: "Couldn't load resources",
+							onRetry: Msg.ClickedRetryResources(),
+						}),
+					]
+				: [Loading(h)]),
+	)
