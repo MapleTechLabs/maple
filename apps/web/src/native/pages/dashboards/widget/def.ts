@@ -1,0 +1,126 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The widget editor's props, Model, queries and what the view and update read from them. */
+import { DashboardId, TimeRangeSchema } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { Html } from "@effect/ui/html"
+import { Array as Arr, Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-tokens"
+import { EditorState } from "../../../../page/dashboards/widget/editor-state"
+import type { Widget } from "../../../../page/dashboards/widget/lowering"
+import { PromqlState } from "../../../../page/dashboards/widget/promql"
+import { RawSqlState } from "../../../../page/dashboards/widget/raw-sql"
+import { DashboardWidgetSearch } from "../../../../route/search"
+import { nativePageProps } from "../../../context"
+import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
+import { LiveWidgetBoard } from "../../../queries/dashboard-widget"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { WidgetEditorMessage } from "./messages"
+
+export const WidgetEditorProps = nativePageProps({
+	dashboardId: DashboardId,
+	widgetId: Schema.String,
+	search: DashboardWidgetSearch,
+})
+export type WidgetEditorProps = typeof WidgetEditorProps.Type
+
+export const SourceMode = Schema.Literals(["builder", "rawSql", "promql"])
+export type SourceMode = typeof SourceMode.Type
+
+export const WidgetEditorModel = Schema.Struct({
+	/** The editing state, seeded once from the stored widget; `null` until the board answers. */
+	state: Schema.NullOr(EditorState),
+	/** What `isDirty` compares against. */
+	initial: Schema.NullOr(EditorState),
+	/** The queries the preview runs, staged by Run preview. */
+	staged: Schema.NullOr(EditorState),
+	sourceMode: SourceMode,
+	/** The source the widget was opened in: switching tabs is an unsaved change. */
+	initialSourceMode: SourceMode,
+	rawSql: Schema.NullOr(RawSqlState),
+	promql: Schema.NullOr(PromqlState),
+	/** The preview's window: the board's range on open, then the editor's own picker (never saved). */
+	timeRange: Schema.NullOr(TimeRangeSchema),
+	nowMs: Schema.NullOr(Schema.Number),
+	/** The preview pane's quantized width; `null` until measured. */
+	previewWidth: Schema.NullOr(Schema.Number),
+	isSaving: Schema.Boolean,
+	/** The unsaved-changes confirmation, and where the held navigation was going. */
+	isLeaveOpen: Schema.Boolean,
+	pendingLeaveUrl: Schema.NullOr(Schema.String),
+})
+export type WidgetEditorModel = typeof WidgetEditorModel.Type
+
+export const ENTRY_MODEL: WidgetEditorModel = {
+	state: null,
+	initial: null,
+	staged: null,
+	sourceMode: "builder",
+	initialSourceMode: "builder",
+	rawSql: null,
+	promql: null,
+	timeRange: null,
+	nowMs: null,
+	previewWidth: null,
+	isSaving: false,
+	isLeaveOpen: false,
+	pendingLeaveUrl: null,
+}
+
+type Args = { readonly props: WidgetEditorProps }
+
+export const WidgetEditorDef = Html.component({
+	name: "DashboardWidgetEditor",
+	props: WidgetEditorProps,
+	model: WidgetEditorModel,
+	message: WidgetEditorMessage,
+	queries: {
+		board: {
+			query: LiveWidgetBoard,
+			args: ({ props }: Args) => ({ orgId: props.context.orgId, dashboardId: props.dashboardId }),
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? WidgetEditorMessage.ReceivedBoard({ document: result.value })
+					: undefined,
+		},
+		themeColors: { query: ReadThemeColors, args: () => ({ tokens: WIDGET_CHART_TOKENS }) },
+		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
+		// Self-hosted mode has no session and holds every permission.
+		grants: {
+			query: ReadSessionGrants,
+			args: ({ props }: Args) =>
+				props.context.requiresSession ? { orgId: props.context.orgId } : undefined,
+		},
+	},
+})
+
+export type Queries = Parameters<Parameters<typeof WidgetEditorDef.view>[0]>[0]["queries"]
+
+/** The viewer's permissions; empty until the session answers (self-hosted holds every one). */
+export const grantsOf = (props: WidgetEditorProps, queries: Queries): ReadonlyArray<Policy.Permission> =>
+	!props.context.requiresSession
+		? Policy.allPermissions
+		: AsyncResult.isSuccess(queries.grants)
+			? (queries.grants.value ?? [])
+			: []
+
+export type Status = "Loading" | "Ready" | "Missing"
+
+/** The board as last read, or `null` until it answers or when it is gone. */
+export const boardOf = (queries: Queries) =>
+	AsyncResult.isSuccess(queries.board) ? queries.board.value : null
+
+/** The stored widget the editor opened. */
+export const widgetOf = (props: WidgetEditorProps, queries: Queries): Widget | null =>
+	Option.getOrNull(Arr.findFirst(boardOf(queries)?.widgets ?? [], (widget) => widget.id === props.widgetId))
+
+/** Loading until the board answers and the editor is seeded; Missing when the board or widget is gone. */
+export const statusOf = (props: WidgetEditorProps, model: WidgetEditorModel, queries: Queries): Status =>
+	!AsyncResult.isSuccess(queries.board)
+		? "Loading"
+		: widgetOf(props, queries) === null
+			? "Missing"
+			: model.state === null
+				? "Loading"
+				: "Ready"
