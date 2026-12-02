@@ -3,16 +3,29 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { EmptyMessage } from "@maple/views/kit/Empty"
+import { type ButtonOptions, LinkButton } from "@maple/views/kit/Button"
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyMessage,
+	EmptyTitle,
+} from "@maple/views/kit/Empty"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
 import { HStack } from "@maple/views/kit/Stack"
+import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
+import type { DocsPage } from "../../page/kit/docs"
 import type { IntegrationBrand, IntegrationFeature } from "../../page/kit/integration-empty"
+import { AppRoute, hrefOf } from "../../route"
+import { PageDocsLink } from "./SignalEmptyState"
 
 // An integration page's empty state (Effect UI), as `page/kit/integration-empty`: the brand plate,
 // what the page will show, and the way to connect. A brand's `glyph` (a Foldkit view) is not
@@ -129,3 +142,59 @@ export const IntegrationEmptyFooter = <M>(h: Html.H<M>, children: ReadonlyArray<
 /** The feature row, then the card. */
 export const IntegrationEmpty = <M>(h: Html.H<M>, className?: string) =>
 	h.div.class(cn(vstackClass({ gap: "4" }), className))
+
+export type IntegrationConnectCtaOptions = Readonly<{
+	brand: IntegrationBrand
+	features: ReadonlyArray<IntegrationFeature>
+	hint: string
+	/** "Connect Railway". */
+	label: string
+	/** The connect flow, opened at the source's Connect step (`/sources/new?integration=`). */
+	href: string
+}>
+
+/** An infra page with nothing connected: what it will show, and one way to the connect flow. */
+export const IntegrationConnectCta = <M>(h: Html.H<M>, options: IntegrationConnectCtaOptions) =>
+	IntegrationEmpty(h).children(
+		IntegrationEmptyFeatures(h, options.features),
+		IntegrationEmptyCard(h).children(
+			IntegrationEmptyMedia(h, options.brand),
+			IntegrationEmptyHint(h, [options.hint]),
+			LinkButton(h, { href: options.href }, [options.label, Icon(h, "ArrowRightIcon", { size: 14 })]),
+		),
+	)
+
+export type IntegrationNotConnectedOptions<M> = Readonly<{
+	icon: View.Content<M>
+	title: string
+	description: string
+	/** The `/integrations?integration=` id the button opens. */
+	integration: string
+	actionLabel: string
+	actionVariant?: ButtonOptions["variant"]
+	docsPage?: DocsPage
+}>
+
+/** An integration page with nothing to show yet: why, and the way to its integration page. */
+export const IntegrationNotConnected = <M>(h: Html.H<M>, options: IntegrationNotConnectedOptions<M>) =>
+	Empty(h, "py-16").children(
+		EmptyHeader(h).children(
+			EmptyMedia(h, { variant: "icon" }).children(options.icon),
+			EmptyTitle(h).children(options.title),
+			EmptyDescription(h).children(options.description),
+		),
+		EmptyContent(h).children(
+			EmptyActions(h).children(
+				LinkButton(
+					h,
+					{
+						size: "sm",
+						variant: options.actionVariant,
+						href: hrefOf(AppRoute.Integrations({ search: { integration: options.integration } })),
+					},
+					[options.actionLabel],
+				),
+				options.docsPage !== undefined && PageDocsLink(h, options.docsPage),
+			),
+		),
+	)

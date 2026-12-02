@@ -33,7 +33,31 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/infra",
 		title: "Infrastructure",
 		description:
-			"The infra overview, Railway list and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed.",
+			"The infra overview and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-railway",
+		title: "Infra Railway",
+		description:
+			"The Railway list (Effect UI) inside the real shell over fixture services: loaded, searched, filtered empty, a custom range, the token rejected, a sync failing or pending, uniform limits, empty and syncing, not connected, loading and failing (`?item=`); `data=worst` lists long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-railway-service",
+		title: "Infra Railway service",
+		description:
+			"One Railway service (Effect UI) inside the real shell over fixture rows and buckets: loaded, untraced, traces loading, no row yet, no limits, unnamed, no buckets, the series failing, a custom range, charts loading and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-supabase",
+		title: "Infra Supabase",
+		description:
+			"The Supabase list (Effect UI) inside the real shell over fixture projects: loaded, revoked, panels loading or failing, no logs, quiet, an orphaned project, a custom range, no projects, not connected or configured, metrics loading or failing, loading and failing (`?item=`); `data=worst` gives the projects long names.",
 		kind: "lab",
 		session: "none",
 	},
