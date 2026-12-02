@@ -18,7 +18,7 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { emptyFrameClass } from "@maple/views/ui/empty"
 import { Array as Arr, Struct } from "effect"
 import { countByBucket, sectionsOf } from "../kit/findings"
-import { FINDING_STATUS_LABEL, STATUS_TAB_LABEL } from "../../../../page/security/kit/format"
+import { FINDING_STATUS_LABEL, STATUS_TAB_LABEL } from "../kit/format"
 import { AppRoute, hrefOf } from "../../../../route"
 import { LinkTabStrip } from "../../../kit/LinkTabStrip"
 import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
@@ -39,7 +39,7 @@ import {
 	targetsOf,
 	toolbarFindings,
 } from "./derive"
-import { SelectFilter, selectItem } from "../kit/SelectFilter"
+import { SelectFilter, selectFilterItem } from "../../../kit/SelectFilter"
 import { TabsMessage as Msg, type TabsView } from "./messages"
 
 type H = Html.H<Msg>
@@ -49,8 +49,8 @@ const TargetSelect = (h: H, view: TabsView, targets: ReadonlyArray<SecurityAudit
 		id: "security-target",
 		value: view.data.findingsSearch.target ?? "all",
 		entries: [
-			selectItem("all", "All targets"),
-			...Arr.map(targets, (target) => selectItem(target.id, target.repository)),
+			selectFilterItem("all", "All targets"),
+			...Arr.map(targets, (target) => selectFilterItem(target.id, target.repository)),
 		],
 		label: "Target",
 		ariaLabel: "Target",

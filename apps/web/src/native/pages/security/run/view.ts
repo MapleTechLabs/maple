@@ -19,13 +19,7 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	formatElapsed,
-	formatUsd,
-	isLive,
-	runElapsed,
-	runTotalUsd,
-} from "../../../../page/security/kit/format"
+import { formatElapsed, formatUsd, isLive, runElapsed, runTotalUsd } from "../kit/format"
 import { areasOf, gapCount, isDetailsOpen, phasesOf, verdictsOf } from "./derive"
 import { RunMessage as Msg, type RunModel } from "./messages"
 import { PhaseStrip, RunStats } from "./view-header"

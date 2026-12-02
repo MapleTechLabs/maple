@@ -19,7 +19,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { bucketOf, type BucketCounts, countsFromRun, isUnverified, SEVERITY_BUCKETS } from "../kit/findings"
-import { type Gate, gateOf, isLive, isSameMonth, locationOf } from "../../../../page/security/kit/format"
+import { type Gate, gateOf, isLive, isSameMonth, locationOf } from "../kit/format"
 import type { SecurityFindingsSearch, SecurityRunsSearch } from "../../../../route/search"
 import type { AllSecurityFindings } from "../../../queries/security-code"
 

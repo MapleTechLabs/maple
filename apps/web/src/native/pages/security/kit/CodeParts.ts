@@ -13,7 +13,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/ui/empty"
 import type { IconName } from "@maple/views/ui/icon"
 import { Option, String as Str } from "effect"
-import { type Gate, runLabelOf, runToneOf } from "../../../../page/security/kit/format"
+import { type Gate, runLabelOf, runToneOf } from "./format"
 import { denialReason } from "../../../../page/kit/session-grants"
 
 type RunState = Readonly<{ status: SecurityAuditRunStatus; incompleteReason: string | null }>

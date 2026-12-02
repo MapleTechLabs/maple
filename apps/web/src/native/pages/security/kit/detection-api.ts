@@ -4,7 +4,7 @@ import type {
 	AuditDetectionUpdateRequest,
 } from "@maple/domain/http"
 import { Effect } from "effect"
-import { MapleInternalApiClient } from "../../../platform/api-clients"
+import { MapleInternalApiClient } from "../../../../platform/api-clients"
 
 // The audit log detections on the api Worker. All four need `audit_log:read`: a member gets
 // `audit_trail_forbidden`.

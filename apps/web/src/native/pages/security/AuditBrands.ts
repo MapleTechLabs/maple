@@ -1,14 +1,38 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Each audit platform's mark (Effect UI), as `page/security/kit/audit-brands`: the sources panel's, the list's and the detection editor's. */
+/** Each audit platform's mark (Effect UI), the sources panel's, the list's and the detection editor's. */
 import type { Html } from "@effect/ui/html"
+import { AuditTrailProvider } from "@maple/domain/audit-trail"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
-import { providerBrand } from "../../../page/security/kit/audit-brands"
-import { providerLabel } from "../../../page/security/kit/audit-labels"
+import { Schema } from "effect"
+import type { IntegrationBrand } from "../../../page/kit/integration-empty"
+import { PROVIDERS } from "../../../page/kit/providers"
+import { providerLabel } from "./kit/audit-labels"
+
+const BRANDS = {
+	maple: { icon: "MapleMark", accent: "var(--color-brand-maple)" },
+	vercel: PROVIDERS.vercel,
+	gcp: PROVIDERS.gcp,
+	aws: PROVIDERS.aws,
+	github: PROVIDERS.github,
+	fleet: PROVIDERS.fleet,
+} satisfies Record<AuditTrailProvider, IntegrationBrand>
+
+/** A platform a newer writer added gets a neutral history mark. */
+const UNKNOWN_BRAND: IntegrationBrand = {
+	icon: "HistoryIcon",
+	accent: "var(--primary)",
+	iconClassName: "text-muted-foreground",
+}
+
+const isProvider = Schema.is(AuditTrailProvider)
+
+export const providerBrand = (provider: string): IntegrationBrand =>
+	isProvider(provider) ? BRANDS[provider] : UNKNOWN_BRAND
 
 /** The platform's bare mark, tinted like its plate. */
 export const ProviderMark = <M>(h: Html.H<M>, provider: string, size = 14) => {

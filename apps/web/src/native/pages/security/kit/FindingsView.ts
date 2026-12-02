@@ -28,7 +28,7 @@ import {
 	SCORED_BUCKETS,
 	type SeverityBucket,
 } from "./findings"
-import { locationOf } from "../../../../page/security/kit/format"
+import { locationOf } from "./format"
 import { IssueSeverityIcon } from "../../../kit/AlertMarks"
 import { SecuritySeverityBadge } from "../Parts"
 

@@ -2,8 +2,8 @@ import type { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
-import { AppRoute, hrefOf } from "../../../route"
-import type { SecurityDetectionNewSearch } from "../../../route/search"
+import { AppRoute, hrefOf } from "../../../../route"
+import type { SecurityDetectionNewSearch } from "../../../../route/search"
 import { categoryLabel, outcomeLabel, providerLabel } from "./audit-labels"
 
 // A detection in words: what it counts and when it fires. The list, the editor and the ready-made

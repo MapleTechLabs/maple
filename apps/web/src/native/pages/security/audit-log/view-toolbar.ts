@@ -14,13 +14,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { nativeOption } from "@maple/views/ui/native-select"
 import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
-import {
-	CATEGORY_LABEL,
-	labelIn,
-	OUTCOME_FILTERS,
-	OUTCOME_LABEL,
-	providerLabel,
-} from "../../../../page/security/kit/audit-labels"
+import { CATEGORY_LABEL, labelIn, OUTCOME_FILTERS, OUTCOME_LABEL, providerLabel } from "../kit/audit-labels"
 import { PanelToolbar } from "../../../kit/PanelToolbar"
 import { ProviderMark } from "../AuditBrands"
 import { ALL_PROVIDERS, alertHref, filterProviders, isFiltered, type Search } from "./derive"

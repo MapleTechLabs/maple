@@ -20,16 +20,8 @@ import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
 import { BELOW_LAPTOP, LAPTOP_COLUMN } from "../../../../page/kit/laptop-column"
 import { denialReason } from "../../../../page/kit/session-grants"
-import {
-	conditionText,
-	detectionFormHref,
-	EVERY_EVENT,
-	matchText,
-} from "../../../../page/security/kit/detection-format"
-import {
-	DETECTION_TEMPLATES,
-	type DetectionTemplate,
-} from "../../../../page/security/kit/detection-templates"
+import { conditionText, detectionFormHref, EVERY_EVENT, matchText } from "../kit/detection-format"
+import { DETECTION_TEMPLATES, type DetectionTemplate } from "../kit/detection-templates"
 import { AlertSeverityBadge } from "../../../kit/AlertMarks"
 import { RowWarning } from "../../../kit/ChainConnector"
 import { ListEmpty } from "../../../kit/ListEmpty"

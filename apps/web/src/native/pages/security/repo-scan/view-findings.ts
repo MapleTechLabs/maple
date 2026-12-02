@@ -33,7 +33,7 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { ListToolbar } from "../../../kit/ListToolbar"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { RepositoryName } from "../kit/CodeParts"
-import { SelectFilter, selectItem } from "../kit/SelectFilter"
+import { SelectFilter, selectFilterItem } from "../../../kit/SelectFilter"
 import { AdvisorySeverityBadge } from "../Parts"
 import { ROOMY_COLUMN, WIDE_COLUMN } from "../sources"
 import {
@@ -85,8 +85,10 @@ const Toolbar = (
 				id: `security-${kind}-repository`,
 				value: view.model.repository,
 				entries: [
-					selectItem(ALL_REPOSITORIES, "All repositories"),
-					...Arr.map(repositories, (repository) => selectItem(repository.id, repository.fullName)),
+					selectFilterItem(ALL_REPOSITORIES, "All repositories"),
+					...Arr.map(repositories, (repository) =>
+						selectFilterItem(repository.id, repository.fullName),
+					),
 				],
 				label: "Repository",
 				renderValue: repositoryLabel,
@@ -96,7 +98,7 @@ const Toolbar = (
 				id: `security-${kind}-status`,
 				value: view.model.status,
 				entries: Arr.map(STATUS_FILTERS, (status) =>
-					selectItem(
+					selectFilterItem(
 						status,
 						`${STATUS_FILTER_LABEL[status]} (${filteredFindings(findings, status, repositoryId).length})`,
 					),
