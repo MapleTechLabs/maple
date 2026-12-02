@@ -379,6 +379,8 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
 | `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)               |
 | `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
 | any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
+| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
+| `/select-plan` (`SelectPlan`)                | `SelectPlanPage`   | `orgId`, `isReactivating`, `isCheckoutReturn`, `isPlanActive`, `redirectUrl` |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
@@ -386,9 +388,22 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
   layout is the wrong-region row. The sidebar's namespace submenu is not in it: the shell's port adds it.
 - Leaving the app (an MCP client's redirect, a sign-in ticket, another region) is `LeaveForUrl`.
 - Clerk's cards mount through `MountClerkCard` (`mountClerkComponent`, shared with the Foldkit card).
-- Not ported yet: `/org-required` (`CreateOrg`, with option cards, region flags and the dither
-  preview), `/select-plan` (pricing cards, the plan gate's `SettledPlan`), and `/quick-start` (its
-  steps, team invites, agent hand-off and the connect drawer).
+- `/org-required` leaves on its own (`OpenFirstOrganization` reloads onto the org or its region's app,
+  `SignOutOfClerk`); the root folds nothing back. `showRegions` defaults to the deployment's
+  `hasMultipleRegions`.
+- `/select-plan`: the root keeps its splash until the customer is known, then mounts the page with
+  `isReactivating` (`hasLapsedPlan`) and `isPlanActive` (`hasSelectedPlan`, the old `SettledPlan`: a
+  prop change ends the Stripe-return wait). Its pricing cards (`pricing/PricingCards`, a child quick
+  start's plan step can mount too) ask for `RefreshCustomer` (with "Plan updated successfully" after
+  a no-card trial), `ShowToast` and `Navigate` (dropping `checkout=complete`): the root answers
+  those app requests, since no Outbox exists outside an island.
+- Not ported yet: `/quick-start` (its steps, team invites, agent hand-off and the connect drawer). Its
+  baselines are in `native/pages/onboarding/quick-start/__parity__` (25 states: region, plan, stack,
+  connect with keys and agent runs, the open drawer, live, team), drawn with a bare account cluster.
+  The port can reuse `pricing/PricingCards` for the plan step (with `isPlanActive` and the
+  `/quick-start` clear URL), `native/kit/OnboardingParts`, `OptionCard` and `RegionFlag`. The root
+  will pass the account cluster (its menus), `needsRegion`, `hasPlan`, `orgName`, `timeZone`, the
+  customer access state, `isCheckoutReturn`, `redirectUrl` and `orgId`.
 - The quick-start connect drawer embeds `/sources/new` (`page/sources/new/embed`) as a Foldkit submodel,
   with its subscriptions lifted by the root (`subscription.ts` `onboardingConnectFlow`) and its page
   facts folded by `connectFlowOut`. It keeps working untouched while quick start is Foldkit. When quick

@@ -7,6 +7,8 @@ import { ORGS } from "../../native/kit/org-switcher-fixtures"
 import { currentRegion } from "../../platform/region"
 import { ClerkCardPage } from "../../native/pages/onboarding/clerk/ClerkCard"
 import { clerkSignInFixturePage, wrongRegionFixturePage } from "../../native/pages/onboarding/clerk/fixtures"
+import { createOrgFixturePage } from "../../native/pages/onboarding/create-org/fixtures"
+import { selectPlanFixturePage } from "../../native/pages/onboarding/select-plan/fixtures"
 import { cliLoginFixturePage } from "../../native/pages/onboarding/cli-login/fixtures"
 import { mcpAuthorizeFixturePage } from "../../native/pages/onboarding/mcp-authorize/fixtures"
 import { Workspace } from "../../native/pages/onboarding/workspace"
@@ -94,6 +96,55 @@ const pages = {
 		activeOrgId: ORGS[1].id,
 		regionUrl: "https://app.example.test",
 	}),
+	"org-required": nativeLabPage("org-required", createOrgFixturePage("none", false), {
+		email: "david@acme.dev",
+		fullName: "David Smith",
+		memberships: [],
+	}),
+	"org-required-regions": nativeLabPage("org-required-regions", createOrgFixturePage("none", true), {
+		email: "david@acme.dev",
+		fullName: "David Smith",
+		memberships: [],
+		showRegions: true,
+	}),
+	"org-required-invited": nativeLabPage("org-required-invited", createOrgFixturePage("invited", false), {
+		email: "you@gmail.com",
+		fullName: "Sam Lee",
+		memberships: [ORGS[0]],
+	}),
+	"org-required-invitations-failed": nativeLabPage(
+		"org-required-invitations-failed",
+		createOrgFixturePage("failed", false),
+		{ email: null, fullName: null, memberships: [] },
+	),
+	"select-plan": nativeLabPage("select-plan", selectPlanFixturePage("startup", false), {
+		orgId: "org_lab",
+		isReactivating: false,
+		isCheckoutReturn: false,
+		isPlanActive: false,
+	}),
+	"select-plan-reactivating": nativeLabPage(
+		"select-plan-reactivating",
+		selectPlanFixturePage("mixed", true),
+		{ orgId: "org_lab", isReactivating: true, isCheckoutReturn: false, isPlanActive: false },
+	),
+	"select-plan-loading": nativeLabPage("select-plan-loading", selectPlanFixturePage("loading", false), {
+		orgId: "org_lab",
+		isReactivating: false,
+		isCheckoutReturn: false,
+		isPlanActive: false,
+	}),
+	"select-plan-failed": nativeLabPage("select-plan-failed", selectPlanFixturePage("failed", false), {
+		orgId: "org_lab",
+		isReactivating: false,
+		isCheckoutReturn: false,
+		isPlanActive: false,
+	}),
+	"select-plan-confirming": nativeLabPage(
+		"select-plan-confirming",
+		selectPlanFixturePage("startup", false),
+		{ orgId: "org_lab", isReactivating: false, isCheckoutReturn: true, isPlanActive: false },
+	),
 	"mcp-incomplete": nativeLabPage("mcp-incomplete", mcpAuthorizeFixturePage("loading", false), {
 		workspace: SELF_HOSTED,
 	}),

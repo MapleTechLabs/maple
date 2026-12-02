@@ -199,7 +199,12 @@ const membershipRow = (h: H, model: Model, organization: ClerkOrganization): Htm
 		onClick: Message.ClickedOpen({ orgId: organization.id, targetUrl: switchTargetOf(organization) }),
 	})
 
-const form = (h: H, model: Model, memberships: ReadonlyArray<ClerkOrganization>): Html =>
+const form = (
+	h: H,
+	model: Model,
+	memberships: ReadonlyArray<ClerkOrganization>,
+	showRegions: boolean,
+): Html =>
 	h.form(
 		[
 			h.Class("flex flex-col gap-8"),
@@ -208,7 +213,7 @@ const form = (h: H, model: Model, memberships: ReadonlyArray<ClerkOrganization>)
 		],
 		[
 			nameField(h, model),
-			...(hasMultipleRegions ? [regionField(h, model)] : []),
+			...(showRegions ? [regionField(h, model)] : []),
 			vstack(h, { gap: "3" }, [
 				...(model.errorMessage === null
 					? []
@@ -255,7 +260,7 @@ const NAV: ReadonlyArray<readonly [IconName, string]> = [
 ]
 
 /** A small, static copy of the dashboard the org will open on, its name and region as typed so far. */
-const workspacePreview = (h: H, model: Model): Html =>
+const workspacePreview = (h: H, model: Model, showRegions: boolean): Html =>
 	vstack(
 		h,
 		{
@@ -300,7 +305,7 @@ const workspacePreview = (h: H, model: Model): Html =>
 											[h.Class("min-w-0 flex-1 truncate text-ui font-medium")],
 											[nameOf(model.name)],
 										),
-										...(hasMultipleRegions
+										...(showRegions
 											? [regionFlag(h, model.region, "h-2.5 w-[15px]")]
 											: []),
 									],
@@ -362,6 +367,8 @@ export const view = (
 	model: Model,
 	email: string | null,
 	memberships: ReadonlyArray<ClerkOrganization>,
+	/** Region cards and the preview's flag, on a deployment with more than one region. */
+	showRegions: boolean = hasMultipleRegions,
 ): Html =>
 	h.main(
 		// One screen high: the form column scrolls under its fixed header, the preview stays put.
@@ -385,7 +392,7 @@ export const view = (
 									["Your traces, logs, dashboards and alerts live in one organization."],
 								),
 							]),
-							form(h, model, memberships),
+							form(h, model, memberships, showRegions),
 						]),
 					],
 				),
@@ -407,7 +414,7 @@ export const view = (
 						hstack(
 							h,
 							{ align: "stretch", justify: "center", className: "m-auto w-full max-w-[640px]" },
-							[workspacePreview(h, model)],
+							[workspacePreview(h, model, showRegions)],
 						),
 					]),
 				],
