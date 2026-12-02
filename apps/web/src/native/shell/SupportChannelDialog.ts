@@ -30,10 +30,11 @@ export class ReadSupportChannel extends Query.Service<ReadSupportChannel>()("she
 	staleTime: "30 seconds",
 	tags: [SupportChannelTag],
 }) {
-	static readonly layer = this.toLayer(() =>
-		Effect.flatMap(MapleApiV2Client.asEffect(), (client) => client.supportChannel.retrieve()).pipe(
-			Effect.mapError(toLoadFailure),
-		),
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const client = yield* MapleApiV2Client
+			return () => Effect.mapError(client.supportChannel.retrieve(), toLoadFailure)
+		}),
 	)
 }
 
@@ -67,7 +68,8 @@ export class InviteToSupportChannel extends Command.Service<InviteToSupportChann
 					Effect.tap(() => trackProduct("support_channel_invite_sent")),
 					Effect.match({
 						onSuccess: (channel) => SupportChannelMessage.SucceededInvite({ channel }),
-						onFailure: (error) => SupportChannelMessage.FailedInvite({ failure: toLoadFailure(error) }),
+						onFailure: (error) =>
+							SupportChannelMessage.FailedInvite({ failure: toLoadFailure(error) }),
 					}),
 				)
 		}),
@@ -105,12 +107,14 @@ const channelStateOf = (channel: Queries["channel"]): ChannelState =>
 	AsyncResult.isSuccess(channel)
 		? ChannelState.Loaded({ channel: channel.value })
 		: AsyncResult.isFailure(channel)
-			? ChannelState.Failed({ failure: AsyncResult.matchWithError(channel, {
-					onInitial: () => toLoadFailure(null),
-					onError: (failure) => failure,
-					onDefect: toLoadFailure,
-					onSuccess: () => toLoadFailure(null),
-				}) })
+			? ChannelState.Failed({
+					failure: AsyncResult.matchWithError(channel, {
+						onInitial: () => toLoadFailure(null),
+						onError: (failure) => failure,
+						onDefect: toLoadFailure,
+						onSuccess: () => toLoadFailure(null),
+					}),
+				})
 			: ChannelState.Loading()
 
 export const SupportChannelDialogNoDeps = SupportChannelDef.make({

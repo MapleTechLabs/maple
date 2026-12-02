@@ -91,9 +91,11 @@ const Unavailable = <M>(h: Html.H<M>) => [
 		Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
 			"Shared Slack channels are not set up on this Maple instance. Email",
 			" ",
-			TextLink(h, { href: "mailto:support@maple.dev", tone: "inherit", className: "inline underline" }).children(
-				"support@maple.dev",
-			),
+			TextLink(h, {
+				href: "mailto:support@maple.dev",
+				tone: "inherit",
+				className: "inline underline",
+			}).children("support@maple.dev"),
 			" ",
 			"and we will get back to you.",
 		),
@@ -154,7 +156,11 @@ const Body = <M>(h: Html.H<M>, body: SupportChannelBody, messages: SupportChanne
 		case "Failed":
 			return [
 				Panel(h).children(
-					ErrorState(h, { failure: body.channel.failure, onRetry: messages.retry, variant: "inline" }),
+					ErrorState(h, {
+						failure: body.channel.failure,
+						onRetry: messages.retry,
+						variant: "inline",
+					}),
 				),
 			]
 		case "Loaded":
