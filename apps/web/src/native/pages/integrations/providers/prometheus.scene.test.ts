@@ -188,7 +188,7 @@ describe("Prometheus card", () => {
 					s.keepPending(ToggleScrapeTarget)
 					s.send(Msg.ClickedToggleTarget({ id: TARGET_MANAGED.id }))
 					expect(s.pending).toHaveLength(1)
-					s.resolve(ToggleScrapeTarget, undefined).expectExact(
+					s.resolve(ToggleScrapeTarget, Component.noop).expectExact(
 						RetryStatuses.make({ names: ["scrapeTargets"] }),
 					)
 					expect(s.model.toggling).toEqual([])
@@ -212,7 +212,7 @@ describe("Prometheus card", () => {
 					s.send(Msg.ConfirmedTargetDelete())
 					expect(s.model.isDeleteOpen).toBe(true)
 					expect(s.pending).toHaveLength(1)
-					s.resolve(DeleteScrapeTarget, undefined)
+					s.resolve(DeleteScrapeTarget, Component.noop)
 					expect(s.model.isDeleteOpen).toBe(false)
 					expect(s.model.selectedId).toBe(null)
 					expect(argsOf(s)).toEqual([
