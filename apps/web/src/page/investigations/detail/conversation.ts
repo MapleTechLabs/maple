@@ -4,7 +4,7 @@ import {
 	type InvestigationContext,
 	investigationNoun,
 	investigationSuggestions,
-} from "./investigation-context"
+} from "../../../native/pages/investigations/detail/investigation-context"
 import { Command } from "foldkit"
 import * as Dialog from "@maple/views/ui/dialog"
 import { type PageContext, PageOutMessage, type PageReturn } from "../../contract"
