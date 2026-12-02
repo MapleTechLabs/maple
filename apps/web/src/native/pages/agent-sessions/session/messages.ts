@@ -9,6 +9,7 @@ import { nativePageProps } from "../../../context"
 import { SpanScope } from "../../../queries/agent-session"
 import { VirtualWindow } from "../../../../page/agent-sessions/kit/virtualize"
 import { CopyState } from "@maple/views/traces/span-panel/model"
+import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 
 export const ScrollRequest = Schema.Struct({
 	seq: Schema.Number,
@@ -133,6 +134,10 @@ export const SessionModel = Schema.Struct({
 	/** The reader's span tab, held across spans and views; `null` picks by content. */
 	spanTab: Schema.NullOr(SpanDetailTab),
 	spanPanel: SpanPanelState,
+	/** The Flow view's camera and pane, kept across view switches. */
+	flowCanvas: Canvas.Model,
+	/** The open flow was laid out again: its edges leave measured handles, a half pixel lower and one right. */
+	isFlowRelaid: Schema.Boolean,
 })
 export type SessionModel = typeof SessionModel.Type
 
@@ -198,5 +203,7 @@ export const SessionMessage = UiSchema.TaggedEnum({
 	ElapsedPanelCopy: { id: Schema.String, generation: Schema.Number },
 	ToggledPanelCollapsible: { id: Schema.String },
 	ToggledPanelError: {},
+	GotFlowCanvasMessage: { message: Canvas.Message },
+	ClickedResetFlowView: {},
 })
 export type SessionMessage = typeof SessionMessage.Type

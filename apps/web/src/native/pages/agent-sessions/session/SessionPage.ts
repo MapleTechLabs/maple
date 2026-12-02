@@ -62,6 +62,9 @@ import {
 } from "@maple/views/kit/traces/SpanQueries"
 import { ParseSessionMarkdown } from "../../../queries/agent-session"
 import { bodyUpdate, forSpan } from "./popover-update"
+import * as Canvas from "@maple/views/service-map/xyflow/canvas"
+import { flowLanesOf } from "./Flow"
+import { MAX_ZOOM, MIN_ZOOM } from "./flow-layout"
 import { activeTab, popoverKeyOf, popoverSpanOf } from "./SpanPopover"
 import { popoverMarkdown } from "./SpanPopoverMessages"
 import { freshSpanPanel } from "./messages"
@@ -383,7 +386,12 @@ const pressedSpanKey = ($: Current, key: SpanKey) => {
 const pickView = ($: Current, view: string) =>
 	view === viewOf($.props.search.view)
 		? $.model
-		: $.evolve({ revealedSpanId: null }).run(navigate($, { ...$.props.search, view }, false))
+		: $.evolve({ revealedSpanId: null, isFlowRelaid: false }).run(
+				navigate($, { ...$.props.search, view }, false),
+			)
+
+/** A filter change lays the open flow out again. */
+const isFlowOpen = ($: Current) => viewOf($.props.search.view) === "flow"
 
 const toggledIn = (values: ReadonlyArray<string>, value: string): ReadonlyArray<string> =>
 	values.includes(value) ? Arr.filter(values, (candidate) => candidate !== value) : [...values, value]
@@ -437,6 +445,8 @@ export const makeSessionPage = () =>
 				codeCopy: { code: null, generation: 0 },
 				spanTab: null,
 				spanPanel: freshSpanPanel($.props.search.span ?? null),
+				flowCanvas: Canvas.init({ minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, fitOnInit: Option.none() }),
+				isFlowRelaid: false,
 				lists: listsOf(
 					{
 						view: "",
@@ -467,11 +477,34 @@ export const makeSessionPage = () =>
 			PickedView: ($, { view }) => pickView($, view),
 			PressedViewKey: ($, { view }) => pickView($, view),
 			ChangedDisplayOpen: ($, { open }) => $.evolve({ isDisplayOpen: open }),
-			ChangedQuery: ($, { value }) => $.evolve({ query: value }),
+			ChangedQuery: ($, { value }) => $.evolve({ query: value, isFlowRelaid: isFlowOpen($) }),
 			ClickedClearFilters: ($) =>
-				$.evolve({ query: "", options: { ...$.model.options, agentSpansOnly: false } }),
+				$.evolve({
+					query: "",
+					options: { ...$.model.options, agentSpansOnly: false },
+					isFlowRelaid: isFlowOpen($),
+				}),
 			ToggledOption: ($, { option }) =>
-				$.evolve({ options: { ...$.model.options, [option]: !$.model.options[option] } }),
+				$.evolve({
+					options: { ...$.model.options, [option]: !$.model.options[option] },
+					isFlowRelaid: isFlowOpen($),
+				}),
+			GotFlowCanvasMessage: ($, { message }) => {
+				const data = dataOf($.queries, $.model)
+				const positions =
+					data === undefined
+						? []
+						: Arr.flatMap(flowLanesOf($.model, data), (lane) =>
+								Arr.map(lane.nodes, (node) => ({
+									id: node.key,
+									position: { x: node.x, y: node.y },
+								})),
+							)
+				return $.evolve({ flowCanvas: Canvas.update($.model.flowCanvas, message, positions) })
+			},
+			// "Top of the session at 1:1": a reset rather than a fit, which clamps unpredictably.
+			ClickedResetFlowView: ($) =>
+				$.evolve({ flowCanvas: { ...$.model.flowCanvas, viewport: { x: 0, y: 0, zoom: 1 } } }),
 			ToggledTurn: ($, { turnId }) =>
 				$.evolve({ collapsedTurns: toggledIn($.model.collapsedTurns, turnId) }),
 			ToggledRow: ($, { key }) => $.evolve({ openRows: toggledIn($.model.openRows, key) }),

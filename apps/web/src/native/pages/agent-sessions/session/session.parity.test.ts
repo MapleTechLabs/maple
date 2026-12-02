@@ -21,6 +21,7 @@ const HELD = new Set([
 	"overview-capture-off",
 	"trace",
 	"trace-span",
+	"flow",
 ])
 
 /**

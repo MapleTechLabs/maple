@@ -9,6 +9,7 @@ import { AsyncResult } from "effect/reactivity"
 import { detectLookup } from "../../../../page/agent-sessions/kit/detected-models"
 import type { SessionMessage as Msg, SessionView } from "./messages"
 import { landed, listsOf, waterfallLanding } from "./navigation"
+import { Flow } from "./Flow"
 import { Overview } from "./Overview"
 import { Waterfall } from "./Waterfall"
 import { waterfallRowsOf } from "./waterfall-rows"
@@ -91,6 +92,11 @@ export const ViewPanel = (h: Html.H<Msg>, ctx: SessionCtx, view: SessionView) =>
 						? ctx.queries.clock.value.locale
 						: INITIAL_LOCALE,
 				}),
+				Popover(h, ctx, view),
+			]
+		case "flow":
+			return [
+				Flow(h, { model: ctx.model, data: ctx.data, openSpanId: ctx.props.search.span }),
 				Popover(h, ctx, view),
 			]
 		default:
