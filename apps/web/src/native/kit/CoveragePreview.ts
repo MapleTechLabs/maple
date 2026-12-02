@@ -178,7 +178,7 @@ const Timeline = <M>(h: Html.H<M>, options: CoveragePreviewOptions<M>) =>
 		timeZone: options.timeZone,
 		nowMs: options.nowMs,
 		zoneLabel: options.timeZone,
-		rows: previewRows({ ...options, placeholder: undefined }),
+		rows: previewRows(options),
 		ariaLabel: options.title,
 		nowLabel: `Now, ${formatShiftEdge(options.nowMs, options.timeZone)}`,
 		legend: [

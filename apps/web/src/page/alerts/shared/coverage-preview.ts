@@ -108,7 +108,7 @@ const rangeText = (startMs: number, endMs: number, timeZone: string) =>
 	`${formatShiftEdge(startMs, timeZone)} to ${formatShiftEdge(endMs, timeZone)}`
 
 /** The lanes as timeline rows: the final row on top, then the layers top first, as they stack. */
-export const previewRows = <M>(options: CoveragePreviewOptions<M>): ReadonlyArray<TimelineRow<M>> => {
+export const previewRows = <M>(options: CoveragePreviewData<M>): ReadonlyArray<TimelineRow<M>> => {
 	const shiftBar = (shift: PreviewShift, key: string, isFinal: boolean): TimelineBar<M> => {
 		const name = options.nameOf(shift.userId)
 		const bar: TimelineBar<M> = {
