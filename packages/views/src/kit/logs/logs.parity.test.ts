@@ -1,6 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference, baselineHtml } from "../../parity/baseline"
-import { Layer, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Array as Arr, String as Str } from "effect"
+import { awaitHighlighter } from "../../lib/highlight"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_LOG_LINKS, LOGS_TABLE_BENCH_ROWS } from "../../fixtures/logs-table-bench-fixture"
 import { componentHtml, firstDifference } from "../../parity/render"
@@ -121,6 +122,8 @@ describe("log pieces parity", () => {
 	})
 
 	it("the log message collapsed and expanded, JSON and text, and capped code", async () => {
+		// Highlighted code depends on the highlighter having loaded; the baselines are recorded loaded.
+		await Effect.runPromise(awaitHighlighter)
 		const bodies = [
 			'{"a":1}',
 			"short text",
