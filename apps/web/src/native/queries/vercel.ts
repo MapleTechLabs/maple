@@ -7,7 +7,12 @@
 import {
 	VercelAiGatewayResponse,
 	VercelDeploymentSummary,
+	VercelInfraBreakdownRow,
+	VercelInfraDependency,
+	VercelInfraFunction,
+	VercelInfraFunctionBucket,
 	VercelInfraLatencyBucket,
+	VercelInfraProjectDetailResponse,
 	VercelInfraProject,
 	VercelInfraRequestBucket,
 	VercelSpeedInsightsResponse,
@@ -17,14 +22,26 @@ import { Command, Query } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import {
 	getVercelAiGateway,
+	getVercelBreakdown,
+	getVercelDependencies,
+	getVercelFunctions,
+	getVercelFunctionTimeseries,
 	getVercelLatencyTimeseries,
+	getVercelProjectDetail,
 	getVercelProjects,
 	getVercelRequestTimeseries,
 	getVercelSpeedInsights,
 	getVercelWebAnalytics,
 } from "@maple/web-data/warehouse/vercel-infra"
 import { Array as Arr, Effect, Schema } from "effect"
-import { DEPLOYMENTS_LIMIT, SeriesInput, WindowInput } from "../../page/infra-integrations/vercel/data"
+import {
+	BreakdownInput,
+	DEPLOYMENTS_LIMIT,
+	FunctionSeriesInput,
+	ProjectInput,
+	SeriesInput,
+	WindowInput,
+} from "../../page/infra-integrations/vercel/data"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { IntegrationStatusTag } from "./integrations"
 import { warehouseRead } from "./warehouse"
@@ -48,6 +65,11 @@ export const VercelSlot = Schema.Literals([
 	"deployments",
 	"speedInsights",
 	"webAnalytics",
+	"breakdown",
+	"detail",
+	"functions",
+	"functionSeries",
+	"dependencies",
 ])
 export type VercelSlot = typeof VercelSlot.Type
 
@@ -59,6 +81,11 @@ const SLOT_TAGS = {
 	deployments: Query.Tag("vercel/deployments"),
 	speedInsights: Query.Tag("vercel/speedInsights"),
 	webAnalytics: Query.Tag("vercel/webAnalytics"),
+	breakdown: Query.Tag("vercel/breakdown"),
+	detail: Query.Tag("vercel/detail"),
+	functions: Query.Tag("vercel/functions"),
+	functionSeries: Query.Tag("vercel/functionSeries"),
+	dependencies: Query.Tag("vercel/dependencies"),
 } as const satisfies Record<VercelSlot, Query.Tag>
 
 /** Try again on one read, or the empty page's poll over several: only those slots refetch. */
@@ -184,6 +211,73 @@ export class ReadVercelDeployments extends Query.Service<ReadVercelDeployments>(
 								onFailure: toLoadFailure,
 							}),
 						),
+		),
+	)
+}
+
+/** The traffic tab's breakdown: one project's requests by one log attribute. */
+export class ReadVercelBreakdown extends Query.Service<ReadVercelBreakdown>()("maple/ReadVercelBreakdown", {
+	...read("breakdown"),
+	args: { ...ORG, ...BreakdownInput.fields },
+	success: Schema.Array(VercelInfraBreakdownRow),
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(getVercelBreakdown({ data: input }), (response) => response.rows)),
+	)
+}
+
+/** One project's error-log patterns. */
+export class ReadVercelProjectDetail extends Query.Service<ReadVercelProjectDetail>()(
+	"maple/ReadVercelProjectDetail",
+	{
+		...read("detail"),
+		args: { ...ORG, ...ProjectInput.fields },
+		success: VercelInfraProjectDetailResponse,
+	},
+) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(getVercelProjectDetail({ data: input })),
+	)
+}
+
+export class ReadVercelFunctions extends Query.Service<ReadVercelFunctions>()("maple/ReadVercelFunctions", {
+	...read("functions"),
+	args: { ...ORG, ...ProjectInput.fields },
+	success: Schema.Array(VercelInfraFunction),
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(getVercelFunctions({ data: input }), (response) => response.functions)),
+	)
+}
+
+/** One project's functions per bucket, for every route or the picked one. */
+export class ReadVercelFunctionSeries extends Query.Service<ReadVercelFunctionSeries>()(
+	"maple/ReadVercelFunctionSeries",
+	{
+		...read("functionSeries"),
+		args: { ...ORG, ...FunctionSeriesInput.fields },
+		success: Schema.Array(VercelInfraFunctionBucket),
+	},
+) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(getVercelFunctionTimeseries({ data: input }), (response) => response.buckets),
+		),
+	)
+}
+
+/** The hosts one project's functions called. */
+export class ReadVercelDependencies extends Query.Service<ReadVercelDependencies>()(
+	"maple/ReadVercelDependencies",
+	{
+		...read("dependencies"),
+		args: { ...ORG, ...ProjectInput.fields },
+		success: Schema.Array(VercelInfraDependency),
+	},
+) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(getVercelDependencies({ data: input }), (response) => response.dependencies),
 		),
 	)
 }
