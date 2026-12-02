@@ -77,7 +77,12 @@ const FailedJobs = (h: H, run: CodeReviewCiRun) => {
 					jobUrl === null
 						? h.span.class(cn("shrink-0 font-medium", TONE_TEXT.crit)).children(job.job)
 						: h.a
-								.class(cn("shrink-0 font-medium hover:underline active:underline", TONE_TEXT.crit))
+								.class(
+									cn(
+										"shrink-0 font-medium hover:underline active:underline",
+										TONE_TEXT.crit,
+									),
+								)
 								.attrs({ href: jobUrl, target: "_blank", rel: "noreferrer" })
 								.children(job.job),
 					job.reason === ""
@@ -144,7 +149,7 @@ const RunRow = (h: H, run: CodeReviewCiRun, time: TimeContext) => {
 type Pages = Queries["runs"]
 
 /** The newest page's state: loading, failed with a retry, or a way to the next one. */
-const Footer = (h: H, pages: Pages) => {
+const Footer = (h: H, pages: Pages, filter: string) => {
 	const last = pages[pages.length - 1]
 	if (last === undefined) return null
 	const result = last.result
@@ -153,14 +158,19 @@ const Footer = (h: H, pages: Pages) => {
 			? null
 			: ListFooter(h, {
 					hasMore: true,
-					onLoadMore: Msg.ClickedMoreRuns({ cursor: result.value.nextCursor }),
+					onLoadMore: Msg.ClickedMoreRuns({ cursor: result.value.nextCursor, filter }),
 				})
 	if (AsyncResult.isFailure(result))
 		return ListFooter(h, { isFailed: true, onLoadMore: Msg.ClickedRetryRuns({ query: last.args.query }) })
 	return LoadingMoreRow(h)
 }
 
-export const RunsList = (h: H, pages: Pages, time: TimeContext, canClear: boolean) => {
+export const RunsList = (
+	h: H,
+	pages: Pages,
+	options: Readonly<{ time: TimeContext; canClear: boolean; filter: string }>,
+) => {
+	const { time, canClear, filter } = options
 	const first = pages[0]
 	if (first === undefined) return RunsTableSkeleton(h)
 	return AsyncResult.matchWithError(first.result, {
@@ -195,7 +205,7 @@ export const RunsList = (h: H, pages: Pages, time: TimeContext, canClear: boolea
 					),
 					TableBody(h).children(Arr.map(rows, (run) => RunRow(h, run, time))),
 				),
-				Footer(h, pages),
+				Footer(h, pages, filter),
 			)
 		},
 	})

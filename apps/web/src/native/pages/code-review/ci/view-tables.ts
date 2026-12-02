@@ -57,7 +57,10 @@ const Head = (h: H, cells: ReadonlyArray<readonly [string, string, string?]>) =>
 	)
 
 const Meta = (h: H, title: string, children: ReadonlyArray<string>) =>
-	h.div.class("mt-0.5 truncate text-xs text-muted-foreground").attr("title", title).children(...children)
+	h.div
+		.class("mt-0.5 truncate text-xs text-muted-foreground")
+		.attr("title", title)
+		.children(...children)
 
 /** Where the streak began and the commit that last passed. */
 const RedStreakLine = (h: H, red: CodeReviewCiRedStreak, time: TimeContext) => {
@@ -87,7 +90,11 @@ const RedStreakLine = (h: H, red: CodeReviewCiRedStreak, time: TimeContext) => {
 			: h.span.children(
 					"last green",
 					" ",
-					TruncatedId(h, { value: red.lastGreenRevision, kind: "sha", className: "text-foreground" }),
+					TruncatedId(h, {
+						value: red.lastGreenRevision,
+						kind: "sha",
+						className: "text-foreground",
+					}),
 				),
 	)
 }

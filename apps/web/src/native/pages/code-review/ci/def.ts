@@ -47,7 +47,8 @@ export const CiMessage = UiSchema.TaggedEnum({
 	/** Try again on the analytics, or on one runs page: the read it names. */
 	ClickedRetry: { query: CodeReviewCiQuery },
 	ClickedRetryRuns: { query: CodeReviewCiRunsQuery },
-	ClickedMoreRuns: { cursor: Schema.String },
+	/** `filter`: the runs filter's key the cursor belongs to. */
+	ClickedMoreRuns: { cursor: Schema.String, filter: Schema.String },
 	ClickedClearFilters: {},
 	ClickedClearRunFilters: {},
 	ClickedClearBranch: {},
@@ -119,7 +120,7 @@ const epochOf = (window: AsyncResult.AsyncResult<CodeReviewWindow>) =>
 		: null
 
 /** The page's analytics read, or the workflow list's (`pipeline` left out). */
-const analyticsArgs = (
+export const analyticsArgs = (
 	props: CiProps,
 	window: AsyncResult.AsyncResult<CodeReviewWindow>,
 	pipeline: string | undefined,
