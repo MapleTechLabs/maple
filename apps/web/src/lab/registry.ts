@@ -973,6 +973,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-detections",
+		title: "Security detections",
+		description:
+			"Security > Detections (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: five detections, none yet (the templates), an engineer's refusal and a failed read (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-devices",
 		title: "Security devices",
 		description:

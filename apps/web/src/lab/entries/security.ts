@@ -9,9 +9,6 @@ import * as DependenciesPage from "../../page/security/dependencies/model"
 import * as DetectionFormPage from "../../page/security/detection-form/model"
 import * as DetectionFormUpdate from "../../page/security/detection-form/update"
 import { view as detectionFormView } from "../../page/security/detection-form/view"
-import * as DetectionsPage from "../../page/security/detections/model"
-import * as DetectionsUpdate from "../../page/security/detections/update"
-import { view as detectionsView } from "../../page/security/detections/view"
 import * as DependenciesUpdate from "../../page/security/dependencies/update"
 import { view as dependenciesView } from "../../page/security/dependencies/view"
 import * as FindingPage from "../../page/security/finding/model"
@@ -43,7 +40,6 @@ const Model = Schema.Struct({
 	finding: Schema.NullOr(FindingPage.Model),
 	telemetry: Schema.NullOr(TelemetryPage.Model),
 	auditLog: Schema.NullOr(AuditLogPage.Model),
-	detections: Schema.NullOr(DetectionsPage.Model),
 	detectionForm: Schema.NullOr(DetectionFormPage.Model),
 	dependencies: Schema.NullOr(DependenciesPage.Model),
 	cloud: Schema.NullOr(CloudPage.Model),
@@ -56,7 +52,6 @@ const Message = defineMessageUnion({
 	GotFindingMessage: { message: FindingPage.Message },
 	GotTelemetryMessage: { message: TelemetryPage.Message },
 	GotAuditLogMessage: { message: AuditLogPage.Message },
-	GotDetectionsMessage: { message: DetectionsPage.Message },
 	GotDetectionFormMessage: { message: DetectionFormPage.Message },
 	GotDependenciesMessage: { message: DependenciesPage.Message },
 	GotCloudMessage: { message: CloudPage.Message },
@@ -86,7 +81,6 @@ const init = (input: typeof Flags.Type) => {
 		finding: null,
 		telemetry: null,
 		auditLog: null,
-		detections: null,
 		detectionForm: null,
 		dependencies: null,
 		cloud: null,
@@ -125,13 +119,6 @@ const init = (input: typeof Flags.Type) => {
 				model: { ...empty, auditLog: built.step.model },
 				commands: Command.mapMessages(built.step.commands, (message) =>
 					Message.GotAuditLogMessage({ message }),
-				),
-			}
-		case "Detections":
-			return {
-				model: { ...empty, detections: built.step.model },
-				commands: Command.mapMessages(built.step.commands, (message) =>
-					Message.GotDetectionsMessage({ message }),
 				),
 			}
 		case "DetectionForm":
@@ -207,16 +194,6 @@ const update = (model: Model, message: Message) =>
 				model: { ...model, auditLog: next.model },
 				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
 					Message.GotAuditLogMessage({ message: child }),
-				),
-			}
-		},
-		GotDetectionsMessage: ({ message: inner }) => {
-			if (model.detections === null) return { model }
-			const next = DetectionsUpdate.update(model.detections, inner, context)
-			return {
-				model: { ...model, detections: next.model },
-				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
-					Message.GotDetectionsMessage({ message: child }),
 				),
 			}
 		},
@@ -301,34 +278,25 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 									viewInputs: { context },
 									toParentMessage: (message) => Message.GotDependenciesMessage({ message }),
 								})
-							: model.detections !== null
+							: model.detectionForm !== null
 								? h.submodel({
-										slotId: "security-lab-detections",
-										model: model.detections,
-										view: detectionsView,
+										slotId: "security-lab-detection-form",
+										model: model.detectionForm,
+										view: detectionFormView,
 										viewInputs: { context },
 										toParentMessage: (message) =>
-											Message.GotDetectionsMessage({ message }),
+											Message.GotDetectionFormMessage({ message }),
 									})
-								: model.detectionForm !== null
+								: model.auditLog !== null
 									? h.submodel({
-											slotId: "security-lab-detection-form",
-											model: model.detectionForm,
-											view: detectionFormView,
+											slotId: "security-lab-audit-log",
+											model: model.auditLog,
+											view: auditLogView,
 											viewInputs: { context },
 											toParentMessage: (message) =>
-												Message.GotDetectionFormMessage({ message }),
+												Message.GotAuditLogMessage({ message }),
 										})
-									: model.auditLog !== null
-										? h.submodel({
-												slotId: "security-lab-audit-log",
-												model: model.auditLog,
-												view: auditLogView,
-												viewInputs: { context },
-												toParentMessage: (message) =>
-													Message.GotAuditLogMessage({ message }),
-											})
-										: h.empty
+									: h.empty
 
 export const lab = defineShellLab("Security Center", {
 	Model,
@@ -354,9 +322,7 @@ export const lab = defineShellLab("Security Center", {
 								? tabsCrumbs("dependencies")
 								: model.auditLog !== null
 									? tabsCrumbs("auditLog")
-									: model.detections !== null
-										? tabsCrumbs("detections")
-										: model.detectionForm !== null
-											? detectionFormCrumbs()
-											: [],
+									: model.detectionForm !== null
+										? detectionFormCrumbs()
+										: [],
 })

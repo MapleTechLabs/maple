@@ -38,7 +38,7 @@ export class SaveDetectionEnabled extends Command.Service<SaveDetectionEnabled>(
 	"securityDetections/Toggle",
 	{
 		args: { id: AlertRuleId, enabled: Schema.Boolean },
-		success: DetectionsMessage,
+		error: LoadFailure,
 		invalidates: () => [DetectionsTag],
 	},
 ) {
@@ -49,11 +49,8 @@ export class SaveDetectionEnabled extends Command.Service<SaveDetectionEnabled>(
 				({ id, enabled }) =>
 					updateDetection(id, { enabled }).pipe(
 						Effect.provideService(MapleInternalApiClient, client),
-						Effect.match({
-							onSuccess: () => DetectionsMessage.SucceededToggle({ id }),
-							onFailure: (error) =>
-								DetectionsMessage.FailedToggle({ id, failure: toLoadFailure(error) }),
-						}),
+						Effect.asVoid,
+						Effect.mapError(toLoadFailure),
 					),
 		),
 	)
@@ -62,7 +59,7 @@ export class SaveDetectionEnabled extends Command.Service<SaveDetectionEnabled>(
 /** Deletes the detection's rule, and its incidents with it. */
 export class DeleteDetection extends Command.Service<DeleteDetection>()("securityDetections/Delete", {
 	args: { id: AlertRuleId },
-	success: DetectionsMessage,
+	error: LoadFailure,
 	invalidates: () => [DetectionsTag],
 }) {
 	static readonly layer = this.toLayer(
@@ -72,11 +69,8 @@ export class DeleteDetection extends Command.Service<DeleteDetection>()("securit
 				({ id }) =>
 					deleteDetection(id).pipe(
 						Effect.provideService(MapleInternalApiClient, client),
-						Effect.match({
-							onSuccess: () => DetectionsMessage.SucceededDelete(),
-							onFailure: (error) =>
-								DetectionsMessage.FailedDelete({ failure: toLoadFailure(error) }),
-						}),
+						Effect.asVoid,
+						Effect.mapError(toLoadFailure),
 					),
 		),
 	)

@@ -3,7 +3,7 @@
 /** `/security/detections` (Effect UI): the alert rules that count audit events, for org admins. */
 import { AlertRuleId, type AuditDetection } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Command, Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
@@ -82,6 +82,9 @@ const byId = (list: Queries["list"], id: AlertRuleId | null): Option.Option<Audi
 
 const without = (ids: ReadonlyArray<AlertRuleId>, id: AlertRuleId) => Arr.filter(ids, (each) => each !== id)
 
+/** A write settles once the list it invalidated has read again, so a row never flips back for a frame. */
+const REFETCH_BUDGET = "10 seconds"
+
 const errorToast = (title: string, failure: LoadFailure) =>
 	ShowToast.make({ type: "error", title, description: failure.message })
 
@@ -102,7 +105,7 @@ export const DetectionsPageNoDeps = DetectionsDef.make({
 		ClickedRetry: ($) => $.run(RetryDetections.make({})),
 		ClickedEdit: ($, { id }) =>
 			$.run(Navigate.make({ url: detectionFormHref({ detectionId: id }), isReplace: false })),
-		// The switch saves at once; it stays where it was until the list says what is stored.
+		// The switch saves at once; it stays where it was until the refetched list says what is stored.
 		ToggledDetection: ($, { id }) =>
 			Option.match(byId($.queries.list, id), {
 				onNone: () => $.model,
@@ -110,7 +113,13 @@ export const DetectionsPageNoDeps = DetectionsDef.make({
 					Arr.contains($.model.togglingIds, id)
 						? $.model
 						: $.evolve({ togglingIds: [...$.model.togglingIds, id] }).run(
-								SaveDetectionEnabled.make({ id, enabled: !detection.enabled }),
+								SaveDetectionEnabled.make({ id, enabled: !detection.enabled }).pipe(
+									Command.match({
+										onSuccess: () => Msg.SucceededToggle({ id }),
+										onFailure: (failure) => Msg.FailedToggle({ id, failure }),
+									}),
+									Command.afterRefetch(REFETCH_BUDGET),
+								),
 							),
 			}),
 		SucceededToggle: ($, { id }) => $.evolve({ togglingIds: without($.model.togglingIds, id) }),
@@ -127,7 +136,13 @@ export const DetectionsPageNoDeps = DetectionsDef.make({
 			$.model.confirmDeleteId === null || $.model.deletingId !== null
 				? $.model
 				: $.evolve({ deletingId: $.model.confirmDeleteId }).run(
-						DeleteDetection.make({ id: $.model.confirmDeleteId }),
+						DeleteDetection.make({ id: $.model.confirmDeleteId }).pipe(
+							Command.match({
+								onSuccess: () => Msg.SucceededDelete(),
+								onFailure: (failure) => Msg.FailedDelete({ failure }),
+							}),
+							Command.afterRefetch(REFETCH_BUDGET),
+						),
 					),
 		SucceededDelete: ($) =>
 			$.evolve({ deletingId: null, confirmDeleteId: null }).run(

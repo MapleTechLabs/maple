@@ -14,7 +14,6 @@ import { view as cloudView } from "../../../page/security/cloud/view"
 import { view as complianceView } from "../../../page/security/compliance/view"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
 import { view as detectionFormView } from "../../../page/security/detection-form/view"
-import { view as detectionsView } from "../../../page/security/detections/view"
 import { view as devicesView } from "../../../page/security/devices/view"
 import { view as findingView } from "../../../page/security/finding/view"
 import { view as findingsView } from "../../../page/security/findings/view"
@@ -24,60 +23,62 @@ import { view as tabsView } from "../../../page/security/tabs/view"
 import { view as telemetryView } from "../../../page/security/telemetry/view"
 import { SECURITY_NOW_MS } from "./fixtures"
 
-type Draw = (h: HtmlBuilder<unknown>) => Html
+/** A Foldkit page view drawn to HTML, its message type read off the view. */
+const drawView = <Model, Inputs, M>(
+	view: (model: Model, inputs: Inputs, h: HtmlBuilder<M>) => Html,
+	model: Model,
+	inputs: Inputs,
+): Promise<string> => foldkitHtml<M>((h) => view(model, inputs, h))
 
 /** The scenario's page folder and how to draw it. */
-const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, Draw] => {
+const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, Promise<string>] => {
 	const built = build(scenario, SECURITY_NOW_MS)
 	const inputs = { context }
 	switch (built._tag) {
 		case "Tabs":
-			return ["tabs", (h) => tabsView(built.step.model, inputs, h)]
+			return ["tabs", drawView(tabsView, built.step.model, inputs)]
 		case "Run":
-			return ["run", (h) => runView(built.step.model, inputs, h)]
+			return ["run", drawView(runView, built.step.model, inputs)]
 		case "Finding":
-			return ["finding", (h) => findingView(built.step.model, inputs, h)]
+			return ["finding", drawView(findingView, built.step.model, inputs)]
 		case "Telemetry":
-			return ["telemetry", (h) => telemetryView(built.step.model, inputs, h)]
+			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
 		case "AuditLog":
-			return ["audit-log", (h) => auditLogView(built.step.model, inputs, h)]
-		case "Detections":
-			return ["detections", (h) => detectionsView(built.step.model, inputs, h)]
+			return ["audit-log", drawView(auditLogView, built.step.model, inputs)]
 		case "DetectionForm":
-			return ["detection-form", (h) => detectionFormView(built.step.model, inputs, h)]
+			return ["detection-form", drawView(detectionFormView, built.step.model, inputs)]
 		case "Dependencies":
-			return ["dependencies", (h) => dependenciesView(built.step.model, inputs, h)]
+			return ["dependencies", drawView(dependenciesView, built.step.model, inputs)]
 		case "Cloud":
-			return ["cloud", (h) => cloudView(built.step.model, inputs, h)]
+			return ["cloud", drawView(cloudView, built.step.model, inputs)]
 	}
 }
 
-const html = (render: Draw) => foldkitHtml(render)
 const file = (folder: string, state: string) => `${folder}/__parity__/${state}.html`
 
 describe("security baselines", () => {
 	it.each(SCENARIOS)("draws %s", async (scenario) => {
-		const [folder, render] = scenarioDraw(scenario)
-		await expect(await html(render)).toMatchFileSnapshot(file(folder, scenario))
+		const [folder, html] = scenarioDraw(scenario)
+		await expect(await html).toMatchFileSnapshot(file(folder, scenario))
 	})
 
 	it.each(Devices.STATES)("draws devices %s", async (state) => {
 		const { model } = Devices.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await expect(await html((h) => devicesView(model, { context }, h))).toMatchFileSnapshot(
+		await expect(await drawView(devicesView, model, { context })).toMatchFileSnapshot(
 			file("devices", state),
 		)
 	})
 
 	it.each(Findings.STATES)("draws findings %s", async (state) => {
 		const { model } = Findings.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await expect(await html((h) => findingsView(model, { context }, h))).toMatchFileSnapshot(
+		await expect(await drawView(findingsView, model, { context })).toMatchFileSnapshot(
 			file("findings", state),
 		)
 	})
 
 	it.each(Compliance.STATES)("draws compliance %s", async (state) => {
 		const { model } = Compliance.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await expect(await html((h) => complianceView(model, { context }, h))).toMatchFileSnapshot(
+		await expect(await drawView(complianceView, model, { context })).toMatchFileSnapshot(
 			file("compliance", state),
 		)
 	})
@@ -88,7 +89,7 @@ describe("security baselines", () => {
 	it.each(repoStates)("draws repo scan %s %s", async (kind, state) => {
 		const { model } = RepoScan.labInit({ nowMs: SECURITY_NOW_MS, state, kind })
 		const pageContext = { ...context, hasSecurityPosture: model.isEnabled }
-		await expect(await html((h) => repoScanView(model, { context: pageContext }, h))).toMatchFileSnapshot(
+		await expect(await drawView(repoScanView, model, { context: pageContext })).toMatchFileSnapshot(
 			file("repo-scan", `${kind}-${state}`),
 		)
 	})

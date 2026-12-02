@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The Detections page's pieces (Effect UI), as `page/security/detections/view`. */
+/** The Detections page's pieces (Effect UI) (it replaced the Foldkit page). */
 import type { AuditDetection } from "@maple/domain/http"
 import type { Html } from "@effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
@@ -16,10 +16,10 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/ui/empty"
 import { typographyClass } from "@maple/views/ui/typography"
+import { countLabel } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
 import { BELOW_LAPTOP, LAPTOP_COLUMN } from "../../../../page/kit/laptop-column"
 import { denialReason } from "../../../../page/kit/session-grants"
-import { notifiesText } from "../../../../page/security/detections/derive"
 import {
 	conditionText,
 	detectionFormHref,
@@ -66,6 +66,10 @@ const MatchLine = (h: H, detection: AuditDetection) => {
 			}),
 	)
 }
+
+/** "2 destinations", or null when the detection notifies nobody. */
+const notifiesText = (detection: AuditDetection): string | null =>
+	detection.destinationIds.length === 0 ? null : countLabel(detection.destinationIds.length, "destination")
 
 /** Who is told when it fires. Nobody is a state worth seeing: the incident opens and no one hears. */
 const Notifies = (h: H, detection: AuditDetection) => {

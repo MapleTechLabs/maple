@@ -30,8 +30,6 @@ import * as AuditLogPage from "../../page/security/audit-log/model"
 import * as AuditLogUpdate from "../../page/security/audit-log/update"
 import * as DetectionFormPage from "../../page/security/detection-form/model"
 import * as DetectionFormUpdate from "../../page/security/detection-form/update"
-import * as DetectionsPage from "../../page/security/detections/model"
-import * as DetectionsUpdate from "../../page/security/detections/update"
 import * as CloudPage from "../../page/security/cloud/model"
 import * as CloudUpdate from "../../page/security/cloud/update"
 import * as TelemetryPage from "../../page/security/telemetry/model"
@@ -94,12 +92,7 @@ import {
 	populatedOverview,
 } from "../security-cloud-fixture"
 import { auditEventsOf, auditSourcesOf, noAuditEvents, noAuditSources } from "../security-audit-log-fixture"
-import {
-	detectionDestinationsOf,
-	detectionsOf,
-	noDetections,
-	ON_CALL_ID,
-} from "../security-detections-fixture"
+import { detectionDestinationsOf, detectionsOf, ON_CALL_ID } from "../security-detections-fixture"
 
 // Every Security Center state the lab renders, built by sending each page the fixture answers its
 // own requests would get. API Commands are dropped; dialog and select Commands still run.
@@ -135,10 +128,6 @@ export const SCENARIOS = [
 	"audit-log-member",
 	"audit-log-error",
 	"audit-log-filtered",
-	"detections",
-	"detections-empty",
-	"detections-member",
-	"detections-error",
 	"detection-new",
 	"detection-new-template",
 	"detection-edit",
@@ -438,35 +427,6 @@ const auditLogPage = (page: AuditLogPage.EventsPage) => (model: AuditLogPage.Mod
 const auditLogSources = (sources: AuditLogPage.Sources) => (model: AuditLogPage.Model) =>
 	A.CompletedFetchSources({ key: model.sources.key ?? "", result: Result.succeed(sources) })
 
-type DetectionsStep = Step<DetectionsPage.Model, DetectionsPage.Message>
-const DT = DetectionsPage.Message
-
-const grantsOf = (isMember: boolean) => (isMember ? Policy.grantsOf(["org:engineer"]) : Policy.allPermissions)
-
-/** The Detections page entered as an admin or a member, then sent `answers`. */
-const detections = (
-	options: Readonly<{
-		isMember?: boolean
-		answers?: ReadonlyArray<(model: DetectionsPage.Model) => DetectionsPage.Message>
-	}> = {},
-): DetectionsStep => {
-	const entered = DetectionsUpdate.enter(context, true)
-	return fold<DetectionsPage.Model, DetectionsPage.Message>(
-		{ model: entered.model, commands: entered.commands ?? [] },
-		(model, message) => DetectionsUpdate.update(model, message, context),
-		[
-			() =>
-				DT.CompletedReadGrants({ orgId: context.orgId, grants: grantsOf(options.isMember === true) }),
-			...(options.answers ?? []),
-		],
-	)
-}
-
-const detectionsList =
-	(list: typeof noDetections) =>
-	(model: DetectionsPage.Model): DetectionsPage.Message =>
-		DT.CompletedFetchDetections({ key: model.list.key ?? "", result: Result.succeed(list) })
-
 type DetectionFormStep = Step<DetectionFormPage.Model, DetectionFormPage.Message>
 const DF = DetectionFormPage.Message
 
@@ -609,7 +569,6 @@ export type Built =
 	| Readonly<{ _tag: "Finding"; step: FindingStep }>
 	| Readonly<{ _tag: "Telemetry"; step: TelemetryStep }>
 	| Readonly<{ _tag: "AuditLog"; step: AuditLogStep }>
-	| Readonly<{ _tag: "Detections"; step: DetectionsStep }>
 	| Readonly<{ _tag: "DetectionForm"; step: DetectionFormStep }>
 	| Readonly<{ _tag: "Dependencies"; step: DependenciesStep }>
 	| Readonly<{ _tag: "Cloud"; step: CloudStep }>
@@ -863,34 +822,6 @@ export const build = (scenario: Scenario, nowMs: number): Built => {
 							),
 							nextCursor: null,
 						}),
-					],
-				}),
-			}
-		case "detections":
-			return {
-				_tag: "Detections",
-				step: detections({ answers: [detectionsList(detectionsOf(nowMs))] }),
-			}
-		case "detections-empty":
-			return { _tag: "Detections", step: detections({ answers: [detectionsList(noDetections)] }) }
-		case "detections-member":
-			return { _tag: "Detections", step: detections({ isMember: true }) }
-		case "detections-error":
-			return {
-				_tag: "Detections",
-				step: detections({
-					answers: [
-						(model) =>
-							DT.CompletedFetchDetections({
-								key: model.list.key ?? "",
-								result: Result.fail(
-									toLoadFailure(
-										new AuditTrailPersistenceError({
-											message: "The audit trail could not be read",
-										}),
-									),
-								),
-							}),
 					],
 				}),
 			}
