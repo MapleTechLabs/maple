@@ -83,3 +83,44 @@ export const LinkTabStrip = <M>(
 			),
 		})
 		.children(Arr.map(tabs, (tab) => TabLink(h, tab, options.isDense === true)))
+
+/** One route link of an `underlineTabStrip`: the tab the page shows, and whether the URL holds its search. */
+export type UnderlineTab<M> = Readonly<{
+	key: string
+	href: string
+	label: string
+	isCurrent: boolean
+	/** The link matches the URL: the router's `active` and `data-status`. */
+	isLinkActive: boolean
+	/** Handles a plain click in place of the router; the href still serves new tabs. */
+	onClick: M
+}>
+
+/**
+ * A page's tabs as a bled, ruled `<nav>` of route links (Effect UI), as `page/kit/underline-tabs`'
+ * `underlineTabStrip` with `navigation`: the current tab `aria-current="page"`.
+ */
+export const UnderlineTabNav = <M>(h: Html.H<M>, label: string, tabs: ReadonlyArray<UnderlineTab<M>>) =>
+	h.nav
+		.attrs({
+			"aria-label": label,
+			class: cn(
+				"flex items-center gap-6 overflow-x-auto overflow-y-hidden",
+				"border-b",
+				"-mx-4 -mb-4 px-4",
+			),
+		})
+		.children(
+			Arr.map(tabs, (tab) =>
+				h.a
+					.key(tab.key)
+					.attrs({
+						"aria-current": tab.isCurrent ? "page" : undefined,
+						class: cn(underlineTabClass(tab.isCurrent), tab.isLinkActive && "active"),
+						"data-status": tab.isLinkActive ? "active" : undefined,
+						href: tab.href,
+					})
+					.on("click", tab.onClick, { preventDefault: true })
+					.children(TabLabel(h, tab.label)),
+			),
+		)

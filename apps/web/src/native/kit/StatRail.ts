@@ -170,3 +170,9 @@ export const StatRailItemSkeleton = <M>(h: Html.H<M>, className?: string) =>
 				.children(Skeleton(h, { className: "h-7 w-20" }), Skeleton(h, { className: "h-7 w-24" })),
 			Skeleton(h, { className: "mt-3 h-3 w-28" }),
 		)
+
+/** `count` skeleton tiles in a busy rail, as `page/kit/stat-rail`'s `statRailLoading`. */
+export const StatRailLoading = <M>(h: Html.H<M>, count = 4, columns?: StatRailColumns, className?: string) =>
+	StatRail(h, { columns, className, isBusy: true }).children(
+		Array.from({ length: count }, () => StatRailItemSkeleton(h)),
+	)

@@ -1,0 +1,567 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * The service page's Model (what the user did), its read inputs, and `Detail`: the props, the Model
+ * and the query results as one value the views read, the way the Foldkit page's Model held them.
+ */
+import type { V2UptimeMonitor } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
+import { parseWarehouseDateTime } from "@maple/query-engine"
+import { presetLabel } from "@maple/ui/lib/time-preset"
+import * as Chart from "@maple/views/charts/chart"
+import type { ThemeColors } from "@maple/views/charts/theme-colors"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { FrameScope } from "@maple/views/kit/profiles/ProfileFlamegraph"
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { AsyncData } from "foldkit"
+import { buildServiceOpenIssuesQuery } from "../../../data/error-issues"
+import type { TimeWindow } from "../../../data/time-range"
+import type { CommitDetail, CommitFailure } from "../../../page/kit/commit-card"
+import { isResolvableSha } from "../../../page/kit/commit-card"
+import { commitMarkers, markerShas } from "../../../page/kit/service-metrics/markers"
+import type { CommitData, DetailPoint } from "../../../page/kit/service-metrics/points"
+import { mergeExactThroughput } from "@maple/web-data/warehouse/custom-charts"
+import { latestRelease, type ServiceSourceMaps } from "../../../page/kit/source-maps"
+import { SortState } from "../../../page/kit/table-sort"
+import { AppRoute, hrefOf } from "../../../route"
+import { ServiceSearch } from "../../../route/search"
+import { nativePageProps } from "../../context"
+import type { DetailInput, UptimeRead } from "../../queries/service-detail"
+import { asData } from "../overview/derive"
+import type {
+	ApiBucket,
+	ApiOverview,
+	DependencyBundle,
+	Endpoint,
+	EndpointDetail,
+	Issue,
+	Operation,
+	OverviewData,
+	RefinementPoint,
+	ServiceDeploys,
+	ServiceProfile,
+	StatusRow,
+	Usage,
+	Workload,
+} from "./data"
+import {
+	apiBucketSeconds,
+	DEFAULT_PRESET,
+	environmentsOf,
+	ISSUES_DETAIL_LIMIT_MS,
+	OPERATIONS_LIMIT,
+	operationsBucketSeconds,
+	previousWindow,
+	type ServiceTab,
+	singleDeploymentEnv,
+	tabOf,
+	windowSeconds,
+} from "./derive"
+import { matchesFilter, ENDPOINT_FILTERS } from "./derive-api"
+import { type DeployCheck, deployChecksOf, isOpenDeploy, railOrder } from "./derive-deploys"
+import { initialSort, operationTraceSearch, TRACE_DETAIL_LIMIT_SECONDS } from "./derive-tables"
+import type { EndpointGroup } from "./endpoint-grouping"
+import { groupsOf, visibleEndpoints } from "./endpoint-rows"
+import { ENDPOINTS_LIMIT } from "./service-endpoints"
+import type { ServiceRuntime } from "../../../page/kit/service-runtimes"
+
+export type Search = typeof ServiceSearch.Type
+
+export const ServiceDetailProps = nativePageProps({ serviceName: Schema.String, search: ServiceSearch })
+export type ServiceDetailProps = typeof ServiceDetailProps.Type
+
+export const ServiceDetailModel = Schema.Struct({
+	/** Reloads so far (non-zero stops snapping) and the spinner. */
+	refreshVersion: Schema.Number,
+	isReloading: Schema.Boolean,
+	/** The recent deploys panel's "Show all" toggle. */
+	isDeploysExpanded: Schema.Boolean,
+	/** Each tab table's sort. */
+	sorts: Schema.Struct({ operations: SortState, endpoints: SortState, dependencies: SortState }),
+	/** The API tab's collapsed groups ("unrouted", "probes") the user opened. */
+	expandedEndpointGroups: Schema.Array(Schema.String),
+	endpointFilter: Schema.Literals(ENDPOINT_FILTERS),
+	endpointQuery: Schema.String,
+	/** One chart Model per chart on the page, by id. */
+	charts: Schema.Record(Schema.String, Chart.Model),
+	/** The Profiles tab's frames: all of them, or the service's own code. */
+	profileScope: FrameScope,
+})
+export type ServiceDetailModel = typeof ServiceDetailModel.Type
+
+export const initialModel: ServiceDetailModel = {
+	refreshVersion: 0,
+	isReloading: false,
+	isDeploysExpanded: false,
+	sorts: {
+		operations: initialSort("operations"),
+		endpoints: initialSort("endpoints"),
+		dependencies: initialSort("dependencies"),
+	},
+	expandedEndpointGroups: [],
+	endpointFilter: "all",
+	endpointQuery: "",
+	charts: {},
+	profileScope: "all",
+}
+
+export const DEPLOYS_RAIL = 8
+export const DEPLOYS_EXPANDED = 50
+
+// READ INPUTS
+
+type Context = ServiceDetailProps["context"]
+
+/** `environments` stays `undefined` for every environment; keys and payloads drop it like a missing field. */
+export const detailInput = (serviceName: string, search: Search, window: TimeWindow): DetailInput => ({
+	serviceName,
+	startTime: window.startTime,
+	endTime: window.endTime,
+	environments: environmentsOf(search),
+})
+
+export const operationsInput = (serviceName: string, search: Search, window: TimeWindow) => ({
+	...detailInput(serviceName, search, window),
+	bucketSeconds: operationsBucketSeconds(window),
+	limit: OPERATIONS_LIMIT,
+})
+
+export const dependenciesInput = (serviceName: string, search: Search, window: TimeWindow) => ({
+	serviceName,
+	startTime: window.startTime,
+	endTime: window.endTime,
+	deploymentEnv: singleDeploymentEnv(environmentsOf(search)),
+})
+
+/** The Profiles tab reads one environment at most; the request's optional key is left out otherwise. */
+export const profileInput = (serviceName: string, search: Search, window: TimeWindow) => {
+	const deploymentEnv = singleDeploymentEnv(environmentsOf(search))
+	return {
+		serviceName,
+		startTime: window.startTime,
+		endTime: window.endTime,
+		...(deploymentEnv !== undefined && { deploymentEnv }),
+	}
+}
+
+/** The errors panel's query: one selected environment scopes it to the window, capped at 90 days. */
+export const issuesQuery = (serviceName: string, search: Search, window: TimeWindow) => {
+	const environments = environmentsOf(search)
+	const environment = environments?.length === 1 ? environments[0] : undefined
+	const endMs = parseWarehouseDateTime(window.endTime)
+	const isLimited = endMs - parseWarehouseDateTime(window.startTime) > ISSUES_DETAIL_LIMIT_MS
+	return buildServiceOpenIssuesQuery(serviceName, {
+		...(environment !== undefined && { environment }),
+		startTime: isLimited ? new Date(endMs - ISSUES_DETAIL_LIMIT_MS).toISOString() : window.startTime,
+		endTime: window.endTime,
+	})
+}
+
+export const usageInput = (serviceName: string, window: TimeWindow) => ({
+	service: serviceName,
+	...window,
+	...previousWindow(window),
+})
+
+export const workloadsInput = (serviceName: string, window: TimeWindow) => ({
+	services: [serviceName],
+	...window,
+})
+
+export const endpointsInput = (serviceName: string, search: Search, window: TimeWindow) => ({
+	...detailInput(serviceName, search, window),
+	limit: ENDPOINTS_LIMIT,
+})
+
+export const apiOverviewInput = (serviceName: string, search: Search, window: TimeWindow) => ({
+	...detailInput(serviceName, search, window),
+	...previousWindow(window),
+	bucketSeconds: apiBucketSeconds(window),
+})
+
+/** Sampling is on in the loaded overview: the refinement then reads the exact volume. */
+export const samplingActive = (overview: AsyncData.AsyncData<OverviewData, LoadFailure>): boolean =>
+	Option.match(AsyncData.getData(overview), {
+		onNone: () => false,
+		onSome: (data) => Arr.some(data.points, (point) => point.hasSampling),
+	})
+
+/** Row sparklines for the busiest endpoints; the read takes at most 50 names. */
+const SPARKLINE_ENDPOINTS = 50
+
+/** Groups the probes and unrouted paths fold into; their rows stay hidden until opened. */
+export const isCollapsedKind = (kind: string) => kind === "probes" || kind === "unrouted"
+
+/** The busiest endpoints the table can show, sorted so the key is stable. */
+export const seriesSpanNames = (endpoints: ReadonlyArray<Endpoint>, sort: SortState): ReadonlyArray<string> =>
+	Arr.sort(
+		Arr.map(
+			Arr.sort(
+				Arr.flatMap(
+					Arr.filter(groupsOf(endpoints, sort), (group) => !isCollapsedKind(group.kind)),
+					(group: EndpointGroup<Endpoint>) => group.endpoints,
+				),
+				Order.flip(Order.mapInput(Order.Number, (endpoint: Endpoint) => endpoint.estimatedSpanCount)),
+			).slice(0, SPARKLINE_ENDPOINTS),
+			(endpoint) => endpoint.spanName,
+		),
+		Order.String,
+	)
+
+// THE VIEW'S STATE
+
+type Data<A> = AsyncData.AsyncData<A, LoadFailure>
+
+/** What every view of the page reads, as the Foldkit page's Model held it. */
+export type Detail = Readonly<{
+	serviceName: string
+	search: Search
+	context: Context
+	tab: ServiceTab
+	nowMs: number | null
+	window: TimeWindow | null
+	overview: Data<OverviewData>
+	refinement: Data<ReadonlyArray<RefinementPoint>>
+	operations: Data<ReadonlyArray<Operation>>
+	endpoints: Data<ReadonlyArray<Endpoint>>
+	apiOverview: Data<ApiOverview>
+	endpointSeries: Data<ReadonlyArray<ApiBucket>>
+	statusBreakdown: Data<ReadonlyArray<StatusRow>>
+	issues: Data<ReadonlyArray<Issue>>
+	deploys: Data<ServiceDeploys>
+	usage: Data<Usage>
+	uptimeMonitors: Data<ReadonlyArray<V2UptimeMonitor>>
+	canCreateUptimeMonitors: boolean
+	sourceMaps: Data<ServiceSourceMaps>
+	workloads: Data<ReadonlyArray<Workload>>
+	runtimes: Data<ReadonlyArray<ServiceRuntime>>
+	dependencies: Data<DependencyBundle>
+	profile: Data<ServiceProfile>
+	/** The deploy drawer's operations either side of the deploy, and the commit's other deploys. */
+	deployBefore: Data<ReadonlyArray<Operation>>
+	deployAfter: Data<ReadonlyArray<Operation>>
+	shipped: Data<ServiceDeploys>
+	/** The endpoint drawer's details by span name (the peeked row and its neighbours, warmed). */
+	endpointDetails: Readonly<Record<string, Data<EndpointDetail>>>
+	/** The peeked endpoint's buckets when the tab's series read leaves it out. */
+	peekSeries: Data<ReadonlyArray<ApiBucket>>
+	/** Commits by sha, shared by the deploy rows, the callout and the marker labels. */
+	commits: Readonly<Record<string, CommitData>>
+	isDeploysExpanded: boolean
+	sorts: ServiceDetailModel["sorts"]
+	expandedEndpointGroups: ReadonlyArray<string>
+	endpointFilter: ServiceDetailModel["endpointFilter"]
+	endpointQuery: string
+	charts: Readonly<Record<string, Chart.Model>>
+	themeColors: ThemeColors | null
+	isChartRuntimeReady: boolean
+	isReloading: boolean
+	profileScope: FrameScope
+}>
+
+type Result<A, E = LoadFailure> = AsyncResult.AsyncResult<A, E>
+
+/** One commit lookup of the `queryMany` entry, as `h.queries` opens it. */
+export type CommitEntry = Readonly<{
+	args: { readonly sha: string }
+	result: Result<CommitDetail, CommitFailure>
+}>
+
+/** One endpoint detail of the `queryMany` entry. */
+export type EndpointDetailEntry = Readonly<{
+	args: { readonly input: { readonly spanName: string } }
+	result: Result<EndpointDetail>
+}>
+
+/** The query results `Detail` derives from. */
+export type DetailQueries = Readonly<{
+	window: Result<Readonly<{ window: TimeWindow; nowMs: number }>, never>
+	overview: Result<OverviewData>
+	refinement: Result<ReadonlyArray<RefinementPoint>>
+	operations: Result<ReadonlyArray<Operation>>
+	endpoints: Result<ReadonlyArray<Endpoint>>
+	apiOverview: Result<ApiOverview>
+	endpointSeries: Result<ReadonlyArray<ApiBucket>>
+	statusBreakdown: Result<ReadonlyArray<StatusRow>>
+	issues: Result<ReadonlyArray<Issue>>
+	deploys: Result<ServiceDeploys>
+	usage: Result<Usage>
+	uptime: Result<UptimeRead>
+	sourceMaps: Result<ServiceSourceMaps>
+	workloads: Result<ReadonlyArray<Workload>>
+	runtimes: Result<ReadonlyArray<ServiceRuntime>>
+	dependencies: Result<DependencyBundle>
+	profile: Result<ServiceProfile>
+	deployBefore: Result<ReadonlyArray<Operation>>
+	deployAfter: Result<ReadonlyArray<Operation>>
+	shipped: Result<ServiceDeploys>
+	endpointDetails: ReadonlyArray<EndpointDetailEntry>
+	peekSeries: Result<ReadonlyArray<ApiBucket>>
+	commits: ReadonlyArray<CommitEntry>
+	chartRuntime: Result<unknown>
+	themeColors: Result<ThemeColors, never>
+}>
+
+/** A commit lookup as the deploy rows read it: loading until it answers, its failure by tag. */
+const commitData = (result: Result<CommitDetail, CommitFailure>): CommitData =>
+	AsyncResult.matchWithError(result, {
+		onInitial: (): CommitData => AsyncData.Loading(),
+		onError: (error): CommitData => AsyncData.Failure({ error }),
+		onDefect: (): CommitData => AsyncData.Failure({ error: { tag: "" } }),
+		onSuccess: ({ value }): CommitData => AsyncData.Success({ data: value }),
+	})
+
+export const windowOf = (queries: Pick<DetailQueries, "window">) =>
+	AsyncResult.isSuccess(queries.window) ? queries.window.value : null
+
+export const detailOf = (
+	props: ServiceDetailProps,
+	model: ServiceDetailModel,
+	queries: DetailQueries,
+): Detail => {
+	const resolved = windowOf(queries)
+	const uptime = asData(queries.uptime)
+	return {
+		serviceName: props.serviceName,
+		search: props.search,
+		context: props.context,
+		tab: tabOf(props.search, props.context),
+		nowMs: resolved?.nowMs ?? null,
+		window: resolved?.window ?? null,
+		overview: asData(queries.overview),
+		refinement: asData(queries.refinement),
+		operations: asData(queries.operations),
+		endpoints: asData(queries.endpoints),
+		apiOverview: asData(queries.apiOverview),
+		endpointSeries: asData(queries.endpointSeries),
+		statusBreakdown: asData(queries.statusBreakdown),
+		issues: asData(queries.issues),
+		deploys: asData(queries.deploys),
+		usage: asData(queries.usage),
+		uptimeMonitors: AsyncData.map(uptime, (read) => read.monitors),
+		canCreateUptimeMonitors: Option.match(AsyncData.getData(uptime), {
+			onNone: () => false,
+			onSome: (read) => Policy.can(read.grants, "uptime_monitors:manage"),
+		}),
+		sourceMaps: asData(queries.sourceMaps),
+		workloads: asData(queries.workloads),
+		runtimes: asData(queries.runtimes),
+		dependencies: asData(queries.dependencies),
+		profile: asData(queries.profile),
+		deployBefore: asData(queries.deployBefore),
+		deployAfter: asData(queries.deployAfter),
+		shipped: asData(queries.shipped),
+		endpointDetails: Rec.fromEntries(
+			Arr.map(queries.endpointDetails, (entry) => [entry.args.input.spanName, asData(entry.result)]),
+		),
+		peekSeries: asData(queries.peekSeries),
+		commits: Rec.fromEntries(
+			Arr.map(queries.commits, (entry) => [entry.args.sha, commitData(entry.result)]),
+		),
+		isDeploysExpanded: model.isDeploysExpanded,
+		sorts: model.sorts,
+		expandedEndpointGroups: model.expandedEndpointGroups,
+		endpointFilter: model.endpointFilter,
+		endpointQuery: model.endpointQuery,
+		charts: model.charts,
+		themeColors: AsyncResult.isSuccess(queries.themeColors) ? queries.themeColors.value : null,
+		isChartRuntimeReady: AsyncResult.isSuccess(queries.chartRuntime),
+		isReloading: model.isReloading,
+		profileScope: model.profileScope,
+	}
+}
+
+/** Every sha the Overview resolves: the marker labels, the deploy rows on screen and the source maps' release. */
+export const overviewShas = (
+	detail: Pick<Detail, "overview" | "nowMs" | "window" | "deploys" | "sourceMaps" | "isDeploysExpanded">,
+): ReadonlyArray<string> => {
+	const markers = Option.match(AsyncData.getData(detail.overview), {
+		onNone: () => [],
+		onSome: (overview) =>
+			markerShas(
+				commitMarkers(
+					overview.releases,
+					Arr.map(overview.points, (point) => point.bucket),
+					{},
+				),
+			),
+	})
+	const rows = Arr.map(
+		railOrder(deployChecksOf(detail)).slice(
+			0,
+			detail.isDeploysExpanded ? DEPLOYS_EXPANDED : DEPLOYS_RAIL,
+		),
+		(check) => check.sha,
+	)
+	const release = Option.match(AsyncData.getData(detail.sourceMaps), {
+		onNone: () => undefined,
+		onSome: (page) => latestRelease(page.maps)?.version,
+	})
+	const uploaded = release === undefined || release === null ? [] : [release]
+	return [...new Set([...markers, ...Arr.filter([...rows, ...uploaded], isResolvableSha)])]
+}
+
+// THE TABLE AND THE DRAWERS
+
+/** The table's rows in screen order: the filter, the search and the sort applied. */
+export const tableRows = (
+	detail: Pick<Detail, "endpoints" | "endpointFilter" | "endpointQuery" | "sorts">,
+	expanded: ReadonlyArray<string>,
+): ReadonlyArray<Endpoint> =>
+	visibleEndpoints(
+		groupsOf(
+			Arr.filter(
+				AsyncData.getOrElse(detail.endpoints, () => []),
+				(endpoint) => matchesFilter(endpoint, detail.endpointFilter, detail.endpointQuery),
+			),
+			detail.sorts.endpoints,
+		),
+		expanded,
+	)
+
+/** The peeked endpoint, where it sits in the table and the rows a step lands on. */
+export type Peek = Readonly<{
+	endpoint: Endpoint
+	index: number
+	count: number
+	neighbors: ReadonlyArray<Endpoint>
+}>
+
+/** The peek over the table's visible rows; a span name no row matches means the drawer is closed. */
+export const resolvePeek = (rows: ReadonlyArray<Endpoint>, spanName: string | undefined): Peek | null => {
+	if (spanName === undefined) return null
+	return Option.getOrNull(
+		Option.flatMap(
+			Arr.findFirstIndex(rows, (row) => row.spanName === spanName),
+			(index) =>
+				Option.map(Option.fromUndefinedOr(rows[index]), (endpoint) => ({
+					endpoint,
+					index,
+					count: rows.length,
+					neighbors: Arr.filter([rows[index - 1], rows[index + 1]], (row) => row !== undefined),
+				})),
+		),
+	)
+}
+
+/** The drawer's endpoint on the API tab, `null` elsewhere or when no row matches. */
+export const peekOf = (detail: Detail): Peek | null =>
+	detail.tab === "api"
+		? resolvePeek(tableRows(detail, detail.expandedEndpointGroups), detail.search.endpoint)
+		: null
+
+/**
+ * What the URL's endpoint needs once the endpoints settled: its collapsed group opened, or (gone from
+ * the window, hidden by the filter) to leave the URL so it cannot reopen on its own later.
+ */
+export const peekReconcile = (
+	detail: Detail,
+): Readonly<{ _tag: "Open"; kind: string }> | Readonly<{ _tag: "Clear" }> | null => {
+	const spanName = detail.search.endpoint
+	if (spanName === undefined || detail.tab !== "api" || !AsyncData.isSuccess(detail.endpoints)) return null
+	if (Arr.some(tableRows(detail, detail.expandedEndpointGroups), (row) => row.spanName === spanName))
+		return null
+	const group = Option.getOrUndefined(
+		Arr.findFirst(
+			groupsOf(detail.endpoints.data, detail.sorts.endpoints),
+			(candidate) =>
+				isCollapsedKind(candidate.kind) &&
+				Arr.some(candidate.endpoints, (row) => row.spanName === spanName),
+		),
+	)
+	return group === undefined || detail.expandedEndpointGroups.includes(group.kind)
+		? { _tag: "Clear" }
+		: { _tag: "Open", kind: group.kind }
+}
+
+/** The open deploy: the newest check of `?deploy=`'s commit, on the Overview only. */
+export const deployPeekOf = (detail: Detail): DeployCheck | null =>
+	detail.tab !== "overview" || detail.search.deploy === undefined
+		? null
+		: Option.getOrNull(
+				Arr.findFirst(deployChecksOf(detail), (check) => isOpenDeploy(detail.search, check)),
+			)
+
+/** A `?deploy=` the loaded deploys no longer hold. */
+export const isDeployStale = (detail: Detail): boolean =>
+	deployPeekOf(detail) === null &&
+	detail.search.deploy !== undefined &&
+	detail.tab === "overview" &&
+	AsyncData.isSuccess(detail.deploys)
+
+// URLS
+
+export const searchHref = (serviceName: string, search: Search) =>
+	hrefOf(AppRoute.Service({ serviceName, search }))
+
+/** Overview leaves the URL, and the drawers close. */
+export const tabSearch = (search: Search, tab: ServiceTab): Search => ({
+	...search,
+	endpoint: undefined,
+	deploy: undefined,
+	deployEnv: undefined,
+	tab: tab === "overview" ? undefined : tab,
+})
+
+/** A drill-down's window: the raw URL window, or its last 30 days when it is longer. */
+const traceWindow = (search: Search, window: TimeWindow | null) =>
+	window !== null && windowSeconds(window) > TRACE_DETAIL_LIMIT_SECONDS
+		? {
+				startTime: new Date(
+					parseWarehouseDateTime(window.endTime) - TRACE_DETAIL_LIMIT_SECONDS * 1000,
+				).toISOString(),
+				endTime: window.endTime,
+				timePreset: undefined,
+			}
+		: { startTime: search.startTime, endTime: search.endTime, timePreset: search.timePreset }
+
+/** The trace search a click on an operation or endpoint row opens. */
+export const traceSearch = (
+	serviceName: string,
+	search: Search,
+	window: TimeWindow | null,
+	spanName: string,
+) =>
+	operationTraceSearch({
+		serviceName,
+		spanName,
+		environments: environmentsOf(search),
+		...traceWindow(search, window),
+	})
+
+/** A Dependencies row's /traces search: the service's spans to that target. */
+export const dependencyTracesHref = (
+	serviceName: string,
+	search: Search,
+	window: TimeWindow | null,
+	whereClause: string,
+) =>
+	hrefOf(
+		AppRoute.Traces({ search: { services: [serviceName], whereClause, ...traceWindow(search, window) } }),
+	)
+
+/** "ingest · production · last 12 hours": what the drawer's numbers are scoped to. */
+export const scopeLabel = (serviceName: string, search: Search): string => {
+	const environments = environmentsOf(search)
+	const environment = environments === undefined ? "all environments" : Arr.join(environments, ", ")
+	const preset = search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined)
+	const range = preset === undefined ? "custom range" : Str.toLowerCase(presetLabel(preset))
+	return Arr.join([serviceName, environment, range], " · ")
+}
+
+/** The resolved window in epoch ms; before the clock is read, an empty one. */
+export const windowMs = (window: TimeWindow | null) =>
+	window === null
+		? { startMs: 0, endMs: 0 }
+		: { startMs: parseWarehouseDateTime(window.startTime), endMs: parseWarehouseDateTime(window.endTime) }
+
+/** The overview series with the exact pre-sampling volume merged by bucket (`mergeExactThroughput`). */
+export const mergedPoints = (detail: Pick<Detail, "overview" | "refinement">): ReadonlyArray<DetailPoint> => {
+	const base = AsyncData.getOrElse(
+		AsyncData.map(detail.overview, (data) => data.points),
+		() => [],
+	)
+	const exact = AsyncData.getOrElse(detail.refinement, () => [])
+	return mergeExactThroughput(base, new Map(Arr.map(exact, (point) => [point.bucket, point.throughput])))
+}

@@ -2,9 +2,9 @@ import { ServiceName } from "@maple/domain/http"
 import { V2SourceMap } from "@maple/domain/http/v2"
 import { Array as Arr, Order, Schema } from "effect"
 import type { ServiceRuntime } from "../page/kit/service-runtimes"
-import type { Issue, Usage, Workload } from "../page/services/detail/model"
-import type { ServiceDeploys } from "../page/services/detail/model-deploys"
-import type { DependencyBundle, Operation } from "../page/services/detail/model-tabs"
+import type { Issue, Usage, Workload } from "../native/pages/service-detail/data"
+import type { ServiceDeploys } from "../native/pages/service-detail/data"
+import type { DependencyBundle, Operation } from "../native/pages/service-detail/data"
 import { type Commit, type DetailPoint, type Release } from "../page/kit/service-metrics/points"
 
 // `/lab/service-runtimes`: one hour of `fleet-api`, a Go API on Google Cloud Run behind
