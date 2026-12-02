@@ -60,6 +60,7 @@ import {
 	DetailHeader,
 } from "./detail/detail-page"
 import { providerCardLayers } from "./detail/provider-cards"
+import { cloudflareDisconnectKey } from "./providers/cloudflare-header"
 
 export const IntegrationsHubProps = nativePageProps({ search: IntegrationsSearch })
 
@@ -203,7 +204,12 @@ export const integrationsHubImpl: Parameters<typeof IntegrationsHubDef.make>[0] 
 		ClickedDisconnect: ($) => $.evolve(Flow.clickedDisconnect($.model).state),
 		ClosedDisconnect: ($) => $.evolve(Flow.closedDisconnect($.model).state),
 		ConfirmedDisconnect: ($) => {
-			const step = Flow.confirmedDisconnect($.model, integrationOfSearch($.props.search.integration))
+			const integration = integrationOfSearch($.props.search.integration)
+			const key =
+				integration === "cloudflare"
+					? cloudflareDisconnectKey(keyedOf($.queries.cloudflare))
+					: integration
+			const step = Flow.confirmedDisconnect($.model, key)
 			return $.evolve(step.state).run(...commandsOf(step.effects))
 		},
 		CompletedDisconnect: ($, { integration, failure }) => {

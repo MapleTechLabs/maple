@@ -18,7 +18,7 @@ import { ConnectWindow, type PopupEvent } from "./connect-window"
 import { CompleteOAuthReturn, DisconnectIntegration, TrackIntegration } from "./detail-commands"
 import { ConnectButton, IntegrationHeader } from "./IntegrationHeader"
 import { ProviderCardEvents, type ProviderCardEvent } from "./provider-card"
-import { mountProviderCard } from "./provider-cards"
+import { headerActionsOf, mountProviderCard } from "./provider-cards"
 
 type PageMsg = IntegrationsHubMessage
 type PageStream = Stream.Stream<PageMsg, never, ConnectWindow>
@@ -167,6 +167,20 @@ export const DetailHeader = (h: Html.H<Msg>, inputs: DetailInputs) =>
 				isStarting: inputs.state.connect.isStarting,
 				onConnect: Msg.ClickedConnect(),
 			}),
+			actions: Option.match(
+				headerActionsOf(h, inputs.entry.id, {
+					statuses: inputs.statuses,
+					isStarting: inputs.state.connect.isStarting,
+					onConnect: Msg.ClickedConnect(),
+					onDisconnect: Msg.ClickedDisconnect(),
+					disconnect: {
+						...inputs.state.disconnect,
+						onClose: Msg.ClosedDisconnect(),
+						onConfirm: Msg.ConfirmedDisconnect(),
+					},
+				}),
+				{ onNone: () => undefined, onSome: (actions) => [actions] },
+			),
 		},
 	)
 

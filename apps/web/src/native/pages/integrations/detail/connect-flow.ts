@@ -291,8 +291,11 @@ export const clickedDisconnect = (state: DetailState): DetailStep =>
 export const closedDisconnect = (state: DetailState): DetailStep =>
 	none(state.disconnect.isPending ? state : withDisconnect(state, { open: false }))
 
-/** The dialog stays open, its confirm pending, until `completedDisconnect` closes it. */
-export const confirmedDisconnect = (state: DetailState, integration: IntegrationId | null): DetailStep =>
+/**
+ * The dialog stays open, its confirm pending, until `completedDisconnect` closes it. `integration`
+ * is the `DISCONNECTS` key (`cloudflare-multi` for every Cloudflare account at once).
+ */
+export const confirmedDisconnect = (state: DetailState, integration: string | null): DetailStep =>
 	integration === null || state.disconnect.isPending
 		? none(state)
 		: {

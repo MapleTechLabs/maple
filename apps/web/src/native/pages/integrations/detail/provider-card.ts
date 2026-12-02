@@ -10,6 +10,7 @@ import type { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
 import { StatusName } from "../../../../page/integrations/message"
+import type { Statuses } from "../../../../page/integrations/model"
 import type { DisconnectState } from "./IntegrationCard"
 
 export const ProviderCardProps = Schema.Struct({
@@ -74,3 +75,12 @@ export type ProviderCardMount<R> = <M>(
 	props: ProviderCardProps,
 	onEvent: (event: ProviderCardEvent) => M,
 ) => View.Content<M, R>
+
+/** What a provider's header actions read: the page's statuses, the connect start and the shared disconnect. */
+export type HeaderActionsInputs<M> = Readonly<{
+	statuses: Statuses
+	isStarting: boolean
+	onConnect: M
+	onDisconnect: M
+	disconnect: DisconnectState<M>
+}>
