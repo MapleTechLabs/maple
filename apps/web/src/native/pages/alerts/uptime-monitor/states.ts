@@ -74,6 +74,49 @@ export const withCertificate = (days: number): UptimeMonitor => {
 	return httpMonitor({ state: { ...monitor.state, last_check: { ...last, certificate } } })
 }
 
+const DAY_MS = 86_400_000
+
+/** A nightly export's heartbeat: a cron at 02:00 UTC, its last 14 pings landing 3 to 14 minutes after. */
+export const nightlyHeartbeat = (): UptimeMonitor => {
+	const today = NOW - (NOW % DAY_MS)
+	const pings = Array.from({ length: 14 }, (_, index) => ({
+		at: new Date(
+			today - (13 - index) * DAY_MS + 2 * 3_600_000 + (3 + ((index * 7) % 12)) * 60_000 + 18_000,
+		).toISOString(),
+		ok: true,
+		duration_ms: null,
+	}))
+	const lastPing = pings[pings.length - 1]?.at ?? new Date(NOW).toISOString()
+	const since = new Date(NOW - 21 * DAY_MS).toISOString()
+	return {
+		...heartbeatMonitor(),
+		config: {
+			type: "heartbeat",
+			schedule: { type: "cron", expression: "0 2 * * *", timezone: "UTC" },
+			grace_seconds: 1800,
+		},
+		heartbeat_url: "https://api.maple.dev/hb/hb7Qm2xKp9VtR4cWn8LdZs3F",
+		destination_ids: [],
+		state: {
+			status: "up",
+			consecutive_failures: 0,
+			status_changed_at: since,
+			last_check: {
+				at: lastPing,
+				ok: true,
+				status_code: null,
+				duration_ms: null,
+				error: null,
+				trace_id: null,
+			},
+			recent: pings,
+			last_ping_at: lastPing,
+		},
+		created_at: since,
+		updated_at: since,
+	}
+}
+
 /** The down monitor's open outage incident, on its own rule. */
 export const OUTAGE = incidentRow({ signal_type: "uptime", rule_id: MONITOR_RULE, group_key: "__total__" })
 
@@ -130,6 +173,7 @@ export const UPTIME_STATES: ReadonlyArray<readonly [string, UptimeAnswers]> = [
 	["down", base(downMonitor(), { incidents: [OUTAGE] })],
 	["paused", base(pausedMonitor())],
 	["heartbeat", base(heartbeatMonitor(), { stats: undefined })],
+	["heartbeat-nightly", base(nightlyHeartbeat(), { stats: undefined })],
 	["tcp", base(TCP)],
 	["certificate-expiring", base(withCertificate(9))],
 	["member", base(httpMonitor(), { grants: MEMBER })],
