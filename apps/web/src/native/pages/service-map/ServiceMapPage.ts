@@ -4,15 +4,13 @@
 import { Component, Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as Policy from "@maple/domain/policy"
-import * as Chart from "@maple/views/charts/chart"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { ServiceMapSearch } from "../../../route/search"
-import { appRequestsLayer, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { nativePageProps } from "../../context"
-import { rejectedRangeTitle } from "../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
 	GetPlanetScaleBranchStats,
@@ -45,21 +43,7 @@ import {
 	ServiceMapMessage as Msg,
 } from "./messages"
 import { dbSummaryInput, heldOf, inputsOf, selectedDatabase, sourceKeyOf, windowsOf } from "./reads"
-import {
-	init,
-	navigateTo,
-	readRoute,
-	readSource,
-	reload,
-	searchHref,
-	type Step,
-	type StepContext,
-	ServiceMapModel,
-	syncTiles,
-	withMapStep,
-	withScene3d,
-	withTiles,
-} from "./update"
+import { init, searchHref, type StepContext, ServiceMapModel, update } from "./update"
 import { ServiceMapView } from "./View"
 
 export const ServiceMapProps = nativePageProps({ search: ServiceMapSearch })
@@ -207,73 +191,10 @@ const contextOf = (props: ServiceMapProps): StepContext => ({
 
 export const ServiceMapPageNoDeps = ServiceMapDef.make({
 	init: ($) => $.set(init($.props.search)),
-	update: (($, message) => {
-		const context = contextOf($.props)
-		const apply = (result: Step) => {
-			const synced = syncTiles(result)
-			return $.set(synced.model).run(...synced.commands)
-		}
-		const model = $.model
-		return Msg.match(message, {
-			ReadRoute: ({ href }) => apply(readRoute(model, href, context)),
-			ReadSource: ({ source, stored }) => apply(readSource(model, source, stored, context)),
-			GotMapMessage: ({ message: inner }) =>
-				Option.match(model.map, {
-					onNone: () => model,
-					onSome: (map) => apply(withMapStep(model, ServiceMap.update(map, inner), context)),
-				}),
-			GotScene3dMessage: ({ message: inner }) => apply(withScene3d(model, inner, context)),
-			GotTilesMessage: ({ message: inner }) => apply(withTiles(model, inner, context)),
-			GotChartMessage: ({ chart, message: inner }) =>
-				$.evolve({
-					dbCharts: {
-						...model.dbCharts,
-						[chart]: Chart.update(model.dbCharts[chart], inner).model,
-					},
-				}),
-			// An answer for another org (the user switched while it was in flight) is dropped.
-			CompletedLoadWorld: ({ orgId, result }) =>
-				orgId === context.orgId
-					? apply(withScene3d(model, { _tag: "LoadedWorld", result }, context))
-					: model,
-			CompletedSaveWorld: ({ orgId, batch, result }) =>
-				orgId === context.orgId
-					? apply(withScene3d(model, { _tag: "SettledWorldOps", batch, result }, context))
-					: model,
-			ClickedReload: () => {
-				const next = reload(model)
-				return $.set(next.model)
-					.run(...next.commands)
-					.run(RefreshServiceMap.make({}))
-			},
-			CompletedReloadSpin: ({ version }) =>
-				version === model.refreshVersion ? $.evolve({ isReloading: false }) : model,
-			ClickedRetryFacets: () => $.run(RetryServiceMapFacets.make({})),
-			ClickedResetTimeRange: () =>
-				$.run(
-					navigateTo({
-						...$.props.search,
-						startTime: undefined,
-						endTime: undefined,
-						timePreset: DEFAULT_PRESET,
-					}),
-				),
-			PickedTimeRange: ({ patch }) => $.run(navigateTo({ ...$.props.search, ...patch })),
-			RejectedTimeRange: ({ maxRangeSeconds }) =>
-				$.run(
-					ShowToast.make({
-						type: "error",
-						title: rejectedRangeTitle(maxRangeSeconds),
-						description: "",
-					}),
-				),
-			// "All environments" stays in the URL as `__all__`, so it sticks.
-			PickedEnvironment: ({ value }) => $.run(navigateTo({ ...$.props.search, environment: value })),
-			ClickedView: ({ view }) => $.run(navigateTo({ ...$.props.search, view })),
-			PickedServiceTab: ({ value }) => $.evolve({ serviceTab: value }),
-			CompletedFocusPerspective: () => model,
-		})
-	}) satisfies Parameters<typeof ServiceMapDef.make>[0]["update"],
+	update: ($, message) => {
+		const next = update($.model, message, contextOf($.props))
+		return $.set(next.model).run(...next.commands)
+	},
 	subscriptions: ($) => {
 		const windows = windowsOf($.queries.windows)
 		const reads = $.queries

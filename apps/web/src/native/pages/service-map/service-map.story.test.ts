@@ -116,15 +116,14 @@ const WindowArgs = Schema.Struct({
 })
 const FacetsArgs = Schema.Struct({ refresh: Schema.Boolean })
 
+const NavigateArgs = Schema.Struct({ url: Schema.String, isReplace: Schema.Boolean })
+
 /** The navigations the page asked for, URLs decoded. */
 const navigations = (s: Steps) =>
 	Arr.flatMap(s.pending, (pending) => {
-		const args = pending.command.args
-		return pending.command.name === Navigate.key &&
-			typeof args === "object" &&
-			args !== null &&
-			"url" in args
-			? [{ ...args, url: decodeURIComponent(String(args.url)) }]
+		const decoded = Schema.decodeUnknownOption(NavigateArgs)(pending.command.args)
+		return pending.command.name === Navigate.key && Option.isSome(decoded)
+			? [{ ...decoded.value, url: decodeURIComponent(decoded.value.url) }]
 			: []
 	})
 

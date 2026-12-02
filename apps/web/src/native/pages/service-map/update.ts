@@ -12,12 +12,15 @@ import { Array as Arr, Option, Schema, String as Str } from "effect"
 import * as Scene3d from "../../../page/service-map/scene3d"
 import * as Tiles from "../../../page/service-map/tiles/update"
 import { AppRoute, hrefOf } from "../../../route"
-import { Navigate } from "../../app-requests"
-import { focusOf, type Search, withFocus } from "./derive"
+import { Navigate, ShowToast } from "../../app-requests"
+import { rejectedRangeTitle } from "../../kit/TimeRangePicker"
+import { DEFAULT_PRESET, focusOf, type Search, withFocus } from "./derive"
 import {
 	CompleteServiceMapReloadSpin,
 	LoadServiceMapWorld,
 	MapView,
+	RefreshServiceMap,
+	RetryServiceMapFacets,
 	SaveServiceMapStored,
 	SaveServiceMapWorld,
 	ServiceMapMessage as Msg,
@@ -60,6 +63,9 @@ export type ServiceMapCommand =
 	| ReturnType<typeof LoadServiceMapWorld.make>
 	| ReturnType<typeof SaveServiceMapWorld.make>
 	| ReturnType<typeof CompleteServiceMapReloadSpin.make>
+	| ReturnType<typeof RefreshServiceMap.make>
+	| ReturnType<typeof RetryServiceMapFacets.make>
+	| ReturnType<typeof ShowToast.make>
 
 export type Step = Readonly<{ model: Model; commands: ReadonlyArray<ServiceMapCommand> }>
 
@@ -227,3 +233,65 @@ export const reload = (model: Model): Step => {
 		CompleteServiceMapReloadSpin.make({ version: refreshVersion }),
 	])
 }
+
+/** Every message's step: what the component applies, and what the model tests drive. */
+export const update = (model: Model, message: Msg, context: StepContext): Step =>
+	syncTiles(
+		Msg.match(message, {
+			ReadRoute: ({ href }) => readRoute(model, href, context),
+			ReadSource: ({ source, stored }) => readSource(model, source, stored, context),
+			GotMapMessage: ({ message: inner }) =>
+				Option.match(model.map, {
+					onNone: () => step(model),
+					onSome: (map) => withMapStep(model, ServiceMap.update(map, inner), context),
+				}),
+			GotScene3dMessage: ({ message: inner }) => withScene3d(model, inner, context),
+			GotTilesMessage: ({ message: inner }) => withTiles(model, inner, context),
+			GotChartMessage: ({ chart, message: inner }) =>
+				step({
+					...model,
+					dbCharts: {
+						...model.dbCharts,
+						[chart]: Chart.update(model.dbCharts[chart], inner).model,
+					},
+				}),
+			// An answer for another org (the user switched while it was in flight) is dropped.
+			CompletedLoadWorld: ({ orgId, result }) =>
+				orgId === context.orgId
+					? withScene3d(model, Scene3d.Message.LoadedWorld({ result }), context)
+					: step(model),
+			CompletedSaveWorld: ({ orgId, batch, result }) =>
+				orgId === context.orgId
+					? withScene3d(model, Scene3d.Message.SettledWorldOps({ batch, result }), context)
+					: step(model),
+			ClickedReload: () =>
+				andThen(reload(model), (current) => step(current, [RefreshServiceMap.make({})])),
+			CompletedReloadSpin: ({ version }) =>
+				step(version === model.refreshVersion ? { ...model, isReloading: false } : model),
+			ClickedRetryFacets: () => step(model, [RetryServiceMapFacets.make({})]),
+			ClickedResetTimeRange: () =>
+				step(model, [
+					navigateTo({
+						...context.search,
+						startTime: undefined,
+						endTime: undefined,
+						timePreset: DEFAULT_PRESET,
+					}),
+				]),
+			PickedTimeRange: ({ patch }) => step(model, [navigateTo({ ...context.search, ...patch })]),
+			RejectedTimeRange: ({ maxRangeSeconds }) =>
+				step(model, [
+					ShowToast.make({
+						type: "error",
+						title: rejectedRangeTitle(maxRangeSeconds),
+						description: "",
+					}),
+				]),
+			// "All environments" stays in the URL as `__all__`, so it sticks.
+			PickedEnvironment: ({ value }) =>
+				step(model, [navigateTo({ ...context.search, environment: value })]),
+			ClickedView: ({ view }) => step(model, [navigateTo({ ...context.search, view })]),
+			PickedServiceTab: ({ value }) => step({ ...model, serviceTab: value }),
+			CompletedFocusPerspective: () => step(model),
+		}),
+	)
