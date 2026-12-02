@@ -5,7 +5,7 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { hoverCardContentStyles } from "../../ui/hover-card.styles"
-import { place } from "../../ui/logs/chip-card"
+import { place } from "../../ui/logs/chip-card-place"
 import type { LogChip } from "../../ui/logs/log-row-view"
 import { CHIP_FILTER_ACTION_CLASS } from "../../ui/logs/styles"
 import { CopyButtonView } from "../CopyButton"
@@ -14,7 +14,7 @@ import { Icon } from "../Icon"
 import { liftToTopLayer } from "../../ui/overlay/top-layer"
 import { styleText } from "../style-text"
 
-// The hover card a log's attribute chip opens (Effect UI), as `../../ui/logs/chip-card`: the full
+// The hover card a log's attribute chip opens (Effect UI): the full
 // value and filter actions. It stays where it is drawn and lifts into the top layer, kept under
 // its chip while anything scrolls.
 

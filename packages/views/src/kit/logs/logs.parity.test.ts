@@ -7,7 +7,7 @@ import { FIXTURE_LOG_LINKS, LOGS_TABLE_BENCH_ROWS } from "../../fixtures/logs-ta
 import { componentHtml, firstDifference } from "../../parity/render"
 import { logMessageOf } from "../../ui/logs/log-message"
 import { logTimeFormat, type LogRowView, toLogRowView } from "../../ui/logs/log-row-view"
-import { type ViewInputs } from "../../ui/logs/logs-stream-view"
+import { type ViewInputs } from "../../ui/logs/stream-layout"
 import { ChipCardView } from "./ChipCard"
 import { HighlightedText } from "./Highlight"
 import { CappedCode, LogMessageView, TruncationNote } from "./LogMessage"

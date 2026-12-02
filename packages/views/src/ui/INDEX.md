@@ -15,13 +15,10 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/attributes/attributes-panel.ts` `isOpen`, `copyStatusOf` (stateful: Model, init, update): The log attributes panel's state: the attribute search, which collapsibles (namespace groups, JSON values, "Maple internal") are open, and the status of the last copy.
 - `packages/views/src/ui/attributes/attributes-view.ts` `attributesSection`, `tableView`, `view`: The attributes table, the attribute and resource-attribute sections, and the log attributes panel.
 - `packages/views/src/ui/auto-retry-budget.ts` `delayFor`, `resume`, `probed`, `postponed`, `isExhausted`: The error state's auto-retry backoff, outside any one Mount.
-- `packages/views/src/ui/autocomplete.ts` `autocompleteField`, `view`: Base UI `Autocomplete` (`@maple/ui/autocomplete`) on the Combobox Submodel in "autocomplete" mode: `AutocompleteInput` (input group, start addon, `Input` control) and its popup.
 - `packages/views/src/ui/avatar-image.ts` `trackAvatarImageLoads`: An avatar drops its initials fallback once its image loads.
 - `packages/views/src/ui/avatar-tone.ts` `warmAvatarTone`: Warm tiles for initials avatars, near the primary orange, so an org or a user without an image gets the same colour wherever their avatar is drawn.
 - `packages/views/src/ui/bare-input.ts` `bareInput`: `BareInput`: a text input with no box of its own, for a field whose box is drawn around it (a tag editor's draft beside its chips).
 - `packages/views/src/ui/bordered-box.ts` `borderedBoxClass`, `borderedBox`: `BorderedBox`: a rounded bordered box around a list, table or band, without a panel's header or padding.
-- `packages/views/src/ui/breadcrumb.ts` `breadcrumb`, `breadcrumbList`, `breadcrumbItem`, `breadcrumbLink`, `breadcrumbPage`, `breadcrumbSeparator`, `breadcrumbEllipsis`: A breadcrumb trail: list, items, links, the current page, separators and an ellipsis.
-- `packages/views/src/ui/bubble.ts` `bubbleGroup`, `bubble`, `bubbleContent`: A chat bubble and its group.
 - `packages/views/src/ui/button.ts` `button`, `linkButton`: The Button: variant and size classes, attributes and a loading spinner.
 - `packages/views/src/ui/calendar-view.ts` `dayLabel`, `dayCellClass`, `view`: The single-date calendar's month grid.
 - `packages/views/src/ui/calendar.ts` `isoDay`, `moveFocus`, `gridWeeks`, `isInGrid`, `tabbableDay` (stateful: Model, init, update): A single-date month calendar as a Submodel: the focused day, the selected day and keyboard moves.
@@ -43,10 +40,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/combobox-view.ts` `dismissButton`, `inputAttributes`, `chipsInput`, `hiddenInput`, `listPopup`, `chipsView`, `inputField`, `view`: The combobox's DOM: its input or chip input, the popup list and the hidden form value.
 - `packages/views/src/ui/combobox.ts` `inputId`, `listId`, `itemId`, `filterItems`, `queryOf`, `visibleItems`, `pressesKeepFocus`, `focusLeaves`, `escapeContainedIn`, `escapeContained` (stateful: Model, init, update): Base UI `Combobox` (multiple, with chips) and `Autocomplete` (`@maple/ui/combobox`, `@maple/ui/autocomplete`): an input that filters a listbox.
 - `packages/views/src/ui/command-motion.ts` `trackCommandMotion`: The command list's motion, written onto the mounted elements: one highlight pill that slides to the highlighted option (`command-motion.css` draws it), and the list easing to it...
-- `packages/views/src/ui/command.ts` `commandInput`, `commandItem`, `commandList`, `commandGroup`, `commandFooter`, `commandHints`, `commandHiddenInput`, `commandOption`, `commandListbox`, `commandEmpty`: `@maple/ui/command`: the command palette's body, an inline Autocomplete (always open, first match highlighted) on the Combobox Model, inside a `command-dialog` Dialog.
 - `packages/views/src/ui/compact-search-input.ts` `compactSearchInput`: `CompactSearchInput`: a 24px mono filter field (magnifier, search input, clear button) for a panel toolbar.
 - `packages/views/src/ui/confirm-dialog.ts` `confirmDialog`: A confirm dialog over the alert-dialog Submodel.
-- `packages/views/src/ui/context-menu-view.ts` `idleTrigger`, `view`: The context menu's trigger and its popup of items, shortcuts and separators.
 - `packages/views/src/ui/context-menu.ts` `itemId`, `subItemId`, `subPopupId` (stateful: Model, init, update): Base UI `ContextMenu` (`@maple/ui/context-menu`): a right-click on the trigger opens a menu at the pointer (fixed, side right, align start, offset 4); arrows move the highlight,...
 - `packages/views/src/ui/contribution-calendar.ts` `contributionLevel`, `contributionLayout`, `contributionCellClass`, `contributionCalendar`: A year of daily activity as a heatmap grid, one cell per day, a column per week.
 - `packages/views/src/ui/control-card.ts` `controlCardClass`, `radioCard`, `checkboxCard`: `ControlCard`: a bordered option card with a visible kit radio or checkbox, the whole card its click target.
@@ -78,11 +73,9 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/heading.ts` `heading`: `Heading`: an `h1`-`h4` on the dashboard's heading ramp.
 - `packages/views/src/ui/hover-card.ts` `view` (stateful: Model, init, update): Base UI `PreviewCard` (`@maple/ui/hover-card`): opens after the pointer rests on the trigger (600 ms, or the trigger's `delay`), closes after it leaves trigger and card (300 ms)...
 - `packages/views/src/ui/http-method-badge.ts` `httpMethodBadge`: An HTTP method (GET, POST, ...) as a small solid chip in that method's `--color-http-*` token.
-- `packages/views/src/ui/http-span-label.ts` `httpSpanLabel`: An HTTP span's method and route as one label.
 - `packages/views/src/ui/icon-button.ts` `iconButton`: An icon-only Button that always carries a name and, by default, a tooltip.
 - `packages/views/src/ui/icon-node.ts` `iconNode`: One icon tree drawn as an `<svg>`, with no import of the icon registry: a bundle that draws a few named trees (the landing nav, a button's spinner) never carries every icon.
 - `packages/views/src/ui/icon.ts` `icon`, `rowIcon`, `iconColor`: `icon`: a generated Nucleo icon by name, with its size, class and colour.
-- `packages/views/src/ui/identity-label.ts` `identityLabel`: `IdentityLabel`: the name-over-detail text beside an avatar in an account or org trigger, a grid of truncating lines that fills the rest of the row.
 - `packages/views/src/ui/info-hint.ts` `infoHint`: `InfoHint`: a small question mark beside a label that explains it in the app's tooltip, on hover or keyboard focus.
 - `packages/views/src/ui/inline-code.ts` `inlineCodeClassName`, `inlineCode`: `InlineCode`: inline monospace for identifiers and commands inside prose, as a chip or plain.
 - `packages/views/src/ui/inline-rename-input.ts` `inlineRenameInput`: `InlineRenameInput`: the text input that stands in for a title while it is renamed, an underline with no box.
@@ -95,22 +88,18 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/list-footer.ts` `countText`, `listFooter`, `loadingMoreRow`: A list's footer: the count, a load-more button and the loading-more row.
 - `packages/views/src/ui/list-row.ts` `listRow`: `ListRow`: the standard list row (icon, title, meta, trailing), a link with `href`, with the selection lane.
 - `packages/views/src/ui/locked-control.ts` `lockedControl`, `lockedControlClass`: `LockedControl`: a control the viewer may not use, drawn disabled with the reason as its tooltip.
-- `packages/views/src/ui/logs/chip-card.ts` `place`, `chipCard`: The hover card a log's attribute chip opens: the full value and filter actions.
+- `packages/views/src/ui/logs/chip-card-place.ts` `place`: Where a log attribute chip's hover card goes: under its chip, flipped and shifted into the viewport.
 - `packages/views/src/ui/logs/highlight.ts` `highlightedText`: Occurrences of `query` in `text` as alternating plain/match segments: one case-insensitive substring, like the backend's `Body ILIKE`.
 - `packages/views/src/ui/logs/log-message.ts` `logMessageOf`, `truncationNoteText`, `truncationNote`, `cappedCode`, `logMessageView`: The log detail hero's message, shared by the dashboard and Maple Local.
 - `packages/views/src/ui/logs/log-row-expanded.ts` `buildLogJsonPayload`, `logRowExpanded`: An expanded log row: the full body on a severity-coloured edge, Details and JSON actions, then every attribute.
 - `packages/views/src/ui/logs/log-row-view.ts` `severityLabel`, `logTimeFormat`, `toLogRowView`: `LogRow` (`@maple/query-engine` route-rows): one log as the list renders it.
 - `packages/views/src/ui/logs/log-row.ts` `logRow`: One virtualized log row in the stream, placed at its offset.
-- `packages/views/src/ui/logs/logs-stream-view.ts` `pinnedColumnParts`, `view`: The logs stream as drawn: the column header with pinned attribute columns and the virtualized rows.
-- `packages/views/src/ui/logs/logs-stream.ts` `setRows`, `replaceRows`, `jumpToLatest`, `navigationKeys` (stateful: Model, init, update): The logs stream as a Submodel: rows, expanded rows, attribute chips and keyboard navigation.
-- `packages/views/src/ui/logs/severity-badge.ts` `severityBadge`: A log severity as a toned badge.
+- `packages/views/src/ui/logs/stream-layout.ts` `pinnedColumnParts`: The logs stream's layout inputs and pinned column labels, shared by the kit stream and its tests.
 - `packages/views/src/ui/logs/styles.ts` `rowClass`: Fast class attribute for virtualized log rows (one attribute, not a class object).
 - `packages/views/src/ui/logs/viewer.ts` `listFooterText`, `readLogsViewPreferences`, `saveLogsViewPreferences`: A logs view's footer line and its per-browser wrap and density preferences.
 - `packages/views/src/ui/manifest-glyph.ts` `manifestGlyph`: `chatConnectorIcon`: one `<svg>` from a manifest's path data; `monochrome` drops the brand fills.
-- `packages/views/src/ui/marker.ts` `marker`, `markerIcon`, `markerContent`: An inline event marker in a timeline or thread.
 - `packages/views/src/ui/menu-view.ts` `view`: A dropdown menu's entries and its popup: items, checkable items, groups, labels and submenus.
 - `packages/views/src/ui/menu.ts` `itemId`, `subItemId`, `subPopupId`, `subPortalId`, `itemTooltipId`, `itemTooltipTriggerId` (stateful: Model, init, update): Base UI `Menu` (`@maple/ui/dropdown-menu`): the trigger toggles it; arrows move the highlight, Enter or a click picks an item, a checkbox or radio item stays open, a submenu ope...
-- `packages/views/src/ui/message.ts` `messageGroup`, `message`, `messageAvatar`, `messageContent`, `messageFooter`, `messageHeader`: One chat message (avatar, header, bubbles).
 - `packages/views/src/ui/meter.ts` `widthPercent`, `meter`, `segmentStyle`, `segmentedBar`, `backdropBar`, `barFillClass`, `rampFill`, `levelMeter`: Horizontal bars for a share of a whole: a single `meter`, a `segmentedBar` of parts, a `backdropBar` behind a row, and a stepped `levelMeter`.
 - `packages/views/src/ui/metric-type.ts` `metricTypeLabel`, `metricTypeBadgeConfig`, `metricTypeBadge`: A metric type's label, badge and colour, wherever a metric is listed.
 - `packages/views/src/ui/middle-truncate.ts` `middleTruncate`: Keeps the last `tail` characters visible and ellipsizes the middle.
@@ -135,7 +124,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/person-avatar.ts` `personAvatar`, `personLabel`, `personCard`, `personTrigger`, `personAvatarStack`: `PersonAvatar` and `PersonLabel`: a member of the org as a warm initials tile (or their own image), alone or beside their name.
 - `packages/views/src/ui/popover.ts` `titleId`, `descriptionId`, `open`, `close`, `view`, `popoverTitle`, `popoverDescription` (stateful: Model, init, update): Base UI `Popover` (`@maple/ui/popover`, non-modal): the trigger toggles it, Escape and a press outside close it, and it is placed under the trigger with `sideOffset` 4 and colli...
 - `packages/views/src/ui/pressable.ts` `pressable`: `Pressable`: a click target that draws its own look (a timeline lane, a chart bar, a colour swatch, a bespoke row).
-- `packages/views/src/ui/qr-code.ts` `qrCode`: `QrCode`: a value as a QR code, one `<path>` in `currentColor` so it takes the theme's foreground; `label` is its accessible name and `className` its size.
 - `packages/views/src/ui/radio-group.ts` `radioGroup`, `labelId`, `radio` (stateful: Model, init, update): `RadioGroup`: one choice from a short visible list, the checked radio its tab stop.
 - `packages/views/src/ui/refresh-button.ts` `refreshButton`: `RefreshButton`: a refresh button whose icon spins and which disables while the reload is pending.
 - `packages/views/src/ui/resizable.ts` `panelId`, `handleId`, `resize`, `resizeDrags`, `view` (stateful: Model, init, update): `Resizable`: panels split by drag handles, sizes in percent of the group.
@@ -155,7 +143,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/setting-row.ts` `settingRow`: A settings row: label, description and a control.
 - `packages/views/src/ui/sheet.ts` `leftSheet`, `sidePanelSheet`, `followUrl`, `isDismissed`, `mapSheetCommands`: Side sheets over the dialog Submodel: the left nav sheet, the right `sidePanelSheet` sized by content, and the URL helpers that open and dismiss them.
 - `packages/views/src/ui/shift-timeline.ts` `zonedDayStart`, `placeBar`, `timelineDays`, `barRoomPct`, `shiftTimeline`: `ShiftTimeline`: rows of time bars over a day-ruled axis in one time zone, with a now line (an on-call schedule's layers and its final row).
-- `packages/views/src/ui/side-panel.ts` `sidePanelFrame`: A detail side panel's frame (span, service, database): a full-height clipped column on the page background.
 - `packages/views/src/ui/sidebar.ts` `sidebarWrapper`, `sidebarDesktop`, `sidebarMobile`, `sidebarHeader`, `sidebarFooter`, `sidebarContent`, `sidebarGroup`, `sidebarGroupLabel`, `sidebarGroupContent`, `sidebarGroupToggle`, `sidebarGroupAction`, `sidebarSeparator`, `sidebarMenu`, `sidebarMenuItem`, `sidebarMenuBadge`, `sidebarMenuSubMarkerOffset`, `sidebarMenuSub`, `isLinkActive`, `sidebarMenuButtonRailClass`, `sidebarMenuButton`, `sidebarMenuSubButton`, `sidebarRail`, `sidebarInset`, `sidebarTrigger`: The app sidebar: desktop and mobile frames, header, footer, groups and menu parts.
 - `packages/views/src/ui/signal-empty-state.ts` `emptyActions`, `filteredEmpty`, `presenceLoading`, `signalEmptyState`: A signal page's empty states: no data yet, or nothing matching the filters.
 - `packages/views/src/ui/skeleton-clock.ts` `syncSkeletonSweeps`: Every skeleton sweep runs on one clock.
@@ -170,7 +157,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/status-label.ts` `statusLabel`: `StatusLabel`: a state as a tone dot and its word in the tone's ink, for a status in a row or header.
 - `packages/views/src/ui/swatch.ts` `swatch`, `swatchClass`: A small square colour key beside a legend, tooltip or table label; `dashed` draws an outline in `color` instead of a fill, `round` a dot for a series that is a share, not a line.
 - `packages/views/src/ui/switch.ts` `switchControl`, `labelId`, `view` (stateful: Model, init, update): Base UI `Switch`: on or off, with a thumb and a visually hidden checkbox.
-- `packages/views/src/ui/table-skeleton.ts` `tableSkeleton`: The loading placeholder for row tables.
 - `packages/views/src/ui/table.ts` `table`, `tableHeader`, `tableBody`, `tableRow`, `tableGroupRow`, `clickableRowClass`, `tableHead`, `tableCell`, `divTableHead`, `truncatedTableCell`, `wrappingTableCell`, `numericTableCell`, `laneTableCell`, `rowLink`, `rowNameLink`, `ariaSort`, `sortButton`: The row table: table, head, body, rows, sortable heads and the truncating, wrapping and numeric cells, plus `divTableHead` for flex-cell tables.
 - `packages/views/src/ui/tabs-view.ts` `view`: The tab strip and its panels, with roving focus.
 - `packages/views/src/ui/tabs.ts` `tabId`, `panelId`, `nextTabIndex`, `isSameRect`, `watchIndicator` (stateful: Model, init, update): Base UI Tabs, horizontal, manual activation: arrow keys and Home/End move the focused tab (Base UI's highlight), click/Enter/Space select it.
@@ -185,9 +171,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/tone-glyph.ts` `toneGlyph`: `ToneGlyph`: a glyph on a small tile tinted in one tone, naming a row's kind at a glance.
 - `packages/views/src/ui/tooltip-host.ts` `encodeTooltipRows`, `tooltipTrigger`, `closestTrigger`, `openableTrigger`, `shownOf`, `triggerEvents`, `removedTriggerIds`, `whileEngaged`, `isEngaged`, `isIconName`, `isTone`, `view` (stateful: Model, init, update): The app's one tooltip: any element carrying `tooltipTrigger` opens it, through events delegated on `document`, so stateless kit helpers get Base UI's tooltip without a Model of...
 - `packages/views/src/ui/tooltip.ts` `view` (stateful: Model, init, update): Base UI `Tooltip` (`@maple/ui/tooltip`): opens after the pointer rests on a trigger (600 ms), closes when it leaves (no close delay), on a press of the trigger and on Escape.
-- `packages/views/src/ui/trace-badges.ts` `traceStatusBadge`, `servicePills`, `traceIdBadge`: A trace's id badge, status badge and service pills.
-- `packages/views/src/ui/trace.ts` `trace`, `traceLine`, `traceIcon`, `traceTitle`, `traceCollapsible`, `traceDescription`: `Trace`: an agent run's tool calls as a list of lines, each with an icon, a title, a description and an optional collapsible body.
-- `packages/views/src/ui/truncated-id.ts` `truncatedId`: A shortened id in mono with the full value as the native tooltip.
 - `packages/views/src/ui/truncated-text.ts` `truncatedText`: One line of text cut with an ellipsis, the full text as its tooltip.
 - `packages/views/src/ui/typography.ts` `typographyClass`, `typography`: `Typography`: a run of text on the type scale and the text tones, instead of a hand-written `text-xs text-muted-foreground` string.
 - `packages/views/src/ui/values.ts` `emptyValue`, `measure`, `latencyValue`, `errorRateValue`, `serviceDot`: Small value components: latency, error rate and the service dot.
@@ -255,11 +238,9 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/method-picker.ts` `methodPicker`: How a setup is done (Helm, Alchemy, Terraform, CloudShell...): one tool picked, each with its mark, after an optional label.
 - `apps/web/src/page/kit/onboard-skill.ts` `agentSetupPrompt`: The coding-agent prompts that point at the setup guides maple.dev serves.
 - `apps/web/src/page/kit/own-services.ts` `isOwnService`: Tells the org's own services from demo services and onboarding's test trace.
-- `apps/web/src/page/kit/page-rail-sheet.ts` `pageRailSheet`: A page's filter or context rail below `lg`, in a side sheet with an sr-only header.
 - `apps/web/src/page/kit/peek-keys.ts` `peekStepFor`: The list peeks' step keys: down/J forward, up/K back, except in a text field or with a modifier.
 - `apps/web/src/page/kit/platform-label.ts` `platformMark`, `osName`, `platformLabel`: `platformLabel`: an OS, CPU architecture or cloud name with its mark, as hosts and devices list it.
 - `apps/web/src/page/kit/providers.ts` `providerBrand`: The integration providers: each one's name, mark, accent, catalog copy, docs and infra page.
-- `apps/web/src/page/kit/query-badge.ts` `queryBadge`: A query's letter chip (A, B, ...), solid in the query's series colour, as builders and widget editors draw it.
 - `apps/web/src/page/kit/query-builder/change.ts` `withRootOnly`, `switchDataSource`, `applyQueryChange`: One edit a `QueryPanel` makes to its draft, as data the host applies.
 - `apps/web/src/page/kit/query-builder/condition-builder-view.ts` `conditionBuilder`: The where clause as `[field] [operator] [values]` rows, AND-ed, each picked from the query's own vocabulary.
 - `apps/web/src/page/kit/query-builder/condition-fields.ts` `groupLabelOf`, `fieldOf`, `canMatchAnyOf`, `isOwnedElsewhere`, `isPickable`, `fieldsOf`, `sharesLabel`, `fieldPickerItems`, `operatorsOf`, `valueSuggestionsOf`: The condition builder's vocabulary: which fields a query offers (grouped like a path picker), the operators a field takes, and the values it suggests, all read from the where ed...
@@ -272,7 +253,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/query-builder/panel.ts` `metricPickerIdOf` (stateful: Model, init, update): One `QueryPanel`'s update: its draft edits, where editors and condition builder.
 - `apps/web/src/page/kit/query-builder/parts.ts` `whereClauseEditor`, `textInput`, `addOnToggles`, `addOnSections`: The pieces of a `QueryPanel` body: the where clause, the add-on toggles and their sections.
 - `apps/web/src/page/kit/query-builder/sql-panel.ts` `sqlPanelHeader`: The raw SQL panel's pieces every SQL editor shares: its header bar and the macro chips.
-- `apps/web/src/page/kit/query-builder/view.ts` `queryPanelView`: One query's builder panel and its frame.
 - `apps/web/src/page/kit/query-builder/where-clause-autocomplete.ts` `getWhereClauseAutocomplete`, `applyWhereClauseSuggestion`: Where-clause suggestions per data source: which keys and values the editor offers.
 - `apps/web/src/page/kit/query-builder/where-clause-highlight.ts` `tokenizeWhereClause`: Tokenizer for where-clause syntax highlighting.
 - `apps/web/src/page/kit/query-builder/where-editor.ts` `whereEditor`: A query's where-clause editor: the highlighted textarea and its suggestions.
