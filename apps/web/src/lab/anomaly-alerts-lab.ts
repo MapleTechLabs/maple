@@ -31,15 +31,8 @@ import * as RuleMessage from "../page/alerts/rule/message"
 import * as RuleModel from "../page/alerts/rule/model"
 import * as RuleUpdate from "../page/alerts/rule/update"
 import { breadcrumbsOf as ruleCrumbs, view as ruleView } from "../page/alerts/rule/view"
-import * as IncidentMessage from "../page/alerts/incident/message"
-import * as IncidentModel from "../page/alerts/incident/model"
-import * as IncidentUpdate from "../page/alerts/incident/update"
-import { breadcrumbsOf as incidentCrumbs, view as incidentView } from "../page/alerts/incident/view"
 import {
-	anomalyAlertIncidentId,
 	anomalyIncidentRow,
-	anomalyTimeseriesWire,
-	anomalyWire,
 	defaultAnomalyRuleRow,
 	scopedAnomalyRuleRow,
 } from "../page/alerts/shared/anomaly-test-fixtures"
@@ -59,9 +52,9 @@ import type { Resources } from "../platform/resources"
 import { labGrants, LabRole, readLabRole } from "./viewer-role"
 
 // `/lab/anomaly-alerts`: anomalies paging through alert rules, over fixtures. `?state=` picks one:
-// editor-new, editor-blank, editor-scoped, editor-default, editor-critical-destination, incident-warning, incident-critical, incident-spike,
+// editor-new, editor-blank, editor-scoped, editor-default, editor-critical-destination,
 // hub-anomalies, hub-anomalies-resolved, hub-anomalies-empty, hub-rules, rule-anomaly, overview-banner.
-// `?role=member|analyst` reads the hub and the incident as that viewer: an analyst gets no acknowledge.
+// `?role=member|analyst` reads the hub as that viewer. An anomaly rule's incident is in `/lab/incident`.
 
 export const LabState = Schema.Literals([
 	"editor-new",
@@ -69,9 +62,6 @@ export const LabState = Schema.Literals([
 	"editor-scoped",
 	"editor-default",
 	"editor-critical-destination",
-	"incident-warning",
-	"incident-critical",
-	"incident-spike",
 	"hub-anomalies",
 	"hub-anomalies-resolved",
 	"hub-anomalies-empty",
@@ -96,7 +86,6 @@ export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
 	editor: EditorModel.Model,
-	incident: IncidentModel.Model,
 	rule: RuleModel.Model,
 })
 export type Model = typeof Model.Type
@@ -104,7 +93,6 @@ export type Model = typeof Model.Type
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
 	GotEditorMessage: { message: EditorMessage.Message },
-	GotIncidentMessage: { message: IncidentMessage.Message },
 	GotRuleMessage: { message: RuleMessage.Message },
 })
 export type Message = typeof Message.Type
@@ -258,72 +246,6 @@ const editorFor = (state: LabState) =>
 		(model, message) => updateEditor(model, message, CONTEXT),
 	)
 
-const INCIDENTS = {
-	"incident-warning": { n: 4, signal: "latency_p95", severity: "warning", service: "search" },
-	"incident-critical": { n: 1, signal: "error_rate", severity: "critical", service: "checkout" },
-	"incident-spike": { n: 3, signal: "error_spike", severity: "critical", service: "payments-worker" },
-} as const
-
-const incidentFor = (state: LabState, role: LabRole) => {
-	const scenario =
-		state === "incident-warning" || state === "incident-critical" || state === "incident-spike"
-			? INCIDENTS[state]
-			: INCIDENTS["incident-critical"]
-	const row = anomalyIncidentRow({
-		n: scenario.n,
-		ruleN: scenario.service === "checkout" ? 8 : 7,
-		severity: scenario.severity,
-		service: scenario.service,
-		environment: "production",
-	})
-	const entered = IncidentUpdate.init(
-		{ _tag: "AlertIncident", incidentId: anomalyAlertIncidentId(scenario.n), search: {} },
-		CONTEXT,
-	).model
-	const synced = fold(
-		entered,
-		[
-			IncidentMessage.Message.ReadClock({ nowMs: NOW }),
-			IncidentMessage.Message.UpdatedIncidents({ orgId: ORG, rows: [row] }),
-			IncidentMessage.Message.UpdatedRules({ orgId: ORG, rows: RULES }),
-		],
-		(model, message) => IncidentUpdate.update(model, message, CONTEXT),
-	)
-	return fold(
-		synced,
-		[
-			IncidentMessage.Message.CompletedFetchAnomaly({
-				key: synced.anomaly.key ?? "",
-				result: Result.succeed(
-					anomalyWire(scenario.n, scenario.signal, scenario.severity, scenario.service),
-				),
-			}),
-			IncidentMessage.Message.CompletedFetchAnomalyTimeseries({
-				key: synced.anomalyTimeseries.key ?? "",
-				result: Result.succeed(anomalyTimeseriesWire(scenario.signal)),
-			}),
-			IncidentMessage.Message.CompletedFetchDeliveries({
-				key: synced.deliveries.key ?? "",
-				result: Result.succeed([]),
-			}),
-			IncidentMessage.Message.CompletedFetchActivity({
-				key: synced.activity.key ?? "",
-				result: Result.succeed([]),
-			}),
-			IncidentMessage.Message.CompletedFetchSession({ grants: labGrants(role) }),
-			IncidentMessage.Message.CompletedFetchSilences({
-				key: synced.silences.key ?? "",
-				result: Result.succeed([]),
-			}),
-			IncidentMessage.Message.CompletedFetchInvestigation({
-				key: synced.investigation.key ?? "",
-				result: Result.succeed(null),
-			}),
-		],
-		(model, message) => IncidentUpdate.update(model, message, CONTEXT),
-	)
-}
-
 const PAGER_ID = Schema.decodeSync(AlertDestinationId)("0199a001-0000-7000-8000-000000000009")
 
 /** The scoped anomaly rule's page, with its anomalies in the window. */
@@ -358,26 +280,15 @@ const ruleFor = () => {
 }
 
 const isEditor = Str.startsWith("editor")
-const isIncident = Str.startsWith("incident")
 
 export const init = (flags: Flags): Return => ({
 	model: {
 		state: flags.state,
 		hub: hubFor(flags.state, flags.role),
 		editor: editorFor(flags.state),
-		incident: incidentFor(flags.state, flags.role),
 		rule: ruleFor(),
 	},
-	// The incident page's chart runtime still loads, so its anomaly chart draws.
-	commands: Command.mapMessages(
-		keepLocal(
-			IncidentUpdate.init(
-				{ _tag: "AlertIncident", incidentId: anomalyAlertIncidentId(1), search: {} },
-				CONTEXT,
-			).commands,
-		),
-		(message) => Message.GotIncidentMessage({ message }),
-	),
+	commands: [],
 })
 
 export const update = (model: Model, message: Message): Return =>
@@ -409,15 +320,6 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotIncidentMessage: ({ message: child }) => {
-			const next = IncidentUpdate.update(model.incident, child, CONTEXT)
-			return {
-				model: { ...model, incident: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotIncidentMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
 export const breadcrumbs = (model: Model) =>
@@ -425,9 +327,7 @@ export const breadcrumbs = (model: Model) =>
 		? ruleCrumbs(model.rule)
 		: isEditor(model.state)
 			? editorCrumbs(model.editor)
-			: isIncident(model.state)
-				? incidentCrumbs(model.incident)
-				: hubBreadcrumbs(model.hub)
+			: hubBreadcrumbs(model.hub)
 
 // Rule ids are real UUIDs so each name links to its rule page.
 const RULE_IDS = {
@@ -523,20 +423,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 						toParentMessage: (message: EditorMessage.Message) =>
 							Message.GotEditorMessage({ message }),
 					})
-				: isIncident(model.state)
-					? h.submodel({
-							slotId: "lab-anomaly-incident",
-							model: model.incident,
-							view: incidentView,
-							viewInputs: { context: CONTEXT },
-							toParentMessage: (message: IncidentMessage.Message) =>
-								Message.GotIncidentMessage({ message }),
-						})
-					: h.submodel({
-							slotId: "lab-anomaly-hub",
-							model: model.hub,
-							view: hubView,
-							viewInputs: { context: CONTEXT },
-							toParentMessage: (message: HubMessage.Message) =>
-								Message.GotHubMessage({ message }),
-						})
+				: h.submodel({
+						slotId: "lab-anomaly-hub",
+						model: model.hub,
+						view: hubView,
+						viewInputs: { context: CONTEXT },
+						toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
+					})

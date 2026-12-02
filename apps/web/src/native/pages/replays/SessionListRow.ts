@@ -16,7 +16,6 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
 import { HStack } from "@maple/views/kit/Stack"
-import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
@@ -30,7 +29,7 @@ import {
 	SESSION_TAG_ORDER,
 	SESSION_TAG_STYLES,
 } from "./session-tags"
-import { browserIconFor, deviceIconFor } from "../../../page/replays/kit/sessions-parts"
+import { browserIconFor, deviceIconFor, LivePill } from "../../kit/SessionMarks"
 import { RelativeTime } from "../../kit/RelativeTime"
 
 export const COLUMNS = {
@@ -63,16 +62,6 @@ export const ColumnHeader = <M>(h: Html.H<M>) =>
 		h.span.class(COLUMNS.signals).children("Signals"),
 		h.span.class(COLUMNS.time).children("Started"),
 	])
-
-/** A live session's pill: compact in a row, spelled out in the detail header. */
-export const LivePill = <M>(h: Html.H<M>, isCompact: boolean) =>
-	Badge(h, {
-		variant: "ok",
-		pill: true,
-		size: isCompact ? "xs" : "default",
-		caps: isCompact,
-		className: isCompact ? undefined : "gap-1.5",
-	}).children(StatusDot(h, { tone: "ok" }), isCompact ? "LIVE" : "Live")
 
 const identityLabel = (session: SessionRow): string =>
 	session.userName || session.userEmail || session.userId || "Anonymous"

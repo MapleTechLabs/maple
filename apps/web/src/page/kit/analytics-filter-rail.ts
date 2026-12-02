@@ -29,7 +29,7 @@ import {
 	trafficIncludes,
 } from "../analytics/filters"
 import { countryLabel, languageLabel, referrerLabel, utmLabel } from "../analytics/labels"
-import { browserIconFor, deviceIconFor } from "../replays/kit/sessions-parts"
+import { browserIconFor, deviceIconFor } from "../../native/kit/SessionMarks"
 
 // The session-dimension filter rail of /analytics and /product-analytics,
 // its options from `getWebAnalyticsBreakdowns`. Every filter is one value in the page's URL.

@@ -30,7 +30,7 @@ import {
 	SESSION_TAG_LABELS,
 	SESSION_TAG_ORDER,
 } from "./session-tags"
-import { browserIconFor, deviceIconFor } from "../../../page/replays/kit/sessions-parts"
+import { browserIconFor, deviceIconFor } from "../../kit/SessionMarks"
 import type { ReplaysFacets } from "../../queries/replays-list"
 import type { ListResult, ReplaysListQueries } from "./list-derive"
 import { ReplaysListMessage as Msg } from "./list-messages"

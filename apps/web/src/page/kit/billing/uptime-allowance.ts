@@ -1,13 +1,6 @@
 import { UPTIME_MONITOR_OVERAGE_LABEL, UPTIME_MONITORS_FEATURE_ID } from "@maple/domain/billing"
 import type { BillingCustomer } from "@maple/domain/http"
-import { alert, alertAction, alertDescription, alertTitle } from "@maple/views/ui/alert"
-import { linkButton } from "@maple/views/ui/button"
-import { icon } from "@maple/views/ui/icon"
 import { Schema } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { AppRoute, hrefOf } from "../../../route"
-
-const BILLING_HREF = hrefOf(AppRoute.Settings({ search: { tab: "billing" } }))
 
 /** The org's uptime monitor balance: how many the plan includes, how many it has, and what past them costs. */
 export const MonitorAllowance = Schema.Struct({
@@ -67,27 +60,3 @@ export const monitorCostNotice = (allowance: MonitorAllowance | null): MonitorCo
 		}
 	return null
 }
-
-/** The callout above a create button that says what the next uptime monitor costs. */
-export const monitorCostCallout = <M>(
-	h: HtmlBuilder<M>,
-	notice: MonitorCostNotice,
-	options: Readonly<{ className?: string }> = {},
-): Html =>
-	alert(
-		h,
-		{
-			variant: notice.tone,
-			size: "sm",
-			role: "status",
-			...(options.className === undefined ? undefined : { className: options.className }),
-		},
-		[
-			icon(h, "CreditCardIcon"),
-			alertTitle(h, [notice.title], "text-foreground"),
-			alertDescription(h, [notice.body]),
-			...(notice.needsCard
-				? [alertAction(h, [linkButton(h, { size: "sm", href: BILLING_HREF }, ["Add card"])])]
-				: []),
-		],
-	)

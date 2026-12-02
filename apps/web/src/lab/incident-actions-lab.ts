@@ -1,43 +1,21 @@
-import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
 import { AlertRuleId } from "@maple/primitives"
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import * as IncidentMessage from "../page/alerts/incident/message"
-import * as IncidentModel from "../page/alerts/incident/model"
-import * as IncidentUpdate from "../page/alerts/incident/update"
-import { breadcrumbsOf as incidentBreadcrumbs, view as incidentView } from "../page/alerts/incident/view"
 import * as RuleMessage from "../page/alerts/rule/message"
 import * as RuleModel from "../page/alerts/rule/model"
 import * as RuleUpdate from "../page/alerts/rule/update"
 import { breadcrumbsOf as ruleBreadcrumbs, view as ruleView } from "../page/alerts/rule/view"
-import {
-	destinationRow,
-	incidentRow,
-	INCIDENT_ID,
-	NOW,
-	ORG,
-	ruleId,
-	ruleRow,
-	stateRow,
-} from "../page/kit/alert-test-rows"
+import { destinationRow, incidentRow, NOW, ORG, ruleId, ruleRow, stateRow } from "../page/kit/alert-test-rows"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
 
-// `/lab/incident-actions`: the incident page and a rule's History tab over fixtures. `?state=` picks one:
-// `incident` (open), `incident-acknowledged`, `incident-resolve` (the question before a resolve by
-// hand), `incident-resolved`, `incident-locked` (a role that may not respond), `rule-history`.
+// `/lab/incident-actions`: a rule's History tab with time to acknowledge, over fixtures. The incident
+// page itself moved to Effect UI: `/lab/incident`.
 
-export const LabState = Schema.Literals([
-	"incident",
-	"incident-acknowledged",
-	"incident-resolve",
-	"incident-resolved",
-	"incident-locked",
-	"rule-history",
-])
+export const LabState = Schema.Literals(["rule-history"])
 export type LabState = typeof LabState.Type
 
 export const Flags = Schema.Struct({ state: LabState })
@@ -46,19 +24,17 @@ export type Flags = typeof Flags.Type
 export const flags: Effect.Effect<Flags> = Effect.sync(() => ({
 	state: Option.getOrElse(
 		Schema.decodeUnknownOption(LabState)(new URLSearchParams(window.location.search).get("state")),
-		(): LabState => "incident",
+		(): LabState => "rule-history",
 	),
 }))
 
 export const Model = Schema.Struct({
 	state: LabState,
-	incident: IncidentModel.Model,
 	rule: RuleModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-	GotIncidentMessage: { message: IncidentMessage.Message },
 	GotRuleMessage: { message: RuleMessage.Message },
 })
 export type Message = typeof Message.Type
@@ -89,7 +65,6 @@ const fold = <PM, PS>(
 	step: (model: PM, message: PS) => { readonly model: PM },
 ): PM => Arr.reduce(messages, model, (current, message) => step(current, message).model)
 
-const OPEN = incidentRow({ rule_name: RULE.name })
 /** Dana acknowledged it four minutes after it opened. */
 const ACKNOWLEDGED = incidentRow({
 	rule_name: RULE.name,
@@ -98,14 +73,6 @@ const ACKNOWLEDGED = incidentRow({
 	acknowledged_via: "web",
 	first_acknowledged_at: iso(106 * MINUTE),
 })
-const RESOLVED = incidentRow({
-	rule_name: RULE.name,
-	status: "resolved",
-	resolved_at: iso(20 * MINUTE),
-	last_delivered_event_type: "resolve",
-	first_acknowledged_at: iso(106 * MINUTE),
-})
-
 /** A rule's past incidents: acknowledged fast, acknowledged late, and never acknowledged. */
 const HISTORY = [
 	ACKNOWLEDGED,
@@ -137,29 +104,6 @@ const HISTORY = [
 	}),
 ]
 
-const incidentFor = (state: LabState) => {
-	const stepOf = (model: IncidentModel.Model, message: IncidentMessage.Message) =>
-		IncidentUpdate.update(model, message, CONTEXT)
-	const row =
-		state === "incident-acknowledged" ? ACKNOWLEDGED : state === "incident-resolved" ? RESOLVED : OPEN
-	const loaded = fold(
-		IncidentUpdate.init({ _tag: "AlertIncident", incidentId: INCIDENT_ID, search: {} }, CONTEXT).model,
-		[
-			IncidentMessage.Message.ReadClock({ nowMs: NOW }),
-			IncidentMessage.Message.UpdatedIncidents({ orgId: ORG, rows: [row] }),
-			IncidentMessage.Message.UpdatedRules({ orgId: ORG, rows: [RULE] }),
-			IncidentMessage.Message.CompletedFetchSession({
-				grants: Policy.grantsOf([state === "incident-locked" ? "org:analyst" : "org:engineer"]),
-			}),
-		],
-		stepOf,
-	)
-	// The question is opened as a click opens it, so the dialog's own commands run.
-	return state === "incident-resolve"
-		? stepOf(loaded, IncidentMessage.Message.ClickedResolve())
-		: { model: loaded, commands: [] }
-}
-
 const ruleFor = () =>
 	fold(
 		RuleUpdate.init({ _tag: "AlertRule", ruleId: RULE_ID, search: { tab: "history" } }, CONTEXT).model,
@@ -178,38 +122,13 @@ const ruleFor = () =>
 		(model, message) => RuleUpdate.update(model, message, CONTEXT),
 	)
 
-export const init = (flags: Flags): Return => {
-	const incident = incidentFor(flags.state)
-	return {
-		model: { state: flags.state, incident: incident.model, rule: ruleFor() },
-		// The incident page's chart runtime still loads, so its chart draws.
-		commands: Command.mapMessages(
-			[
-				...Arr.filter(
-					IncidentUpdate.init(
-						{ _tag: "AlertIncident", incidentId: INCIDENT_ID, search: {} },
-						CONTEXT,
-					).commands ?? [],
-					(command) => command.name === "LoadChartRuntime",
-				),
-				...keepLocal(incident.commands),
-			],
-			(message) => Message.GotIncidentMessage({ message }),
-		),
-	}
-}
+export const init = (flags: Flags): Return => ({
+	model: { state: flags.state, rule: ruleFor() },
+	commands: [],
+})
 
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
-		GotIncidentMessage: ({ message: child }) => {
-			const next = IncidentUpdate.update(model.incident, child, CONTEXT)
-			return {
-				model: { ...model, incident: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotIncidentMessage({ message: inner }),
-				),
-			}
-		},
 		GotRuleMessage: ({ message: child }) => {
 			const next = RuleUpdate.update(model.rule, child, CONTEXT)
 			return {
@@ -221,23 +140,13 @@ export const update = (model: Model, message: Message): Return =>
 		},
 	})
 
-export const breadcrumbs = (model: Model) =>
-	model.state === "rule-history" ? ruleBreadcrumbs(model.rule) : incidentBreadcrumbs(model.incident)
+export const breadcrumbs = (model: Model) => ruleBreadcrumbs(model.rule)
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	model.state === "rule-history"
-		? h.submodel({
-				slotId: "lab-incident-actions-rule",
-				model: model.rule,
-				view: ruleView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: RuleMessage.Message) => Message.GotRuleMessage({ message }),
-			})
-		: h.submodel({
-				slotId: "lab-incident-actions-incident",
-				model: model.incident,
-				view: incidentView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: IncidentMessage.Message) =>
-					Message.GotIncidentMessage({ message }),
-			})
+	h.submodel({
+		slotId: "lab-incident-actions-rule",
+		model: model.rule,
+		view: ruleView,
+		viewInputs: { context: CONTEXT },
+		toParentMessage: (message: RuleMessage.Message) => Message.GotRuleMessage({ message }),
+	})

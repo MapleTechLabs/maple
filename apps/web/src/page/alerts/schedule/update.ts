@@ -11,7 +11,7 @@ import type { AppRoute } from "../../../route"
 import { type PageContext, PageOutMessage, type PageReturn } from "../../contract"
 import { DEFAULT_RANGE_DAYS, FocusGap } from "../shared/coverage-preview"
 import { CALENDAR_FEED_EXISTS_CODE, scheduleIdFromUrl } from "../shared/oncall-schedules"
-import { localInputMs, localInputOf } from "../schedule-form/form"
+import { localInputMs, localInputOf } from "../shared/schedule-draft"
 import {
 	CreateCalendarFeed,
 	CreateOverride,

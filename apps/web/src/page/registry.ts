@@ -25,14 +25,14 @@ import * as McpNative from "../native/pages/mcp"
 import * as AlertEditor from "./alerts/editor"
 import * as AlertsHub from "./alerts/hub"
 import * as AnomalyDetail from "../native/pages/anomalies"
-import * as AlertIncident from "./alerts/incident"
+import * as AlertIncident from "../native/pages/alerts/incident"
 import * as AlertRule from "./alerts/rule"
 import * as AlertsUptimeMonitor from "./alerts/uptime-monitor"
-import * as AlertsUptimeNew from "./alerts/uptime-form"
+import * as AlertsUptimeNew from "../native/pages/alerts/uptime-form"
 import * as AlertsSlo from "./alerts/slo"
 import * as AlertsSloNew from "../native/pages/alerts/slo-form"
 import * as AlertsSchedule from "./alerts/schedule"
-import * as AlertsScheduleNew from "./alerts/schedule-form"
+import * as AlertsScheduleNew from "../native/pages/alerts/schedule-form"
 import * as AlertsEscalationChain from "./alerts/escalation-chain"
 import * as IngestRuleEditor from "./settings/ingest-rule"
 import * as BillingAiCredits from "../native/pages/settings/ai-credits"
@@ -101,7 +101,6 @@ import * as CostBudgets from "./cost/budgets"
 import * as Overview from "../native/pages/overview"
 import * as Recommendation from "../native/pages/recommendations"
 import * as ServiceMap from "./service-map"
-import * as ReplayDetail from "./replays/detail"
 import * as Replays from "../native/pages/replays"
 import * as Users from "../native/pages/users"
 import * as ServicesList from "../native/pages/services"
@@ -222,7 +221,7 @@ export const pages = [
 	SourceDetail.page,
 	Account.page,
 	Replays.listPage,
-	ReplayDetail.page,
+	Replays.detailPage,
 	Users.listPage,
 	Users.detailPage,
 	Share.page,
