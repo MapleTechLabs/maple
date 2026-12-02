@@ -10,19 +10,17 @@ import {
 } from "@maple/domain/http"
 import { compareVersions } from "@maple/lockfiles/versions"
 import { Duration, Option, Array as Arr, String as Str, Order } from "effect"
-import { AsyncData } from "foldkit"
-import type { LoadFailure } from "@maple/views/data/load-failure"
-import { AppRoute, hrefOf } from "../../../route"
-import type { SecurityDependenciesSearch } from "../../../route/search"
+import { AppRoute, hrefOf } from "../../../../route"
+import type { SecurityDependenciesSearch } from "../../../../route/search"
 import {
-	type Model,
 	type Pane,
 	type PendingScan,
 	type StatusFilter,
 	StatusFilter as StatusFilterSchema,
+	type ViewState,
 } from "./model"
 
-// What the Dependencies tab shows, read off its two slots.
+// What the Dependencies tab shows, read off its two reads and the page's state.
 
 export const STATUS_FILTERS: ReadonlyArray<StatusFilter> = StatusFilterSchema.literals
 
@@ -62,45 +60,6 @@ export const dependenciesHref = (repositoryId: string | null, pane: Pane = "summ
 	)
 }
 
-export const repositoriesOf = (model: Model): ReadonlyArray<DependencyScanRepository> =>
-	Option.getOrNull(AsyncData.getData(model.repositories.data))?.repositories ?? []
-
-export const allFindingsOf = (model: Model): ReadonlyArray<DependencyFindingView> =>
-	Option.getOrNull(AsyncData.getData(model.findings.data))?.findings ?? []
-
-export type PageState =
-	| Readonly<{ _tag: "Loading" }>
-	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
-	| Readonly<{ _tag: "NotConnected" }>
-	| Readonly<{
-			_tag: "Ready"
-			repositories: ReadonlyArray<DependencyScanRepository>
-			findings: ReadonlyArray<DependencyFindingView>
-			production: DependencyProductionCoverage
-	  }>
-
-/** A failed read with nothing to show; a stale one keeps its data on screen. */
-const failureOf = <A>(data: AsyncData.AsyncData<A, LoadFailure>): LoadFailure | null =>
-	AsyncData.isFailure(data) ? Option.getOrNull(AsyncData.getError(data)) : null
-
-/** Either read failing fails the tab; it shows once both are in. */
-export const pageStateOf = (model: Model): PageState => {
-	const failure = failureOf(model.repositories.data)
-	const findingsFailure = failureOf(model.findings.data)
-	if (failure !== null) return { _tag: "Failed", failure }
-	if (findingsFailure !== null) return { _tag: "Failed", failure: findingsFailure }
-	const repositories = Option.getOrNull(AsyncData.getData(model.repositories.data))
-	const findings = Option.getOrNull(AsyncData.getData(model.findings.data))
-	if (repositories === null || findings === null) return { _tag: "Loading" }
-	if (repositories.repositories.length === 0) return { _tag: "NotConnected" }
-	return {
-		_tag: "Ready",
-		repositories: repositories.repositories,
-		findings: findings.findings,
-		production: findings.production,
-	}
-}
-
 export const matchesStatus = (finding: DependencyFindingView, status: StatusFilter): boolean =>
 	status === "all" || finding.status === status
 
@@ -119,23 +78,26 @@ export const filteredFindings = (
 
 const byNumber = <A>(f: (a: A) => number): Order.Order<A> => Order.mapInput(Order.Number, f)
 
-export const statusFilterOf = (model: Model): StatusFilter =>
+/** A status picked in the filter, or "open" for a value the filter does not offer. */
+export const statusFilterFrom = (value: string): StatusFilter =>
 	Option.getOrElse(
-		Arr.findFirst(STATUS_FILTERS, (status) => status === model.statusSelect.value),
+		Arr.findFirst(STATUS_FILTERS, (status) => status === value),
 		(): StatusFilter => "open",
 	)
 
 /** The repository the URL focuses, once it is one of the connected ones. */
-export const focusedRepositoryOf = (model: Model): DependencyScanRepository | null =>
-	Option.getOrNull(Arr.findFirst(repositoriesOf(model), (repository) => repository.id === model.scope))
+export const focusedRepositoryOf = (
+	model: Pick<ViewState, "repositories" | "scope">,
+): DependencyScanRepository | null =>
+	Option.getOrNull(Arr.findFirst(model.repositories, (repository) => repository.id === model.scope))
 
 /** The switcher's item for every repository; the others are each repository's full name. */
 export const ALL_REPOSITORIES = "All repositories"
 
 /** What the switcher reads while closed: the focused repository, or every one. */
-export const scopeLabelOf = (model: Model): string => focusedRepositoryOf(model)?.fullName ?? ALL_REPOSITORIES
+export const scopeLabelOf = (model: Pick<ViewState, "repositories" | "scope">): string => focusedRepositoryOf(model)?.fullName ?? ALL_REPOSITORIES
 
-export const repositoryFilterOf = (model: Model): VcsRepositoryId | null =>
+export const repositoryFilterOf = (model: Pick<ViewState, "repositories" | "scope">): VcsRepositoryId | null =>
 	focusedRepositoryOf(model)?.id ?? null
 
 export const openFindingsOf = (
@@ -158,7 +120,10 @@ export const openSeverityCounts = (findings: ReadonlyArray<DependencyFindingView
 export const scannedCount = (repositories: ReadonlyArray<DependencyScanRepository>): number =>
 	Arr.filter(repositories, (repository) => repository.latestScan !== null).length
 
-export const isScanPending = (model: Model, repositoryId: VcsRepositoryId): boolean =>
+export const isScanPending = (
+	model: Pick<ViewState, "requestingScans" | "pendingScans">,
+	repositoryId: VcsRepositoryId,
+): boolean =>
 	model.requestingScans.includes(repositoryId) ||
 	Arr.some(model.pendingScans, (pending) => pending.repositoryId === repositoryId)
 
@@ -186,10 +151,10 @@ export const unexpiredScans = (
 ): ReadonlyArray<PendingScan> =>
 	Arr.filter(pendingScans, (scan) => nowMs - scan.requestedAtMs < Duration.toMillis(SCAN_POLL_LIMIT))
 
-export const selectedFindingOf = (model: Model): DependencyFindingView | null =>
+export const selectedFindingOf = (model: Pick<ViewState, "findings" | "selectedId">): DependencyFindingView | null =>
 	model.selectedId === null
 		? null
-		: Option.getOrNull(Arr.findFirst(allFindingsOf(model), (finding) => finding.id === model.selectedId))
+		: Option.getOrNull(Arr.findFirst(model.findings, (finding) => finding.id === model.selectedId))
 
 export const reasonErrorOf = (reason: string): string | null =>
 	Str.trim(reason) === ""
