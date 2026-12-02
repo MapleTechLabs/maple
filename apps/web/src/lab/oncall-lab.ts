@@ -1,8 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
-import { OnCallOverrideId } from "@maple/domain/http"
-import { zonedDayStart } from "@maple/views/ui/shift-timeline"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
@@ -12,49 +10,22 @@ import * as HubMessage from "../page/alerts/hub/message"
 import * as HubModel from "../page/alerts/hub/model"
 import * as HubUpdate from "../page/alerts/hub/update"
 import { breadcrumbs as hubBreadcrumbs, view as hubView } from "../page/alerts/hub/view"
-import * as ScheduleMessage from "../page/alerts/schedule/message"
-import * as ScheduleModel from "../page/alerts/schedule/model"
-import * as ScheduleUpdate from "../page/alerts/schedule/update"
-import { breadcrumbsOf as scheduleBreadcrumbs, view as scheduleView } from "../page/alerts/schedule/view"
 import { chainDestinations, chainUuid } from "../page/alerts/shared/escalation-test-fixtures"
 import {
-	checkoutCalendarFeed,
-	checkoutOverrides,
-	checkoutSchedule,
-	checkoutShifts,
-	DST_NOW,
-	formerMemberId,
-	memberId,
 	mixedTargetChain,
-	overrideUuid,
 	ONCALL_NOW,
 	oncallMembers,
 	populatedSchedules,
-	schedulePublicId,
 } from "../page/alerts/shared/oncall-test-fixtures"
 import { hubAt, incidentRow, ORG, ruleRow } from "../page/kit/alert-test-rows"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
 
 // `/lab/oncall`: on-call schedules in the hub (the On-call tab and the inbox's "On call now"
-// strip), the calendar with overrides, a DST week and a participant who left
-// the org, and the chain dialog with people and schedules. `?state=` picks one. An incident's
-// timeline with pages is `/lab/incident?item=paged`.
+// strip) and the chain dialog with people and schedules. `?state=` picks one. A schedule's page
+// is `/lab/schedule`; an incident's timeline with pages is `/lab/incident?item=paged`.
 
-export const LabState = Schema.Literals([
-	"schedules-empty",
-	"schedules",
-	"strip",
-	"calendar",
-	"calendar-dst",
-	"calendar-departed",
-	"calendar-feed-on",
-	"calendar-feed-new",
-	"calendar-feed-replace",
-	"override-dialog",
-	"override-delete",
-	"chain-dialog",
-])
+export const LabState = Schema.Literals(["schedules-empty", "schedules", "strip", "chain-dialog"])
 export type LabState = typeof LabState.Type
 
 export const Flags = Schema.Struct({ state: LabState })
@@ -70,20 +41,18 @@ export const flags: Effect.Effect<Flags> = Effect.sync(() => ({
 export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
-	schedule: ScheduleModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
-	GotScheduleMessage: { message: ScheduleMessage.Message },
 })
 export type Message = typeof Message.Type
 
 type Return = Update.Return<Model, Message, Resources>
 type Step<PM, PS> = Readonly<{ model: PM; commands?: ReadonlyArray<Command.Command<PS, never, Resources>> }>
 
-/** The schedule is shown in Berlin; the viewer reads UTC, so the calendar notes both. */
+/** The viewer reads UTC. */
 const CONTEXT: PageContext = { orgId: Schema.decodeSync(OrgId)(ORG), pinnedNamespace: null, timeZone: "UTC" }
 const GRANTS = Policy.grantsOf(["org:engineer"])
 
@@ -156,112 +125,11 @@ const hubFor = (state: LabState): Step<HubModel.Model, HubMessage.Message> => {
 	)
 }
 
-const scheduleStep = (model: ScheduleModel.Model, message: ScheduleMessage.Message) =>
-	ScheduleUpdate.update(model, message, CONTEXT)
-
-const scheduleFor = (state: LabState): Step<ScheduleModel.Model, ScheduleMessage.Message> => {
-	const nowMs = state === "calendar-dst" ? DST_NOW : ONCALL_NOW
-	const start = ScheduleUpdate.init(
-		{ _tag: "AlertsSchedule", scheduleId: schedulePublicId(1), search: {} },
-		CONTEXT,
-	)
-	const isFeedOn = state === "calendar-feed-on" || state === "calendar-feed-replace"
-	const schedule = checkoutSchedule(
-		nowMs,
-		state === "calendar-departed" ? [formerMemberId] : [],
-		isFeedOn ? new Date(nowMs - 12 * 86_400_000).toISOString() : undefined,
-	)
-	const loaded = fold(
-		start,
-		[
-			ScheduleMessage.Message.CompletedFetchMembers({ result: Result.succeed(oncallMembers) }),
-			ScheduleMessage.Message.CompletedFetchSession({ orgId: ORG, grants: GRANTS }),
-			ScheduleMessage.Message.ReadClock({ nowMs }),
-			ScheduleMessage.Message.CompletedFetchSchedule({
-				key: start.model.schedule.key ?? "",
-				readAtMs: nowMs,
-				result: Result.succeed(schedule),
-			}),
-			ScheduleMessage.Message.CompletedFetchOverrides({
-				key: start.model.overrides.key ?? "",
-				result: Result.succeed(checkoutOverrides(nowMs)),
-			}),
-		],
-		scheduleStep,
-	)
-	const fromMs = zonedDayStart(nowMs, schedule.time_zone)
-	const read = Option.getOrElse(ScheduleUpdate.readRangeOf(loaded.model), () => ({ fromMs, toMs: fromMs }))
-	const withShifts = fold(
-		loaded,
-		[
-			ScheduleMessage.Message.CompletedFetchShifts({
-				key: loaded.model.shifts.key ?? "",
-				result: Result.succeed(checkoutShifts(nowMs, read.fromMs, read.toMs)),
-			}),
-		],
-		scheduleStep,
-	)
-	return state === "override-dialog"
-		? fold(
-				withShifts,
-				[
-					ScheduleMessage.Message.ClickedShift({
-						startMs: fromMs + 33 * 3_600_000,
-						endMs: fromMs + 41 * 3_600_000,
-					}),
-					ScheduleMessage.Message.ChangedOverrideUser({ value: memberId(7) }),
-				],
-				scheduleStep,
-			)
-		: state === "override-delete"
-			? fold(
-					withShifts,
-					[
-						ScheduleMessage.Message.ClickedDeleteOverride({
-							overrideId: Schema.decodeSync(OnCallOverrideId)(overrideUuid(2)),
-						}),
-					],
-					scheduleStep,
-				)
-			: state === "calendar-feed-new"
-				? fold(
-						withShifts,
-						[
-							ScheduleMessage.Message.CompletedCreateCalendarFeed({
-								result: Result.succeed(checkoutCalendarFeed(nowMs)),
-							}),
-						],
-						scheduleStep,
-					)
-				: state === "calendar-feed-replace"
-					? fold(withShifts, [ScheduleMessage.Message.ClickedReplaceCalendarFeed()], scheduleStep)
-					: withShifts
-}
-
-const isHub = (state: LabState) =>
-	state === "schedules" || state === "schedules-empty" || state === "strip" || state === "chain-dialog"
-const isSchedule = (state: LabState) =>
-	Str.startsWith("calendar")(state) || Str.startsWith("override-")(state)
-
 export const init = (flags: Flags): Return => {
 	const hub = hubFor(flags.state)
-	const schedule = scheduleFor(flags.state)
 	return {
-		model: {
-			state: flags.state,
-			hub: hub.model,
-			schedule: schedule.model,
-		},
-		commands: [
-			...(isHub(flags.state)
-				? Command.mapMessages(hub.commands ?? [], (message) => Message.GotHubMessage({ message }))
-				: []),
-			...(isSchedule(flags.state)
-				? Command.mapMessages(schedule.commands ?? [], (message) =>
-						Message.GotScheduleMessage({ message }),
-					)
-				: []),
-		],
+		model: { state: flags.state, hub: hub.model },
+		commands: Command.mapMessages(hub.commands ?? [], (message) => Message.GotHubMessage({ message })),
 	}
 }
 
@@ -276,34 +144,15 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotScheduleMessage: ({ message: child }) => {
-			const next = ScheduleUpdate.update(model.schedule, child, CONTEXT)
-			return {
-				model: { ...model, schedule: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotScheduleMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
-export const breadcrumbs = (model: Model) =>
-	isHub(model.state) ? hubBreadcrumbs(model.hub) : scheduleBreadcrumbs()
+export const breadcrumbs = (model: Model) => hubBreadcrumbs(model.hub)
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	isHub(model.state)
-		? h.submodel({
-				slotId: "lab-oncall-hub",
-				model: model.hub,
-				view: hubView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
-			})
-		: h.submodel({
-				slotId: "lab-oncall-schedule",
-				model: model.schedule,
-				view: scheduleView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: ScheduleMessage.Message) =>
-					Message.GotScheduleMessage({ message }),
-			})
+	h.submodel({
+		slotId: "lab-oncall-hub",
+		model: model.hub,
+		view: hubView,
+		viewInputs: { context: CONTEXT },
+		toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
+	})
