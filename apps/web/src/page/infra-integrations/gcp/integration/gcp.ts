@@ -163,30 +163,33 @@ export const initGcpCard = (): GcpCardModel => ({
 /** What marks a log entry as forwarded by this integration (`GCP_LOG_SOURCE`). */
 const GCP_LOG_SOURCE = { key: "maple_ingest_source", value: "gcp-logpush" } as const
 
+/** The 24h log volume this integration forwarded, by severity and hour (shared with the native card). */
+export const readLogVolume = (window: TimeWindow) =>
+	getCustomChartTimeSeries({
+		data: {
+			source: "logs",
+			metric: "count",
+			groupBy: "severity",
+			startTime: window.startTime,
+			endTime: window.endTime,
+			bucketSeconds: 3600,
+			filters: { resourceAttributeFilters: [{ ...GCP_LOG_SOURCE, mode: "equals" }] },
+		},
+	}).pipe(
+		Effect.map((response) =>
+			gcpLogVolume(
+				response.data,
+				parseWarehouseDateTime(window.startTime),
+				parseWarehouseDateTime(window.endTime),
+			),
+		),
+	)
+
 export const LoadLogVolume = Command.define("LoadGcpIntegrationLogVolume", {
 	args: { key: Schema.String, window: TimeWindow },
 	messages: [GcpMessage.CompletedGcpLogVolume],
 	execute: ({ key, window }) =>
-		getCustomChartTimeSeries({
-			data: {
-				source: "logs",
-				metric: "count",
-				groupBy: "severity",
-				startTime: window.startTime,
-				endTime: window.endTime,
-				bucketSeconds: 3600,
-				filters: { resourceAttributeFilters: [{ ...GCP_LOG_SOURCE, mode: "equals" }] },
-			},
-		}).pipe(
-			Effect.map((response) =>
-				gcpLogVolume(
-					response.data,
-					parseWarehouseDateTime(window.startTime),
-					parseWarehouseDateTime(window.endTime),
-				),
-			),
-			settleTo((result) => GcpMessage.CompletedGcpLogVolume({ key, result })),
-		),
+		readLogVolume(window).pipe(settleTo((result) => GcpMessage.CompletedGcpLogVolume({ key, result }))),
 })
 
 export const LoadFleet = Command.define("LoadGcpIntegrationFleet", {
