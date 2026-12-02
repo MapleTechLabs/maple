@@ -11,7 +11,7 @@ export type ListAnswers = Readonly<{
 	usage?: Readonly<{ ok: V2SourceUsageSummary }> | Readonly<{ failed: LoadFailure }>
 	/** The viewer's grants under a session; `undefined` holds every permission. */
 	grants?: ReadonlyArray<Policy.Permission>
-	q?: string
+	q?: string | undefined
 	resuming?: SourceId
 }>
 
