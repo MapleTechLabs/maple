@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The island's inbox: what the root tells a mounted native page reaches only that page, and the
 // stale-data notice's Try again becomes a refresh request for the open native page.
-import { Effect, PubSub, type Scope } from "effect"
+import { Array as Arr, Effect, PubSub, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { refreshPage } from "../page/registry"
 import { pageContextOf } from "./context"
@@ -38,7 +38,7 @@ describe("native island inbox", () => {
 		const model = NativeLogsPage.init("logs").model
 		const step = refreshPage(model, pageContextOf(fixtureContext()))
 		assert.deepStrictEqual(
-			step.commands?.map(({ name, args }) => ({ name, args })),
+			Arr.map(step.commands ?? [], ({ name, args }) => ({ name, args })),
 			[{ name: "DeliverToLocalNativePage", args: { islandKey: model.islandKey, event: REFRESH } }],
 		)
 	})
