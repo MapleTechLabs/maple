@@ -64,7 +64,7 @@ export type DetailAnswers = Readonly<{
 	deploys?: Answer<ServiceDeploys>
 	usage?: Answer<Usage>
 	uptime?: Answer<
-		Readonly<{ monitors: ReadonlyArray<UptimeMonitor>; grants: ReadonlyArray<Policy.PermissionName> }>
+		Readonly<{ monitors: ReadonlyArray<UptimeMonitor>; grants: ReadonlyArray<Policy.Permission> }>
 	>
 	sourceMaps?: Answer<Readonly<{ maps: ReadonlyArray<V2SourceMap>; hasMore: boolean }>>
 	workloads?: Answer<ReadonlyArray<Workload>>
