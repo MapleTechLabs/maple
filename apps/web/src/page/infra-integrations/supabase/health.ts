@@ -96,7 +96,8 @@ export const healthReason = (name: string, health: ProjectHealth): string | null
 	}
 }
 
-const pillOf = (
+/** A health as its pill: label and badge variant. */
+export const pillOf = (
 	health: ProjectHealth,
 ): Readonly<{ label: string; variant: "ok" | "warn" | "crit" | "muted" }> => {
 	switch (health._tag) {

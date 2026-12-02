@@ -1,8 +1,8 @@
 import { defineShellLab } from "../shell-lab"
 import { breadcrumbs, Flags, flags, init, Message, Model, update, view } from "../anomaly-alerts-lab"
 
-// `/lab/anomaly-alerts`: anomaly rules in the editor, an anomaly rule's incident and the Inbox's
-// Anomalies view over fixtures (`?state=`).
+// `/lab/anomaly-alerts`: the Overview's alert banner with open anomalies; the Inbox's Anomalies view
+// is in `/lab/alerts-hub`.
 
 export const lab = defineShellLab("Anomaly alerts", {
 	Model,

@@ -55,3 +55,7 @@ export const SignalEmptyState = <M>(h: Html.H<M>, options: DashboardSignalEmptyS
 		guide: DocsLink(h, docsUrl(options.guideDocs ?? setup.guideDocs)),
 	})
 }
+
+/** A docs page's link (Effect UI), as `page/kit/signal-empty-state`'s `docsLink`. */
+export const PageDocsLink = <M>(h: Html.H<M>, page: DocsPage, label = "Read the docs") =>
+	DocsLink(h, docsUrl(page), label)

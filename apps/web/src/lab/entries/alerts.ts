@@ -1,28 +1,20 @@
-import { Effect, Schema } from "effect"
-import * as Shell from "../../shell"
-import { AlertsLabFlags, alertsLabFlags, init, update } from "../alerts-lab/update"
-import { Message, Model } from "../alerts-lab/model"
-import { view } from "../alerts-lab/view-page"
-import { LabShellFlags, labShellFlags, labShellSubscriptions } from "../app-shell"
-import { defineLabWithFlags } from "../define"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { ANALYST, stateOf } from "../../native/pages/alerts/hub/states"
+import { hubNativeLab } from "../hub-native-lab"
 
-/**
- * `/lab/alerts`: the `/alerts` Inbox, Rules and Routing tabs over one fixture org, inside the
- * real shell. The incident page is `/lab/incident`.
- */
-const toShell = (message: Shell.Message) => Message.GotShellMessage({ message })
+// `/lab/alerts?item=`: the `/alerts` Inbox, Rules and Routing sections (Effect UI) over one fixture
+// org, inside the real shell, as an admin, a member or an analyst. Every hub state is
+// `/lab/alerts-hub`; the incident page is `/lab/incident`.
 
-const subscriptions = labShellSubscriptions<Model, Message>(toShell)
-
-export const lab = defineLabWithFlags("Alerts", {
-	Model,
-	Flags: Schema.Struct({ ...AlertsLabFlags.fields, ...LabShellFlags.fields }),
-	flags: Effect.map(Effect.all([alertsLabFlags, labShellFlags]), ([alerts, shell]) => ({
-		...alerts,
-		...shell,
-	})),
-	init,
-	update,
-	view,
-	subscriptions,
+export const lab = hubNativeLab("Alerts", {
+	path: "/lab/alerts",
+	items: [
+		["inbox", stateOf("inbox-strip")],
+		["rules", stateOf("rules")],
+		["routing", stateOf("routing")],
+		["member", stateOf("inbox-member")],
+		["analyst", { ...stateOf("inbox-analyst"), grants: ANALYST }],
+		["anomalies", stateOf("inbox-anomalies")],
+	],
 })

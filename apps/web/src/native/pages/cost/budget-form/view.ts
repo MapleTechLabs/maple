@@ -17,16 +17,10 @@ import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
-import {
-	amountOf,
-	currencyChoices,
-	filtersOf,
-	percentOf,
-	scopeItemValue,
-} from "./derive"
+import { amountOf, currencyChoices, filtersOf, percentOf, scopeItemValue } from "./derive"
 import { type AlertForm, type Form, SCOPE_DIMENSIONS } from "./form"
-import { DIMENSIONS, formatMoney, keyLabel } from "../../../../page/cost/derive"
-import { ALL_SPEND, PERIODS, scopeEntries } from "../../../../page/cost/kit/budget-format"
+import { DIMENSIONS, formatMoney, keyLabel } from "../shared/derive"
+import { ALL_SPEND, PERIODS, scopeEntries } from "../shared/budget-format"
 import { FormSection } from "../../../kit/FormSection"
 import { DestinationPicker, PickList } from "../../../kit/PickList"
 import type { BudgetFormOptions } from "../../../queries/cost"

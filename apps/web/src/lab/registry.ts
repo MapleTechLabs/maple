@@ -73,7 +73,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/list-keys",
 		title: "List keys",
 		description:
-			"The investigations, dashboards and alerts Inbox lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=investigations|dashboards|alerts`; the services table is `/lab/services`, the metrics table `/lab/metrics?item=table`).",
+			"The investigations and dashboards lists over fixture rows, each taking the row keys: J / K / arrows move the focus, Enter opens, Escape clears (`?page=investigations|dashboards`; the alerts Inbox is `/lab/alerts-hub`, the services table `/lab/services`, the metrics table `/lab/metrics?item=table`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -81,7 +81,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/alerts-hub",
 		title: "Alerts hub",
 		description:
-			"The alerts Inbox, Rules and Silences tabs loading, failing and populated, with a rule skipped for too few samples and a cancelled silence, and the silence side panel empty, picking a time and filled in (`?state=`).",
+			"The alerts hub (Effect UI) inside the real shell: every section loading, failing, empty and populated, a member, an analyst, the Anomalies view, and each dialog (delete confirmations, the destination, silence and maintenance window forms), over the answers its parity baselines are drawn from (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -136,7 +136,8 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	{
 		path: "/lab/slos",
 		title: "SLOs",
-		description: "The SLOs tab empty and populated (`?state=`); the SLO page is `/lab/slo`.",
+		description:
+			"The SLOs section (Effect UI) populated, empty, loading and failed (`?item=`); the SLO page is `/lab/slo`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -160,7 +161,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/escalation",
 		title: "Escalation chains",
 		description:
-			"The Routing tab's escalation chains empty and populated (`?state=`); a rule tier's chain picker is `/lab/rule-editor?item=edit-open`.",
+			"The Routing section's escalation chains (Effect UI) empty, populated, for a member and their delete confirm (`?item=`); a rule tier's chain picker is `/lab/rule-editor?item=edit-open`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -192,7 +193,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/oncall",
 		title: "On-call schedules",
 		description:
-			"The On-call tab empty and populated, the inbox's who-is-on-call strip and the chain dialog with people and schedules (`?state=`); a schedule's page is `/lab/schedule`, its form `/lab/schedule-form`.",
+			"The On-call section (Effect UI) empty and populated, the Inbox's who-is-on-call strip and a schedule's delete confirm (`?item=`); a schedule's page is `/lab/schedule`, its form `/lab/schedule-form`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -208,7 +209,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/maintenance",
 		title: "Maintenance windows",
 		description:
-			"The Maintenance tab populated and empty, the window dialog weekly and once with a validation error, and the Silences tab with window silences, unfiltered and filtered to one window (`?state=`).",
+			"Maintenance windows (Effect UI): the section populated and empty, the window dialog new and editing, a delete, and the Silences section unfiltered and filtered to one window (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -216,7 +217,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/anomaly-alerts",
 		title: "Anomaly alerts",
 		description:
-			"Anomaly rules in the rule editor are `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`; an anomaly rule's incident with the detector's evidence (the rule page is `/lab/alert-rule?item=anomaly`), the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
+			"The Overview's alert banner with open anomalies. The Inbox's Anomalies view is `/lab/alerts-hub?item=inbox-anomalies`, anomaly rules in the editor `/lab/rule-editor?item=anomaly-new|edit-anomaly-scoped|edit-anomaly-default`, an anomaly rule's incident `/lab/incident` and its rule page `/lab/alert-rule?item=anomaly`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -256,7 +257,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/cost",
 		title: "Cloud cost",
 		description:
-			"The cost page over synthetic cost: populated, filtered, every source status, the on-ramp, the first-sync wait, an empty window, failing and loading (`?state=`).",
+			"The Cost page (Effect UI) inside the real shell over synthetic cost: populated, filtered, every source status, the on-ramp, the first-sync wait, an empty window, failing and loading, each add-source step, the remove and link dialogs, a member's locked page (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -950,7 +951,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/alerts",
 		title: "Alerts",
 		description:
-			"The `/alerts` Inbox, Rules and Routing tabs and the incident page over one fixture org: two firing, one held, four blind spots, a delivery retry and a diagnosed investigation. As an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
+			"The `/alerts` Inbox, Rules and Routing sections (Effect UI) over one fixture org, as an admin, a member or an analyst, who gets no Acknowledge, and the Anomalies view (`?item=`); every hub state is `/lab/alerts-hub`, the incident page `/lab/incident`.",
 		kind: "lab",
 		session: "none",
 	},

@@ -12,7 +12,7 @@ import { failureMessage, type LoadFailure } from "@maple/views/data/load-failure
 import { Array as Arr, Option, Schema } from "effect"
 import { formIssues, scopeItemOf, wirePayload } from "./derive"
 import { type AlertForm, type Form, SEVERITIES } from "./form"
-import { budgetsHref, isForbidden } from "../../../../page/cost/kit/budget-format"
+import { budgetsHref, isForbidden } from "../shared/budget-format"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"

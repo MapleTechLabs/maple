@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
@@ -52,4 +53,10 @@ export const RowWarning = <M>(h: Html.H<M>, options: Readonly<{ icon: IconName; 
 		// The glyph sits on the first line when the words wrap.
 		Icon(h, options.icon, { size: 14, className: "h-lh shrink-0" }),
 		options.text,
+	)
+
+/** A row's warnings side by side, wrapping under each other, as `page/kit/row-warning`'s `rowWarnings`. */
+export const RowWarnings = <M>(h: Html.H<M>, warnings: ReadonlyArray<View.Content<M>>) =>
+	HStack(h, { gap: "3", align: "start", wrap: true, shrink: true, className: "gap-y-0.5" }).children(
+		...warnings,
 	)

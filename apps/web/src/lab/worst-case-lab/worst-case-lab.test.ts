@@ -1,5 +1,4 @@
 import { describe, expect, test } from "vitest"
-import { Message as HubMessage } from "../../page/alerts/hub/message"
 import * as Tabs from "@maple/views/ui/tabs"
 import { type Flags, Message, type Model } from "./model"
 import * as TraceBox from "./trace-box"
@@ -45,14 +44,5 @@ describe("worst-case lab", () => {
 			key: "hostName",
 			dir: "asc",
 		})
-	})
-
-	test("the rules tab keeps its search", () => {
-		const opened = init(FLAGS).model
-		const searched = step(
-			opened,
-			Message.GotRulesMessage({ message: HubMessage.ChangedRulesQuery({ value: "p1" }) }),
-		)
-		expect(searched.hub.rulesQuery).toBe("p1")
 	})
 })

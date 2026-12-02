@@ -15,7 +15,16 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { TypographyTone } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { ALERT_SEVERITY_LABEL, type AlertStatusState } from "../../page/alerts/shared/badges"
-import { budgetTone, formatBudget, NO_DATA_HINT } from "../../page/alerts/shared/slo-derive"
+import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
+import { Option } from "effect"
+import {
+	budgetTone,
+	formatBudget,
+	NO_DATA_HINT,
+	openBudgetIncident,
+	openBurnIncident,
+	type Slo,
+} from "../../page/alerts/shared/slo-derive"
 import { SEVERITY_LABEL, SEVERITY_TEXT } from "../../page/kit/issue-severity"
 import { displayStatus, STATUS_TONE, statusLabel, type UptimeMonitor } from "../../page/kit/uptime/derive"
 
@@ -65,7 +74,8 @@ export const SloNoDataLabel = <M>(h: Html.H<M>, className?: string) =>
 		InfoHint(h, NO_DATA_HINT),
 	)
 
-const toneText = (tone: Tone): TypographyTone | undefined =>
+/** The typography tone of a severity tone: red and amber, anything else the default ink. */
+export const toneText = (tone: Tone): TypographyTone | undefined =>
 	tone === "crit" ? "error" : tone === "warn" ? "warning" : undefined
 
 /** Budget left as a short bar and its percent; `null` reads "No data", never a full bar. */
@@ -146,3 +156,20 @@ export const UptimeStatusSquare = <M>(h: Html.H<M>, monitor: UptimeMonitor) =>
 		"aria-hidden": "true",
 		class: cn("inline-block size-2 shrink-0 rounded-xs", TONE_FILL[STATUS_TONE[displayStatus(monitor)]]),
 	})
+
+/**
+ * "Incident open" while a burn incident is, "Budget spent" while only the budget one is, else
+ * whether alerting is on; as `page/alerts/shared/slo-view`'s `alertingState`.
+ */
+export const SloAlertingState = <M>(
+	h: Html.H<M>,
+	slo: Pick<Slo, "alert_rule_id" | "alerting">,
+	incidents: ReadonlyArray<AlertIncidentRow>,
+) =>
+	Option.isSome(openBurnIncident(slo, incidents))
+		? AlertStatusBadge(h, "firing", { label: "Incident open" })
+		: Option.isSome(openBudgetIncident(slo, incidents))
+			? AlertStatusBadge(h, "pending", { label: "Budget spent" })
+			: slo.alerting.enabled
+				? AlertStatusBadge(h, "ok", { label: "Alerting on" })
+				: AlertStatusBadge(h, "disabled", { label: "Alerting off" })

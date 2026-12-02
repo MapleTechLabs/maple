@@ -71,6 +71,8 @@ export type ConnectedIntegrationCardOptions<M> = Readonly<{
 	/** The shared disconnect dialog the card draws; `null` when the card brings its own. */
 	disconnect: (DisconnectState<M> & Readonly<{ provider: DisconnectProvider }>) | null
 	brand: IntegrationBrand
+	/** A mark outside the generated icon set on the plate, in place of `brand.icon`. */
+	brandGlyph?: Content<M> | undefined
 	title: string
 	/** Extra classes on the title (a mono account id, a long workspace name). */
 	titleClassName?: string | undefined
@@ -136,7 +138,14 @@ export const ConnectedIntegrationCard = <M>(h: Html.H<M>, options: ConnectedInte
 			: [DisconnectDialog(h, options.disconnect.provider, options.disconnect)]),
 	]
 	const gap = options.contentGap === undefined ? "gap-2" : options.contentGap
-	const card = MediaCard(h, IntegrationIconPlate(h, options.brand)).children(
+	const card = MediaCard(
+		h,
+		IntegrationIconPlate(
+			h,
+			options.brand,
+			options.brandGlyph === undefined ? {} : { glyph: options.brandGlyph },
+		),
+	).children(
 		(gap === null ? ItemContent(h) : ItemContent(h, gap)).children(...content),
 		atEnd && options.actions !== null ? ItemActions(h).children(options.actions) : null,
 	)

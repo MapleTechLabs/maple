@@ -3,11 +3,6 @@ import { Array as Arr, Effect, Option, Schema } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import { Message as HubMessage } from "../page/alerts/hub/message"
-import { Model as HubModel } from "../page/alerts/hub/model"
-import { subscriptions as hubSubscriptions } from "../page/alerts/hub/subscription"
-import { update as hubUpdate } from "../page/alerts/hub/update"
-import { view as hubView } from "../page/alerts/hub/view"
 import { Message as DashboardsMessage } from "../page/dashboards/list/message"
 import { Model as DashboardsModel } from "../page/dashboards/list/model"
 import { subscriptions as dashboardsSubscriptions } from "../page/dashboards/list/subscription"
@@ -22,14 +17,15 @@ import type { PageContext } from "../page/contract"
 import { ORG } from "../page/kit/alert-test-rows"
 import type { Resources } from "../platform/resources"
 import { readEffectiveTimeZone } from "../platform/time-zone"
-import { alertsFixture, dashboardsFixture, investigationsFixture } from "./list-keys-fixture"
+import { dashboardsFixture, investigationsFixture } from "./list-keys-fixture"
 
 // `/lab/list-keys`: the list pages that take the row keys (J / K / arrows, Enter, Escape), each
 // mounted over fixture rows with its own key subscription. `?page=` picks one: investigations,
-// dashboards, alerts; the services and metrics tables' keys are in `/lab/services` and `/lab/metrics?item=table`.
+// dashboards; the alerts Inbox's keys are in `/lab/alerts-hub`, the services and metrics tables' in
+// `/lab/services` and `/lab/metrics?item=table`.
 // Reads, writes and URL changes are dropped, so Enter and the filters go nowhere here.
 
-export const LabPage = Schema.Literals(["investigations", "dashboards", "alerts"])
+export const LabPage = Schema.Literals(["investigations", "dashboards"])
 export type LabPage = typeof LabPage.Type
 
 export const Flags = Schema.Struct({ page: LabPage, timeZone: Schema.String })
@@ -48,7 +44,6 @@ export const Model = Schema.Struct({
 	timeZone: Schema.String,
 	investigations: InvestigationsModel,
 	dashboards: DashboardsModel,
-	alerts: HubModel,
 })
 export type Model = typeof Model.Type
 
@@ -58,7 +53,6 @@ const DashboardsMessageValue = Schema.declare(Schema.is(DashboardsMessage))
 export const Message = defineMessageUnion({
 	GotInvestigationsMessage: { message: InvestigationsMessage },
 	GotDashboardsMessage: { message: DashboardsMessageValue },
-	GotAlertsMessage: { message: HubMessage },
 })
 export type Message = typeof Message.Type
 
@@ -82,7 +76,6 @@ const keepLocal = <M, Lifted>(
 
 const toInvestigations = (message: InvestigationsMessage) => Message.GotInvestigationsMessage({ message })
 const toDashboards = (message: DashboardsMessage) => Message.GotDashboardsMessage({ message })
-const toAlerts = (message: HubMessage) => Message.GotAlertsMessage({ message })
 
 export const init = (flags: Flags): Return => {
 	const context = contextOf(flags.timeZone)
@@ -92,7 +85,6 @@ export const init = (flags: Flags): Return => {
 			timeZone: flags.timeZone,
 			investigations: investigationsFixture(context),
 			dashboards: dashboardsFixture(context),
-			alerts: alertsFixture(context),
 		},
 	}
 }
@@ -114,17 +106,12 @@ export const update = (model: Model, message: Message): Return => {
 				commands: keepLocal(next.commands, toDashboards),
 			}
 		},
-		GotAlertsMessage: ({ message: inner }) => {
-			const next = hubUpdate(model.alerts, inner, context)
-			return { model: { ...model, alerts: next.model }, commands: keepLocal(next.commands, toAlerts) }
-		},
 	})
 }
 
 const LABEL = {
 	investigations: "Investigations",
 	dashboards: "Dashboards",
-	alerts: "Alerts",
 } satisfies Record<LabPage, string>
 
 export const breadcrumbs = (model: Model) => [{ label: LABEL[model.page], isPageHeading: true }]
@@ -151,14 +138,6 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Html => {
 				viewInputs,
 				toParentMessage: toDashboards,
 			})
-		case "alerts":
-			return h.submodel({
-				slotId: "lab-list-keys-alerts",
-				model: model.alerts,
-				view: hubView,
-				viewInputs,
-				toParentMessage: toAlerts,
-			})
 	}
 }
 
@@ -177,9 +156,5 @@ export const subscriptions = Subscription.aggregate<Model, Message, Resources>()
 	Subscription.lift({ dashboardsKeys: dashboardsSubscriptions.listKeys })<Model, Message>({
 		read: (model) => shown(model, "dashboards", model.dashboards),
 		toParentMessage: toDashboards,
-	}),
-	Subscription.lift({ alertsKeys: hubSubscriptions.listKeys })<Model, Message>({
-		read: (model) => shown(model, "alerts", model.alerts),
-		toParentMessage: toAlerts,
 	}),
 )
