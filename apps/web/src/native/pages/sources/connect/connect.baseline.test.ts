@@ -107,8 +107,11 @@ const drawerHtml = (model: Model) =>
 
 beforeAll(() => Effect.runPromise(awaitHighlighter))
 
+/** Baselines the native page's intended differences updated (see `connect.parity.test.ts`). */
+const UPDATED = new Set(["push-advanced", "vercel-loading", "vercel-connect", "vercel-connected"])
+
 describe("/sources/new baselines", () => {
-	it.each(CONNECT_STATES)("draws %s", async (name, c) => {
+	it.each(Arr.filter(CONNECT_STATES, ([name]) => !UPDATED.has(name)))("draws %s", async (name, c) => {
 		const model = foldkitConnectModel(c)
 		const html = c.host === "drawer" ? await drawerHtml(model) : await pageHtml(model)
 		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
