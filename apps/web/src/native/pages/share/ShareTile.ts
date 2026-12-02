@@ -14,8 +14,7 @@ import { ThemeColors } from "@maple/views/charts/theme-colors"
 import { Array as Arr, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
 import { toPanelType } from "../../../page/dashboards/kit/chart-registry"
 import type { WidgetDataState } from "../../../page/dashboards/kit/data-state"
-import { TableSort } from "../../../page/dashboards/kit/tiles"
-import { widgetTile } from "../dashboards/kit/tiles"
+import { TableSort, widgetTile } from "../dashboards/kit/tiles"
 import { ShareWidget, WidgetState } from "./def"
 
 export const ShareTileProps = Schema.Struct({
