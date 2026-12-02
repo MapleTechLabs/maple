@@ -1,19 +1,19 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { Html } from "@effect/ui/html"
 import { overviewBenchRows } from "./tanstack/bench-data"
-import { Option, Array as Arr } from "effect"
-import { Submodel } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import * as Chart from "@maple/views/charts/chart"
-import { bucketTooltipBody } from "@maple/views/charts/foldkit/bucket-tooltip"
+import { Array as Arr } from "effect"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
 import { latencySeries } from "@maple/views/charts/fixed-metric-legend"
-import { fixedMetricLegend } from "@maple/views/charts/foldkit/fixed-metric-legend"
 import type { FixedMetricSeries } from "@maple/views/charts/fixed-metric-series"
-import { plotFrame } from "@maple/views/charts/foldkit/plot-frame"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
-import { ResolveThemeColors } from "@maple/views/charts/foldkit/theme-colors"
-import { chartSkeleton } from "@maple/views/ui/chart-skeleton"
-import { eyebrow } from "@maple/views/ui/eyebrow"
-import { isReady, type Message, type Model, toChart } from "./chart-bench"
+import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
+import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
+import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
+import { FixedMetricLegend } from "@maple/views/kit/charts/FixedMetricLegend"
+import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { HStack } from "@maple/views/kit/Stack"
+import { type BenchMessage, type BenchState, defineChartBench } from "./chart-bench"
 
 // `/lab/bench/tanstack`: the three `/` overview
 // charts on the canvas renderer off identical rows, deliberately without the linked cursor.
@@ -79,44 +79,27 @@ const colorsOf = (theme: ThemeColors): Readonly<Record<string, string>> => ({
 	background: resolveColor(theme, "--background"),
 })
 
-type ChartInputs = Readonly<{ chartId: string; ariaLabel: string; spec: ChartSpec }>
+type H = Html.H<BenchMessage>
 
-/** The plot frame with the bucket tooltip. */
-const chartView = Submodel.defineView<Chart.Model, Chart.Message, ChartInputs>((model, inputs, h) =>
-	plotFrame(h, {
-		chartId: inputs.chartId,
-		spec: inputs.spec,
-		ariaLabel: inputs.ariaLabel,
-		className: CHART_CLASS,
-		tooltipBody: (portal) =>
-			Option.flatMap(model.tooltip, (tooltip) =>
-				tooltip._tag === "Bucket"
-					? Option.some(bucketTooltipBody(h, tooltip, portal))
-					: Option.none(),
-			),
-	}),
-)
-
-const chart = (h: HtmlBuilder<Message>, model: Model, entry: (typeof CHARTS)[number]): Html =>
-	model.themeColors === null || !isReady(model)
-		? h.div([h.Class(CHART_CLASS)], [chartSkeleton(h, entry.kind === "Latency" ? "line" : "area")])
-		: h.submodel({
-				slotId: entry.id,
-				model: model.charts[entry.id] ?? Chart.init(),
-				view: chartView,
-				viewInputs: {
-					chartId: entry.id,
-					ariaLabel: entry.ariaLabel,
-					spec: ChartSpec.BenchOverview({
-						chart: entry.kind,
-						rows: BENCH_ROWS,
-						colors: colorsOf(model.themeColors),
-						gradientId: entry.gradientId,
-						marginLeft: Y_AXIS_WIDTH,
-					}),
-				},
-				toParentMessage: toChart(entry.id),
+const chart = (h: H, state: BenchState, entry: (typeof CHARTS)[number]) => {
+	const theme = state.model.theme
+	return theme === null || !state.isReady
+		? h.div.class(CHART_CLASS).children(ChartSkeleton(h, entry.kind === "Latency" ? "line" : "area"))
+		: PlotFrame(h, {
+				chartId: entry.id,
+				ariaLabel: entry.ariaLabel,
+				className: CHART_CLASS,
+				onMessage: state.chart(entry.id).onMessage,
+				tooltipBody: BucketTooltipOf(h, state.chart(entry.id).model.tooltip),
+				spec: ChartSpec.BenchOverview({
+					chart: entry.kind,
+					rows: BENCH_ROWS,
+					colors: colorsOf(theme),
+					gradientId: entry.gradientId,
+					marginLeft: Y_AXIS_WIDTH,
+				}),
 			})
+}
 
 /** The swatch strip in a multi-series chart's header row; single-series charts need none. */
 const legendSeries = (kind: Kind, theme: ThemeColors): ReadonlyArray<FixedMetricSeries> =>
@@ -138,36 +121,25 @@ const legendSeries = (kind: Kind, theme: ThemeColors): ReadonlyArray<FixedMetric
 				]
 			: []
 
-const chartWithLegend = (h: HtmlBuilder<Message>, model: Model, entry: (typeof CHARTS)[number]): Html => {
-	const series = model.themeColors === null ? [] : legendSeries(entry.kind, model.themeColors)
-	return h.div(
-		[h.Key(entry.id)],
-		[
-			// Every chart gets a title row; the legend sits on its right when there is more than one series.
-			h.div(
-				[h.Class("flex min-h-8 items-center justify-between gap-3 pb-1")],
-				[
-					eyebrow(h, { variant: "label", as: "h3" }, [entry.title]),
-					...(series.length === 0 ? [] : [fixedMetricLegend(h, series)]),
-				],
-			),
-			chart(h, model, entry),
-		],
+const chartWithLegend = (h: H, state: BenchState, entry: (typeof CHARTS)[number]) => {
+	const theme = state.model.theme
+	const series = theme === null ? [] : legendSeries(entry.kind, theme)
+	return h.div.key(entry.id).children(
+		// Every chart gets a title row; the legend sits on its right when there is more than one series.
+		HStack(h, { gap: "3", justify: "between", className: "min-h-8 pb-1" }).children(
+			Eyebrow(h, { variant: "label", as: "h3" }, [entry.title]),
+			series.length === 0 ? null : FixedMetricLegend(h, series),
+		),
+		chart(h, state, entry),
 	)
 }
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[
-			h.DataAttribute("testid", "tanstack-chart-bench"),
-			h.DataAttribute("bench-renderer", "tanstack-canvas"),
-			h.Class("min-h-screen bg-background p-6 text-foreground"),
-			h.OnMount(ResolveThemeColors({ tokens: TOKENS })),
-		],
-		[
-			h.div(
-				[h.Class("grid grid-cols-1 gap-8")],
-				Arr.map(CHARTS, (entry) => chartWithLegend(h, model, entry)),
-			),
-		],
-	)
+export const lab = defineChartBench("TanStack charts", {
+	testId: "tanstack-chart-bench",
+	tokens: TOKENS,
+	attributes: { "data-bench-renderer": "tanstack-canvas" },
+	body: (h, state) =>
+		h.div
+			.class("grid grid-cols-1 gap-8")
+			.children(Arr.map(CHARTS, (entry) => chartWithLegend(h, state, entry))),
+})
