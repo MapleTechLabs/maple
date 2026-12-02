@@ -367,7 +367,6 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/page/kit/timezone-select-view.ts` `zoneListView`: The timezone select's list: the search input, "No timezone matches that." and the grouped zone list with clock and offset.
 - `apps/web/src/page/kit/timezone-zones.ts` `shortZoneName`, `formatUtcOffset`, `formatClock`, `zoneLabel`, `matchesZoneQuery`, `zoneRows`, `readZoneRows`: The zone list logic of the timezone select.
 - `apps/web/src/page/kit/tool-marks.ts` `toolMark`: The tools and places a setup step runs in.
-- `apps/web/src/page/kit/tools/error-parts.ts` `maskChip`, `errorTextHeading`, `errorTextLine`, `windowRangeLabel`, `failureStatusLine`: The pieces the Errors table (and the error modal) draw a failure with.
 - `apps/web/src/page/kit/tools/metric-strip.ts` `selectableTile`, `metricStrip`, `metricStripLoading`: The tool metric strip over selectable stat rail items.
 - `apps/web/src/page/kit/tools/model.ts` `toolWindowArgs`, `selectedMetric`, `selectedPercentile`, `toolSelection`, `toolDetailLinkSearch`: Schemas for the tool analytics reads (`@maple/web-data/lib/tool-analytics` types), shared by `/agent-sessions/tools` and the tool detail page.
 - `apps/web/src/page/kit/tools/reads.ts` `toInput`, `fetchTotals`: The reads both tools pages make, as Effects returning the Model's shapes.
