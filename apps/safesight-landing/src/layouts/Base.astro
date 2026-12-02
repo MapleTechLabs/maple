@@ -1,0 +1,78 @@
+---
+import "../styles/global.css"
+import Mark from "../components/Mark.astro"
+import { APP_URL, MAPLE_URL } from "../lib/links"
+
+interface Props {
+	readonly title: string
+	readonly description: string
+}
+
+const { title, description } = Astro.props
+const canonical = new URL(Astro.url.pathname, Astro.site).href
+const ogImage = new URL("/og-image.png", Astro.site).href
+---
+
+<!doctype html>
+<html lang="en" data-brand="safesight">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light dark" />
+		<script is:inline src="/theme-init.js"></script>
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={canonical} />
+		<link rel="icon" href="/favicon.ico" sizes="32x32" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<meta name="theme-color" content="#10161a" />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="Safesight" />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:url" content={canonical} />
+		<meta property="og:image" content={ogImage} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content={title} />
+		<meta name="twitter:description" content={description} />
+		<meta name="twitter:image" content={ogImage} />
+	</head>
+	<body class="min-h-dvh">
+		<header class="border-b border-border">
+			<div class="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
+				<a href="/" class="flex items-center gap-2 text-foreground" aria-label="Safesight home">
+					<Mark class="size-6 text-brand-safesight" />
+					<span class="text-[17px] font-semibold tracking-[-0.02em]">Safesight</span>
+				</a>
+				<nav class="ml-auto flex items-center gap-1 text-sm" aria-label="Main">
+					<a href="/#pricing" class="hidden rounded-md px-3 py-2 text-muted-foreground hover:text-foreground sm:block">Pricing</a>
+					<a href={`${MAPLE_URL}/docs`} class="hidden rounded-md px-3 py-2 text-muted-foreground hover:text-foreground sm:block">Docs</a>
+					<a href={`${APP_URL}/sign-in`} class="rounded-md px-3 py-2 text-muted-foreground hover:text-foreground">Sign in</a>
+					<a
+						href={`${APP_URL}/sign-up`}
+						class="ml-1 inline-flex h-9 items-center rounded-md bg-primary px-3.5 font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2"
+					>
+						Get started
+					</a>
+				</nav>
+			</div>
+		</header>
+		<main>
+			<slot />
+		</main>
+		<footer class="border-t border-border">
+			<div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-10 text-sm text-muted-foreground sm:flex-row sm:items-center sm:px-6">
+				<div class="flex items-center gap-2">
+					<Mark class="size-4 text-brand-safesight" />
+					<a href={MAPLE_URL} class="hover:text-foreground">Built by the team behind Maple</a>
+				</div>
+				<nav class="flex gap-5 sm:ml-auto" aria-label="Legal">
+					<a href={`${MAPLE_URL}/privacy`} class="hover:text-foreground">Privacy</a>
+					<a href={`${MAPLE_URL}/terms`} class="hover:text-foreground">Terms</a>
+				</nav>
+			</div>
+		</footer>
+	</body>
+</html>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- Safesight mark: ink tile, teal shield. The eye and lens are evenodd knockouts. -->
+  <rect width="32" height="32" rx="7" fill="#10161a"/>
+  <g transform="translate(5 5) scale(0.02977)">
+    <path fill-rule="evenodd" clip-rule="evenodd" fill="#2bb3a3" d="M369.5 24L668 126V352C668 548 541 669 369.5 715C198 669 71 548 71 352V126Z M189 370C240 285 300 246 369.5 246C439 246 499 285 550 370C499 455 439 494 369.5 494C300 494 240 455 189 370Z M297.5 370A72 72 0 1 0 441.5 370A72 72 0 1 0 297.5 370Z"/>
+  </g>
+</svg>

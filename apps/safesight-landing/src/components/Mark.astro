@@ -1,0 +1,13 @@
+---
+import { SAFESIGHT_MARK_PATH } from "@maple/views/ui/icons.generated"
+
+interface Props {
+	readonly class: string
+}
+
+const { class: className } = Astro.props
+---
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 739 739" class={className} aria-hidden="true">
+	<path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d={SAFESIGHT_MARK_PATH}></path>
+</svg>

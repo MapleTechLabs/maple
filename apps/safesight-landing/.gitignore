@@ -1,0 +1,6 @@
+# build output
+dist/
+# generated types
+.astro/
+# local screenshots of the built page
+/shots/
