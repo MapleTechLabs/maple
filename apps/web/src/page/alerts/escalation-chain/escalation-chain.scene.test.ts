@@ -38,7 +38,7 @@ import {
 } from "../shared/oncall-test-fixtures"
 import { ORG, ruleId, ruleRow } from "../../kit/alert-test-rows"
 import { FocusChainElement } from "./command"
-import { payloadOf } from "./form"
+import { payloadOf } from "../../../native/pages/alerts/escalation-chain/form"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { init, insertButtonId, isBlockingNavigation, menuIdOf, removeTargetButtonId, update } from "./update"

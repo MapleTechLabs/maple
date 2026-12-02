@@ -1,9 +1,9 @@
 import { Option, Array as Arr, Schema } from "effect"
 import { AlertDestinationId, MAX_ESCALATION_STEPS } from "@maple/domain/http"
 import { describe, expect, it } from "vitest"
-import { chainSummary } from "../shared/escalation-chains"
-import { chainDestinationUuid, chainOf } from "../shared/escalation-test-fixtures"
-import { mixedTargetChain } from "../shared/oncall-test-fixtures"
+import { chainSummary } from "../../../../page/alerts/shared/escalation-chains"
+import { chainDestinationUuid, chainOf } from "../../../../page/alerts/shared/escalation-test-fixtures"
+import { mixedTargetChain } from "../../../../page/alerts/shared/oncall-test-fixtures"
 import {
 	addTarget,
 	duplicateStep,

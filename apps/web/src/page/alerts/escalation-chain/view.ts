@@ -56,7 +56,7 @@ import {
 	targetKey,
 	targetsError,
 	waitError,
-} from "./form"
+} from "../../../native/pages/alerts/escalation-chain/form"
 import { Message } from "./message"
 import type { Model } from "./model"
 import { canManageOnCall, denialReason, gatedControl } from "../../kit/session-grants"

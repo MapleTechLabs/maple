@@ -9,7 +9,7 @@ import * as Dialog from "@maple/views/ui/dialog"
 import * as Menu from "@maple/views/ui/menu"
 import { LiveRows } from "../../kit/load-schemas"
 import { OrgMember } from "../shared/org-members"
-import { Form } from "./form"
+import { Form } from "../../../native/pages/alerts/escalation-chain/form"
 
 // `/alerts/escalation-chains/new` and `/alerts/escalation-chains/:chainId`: the chain editor.
 

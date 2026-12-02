@@ -37,7 +37,7 @@ import {
 	removeTarget,
 	targetKey,
 	targetOfKey,
-} from "./form"
+} from "../../../native/pages/alerts/escalation-chain/form"
 import { Message, type MenuKind } from "./message"
 import type { Model } from "./model"
 import { acceptGrants, canManageOnCall } from "../../kit/session-grants"
