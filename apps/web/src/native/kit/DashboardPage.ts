@@ -193,6 +193,15 @@ const ScrollArea = <M>(h: Html.H<M>, className: string | undefined, width: PageW
 				)
 }
 
+/**
+ * A scroll area of its own, for a `fill` page that pins something under it (a composer): as
+ * `page/kit/dashboard-page`'s `pageScrollArea`, the hole its children go in.
+ */
+export const PageScrollArea = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ className?: string | undefined; width?: PageWidth | undefined; gap?: PageGap | undefined }> = {},
+) => ScrollArea(h, options.className, options.width ?? "wide", options.gap ?? "none")
+
 /** The common page: optional filter rail, then the content column with header and scroll area. */
 export const DashboardPage = <
 	M,

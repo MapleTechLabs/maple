@@ -139,3 +139,6 @@ export const DetailTitleSkeleton = <M>(h: Html.H<M>, hasMeta = true) =>
 			Skeleton(h, { className: "h-7 w-3/4" }),
 			hasMeta && Skeleton(h, { className: "h-5 w-48" }),
 		)
+
+/** The header's action row: buttons and menus side by side, as `page/kit/detail-header`'s `detailActions`. */
+export const DetailActions = <M>(h: Html.H<M>) => h.div.class("flex items-center gap-2")
