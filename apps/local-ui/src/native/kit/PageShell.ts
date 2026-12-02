@@ -37,10 +37,12 @@ const FilterDrawer = <M, R>(h: Html.H<M>, open: boolean, onClose: M, rail: View.
 			) ?? h.text(""),
 	})
 
-export const PageShell = <M, R, RS = never, RT = never>(
+export const PageShell = <M, R, RO = never, RS = never, RT = never>(
 	h: Html.H<M>,
 	options: PageShellOptions<M, RS, RT>,
 	children: View.Content<M, R>,
+	/** After the content, inside the scroll area (a sheet the page opens). */
+	overlay?: View.Content<M, RO>,
 ) => {
 	const count = options.activeFilterCount ?? 0
 	// The rail is one component: it draws in the drawer while that is open, else in the aside.
@@ -64,7 +66,7 @@ export const PageShell = <M, R, RS = never, RT = never>(
 					.on("click", options.onOpenFilters),
 			),
 			options.toolbar,
-			h.div.class("min-h-0 flex-1 overflow-auto").children(children),
+			h.div.class("min-h-0 flex-1 overflow-auto").children(children, overlay),
 		),
 		FilterDrawer(h, isDrawer, options.onCloseFilters, isDrawer ? options.sidebar : h.text("")),
 	)

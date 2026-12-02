@@ -11,7 +11,7 @@ import { Command, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { RELOAD_SPIN } from "@maple/views/data/timing"
-import { type ExplorerInput, facetsArgs, listArgs, volumeArgs } from "@maple/views/logs/explorer/input"
+import { type ExplorerInput, facetsArgs, listArgs } from "@maple/views/logs/explorer/input"
 import { RetryLogFacets } from "@maple/views/logs/explorer/LogsRail"
 import { RetryLogPatterns } from "@maple/views/logs/explorer/LogsStreamArea"
 import { LogsQuery, modeOf, withoutFilters } from "@maple/views/logs/explorer/query"
@@ -19,7 +19,6 @@ import {
 	logQueriesLayer,
 	ReadLogFacets,
 	ReadLogSourceFeatures,
-	ReadLogVolume,
 	RefreshLogs,
 	SearchLogs,
 } from "@maple/views/logs/queries"
@@ -147,10 +146,6 @@ export const LocalLogsDef = Html.component({
 				isListRead(queryOfProps(props), queries.features)
 					? listArgs(explorerInputOf(props, queries.window))
 					: undefined,
-		},
-		volume: {
-			query: ReadLogVolume,
-			args: ({ props, queries }) => volumeArgs(explorerInputOf(props, queries.window)),
 		},
 		facets: {
 			query: ReadLogFacets,

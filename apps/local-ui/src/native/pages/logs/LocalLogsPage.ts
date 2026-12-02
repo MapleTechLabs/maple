@@ -6,7 +6,7 @@
  */
 import { Component } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { isSameFailure, type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { addLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
 import { LogsFilterChips } from "@maple/views/logs/explorer/LogsFilterChips"
 import { LogsRail, LogsRailEvents } from "@maple/views/logs/explorer/LogsRail"
@@ -55,13 +55,6 @@ const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFail
 		? Option.getOrElse(AsyncResult.error(result), () => toLoadFailure(result.cause))
 		: null
 
-/** The list's error panel already explains a failure the volume strip shares. */
-const isSharedFailure = (queries: Queries): boolean => {
-	const list = failureOf(queries.list)
-	const volume = failureOf(queries.volume)
-	return list !== null && volume !== null && isSameFailure(list, volume)
-}
-
 const changed = (query: LogsQuery) => LocalLogsMessage.ChangedQuery({ query })
 
 /** What the stream draws under its toolbar when nothing matched or Local never took logs. */
@@ -85,76 +78,73 @@ export const LocalLogsView = (h: H, model: LocalLogsModel, props: NativePageProp
 	const timeZone = props.context.timeFormat.timeZone
 	const sinceMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.anchorMs : 0
 	const log = model.sheetLog
-	return h.div.class("contents").children(
-		PageShell(
-			h,
-			{
-				// Local's rail width and inset, as every other Local page's filter rail.
-				sidebar: VStack(h, { className: "h-full min-h-0 w-56 shrink-0 px-4" }).children(
-					LogsRail(h, {
-						key: "local-logs-rail",
-						props: { ...input, mainFailure: failureOf(queries.list) },
-						onEmit: (event) =>
-							LogsRailEvents.match(event, {
-								ChangedQuery: ({ query: next }) => changed(next),
-								RequestedClearNamespacePin: () => undefined,
-							}),
-					}),
-				),
-				toolbar: Toolbar(h).children(
-					ToolbarStats(h, "ml-auto shrink-0").children(
-						RefreshButton(h, {
-							isSpinning: model.isReloading,
-							hasNewData: hasNewDataSince(props.context, sinceMs),
-							onRefresh: LocalLogsMessage.ClickedRefresh(),
-						}),
-						TimeRangeSelect(h, rangeOf(props.context), (range) =>
-							LocalLogsMessage.ChangedRange({ range }),
-						),
-					),
-				),
-				activeFilterCount: activeFilterCount(query),
-				isFilterDrawerOpen: model.isFilterDrawerOpen,
-				onOpenFilters: LocalLogsMessage.ClickedOpenFilters(),
-				onCloseFilters: LocalLogsMessage.ClosedFilters(),
-			},
-			VStack(h, { className: "h-full min-h-0 p-4" }).children(
-				// Local's windows are presets around the clock, so its volume strip offers no drag.
-				!isSharedFailure(queries) &&
-					LogsVolume(h, {
-						key: "local-logs-volume",
-						props: { ...input, canSelectRange: false },
-					}),
-				h.div
-					.class("pt-3")
-					.children(LogsFilterChips(h, { query, pinnedNamespace: null, onChange: changed })),
-				LogsStreamArea(h, {
-					key: "local-logs-stream",
-					props: {
-						...input,
-						id: "local-logs",
-						links: LOCAL_LOG_LINKS,
-						selectedIndex: model.isSheetOpen ? model.sheetIndex : null,
-						latestKey: "0",
-						showsEmpty: false,
-					},
+	return PageShell(
+		h,
+		{
+			// Local's rail width and inset, as every other Local page's filter rail.
+			sidebar: VStack(h, { className: "h-full min-h-0 w-56 shrink-0 px-4" }).children(
+				LogsRail(h, {
+					key: "local-logs-rail",
+					props: { ...input, mainFailure: failureOf(queries.list) },
 					onEmit: (event) =>
-						LogsStreamAreaEvents.match(event, {
+						LogsRailEvents.match(event, {
 							ChangedQuery: ({ query: next }) => changed(next),
-							OpenedLog: ({ log: opened, index }) =>
-								LocalLogsMessage.OpenedLog({ log: opened, index }),
-							ChangedInspecting: () => undefined,
-							SettledMainRead: ({ isEmpty }) =>
-								isEmpty ? LocalLogsMessage.SettledEmpty() : undefined,
+							RequestedClearNamespacePin: () => undefined,
 						}),
-					slots: { empty: EmptyBody(h, props, query) },
 				}),
 			),
+			toolbar: Toolbar(h).children(
+				ToolbarStats(h, "ml-auto shrink-0").children(
+					RefreshButton(h, {
+						isSpinning: model.isReloading,
+						hasNewData: hasNewDataSince(props.context, sinceMs),
+						onRefresh: LocalLogsMessage.ClickedRefresh(),
+					}),
+					TimeRangeSelect(h, rangeOf(props.context), (range) =>
+						LocalLogsMessage.ChangedRange({ range }),
+					),
+				),
+			),
+			activeFilterCount: activeFilterCount(query),
+			isFilterDrawerOpen: model.isFilterDrawerOpen,
+			onOpenFilters: LocalLogsMessage.ClickedOpenFilters(),
+			onCloseFilters: LocalLogsMessage.ClosedFilters(),
+		},
+		VStack(h, { className: "h-full min-h-0 p-4" }).children(
+			// Local's windows are presets around the clock, so its volume strip offers no drag.
+			LogsVolume(h, {
+				key: "local-logs-volume",
+				props: { ...input, canSelectRange: false },
+			}),
+			h.div
+				.class("pt-3")
+				.children(LogsFilterChips(h, { query, pinnedNamespace: null, onChange: changed })),
+			LogsStreamArea(h, {
+				key: "local-logs-stream",
+				props: {
+					...input,
+					id: "local-logs",
+					links: LOCAL_LOG_LINKS,
+					selectedIndex: model.isSheetOpen ? model.sheetIndex : null,
+					latestKey: "0",
+					showsEmpty: false,
+				},
+				onEmit: (event) =>
+					LogsStreamAreaEvents.match(event, {
+						ChangedQuery: ({ query: next }) => changed(next),
+						OpenedLog: ({ log: opened, index }) =>
+							LocalLogsMessage.OpenedLog({ log: opened, index }),
+						ChangedInspecting: () => undefined,
+						SettledMainRead: ({ isEmpty }) =>
+							isEmpty ? LocalLogsMessage.SettledEmpty() : undefined,
+					}),
+				slots: { empty: EmptyBody(h, props, query) },
+			}),
 		),
 		LogSheet(h, {
-			key: "local-logs-sheet",
+			key: "local-logs-detail",
 			props: {
-				id: "local-logs-sheet",
+				id: "local-logs-detail",
 				log,
 				open: model.isSheetOpen,
 				isPage: false,
