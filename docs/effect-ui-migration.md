@@ -397,8 +397,13 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
   start's plan step can mount too) ask for `RefreshCustomer` (with "Plan updated successfully" after
   a no-card trial), `ShowToast` and `Navigate` (dropping `checkout=complete`): the root answers
   those app requests, since no Outbox exists outside an island.
-- Not ported yet: `/quick-start` (its
-  steps, team invites, agent hand-off and the connect drawer).
+- Not ported yet: `/quick-start` (its steps, team invites, agent hand-off and the connect drawer). Its
+  baselines are in `native/pages/onboarding/quick-start/__parity__` (25 states: region, plan, stack,
+  connect with keys and agent runs, the open drawer, live, team), drawn with a bare account cluster.
+  The port can reuse `pricing/PricingCards` for the plan step (with `isPlanActive` and the
+  `/quick-start` clear URL), `native/kit/OnboardingParts`, `OptionCard` and `RegionFlag`. The root
+  will pass the account cluster (its menus), `needsRegion`, `hasPlan`, `orgName`, `timeZone`, the
+  customer access state, `isCheckoutReturn`, `redirectUrl` and `orgId`.
 - The quick-start connect drawer embeds `/sources/new` (`page/sources/new/embed`) as a Foldkit submodel,
   with its subscriptions lifted by the root (`subscription.ts` `onboardingConnectFlow`) and its page
   facts folded by `connectFlowOut`. It keeps working untouched while quick start is Foldkit. When quick
