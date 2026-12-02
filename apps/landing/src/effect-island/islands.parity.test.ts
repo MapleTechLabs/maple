@@ -57,8 +57,8 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 	{ name: "live-metrics", html: () => foldkitIslandHtml(LiveMetrics, {}) },
 	{ name: "live-product-funnel", html: () => foldkitIslandHtml(LiveProductFunnel, {}) },
 	{ name: "live-product-paths", html: () => foldkitIslandHtml(LiveProductPaths, {}) },
-	{ name: "live-trace-waterfall", html: () => foldkitIslandHtml(LiveTraceWaterfall, {}) },
-	{ name: "live-trace-waterfall-go", html: () => foldkitIslandHtml(LiveTraceWaterfall, { demo: "go" }) },
+	{ name: "live-trace-waterfall", html: () => islandHtml(LiveTraceWaterfall, {}) },
+	{ name: "live-trace-waterfall-go", html: () => islandHtml(LiveTraceWaterfall, { demo: "go" }) },
 	{ name: "live-web-analytics", html: () => foldkitIslandHtml(LiveWebAnalytics, {}) },
 ]
 
