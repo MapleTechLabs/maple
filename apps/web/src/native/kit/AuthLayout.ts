@@ -1,0 +1,59 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { cn } from "@maple/ui/lib/utils"
+import { Heading } from "@maple/views/kit/Heading"
+import { styleText } from "@maple/views/kit/style-text"
+import { Array as Arr } from "effect"
+
+// `AuthLayout` (Effect UI): `page/onboarding/auth-layout`'s centred brand card for the signed-out
+// and interstitial screens (CLI login, MCP consent, unsubscribe, org required).
+
+const GRID_STYLE = styleText({
+	"background-image": Arr.join(
+		[
+			"linear-gradient(to right, oklch(0.91 0.016 74 / 8%) 1px, transparent 1px)",
+			"linear-gradient(to bottom, oklch(0.91 0.016 74 / 8%) 1px, transparent 1px)",
+		],
+		", ",
+	),
+	"background-size": "60px 60px",
+	"mask-image": "radial-gradient(ellipse 70% 60% at 50% 40%, black, transparent)",
+})
+
+const GLOW_STYLE = styleText({
+	width: "600px",
+	height: "400px",
+	top: "50%",
+	left: "50%",
+	transform: "translate(-50%, -50%)",
+	background:
+		"radial-gradient(ellipse at center, var(--color-primary-a2) 0%, var(--color-primary-a1) 40%, transparent 70%)",
+})
+
+/** The card on its grid and glow, `maxWidth` a Tailwind `max-w-*` class. */
+export const AuthLayout = <M>(h: Html.H<M>, maxWidth: string, children: ReadonlyArray<View.Content<M>>) =>
+	h.main
+		.class(
+			"relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-4 py-10 sm:p-6",
+		)
+		.children(
+			h.div
+				.class("pointer-events-none absolute inset-0 -z-10 hidden sm:block")
+				.attr("style", GRID_STYLE),
+			h.div.class("absolute -z-10 pointer-events-none").attr("style", GLOW_STYLE),
+			h.p.class("mb-6 text-lg font-semibold tracking-tight text-foreground").children("maple"),
+			h.div
+				.class(`relative w-full ${maxWidth} sm:border sm:border-border sm:bg-card sm:p-6`)
+				.children(children),
+		)
+
+export const AuthTitle = <M>(h: Html.H<M>, children: ReadonlyArray<View.Content<M>>, className?: string) =>
+	Heading(h, { level: 1, variant: "title", className }).children(children)
+
+export const AuthDescription = <M>(
+	h: Html.H<M>,
+	children: ReadonlyArray<View.Content<M>>,
+	className?: string,
+) => h.p.class(cn("mt-2 text-sm text-muted-foreground", className)).children(children)
