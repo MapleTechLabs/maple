@@ -3,7 +3,7 @@
 /** `chatUpdate`: one chat message folded into the chat's Model, as the Foldkit chat's update. */
 import { Command } from "@effect/ui"
 import type { ChatEvent } from "@maple/domain/chat-session"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	AbortChatTurn,
 	CopyChatCode,
@@ -198,7 +198,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 				...model,
 				markdown: {
 					...model.markdown,
-					...Object.fromEntries(
+					...Rec.fromEntries(
 						Arr.map(message.parsed, ({ text, document }) => [text, { document, isStale: false }]),
 					),
 				},
