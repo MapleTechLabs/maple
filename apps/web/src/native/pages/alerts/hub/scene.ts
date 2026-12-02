@@ -39,6 +39,8 @@ export type Given = HubAnswers &
 		model?: Partial<HubModel>
 		/** Self-hosted: no session to read, every permission held. */
 		isSelfHosted?: boolean
+		/** The org-wide namespace pin. */
+		pinnedNamespace?: string
 		/** When the schedules were read; the clock's own by default. */
 		schedulesReadAtMs?: number
 	}>
@@ -147,7 +149,12 @@ const seedOf = (s: Seeded, options: Given) => {
 
 const propsOf = (options: Given) => {
 	const props = hubFixtureProps(ORG, options)
-	return options.isSelfHosted === true ? { ...props, context: { ...props.context, requiresSession: false } } : props
+	const context = {
+		...props.context,
+		...(options.isSelfHosted === true ? { requiresSession: false } : {}),
+		...(options.pinnedNamespace === undefined ? {} : { pinnedNamespace: options.pinnedNamespace }),
+	}
+	return { ...props, context }
 }
 
 /** The hub drawn on the answers' reads, its clock read at `NOW`; a read left unanswered stays pending. */
