@@ -172,7 +172,7 @@ const LOADED = {
 	sparks: { ok: SPARKS },
 	traced: { ok: TRACED },
 } satisfies AwsAnswers
-const ECS_ONLY = { ok: [FLEET[0]].filter((read) => read !== undefined) }
+const ECS_ONLY = { ok: Arr.take(FLEET, 1) }
 
 /** Every state the Foldkit view branched on. */
 export const AWS_STATES: ReadonlyArray<readonly [string, AwsAnswers]> = [
