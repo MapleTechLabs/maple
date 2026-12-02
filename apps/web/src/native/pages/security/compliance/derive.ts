@@ -6,14 +6,21 @@ import {
 	type ComplianceReadSource,
 	type ControlStatus,
 } from "@maple/domain/compliance"
-import type { ComplianceCoverage, ComplianceFrameworkSummary } from "@maple/domain/http"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import type {
+	ComplianceControlsResponse,
+	ComplianceCoverage,
+	ComplianceFrameworkSummary,
+	ComplianceSummaryResponse,
+} from "@maple/domain/http"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
-import { AsyncData } from "foldkit"
-import { AppRoute, hrefOf } from "../../../route"
-import type { Controls, Model, Summary } from "./model"
+import { AsyncResult } from "effect/reactivity"
+import { AppRoute, hrefOf } from "../../../../route"
 
-// Pure readings of Compliance: the page's state, each status's words, and where evidence opens.
+export type Summary = ComplianceSummaryResponse
+export type Controls = ComplianceControlsResponse
+
+// Pure readings of Compliance (moved from the Foldkit page): the page's state, each status's words, and where evidence opens.
 
 export const STATUS_LABEL = {
 	passing: "Passing",
@@ -107,37 +114,30 @@ const failureScreen = (failure: LoadFailure): Screen =>
 			? { _tag: "Disabled" }
 			: { _tag: "Failed", failure }
 
-const dataOf = <A>(data: AsyncData.AsyncData<A, LoadFailure>): Option.Option<A> =>
-	AsyncData.matchData(data, {
-		onEmpty: () => Option.none(),
-		onFailure: () => Option.none(),
-		onData: (value) => Option.some(value),
+type Read<A> = AsyncResult.AsyncResult<A, LoadFailure>
+
+const failureOf = <A>(read: Read<A>): Option.Option<LoadFailure> =>
+	AsyncResult.matchWithError(read, {
+		onInitial: () => Option.none(),
+		onSuccess: () => Option.none(),
+		onError: Option.some,
+		onDefect: (defect) => Option.some(toLoadFailure(defect)),
 	})
 
-const failureOf = <A>(data: AsyncData.AsyncData<A, LoadFailure>): Option.Option<LoadFailure> =>
-	AsyncData.matchData(data, {
-		onEmpty: () => Option.none(),
-		onFailure: (failure) => Option.some(failure),
-		onData: () => Option.none(),
-	})
+const dataOf = <A>(read: Read<A>): Option.Option<A> =>
+	AsyncResult.isSuccess(read) ? Option.some(read.value) : Option.none()
 
 /** Either read failing fails the page: the summary and the table are read together. */
-export const screenOf = (model: Pick<Model, "summary" | "controls">): Screen =>
+export const screenOf = (summary: Read<Summary>, controls: Read<Controls>): Screen =>
 	Option.match(
-		Option.orElse(failureOf(model.controls.data), () => failureOf(model.summary.data)),
+		Option.orElse(failureOf(controls), () => failureOf(summary)),
 		{
 			onSome: failureScreen,
 			onNone: () =>
-				Option.match(
-					Option.all({
-						summary: dataOf(model.summary.data),
-						controls: dataOf(model.controls.data),
-					}),
-					{
-						onNone: (): Screen => ({ _tag: "Loading" }),
-						onSome: ({ summary, controls }): Screen => ({ _tag: "Loaded", summary, controls }),
-					},
-				),
+				Option.match(Option.all({ summary: dataOf(summary), controls: dataOf(controls) }), {
+					onNone: (): Screen => ({ _tag: "Loading" }),
+					onSome: (loaded): Screen => ({ _tag: "Loaded", ...loaded }),
+				}),
 		},
 	)
 
