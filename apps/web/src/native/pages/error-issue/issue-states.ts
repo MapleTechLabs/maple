@@ -1,12 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-// The error issue page's parity states: each one's HTML is held to the baseline the Foldkit error issue page drew before it was
+// The error issue page's states over fixtures, for its parity test and lab: each one's HTML is held to the baseline the Foldkit error issue page drew before it was
 // removed (`__parity__/<state>.html`, commit 910a67f2ca). States the Foldkit page reached through
 // messages are seeded into the Model here, or answered by the fixture reads.
 import { ErrorIssueNotFoundError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Option } from "effect"
 import { errorIssueDetailFromV2 } from "../../../data/error-issues"
 import {
@@ -45,16 +44,8 @@ import {
 	VCS_PULL_REQUESTS,
 	VERIFICATIONS,
 } from "./fixture-wire"
-import {
-	type IssueAnswers,
-	issueFixtureLayer,
-	issueFixtureProps,
-	type IssueSeed,
-	seededIssuePage,
-} from "./fixtures"
+import type { IssueAnswers, IssueSeed } from "./fixtures"
 import { stackIdentityOf } from "./view-overview"
-
-const ORG = "org_parity"
 
 /** The colours the occurrences chart reads off the theme. */
 export const ISSUE_COLORS = {
@@ -75,7 +66,7 @@ const ANALYST = Policy.grantsOf(["org:analyst"])
 type Search = typeof ErrorIssueSearch.Type
 type Detail = Readonly<Record<string, unknown>>
 
-type State = Readonly<{
+export type IssueState = Readonly<{
 	search?: Search
 	answers: IssueAnswers
 	seed?: IssueSeed
@@ -126,7 +117,7 @@ const ACTIVITY: Search = { tab: "activity" }
 const OCCURRENCES: Search = { tab: "occurrences" }
 
 /** Each state: its name, the URL's search, the reads' answers, the seeded Model and the viewer. */
-export const ISSUE_STATES: ReadonlyArray<readonly [string, State]> = [
+export const ISSUE_STATES: ReadonlyArray<readonly [string, IssueState]> = [
 	["loading", { answers: {} }],
 	["loading-windowed", { answers: {} }],
 	["loading-activity", { search: ACTIVITY, answers: {} }],
@@ -333,13 +324,3 @@ export const ISSUE_STATES: ReadonlyArray<readonly [string, State]> = [
 		},
 	],
 ]
-
-export const issueStateHtml = (state: State) =>
-	componentHtml(
-		seededIssuePage(state.seed ?? {}),
-		issueFixtureProps(ORG, ISSUE_ID, state.search ?? {}, {
-			requiresSession: state.analyst ?? false,
-			aiCardGate: state.aiCardGate,
-		}),
-		issueFixtureLayer(state.answers),
-	)

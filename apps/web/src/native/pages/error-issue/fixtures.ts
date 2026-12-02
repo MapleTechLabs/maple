@@ -85,6 +85,8 @@ export type IssueAnswers = Readonly<{
 	colors?: ThemeColors | undefined
 	/** The session's grants; every permission when absent. */
 	grants?: ReadonlyArray<Policy.Permission> | undefined
+	/** The real chart library and theme colours (a lab in the browser), over `chartRuntime` and `colors`. */
+	liveChartEnv?: boolean | undefined
 }>
 
 const orNever = <A>(answer: Answer<A> | undefined): Effect.Effect<A, LoadFailure> => answer ?? Effect.never

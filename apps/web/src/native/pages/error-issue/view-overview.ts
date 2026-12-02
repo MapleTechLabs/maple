@@ -246,9 +246,9 @@ export type StatInputs = Readonly<{
 
 export const SURGE_THRESHOLD = 2.5
 
-const exact = (value: number): View.Content<IssueMessage> | string => formatNumber(value)
+const exact = (value: number): string => formatNumber(value)
 
-const stamp = (h: H, iso: string, inputs: StatInputs) =>
+const stamp = <M>(h: Html.H<M>, iso: string, inputs: StatInputs) =>
 	RelativeTime(h, { value: iso, nowMs: inputs.nowMs, timeZone: inputs.timeZone })
 
 /** Below this the window's tail has dropped to under half its usual rate. */
@@ -287,8 +287,8 @@ const isFixHeldSince = (issue: ErrorIssueDocument): boolean =>
  * `IssueStats`: the window's events and trend, lifetime events, first seen, last seen and any
  * regression. `isFlush` draws it as the head strip of the occurrences panel, over its chart.
  */
-export const IssueStats = (
-	h: H,
+export const IssueStats = <M>(
+	h: Html.H<M>,
 	issue: ErrorIssueDocument,
 	inputs: StatInputs,
 	options: Readonly<{ isFlush?: boolean }> = {},
