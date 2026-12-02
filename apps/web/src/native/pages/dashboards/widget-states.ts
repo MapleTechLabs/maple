@@ -81,7 +81,18 @@ const preset = (presets: ReadonlyArray<WidgetPresetDefinition>, id: string, widg
 	const found = Arr.findFirst(presets, (p) => p.id === id)
 	if (found._tag === "None") return []
 	const { visualization, dataSource, display } = found.value
-	return [{ id: widgetId, visualization, dataSource, display, layout }]
+	// Preset query ids are random per module load: pin them so the baselines are stable.
+	const pinned =
+		"queries" in dataSource && Arr.isArray(dataSource.queries)
+			? {
+					...dataSource,
+					queries: Arr.map(dataSource.queries, (query, index) => ({
+						...query,
+						id: `q-${widgetId}-${index}`,
+					})),
+				}
+			: dataSource
+	return [{ id: widgetId, visualization, dataSource: pinned, display, layout }]
 }
 
 export const EDITOR_BOARD = Schema.decodeUnknownSync(DashboardDocument)({

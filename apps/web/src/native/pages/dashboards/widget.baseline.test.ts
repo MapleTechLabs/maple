@@ -5,7 +5,7 @@ import { foldkitHtml } from "@maple/views/parity/render"
 import * as FoldkitDialog from "@maple/views/ui/dialog"
 import { Array as Arr, Option, Result, Schema, String as Str } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { PageContext } from "../../../page/contract"
 import { Message } from "../../../page/dashboards/widget/message"
 import type { Model } from "../../../page/dashboards/widget/model"
@@ -77,6 +77,15 @@ const modelOf = (c: WidgetCase): Model => {
 			: {}),
 	}
 }
+
+// A route widget opens as builder drafts with `crypto.randomUUID` ids: count them instead.
+beforeEach(() => {
+	let next = 0
+	vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+		next += 1
+		return `00000000-0000-4000-8000-${String(next).padStart(12, "0")}`
+	})
+})
 
 describe("widget editor baselines", () => {
 	it.each(WIDGET_STATES)("draws %s", async (name, c) => {
