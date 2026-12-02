@@ -772,6 +772,22 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/settings-native",
+		title: "Settings (Effect UI), General",
+		description:
+			"The Effect UI /settings page on its General tab inside the real shell (`?item=`): an admin, a member, an unsaved name and the delete confirm. Not registered for /settings until every tab is ported.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-keys",
+		title: "Settings (Effect UI), Keys",
+		description:
+			"The Effect UI /settings page on its Keys tab inside the real shell (`?item=`): an admin, a member, syncing, sync failed, the revoke, roll and create dialogs.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-dialogs",
 		title: "Settings dialogs",
 		description:
