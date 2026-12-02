@@ -11,7 +11,7 @@ import { isRovingKey, nextIndex } from "../ui/overlay/roving"
 import { alignItemWithTrigger } from "../ui/overlay/select-align"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
 import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"
-import { cutOutTrigger, htmlOrNull, itemId, listId, listScrolls, scrollArrowsOf } from "../ui/select"
+import { cutOutTrigger, htmlOrNull, itemId, listId, listScrolls, scrollArrowsOf } from "../ui/select.helpers"
 import {
 	selectGroupLabelStyles,
 	selectItemIndicatorIconStyles,
@@ -56,7 +56,7 @@ import { styleText } from "./style-text"
 // `Select(h, { props, onEmit, view: (select) => h.div.children(SelectView(h, select, inputs)) })`.
 // The caller owns the value: a pick is `ChangedValue`, and the trigger shows the `value` prop.
 
-export { itemId, listId } from "../ui/select"
+export { itemId, listId } from "../ui/select.helpers"
 export { optionsOf, selectedIndexOf, selectLabelId } from "../ui/select-view.helpers"
 
 export const SelectOption = Schema.Struct({

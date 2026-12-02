@@ -147,7 +147,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/page-rails.helpers.ts` `filterRailTitle`, `filterRailDescription`: The framework-free part of `./page-rails`: what Effect UI code takes from it.
 - `packages/views/src/ui/panel.ts` `panel`, `panelTitle`, `panelHeader`, `panelBody`, `panelChartBody`: A chart's frame under a `panelHeader`: side padding, a little room above and more below.
 - `packages/views/src/ui/person-avatar.ts` `personAvatar`, `personLabel`, `personCard`, `personTrigger`, `personAvatarStack`: A member's avatar: their uploaded image, else the warm initials tile seeded by their name.
-- `packages/views/src/ui/popover.ts` `titleId`, `descriptionId`, `open`, `close`, `view`, `popoverTitle`, `popoverDescription` (stateful: Model, init, update): Base UI `Popover` (`@maple/ui/popover`, non-modal): the trigger toggles it, Escape and a press outside close it, and it is placed under the trigger with `sideOffset` 4 and colli...
+- `packages/views/src/ui/popover.helpers.ts` `titleId`, `descriptionId`: The framework-free part of `./popover`: what Effect UI code takes from it.
+- `packages/views/src/ui/popover.ts` `open`, `close`, `view`, `popoverTitle`, `popoverDescription` (stateful: Model, init, update): `align` and `side` are `PopoverContent`'s; `hoverDelayMs` is the trigger's `openOnHover` delay.
 - `packages/views/src/ui/pressable.ts` `pressable`
 - `packages/views/src/ui/radio-group.ts` `radioGroup`, `labelId`, `radio` (stateful: Model, init, update): `<RadioGroup>`: the `role="radiogroup"` container.
 - `packages/views/src/ui/refresh-button.ts` `refreshButton`: A refresh button: the icon spins while pending and the button disables.
@@ -165,7 +166,8 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/segmented-select.ts` `multiSegmentedSelect`, `segmentedSelect`: Standalone outline toggles; a pressed one swaps its icon for a check.
 - `packages/views/src/ui/select-view.helpers.ts` `optionsOf`, `selectLabelId`, `selectedIndexOf`: The framework-free part of `./select-view`: what Effect UI code takes from it.
 - `packages/views/src/ui/select-view.ts` `view`: `<SelectTrigger><SelectValue /></SelectTrigger>` and, while open, its guards and portal.
-- `packages/views/src/ui/select.ts` `listId`, `itemId`, `htmlOrNull`, `scrollArrowsOf`, `listScrolls`, `cutOutTrigger` (stateful: Model, init, update): Base UI `Select` (`@maple/ui/select`): the popup opens over the trigger with the selected item on the trigger's value (`alignItemWithTrigger`), or below it when that does not fit.
+- `packages/views/src/ui/select.helpers.ts` `listId`, `itemId`, `htmlOrNull`, `scrollArrowsOf`, `listScrolls`, `cutOutTrigger`: The framework-free part of `./select`: what Effect UI code takes from it.
+- `packages/views/src/ui/select.ts`  (stateful: Model, init, update): `<Select defaultValue defaultOpen>`; `selectedIndex` is the value's index among the items.
 - `packages/views/src/ui/selectable-row.ts` `selectableRow`: `SelectableRow`: a bespoke row's frame (a `div`, or a link with `href`) with `listRow`'s selection lane and tint; a clickable one is a `pressable` with `selectedLane`.
 - `packages/views/src/ui/service-label.ts` `serviceLabel`: A service as every page names it: the colour dot and the name, the full name on hover when it truncates.
 - `packages/views/src/ui/setting-row.ts` `settingRow`
