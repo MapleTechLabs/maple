@@ -225,7 +225,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/escalation-editor",
 		title: "Escalation chain editor",
 		description:
-			"The escalation chain editor page new, populated, with a step inserted, invalid, asking to delete or to leave, read-only, with a long chain and paging someone whose role cannot respond (`?state=`).",
+			"The escalation chain editor (Effect UI) inside the real shell: populated, new, picked, a step inserted, invalid, a refused save, asking to delete (in use and unused) or to leave, read-only, a long chain, paging someone whose role cannot respond, a failed read and a malformed id (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
