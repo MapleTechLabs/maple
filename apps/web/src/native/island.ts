@@ -7,7 +7,7 @@
  * through its `Outbox` and hears the root through its `Inbox`. Removed at the root swap. The
  * design is in `docs/effect-ui-migration.md` ("Island contract").
  */
-import type { Renderer } from "@effect/ui"
+import type { Component, Renderer, View } from "@effect/ui"
 import { BrowserHost, type Html } from "@effect/ui/html"
 import {
 	Array as Arr,
@@ -46,6 +46,7 @@ import {
 	SourceRef,
 } from "./outbox"
 import type { NativePreload } from "./queries/define"
+import { makePageHost, type NativePageEntry } from "./root/pages"
 // Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
 import "./hot"
 
@@ -175,17 +176,37 @@ const jsonProps = <Props>(
 export type IslandServices = Resources | Outbox | Inbox
 
 /** A routed Effect UI page as `BrowserHost.mountEffect` takes it, with `Props` and the island's services. */
-type NativePageComponent<Name extends string, Props, Model, Msg, Events> = Parameters<
-	typeof BrowserHost.mountEffect<Name, Props, Model, Msg, Events, IslandServices, Html.Elements>
->[0]
+type NativePageComponent<Name extends string, Props, Model, Msg, Events> = Component.Component<
+	Name,
+	Props,
+	Model,
+	Msg,
+	Events,
+	IslandServices,
+	Html.Elements
+>
 
 /** A page's top bar actions: a component of their own, needing nothing the page does not give it. */
-type NativeTopbarComponent<Name extends string, Props, Model, Msg, Events> = Parameters<
-	typeof BrowserHost.mountEffect<Name, Props, Model, Msg, Events, never, Html.Elements>
->[0]
+type NativeTopbarComponent<Name extends string, Props, Model, Msg, Events> = Component.Component<
+	Name,
+	Props,
+	Model,
+	Msg,
+	Events,
+	never,
+	Html.Elements
+>
 
 /** Mounts the top bar actions on an element; the result hands them new props as JSON. */
 export interface NativeTopbar {
+	/** The native root draws them as a child: the props JSON decoded, their events handed on. */
+	readonly render: <M>(
+		h: Html.H<M>,
+		key: string,
+		json: string,
+		/** The page hears them as `EmittedTopbar`. */
+		onEmit: (event: IslandEvent) => M,
+	) => View.Content<M> | null
 	readonly mount: (
 		element: globalThis.Element,
 		key: string,
@@ -205,6 +226,16 @@ export const nativeTopbar = <Name extends string, Props, Model, Msg, Events>(
 	component: NativeTopbarComponent<Name, Props, Model, Msg, Events>,
 	propsSchema: Schema.Codec<Props, unknown>,
 ): NativeTopbar => ({
+	render: (h, key, json, onEmit) =>
+		Option.match(Schema.decodeOption(Schema.fromJsonString(propsSchema))(json), {
+			onNone: () => null,
+			onSome: (props) =>
+				component(h, {
+					key,
+					props,
+					onEmit: (event: Events) => onEmit({ _tag: "EmittedTopbar", event }),
+				}),
+		}),
 	mount: (element, key, initialJson, publish) =>
 		Effect.gen(function* () {
 			// oxlint-disable-next-line maple/no-effect-or-die -- the page encoded these props with this Schema
@@ -497,7 +528,25 @@ export const defineNativePage = <
 						),
 		)
 
-	return definePage(
+	const Host = makePageHost(id, component, spec.propsSchema)
+	const native: NativePageEntry = {
+		id,
+		routes: spec.routes,
+		keyOf: (route) => (ownsRoute(route) ? Option.some(keyOf(route)) : Option.none()),
+		breadcrumbs: spec.breadcrumbs,
+		isRevivable,
+		hasSource: spec.hasSource === true,
+		preload: (route, envelope, nowMs) =>
+			ownsRoute(route) ? (spec.preload?.(route, envelope, nowMs) ?? []) : [],
+		view: (h, islandKey, route, envelope) =>
+			ownsRoute(route)
+				? Host(h, { key: islandKey, props: { islandKey, page: spec.props(route, envelope) } })
+				: null,
+		topbar: (h, islandKey, json, onEmit) =>
+			topbar === undefined ? null : topbar.render(h, `${islandKey}:topbar`, json, onEmit),
+	}
+
+	const foldkitPage = definePage(
 		id,
 		{ Model: IslandModel, Message: IslandMessage },
 		{
@@ -568,4 +617,5 @@ export const defineNativePage = <
 			breadcrumbs: (model) => model.breadcrumbs,
 		},
 	)
+	return Object.assign(foldkitPage, { native })
 }
