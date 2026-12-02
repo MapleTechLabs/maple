@@ -3,6 +3,7 @@
 /** `/sources/new` on fixture data, for its tests and lab entries: no API, writes never answer. */
 import { Component } from "@effect/ui"
 import * as Policy from "@maple/domain/policy"
+import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { overviewOf } from "../../../../page/integrations/derive"
@@ -77,12 +78,14 @@ export const connectFixtureProps = (orgId: string, c: ConnectCase): ConnectProps
 
 /** The status answers as the components read them: answered slots succeed, the rest are out. */
 const resultsOf = (answers: StatusAnswers): StatusResults => {
-	const result = <A, E>(value: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>
+	const result = <A>(
+		value: Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined,
+	): AsyncResult.AsyncResult<A, LoadFailure> =>
 		value === undefined
 			? AsyncResult.initial(true)
 			: "ok" in value
 				? AsyncResult.success(value.ok)
-				: AsyncResult.failure(value.failed)
+				: AsyncResult.fail(value.failed)
 	return {
 		cloudflare: result(answers.cloudflare),
 		railway: result(answers.railway),
