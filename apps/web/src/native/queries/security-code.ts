@@ -11,8 +11,9 @@ import {
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, type Result, Schema } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, type Result, Result as Res, Schema } from "effect"
 import { getRun, getSettings, listFindings, listRuns, listTargets } from "../../page/security/kit/api"
+import { gateOf } from "../../page/security/kit/format"
 import { cachedRead } from "./define"
 
 /** Targets: a target added invalidates them. */
@@ -154,4 +155,113 @@ export class GetSecuritySettings extends Query.Service<GetSecuritySettings>()("m
 	tags: [SecuritySettingsTag],
 }) {
 	static readonly layer = this.toLayer(settingsRead.fetcher)
+}
+
+// The tabs read one list per target (findings, own runs) and each target's latest run. A page holds
+// one query per kind over every id: each id's read still goes through its own cached key.
+
+const TargetIds = Schema.Array(SecurityAuditTargetId)
+
+/** Each id's read settled, beside its id. */
+const settleEach = <Id extends string, A, E, R>(
+	ids: ReadonlyArray<Id>,
+	one: (id: Id) => Effect.Effect<A, E, R>,
+): Effect.Effect<ReadonlyArray<readonly [Id, Result.Result<A, E>]>, never, R> =>
+	Effect.forEach(ids, (id) => Effect.map(Effect.result(one(id)), (result) => [id, result] as const), {
+		concurrency: "unbounded",
+	})
+
+const answersOf = <Id extends string, A, E>(
+	settled: ReadonlyArray<readonly [Id, Result.Result<A, E>]>,
+): Record<string, A> =>
+	Rec.fromEntries(
+		Arr.flatMap(settled, ([id, result]): ReadonlyArray<readonly [string, A]> =>
+			Res.isSuccess(result) ? [[id, result.success]] : [],
+		),
+	)
+
+/** Each target's findings; a 403 on any target gates them all, else the first failure stands. */
+export class ListAllSecurityFindings extends Query.Service<ListAllSecurityFindings>()(
+	"maple/SecurityCodeAllFindings",
+	{
+		args: { orgId: Schema.String, targetIds: TargetIds },
+		success: Schema.Record(Schema.String, SecurityAuditFindingsResponse),
+		error: LoadFailure,
+		staleTime: STALE,
+		tags: [SecurityFindingsTag],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			findingsRead.fetcher,
+			(one) =>
+				({ orgId, targetIds }) =>
+					Effect.flatMap(
+						settleEach(targetIds, (targetId) => one({ orgId, targetId })),
+						(settled) => {
+							const failures = Arr.flatMap(settled, ([, result]) =>
+								Res.isFailure(result) ? [result.failure] : [],
+							)
+							return Option.match(
+								Option.orElse(
+									Arr.findFirst(failures, (each) => gateOf(each) !== null),
+									() => Arr.head(failures),
+								),
+								{
+									onSome: (failure) => Effect.fail(failure),
+									onNone: () => Effect.succeed(answersOf(settled)),
+								},
+							)
+						},
+					),
+		),
+	)
+}
+
+/** Every answered read of `ids`, by id; a failed one is left out, as the Foldkit page dropped it. */
+const answered = <Id extends string, A, E, R>(
+	ids: ReadonlyArray<Id>,
+	one: (id: Id) => Effect.Effect<A, E, R>,
+): Effect.Effect<Record<string, A>, never, R> => Effect.map(settleEach(ids, one), answersOf)
+
+/** Each target's own runs: its latest run and this month's spend, past the global list's cap. */
+export class ListAllSecurityTargetRuns extends Query.Service<ListAllSecurityTargetRuns>()(
+	"maple/SecurityCodeAllTargetRuns",
+	{
+		args: { orgId: Schema.String, targetIds: TargetIds },
+		success: Schema.Record(Schema.String, SecurityAuditRunsResponse),
+		error: LoadFailure,
+		staleTime: STALE,
+		tags: [SecurityRunsTag],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			targetRunsRead.fetcher,
+			(one) =>
+				({ orgId, targetIds }) =>
+					answered(targetIds, (targetId) => one({ orgId, targetId })),
+		),
+	)
+}
+
+/** Each target's latest run with its coverage counts. */
+export class GetSecurityLatestRuns extends Query.Service<GetSecurityLatestRuns>()(
+	"maple/SecurityCodeLatestRuns",
+	{
+		args: { orgId: Schema.String, runIds: Schema.Array(SecurityAuditRunId) },
+		success: Schema.Record(Schema.String, SecurityAuditRunDetail),
+		error: LoadFailure,
+		staleTime: STALE,
+		tags: [SecurityRunsTag],
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			runRead.fetcher,
+			(one) =>
+				({ orgId, runIds }) =>
+					answered(runIds, (runId) => one({ orgId, runId })),
+		),
+	)
 }
