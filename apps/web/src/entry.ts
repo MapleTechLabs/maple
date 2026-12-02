@@ -43,7 +43,14 @@ const startApplication = () =>
 		{ flags },
 	)
 
+/** The Effect UI root, loaded only when the flag is on, so the Foldkit build does not carry it. */
+const startNativeApplication = () =>
+	Promise.all([import("./native/root/Root"), import("./native/root/registry")]).then(([root, registry]) =>
+		root.startNativeRoot(container, registry.nativeEntries),
+	)
+
 // `/lab/<path>` boots that lab page's own program instead of the app (scenarios, benches).
 const labPath = labEnabled ? labPathOf(location.pathname) : undefined
-if (labPath === undefined) startApplication()
-else void startLab(labPath, container)
+if (labPath !== undefined) void startLab(labPath, container)
+else if (import.meta.env.VITE_MAPLE_NATIVE_ROOT === "1") void startNativeApplication()
+else startApplication()

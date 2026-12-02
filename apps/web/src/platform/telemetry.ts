@@ -73,3 +73,26 @@ export const nativeTelemetry = MapleEffectUi.observe({
 	// One frame, as for Foldkit's view and patch above.
 	slowPhases: { View: 16, Flush: 16 },
 })
+
+/**
+ * The native root's own telemetry (`VITE_MAPLE_NATIVE_ROOT`): the same service, ingest and
+ * attributes on the Effect UI adapter, which observes every Command, query and failed instance.
+ * Replay and web vitals stay with the Foldkit adapter until the Effect UI one carries them.
+ */
+export const makeNativeRootTelemetry = () =>
+	MapleEffectUi.make({
+		serviceName: WEB_SERVICE_NAME,
+		endpoint: selfIngestUrl,
+		ingestKey: import.meta.env.VITE_MAPLE_INGEST_KEY,
+		environment: import.meta.env.VITE_MAPLE_ENVIRONMENT || import.meta.env.MODE,
+		serviceVersion: import.meta.env.VITE_COMMIT_SHA,
+		attributes: {
+			"service.namespace": "core",
+			"maple.web.app": "effect-ui",
+			"vcs.repository.url.full": "https://github.com/MapleTechLabs/maple",
+			...(import.meta.env.VITE_COMMIT_SHA
+				? { "vcs.ref.head.revision": import.meta.env.VITE_COMMIT_SHA }
+				: undefined),
+		},
+		slowPhases: { View: 16, Flush: 16 },
+	})

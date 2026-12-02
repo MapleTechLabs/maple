@@ -1,0 +1,104 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * The native root (Effect UI): one component on `#app` that owns the session, the route, the shell
+ * and the open page, and mounts every registered page as a keyed child. Behind
+ * `VITE_MAPLE_NATIVE_ROOT=1` until the switch (`docs/effect-ui-migration.md`, "Z1 plan").
+ */
+import { Component, Head } from "@effect/ui"
+import { BrowserHost, Html } from "@effect/ui/html"
+import * as Toast from "@maple/views/ui/toast"
+import * as TooltipHost from "@maple/views/ui/tooltip-host"
+import { Effect, Option, Schema } from "effect"
+import { fromString as urlFromString } from "foldkit/url"
+import { initCustomer, readKnownToRenderApp } from "../../page/onboarding/plan-gate"
+import { readSessionToken } from "../../platform/auth-api"
+import { isClerkAuthEnabled } from "../../platform/auth-mode"
+import { ResourcesLive } from "../../platform/resources"
+import { makeNativeRootTelemetry } from "../../platform/telemetry"
+import { readEffectiveTimeZone } from "../../platform/time-zone"
+import { AppRoute, urlToAppRoute } from "../../route"
+import * as Shell from "../../shell"
+import { checkSession, loadClerkSession, run, RunBridged } from "./commands"
+import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
+import { type NativePageEntry, PageChannels } from "./pages"
+import { settle } from "./steps"
+import { rootSubscriptions } from "./subscriptions"
+import { update } from "./update"
+import { rootView, titleOf } from "./view"
+
+/** The first Model, read before the first render (the Foldkit root's `flags` and `init`). */
+export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* () {
+	const storedToken = yield* readSessionToken
+	const hasStoredSession = Option.isSome(storedToken)
+	const shellFlags = yield* Shell.readShellFlags
+	const route = Option.match(urlFromString(window.location.href), {
+		onNone: () => AppRoute.NotFound({ path: window.location.pathname }),
+		onSome: urlToAppRoute,
+	})
+	return {
+		route,
+		session: isClerkAuthEnabled || hasStoredSession ? Session.Resolving() : Session.SignedOut(),
+		clerk: isClerkAuthEnabled ? ClerkPhase.Loading() : ClerkPhase.Unused(),
+		clerkSnapshot: null,
+		customer: initCustomer(),
+		knownToRenderApp: yield* readKnownToRenderApp,
+		sessionTimeRange: null,
+		timeZone: yield* readEffectiveTimeZone,
+		shell: Shell.init(shellFlags),
+		toasts: Toast.init("toasts"),
+		toastActions: {},
+		toastRootActions: {},
+		tooltip: TooltipHost.init("tooltip"),
+		page: null,
+		signInVisit: 0,
+		isPaletteOpen: false,
+		isShortcutsOpen: false,
+		isConnectOpen: false,
+		isSupportChannelOpen: false,
+	}
+})
+
+/** The root over `entries`: the registered pages, or a lab's one page. */
+export const makeRoot = (entries: ReadonlyArray<NativePageEntry>) => {
+	const Made = Html.component({
+		name: "MapleRoot",
+		props: Schema.Struct({ initial: RootModel }),
+		model: RootModel,
+		message: RootMessage,
+	}).make({
+		init: ($) => {
+			const model = $.props.initial
+			if (isClerkAuthEnabled) return $.set(model).run(run("LoadClerk", loadClerkSession))
+			if (model.session._tag === "Resolving") return $.set(model).run(run("CheckSession", checkSession))
+			const step = settle(entries)(model)
+			return $.set(step.model).run(...step.commands)
+		},
+		update: ($, message) => {
+			const step = update($.model, message, entries)
+			return $.set(step.model).run(...step.commands)
+		},
+		subscriptions: ($) => rootSubscriptions($.model),
+		head: ($) => [Head.title(titleOf($.model))],
+		// One box-less root: the toast regions, the tooltip and the content sit in it as they sat in `#app`.
+		view: (h, model) =>
+			h.div
+				.attrs({ class: "contents", "data-slot": "maple-root" })
+				.children(...rootView(h, model, entries)),
+	})
+	return Component.provide(Made, [RunBridged.layer])
+}
+
+/** Mounts the native root on `container` for the app's lifetime. */
+export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<NativePageEntry>) => {
+	const Root = makeRoot(entries)
+	const telemetry = makeNativeRootTelemetry()
+	const program = Effect.gen(function* () {
+		const initial = yield* readInitialModel
+		yield* BrowserHost.mountEffect(Root, Effect.succeed({ initial }), container, { key: "maple-root" })
+		return yield* Effect.never
+	})
+	return Effect.runFork(
+		Effect.scoped(program).pipe(Effect.provide([ResourcesLive, PageChannels.layer, telemetry.layer])),
+	)
+}
