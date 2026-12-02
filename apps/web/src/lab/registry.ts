@@ -975,7 +975,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/status-pages",
 		title: "Status pages",
 		description:
-			"The look picker and the form fields (hint and error), or a page's editor open on an incident (`?page=parts|editor`). As an admin, a member or an analyst, who gets no control that posts, edits or deletes an incident (`?role=member|analyst`).",
+			"The status page editor (Effect UI) in the real shell, one state at a time (?item=<state>): the live page, the published screen, incidents and maintenance with their sheet and dialogs, and every Settings section, for an admin, a member, an engineer or an analyst. The states are `EDITOR_STATES` in `native/pages/status-pages/editor-states.ts`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1007,7 +1007,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/status-page-settings",
 		title: "Status page settings",
 		description:
-			"The status page editor's Basic settings with Who can view under the custom domain, and its Appearance tab with logo and favicon uploads and colour pickers (`?state=public|password|set-password|internal|member|appearance|appearance-dark|appearance-empty`).",
+			"The status page editor (Effect UI): Basic settings with Who can view under the custom domain, and Appearance with logo and favicon uploads and colour pickers (?item=public|password|set-password|internal|member|domain-pending|appearance|appearance-dark|appearance-empty).",
 		kind: "lab",
 		session: "none",
 	},
