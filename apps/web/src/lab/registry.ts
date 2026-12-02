@@ -70,6 +70,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-planetscale-database",
+		title: "Infra PlanetScale database",
+		description:
+			"One PlanetScale database (Effect UI) inside the real shell over fixture reads: loaded, one or two branches picked, filtered, an unknown or quiet branch, never collected, revoked, metrics failing, the reads failing, Query Insights off, quiet, an unknown database, a custom range, charts or reads loading, not connected and loading (`?item=`); `data=worst` gives it a dozen long branch names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-hosts",
 		title: "Infra hosts",
 		description:
