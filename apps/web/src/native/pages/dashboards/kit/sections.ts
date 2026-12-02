@@ -4,8 +4,8 @@ import {
 	type SectionTarget,
 	withSectionTarget,
 } from "@maple/domain/http"
-import { sortWidgetsForLayout, widgetsInContainer } from "./layout"
-import type { DocumentFields } from "./store"
+import { sortWidgetsForLayout, widgetsInContainer } from "../../../../page/dashboards/kit/layout"
+import type { DocumentFields } from "../../../../page/dashboards/kit/store"
 import { Array as Arr, Option } from "effect"
 
 // An edit that changes nothing hands the document back unchanged.

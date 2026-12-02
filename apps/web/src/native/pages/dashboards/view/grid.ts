@@ -7,11 +7,7 @@
  */
 import { type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import { normalizeLayout } from "@maple/grid-engine"
-import {
-	GRID_ROW_HEIGHT,
-	projectLayout,
-	tierForWidth,
-} from "../../../../page/dashboards/kit/grid-breakpoints"
+import { GRID_ROW_HEIGHT, projectLayout, tierForWidth } from "../kit/grid-breakpoints"
 import { type CanvasGrid, widgetsOfContainer } from "./lib/grid"
 
 export { type CanvasGrid, rootWidgetsOf, widgetsOfContainer } from "./lib/grid"

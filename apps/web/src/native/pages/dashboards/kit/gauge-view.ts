@@ -13,7 +13,7 @@ import {
 	R_TICK_INNER,
 	R_TICK_OUTER,
 	VALUE_Y,
-} from "../../../../page/dashboards/kit/gauge"
+} from "./gauge"
 
 const centered = { "text-anchor": "middle", "dominant-baseline": "central" } as const
 
