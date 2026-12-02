@@ -4,6 +4,8 @@ import { defineMessageUnion } from "foldkit/message"
 import { nativeLabPage } from "../../native/lab"
 import { unsubscribeFixturePage } from "../../native/pages/onboarding/unsubscribe/fixtures"
 import { ORGS } from "../../native/kit/org-switcher-fixtures"
+import { currentRegion } from "../../platform/region"
+import { cliLoginFixturePage } from "../../native/pages/onboarding/cli-login/fixtures"
 import { mcpAuthorizeFixturePage } from "../../native/pages/onboarding/mcp-authorize/fixtures"
 import { Workspace } from "../../native/pages/onboarding/workspace"
 import { defineLabWithFlags } from "../define"
@@ -53,6 +55,24 @@ const pages = {
 	}),
 	"mcp-invalid": nativeLabPage("mcp-invalid", mcpAuthorizeFixturePage("invalid", false), {
 		requestId: "mcpreq_lab",
+		workspace: SELF_HOSTED,
+	}),
+	"cli-entry": nativeLabPage("cli-entry", cliLoginFixturePage("pending"), { workspace: SELF_HOSTED }),
+	"cli-ready": nativeLabPage("cli-ready", cliLoginFixturePage("pending"), {
+		userCode: "WDJB-MJHT",
+		workspace: SELF_HOSTED,
+	}),
+	"cli-ready-clerk": nativeLabPage("cli-ready-clerk", cliLoginFixturePage("pending"), {
+		userCode: "WDJB-MJHT",
+		workspace: CLERK,
+	}),
+	"cli-invalid": nativeLabPage("cli-invalid", cliLoginFixturePage("invalid"), {
+		userCode: "WDJB-MJHT",
+		workspace: SELF_HOSTED,
+	}),
+	"cli-other-region": nativeLabPage("cli-other-region", cliLoginFixturePage("pending"), {
+		userCode: "WDJB-MJHT",
+		region: currentRegion === "us" ? "eu" : "us",
 		workspace: SELF_HOSTED,
 	}),
 	"mcp-incomplete": nativeLabPage("mcp-incomplete", mcpAuthorizeFixturePage("loading", false), {
