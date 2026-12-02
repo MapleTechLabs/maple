@@ -1,15 +1,6 @@
-import type { Keys, ServiceRow } from "../../shell/connect-panel"
+import type { ConnectBody, ConnectKeys } from "./connect-panel-view"
 
-/** What the Connect panel draws from: its key read, the last hour's services and the reveal toggles. */
-export type ConnectBody = Readonly<{
-	keys: Keys
-	services: ReadonlyArray<typeof ServiceRow.Type>
-	isOverviewFailed: boolean
-	isPublicKeyVisible: boolean
-	isPrivateKeyVisible: boolean
-}>
-
-const ADMIN_KEYS: Keys = {
+const ADMIN_KEYS: ConnectKeys = {
 	_tag: "Ready",
 	publicKey: "maple_pk_0123456789abcdef",
 	privateKey: "maple_sk_fedcba9876543210",

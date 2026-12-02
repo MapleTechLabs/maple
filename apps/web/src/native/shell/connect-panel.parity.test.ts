@@ -2,13 +2,18 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The top bar's Connect popover, held to what the Foldkit shell draws (`shell/connect-panel-view`) for
 // each state of its key and overview reads: `__parity__/connect-<state>.html`.
-import { foldkitHtml } from "@maple/views/parity/render"
+import { Html } from "@effect/ui/html"
+import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
 import * as FoldkitPopover from "@maple/views/ui/popover"
-import { Array as Arr } from "effect"
+import { Array as Arr, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Foldkit from "../../shell/connect-panel"
 import * as FoldkitView from "../../shell/connect-panel-view"
-import { type ConnectBody, CONNECT_STATES } from "./connect-panel-fixtures"
+import { CONNECT_STATES } from "./connect-panel-fixtures"
+import { AgentPromptView } from "../pages/onboarding/quick-start/AgentHandoff"
+import { initialAgent } from "../pages/onboarding/quick-start/agent-messages"
+import { ConnectPopover } from "./ConnectPanel"
+import { type ConnectBody, ConnectPanelContent } from "./connect-panel-view"
 
 const foldkitModel = (body: ConnectBody | null): Foldkit.Model => ({
 	...Foldkit.init(),
@@ -39,6 +44,48 @@ describe("connect panel parity", () => {
 	Arr.forEach(CONNECT_STATES, (state) => {
 		it(`${state.name}: the Foldkit baseline`, async () => {
 			await expect(await foldkit(state.body)).toMatchFileSnapshot(
+				`__parity__/connect-${state.name}.html`,
+			)
+		})
+	})
+})
+
+/** The popover open on a given body, the agent prompt as its first render draws it. */
+const Probe = Html.component({
+	name: "ConnectPanelProbe",
+	props: Schema.Struct({ state: Schema.String }),
+	model: Schema.Struct({}),
+	message: Schema.String,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) => {
+		const body = CONNECT_STATES.find((state) => state.name === h.props.state)?.body ?? null
+		return ConnectPopover(
+			h,
+			{ open: body !== null, onOpenChange: (open) => (open ? "open" : "close") },
+			body === null
+				? null
+				: ConnectPanelContent(
+						h,
+						body,
+						{ revealPublicKey: "public", revealPrivateKey: "private" },
+						AgentPromptView(h, {
+							model: initialAgent,
+							surface: "connect_panel",
+							publicKey: body.keys._tag === "Ready" ? body.keys.publicKey : "",
+							toMessage: () => "agent",
+							showsProgress: false,
+						}),
+					),
+		)
+	},
+})
+
+describe("connect panel parity (Effect UI)", () => {
+	Arr.forEach(CONNECT_STATES, (state) => {
+		it(`${state.name}: the Effect UI panel holds it`, async () => {
+			await expect(await componentHtml(Probe, { state: state.name }, Layer.empty)).toMatchFileSnapshot(
 				`__parity__/connect-${state.name}.html`,
 			)
 		})
