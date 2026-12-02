@@ -53,15 +53,15 @@ const cases: ReadonlyArray<{ readonly name: string; readonly html: () => Promise
 			}),
 	},
 	{ name: "live-cost-statement", html: () => islandHtml(LiveCostStatement, {}) },
-	{ name: "live-errors", html: () => foldkitIslandHtml(LiveErrors, {}) },
+	{ name: "live-errors", html: () => islandHtml(LiveErrors, {}) },
 	{ name: "live-logs-stream", html: () => islandHtml(LiveLogsStream, {}) },
 	{ name: "live-logs-volume-chart", html: () => foldkitIslandHtml(LiveLogsVolumeChart, {}) },
-	{ name: "live-metrics", html: () => foldkitIslandHtml(LiveMetrics, {}) },
+	{ name: "live-metrics", html: () => islandHtml(LiveMetrics, {}) },
 	{ name: "live-product-funnel", html: () => islandHtml(LiveProductFunnel, {}) },
 	{ name: "live-product-paths", html: () => islandHtml(LiveProductPaths, {}) },
 	{ name: "live-trace-waterfall", html: () => islandHtml(LiveTraceWaterfall, {}) },
 	{ name: "live-trace-waterfall-go", html: () => islandHtml(LiveTraceWaterfall, { demo: "go" }) },
-	{ name: "live-web-analytics", html: () => foldkitIslandHtml(LiveWebAnalytics, {}) },
+	{ name: "live-web-analytics", html: () => islandHtml(LiveWebAnalytics, {}) },
 ]
 
 describe("island server markup", () => {
