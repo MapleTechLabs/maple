@@ -12,7 +12,6 @@
 		"apps/web/src/page/alerts/editor/view-action-bar.ts": 3,
 		"apps/web/src/page/alerts/editor/view-notifications.ts": 3,
 		"apps/web/src/page/alerts/editor/view-sql.ts": 10,
-		"apps/web/src/page/analytics/view-overview.ts": 2,
 		"apps/web/src/page/dashboards/list/view-list.ts": 2,
 		"apps/web/src/page/dashboards/view/picker.ts": 1,
 		"apps/web/src/page/dashboards/widget/view-query.ts": 2,

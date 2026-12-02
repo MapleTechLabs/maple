@@ -353,7 +353,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/analytics-search",
 		title: "Web analytics: Search",
 		description:
-			"The Search tab's tiles, trend, queries and pages over a young site's Search Console data; sorting, the tiles and the filters work. Conversions, loading, an empty window, failing (all reads, or some), importing, revoked, no property and not connected too, and the Overview tab's pointer to Search (`?state=`).",
+			"The Search tab (Effect UI) over a young site's Search Console data; sorting and the tiles work. Conversions, loading, an empty window, failing (all reads, or some), importing, revoked, no property and not connected too, and the Overview tab's pointer to Search. Pick one with ?item=.",
 		kind: "lab",
 		session: "none",
 	},
