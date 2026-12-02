@@ -2,7 +2,7 @@ import { CH } from "@maple/query-engine"
 import { parseClickHouseDateTime, type TimeBounds } from "../../lib/time"
 import { DateTime, Effect, Option, Array as Arr } from "effect"
 import { localParams, queryRows, queryRowsIfTableExists } from "../../data/local-query"
-import { toCatalogEntry } from "../services/fetch"
+import { toCatalogEntry } from "../../native/pages/services/fetch"
 import type { GoldenSignalRow, OperationRow, Overview, SeriesPoint, ServiceProfile } from "./model"
 
 // The service detail page's queries.

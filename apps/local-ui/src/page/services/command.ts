@@ -2,7 +2,7 @@ import { readClock, SEARCH_DEBOUNCE } from "@maple/views/data/timing"
 import { Clock, Effect, Option, Schema } from "effect"
 import { Command } from "foldkit"
 import { cachedAs, readCached, recordCached } from "../../data/cached"
-import { fetchCatalog } from "./fetch"
+import { fetchCatalog } from "../../native/pages/services/fetch"
 import { Catalog } from "./model"
 import { Message } from "./message"
 

@@ -4,7 +4,7 @@ import { Schema } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as ProfileFlamegraph from "@maple/views/profiles/profile-flamegraph"
-import { ServiceCatalogEntry } from "../services/model"
+import { ServiceCatalogEntry } from "../../native/pages/services/fetch"
 
 // The service detail page's data, as Schemas.
 

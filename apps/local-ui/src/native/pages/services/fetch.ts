@@ -1,11 +1,28 @@
 import { CH } from "@maple/query-engine"
-import type { TimeBounds } from "../../lib/time"
-import { Effect, Array as Arr } from "effect"
-import { localParams, queryRows } from "../../data/local-query"
-import type { ServiceCatalogEntry } from "./model"
+import type { TimeBounds } from "../../../lib/time"
+import { Effect, Schema, Array as Arr } from "effect"
+import { localParams, queryRows } from "../../../data/local-query"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
 // The service catalog query and `toCatalogEntry`.
+
+export const ServiceCatalogEntry = Schema.Struct({
+	serviceName: Schema.String,
+	serviceNamespaces: Schema.Array(Schema.String),
+	deploymentEnvironments: Schema.Array(Schema.String),
+	spanCount: Schema.Number,
+	errorCount: Schema.Number,
+	errorRate: Schema.Number,
+	p50LatencyMs: Schema.Number,
+	p95LatencyMs: Schema.Number,
+	p99LatencyMs: Schema.Number,
+	/** Log volume from the usage rollup (0 when the service has none). */
+	logCount: Schema.Number,
+})
+export type ServiceCatalogEntry = typeof ServiceCatalogEntry.Type
+
+export const Catalog = Schema.Array(ServiceCatalogEntry)
+export type Catalog = typeof Catalog.Type
 
 /** Sampled counts win when the store estimated them. */
 export const toCatalogEntry = (row: CH.ServiceCatalogOutput, logCount: number): ServiceCatalogEntry => {

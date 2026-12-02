@@ -13,7 +13,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { hrefFor } from "../../route"
 import { refreshButton, timeRangeSelect } from "../kit/toolbar"
 import { Message } from "./message"
-import type { ServiceCatalogEntry } from "../services/model"
+import type { ServiceCatalogEntry } from "../../native/pages/services/fetch"
 import { Array as Arr } from "effect"
 
 // The header and stat cards of the service detail page.

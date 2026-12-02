@@ -1,5 +1,5 @@
 /** A service catalog for the Local services pages' tests and baselines. */
-import type { ServiceCatalogEntry } from "../../../page/services/model"
+import type { ServiceCatalogEntry } from "./fetch"
 
 const entry = (serviceName: string, extra: Partial<ServiceCatalogEntry> = {}): ServiceCatalogEntry => ({
 	serviceName,
