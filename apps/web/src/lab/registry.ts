@@ -997,6 +997,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-detection-form",
+		title: "Security detection editor",
+		description:
+			"Security > Detections > New detection (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: a blank detection, one from a template, an edit and a save the API refused (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-detections",
 		title: "Security detections",
 		description:

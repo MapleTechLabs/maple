@@ -6,7 +6,6 @@ import {
 	type DependencyFindingsResponse,
 	type DependencyScanRepositoriesResponse,
 	SecurityAuditDisabledError,
-	AuditDetectionInvalidError,
 	CloudSecurityPersistenceError,
 	SecurityAuditForbiddenError,
 	SecurityAuditTargetExistsError,
@@ -25,17 +24,14 @@ import * as RunPage from "../../page/security/run/model"
 import * as RunUpdate from "../../page/security/run/update"
 import * as TabsPage from "../../page/security/tabs/model"
 import * as TabsUpdate from "../../page/security/tabs/update"
-import * as DetectionFormPage from "../../page/security/detection-form/model"
-import * as DetectionFormUpdate from "../../page/security/detection-form/update"
 import * as CloudPage from "../../page/security/cloud/model"
 import * as CloudUpdate from "../../page/security/cloud/update"
 import * as TelemetryPage from "../../page/security/telemetry/model"
 import * as TelemetryUpdate from "../../page/security/telemetry/update"
 import type { Resources } from "../../platform/resources"
 import { AppRoute } from "../../route"
-import type { SecurityDependenciesSearch, SecurityDetectionNewSearch } from "../../route/search"
+import type { SecurityDependenciesSearch } from "../../route/search"
 import * as Field from "@maple/views/ui/field"
-import * as Menu from "@maple/views/ui/menu"
 import * as Select from "@maple/views/ui/select"
 import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import {
@@ -88,7 +84,6 @@ import {
 	noConnectionOverview,
 	populatedOverview,
 } from "../security-cloud-fixture"
-import { detectionDestinationsOf, detectionsOf, ON_CALL_ID } from "../security-detections-fixture"
 
 // Every Security Center state the lab renders, built by sending each page the fixture answers its
 // own requests would get. API Commands are dropped; dialog and select Commands still run.
@@ -117,10 +112,6 @@ export const SCENARIOS = [
 	"finding-lead",
 	"exposure",
 	"exposure-empty",
-	"detection-new",
-	"detection-new-template",
-	"detection-edit",
-	"detection-error",
 	"runtimes",
 	"dependencies",
 	"dependencies-finding",
@@ -381,31 +372,6 @@ const finding = (
 	)
 }
 
-type DetectionFormStep = Step<DetectionFormPage.Model, DetectionFormPage.Message>
-const DF = DetectionFormPage.Message
-
-/** The detection editor entered under `search` as an admin, its destinations synced, then sent `answers`. */
-const detectionForm = (
-	nowMs: number,
-	search: SecurityDetectionNewSearch,
-	answers: ReadonlyArray<(model: DetectionFormPage.Model) => DetectionFormPage.Message> = [],
-): DetectionFormStep => {
-	const entered = DetectionFormUpdate.enter(AppRoute.SecurityDetectionNew({ search }), context, true)
-	return fold<DetectionFormPage.Model, DetectionFormPage.Message>(
-		{ model: entered.model, commands: entered.commands ?? [] },
-		(model, message) => DetectionFormUpdate.update(model, message, context),
-		[
-			() => DF.CompletedReadGrants({ orgId: context.orgId, grants: Policy.allPermissions }),
-			() =>
-				DF.UpdatedDestinations({
-					orgId: context.orgId,
-					rows: [...detectionDestinationsOf(context.orgId, nowMs)],
-				}),
-			...answers,
-		],
-	)
-}
-
 type TelemetryStep = Step<TelemetryPage.Model, TelemetryPage.Message>
 const T = TelemetryPage.Message
 
@@ -522,7 +488,6 @@ export type Built =
 	| Readonly<{ _tag: "Run"; step: RunStep }>
 	| Readonly<{ _tag: "Finding"; step: FindingStep }>
 	| Readonly<{ _tag: "Telemetry"; step: TelemetryStep }>
-	| Readonly<{ _tag: "DetectionForm"; step: DetectionFormStep }>
 	| Readonly<{ _tag: "Dependencies"; step: DependenciesStep }>
 	| Readonly<{ _tag: "Cloud"; step: CloudStep }>
 
@@ -702,48 +667,6 @@ export const build = (scenario: Scenario, nowMs: number): Built => {
 			return { _tag: "Telemetry", step: exposure(nowMs, exposureOf(nowMs)) }
 		case "exposure-empty":
 			return { _tag: "Telemetry", step: exposure(nowMs, emptyExposureOf()) }
-		case "detection-new":
-			return { _tag: "DetectionForm", step: detectionForm(nowMs, {}) }
-		case "detection-new-template":
-			return { _tag: "DetectionForm", step: detectionForm(nowMs, { template: "sign_in" }) }
-		case "detection-edit": {
-			const list = detectionsOf(nowMs)
-			return {
-				_tag: "DetectionForm",
-				step: detectionForm(nowMs, { detectionId: list.detections[1]?.id }, [
-					(model) =>
-						DF.CompletedFetchExisting({
-							key: model.existing.key ?? "",
-							result: Result.succeed(list),
-						}),
-				]),
-			}
-		}
-		case "detection-error":
-			return {
-				_tag: "DetectionForm",
-				step: detectionForm(nowMs, { template: "refused" }, [
-					() =>
-						DF.GotDestinationMenuMessage({
-							message: Menu.Message.ClickedItem({
-								index: 1,
-								item: { kind: "Item", value: ON_CALL_ID },
-							}),
-						}),
-					() => DF.ClickedSave(),
-					() =>
-						DF.CompletedSave({
-							result: Result.fail(
-								toLoadFailure(
-									new AuditDetectionInvalidError({
-										message:
-											'Another alert rule is already named "Burst of refused requests".',
-									}),
-								),
-							),
-						}),
-				]),
-			}
 		case "runtimes":
 			return {
 				_tag: "Telemetry",

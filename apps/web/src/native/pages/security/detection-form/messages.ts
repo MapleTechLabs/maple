@@ -1,7 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The detection editor's messages, and the save that answers with them. */
-import { AlertDestinationId, AlertRuleId, AlertSeverity, AuditDetectionCreateRequest } from "@maple/domain/http"
+import {
+	AlertDestinationId,
+	AlertRuleId,
+	AlertSeverity,
+	AuditDetectionCreateRequest,
+} from "@maple/domain/http"
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
@@ -43,7 +48,10 @@ export class SaveDetection extends Command.Service<SaveDetection>()("securityDet
 			MapleInternalApiClient,
 			(client) =>
 				({ editingId, payload }) =>
-					(editingId === null ? createDetection(payload) : updateDetection(editingId, payload)).pipe(
+					(editingId === null
+						? createDetection(payload)
+						: updateDetection(editingId, payload)
+					).pipe(
 						Effect.provideService(MapleInternalApiClient, client),
 						Effect.asVoid,
 						Effect.mapError(toLoadFailure),

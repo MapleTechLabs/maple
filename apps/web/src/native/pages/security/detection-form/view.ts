@@ -91,22 +91,43 @@ const FilterSelect = (
 }
 
 const Code = (h: H, text: string, tone?: "foreground") =>
-	InlineCode(h, { variant: "plain", ...(tone === undefined ? {} : { tone }) }).children(text)
+	(tone === undefined
+		? InlineCode(h, { variant: "plain" })
+		: InlineCode(h, { variant: "plain", tone })
+	).children(text)
 
 export const MatchesSection = (h: H, form: Form) => {
 	const filters = filtersOf(form)
 	const labels = matchText(filters)
 	return FormSection(h, { title: "Matches", hint: "Events it counts" }, [
 		HStack(h, { gap: "3", wrap: true, align: "start" }).children(
-			FilterSelect(h, "provider", "Platform", form.provider, PROVIDER_LABEL, AuditTrailProvider.literals),
-			FilterSelect(h, "category", "Category", form.category, CATEGORY_LABEL, AuditTrailCategory.literals),
+			FilterSelect(
+				h,
+				"provider",
+				"Platform",
+				form.provider,
+				PROVIDER_LABEL,
+				AuditTrailProvider.literals,
+			),
+			FilterSelect(
+				h,
+				"category",
+				"Category",
+				form.category,
+				CATEGORY_LABEL,
+				AuditTrailCategory.literals,
+			),
 			FilterSelect(h, "outcome", "Outcome", form.outcome, OUTCOME_LABEL, OUTCOME_FILTERS),
 		),
 		VStack(h, { gap: "1.5" }).children(
 			SmallLabel(h, "action", "Action (optional)"),
 			Input(h, { id: fieldId("action"), className: "font-mono" })
 				.value(form.action)
-				.attrs({ placeholder: "team.member.role.updated", autocapitalize: "off", spellcheck: "false" })
+				.attrs({
+					placeholder: "team.member.role.updated",
+					autocapitalize: "off",
+					spellcheck: "false",
+				})
 				.on("input", ({ value }) => Msg.ChangedText({ field: "action", value })),
 			Hint(h).children(
 				"The platform's own action name, for example ",

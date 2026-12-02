@@ -16,7 +16,13 @@ import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import { ListDetections } from "../../../queries/security-detections"
-import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import {
+	type FixtureGrants,
+	grantsLayer,
+	SECURITY_NOW_MS,
+	securityFixtureEnvelope,
+	silentAppRequests,
+} from "../fixtures"
 import { formFromSearch } from "./derive"
 import { type DetectionFormModel, seededDetectionFormPage } from "./DetectionFormPage"
 import { RetryDetectionForm, SaveDetection } from "./messages"
@@ -69,7 +75,10 @@ const refused = { template: "refused" } as const
 /** Each state the page draws, as the lab and the baselines name it. */
 export const DETECTION_FORM_STATES: ReadonlyArray<readonly [string, DetectionFormFixture]> = [
 	["detection-new", { grants: "admin", search: {}, existing: null, destinations }],
-	["detection-new-template", { grants: "admin", search: { template: "sign_in" }, existing: null, destinations }],
+	[
+		"detection-new-template",
+		{ grants: "admin", search: { template: "sign_in" }, existing: null, destinations },
+	],
 	[
 		"detection-edit",
 		{

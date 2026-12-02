@@ -47,7 +47,7 @@ import * as CodeReviewPullRequests from "../native/pages/code-review/pull-reques
 import * as CodeReviewTeam from "../native/pages/code-review/team"
 import * as CodeReviewSettings from "../native/pages/code-review/settings"
 import * as SecurityAuditLog from "../native/pages/security/audit-log"
-import * as SecurityDetectionNew from "./security/detection-form"
+import * as SecurityDetectionNew from "../native/pages/security/detection-form"
 import * as SecurityDetections from "../native/pages/security/detections"
 import * as SecurityDependencies from "./security/dependencies"
 import * as SecurityFinding from "./security/finding"
