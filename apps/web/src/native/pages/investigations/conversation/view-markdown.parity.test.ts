@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parseMarkdown } from "@foldkit/markdown/vite"
-import { Array as Arr } from "effect"
+import { parseMarkdown } from "@/native/model/kit/markdown-parse"
+import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { MessageResponse } from "../../../kit/MessageResponse"
 import { highlight, highlightKey } from "./code-highlight"
@@ -61,7 +61,7 @@ const code = (highlighted: boolean) => ({
 const SERVICES: ReadonlySet<string> = new Set(["checkout"])
 
 describe("chat markdown parity", () => {
-	const document = parseMarkdown(TEXT)
+	const document = Option.getOrNull(parseMarkdown(TEXT))
 
 	it.each([false, true])("draws tables, chart fences and code (runtime ready %s)", async (ready) => {
 		expect(

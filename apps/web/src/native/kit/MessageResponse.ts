@@ -4,7 +4,7 @@
  * Markdown for agent replies and investigations, laid out with Streamdown's element classes
  * (the Effect UI form of `page/kit/message-response`).
  */
-import type * as Markdown from "@foldkit/markdown"
+import type * as Markdown from "@/native/model/kit/markdown-document"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"

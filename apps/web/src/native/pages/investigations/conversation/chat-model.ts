@@ -5,7 +5,7 @@
  * approvals, markdown parses). The page holds the Model and folds the messages with `chatUpdate`,
  * as it does a chart's.
  */
-import { MarkdownDocument } from "@foldkit/markdown"
+import { MarkdownDocument } from "@/native/model/kit/markdown-document"
 import { UiSchema } from "@effect/ui"
 import { ChatEvent } from "@maple/domain/chat-session"
 import * as Chart from "@maple/views/charts/chart"

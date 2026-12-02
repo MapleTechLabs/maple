@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { MarkdownDocument } from "@foldkit/markdown"
+import type { MarkdownDocument } from "@/native/model/kit/markdown-document"
 import type { AnnotationSegment } from "@maple/domain/chat-annotations"
 import { stripChatContext } from "@maple/domain/chat-preamble"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"

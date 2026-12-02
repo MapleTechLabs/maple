@@ -1,7 +1,7 @@
-import * as Markdown from "@foldkit/markdown"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { MarkdownDocument } from "./markdown-document"
 
-// The one markdown parse every page uses (chat, agent sessions). `@foldkit/markdown`'s pipeline
+// The one markdown parse every page uses (chat, agent sessions). The pipeline (`./markdown-parse`)
 // includes remark-directive, which reads `:name` in prose as an inline directive and rejects the
 // document ("at 14:03"). Streamdown has no directives, so such a colon is escaped first; code spans
 // and fences are left as written, since a backslash is literal there.
@@ -9,7 +9,7 @@ import { Effect, Schema, Array as Arr, String as Str } from "effect"
 /** A parsed body; `null` when the text holds a construct the vocabulary rejects (raw HTML). */
 export const ParsedMarkdown = Schema.Struct({
 	text: Schema.String,
-	document: Schema.NullOr(Markdown.MarkdownDocument),
+	document: Schema.NullOr(MarkdownDocument),
 })
 
 export type ParsedMarkdown = typeof ParsedMarkdown.Type
@@ -57,7 +57,7 @@ class MarkdownParserLoadError extends Schema.TaggedError<MarkdownParserLoadError
 const unparsed = (texts: ReadonlyArray<string>): Array<ParsedMarkdown> =>
 	Arr.map(texts, (text) => ({ text, document: null }))
 
-type ParserModule = Pick<typeof import("@foldkit/markdown/vite"), "parseMarkdown">
+type ParserModule = Pick<typeof import("./markdown-parse"), "parseMarkdown">
 
 /**
  * Each text parsed by the remark pipeline `load` imports; a rejected text parses to `null`. A
@@ -84,7 +84,10 @@ export const parseMarkdownTextsWith =
 									cause,
 								}),
 						}).pipe(
-							Effect.map((document): ParsedMarkdown => ({ text, document })),
+							Effect.map((document): ParsedMarkdown => ({
+								text,
+								document: Option.getOrNull(document),
+							})),
 							Effect.orElseSucceed((): ParsedMarkdown => ({ text, document: null })),
 						),
 					),
@@ -92,4 +95,4 @@ export const parseMarkdownTextsWith =
 		)
 
 /** `parseMarkdownTextsWith` the lazily imported parser chunk. */
-export const parseMarkdownTexts = parseMarkdownTextsWith(() => import("@foldkit/markdown/vite"))
+export const parseMarkdownTexts = parseMarkdownTextsWith(() => import("./markdown-parse"))

@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * A parsed markdown document folded into Effect UI nodes, one view per node, as
- * `@foldkit/markdown`'s `viewBlocks` folds it into Foldkit's: same order, same defaults.
+ * A parsed markdown document folded into Effect UI nodes, one view per node, with a default view
+ * for each node a caller does not replace.
  */
-import type * as Markdown from "@foldkit/markdown"
+import type * as Markdown from "@/native/model/kit/markdown-document"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"

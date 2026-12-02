@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type * as Markdown from "@foldkit/markdown"
+import type * as Markdown from "@/native/model/kit/markdown-document"
 import { type ChartSpec, normalizeUnit, parseChartSpec } from "@maple/domain/chat-chart-spec"
 import { classifyCell, columnRole, type CellValue } from "./table-cell-value"
 import { httpStatusTone } from "@maple/ui/lib/http"

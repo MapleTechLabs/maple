@@ -1,4 +1,4 @@
-import type * as Markdown from "@foldkit/markdown"
+import type * as Markdown from "@/native/model/kit/markdown-document"
 import { Option, Schema, Array as Arr } from "effect"
 import { highlightTokens } from "@maple/views/lib/highlight"
 

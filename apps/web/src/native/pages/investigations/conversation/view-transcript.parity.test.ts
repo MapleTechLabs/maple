@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parseMarkdown } from "@foldkit/markdown/vite"
-import { Array as Arr } from "effect"
+import { parseMarkdown } from "@/native/model/kit/markdown-parse"
+import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_ANSWER, FIXTURE_THREAD, THREAD_START_MS } from "./fixture-thread"
 import { held, nulls, rendered } from "./parity-pairs"
@@ -57,7 +57,9 @@ const VARIANTS: ReadonlyArray<Variant> = [
 ]
 
 const markdownOf = (parsed: boolean) =>
-	parsed ? { [FIXTURE_ANSWER]: { document: parseMarkdown(FIXTURE_ANSWER), isStale: false } } : {}
+	parsed
+		? { [FIXTURE_ANSWER]: { document: Option.getOrNull(parseMarkdown(FIXTURE_ANSWER)), isStale: false } }
+		: {}
 
 const shared = (variant: Variant) => ({
 	isOpen: (id: string) => id === "tool:t2",

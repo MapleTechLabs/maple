@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineHtml } from "@maple/views/parity/baseline"
-import { parseMarkdown } from "@foldkit/markdown/vite"
+import { parseMarkdown } from "@/native/model/kit/markdown-parse"
 import { effectUiHtml, firstDifference } from "@maple/views/parity/render"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import { MessageResponse } from "./MessageResponse"
 
@@ -40,7 +40,7 @@ const same = async (effectUi: Parameters<typeof effectUiHtml>[0]): Promise<strin
 }
 
 describe("message response parity", () => {
-	const document = parseMarkdown(RICH)
+	const document = Option.getOrNull(parseMarkdown(RICH))
 
 	it("draws every markdown node as Streamdown does", async () => {
 		expect(await same((h) => MessageResponse(h, document, RICH, "text-sm"))).toBeNull()

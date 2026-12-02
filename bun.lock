@@ -362,7 +362,6 @@
         "@alchemy.run/cloudflare": "catalog:alchemy",
         "@effect/platform-browser": "4.1.7",
         "@effect/ui": "catalog:effect",
-        "@foldkit/markdown": "0.15.1",
         "@foldkit/ui": "0.171.0",
         "@fontsource-variable/geist": "^5.3.0",
         "@fontsource-variable/geist-mono": "^5.3.0",
@@ -398,15 +397,22 @@
         "d3-scale": "^4.0.3",
         "effect": "catalog:effect",
         "foldkit": "0.171.0",
+        "remark-directive": "^4.0.0",
+        "remark-frontmatter": "^5.0.0",
+        "remark-gfm": "^4.0.1",
+        "remark-parse": "^11.0.0",
         "three": "^0.187.0",
+        "unified": "^11.0.5",
       },
       "devDependencies": {
         "@foldkit/vite-plugin": "0.29.1",
         "@maple/promql": "workspace:*",
         "@tailwindcss/vite": "catalog:tailwind",
         "@types/d3-scale": "^4.0.9",
+        "@types/mdast": "^4.0.4",
         "@types/node": "catalog:tooling",
         "@types/three": "^0.187.0",
+        "mdast-util-directive": "^3.1.1",
         "playwright": "catalog:",
         "tailwindcss": "catalog:tailwind",
         "tw-animate-css": "catalog:tailwind",
@@ -1502,8 +1508,6 @@
     "@floating-ui/dom": ["@floating-ui/dom@1.8.0", "", { "dependencies": { "@floating-ui/core": "^1.8.0", "@floating-ui/utils": "^0.2.12" } }, "sha512-yXSrzeHZBTZadLOlfyhCkJHNeLJnHRnRInwdZ40L7ZiaAtrBwoYlsDrX3v5zB1Utk7CLfzcOVnVVWoXEky7Ceg=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
-
-    "@foldkit/markdown": ["@foldkit/markdown@0.15.1", "", { "dependencies": { "remark-directive": "^4.0.0", "remark-frontmatter": "^5.0.0", "remark-gfm": "^4.0.1", "remark-parse": "^11.0.0", "unified": "^11.0.5" }, "peerDependencies": { "effect": "~4.1.0", "foldkit": ">=0.165.0", "vite": "^8.0.0" } }, "sha512-9vXbmlrCePXrU6IDaBO3Th6KofnAF2xz+VJiKUFaufZXTgId+Mw+af4K981sgCdyTfnm2MNmhjMiTvdr1zIvnw=="],
 
     "@foldkit/ui": ["@foldkit/ui@0.171.0", "", { "dependencies": { "@floating-ui/dom": "^1.8.0" }, "peerDependencies": { "effect": "~4.1.0", "foldkit": ">=0.167.0" } }, "sha512-eHo653/fG8vTQfIHpXpRGw8mwmrXAgX72t4bSo0B2RKRU7c1D654FUq/YEda8JuYrnnVZ485ax29t6aSbq9GTA=="],
 
