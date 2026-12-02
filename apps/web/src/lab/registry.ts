@@ -438,14 +438,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/gcp-connections",
-		title: "Google Cloud connections",
-		description:
-			"A Google Cloud connection in each state, healthy to failing, over fixture connectors, no API needed.",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/cost",
 		title: "Cloud cost",
 		description:
@@ -502,22 +494,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/integration-features",
-		title: "Integration features",
-		description:
-			"The Supabase and GitHub cards with their feature switches, over fixture statuses, no API needed.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/vercel",
-		title: "Vercel integration",
-		description:
-			"Integrations → Vercel not connected, the connect steps, and a connected team healthy, with a broken drain and with a rejected token, over fixtures.",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/dashboard-view",
 		title: "Dashboard view",
 		description:
@@ -546,22 +522,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Web analytics: Search",
 		description:
 			"The Search tab (Effect UI) over a young site's Search Console data; sorting and the tiles work. Conversions, loading, an empty window, failing (all reads, or some), importing, revoked, no property and not connected too, and the Overview tab's pointer to Search. Pick one with ?item=.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/fleet",
-		title: "Fleet",
-		description:
-			"The Fleet card from the connect form to a rejected token, an admin-role token and the read-only view, over fixtures, no API needed.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/search-console",
-		title: "Google Search Console",
-		description:
-			"The Google Search Console card from connect to revoked, the connecting states included, over fixtures, no API needed.",
 		kind: "lab",
 		session: "none",
 	},
