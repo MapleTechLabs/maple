@@ -3,10 +3,6 @@ import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
-import * as VercelList from "../../page/infra-integrations/vercel/list/model"
-import { overviewOf } from "../../page/infra-integrations/vercel/list/derive"
-import { listBody } from "../../page/infra-integrations/vercel/list/view"
-import { overviewRail } from "../../page/infra-integrations/vercel/list/view-rail"
 import * as VercelProject from "../../page/infra-integrations/vercel/project/model"
 import { projectParts } from "../../page/infra-integrations/vercel/project/view"
 import { projectRail } from "../../page/infra-integrations/vercel/project/view-rail"
@@ -18,7 +14,6 @@ import {
 	speedInsightsSection,
 	webAnalyticsSection,
 } from "../../page/infra-integrations/vercel/sections"
-import { pickTimeSearch } from "../../page/kit/view-tabs"
 import { cn } from "@maple/ui/lib/utils"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import { pageRightSidebarWidthStyles } from "@maple/views/ui/page-layout.styles"
@@ -49,7 +44,6 @@ const frame = (h: H, label: string, children: ReadonlyArray<Html>): Html =>
 
 type VercelInputs = Readonly<{ timeZone: string }>
 
-/** `VercelListPage` over the fixtures, in the view its search names. */
 /** A page's main column beside its right rail, as `dashboardPage` lays them out at lg. */
 const withRail = <M>(h: HtmlBuilder<M>, main: Html, rail: Html): Html =>
 	h.div(
@@ -59,17 +53,6 @@ const withRail = <M>(h: HtmlBuilder<M>, main: Html, rail: Html): Html =>
 			h.div([h.Class(cn("shrink-0", pageRightSidebarWidthStyles))], [rail]),
 		],
 	)
-
-const vercelListView = Submodel.defineView<VercelList.Model, VercelList.Message, VercelInputs>(
-	(list, inputs, h) => {
-		const clock = { nowMs: list.nowMs, timeZone: inputs.timeZone }
-		return withRail(
-			h,
-			listBody(h, list, { status: VERCEL_ALL_DRAINS_STATUS, time: pickTimeSearch(list.search), clock }),
-			overviewRail(h, list, overviewOf(list, VERCEL_ALL_DRAINS_STATUS), clock),
-		)
-	},
-)
 
 const vercelProjectView = Submodel.defineView<VercelProject.Model, VercelProject.Message, VercelInputs>(
 	(project, inputs, h) => {
@@ -158,15 +141,6 @@ const vercelSections = (h: H, model: Model): Html => {
 }
 
 const vercel = (h: H, model: Model): ReadonlyArray<Html> => [
-	frame(h, "/infra/vercel", [
-		h.submodel({
-			slotId: "lab-vercel-overview",
-			model: model.vercelOverview,
-			view: vercelListView,
-			viewInputs: { timeZone: model.timeZone },
-			toParentMessage: (message: VercelList.Message) => Message.GotVercelListMessage({ message }),
-		}),
-	]),
 	frame(h, "/infra/vercel/$projectId", [
 		h.submodel({
 			slotId: "lab-vercel-project",

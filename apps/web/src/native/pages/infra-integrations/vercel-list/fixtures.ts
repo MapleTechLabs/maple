@@ -44,7 +44,8 @@ const chartEnv = (answers: VercelAnswers, isLab: boolean) =>
 
 const listData = (answers: VercelAnswers, isLab: boolean) =>
 	Layer.mergeAll(
-		fixtureInfraWindow(NOW),
+		// The lab's fixtures are relative to the clock they were loaded under: its window is now.
+		fixtureInfraWindow(isLab ? Date.now() : NOW),
 		VercelStatus.toLayer(() => answerEffect(answers.status)),
 		ListVercelProjects.toLayer(() => answerEffect(answers.projects)),
 		ReadVercelRequestSeries.toLayer(() => answerEffect(answers.buckets)),

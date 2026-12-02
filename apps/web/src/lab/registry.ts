@@ -33,7 +33,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/infra",
 		title: "Infrastructure",
 		description:
-			"The Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed. The overview is `/lab/infra-overview`.",
+			"The Vercel project page and the sections both Vercel pages share, over fixture rows, no warehouse needed. The Vercel list is `/lab/infra-vercel`, the overview `/lab/infra-overview`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-vercel",
+		title: "Infra Vercel",
+		description:
+			"The Vercel list (Effect UI) inside the real shell over fixture projects: loaded, scoped to a health, searched, searched empty, traces only, panels failing or empty, a custom range, no data yet, charts or reads loading, projects failing or loading, not connected, the status failing and loading (`?item=`); `data=worst` gives the team and projects long names.",
 		kind: "lab",
 		session: "none",
 	},

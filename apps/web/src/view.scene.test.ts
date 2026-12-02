@@ -99,16 +99,17 @@ describe("root view", () => {
 
 describe("navigation", () => {
 	test("a link draws the page entered at once, before its reads land", () => {
-		const url = Option.getOrThrow(urlFromString("http://localhost/infra/vercel"))
-		const toVercel = update(foldkitPage(), AppMessage.ChangedUrl({ url }))
+		// The Cloudflare zone page is still a Foldkit page; the root swap lane drops this hole.
+		const url = Option.getOrThrow(urlFromString("http://localhost/infra/cloudflare/example.com"))
+		const toZone = update(foldkitPage(), AppMessage.ChangedUrl({ url }))
 		scene(
 			{ update, view: body },
-			given(toVercel.model),
+			given(toZone.model),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(Toast.PortalToasts, Toast.Message.CompletedPortalToasts()),
 			Mount.resolve(MeasureSidebarOverflow, ShellMessage.MeasuredSidebarOverflow()),
 			Mount.resolve(ResolveThemeColors, ThemeMessage.ResolvedThemeColors({ colors: {} })),
-			expectView(role("heading", { name: "Vercel" })).toExist(),
+			expectView(role("heading", { name: "example.com" })).toExist(),
 			expectView(role("heading", { name: "Google Cloud" })).not.toExist(),
 		)
 	})

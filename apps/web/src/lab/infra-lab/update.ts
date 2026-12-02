@@ -6,14 +6,10 @@ import { defineMessageUnion } from "foldkit/message"
 import { ChartRuntime, LoadChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { PageContext } from "../../page/contract"
-import * as VercelList from "../../page/infra-integrations/vercel/list/model"
-import * as VercelListUpdate from "../../page/infra-integrations/vercel/list/update"
 import * as VercelProject from "../../page/infra-integrations/vercel/project/model"
 import * as VercelProjectUpdate from "../../page/infra-integrations/vercel/project/update"
 import type { Resources } from "../../platform/resources"
 import {
-	VERCEL_AI_GATEWAY,
-	VERCEL_ALL_DRAINS_STATUS,
 	VERCEL_API_AI_GATEWAY,
 	VERCEL_API_DEPLOYMENTS,
 	VERCEL_API_DETAIL,
@@ -24,14 +20,11 @@ import {
 	VERCEL_FUNCTION_BUCKETS,
 	VERCEL_LATENCY_BUCKETS,
 	VERCEL_PROJECTS,
-	VERCEL_SPEED_INSIGHTS,
 	VERCEL_STATUS,
-	VERCEL_TEAM_DEPLOYMENTS,
-	VERCEL_WEB_ANALYTICS,
 } from "../vercel-infra-fixtures"
 
-// `/lab/infra`: the infra overview and the Vercel pages
-// over fixture rows. Each list's own Model hosts its table's sort, tooltips and charts.
+// `/lab/infra`: the Vercel project page and the sections both Vercel pages share, over fixture rows.
+// The Vercel list is `/lab/infra-vercel` (Effect UI).
 
 const LAB_CONTEXT: PageContext = {
 	orgId: Schema.decodeSync(OrgId)("org_lab_infra"),
@@ -43,14 +36,12 @@ export const Model = Schema.Struct({
 	/** `const NOW = Date.now()` at module load: the fixture is built from it. */
 	nowMs: Schema.Number,
 	timeZone: Schema.String,
-	/** The Vercel overview and one project's page, their reads answered. */
-	vercelOverview: VercelList.Model,
+	/** One project's page, its reads answered. */
 	vercelProject: VercelProject.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-	GotVercelListMessage: { message: VercelList.Message },
 	/** A retry in the Vercel sections frame: the fixtures have nothing to ask again. */
 	ClickedVercelSectionRetry: {},
 	GotVercelProjectMessage: { message: VercelProject.Message },
@@ -79,20 +70,6 @@ const vercelWindow = (nowMs: number) => ({
 	endTime: formatWarehouseDateTime(nowMs),
 })
 
-const vercelList = (flags: Flags): VercelList.Model => ({
-	...VercelListUpdate.init({ search: {} }, LAB_CONTEXT).model,
-	window: vercelWindow(flags.nowMs),
-	nowMs: flags.nowMs,
-	status: answered(VERCEL_ALL_DRAINS_STATUS),
-	projects: answered(VERCEL_PROJECTS),
-	buckets: answered(VERCEL_BUCKETS),
-	latency: answered(VERCEL_LATENCY_BUCKETS),
-	aiGateway: answered(VERCEL_AI_GATEWAY),
-	deployments: answered(VERCEL_TEAM_DEPLOYMENTS),
-	speedInsights: answered(VERCEL_SPEED_INSIGHTS),
-	webAnalytics: answered(VERCEL_WEB_ANALYTICS),
-})
-
 const vercelProject = (flags: Flags): VercelProject.Model => ({
 	...VercelProjectUpdate.init({ projectId: "prj_api", search: {} }, LAB_CONTEXT).model,
 	window: vercelWindow(flags.nowMs),
@@ -114,7 +91,6 @@ const vercelProject = (flags: Flags): VercelProject.Model => ({
 export const init = (flags: Flags): Return => ({
 	model: {
 		...flags,
-		vercelOverview: vercelList(flags),
 		vercelProject: vercelProject(flags),
 	},
 	commands: [
@@ -129,13 +105,12 @@ export const init = (flags: Flags): Return => ({
 	],
 })
 
-/** The chart runtime and theme reach both Vercel frames. */
+/** The chart runtime and theme reach the project frame. */
 const vercelPatch = (
 	model: Model,
 	patch: Partial<Pick<VercelProject.Model, "chartRuntime" | "themeColors">>,
 ): Model => ({
 	...model,
-	vercelOverview: { ...model.vercelOverview, ...patch },
 	vercelProject: { ...model.vercelProject, ...patch },
 })
 
@@ -144,16 +119,6 @@ const LOCAL_VERCEL_MESSAGES: ReadonlySet<string> = new Set(["GotChartMessage"])
 
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
-		GotVercelListMessage: ({ message: inner }) => {
-			if (!LOCAL_VERCEL_MESSAGES.has(inner._tag)) return { model }
-			const next = VercelListUpdate.update(model.vercelOverview, inner, LAB_CONTEXT)
-			return {
-				model: { ...model, vercelOverview: next.model },
-				commands: Command.mapMessages(next.commands ?? [], (child) =>
-					Message.GotVercelListMessage({ message: child }),
-				),
-			}
-		},
 		GotVercelProjectMessage: ({ message: inner }) => {
 			if (!LOCAL_VERCEL_MESSAGES.has(inner._tag)) return { model }
 			const next = VercelProjectUpdate.update(model.vercelProject, inner, LAB_CONTEXT)

@@ -37,7 +37,8 @@ import {
 	WEB_VITALS,
 } from "../../../../page/infra-integrations/vercel/list-model"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
-import { DrainNotice, ThresholdScale } from "../vercel-kit/Parts"
+import { ThresholdScale } from "../../../kit/ThresholdScale"
+import { DrainNotice } from "../vercel-kit/Parts"
 
 type H<M> = Html.H<M>
 
