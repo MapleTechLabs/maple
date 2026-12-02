@@ -148,7 +148,7 @@ export const EdgesLayer = <M>(h: Html.H<M>) => h.div.class("react-flow__edges")
 export const NodesLayer = <M>(h: Html.H<M>) =>
 	h.div.attrs({ class: "react-flow__nodes", style: styleText(FILL) })
 
-export type FlowCanvasOptions<M, E, N, P> = Readonly<{
+export type FlowCanvasOptions<M, E, N, P, L = readonly []> = Readonly<{
 	model: CanvasModel
 	toMessage: (message: CanvasMessage) => M
 	/** `react-flow__edges`, from {@link EdgesLayer}. */
@@ -157,6 +157,8 @@ export type FlowCanvasOptions<M, E, N, P> = Readonly<{
 	nodes: N
 	/** After the renderer: controls, minimap, background. */
 	panels: P
+	/** Into `react-flow__edgelabel-renderer`: labels drawn over the edges. */
+	edgeLabels?: L | undefined
 	onPaneClick?: M | undefined
 	ariaLabel?: string | undefined
 	gestures?: FlowGestures | undefined
@@ -168,9 +170,10 @@ export const FlowCanvas = <
 	const E extends View.Children<M>,
 	const N extends View.Children<M>,
 	const P extends View.Children<M>,
+	const L extends View.Children<M> = readonly [],
 >(
 	h: Html.H<M>,
-	canvas: FlowCanvasOptions<M, E, N, P>,
+	canvas: FlowCanvasOptions<M, E, N, P, L>,
 ) => {
 	const limits = {
 		minZoom: canvas.model.minZoom,
@@ -210,7 +213,9 @@ export const FlowCanvas = <
 							})
 							.children(
 								canvas.edges,
-								h.div.class("react-flow__edgelabel-renderer"),
+								canvas.edgeLabels === undefined
+									? h.div.class("react-flow__edgelabel-renderer")
+									: h.div.class("react-flow__edgelabel-renderer").children(canvas.edgeLabels),
 								canvas.nodes,
 								h.div.attrs({
 									class: "react-flow__viewport-portal",

@@ -3,6 +3,7 @@
 /** The chat parity tests' helpers: a Foldkit view beside its port, compared as HTML. */
 import { effectUiHtml, firstDifference, foldkitHtml } from "@maple/views/parity/render"
 import { Array as Arr, Order, String as Str } from "effect"
+import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 
 // Foldkit's Streamdown glyph also carried `size="14"`, which no SVG reads; the port drops it.
 const withoutGlyphSize = (html: string) => Str.replaceAll(' size="14"', "")(html)
@@ -27,17 +28,20 @@ export const sortedClasses = (html: string): string =>
 		"",
 	)
 
-type Pair = readonly [Parameters<typeof foldkitHtml>[0], Parameters<typeof effectUiHtml>[0]]
+/** One state of a piece: its Foldkit view's HTML and its port's, rendered on demand. */
+export type Pair = Readonly<{ want: () => Promise<string>; got: () => Promise<string> }>
 
-/** One state of a piece: its Foldkit view and its port. */
-export const pair = (foldkit: Pair[0], effectUi: Pair[1]): Pair => [foldkit, effectUi]
+export const pair = <M>(
+	foldkit: (h: HtmlBuilder<M>) => FoldkitHtml,
+	effectUi: Parameters<typeof effectUiHtml>[0],
+): Pair => ({ want: () => foldkitHtml(foldkit), got: () => effectUiHtml(effectUi) })
 
 /** Each pair's Foldkit and Effect UI HTML compared: `null` where they match. */
 export const differences = (pairs: ReadonlyArray<Pair>): Promise<ReadonlyArray<string | null>> =>
 	Promise.all(
-		Arr.map(pairs, async ([foldkit, effectUi]) => {
-			const [want, got] = await Promise.all([foldkitHtml(foldkit), effectUiHtml(effectUi)])
-			return firstDifference(sortedClasses(withoutGlyphSize(want)), sortedClasses(got))
+		Arr.map(pairs, async ({ want, got }) => {
+			const [foldkit, effectUi] = await Promise.all([want(), got()])
+			return firstDifference(sortedClasses(withoutGlyphSize(foldkit)), sortedClasses(effectUi))
 		}),
 	)
 
