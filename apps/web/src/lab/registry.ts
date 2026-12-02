@@ -78,6 +78,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-k8s-workloads",
+		title: "Infra Kubernetes workloads",
+		description:
+			"The Kubernetes workloads list (Effect UI) inside the real shell over fixture workloads: loaded, StatefulSets and Jobs, scoped, searched, filtered, filtered empty or to none, the facets failing, an empty kind in a reporting cluster, the presence probe pending, the setup empty state, a custom range, loading and failing (`?item=`); `data=worst` lists long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-containers",
 		title: "Infra containers",
 		description:

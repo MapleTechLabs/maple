@@ -67,6 +67,7 @@ import { WorkloadsArea, WorkloadsRail } from "./view"
 export const DEFAULT_PRESET = "12h"
 
 export const WorkloadsListProps = nativePageProps({ search: InfraKubernetesWorkloadsSearch })
+export type WorkloadsListPropsType = typeof WorkloadsListProps.Type
 
 export const WorkloadsListMessage = UiSchema.TaggedEnum({
 	ChangedQuery: { value: Schema.String },
