@@ -319,16 +319,18 @@ export const AgentHandoff = AgentHandoffDef.make({
 		FailedLoadRun: ($) => $.evolve({ isRunMissing: false }),
 		CompletedTrack: ($) => $.model,
 	},
-	subscriptions: ($) => [
-		// An open run is read from the copy that started it; with none yet, on the connect step's poll.
-		Subscription.make("agent-run-poll", pollKeyOf($.model), (key) =>
-			key === null
-				? Stream.empty
-				: Stream.map(key === "first-run" ? connectPollTicks() : agentRunPollTicks(), () =>
+	subscriptions: ($) => {
+		const key = pollKeyOf($.model)
+		return [
+			// An open run is read from the copy that started it; with none yet, on the connect step's poll.
+			key !== null &&
+				Subscription.make("agent-run-poll", key, (polled) =>
+					Stream.map(polled === "first-run" ? connectPollTicks() : agentRunPollTicks(), () =>
 						AgentMessage.ElapsedPoll(),
 					),
-		),
-	],
+				),
+		]
+	},
 	view: (h, model) =>
 		AgentPromptView(h, {
 			model,
