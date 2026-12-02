@@ -379,6 +379,46 @@ matching app page (kit galleries, chart prototypes, benches) go in the kit lanes
 | Z2   | Landing islands on Effect UI SSR + hydrate (`HtmlServer`, `HtmlHydrate`); email templates on Effect UI's server render                                                   |
 | Z3   | Remove `foldkit`, `@foldkit/*`, the patch, the Vite plugin, the Foldkit lint rules, devtools MCP relay. Update CLAUDE.md, `apps/web/CLAUDE.md`, `docs/foldkit-decisions` |
 
+### Z2: landing islands and emails (branch `eui/z2-landing-email`, plan 2026-12-02)
+
+Survey: outside `apps/web`, `apps/local-ui` and `packages/views`, Foldkit runs in two places.
+
+- `apps/landing`: an Astro renderer (`src/foldkit-island`: `island.ts`, `server.ts` with
+  `renderToString`, `client.ts` with `Runtime.embed`, `integration.ts` with the Vite plugin in dev)
+  and 18 islands on it. Static (no `client:*`): `LiveCostBudgets`, `LiveCostSources`,
+  `LiveCostStatement`. Hydrated: `NavBar` (every page), `Lightbox` (every page), `DocsSearch` (docs),
+  `PricingCalculator`, `PricingComparisonCalculator`, `TraceVisualization` (+ `trace-explorer/`),
+  `LiveCostExplorer`, `LiveErrors`, `LiveLogsStream`, `LiveLogsVolumeChart`, `LiveMetrics`,
+  `LiveProductFunnel`, `LiveProductPaths`, `LiveTraceWaterfall`, `LiveWebAnalytics`
+  (+ `live/live-script.ts`). Most compose Foldkit views from `@maple/views` (`ui/*`, `charts/*`,
+  `traces/*`, `service-map/trace-flow`); each moves to its Effect UI kit twin (`@maple/views/kit/*`).
+  Docs and blog prose about Foldkit (`content/docs/sdks/effect-foldkit.md`, `blog/react-to-foldkit.mdx`,
+  `blog/foldkit/*` figures) is copy and stays.
+- `packages/email`: build-time only. `templates/render.ts` renders each unit with Foldkit's
+  `renderToString`; `templates/components.ts` and `index.ts` are Foldkit views. The output is the
+  checked-in `src/generated/*.ts`, which the Worker splices at runtime.
+
+Plan:
+
+1. A second Astro renderer, `src/effect-island` (`HtmlServer.renderToHtml` on the server with the state
+   in a `<script type="application/json">` beside the markup; `HtmlHydrate.hydrateEffect` on the client,
+   so a hydrated island adopts the server's nodes instead of replacing them as Foldkit did). Both
+   renderers run side by side while islands move; each `check()`s only its own kind.
+2. Per island, smallest first: the Foldkit server markup of every page that shows it is the baseline
+   (`dist` before the port, extracted per `astro-island`); port; compare the markup (normalised as in
+   `@maple/views/parity/render`), intended differences commented; a browser test that the island
+   hydrates without a rebuild and still reacts; delete the Foldkit version. NavBar last: it carries the
+   kit-island bundle trap (a kit `icon()` pulls the icon registry into the nav chunk), so its chunk is
+   checked after each build.
+3. Emails: baseline every sample (`src/samples.ts`) rendered to `__parity__/*.html`, port `render.ts`
+   to `HtmlServer.renderToHtml` (static, render markers stripped) and the components through the codemod;
+   `build:check` and the sample baselines must hold byte for byte.
+4. Then `foldkit-island/` and the `foldkit` / `@foldkit/vite-plugin` deps of both packages go. Z3 removes
+   Foldkit from the repo.
+
+Sizes are measured per page (transitive JS from island and script entries, raw and gzip) on
+`index`, `pricing`, `docs`, four feature pages, a blog page, a compare page and `customers`.
+
 ### Sign-in: ported, mounted at the root swap
 
 `/sign-in` is not a registry page: the root draws it outside the shell (`view.ts` `routeView`), keeps
