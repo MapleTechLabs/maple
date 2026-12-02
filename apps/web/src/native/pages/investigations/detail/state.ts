@@ -70,7 +70,10 @@ export const syncOf = (id: string, read: SyncRead): PageSync =>
 	Option.isNone(decodeId(id))
 		? { _tag: "Missing" }
 		: AsyncResult.isSuccess(read)
-			? read.value
+			? // Try again after a stall reads a fresh shape: loading until it answers.
+				read.waiting && read.value._tag === "Failed"
+				? { _tag: "Loading" }
+				: read.value
 			: AsyncResult.isFailure(read)
 				? { _tag: "Failed" }
 				: { _tag: "Loading" }
