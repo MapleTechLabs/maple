@@ -18,6 +18,7 @@ import { defineNativePage } from "../island"
 import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
 import { commandNameOf } from "./commands"
 import { ShellMessage } from "./shell/message"
+import { initPreload } from "./preload"
 import { initShell } from "./shell/state"
 import type { RootCommand } from "./steps"
 import { update } from "./update"
@@ -46,6 +47,7 @@ const base: RootModel = {
 	isShortcutsOpen: false,
 	isConnectOpen: false,
 	isSupportChannelOpen: false,
+	preload: initPreload(),
 }
 
 const ISLAND = `Recommendation|drop-debug-logs|${ORG}`
@@ -262,5 +264,29 @@ describe("native root: shell dialogs", () => {
 		)
 		expect(step.model.isSupportChannelOpen).toBe(true)
 		expect(Option.isNone(step.model.shell.openMenu)).toBe(true)
+	})
+})
+
+describe("native root: link intent preloads", () => {
+	const href = "http://app.test/recommendations/drop-debug-logs"
+	const intended = (model: RootModel) =>
+		update(model, RootMessage.IntendedLink({ href, isImmediate: false }), entries)
+
+	test("a hovered link waits out the delay once; leaving it cancels the preload", () => {
+		const first = intended(base)
+		expect(namesOf(first.commands)).toContain("WaitPreloadDelay")
+		expect(intended(first.model).commands).toEqual([])
+		const left = update(first.model, RootMessage.EndedLinkIntent({ href }), entries)
+		const version = first.model.preload.intents[href] ?? -1
+		const late = update(left.model, RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }), entries)
+		expect(late.commands).toEqual([])
+	})
+
+	test("the delay ran out on a link still intended: its page's preload runs", () => {
+		const first = intended(base)
+		const version = first.model.preload.intents[href] ?? -1
+		const ran = update(first.model, RootMessage.ElapsedPreloadDelay({ href, version, nowMs: 0 }), entries)
+		expect(namesOf(ran.commands)).toContain("Preload")
+		expect(ran.model.preload.intents[href]).toBeUndefined()
 	})
 })

@@ -174,6 +174,10 @@ const sessionRangeUrl = (model: RootModel, url: string): Option.Option<string> =
  * An in-app navigation past the page's guard: the remembered window joins the URL it builds. A
  * page that blocks leaving hears `BlockedNavigation` instead.
  */
+/** Where a link to `url` lands: the remembered window joined in. */
+export const linkTargetOf = (model: RootModel, url: string): string =>
+	Option.getOrElse(sessionRangeUrl(model, url), () => url)
+
 export const navigateTo = (
 	model: RootModel,
 	url: string,

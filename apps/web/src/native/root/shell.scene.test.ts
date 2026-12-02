@@ -20,6 +20,7 @@ import type { PageRails } from "../outbox"
 import { commandNameOf } from "./commands"
 import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
 import { ShellMessage } from "./shell/message"
+import { initPreload } from "./preload"
 import { initShell, type ShellState } from "./shell/state"
 import { ShellView } from "./shell-view"
 import { update } from "./update"
@@ -74,6 +75,7 @@ const signedIn = (route: AppRoute, shell: Partial<ShellState> = {}): RootModel =
 	isShortcutsOpen: false,
 	isConnectOpen: false,
 	isSupportChannelOpen: false,
+	preload: initPreload(),
 })
 
 const HOME = AppRoute.Home({ search: {} })

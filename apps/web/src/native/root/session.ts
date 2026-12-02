@@ -132,6 +132,13 @@ const flagOf = (model: RootModel, flag: "profiling" | "securityPosture" | "llmEv
 	isLabMode() ||
 	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
 
+/** The viewport flags every page gets, as the shell reads them. */
+export const mediaOf = (model: RootModel) => ({
+	isMobile: model.shell.isMobile,
+	isBelowSm: model.shell.isBelowSm,
+	isBelowLg: model.shell.isFilterCollapsed,
+})
+
 /** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
 export const pageContextOf = (model: RootModel): Option.Option<NativePageContext> => {
 	const base = (orgId: OrgId) => ({

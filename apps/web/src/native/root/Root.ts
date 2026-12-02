@@ -22,6 +22,7 @@ import { checkSession, loadClerkSession, run, RunRootWork } from "./commands"
 import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
 import { type NativePageEntry, PageChannels } from "./pages"
 import { enterLabMode, isLabMode } from "./session"
+import { initPreload } from "./preload"
 import { initShell, type ShellClerk } from "./shell/state"
 import { readShellFlags } from "./shell/storage"
 import { settle } from "./steps"
@@ -57,6 +58,7 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 		isShortcutsOpen: false,
 		isConnectOpen: false,
 		isSupportChannelOpen: false,
+		preload: initPreload(),
 	}
 })
 

@@ -4,7 +4,7 @@
  * The native root's `update` (pure): the Foldkit root's `update.ts` for the session, the route, the
  * shell and toasts, with native pages' reports in place of `PageOutMessage`s.
  */
-import { Effect, Option, Schema } from "effect"
+import { Clock, Duration, Effect, Option, Schema } from "effect"
 import { fromString as urlFromString } from "foldkit/url"
 import { getActivePlan, hasSelectedPlan } from "../../page/kit/billing/plan-gating"
 import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../../page/onboarding/plan-gate"
@@ -25,11 +25,14 @@ import {
 	waitForAuthSettle,
 } from "./commands"
 import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
-import type { NativePageEntry } from "./pages"
+import { entryFor, type NativePageEntry } from "./pages"
+import * as Preload from "./preload"
+import { runPreloads } from "./preload"
 import {
 	andThen,
 	foldShell,
 	foldToast,
+	linkTargetOf,
 	navigateTo,
 	refreshCustomer,
 	settle,
@@ -39,7 +42,7 @@ import {
 	syncSessionTimeRange,
 	withoutToastActions,
 } from "./steps"
-import { targetAfterSignIn } from "./session"
+import { mediaOf, pageContextOf, targetAfterSignIn } from "./session"
 import { ShellMessage } from "./shell/message"
 import { routeChanged } from "./shell/update"
 
@@ -271,6 +274,33 @@ const shellMessage = (model: RootModel, message: ShellMessage): Step => {
 	}
 }
 
+/** The delay ran out on a link still intended: its route's page preloads under that route's context. */
+const preloadLink = (
+	model: RootModel,
+	href: string,
+	nowMs: number,
+	entries: ReadonlyArray<NativePageEntry>,
+): Step =>
+	Option.match(
+		Option.flatMap(urlFromString(new URL(linkTargetOf(model, href), href).href), (url) => {
+			const route = urlToAppRoute(url)
+			return Option.flatMap(pageContextOf({ ...model, route }), (context) =>
+				Option.map(entryFor(entries, route), ([entry]) =>
+					entry.preload(route, { context, media: mediaOf(model) }, nowMs),
+				),
+			)
+		}),
+		{
+			onNone: () => stay(model),
+			onSome: (preloads) =>
+				preloads.length === 0
+					? stay(model)
+					: stay(model, [
+							run("Preload", Effect.as(runPreloads(preloads), RootMessage.Completed())),
+						]),
+		},
+	)
+
 /** The root's `update`, over the registered pages. */
 export const update = (
 	model: RootModel,
@@ -410,10 +440,37 @@ export const update = (
 						title: "Couldn't restore the widget",
 						description: message.error,
 					})
+		case "IntendedLink":
+			return Option.match(Preload.intended(model.preload, message.href), {
+				onNone: () => stay(model),
+				onSome: (preload) =>
+					stay({ ...model, preload }, [
+						run(
+							"WaitPreloadDelay",
+							waitPreloadDelay(message.href, preload.version, message.isImmediate),
+						),
+					]),
+			})
+		case "EndedLinkIntent":
+			return stay({ ...model, preload: Preload.ended(model.preload, message.href) })
+		case "ElapsedPreloadDelay":
+			return Option.match(Preload.elapsed(model.preload, message.href, message.version), {
+				onNone: () => stay(model),
+				onSome: (preload) => preloadLink({ ...model, preload }, message.href, message.nowMs, entries),
+			})
 		case "Completed":
 			return stay(model)
 	}
 }
+
+/** A link's preload delay; a touch preloads at once. */
+const waitPreloadDelay = (href: string, version: number, isImmediate: boolean) =>
+	Effect.andThen(
+		Effect.sleep(Duration.millis(isImmediate ? 0 : Preload.PRELOAD_DELAY_MS)),
+		Effect.map(Clock.currentTimeMillis, (nowMs) =>
+			RootMessage.ElapsedPreloadDelay({ href, version, nowMs }),
+		),
+	)
 
 /** Puts the URL back without re-entering the route (a held Back). */
 const navigateUrlBack = (href: string) =>

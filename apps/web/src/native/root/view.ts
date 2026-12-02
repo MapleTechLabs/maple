@@ -24,6 +24,7 @@ import { OnboardingScreen } from "./onboarding-view"
 import type { NativePageEntry } from "./pages"
 import {
 	isBarePageRoute,
+	mediaOf,
 	onboardingInputsOf,
 	openOnboardingKeyOf,
 	pageContextOf,
@@ -62,11 +63,7 @@ const PageBody = (h: H, model: RootModel, entries: ReadonlyArray<NativePageEntry
 		return (
 			entry.value.view(h, page.islandKey, model.route, {
 				context: context.value,
-				media: {
-					isMobile: model.shell.isMobile,
-					isBelowSm: model.shell.isBelowSm,
-					isBelowLg: model.shell.isFilterCollapsed,
-				},
+				media: mediaOf(model),
 				...openRailOf(model),
 			}) ?? PageLoading(h)
 		)

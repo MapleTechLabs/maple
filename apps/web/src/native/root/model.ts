@@ -11,6 +11,7 @@ import { ClerkSnapshot } from "../../platform/clerk"
 import { AppRoute } from "../../route"
 import { SessionTimeRange } from "../../route/session-time-range"
 import { Breadcrumb, IslandEvent, IslandReport, PageRails, SourceRef } from "../outbox"
+import { PreloadState } from "./preload"
 import { ShellMessage } from "./shell/message"
 import { ShellState } from "./shell/state"
 
@@ -85,6 +86,8 @@ export const RootModel = Schema.Struct({
 	isShortcutsOpen: Schema.Boolean,
 	isConnectOpen: Schema.Boolean,
 	isSupportChannelOpen: Schema.Boolean,
+	/** Links under the pointer or focus, waiting out the preload delay. */
+	preload: PreloadState,
 })
 export type RootModel = typeof RootModel.Type
 
@@ -124,6 +127,10 @@ export const RootMessage = UiSchema.TaggedEnum({
 	ClosedSupportChannel: {},
 	/** The Undo's write: `error` is why the widgets could not be put back. */
 	CompletedRestoreDashboardWidgets: { error: Schema.NullOr(Schema.String) },
+	/** A link was hovered, focused or touched (`isImmediate`): its route preloads after the delay. */
+	IntendedLink: { href: Schema.String, isImmediate: Schema.Boolean },
+	EndedLinkIntent: { href: Schema.String },
+	ElapsedPreloadDelay: { href: Schema.String, version: Schema.Number, nowMs: Schema.Number },
 	/** A Command finished with nothing to report. */
 	Completed: {},
 })

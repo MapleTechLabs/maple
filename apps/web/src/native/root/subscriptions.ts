@@ -28,6 +28,7 @@ import { isAlertsOpenAt } from "../../shell/nav"
 import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { PageChannels } from "./pages"
+import { linkIntents } from "./preload"
 import { isLabMode } from "./session"
 import { ShellMessage } from "./shell/message"
 import {
@@ -245,6 +246,18 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			),
 		),
 		...when(isBlocking, Subscription.make("unload-guard", unloadPrompt)),
+		// `defaultPreload: "intent"`: link hover, focus and touch, while a shell page is open.
+		...when(
+			shellOpen && !isLab,
+			Subscription.make(
+				"link-intents",
+				Stream.map(linkIntents, (intent) =>
+					intent._tag === "Intended"
+						? RootMessage.IntendedLink({ href: intent.href, isImmediate: intent.isImmediate })
+						: RootMessage.EndedLinkIntent({ href: intent.href }),
+				),
+			),
+		),
 		Subscription.make("alt-click-exclude", altClickExclude),
 		Subscription.make("time-zone-preference", timeZoneChanges),
 		Subscription.make("time-range-hotkey", TimeRangePicker.openOnHotkey<RootMessage>()),
