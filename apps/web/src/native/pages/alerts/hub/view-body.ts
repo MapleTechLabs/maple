@@ -28,7 +28,7 @@ import { routingTab } from "./view-routing"
 import { rulesTab } from "./view-rules"
 import { silencesTab } from "./view-silences"
 import { slosTab } from "./view-slos"
-import { uptimeTab } from "./view-uptime"
+import { uptimeTab } from "./view-uptime-table"
 
 type H = Html.H<Msg>
 
