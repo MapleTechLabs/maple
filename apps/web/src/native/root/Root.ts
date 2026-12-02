@@ -5,10 +5,11 @@
  * and the open page, and mounts every registered page as a keyed child. Behind
  * `VITE_MAPLE_NATIVE_ROOT=1` until the switch (`docs/effect-ui-migration.md`, "Z1 plan").
  */
-import { Component, Head } from "@effect/ui"
+import { Component, Head, type View } from "@effect/ui"
 import { BrowserHost, Html } from "@effect/ui/html"
 import * as Toast from "@maple/views/ui/toast"
 import * as TooltipHost from "@maple/views/ui/tooltip-host"
+import { OrgId } from "@maple/domain"
 import { Effect, Option, Schema } from "effect"
 import { fromString as urlFromString } from "foldkit/url"
 import { initCustomer, readKnownToRenderApp } from "../../page/onboarding/plan-gate"
@@ -22,6 +23,7 @@ import * as Shell from "../../shell"
 import { checkSession, loadClerkSession, run, RunBridged } from "./commands"
 import { ClerkPhase, RootMessage, RootModel, Session } from "./model"
 import { type NativePageEntry, PageChannels } from "./pages"
+import { enterLabMode, isLabMode } from "./session"
 import { settle } from "./steps"
 import { rootSubscriptions } from "./subscriptions"
 import { update } from "./update"
@@ -60,7 +62,11 @@ export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* (
 })
 
 /** The root over `entries`: the registered pages, or a lab's one page. */
-export const makeRoot = (entries: ReadonlyArray<NativePageEntry>) => {
+export const makeRoot = (
+	entries: ReadonlyArray<NativePageEntry>,
+	/** Drawn after the app (a lab's state bar). */
+	trailing: (h: Html.H<RootMessage>) => View.Content<RootMessage> | null = () => null,
+) => {
 	const Made = Html.component({
 		name: "MapleRoot",
 		props: Schema.Struct({ initial: RootModel }),
@@ -69,7 +75,8 @@ export const makeRoot = (entries: ReadonlyArray<NativePageEntry>) => {
 	}).make({
 		init: ($) => {
 			const model = $.props.initial
-			if (isClerkAuthEnabled) return $.set(model).run(run("LoadClerk", loadClerkSession))
+			if (isClerkAuthEnabled && !isLabMode())
+				return $.set(model).run(run("LoadClerk", loadClerkSession))
 			if (model.session._tag === "Resolving") return $.set(model).run(run("CheckSession", checkSession))
 			const step = settle(entries)(model)
 			return $.set(step.model).run(...step.commands)
@@ -84,7 +91,7 @@ export const makeRoot = (entries: ReadonlyArray<NativePageEntry>) => {
 		view: (h, model) =>
 			h.div
 				.attrs({ class: "contents", "data-slot": "maple-root" })
-				.children(...rootView(h, model, entries)),
+				.children(...rootView(h, model, entries), trailing(h)),
 	})
 	return Component.provide(Made, [RunBridged.layer])
 }
@@ -101,4 +108,32 @@ export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<N
 	return Effect.runFork(
 		Effect.scoped(program).pipe(Effect.provide([ResourcesLive, PageChannels.layer, telemetry.layer])),
 	)
+}
+
+export interface NativeLabOptions {
+	readonly route: AppRoute
+	readonly orgId: string
+	/** The signed-in viewer the shell and page draw for; `null` is the self-hosted root. */
+	readonly clerk: Shell.ShellClerk | null
+	readonly stateBar: (h: Html.H<RootMessage>) => View.Content<RootMessage>
+}
+
+/** A lab page in the real native shell: the root signed in to `orgId` on `route`, its one page mounted. */
+export const startNativeLab = (container: HTMLElement, entry: NativePageEntry, options: NativeLabOptions) => {
+	enterLabMode(options.clerk)
+	const Root = makeRoot([entry], options.stateBar)
+	const program = Effect.gen(function* () {
+		const base = yield* readInitialModel
+		const initial: RootModel = {
+			...base,
+			route: options.route,
+			session: Session.SignedIn({ maybeOrgId: Option.some(OrgId.make(options.orgId)) }),
+			clerk: ClerkPhase.Unused(),
+		}
+		yield* BrowserHost.mountEffect(Root, Effect.succeed({ initial }), container, {
+			key: "maple-lab-root",
+		})
+		return yield* Effect.never
+	})
+	return Effect.runFork(Effect.scoped(program).pipe(Effect.provide([ResourcesLive, PageChannels.layer])))
 }

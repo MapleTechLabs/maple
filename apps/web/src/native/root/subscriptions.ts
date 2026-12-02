@@ -29,6 +29,7 @@ import { staleBuildRecovery } from "../../shell/version"
 import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { PageChannels } from "./pages"
+import { isLabMode } from "./session"
 
 type RootSubscription = Subscription.Subscription<RootMessage, RootServices>
 
@@ -136,9 +137,11 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 	const onCallAt = model.session._tag === "SignedIn" ? Shell.onCallReadAt(model.shell) : null
 	const isBlocking = model.page?.isBlocking === true
 	const isOnTrial = getNoCardTrial(customerOf(model.customer), model.customer.readAtMs ?? 0) !== null
+	// A lab stays on its route: its state bar's links load a fresh lab.
+	const isLab = isLabMode()
 	return [
-		Subscription.make("popped-urls", poppedUrls),
-		Subscription.make("link-clicks", linkClicks),
+		...when(!isLab, Subscription.make("popped-urls", poppedUrls)),
+		...when(!isLab, Subscription.make("link-clicks", linkClicks)),
 		Subscription.make(
 			"page-reports",
 			Stream.unwrap(
@@ -159,7 +162,7 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			),
 		),
 		...when(
-			model.clerk._tag === "Loaded",
+			model.clerk._tag === "Loaded" && !isLab,
 			Subscription.make(
 				"clerk-session",
 				Stream.map(clerkSnapshots, (snapshot) => RootMessage.ChangedClerkSession({ snapshot })),

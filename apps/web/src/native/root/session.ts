@@ -31,6 +31,23 @@ import { presenceOf } from "../../shell/view-nav"
 import type { NativePageContext } from "../context"
 import type { RootModel } from "./model"
 
+/**
+ * A lab boots the root on one page with fixture data (`nativeShellLab`): signed in to its org, its
+ * viewer as the shell's Clerk input, no gates or redirects. Set once, before the lab mounts; `current`
+ * stays `null` in the app.
+ */
+interface LabMode {
+	current: Readonly<{ clerk: Shell.ShellClerk | null }> | null
+}
+
+const labMode: LabMode = { current: null }
+
+export const enterLabMode = (clerk: Shell.ShellClerk | null): void => {
+	labMode.current = { clerk }
+}
+
+export const isLabMode = (): boolean => labMode.current !== null
+
 /** Public routes a page renders bare, outside the shell (`/share/$token`). */
 export const isBarePageRoute = AppRoute.isAnyOf(["Share"])
 
@@ -66,33 +83,38 @@ export const onboardingInputsOf = (model: RootModel): Option.Option<OnboardingIn
 
 /** The Clerk user, orgs and customer the shell reads; `null` self-hosted. */
 export const shellClerkOf = (model: RootModel): Shell.ShellClerk | null =>
-	isClerkAuthEnabled
-		? Option.match(onboardingInputsOf(model), {
-				onNone: () => null,
-				onSome: (inputs) => ({
-					maybeUserId: Option.flatMap(
-						Option.fromNullishOr(model.clerkSnapshot),
-						(s) => s.maybeUserId,
-					),
-					maybeUser: inputs.maybeUser,
-					maybeOrganization: inputs.maybeOrganization,
-					memberships: inputs.memberships,
-					customer: customerOf(model.customer),
-					customerReadAtMs: model.customer.readAtMs ?? 0,
-					maybeGrants: Option.flatMap(
-						Option.fromNullishOr(model.clerkSnapshot),
-						(s) => s.maybeGrants,
-					),
-				}),
-			})
-		: null
+	labMode.current !== null
+		? labMode.current.clerk
+		: isClerkAuthEnabled
+			? Option.match(onboardingInputsOf(model), {
+					onNone: () => null,
+					onSome: (inputs) => ({
+						maybeUserId: Option.flatMap(
+							Option.fromNullishOr(model.clerkSnapshot),
+							(s) => s.maybeUserId,
+						),
+						maybeUser: inputs.maybeUser,
+						maybeOrganization: inputs.maybeOrganization,
+						memberships: inputs.memberships,
+						customer: customerOf(model.customer),
+						customerReadAtMs: model.customer.readAtMs ?? 0,
+						maybeGrants: Option.flatMap(
+							Option.fromNullishOr(model.clerkSnapshot),
+							(s) => s.maybeGrants,
+						),
+					}),
+				})
+			: null
 
 /** The Clerk auth pages: `clerkReverseRedirect` settles those before any plan gate. */
 const isClerkAuthPage = AppRoute.isAnyOf(["SignIn", "SignUp", "OrgRequired"])
 
 /** `ClerkReverseRedirects`' plan and region gates, for a signed-in Clerk org off the auth pages. */
 export const planGateOf = (model: RootModel): Option.Option<Gate> =>
-	Option.filter(sessionOrgOf(model), () => isClerkAuthEnabled && !isClerkAuthPage(model.route)).pipe(
+	Option.filter(
+		sessionOrgOf(model),
+		() => isClerkAuthEnabled && !isLabMode() && !isClerkAuthPage(model.route),
+	).pipe(
 		Option.map((orgId) =>
 			planGate({
 				route: model.route,
@@ -108,6 +130,7 @@ export const isWrongRegion = (model: RootModel): boolean =>
 
 const flagOf = (model: RootModel, flag: "profiling" | "securityPosture" | "llmEvals") =>
 	!isClerkAuthEnabled ||
+	isLabMode() ||
 	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
 
 /** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
@@ -146,7 +169,10 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 			hasProfiling: flagOf(model, "profiling"),
 			hasLlmEvals: flagOf(model, "llmEvals"),
 			hasSecurityPosture: flagOf(model, "securityPosture"),
-			aiCardGate: isClerkAuthEnabled ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
+			aiCardGate:
+				isClerkAuthEnabled && !isLabMode()
+					? (getAiCardGate(customerOf(model.customer)) ?? null)
+					: null,
 		})),
 	)
 }
@@ -247,7 +273,7 @@ const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 
 /** The redirect due for the route and session, if any (the Foldkit root's `followRedirects`). */
 export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
-	if (model.session._tag === "Resolving") return Option.none()
+	if (model.session._tag === "Resolving" || isLabMode()) return Option.none()
 	const base = Option.orElse(routeRedirect(model.route), () => sessionRedirect(model))
 	return model.session._tag === "SignedOut"
 		? base
@@ -260,9 +286,10 @@ export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 
 /** A flag-, role- or plan-gated route is on its way elsewhere: no page mounts. */
 export const isRouteHeldBack = (model: RootModel): boolean =>
-	Option.exists(planGateOf(model), (gate) => gate.isSplash || Option.isSome(gate.redirect)) ||
-	Option.isSome(flagRedirectOf(model)) ||
-	Option.isSome(roleRedirectOf(model))
+	!isLabMode() &&
+	(Option.exists(planGateOf(model), (gate) => gate.isSplash || Option.isSome(gate.redirect)) ||
+		Option.isSome(flagRedirectOf(model)) ||
+		Option.isSome(roleRedirectOf(model)))
 
 /** Where sign-in lands: a same-origin `redirect_url`, else `/`. */
 export const targetAfterSignIn = (route: AppRoute): string =>

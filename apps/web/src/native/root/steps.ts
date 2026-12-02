@@ -30,7 +30,7 @@ import {
 } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { entryFor, type NativePageEntry } from "./pages"
-import { isRouteHeldBack, pageContextOf, redirectOf, sessionOrgOf, isWrongRegion } from "./session"
+import { isLabMode, isRouteHeldBack, isWrongRegion, pageContextOf, redirectOf, sessionOrgOf } from "./session"
 
 export type RootCommand = ReturnType<typeof run>
 
@@ -228,7 +228,7 @@ const followRedirects =
 
 /** Once Clerk has an org this region serves, its customer is read once. */
 const loadCustomerStep = (model: RootModel): Step => {
-	if (!isClerkAuthEnabled) return stay(model)
+	if (!isClerkAuthEnabled || isLabMode()) return stay(model)
 	const maybeOrgId = sessionOrgOf(model)
 	const isServed = Option.exists(
 		Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeOrganization),
