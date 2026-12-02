@@ -24,7 +24,7 @@ import {
 	listRunUnits,
 	listRuns,
 	listTargets,
-} from "../../page/security/kit/api"
+} from "../pages/security/kit/api"
 import { cachedRead } from "./define"
 
 /** Targets: a target added invalidates them. */

@@ -27,7 +27,7 @@ import {
 	isUnverified,
 	SCORED_BUCKETS,
 	type SeverityBucket,
-} from "../../../../page/security/kit/findings"
+} from "./findings"
 import { locationOf } from "../../../../page/security/kit/format"
 import { IssueSeverityIcon } from "../../../kit/AlertMarks"
 import { SecuritySeverityBadge } from "../Parts"

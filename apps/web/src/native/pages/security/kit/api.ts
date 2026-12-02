@@ -11,7 +11,7 @@ import {
 import type { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Effect, Schema, Array as Arr, String as Str } from "effect"
 import { type LoadFailure, toLoadFailure, settled } from "@maple/views/data/load-failure"
-import { MapleAiClient, MapleInternalApiClient } from "../../../platform/api-clients"
+import { MapleAiClient, MapleInternalApiClient } from "../../../../platform/api-clients"
 
 // The security audit as Effects the Security Center's Commands wrap: the reads on the api Worker
 // (`securityAuditReads`, warm), the writes and settings on the ai Worker (`securityAudit`). Every

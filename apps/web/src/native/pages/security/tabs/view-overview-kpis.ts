@@ -15,7 +15,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option, String as Str } from "effect"
-import { bucketOf, countByBucket, isUnverified } from "../../../../page/security/kit/findings"
+import { bucketOf, countByBucket, isUnverified } from "../kit/findings"
 import {
 	formatElapsed,
 	formatUsd,
@@ -27,7 +27,7 @@ import {
 	SECURITY_SEVERITY_LABEL,
 	targetParts,
 } from "../../../../page/security/kit/format"
-import { leadsLine, stopSummaryOf } from "../../../../page/security/kit/outcome"
+import { leadsLine, stopSummaryOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SeverityDot } from "../../../kit/IssueTriage"
