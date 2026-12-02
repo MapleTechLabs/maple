@@ -199,7 +199,11 @@ const ScrollArea = <M>(h: Html.H<M>, className: string | undefined, width: PageW
  */
 export const PageScrollArea = <M>(
 	h: Html.H<M>,
-	options: Readonly<{ className?: string | undefined; width?: PageWidth | undefined; gap?: PageGap | undefined }> = {},
+	options: Readonly<{
+		className?: string | undefined
+		width?: PageWidth | undefined
+		gap?: PageGap | undefined
+	}> = {},
 ) => ScrollArea(h, options.className, options.width ?? "wide", options.gap ?? "none")
 
 /** The common page: optional filter rail, then the content column with header and scroll area. */

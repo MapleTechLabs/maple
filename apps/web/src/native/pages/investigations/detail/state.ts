@@ -15,7 +15,11 @@ import { chatInit } from "../conversation/chat-step"
 import type { ChatStep } from "../conversation/chat-update"
 import { breadcrumbLabel, openActionIndexOf, type Tab, tabOf } from "./derive"
 import { graphOf, placeCanvas } from "./graph"
-import { type InvestigationContext, investigationNoun, investigationSuggestions } from "./investigation-context"
+import {
+	type InvestigationContext,
+	investigationNoun,
+	investigationSuggestions,
+} from "./investigation-context"
 import { AgentTargetSchema } from "./messages"
 import type { Sync } from "./queries"
 import { investigationHeadline } from "@maple/web-data/investigations/display"
@@ -49,7 +53,10 @@ export const ENTRY_MODEL: InvestigationModel = {
 	isReportSheetOpen: false,
 }
 
-export const CHAT_CHART_TOKENS: ReadonlyArray<string> = Arr.dedupe([...AREA_CHART_TOKENS, ...BAR_CHART_TOKENS])
+export const CHAT_CHART_TOKENS: ReadonlyArray<string> = Arr.dedupe([
+	...AREA_CHART_TOKENS,
+	...BAR_CHART_TOKENS,
+])
 
 export const decodeId = Schema.decodeUnknownOption(InvestigationId)
 
@@ -125,7 +132,11 @@ export const namedActionOf = (search: Search, investigation: V2Investigation, ti
 export const contextOf = (investigation: V2Investigation): InvestigationContext => {
 	const { subject, snapshot } = investigation
 	const kind =
-		subject.type === "freeform" ? "freeform" : subject.type === "fix_verification" ? "error" : subject.incident_kind
+		subject.type === "freeform"
+			? "freeform"
+			: subject.type === "fix_verification"
+				? "error"
+				: subject.incident_kind
 	const signalType = Option.filter(
 		Option.flatMapNullishOr(
 			Arr.findFirst(snapshot.facts, (fact) => Str.toLowerCase(fact.label) === "signal"),

@@ -3,7 +3,10 @@
 /** The investigation header: its title, the status actions and handoff, and the tab strip. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { V2Investigation } from "@maple/domain/http/v2"
-import { canRestartInvestigation, MANUAL_INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
+import {
+	canRestartInvestigation,
+	MANUAL_INVESTIGATION_TRANSITIONS,
+} from "@maple/domain/investigation-lifecycle"
 import type { Html } from "@effect/ui/html"
 import {
 	AGENT_TARGET_LABEL,
@@ -51,7 +54,10 @@ export const TitleContent = <M>(h: Html.H<M>, investigation: V2Investigation) =>
 			...(scope
 				? [
 						h.span
-							.attrs({ title: scope, class: "min-w-0 max-w-[28rem] truncate text-sm text-muted-foreground" })
+							.attrs({
+								title: scope,
+								class: "min-w-0 max-w-[28rem] truncate text-sm text-muted-foreground",
+							})
 							.children(scope),
 					]
 				: []),
@@ -67,7 +73,12 @@ export const primaryKind = (investigation: V2Investigation): "resolve" | "restar
 		? "restart"
 		: "resolve"
 
-const MenuTrigger = <M>(h: Html.H<M>, label: string, className: string | undefined, icon: "DotsVerticalIcon" | "ChevronDownIcon") =>
+const MenuTrigger = <M>(
+	h: Html.H<M>,
+	label: string,
+	className: string | undefined,
+	icon: "DotsVerticalIcon" | "ChevronDownIcon",
+) =>
 	Button(h, { variant: "outline", size: "icon-sm", className, slot: "dropdown-menu-trigger" }, [
 		icon === "ChevronDownIcon" ? Icon(h, icon, { className: "size-3.5" }) : Icon(h, icon),
 	]).attr("aria-label", label)
@@ -86,10 +97,12 @@ export const HandoffButton = <M>(h: Html.H<M>, options: HandoffOptions<M>) => {
 	const label = AGENT_TARGET_LABEL[options.target]
 	const entries: ReadonlyArray<MenuEntry<M>> = [
 		{ _tag: "Label", label: "Open the fix in" },
-		...Arr.map(
-			AGENT_TARGETS,
-			(value): MenuEntry<M> => ({ _tag: "Item", value, label: AGENT_TARGET_LABEL[value], icon: AGENT_ICON[value] }),
-		),
+		...Arr.map(AGENT_TARGETS, (value): MenuEntry<M> => ({
+			_tag: "Item",
+			value,
+			label: AGENT_TARGET_LABEL[value],
+			icon: AGENT_ICON[value],
+		})),
 		{ _tag: "Separator" },
 		{ _tag: "Item", value: "copy", label: "Copy prompt", icon: "CopyIcon" },
 	]
@@ -128,7 +141,12 @@ export const HandoffButton = <M>(h: Html.H<M>, options: HandoffOptions<M>) => {
 							.children(
 								withTrigger(
 									trigger(
-										MenuTrigger(h, "Choose a coding agent", splitButtonClass("tail", "outline"), "ChevronDownIcon"),
+										MenuTrigger(
+											h,
+											"Choose a coding agent",
+											splitButtonClass("tail", "outline"),
+											"ChevronDownIcon",
+										),
 									),
 								),
 							),
@@ -139,10 +157,11 @@ export const HandoffButton = <M>(h: Html.H<M>, options: HandoffOptions<M>) => {
 
 /** One proposed action handed to the reader's agent, from the action sheet. */
 export const FocusedHandoffLink = <M>(h: Html.H<M>, target: AgentTarget, input: HandoffInput) =>
-	LinkButton(h, { variant: "outline", size: "sm", href: agentDeepLink(target, input), className: "gap-1.5" }, [
-		Icon(h, AGENT_ICON[target]),
-		`Do this in ${AGENT_TARGET_LABEL[target]}`,
-	]).attr(
+	LinkButton(
+		h,
+		{ variant: "outline", size: "sm", href: agentDeepLink(target, input), className: "gap-1.5" },
+		[Icon(h, AGENT_ICON[target]), `Do this in ${AGENT_TARGET_LABEL[target]}`],
+	).attr(
 		"title",
 		`Opens ${AGENT_TARGET_LABEL[target]} with this action and the diagnosis filled in. Nothing runs until you send it.`,
 	)
@@ -156,7 +175,11 @@ export type HeaderActionsOptions<M> = Readonly<{
 }>
 
 /** The status's primary verb, and the overflow menu. */
-export const HeaderActions = <M>(h: Html.H<M>, investigation: V2Investigation, options: HeaderActionsOptions<M>) => {
+export const HeaderActions = <M>(
+	h: Html.H<M>,
+	investigation: V2Investigation,
+	options: HeaderActionsOptions<M>,
+) => {
 	const status = investigation.status
 	const { isBusy, aiCardGate } = options
 	// The server's own rules: a run in flight can be neither resolved nor restarted.
@@ -180,7 +203,14 @@ export const HeaderActions = <M>(h: Html.H<M>, investigation: V2Investigation, o
 		},
 		...(status === "resolved"
 			? []
-			: [{ _tag: "Item" as const, value: "resolve", label: "Mark resolved", isDisabled: isBusy || !canResolve }]),
+			: [
+					{
+						_tag: "Item" as const,
+						value: "resolve",
+						label: "Mark resolved",
+						isDisabled: isBusy || !canResolve,
+					},
+				]),
 	]
 	return DetailActions(h).children(
 		HStack(h, { gap: "2" }).children(
@@ -203,7 +233,14 @@ export const HeaderActions = <M>(h: Html.H<M>, investigation: V2Investigation, o
 								.class("contents")
 								.children(
 									withTrigger(
-										trigger(MenuTrigger(h, "More investigation actions", undefined, "DotsVerticalIcon")),
+										trigger(
+											MenuTrigger(
+												h,
+												"More investigation actions",
+												undefined,
+												"DotsVerticalIcon",
+											),
+										),
 									),
 								),
 					}),

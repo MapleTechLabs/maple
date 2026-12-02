@@ -10,6 +10,7 @@ import { AGENT_TARGETS, isAgentTarget } from "@maple/web-data/investigations/age
 import { Clock, Effect, Option, Schema } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 import { InvestigationsTag } from "../../../queries/investigations"
+import { InvestigationEscalationTag } from "./queries"
 import { ChatMessage } from "../conversation/chat-model"
 import { ProvenanceFields } from "./view-canvas"
 
@@ -21,6 +22,8 @@ export const InvestigationMessage = UiSchema.TaggedEnum({
 	TickedClock: { nowMs: Schema.Number },
 	/** The live row answered: the graph is placed again for what it now holds. */
 	ChangedSync: {},
+	/** The tab or the open action in the URL changed. */
+	ChangedRoute: {},
 	ClickedPrimary: {},
 	/** Mints a fresh scoped collection after the sync stalled or broke. */
 	ClickedRetrySync: {},
@@ -100,12 +103,15 @@ export class ResolveInvestigation extends Command.Service<ResolveInvestigation>(
 			MapleApiV2Client,
 			(client) =>
 				({ id }) =>
-					client.investigations.updateStatus({ params: { id }, payload: { status: "resolved" } }).pipe(
-						Effect.match({
-							onSuccess: () => Msg.SucceededResolve(),
-							onFailure: (failure) => Msg.FailedResolve({ failure: toLoadFailure(failure) }),
-						}),
-					),
+					client.investigations
+						.updateStatus({ params: { id }, payload: { status: "resolved" } })
+						.pipe(
+							Effect.match({
+								onSuccess: () => Msg.SucceededResolve(),
+								onFailure: (failure) =>
+									Msg.FailedResolve({ failure: toLoadFailure(failure) }),
+							}),
+						),
 		),
 	)
 }
@@ -129,4 +135,11 @@ export class RestartInvestigation extends Command.Service<RestartInvestigation>(
 					),
 		),
 	)
+}
+
+/** Try again on the escalation row: its read runs again. */
+export class RetryEscalation extends Command.Service<RetryEscalation>()("investigation/RetryEscalation", {
+	invalidates: () => [InvestigationEscalationTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }

@@ -45,16 +45,19 @@ export const EvidenceChips = <M>(h: Html.H<M>, item: EvidenceItem, place: ChipPl
 							.children(
 								InlineCode(h, {
 									size: "2xs",
-									className: "px-1.5 py-0.5 text-primary hover:bg-surface-strong active:bg-surface-strong",
+									className:
+										"px-1.5 py-0.5 text-primary hover:bg-surface-strong active:bg-surface-strong",
 								}).children(shortId(traceId, "generic", { ellipsis: true })),
 							),
 						traceTipId(place, traceId),
 					),
 				),
 				Arr.map(item.logPatterns, (pattern) =>
-					InlineCode(h, { size: "2xs", tone: "muted", className: "bg-surface-strong px-1.5 py-0.5" }).children(
-						pattern,
-					),
+					InlineCode(h, {
+						size: "2xs",
+						tone: "muted",
+						className: "bg-surface-strong px-1.5 py-0.5",
+					}).children(pattern),
 				),
 			)
 
@@ -68,14 +71,20 @@ const ESCALATION_LABEL = { queued: "Queued", sent: "Sent", skipped: "Skipped", f
 
 const EscalationPair = <M>(h: Html.H<M>, attempt: Escalation | null) => {
 	if (attempt === null) return []
-	const failedCount = Arr.filter(attempt.destinations, (destination) => destination.status === "failed").length
+	const failedCount = Arr.filter(
+		attempt.destinations,
+		(destination) => destination.status === "failed",
+	).length
 	return [
 		Pair(h, "Escalation", [
 			h.span
 				.attrs({
 					class: attempt.status === "failed" ? "text-severity-error" : "text-foreground",
 					title: Arr.join(
-						Arr.map(attempt.destinations, (destination) => `${destination.name}: ${destination.status}`),
+						Arr.map(
+							attempt.destinations,
+							(destination) => `${destination.name}: ${destination.status}`,
+						),
 						"\n",
 					),
 				})
@@ -107,13 +116,19 @@ const EscalationRow = <M>(h: Html.H<M>, read: Read<Escalation | null>, onRetry: 
 
 const ReferenceLink = <M>(h: Html.H<M>, label: string, url: string) => {
 	const link = TextLink(h, { href: url, weight: "normal", className: "block truncate" })
-	return (Str.startsWith("/")(url) ? link : link.attrs({ rel: "noreferrer", target: "_blank" })).children(label)
+	return (Str.startsWith("/")(url) ? link : link.attrs({ rel: "noreferrer", target: "_blank" })).children(
+		label,
+	)
 }
 
 export type MetaOptions<M> = Readonly<{ escalation: Read<Escalation | null>; onRetryEscalation: M }>
 
 /** The audit trail under the finding. */
-export const InvestigationMeta = <M>(h: Html.H<M>, investigation: V2Investigation, options: MetaOptions<M>) => {
+export const InvestigationMeta = <M>(
+	h: Html.H<M>,
+	investigation: V2Investigation,
+	options: MetaOptions<M>,
+) => {
 	const { snapshot, subject } = investigation
 	const issueId = subject.type === "incident" ? subject.issue_id : null
 	const input = investigation.input_tokens
@@ -123,11 +138,15 @@ export const InvestigationMeta = <M>(h: Html.H<M>, investigation: V2Investigatio
 			? null
 			: `${input === null ? EMPTY_VALUE : formatNumber(input)} in · ${output === null ? EMPTY_VALUE : formatNumber(output)} out`
 	const opened =
-		investigation.seeded_by === "system" ? "Opened automatically by Maple" : "Opened by a member of your team"
+		investigation.seeded_by === "system"
+			? "Opened automatically by Maple"
+			: "Opened by a member of your team"
 	return VStack(h, { gap: "3", as: "section", className: "shrink-0 border-t pt-5" }).children(
 		Eyebrow(h, { as: "h2", className: "block mb-0" }, ["Linked"]),
 		HStack(h, { align: "baseline", wrap: true, className: "gap-x-8 gap-y-2.5 text-xs" }).children(
-			Pair(h, "Origin", [Typography(h, { tone: "foreground" }).children(ORIGIN[investigation.seeded_by])]),
+			Pair(h, "Origin", [
+				Typography(h, { tone: "foreground" }).children(ORIGIN[investigation.seeded_by]),
+			]),
 			issueId
 				? Pair(h, "Issue", [
 						TextLink(h, {
@@ -198,7 +217,10 @@ const CauseRecap = <M>(h: Html.H<M>, investigation: V2Investigation) =>
 					align: "baseline",
 					className: "shrink-0 overflow-hidden rounded-r-xl border bg-card py-3 pl-0 pr-5",
 				}).children(
-					h.span.attrs({ "aria-hidden": "true", class: "h-full w-[3px] shrink-0 self-stretch bg-primary" }),
+					h.span.attrs({
+						"aria-hidden": "true",
+						class: "h-full w-[3px] shrink-0 self-stretch bg-primary",
+					}),
 					Eyebrow(h, { tone: "primary", className: "shrink-0 pl-4" }, ["Cause"]),
 					h.p.class("min-w-0 flex-1 text-sm text-foreground").children(cause),
 				),
@@ -236,7 +258,9 @@ export const EvidenceTab = <M>(h: Html.H<M>, investigation: V2Investigation, tri
 						.class("flex items-start gap-4 border-b px-1 py-4")
 						.children(
 							h.span
-								.class("mt-0.5 w-5.5 shrink-0 text-xs font-medium text-muted-foreground tabular-nums")
+								.class(
+									"mt-0.5 w-5.5 shrink-0 text-xs font-medium text-muted-foreground tabular-nums",
+								)
 								.children(Str.padStart(2, "0")(String(index + 1))),
 							VStack(h, { gap: "2", shrink: true, grow: true }).children(
 								item.note

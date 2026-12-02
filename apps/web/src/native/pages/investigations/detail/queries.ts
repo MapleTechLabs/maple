@@ -105,7 +105,10 @@ export class SignalLogs extends Query.Service<SignalLogs>()("maple/Investigation
 					},
 				}),
 				(response) =>
-					Arr.map(response.data, (point) => ({ bucket: point.bucket, series: { ...point.series } })),
+					Arr.map(response.data, (point) => ({
+						bucket: point.bucket,
+						series: { ...point.series },
+					})),
 			),
 		),
 	)
@@ -144,6 +147,9 @@ export class SignalTraces extends Query.Service<SignalTraces>()("maple/Investiga
 	)
 }
 
+/** The escalation row's read; Try again invalidates it. */
+export const InvestigationEscalationTag = Query.Tag("investigationEscalation")
+
 /** `listIssueEscalations`, reduced to the attempt for this run. */
 export const Escalation = Schema.Struct({
 	status: Schema.Literals(["queued", "sent", "skipped", "failed"]),
@@ -159,7 +165,7 @@ export class InvestigationEscalation extends Query.Service<InvestigationEscalati
 		success: Schema.NullOr(Escalation),
 		error: LoadFailure,
 		staleTime: "30 seconds",
-		tags: [InvestigationsTag],
+		tags: [InvestigationsTag, InvestigationEscalationTag],
 	},
 ) {
 	static readonly layer = this.toLayer(

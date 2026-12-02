@@ -23,7 +23,15 @@ import { handoffInputOf, type OverviewRow, type Tab, tabOf, traceTips } from "./
 import { investigationNoun } from "./investigation-context"
 import { InvestigationMessage as Msg } from "./messages"
 import type { Escalation, LogBucket } from "./queries"
-import { contextOf, type InvestigationModel, namedActionOf, openActionOf, type PageSync, placeholderOf, suggestionsOf } from "./state"
+import {
+	contextOf,
+	type InvestigationModel,
+	namedActionOf,
+	openActionOf,
+	type PageSync,
+	placeholderOf,
+	suggestionsOf,
+} from "./state"
 import { ProvenanceCanvas, ProvenanceLoading } from "./view-canvas"
 import { EvidenceTab, FollowUpButton, InvestigationMeta, type TipTrigger } from "./view-evidence"
 import { FocusedHandoffLink, HeaderActions, Tabs, TitleContent } from "./view-header"
@@ -61,14 +69,19 @@ const focusedHandoff = (h: H, inputs: Ready) => (actionText: string) =>
 		? null
 		: FocusedHandoffLink(h, inputs.model.handoff.target, handoffInput(inputs, actionText))
 
-const DocumentTab = (h: H, inputs: Ready, tab: Tab): ReadonlyArray<View.Content<Msg>> => {
+const DocumentTab = (h: H, inputs: Ready, tab: Tab): ReadonlyArray<View.Content<Msg> | null> => {
 	const { investigation, model, timeZone } = inputs
 	const sections =
 		tab === "evidence"
 			? [EvidenceTab(h, investigation, inputs.trigger)]
 			: [
 					VerdictCard(h, investigation, model.nowMs),
-					ProvenanceCanvas(h, { investigation, canvas: model.canvas, nowMs: model.nowMs, timeZone }),
+					ProvenanceCanvas(h, {
+						investigation,
+						canvas: model.canvas,
+						nowMs: model.nowMs,
+						timeZone,
+					}),
 					ImpactStrip(h, investigation, timeZone),
 					SignalsCard(h, investigation, { logs: inputs.logs, traces: inputs.traces }),
 				]
@@ -165,7 +178,9 @@ const ReadyPage = (h: H, inputs: PageInputs, investigation: V2Investigation) => 
 				trigger: (builder, id) => tooltip.trigger(builder, id),
 			}
 			const portal = tips.has(tooltip.triggerId)
-				? (TooltipPortal(h, tooltip, { className: "font-mono" })?.children(tips.get(tooltip.triggerId) ?? "") ?? null)
+				? (TooltipPortal(h, tooltip, { className: "font-mono" })?.children(
+						tips.get(tooltip.triggerId) ?? "",
+					) ?? null)
 				: null
 			return DashboardPage(
 				h,

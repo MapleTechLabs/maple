@@ -98,7 +98,12 @@ export const ImpactStrip = <M>(h: Html.H<M>, investigation: V2Investigation, tim
 		FactLane(h, "Services touched", [
 			services.length === 0
 				? Typography(h, { tone: "muted" }).children("None recorded")
-				: HStack(h, { align: "center", wrap: true, as: "span", className: "gap-x-3 gap-y-1.5" }).children(
+				: HStack(h, {
+						align: "center",
+						wrap: true,
+						as: "span",
+						className: "gap-x-3 gap-y-1.5",
+					}).children(
 						Arr.map(services, (service) =>
 							ServiceLabel(h, {
 								serviceName: service,
@@ -150,7 +155,10 @@ const Segment = <M>(h: Html.H<M>, share: number, color: string) =>
 	Number.isFinite(share) && share >= 0.005
 		? h.span
 				.class("w-full shrink-0")
-				.attr("style", styleText({ height: `${Math.min(100, share * 100)}%`, "background-color": color }))
+				.attr(
+					"style",
+					styleText({ height: `${Math.min(100, share * 100)}%`, "background-color": color }),
+				)
 		: null
 
 const countOf = (entries: ReadonlyArray<readonly [string, number]>, severities: ReadonlyArray<string>) =>
@@ -181,7 +189,12 @@ const LogsRow = <M>(h: Html.H<M>, points: ReadonlyArray<LogBucket>) => {
 		HStack(h, { align: "baseline", wrap: true, className: "gap-x-4 gap-y-1" }).children(
 			RowLabel(h, "Logs"),
 			Figure(h, formatNumber(totals.lines), "lines"),
-			Figure(h, formatNumber(totals.errors), "errors", totals.errors > 0 ? "text-severity-error" : undefined),
+			Figure(
+				h,
+				formatNumber(totals.errors),
+				"errors",
+				totals.errors > 0 ? "text-severity-error" : undefined,
+			),
 			Figure(
 				h,
 				formatNumber(totals.warnings),
@@ -257,10 +270,12 @@ export const SignalsCard = <M>(h: Html.H<M>, investigation: V2Investigation, rea
 		HStack(h, { gap: "2", as: "header" }).children(
 			ServiceLabel(h, { serviceName: service, size: "sm", tone: "foreground" }),
 			window.label
-				? Typography(h, { size: "xs", tone: "muted", truncate: true, className: "min-w-0 flex-1" }).children(
-						"· ",
-						window.label,
-					)
+				? Typography(h, {
+						size: "xs",
+						tone: "muted",
+						truncate: true,
+						className: "min-w-0 flex-1",
+					}).children("· ", window.label)
 				: h.span.class("flex-1"),
 			h.a
 				.attrs({ href: `/services/${encodeURIComponent(service)}`, class: PANEL_LINK })

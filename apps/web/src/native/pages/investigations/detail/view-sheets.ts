@@ -29,7 +29,8 @@ type Report = NonNullable<V2Investigation["report"]>
 export const ACTION_SHEET_ID = "investigation-action-sheet"
 export const REPORT_SHEET_ID = "investigation-report-sheet"
 
-const SectionEyebrow = <M>(h: Html.H<M>, title: string) => Eyebrow(h, { as: "h3", className: "block mb-0" }, [title])
+const SectionEyebrow = <M>(h: Html.H<M>, title: string) =>
+	Eyebrow(h, { as: "h3", className: "block mb-0" }, [title])
 
 const NoteText = <M>(h: Html.H<M>, note: string) =>
 	Typography(h, { size: "sm", tone: "foreground", as: "p", className: "leading-relaxed" }).children(note)
@@ -94,7 +95,9 @@ export const ActionSheetContent = <M>(h: Html.H<M>, options: SheetContentOptions
 							Icon(h, "ArrowRightIcon"),
 						]),
 				h.span
-					.class("rounded-sm border border-dashed px-2 py-1 text-3xs tracking-caption text-foreground-subtle")
+					.class(
+						"rounded-sm border border-dashed px-2 py-1 text-3xs tracking-caption text-foreground-subtle",
+					)
 					.children(action.promise),
 			),
 			report === null
@@ -102,17 +105,19 @@ export const ActionSheetContent = <M>(h: Html.H<M>, options: SheetContentOptions
 				: VStack(h, { gap: "2", as: "section" }).children(
 						SectionEyebrow(h, "From the diagnosis"),
 						NoteText(h, report.suspectedCause),
-						h.p.class("flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground").children(
-							h.span
-								.class(cn("font-medium capitalize", CONFIDENCE_TONE[report.confidence]))
-								.children(report.confidence, " confidence"),
-							report.affectedScope
-								? [
-										Typography(h, { tone: "faint" }).children("·"),
-										h.span.children(report.affectedScope),
-									]
-								: [],
-						),
+						h.p
+							.class("flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground")
+							.children(
+								h.span
+									.class(cn("font-medium capitalize", CONFIDENCE_TONE[report.confidence]))
+									.children(report.confidence, " confidence"),
+								report.affectedScope
+									? [
+											Typography(h, { tone: "faint" }).children("·"),
+											h.span.children(report.affectedScope),
+										]
+									: [],
+							),
 					),
 			evidence.length === 0
 				? null
@@ -160,7 +165,9 @@ export const ActionSheet = <M>(h: Html.H<M>, options: ActionSheetOptions<M>) =>
 					: options.isTitledWhenEmpty
 						? [
 								DialogHeader(h, "sheet").children(
-									DialogTitle(h, "sheet", options.id, "sr-only").children("Proposed action"),
+									DialogTitle(h, "sheet", options.id, "sr-only").children(
+										"Proposed action",
+									),
 								),
 							]
 						: [],

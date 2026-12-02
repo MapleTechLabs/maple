@@ -31,7 +31,9 @@ const decodeTraceId = Schema.decodeUnknownOption(TraceId)
 /** A thread's `submit_diagnosis` report in the investigation's shape (trace ids branded, invalid ones dropped). */
 export const reportOfDiagnosis = (report: AiTriageResult): Report => ({
 	...(report.headline === undefined ? undefined : { headline: report.headline }),
-	...(report.severityAssessment === undefined ? undefined : { severityAssessment: report.severityAssessment }),
+	...(report.severityAssessment === undefined
+		? undefined
+		: { severityAssessment: report.severityAssessment }),
 	...(report.ruledOut === undefined ? undefined : { ruledOut: report.ruledOut }),
 	...(report.unchecked === undefined ? undefined : { unchecked: report.unchecked }),
 	summary: report.summary,
@@ -81,7 +83,8 @@ const ActionRow = <M>(h: Html.H<M>, action: ActionNodeData, onClick: M) => {
 					align: "center",
 					justify: "center",
 					as: "span",
-					className: "mt-px size-5 shrink-0 rounded-md bg-muted text-2xs tabular-nums text-muted-foreground",
+					className:
+						"mt-px size-5 shrink-0 rounded-md bg-muted text-2xs tabular-nums text-muted-foreground",
 				}).children(String(action.index + 1)),
 				Icon(h, glyph.icon, { size: 14, className: "mt-1 shrink-0 text-muted-foreground" }).attr(
 					"aria-label",
@@ -96,22 +99,28 @@ const ActionRow = <M>(h: Html.H<M>, action: ActionNodeData, onClick: M) => {
 export const DiagnosisReportCard = <M>(h: Html.H<M>, report: Report, options: ReportCardOptions<M>) => {
 	const evidence = shownEvidence(report)
 	const actions = reportActions(report)
-	const open = Option.getOrNull(Arr.findFirst(actions, (candidate) => candidate.index === options.openIndex))
+	const open = Option.getOrNull(
+		Arr.findFirst(actions, (candidate) => candidate.index === options.openIndex),
+	)
 	return Card(h, "gap-4 border-primary-a3 bg-card p-5").children(
-		h.header.class("space-y-1.5").children(
-			HStack(h, { gap: "1.5" }).children(
-				Icon(h, "PulseIcon", { className: "size-3.5 text-muted-foreground" }),
-				Eyebrow(h, { variant: "label" }, ["AI Diagnosis"]),
-				Typography(h, { tone: "faint" }).children("·"),
-				h.span
-					.class(`text-2xs font-medium capitalize ${CONFIDENCE_TONE[report.confidence] ?? ""}`)
-					.children(report.confidence, " confidence"),
+		h.header
+			.class("space-y-1.5")
+			.children(
+				HStack(h, { gap: "1.5" }).children(
+					Icon(h, "PulseIcon", { className: "size-3.5 text-muted-foreground" }),
+					Eyebrow(h, { variant: "label" }, ["AI Diagnosis"]),
+					Typography(h, { tone: "faint" }).children("·"),
+					h.span
+						.class(`text-2xs font-medium capitalize ${CONFIDENCE_TONE[report.confidence] ?? ""}`)
+						.children(report.confidence, " confidence"),
+				),
+				Heading(h, { level: 3, variant: "title", className: "leading-snug" }).children(
+					report.suspectedCause,
+				),
+				Typography(h, { size: "sm", tone: "muted", as: "p", className: "leading-relaxed" }).children(
+					report.summary,
+				),
 			),
-			Heading(h, { level: 3, variant: "title", className: "leading-snug" }).children(report.suspectedCause),
-			Typography(h, { size: "sm", tone: "muted", as: "p", className: "leading-relaxed" }).children(
-				report.summary,
-			),
-		),
 		report.affectedScope
 			? Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 					Typography(h, { tone: "foreground", weight: "medium" }).children("Scope:"),
@@ -124,17 +133,30 @@ export const DiagnosisReportCard = <M>(h: Html.H<M>, report: Report, options: Re
 			: h.section.class("space-y-2").children(
 					Eyebrow(h, { variant: "label", as: "h4" }, ["Evidence"]),
 					Arr.map(evidence, (item, index) =>
-						EvidenceTile(h, item, index, "card", options.trigger, "space-y-1.5 rounded-md bg-surface-sunken p-3"),
+						EvidenceTile(
+							h,
+							item,
+							index,
+							"card",
+							options.trigger,
+							"space-y-1.5 rounded-md bg-surface-sunken p-3",
+						),
 					),
 				),
 		actions.length === 0
 			? null
-			: h.section.class("space-y-2").children(
-					Eyebrow(h, { variant: "label", as: "h4" }, ["Recommended actions"]),
-					h.ol
-						.class("space-y-1")
-						.children(Arr.map(actions, (action) => ActionRow(h, action, options.onAction(action.index)))),
-				),
+			: h.section
+					.class("space-y-2")
+					.children(
+						Eyebrow(h, { variant: "label", as: "h4" }, ["Recommended actions"]),
+						h.ol
+							.class("space-y-1")
+							.children(
+								Arr.map(actions, (action) =>
+									ActionRow(h, action, options.onAction(action.index)),
+								),
+							),
+					),
 		ActionSheet(h, {
 			id: REPORT_SHEET_ID,
 			isOpen: options.isSheetOpen,
