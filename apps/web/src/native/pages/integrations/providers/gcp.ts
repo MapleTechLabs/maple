@@ -8,6 +8,7 @@
 import { Command, Subscription } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Clock, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { resolveWindow } from "../../../../data/time-range"
 import { canManageOf, type ProviderCardEvent, type ProviderCardProps } from "../detail/provider-card"
 import { keyedOf } from "../statuses"
@@ -40,7 +41,13 @@ export const gcpCardImpl: Impl = {
 	update,
 	subscriptions: ($) => {
 		const every = refreshEveryMs($.model, connectorsOf($.queries), nowOf($))
+		const isLoaded = AsyncResult.isSuccess($.queries.status)
 		return [
+			Subscription.make(
+				"gcp-requested-removal",
+				$.props.requestsRemoval === true && isLoaded,
+				(requested) => (requested ? Stream.make(Msg.RequestedRemoval()) : Stream.empty),
+			),
 			Subscription.make("gcp-refresh", every, (ms) =>
 				ms === null
 					? Stream.empty
@@ -74,5 +81,5 @@ export const GcpCard = GcpCardDef.make(gcpCardImpl)
 export const mountGcpCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => GcpCard(h, { key: "gcp-card", props, onEmit: onEvent })

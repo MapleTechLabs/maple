@@ -289,5 +289,5 @@ export const LinearCard = LinearCardDef.make(linearCardImpl)
 export const mountLinearCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => LinearCard(h, { key: "linear-card", props, onEmit: onEvent })

@@ -94,13 +94,19 @@ const Dialogs = (h: H, inputs: GcpViewInputs, connectors: ReadonlyArray<V2GcpCon
 }
 
 const ByStatus = (h: H, inputs: GcpViewInputs, status: V2GcpIntegration) => {
-	const connectors = status.connectors
-	const dialogs = Dialogs(h, inputs, connectors)
+	// A Google Cloud source stands for one connector: its Connection tab shows only that one.
+	const focusId = inputs.props.focusId ?? null
+	const connectors =
+		focusId === null ? status.connectors : Arr.filter(status.connectors, (entry) => entry.id === focusId)
+	const dialogs = Dialogs(h, inputs, status.connectors)
 	if (connectors.length === 0)
 		return VStack(h, { gap: "4" }).children(
 			...CleanupPanels(h, inputs.model),
 			IntegrationNotice(h, {
-				message: "Google Cloud is not connected.",
+				message:
+					focusId === null
+						? "Google Cloud is not connected."
+						: "This Google Cloud connection no longer exists.",
 				action: LinkButton(h, { size: "sm", href: FLOW_HREF }, ["Reconnect"]),
 			}),
 			...dialogs,
@@ -123,16 +129,19 @@ const ByStatus = (h: H, inputs: GcpViewInputs, status: V2GcpIntegration) => {
 		band,
 		VStack(h, { gap: "3", shrink: true, as: "section", className: "font-display" }).children(
 			SectionHeading(h, {
-				title: "Connections",
+				title: focusId === null ? "Connections" : "Connection",
 				count: connectors.length > 1 ? String(connectors.length) : undefined,
 				// Intended: locked with the denial for a viewer who may not manage (Foldkit had no grants).
-				actions: GatedLinkButton(
-					h,
-					inputs.props,
-					"integrations:manage",
-					{ size: "sm", variant: "outline", href: FLOW_HREF },
-					["Add another account"],
-				),
+				actions:
+					focusId === null
+						? GatedLinkButton(
+								h,
+								inputs.props,
+								"integrations:manage",
+								{ size: "sm", variant: "outline", href: FLOW_HREF },
+								["Add another account"],
+							)
+						: undefined,
 			}),
 			...Arr.map(ordered, (connector) => GcpConnection(h, connector, connection)),
 		),

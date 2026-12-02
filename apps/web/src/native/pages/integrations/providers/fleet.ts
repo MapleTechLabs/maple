@@ -474,5 +474,8 @@ export const fleetCardImpl: Impl = { init: ($) => $.set(initFleetCard()), update
 
 export const FleetCard = FleetCardDef.make(fleetCardImpl)
 
-export const mountFleetCard = <M>(h: Html.H<M>, props: Props, onEvent: (event: ProviderCardEvent) => M) =>
-	FleetCard(h, { key: "fleet-card", props, onEmit: onEvent })
+export const mountFleetCard = <M>(
+	h: Html.H<M>,
+	props: Props,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
+) => FleetCard(h, { key: "fleet-card", props, onEmit: onEvent })

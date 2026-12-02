@@ -78,6 +78,8 @@ export const AwsCardMessage = UiSchema.TaggedEnum({
 		failure: Schema.NullOr(LoadFailure),
 	},
 	ClickedDisconnect: { id: AwsConnectionId },
+	/** The source page's Delete asked for the focused connection's removal. */
+	RequestedRemoval: {},
 	ClosedDisconnect: {},
 	ConfirmedDisconnect: {},
 	CompletedDisconnect: {

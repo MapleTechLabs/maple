@@ -183,6 +183,8 @@ export type AwsViewInputs = Readonly<{
 	ingestOf: (connection: V2AwsConnection) => AsyncData.AsyncData<V2AwsIngest, LoadFailure> | null
 	clock: Clock
 	lockReason: string | undefined
+	/** The connection a source page stands for: shown alone, without Add another account. */
+	focusId: string | null
 }>
 
 const ingestPanel = (h: H, connection: V2AwsConnection, inputs: AwsViewInputs) => {
@@ -277,10 +279,18 @@ const DisconnectDialog = (h: H, model: AwsCardModel, status: V2AwsIntegration) =
 	})
 }
 
-const byStatus = (h: H, model: AwsCardModel, status: V2AwsIntegration, inputs: AwsViewInputs) =>
-	status.connections.length === 0
+const isShown = (focusId: string | null) => (entry: { readonly id: string }) =>
+	focusId === null || entry.id === focusId
+
+const byStatus = (h: H, model: AwsCardModel, status: V2AwsIntegration, inputs: AwsViewInputs) => {
+	const shown = Arr.filter(status.connections, isShown(inputs.focusId))
+	const removed = RemovedPanels(h, {
+		...model,
+		removed: Arr.filter(model.removed, (stack) => isShown(inputs.focusId)({ id: stack.connectionId })),
+	})
+	return shown.length === 0
 		? VStack(h, { gap: "3" }).children(
-				...RemovedPanels(h, model),
+				...removed,
 				// A source whose connection was removed: the way back is the connect flow.
 				h.p.class(SMALL).children(
 					"This AWS account is no longer connected. ",
@@ -291,13 +301,13 @@ const byStatus = (h: H, model: AwsCardModel, status: V2AwsIntegration, inputs: A
 						})
 						.children("Reconnect"),
 				),
+				// A source page's removal can still be confirming once its connection is gone.
+				inputs.focusId === null ? null : DisconnectDialog(h, model, status),
 			)
 		: VStack(h, { gap: "3" }).children(
-				...RemovedPanels(h, model),
-				...Arr.map(status.connections, (connection) =>
-					ConnectionCard(h, model, status, connection, inputs),
-				),
-				status.available
+				...removed,
+				...Arr.map(shown, (connection) => ConnectionCard(h, model, status, connection, inputs)),
+				inputs.focusId === null && status.available
 					? h.div.children(
 							LinkButton(h, { size: "sm", variant: "outline", href: AWS_FLOW_HREF }, [
 								Icon(h, "PlusIcon", { size: 14 }),
@@ -307,6 +317,7 @@ const byStatus = (h: H, model: AwsCardModel, status: V2AwsIntegration, inputs: A
 					: null,
 				DisconnectDialog(h, model, status),
 			)
+}
 
 export const awsCardView = (
 	h: H,

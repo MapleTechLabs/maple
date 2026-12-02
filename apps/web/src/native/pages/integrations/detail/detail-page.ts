@@ -26,7 +26,6 @@ import { ProviderCardEvents, type ProviderCardEvent } from "./provider-card"
 import { headerActionsOf, mountProviderCard, providerHeaderSlots } from "./provider-cards"
 
 type PageMsg = IntegrationsHubMessage
-type PageStream = Stream.Stream<PageMsg, never, ConnectWindow>
 const connectWindow = Effect.service(ConnectWindow)
 
 /** One effect as the Command that runs it. */
@@ -95,14 +94,19 @@ const isProvider = Schema.is(ConnectProvider)
  * The attempt's popup while it is out, then its grace; the callback of the provider the page shows;
  * and every relayed return (every provider's status lives on this page).
  */
-export const connectSubscriptions = (state: DetailState, listening: string | null) => {
+export const connectSubscriptionsWith = <M>(
+	state: DetailState,
+	listening: string | null,
+	wrap: (message: PageMsg) => M,
+	relays = true,
+) => {
 	const active = state.connect.active
 	const phase = active === null ? "idle" : state.connect.isClosed ? "grace" : "popup"
 	return [
 		Subscription.make(
 			"connect-popup",
 			[active?.provider ?? "", active?.attempt ?? 0, active?.githubMode ?? "", phase],
-			([provider, attempt, githubMode, current]): PageStream =>
+			([provider, attempt, githubMode, current]): Stream.Stream<M, never, ConnectWindow> =>
 				!isProvider(provider) || current === "idle"
 					? Stream.empty
 					: Stream.unwrap(
@@ -113,47 +117,60 @@ export const connectSubscriptions = (state: DetailState, listening: string | nul
 										: { provider, attempt }
 								return Stream.map(
 									current === "popup" ? window.popup(value) : window.grace(value),
-									popupMessage(attempt),
+									(event) => wrap(popupMessage(attempt)(event)),
 								)
 							}),
 						),
 		),
-		Subscription.make("connect-callback", listening ?? "", (provider): PageStream =>
-			!isProvider(provider)
+		Subscription.make(
+			"connect-callback",
+			listening ?? "",
+			(provider): Stream.Stream<M, never, ConnectWindow> =>
+				!isProvider(provider)
+					? Stream.empty
+					: Stream.unwrap(
+							Effect.map(connectWindow, (window) =>
+								Stream.map(window.returns(provider), (callback) =>
+									wrap(
+										Msg.ReceivedConnectMessage({
+											provider: callback.provider,
+											status: callback.status,
+											message: callback.message,
+											...(callback.github !== undefined && { github: callback.github }),
+										}),
+									),
+								),
+							),
+						),
+		),
+		Subscription.make<M, ConnectWindow>(
+			"connect-relay",
+			!relays
 				? Stream.empty
 				: Stream.unwrap(
 						Effect.map(connectWindow, (window) =>
-							Stream.map(window.returns(provider), (callback) =>
-								Msg.ReceivedConnectMessage({
-									provider: callback.provider,
-									status: callback.status,
-									message: callback.message,
-									...(callback.github !== undefined && { github: callback.github }),
-								}),
+							Stream.map(window.relays, (relay) =>
+								wrap(
+									Msg.ReceivedConnectRelay({
+										provider: relay.provider,
+										status: relay.status,
+										message: relay.message ?? "",
+										...(relay.github !== undefined && { github: relay.github }),
+									}),
+								),
 							),
 						),
 					),
 		),
-		Subscription.make<PageMsg, ConnectWindow>(
-			"connect-relay",
-			Stream.unwrap(
-				Effect.map(connectWindow, (window) =>
-					Stream.map(window.relays, (relay) =>
-						Msg.ReceivedConnectRelay({
-							provider: relay.provider,
-							status: relay.status,
-							message: relay.message ?? "",
-							...(relay.github !== undefined && { github: relay.github }),
-						}),
-					),
-				),
-			),
-		),
 	]
 }
 
-/** A card's event as the page's message. */
-export const cardMessage = (event: ProviderCardEvent): PageMsg =>
+/** The page's own subscriptions: its messages as they are. */
+export const connectSubscriptions = (state: DetailState, listening: string | null) =>
+	connectSubscriptionsWith(state, listening, (message: PageMsg) => message)
+
+/** A card's event as the page's message; the source page's own asks mean nothing here. */
+export const cardMessage = (event: ProviderCardEvent): PageMsg | undefined =>
 	ProviderCardEvents.match(event, {
 		ClickedConnect: () => Msg.ClickedConnect(),
 		ClickedInstallApp: () => Msg.ClickedOpenGithubInstallPage(),
@@ -163,6 +180,9 @@ export const cardMessage = (event: ProviderCardEvent): PageMsg =>
 		ConfirmedDisconnect: () => Msg.ConfirmedDisconnect(),
 		ClickedRetryStatus: ({ name }) => Msg.ClickedRetryStatus({ name }),
 		RequestedToast: ({ type, title, description }) => Msg.RequestedToast({ type, title, description }),
+		WroteSource: () => undefined,
+		RemovedFocus: () => undefined,
+		OpenedRemoval: () => undefined,
 	})
 
 export type DetailInputs = Readonly<{

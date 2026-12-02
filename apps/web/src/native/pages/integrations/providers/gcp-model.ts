@@ -138,6 +138,8 @@ export const GcpCardMessage = UiSchema.TaggedEnum({
 	ChangedWorkloadFilter: { value: Schema.String },
 	PickedConnectionAction: { id: Schema.String, action: ConnectionAction },
 	ClosedDisconnect: {},
+	/** The source page's Delete asked for the focused connector's removal. */
+	RequestedRemoval: {},
 	ConfirmedDisconnect: {},
 	/** `entry` is the cleanup reminder to keep, taken when the delete was sent (null: nothing to clean). */
 	CompletedDisconnect: {

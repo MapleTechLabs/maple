@@ -185,7 +185,7 @@ export const RailwayCard = RailwayCardDef.make(railwayCardImpl)
 export const mountRailwayCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => RailwayCard(h, { key: "railway-card", props, onEmit: onEvent })
 
 /** Every layer Railway's writes need. */

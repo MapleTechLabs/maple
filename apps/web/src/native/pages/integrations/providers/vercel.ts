@@ -304,5 +304,5 @@ export const VercelCard = VercelCardDef.make(vercelCardImpl)
 export const mountVercelCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => VercelCard(h, { key: "vercel-card", props, onEmit: onEvent })

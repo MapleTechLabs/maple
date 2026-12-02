@@ -8,7 +8,7 @@
  */
 import { Command, Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import type { ScrapeTargetId } from "@maple/domain/http"
+import { ScrapeTargetId } from "@maple/domain/http"
 import type { V2ScrapeTarget } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import * as Field from "@maple/views/kit/Field"
@@ -41,6 +41,8 @@ export const PrometheusCardProps = Schema.Struct({
 	...ProviderCardProps.fields,
 	/** A source's own target (`/sources/$id`), shown alone instead of the whole list. */
 	focusId: Schema.NullOr(Schema.String),
+	/** The source page opens its target as it mounts, so its scheduled checks show without a click. */
+	opensFocus: Schema.optionalKey(Schema.Boolean),
 })
 export type PrometheusCardProps = typeof PrometheusCardProps.Type
 
@@ -150,7 +152,7 @@ const update: Impl["update"] = {
 	CompletedToggle: ($, { id, failure }) => {
 		const settled = $.evolve({ toggling: without($.model.toggling, id) })
 		return failure === null
-			? settled.run(reread)
+			? settled.run(reread).emit(ProviderCardEvents.WroteSource())
 			: settled.run(toast("error", "Couldn't update scrape target", failure.message))
 	},
 	ClickedEditTarget: ($, { id }) => editTarget($, id),
@@ -207,11 +209,13 @@ const update: Impl["update"] = {
 			isFormOpen: false,
 			...(!isEdit && id !== null && { selectedId: id, editingId: id }),
 			probing: [...$.model.probing, ...probes],
-		}).run(
-			toast("success", isEdit ? "Scrape target updated" : "Scrape target created"),
-			reread,
-			...Arr.map(probes, probe),
-		)
+		})
+			.run(
+				toast("success", isEdit ? "Scrape target updated" : "Scrape target created"),
+				reread,
+				...Arr.map(probes, probe),
+			)
+			.emit(ProviderCardEvents.WroteSource())
 	},
 	ClosedDelete: ($) => ($.model.isDeleting ? $ : $.evolve({ isDeleteOpen: false })),
 	ConfirmedTargetDelete: ($) => {
@@ -236,7 +240,13 @@ const update: Impl["update"] = {
 					isDeleteOpen: false,
 					deleteId: null,
 					selectedId: $.model.selectedId === id ? null : $.model.selectedId,
-				}).run(toast("success", "Scrape target deleted"), reread),
+				})
+					.run(toast("success", "Scrape target deleted"), reread)
+					.emit(
+						id === $.props.focusId
+							? ProviderCardEvents.RemovedFocus()
+							: ProviderCardEvents.WroteSource(),
+					),
 	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "scrapeTargets" })),
 }
 
@@ -251,8 +261,17 @@ const every = (name: string, period: "30 seconds" | "10 seconds", key: string, m
 				),
 	)
 
+const decodeTargetId = Schema.decodeUnknownOption(ScrapeTargetId)
+
 export const prometheusCardImpl: Impl = {
-	init: ($) => $.set(initPrometheusCard()),
+	init: ($) =>
+		$.set({
+			...initPrometheusCard(),
+			selectedId:
+				$.props.opensFocus === true && $.props.focusId !== null
+					? Option.getOrNull(decodeTargetId($.props.focusId))
+					: null,
+		}),
 	update,
 	subscriptions: ($) => [
 		every("scrape-targets-refresh", "30 seconds", "on", Msg.TickedTargetsRefresh()),
@@ -267,12 +286,12 @@ export const PrometheusCard = PrometheusCardDef.make(prometheusCardImpl)
 export const mountPrometheusCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => PrometheusCard(h, { key: "prometheus-card", props: { ...props, focusId: null }, onEmit: onEvent })
 
 /** One source's target alone, for `/sources/$id`. */
 export const mountScrapeTargetCard = <M>(
 	h: Html.H<M>,
 	props: PrometheusCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => PrometheusCard(h, { key: `scrape-target-${props.focusId ?? ""}`, props, onEmit: onEvent })

@@ -8,22 +8,11 @@ import { defineMessageUnion } from "foldkit/message"
 import { button } from "@maple/views/ui/button"
 import { AppRoute } from "../../route"
 import type { PageContext } from "../../page/contract"
-import { Message as DetailMessage } from "../../page/sources/detail/message"
-import { Model as DetailModel } from "../../page/sources/detail/model"
-import { init as detailInit, update as detailUpdate } from "../../page/sources/detail/update"
-import { view as detailView } from "../../page/sources/detail/view"
 import { Message as NewMessage } from "../../page/sources/new/message"
 import { Model as NewModel } from "../../page/sources/new/model"
 import { initPage as newInit, update as newUpdate } from "../../page/sources/new/update"
 import { view as newView } from "../../page/sources/new/view"
-import {
-	CHECKOUT,
-	encodedSource,
-	SOURCE_USAGE as USAGE,
-	SOURCES,
-	SOURCES_NOW as NOW,
-	sourceHealth as health,
-} from "../../native/pages/sources/fixture-data"
+import { encodedSource, sourceHealth as health } from "../../native/pages/sources/fixture-data"
 import { defineShellLab } from "../shell-lab"
 import { Message as IntegrationsMessage } from "../../page/integrations/message"
 import { Model as IntegrationsModel } from "../../page/integrations/model"
@@ -36,13 +25,13 @@ import {
 	integrationFlowModel,
 } from "../sources-integrations-fixture"
 
-// `/lab/sources`: one source and the connect flow (its picker, a push source before and after Create)
-// as an engineer or a member (`?page=detail|new|push|sent&role=engineer|member`,
+// `/lab/sources`: the connect flow (its picker, a push source before and after Create)
+// as an engineer or a member (`?page=new|push|sent&role=engineer|member`,
 // `&platform=kubernetes` for another push platform than Node.js),
-// over fixture sources in mixed health states. The list is `/lab/sources-list` (Effect UI). Typing and toggles work; nothing is read or saved.
+// over fixture sources in mixed health states. The list is `/lab/sources-list` and one source `/lab/source-detail` (Effect UI). Typing and toggles work; nothing is read or saved.
 // `cloudflare`/`planetscale` and their `-card` pages show an integration's flow step and card.
 
-const PAGES = ["detail", "new", "push", "sent", ...INTEGRATION_PAGES] as const
+const PAGES = ["new", "push", "sent", ...INTEGRATION_PAGES] as const
 const ROLES = ["engineer", "member"] as const
 type LabPage = (typeof PAGES)[number]
 type LabRole = (typeof ROLES)[number]
@@ -69,32 +58,6 @@ const created = (platform: PushSourcePlatform) =>
 const grantsOf = (role: LabRole): ReadonlyArray<Policy.Permission> =>
 	role === "member" ? [] : Policy.allPermissions
 
-/** The member opens `?tab=settings`, which lands on the overview; the engineer opens the overview. */
-const detailModel = (role: LabRole): DetailModel => {
-	const step = (model: DetailModel, message: DetailMessage) => detailUpdate(model, message, context).model
-	const route = AppRoute.Source({
-		sourceId: CHECKOUT.id,
-		search: role === "member" ? { tab: "settings" } : {},
-	})
-	const entered = detailInit(route, context).model
-	const loaded = Arr.reduce(
-		[
-			DetailMessage.ReadClock({ nowMs: NOW }),
-			DetailMessage.CompletedFetchList({
-				key: entered.list.key ?? "",
-				result: Result.succeed(SOURCES),
-			}),
-			DetailMessage.CompletedReadGrants({ grants: grantsOf(role) }),
-		],
-		entered,
-		step,
-	)
-	return step(
-		loaded,
-		DetailMessage.CompletedFetchUsage({ key: loaded.usage.key ?? "", result: Result.succeed(USAGE) }),
-	)
-}
-
 /** The picker, a push source's form (`push`), or the same source once Create answered (`sent`). */
 const isIntegrationPage = (page: LabPage): page is IntegrationLabPage =>
 	Arr.some(INTEGRATION_PAGES, (candidate) => candidate === page)
@@ -120,7 +83,6 @@ const Model = Schema.Struct({
 	page: Schema.Literals(PAGES),
 	role: Schema.Literals(ROLES),
 	platform: PushSourcePlatform,
-	detail: DetailModel,
 	create: NewModel,
 	card: IntegrationsModel,
 })
@@ -130,7 +92,6 @@ const Message = defineMessageUnion({
 	ClickedPage: { page: Schema.Literals(PAGES) },
 	ClickedRole: { role: Schema.Literals(ROLES) },
 	// The pages' own messages update their models; their Commands (reads, navigation) are dropped.
-	GotDetailMessage: { message: DetailMessage },
 	GotNewMessage: { message: NewMessage },
 	GotCardMessage: { message: IntegrationsMessage },
 })
@@ -151,7 +112,6 @@ const build = (page: LabPage, role: LabRole, platform: PushSourcePlatform): Mode
 	page,
 	role,
 	platform,
-	detail: detailModel(role),
 	create: newModel(role, page, platform),
 	card: integrationCardModel(page === "planetscale-card" ? page : "cloudflare-card", context),
 })
@@ -160,9 +120,6 @@ const update = (model: Model, message: Message) =>
 	Message.match(message, {
 		ClickedPage: ({ page }) => ({ model: build(page, model.role, model.platform) }),
 		ClickedRole: ({ role }) => ({ model: build(model.page, role, model.platform) }),
-		GotDetailMessage: ({ message: inner }) => ({
-			model: { ...model, detail: detailUpdate(model.detail, inner, context).model },
-		}),
 		GotNewMessage: ({ message: inner }) => ({
 			model: { ...model, create: newUpdate(model.create, inner, context).model },
 		}),
@@ -180,21 +137,13 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 				viewInputs: { context },
 				toParentMessage: (message) => Message.GotCardMessage({ message }),
 			})
-		: model.page === "detail"
-			? h.submodel({
-					slotId: "sources-lab-detail",
-					model: model.detail,
-					view: detailView,
-					viewInputs: { context },
-					toParentMessage: (message) => Message.GotDetailMessage({ message }),
-				})
-			: h.submodel({
-					slotId: "sources-lab-new",
-					model: model.create,
-					view: newView,
-					viewInputs: { context },
-					toParentMessage: (message) => Message.GotNewMessage({ message }),
-				})
+		: h.submodel({
+				slotId: "sources-lab-new",
+				model: model.create,
+				view: newView,
+				viewInputs: { context },
+				toParentMessage: (message) => Message.GotNewMessage({ message }),
+			})
 
 /** The page and role switcher, fixed at the bottom like the other shell labs'. */
 const switcher = (model: Model, h: HtmlBuilder<Message>): Html =>
@@ -237,7 +186,7 @@ export const lab = defineShellLab("Sources", {
 	flags: Effect.sync(() => {
 		const params = new URLSearchParams(window.location.search)
 		return {
-			page: Option.getOrElse(decodePage(params.get("page")), (): LabPage => "detail"),
+			page: Option.getOrElse(decodePage(params.get("page")), (): LabPage => "new"),
 			role: Option.getOrElse(decodeRole(params.get("role")), (): LabRole => "member"),
 			platform: Option.getOrElse(
 				decodePlatform(params.get("platform")),
@@ -250,8 +199,5 @@ export const lab = defineShellLab("Sources", {
 	view,
 	before: switcher,
 	currentPath: "/sources",
-	breadcrumbs: (model) => [
-		{ label: "Sources" },
-		{ label: model.page === "detail" ? CHECKOUT.name : "Connect source" },
-	],
+	breadcrumbs: () => [{ label: "Sources" }, { label: "Connect source" }],
 })

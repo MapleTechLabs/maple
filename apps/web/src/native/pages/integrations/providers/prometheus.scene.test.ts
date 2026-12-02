@@ -6,6 +6,7 @@ import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Story } from "@effect/ui/testing"
 import type * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
+import { ProviderCardEvents } from "../detail/provider-card"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { FAILURE } from "../detail/piece-states"
@@ -114,6 +115,7 @@ describe("Prometheus card", () => {
 						{ id: TARGET_DOWN.id },
 					])
 					expect(s.model.probing).toEqual([TARGET_DOWN.id])
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(ShowToast, Component.noop)
 					s.resolve(RetryStatuses, Component.noop)
 					s.resolve(ProbeScrapeTarget, { success: true, error: null })
@@ -192,6 +194,7 @@ describe("Prometheus card", () => {
 						RetryStatuses.make({ names: ["scrapeTargets"] }),
 					)
 					expect(s.model.toggling).toEqual([])
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(RetryStatuses, Component.noop)
 				}),
 			),
@@ -219,6 +222,7 @@ describe("Prometheus card", () => {
 						{ type: "success", title: "Scrape target deleted", description: "" },
 						{ names: ["scrapeTargets"] },
 					])
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(ShowToast, Component.noop)
 					s.resolve(RetryStatuses, Component.noop)
 				}),

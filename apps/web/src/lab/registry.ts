@@ -664,7 +664,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/sources",
 		title: "Sources",
 		description:
-			"One source and the connect page as an engineer or a member, who reads sources but cannot change them (?page=detail|new&role=engineer|member); the list is `/lab/sources-list`.",
+			"The connect page as an engineer or a member, who reads sources but cannot change them (?page=new|push|sent&role=engineer|member); the list is `/lab/sources-list`, one source `/lab/source-detail`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/source-detail",
+		title: "Source detail",
+		description:
+			"One source (Effect UI) inside the real shell: every tab of a push, default and integration source, paused, expired and refused sources, a member, roll and delete dialogs, retention loaded, failed and read-only, and the Cloudflare, Prometheus and AWS Connection tabs (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},

@@ -60,6 +60,7 @@ describe("AWS card: disconnect", () => {
 						{ names: ["aws"] },
 						{ event: "integration_disconnected", provider: "aws" },
 					])
+					s.emitted(ProviderCardEvents.WroteSource())
 					s.resolve(WriteAwsRemoved, Component.noop)
 					s.resolve(ShowToast, Component.noop)
 					s.resolve(RetryStatuses, Component.noop)

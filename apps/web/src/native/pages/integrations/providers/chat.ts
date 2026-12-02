@@ -200,5 +200,5 @@ export const ChatCard = ChatCardDef.make(chatCardImpl)
 export const mountChatCard = <M>(
 	h: Html.H<M>,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => ChatCard(h, { key: `chat-card-${props.integration}`, props, onEmit: onEvent })

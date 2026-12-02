@@ -99,7 +99,7 @@ export const mountProviderCard = <M>(
 	h: Html.H<M>,
 	integration: IntegrationId,
 	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M,
+	onEvent: (event: ProviderCardEvent) => M | undefined,
 ) => Option.map(mountOf(integration), (mount) => mount(h, props, onEvent))
 
 /** Whether the integration's card is ported. */
