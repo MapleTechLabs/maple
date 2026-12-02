@@ -16,7 +16,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import type { FindingRecord } from "../../../../page/security/kit/format"
+import type { FindingRecord } from "./format"
 
 type Confirmed = Extract<FindingRecord, { verdict: "confirmed" }>
 type NeedsValidation = Extract<FindingRecord, { verdict: "needs_validation" }>

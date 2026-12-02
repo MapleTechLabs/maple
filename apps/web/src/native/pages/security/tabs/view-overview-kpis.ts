@@ -26,7 +26,7 @@ import {
 	runTotalUsd,
 	SECURITY_SEVERITY_LABEL,
 	targetParts,
-} from "../../../../page/security/kit/format"
+} from "../kit/format"
 import { leadsLine, stopSummaryOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../../route"
 import { GatedControl } from "../../../kit/GatedControl"

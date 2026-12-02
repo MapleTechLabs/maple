@@ -8,7 +8,7 @@ import { Badge } from "@maple/views/kit/Display"
 import { cn } from "@maple/ui/lib/utils"
 import { VStack } from "@maple/views/kit/Stack"
 import { Array as Arr } from "effect"
-import { issueSeverityOf, SECURITY_SEVERITY_LABEL } from "../../../page/security/kit/format"
+import { issueSeverityOf, SECURITY_SEVERITY_LABEL } from "./kit/format"
 import { SeverityBadge } from "../../kit/IssueSeverity"
 
 /** A still loading block: the skeleton's surface without its sweep. */

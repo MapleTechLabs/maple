@@ -19,9 +19,9 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { errorRate, formatDurationNs } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { formatClock } from "../../../page/kit/timezone-zones"
-import type { ToolPercentile } from "../../../page/kit/tools/model"
-import { durationSeries } from "../../../page/kit/tools/series-chart"
-import { errorTone } from "../../../page/kit/tools/table"
+import type { ToolPercentile } from "../../kit/tools/model"
+import { durationSeries } from "../../kit/tools/plot"
+import { errorTone } from "../../kit/tools/error-tone"
 import { SelectableTile } from "../../kit/MetricStrip"
 import {
 	ShareCell,

@@ -27,7 +27,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { gridClass } from "@maple/views/ui/grid"
 import { vstackClass } from "@maple/views/ui/stack"
 import { Array as Arr, Option, Schema } from "effect"
-import { formatUsd } from "../../../../page/security/kit/format"
+import { formatUsd } from "./format"
 import { AppRoute, hrefOf } from "../../../../route"
 import {
 	AddTargetEvents,

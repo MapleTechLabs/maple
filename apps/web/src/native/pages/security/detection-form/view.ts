@@ -16,15 +16,9 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, Option } from "effect"
 import { ALERT_SEVERITY_LABEL } from "../../../../page/alerts/shared/badges"
-import {
-	CATEGORY_LABEL,
-	labelIn,
-	OUTCOME_FILTERS,
-	OUTCOME_LABEL,
-	PROVIDER_LABEL,
-} from "../../../../page/security/kit/audit-labels"
-import { conditionText, EVERY_EVENT, matchText } from "../../../../page/security/kit/detection-format"
-import { DETECTION_TEMPLATES } from "../../../../page/security/kit/detection-templates"
+import { CATEGORY_LABEL, labelIn, OUTCOME_FILTERS, OUTCOME_LABEL, PROVIDER_LABEL } from "../kit/audit-labels"
+import { conditionText, EVERY_EVENT, matchText } from "../kit/detection-format"
+import { DETECTION_TEMPLATES } from "../kit/detection-templates"
 import { FormSection } from "../../../kit/FormSection"
 import { DestinationPicker } from "../../../kit/PickList"
 import { filtersOf, thresholdOf, windowOf } from "./derive"

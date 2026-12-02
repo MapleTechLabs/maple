@@ -1,20 +1,26 @@
-import { parityDifference } from "@maple/views/parity/render"
-import { icon } from "@maple/views/ui/icon"
-import * as FoldkitMenu from "@maple/views/ui/menu"
+import { effectUiHtml } from "@maple/views/parity/render"
+import { pipe, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { destinationPicker } from "../../page/kit/destination-picker"
-import {
-	formActionBar,
-	formCard,
-	formScrollArea,
-	formSection,
-	managersOnlyPage,
-} from "../../page/kit/form-section"
-import { pickList } from "../../page/kit/pick-list"
 import { DESTINATION_ID, destinationRow } from "../../page/kit/alert-test-rows"
 import { Icon } from "@maple/views/kit/Icon"
 import { FormActionBar, FormCard, FormScrollArea, FormSection, ManagersOnlyPage } from "./FormSection"
 import { DestinationPicker, PickList } from "./PickList"
+
+const baselineSeen = new Map<string, number>()
+/** The next baseline of this test: its Foldkit original's HTML, stored before that view was deleted. */
+const baselinePath = () => {
+	const name = pipe(
+		expect.getState().currentTestName ?? "",
+		Str.toLowerCase,
+		Str.replace(/[^a-z0-9]+/g, "-"),
+		Str.replace(/^-|-$/g, ""),
+	)
+	const index = baselineSeen.get(name) ?? 0
+	baselineSeen.set(name, index + 1)
+	return `__parity__/form-kit-${name}-${index}.html`
+}
+const expectHeld = async (view: Parameters<typeof effectUiHtml>[0]) =>
+	expect(await effectUiHtml(view)).toMatchFileSnapshot(baselinePath())
 
 const MENU = "parity-picker"
 const OTHER_ID = "0199a001-0000-7000-8000-000000000002"
@@ -28,32 +34,14 @@ describe("form kit parity", () => {
 			{ title: "Window", className: "py-2" },
 		]
 		for (const options of cases) {
-			expect(
-				await parityDifference(
-					(h) => formSection(h, options, [h.div([], ["Body"])]),
-					(h) => FormSection(h, options, [h.div.children("Body")]),
-				),
-			).toBeNull()
+			await expectHeld((h) => FormSection(h, options, [h.div.children("Body")]))
 		}
 	})
 
 	it("draws the scroller and the card", async () => {
-		expect(
-			await parityDifference(
-				(h) =>
-					formScrollArea(
-						h,
-						[formCard(h, [h.div([], ["A"]), h.div([], ["B"])], "max-w-3xl")],
-						"pt-2",
-					),
-				(h) =>
-					FormScrollArea(
-						h,
-						[FormCard(h, [h.div.children("A"), h.div.children("B")], "max-w-3xl")],
-						"pt-2",
-					),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			FormScrollArea(h, [FormCard(h, [h.div.children("A"), h.div.children("B")], "max-w-3xl")], "pt-2"),
+		)
 	})
 
 	it("draws the action bar ready, blocked and with a notice", async () => {
@@ -62,22 +50,13 @@ describe("form kit parity", () => {
 			{ issues: ["Name the SLO.", "Pick a service."], widthClass: "max-w-3xl" },
 		]
 		for (const options of cases) {
-			expect(
-				await parityDifference(
-					(h) =>
-						formActionBar(h, {
-							...options,
-							notice: h.div([], ["Failed"]),
-							actions: [h.span([], ["Save"])],
-						}),
-					(h) =>
-						FormActionBar(h, {
-							...options,
-							notice: h.div.children("Failed"),
-							actions: [h.span.children("Save")],
-						}),
-				),
-			).toBeNull()
+			await expectHeld((h) =>
+				FormActionBar(h, {
+					...options,
+					notice: h.div.children("Failed"),
+					actions: [h.span.children("Save")],
+				}),
+			)
 		}
 	})
 
@@ -87,12 +66,7 @@ describe("form kit parity", () => {
 			permission: "slos:manage" as const,
 			back: { href: "/alerts", label: "Back to SLOs" },
 		}
-		expect(
-			await parityDifference(
-				(h) => managersOnlyPage(h, options),
-				(h) => ManagersOnlyPage(h, options),
-			),
-		).toBeNull()
+		await expectHeld((h) => ManagersOnlyPage(h, options))
 	})
 
 	it("draws a destination pick: loading, empty, chosen and unavailable", async () => {
@@ -103,71 +77,38 @@ describe("form kit parity", () => {
 			{ rows: [], selectedIds: [DESTINATION_ID], isDisabled: true },
 		]
 		for (const options of cases) {
-			expect(
-				await parityDifference(
-					(h) =>
-						destinationPicker(h, {
-							...options,
-							menu: FoldkitMenu.init(MENU),
-							toMenuMessage: () => null,
-							onRemove: () => null,
-							emptyText: "Nobody yet.",
-						}),
-					(h) =>
-						DestinationPicker(h, {
-							...options,
-							menuId: MENU,
-							onPick: () => null,
-							onRemove: () => null,
-							emptyText: "Nobody yet.",
-						}),
-				),
-			).toBeNull()
+			await expectHeld((h) =>
+				DestinationPicker(h, {
+					...options,
+					menuId: MENU,
+					onPick: () => null,
+					onRemove: () => null,
+					emptyText: "Nobody yet.",
+				}),
+			)
 		}
 	})
 
 	it("draws an ordered pick with its move buttons and details", async () => {
-		expect(
-			await parityDifference(
-				(h) =>
-					pickList(h, {
-						entries: [
-							{
-								key: "a",
-								label: "Ann",
-								media: icon(h, "UserIcon"),
-								detail: "on call",
-								removeLabel: "Remove Ann",
-								onRemove: null,
-								move: { up: null, down: "down", context: "layer 1" },
-							},
-						],
-						emptyText: "Nobody",
-						menu: FoldkitMenu.init(MENU),
-						toMenuMessage: () => null,
-						addEntries: [],
-						addLabel: "Add person",
-					}),
-				(h) =>
-					PickList(h, {
-						menuId: MENU,
-						entries: [
-							{
-								key: "a",
-								label: "Ann",
-								media: Icon(h, "UserIcon"),
-								detail: "on call",
-								removeLabel: "Remove Ann",
-								onRemove: null,
-								move: { up: null, down: "down", context: "layer 1" },
-							},
-						],
-						emptyText: "Nobody",
-						addEntries: [],
-						addLabel: "Add person",
-						onPick: () => null,
-					}),
-			),
-		).toBeNull()
+		await expectHeld((h) =>
+			PickList(h, {
+				menuId: MENU,
+				entries: [
+					{
+						key: "a",
+						label: "Ann",
+						media: Icon(h, "UserIcon"),
+						detail: "on call",
+						removeLabel: "Remove Ann",
+						onRemove: null,
+						move: { up: null, down: "down", context: "layer 1" },
+					},
+				],
+				emptyText: "Nobody",
+				addEntries: [],
+				addLabel: "Add person",
+				onPick: () => null,
+			}),
+		)
 	})
 })

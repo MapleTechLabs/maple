@@ -31,7 +31,7 @@ import {
 	PROFILE_LABEL,
 	RUN_KIND_LABEL,
 	runTotalUsd,
-} from "../../../../page/security/kit/format"
+} from "../kit/format"
 import { stopSummaryOf } from "../kit/outcome"
 import { AppRoute, hrefOf } from "../../../../route"
 import { GatedControl } from "../../../kit/GatedControl"

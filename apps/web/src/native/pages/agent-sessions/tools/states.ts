@@ -6,8 +6,8 @@ import {
 	toolFixtureFacets,
 } from "../../../../lab/agent-tools-fixture"
 import { EVALS_NOW_MS, EVALS_WINDOW } from "../../../../lab/agent-evals-fixture"
-import type { TotalsResult } from "../../../../page/kit/tools/model"
-import type { Selection } from "../../../../page/kit/tools/reads"
+import type { TotalsResult } from "../../../kit/tools/model"
+import type { Selection } from "../../../kit/tools/reads"
 import type { AgentSessionToolsSearch } from "../../../../route/search"
 import { failure } from "../evals/states"
 

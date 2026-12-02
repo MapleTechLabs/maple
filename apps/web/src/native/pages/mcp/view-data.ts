@@ -4,8 +4,8 @@ import { formatWarehouseDateTime } from "@maple/query-engine"
 import type { IconName } from "@maple/views/ui/icon"
 import { errorRate } from "@maple/web-data/lib/tool-analytics"
 import { Array as Arr, Option, Order, Record, String as Str } from "effect"
-import type { ToolPlotInputs } from "../../../page/kit/tools/series-chart"
-import type { ToolSeriesPoint } from "../../../page/kit/tools/model"
+import type { ToolPlotInputs } from "../../kit/tools/plot"
+import type { ToolSeriesPoint } from "../../kit/tools/model"
 
 type PlotSeries = ToolPlotInputs["series"]
 type PlotRows = ToolPlotInputs["rows"]

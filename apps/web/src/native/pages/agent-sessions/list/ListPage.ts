@@ -15,7 +15,7 @@ import { detectionKey } from "../../../../page/agent-sessions/kit/detected-model
 import { emptyWindow } from "../../../../page/agent-sessions/kit/virtualize"
 import { effectiveSearch, MAX_RETAINED_SESSIONS, sortPatch } from "./derive"
 import type { SessionsPage } from "./schemas"
-import { toolSelection } from "../../../../page/kit/tools/model"
+import { toolSelection } from "../../../kit/tools/model"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportRails } from "../../../chrome"
