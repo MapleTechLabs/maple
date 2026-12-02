@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Small pieces both Cloud screens draw (Effect UI), as `page/security/cloud/parts`. */
+/** Small pieces both Cloud screens draw (Effect UI), as the Foldkit page had them. */
 import type { CloudFindingSeverity } from "@maple/domain/cloud-security"
 import type { Html } from "@effect/ui/html"
 import { SecuritySeverityBadge } from "../Parts"

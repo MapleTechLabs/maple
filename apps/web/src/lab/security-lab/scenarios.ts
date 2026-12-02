@@ -6,7 +6,6 @@ import {
 	type DependencyFindingsResponse,
 	type DependencyScanRepositoriesResponse,
 	SecurityAuditDisabledError,
-	CloudSecurityPersistenceError,
 	SecurityAuditForbiddenError,
 	SecurityAuditTargetExistsError,
 } from "@maple/domain/http"
@@ -24,8 +23,6 @@ import * as RunPage from "../../page/security/run/model"
 import * as RunUpdate from "../../page/security/run/update"
 import * as TabsPage from "../../page/security/tabs/model"
 import * as TabsUpdate from "../../page/security/tabs/update"
-import * as CloudPage from "../../page/security/cloud/model"
-import * as CloudUpdate from "../../page/security/cloud/update"
 import * as TelemetryPage from "../../page/security/telemetry/model"
 import * as TelemetryUpdate from "../../page/security/telemetry/update"
 import type { Resources } from "../../platform/resources"
@@ -63,27 +60,6 @@ import {
 	repositoriesOf,
 } from "../security-dependencies-fixture"
 import { emptyExposureOf, exposureOf, runtimesOf } from "../security-telemetry-fixture"
-import {
-	allClearOverview,
-	awsWithGcpRequestedOverview,
-	CLOUD_DETAIL_SEARCH,
-	cloudFindingDetailOf,
-	cloudFindingsOf,
-	failingOverview,
-	GCP_DETAIL_SEARCH,
-	gcpDeniedOverview,
-	gcpFindingDetailOf,
-	gcpFindingsOf,
-	gcpModuleOverview,
-	gcpNotActivatedOverview,
-	gcpOnlyOverview,
-	mixedFindingsOf,
-	mixedOverview,
-	moduleOverview,
-	noCloudFindings,
-	noConnectionOverview,
-	populatedOverview,
-} from "../security-cloud-fixture"
 
 // Every Security Center state the lab renders, built by sending each page the fixture answers its
 // own requests would get. API Commands are dropped; dialog and select Commands still run.
@@ -128,22 +104,6 @@ export const SCENARIOS = [
 	"dependencies-no-github",
 	"dependencies-error",
 	"dependencies-loading",
-	"cloud",
-	"cloud-no-connection",
-	"cloud-not-requested",
-	"cloud-awaiting-grant",
-	"cloud-all-clear",
-	"cloud-failing",
-	"cloud-detail",
-	"cloud-error",
-	"cloud-mixed",
-	"cloud-gcp-only",
-	"cloud-gcp-not-requested",
-	"cloud-gcp-requested",
-	"cloud-gcp-requested-with-aws",
-	"cloud-gcp-not-activated",
-	"cloud-gcp-denied",
-	"cloud-gcp-detail",
 ] as const
 export const Scenario = Schema.Literals(SCENARIOS)
 export type Scenario = typeof Scenario.Type
@@ -442,117 +402,17 @@ const dependencies = (
 	)
 }
 
-type CloudStep = Step<CloudPage.Model, CloudPage.Message>
-const C = CloudPage.Message
-
-/** The Cloud tab entered on `route`, its clock read, then sent `answers`. */
-const cloud = (
-	route: Parameters<typeof CloudUpdate.init>[0],
-	nowMs: number,
-	answers: ReadonlyArray<(model: CloudPage.Model) => CloudPage.Message>,
-): CloudStep => {
-	const entered = CloudUpdate.init(route, context)
-	return fold<CloudPage.Model, CloudPage.Message>(
-		{ model: entered.model, commands: entered.commands ?? [] },
-		(model, message) => CloudUpdate.update(model, message, context),
-		[() => C.ReadClock({ nowMs }), ...answers],
-	)
-}
-
-const cloudOverview = (overview: CloudPage.Overview) => (model: CloudPage.Model) =>
-	C.CompletedFetchOverview({ key: model.overview.key ?? "", result: Result.succeed(overview) })
-
-const cloudPage = (page: CloudPage.FindingsPage) => (model: CloudPage.Model) =>
-	C.CompletedFetchFirstPage({ key: model.firstPage.key ?? "", result: Result.succeed(page) })
-
-const cloudList = (nowMs: number, overview: CloudPage.Overview, page: CloudPage.FindingsPage | "failed") =>
-	cloud(AppRoute.SecurityCloud({ search: {} }), nowMs, [
-		cloudOverview(overview),
-		page === "failed"
-			? (model) =>
-					C.CompletedFetchFirstPage({
-						key: model.firstPage.key ?? "",
-						result: Result.fail(
-							toLoadFailure(
-								new CloudSecurityPersistenceError({
-									message: "Cloud findings are unavailable",
-								}),
-							),
-						),
-					})
-			: cloudPage(page),
-	])
-
 export type Built =
 	| Readonly<{ _tag: "Tabs"; step: TabsStep }>
 	| Readonly<{ _tag: "Run"; step: RunStep }>
 	| Readonly<{ _tag: "Finding"; step: FindingStep }>
 	| Readonly<{ _tag: "Telemetry"; step: TelemetryStep }>
 	| Readonly<{ _tag: "Dependencies"; step: DependenciesStep }>
-	| Readonly<{ _tag: "Cloud"; step: CloudStep }>
 
 const overviewRoute = AppRoute.SecurityCode()
 
 export const build = (scenario: Scenario, nowMs: number): Built => {
 	switch (scenario) {
-		case "cloud":
-			return { _tag: "Cloud", step: cloudList(nowMs, populatedOverview(nowMs), cloudFindingsOf(nowMs)) }
-		case "cloud-no-connection":
-			return { _tag: "Cloud", step: cloudList(nowMs, noConnectionOverview, noCloudFindings) }
-		case "cloud-not-requested":
-			return { _tag: "Cloud", step: cloudList(nowMs, moduleOverview("not_requested"), noCloudFindings) }
-		case "cloud-awaiting-grant":
-			return { _tag: "Cloud", step: cloudList(nowMs, moduleOverview("requested"), noCloudFindings) }
-		case "cloud-all-clear":
-			return { _tag: "Cloud", step: cloudList(nowMs, allClearOverview(nowMs), noCloudFindings) }
-		case "cloud-failing":
-			return { _tag: "Cloud", step: cloudList(nowMs, failingOverview(nowMs), noCloudFindings) }
-		case "cloud-error":
-			return { _tag: "Cloud", step: cloudList(nowMs, populatedOverview(nowMs), "failed") }
-		case "cloud-detail":
-			return {
-				_tag: "Cloud",
-				step: cloud(AppRoute.SecurityCloudFinding({ search: CLOUD_DETAIL_SEARCH }), nowMs, [
-					cloudOverview(populatedOverview(nowMs)),
-					(model) =>
-						C.CompletedFetchFinding({
-							key: model.detail.key ?? "",
-							result: Result.succeed(cloudFindingDetailOf(nowMs)),
-						}),
-				]),
-			}
-		case "cloud-mixed":
-			return { _tag: "Cloud", step: cloudList(nowMs, mixedOverview(nowMs), mixedFindingsOf(nowMs)) }
-		case "cloud-gcp-only":
-			return { _tag: "Cloud", step: cloudList(nowMs, gcpOnlyOverview(nowMs), gcpFindingsOf(nowMs)) }
-		case "cloud-gcp-not-requested":
-			return {
-				_tag: "Cloud",
-				step: cloudList(nowMs, gcpModuleOverview("not_requested"), noCloudFindings),
-			}
-		case "cloud-gcp-requested":
-			return { _tag: "Cloud", step: cloudList(nowMs, gcpModuleOverview("requested"), noCloudFindings) }
-		case "cloud-gcp-requested-with-aws":
-			return {
-				_tag: "Cloud",
-				step: cloudList(nowMs, awsWithGcpRequestedOverview(nowMs), cloudFindingsOf(nowMs)),
-			}
-		case "cloud-gcp-not-activated":
-			return { _tag: "Cloud", step: cloudList(nowMs, gcpNotActivatedOverview(nowMs), noCloudFindings) }
-		case "cloud-gcp-denied":
-			return { _tag: "Cloud", step: cloudList(nowMs, gcpDeniedOverview(nowMs), noCloudFindings) }
-		case "cloud-gcp-detail":
-			return {
-				_tag: "Cloud",
-				step: cloud(AppRoute.SecurityCloudFinding({ search: GCP_DETAIL_SEARCH }), nowMs, [
-					cloudOverview(gcpOnlyOverview(nowMs)),
-					(model) =>
-						C.CompletedFetchFinding({
-							key: model.detail.key ?? "",
-							result: Result.succeed(gcpFindingDetailOf(nowMs)),
-						}),
-				]),
-			}
 		case "overview":
 			return { _tag: "Tabs", step: tabs(overviewRoute, nowMs) }
 		case "empty":

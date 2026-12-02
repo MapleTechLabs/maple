@@ -1005,6 +1005,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/security-cloud",
+		title: "Security cloud",
+		description:
+			"Security > Cloud (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: AWS, Google Cloud and both, every setup and service state, all clear, a failed read and a finding of each cloud (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-detections",
 		title: "Security detections",
 		description:

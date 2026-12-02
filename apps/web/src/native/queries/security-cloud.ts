@@ -63,18 +63,14 @@ export class ListCloudFindings extends Query.InfiniteService<ListCloudFindings>(
 	},
 ) {
 	static readonly layer = this.toLayer(
-		Effect.map(
-			MapleInternalApiClient,
-			(api) =>
-				({ search }, offset) => {
-					const first = { ...listRequestOf(search), limit: CLOUD_PAGE_LIMIT }
-					const payload = Option.match(offset, {
-						onNone: () => first,
-						onSome: (from) => ({ ...first, offset: from }),
-					})
-					return api.cloudSecurity.listFindings({ payload }).pipe(Effect.mapError(toLoadFailure))
-				},
-		),
+		Effect.map(MapleInternalApiClient, (api) => ({ search }, offset) => {
+			const first = { ...listRequestOf(search), limit: CLOUD_PAGE_LIMIT }
+			const payload = Option.match(offset, {
+				onNone: () => first,
+				onSome: (from) => ({ ...first, offset: from }),
+			})
+			return api.cloudSecurity.listFindings({ payload }).pipe(Effect.mapError(toLoadFailure))
+		}),
 	)
 }
 

@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest"
 import * as Findings from "../../../lab/security-lab/findings-states"
 import * as RepoScan from "../../../lab/security-lab/repo-scan-states"
 import { build, context, SCENARIOS } from "../../../lab/security-lab/scenarios"
-import { view as cloudView } from "../../../page/security/cloud/view"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
 import { view as findingView } from "../../../page/security/finding/view"
 import { view as findingsView } from "../../../page/security/findings/view"
@@ -39,8 +38,6 @@ const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, P
 			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
 		case "Dependencies":
 			return ["dependencies", drawView(dependenciesView, built.step.model, inputs)]
-		case "Cloud":
-			return ["cloud", drawView(cloudView, built.step.model, inputs)]
 	}
 }
 

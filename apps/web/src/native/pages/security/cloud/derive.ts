@@ -21,10 +21,7 @@ import {
 } from "@maple/domain/http"
 import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
-import type {
-	CloudFindingsListResponse,
-	CloudSecurityOverviewResponse,
-} from "@maple/domain/http"
+import type { CloudFindingsListResponse, CloudSecurityOverviewResponse } from "@maple/domain/http"
 import type { SecurityCloudFindingSearch, SecurityCloudSearch } from "../../../../route/search"
 
 export type Search = SecurityCloudSearch

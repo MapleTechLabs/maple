@@ -122,7 +122,11 @@ const breadcrumbs = (props: CloudProps, queries: Queries): ReadonlyArray<Breadcr
 	if (props.screen === "list") return securityCrumbs("cloud")
 	const [security] = securityCrumbs("cloud")
 	const title = AsyncResult.isSuccess(queries.detail) ? queries.detail.value.finding.title : "Finding"
-	return [...(security === undefined ? [] : [security]), { label: "Cloud", href: listHref() }, { label: title }]
+	return [
+		...(security === undefined ? [] : [security]),
+		{ label: "Cloud", href: listHref() },
+		{ label: title },
+	]
 }
 
 const update: Impl["update"] = {
@@ -131,7 +135,8 @@ const update: Impl["update"] = {
 	// A filter applies what the URL holds; an unsubmitted draft goes back to the applied search.
 	ChangedFilter: ($, { filter, value }) =>
 		$.evolve({ searchDraft: null }).run(navigate(withFilter($.props.search, FILTER_KEY[filter], value))),
-	ChangedSearchText: ($, { value }) => $.evolve({ searchDraft: { text: value, over: $.props.search.q ?? "" } }),
+	ChangedSearchText: ($, { value }) =>
+		$.evolve({ searchDraft: { text: value, over: $.props.search.q ?? "" } }),
 	SubmittedSearch: ($) =>
 		$.run(
 			navigate(
@@ -150,7 +155,13 @@ const update: Impl["update"] = {
 	ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 }
 
-const ListBody = (h: Html.H<Msg>, search: Search, findings: Queries["findings"], overview: Overview, clock: Clock) => {
+const ListBody = (
+	h: Html.H<Msg>,
+	search: Search,
+	findings: Queries["findings"],
+	overview: Overview,
+	clock: Clock,
+) => {
 	const failed = (failure: LoadFailure) =>
 		ErrorState(h, {
 			failure,
@@ -179,7 +190,10 @@ const ListBody = (h: Html.H<Msg>, search: Search, findings: Queries["findings"],
 				return allClear(
 					h,
 					Arr.some(serviceNoticesOf(overview), (notice) => notice.state !== "not_enabled"),
-					Arr.filter(CLOUD_FINDING_SOURCES, (source) => setup[cloudFindingProvider(source)] === "Ready"),
+					Arr.filter(
+						CLOUD_FINDING_SOURCES,
+						(source) => setup[cloudFindingProvider(source)] === "Ready",
+					),
 				)
 			}
 			const footer = ListFooter(h, {
@@ -200,7 +214,12 @@ const ListBody = (h: Html.H<Msg>, search: Search, findings: Queries["findings"],
 					...(isMatched
 						? []
 						: [
-								Typography(h, { size: "xs", tone: "muted", as: "p", className: "border-t px-4 py-2" }).children(
+								Typography(h, {
+									size: "xs",
+									tone: "muted",
+									as: "p",
+									className: "border-t px-4 py-2",
+								}).children(
 									"Telemetry could not be fully read just now, so affected services may be missing.",
 								),
 							]),
@@ -210,7 +229,10 @@ const ListBody = (h: Html.H<Msg>, search: Search, findings: Queries["findings"],
 }
 
 /** How findings reach Maple, under the list: live for the services whose events arrive, polled otherwise. */
-const deliveryNote = (h: Html.H<Msg>, delivery: ReturnType<typeof deliveryOf>): ReadonlyArray<View.Content<Msg>> => {
+const deliveryNote = (
+	h: Html.H<Msg>,
+	delivery: ReturnType<typeof deliveryOf>,
+): ReadonlyArray<View.Content<Msg>> => {
 	if (delivery === null) return []
 	const clouds = Arr.join(
 		Arr.map(delivery.providers, (provider) => PROVIDER_LABEL[provider]),
@@ -257,7 +279,11 @@ const view: Impl["view"] = (h, model) => {
 	const frame = (children: ReadonlyArray<View.Content<Msg>>) =>
 		SecurityLayout(
 			h,
-			{ ...securityRailFlags(props.context), source: "cloud", rails: railSheetsOf(props, Msg.ClosedRailSheet()) },
+			{
+				...securityRailFlags(props.context),
+				source: "cloud",
+				rails: railSheetsOf(props, Msg.ClosedRailSheet()),
+			},
 			children,
 		)
 	const failure = AsyncResult.matchWithError(queries.overview, {
@@ -267,7 +293,9 @@ const view: Impl["view"] = (h, model) => {
 		onDefect: (defect): LoadFailure | null => toLoadFailure(defect),
 	})
 	if (failure !== null)
-		return frame([ErrorState(h, { failure, title: "Couldn't load cloud security", onRetry: Msg.ClickedRetry() })])
+		return frame([
+			ErrorState(h, { failure, title: "Couldn't load cloud security", onRetry: Msg.ClickedRetry() }),
+		])
 	if (!AsyncResult.isSuccess(queries.overview)) return frame([PlaceholderRows(h, 6)])
 	const overview = queries.overview.value
 	return frame(

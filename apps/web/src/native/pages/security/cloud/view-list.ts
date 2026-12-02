@@ -255,7 +255,12 @@ const findingRow = (h: H, finding: CloudFinding, clock: Clock, isMatched: boolea
 		)
 }
 
-export const FindingsTable = (h: H, findings: ReadonlyArray<CloudFinding>, clock: Clock, isMatched: boolean) =>
+export const FindingsTable = (
+	h: H,
+	findings: ReadonlyArray<CloudFinding>,
+	clock: Clock,
+	isMatched: boolean,
+) =>
 	Table(h, { ariaLabel: "Cloud findings" }).children(
 		TableHeader(h).children(
 			TableRow(h).children(
@@ -270,4 +275,3 @@ export const FindingsTable = (h: H, findings: ReadonlyArray<CloudFinding>, clock
 		),
 		TableBody(h).children(...Arr.map(findings, (finding) => findingRow(h, finding, clock, isMatched))),
 	)
-

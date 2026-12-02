@@ -34,7 +34,12 @@ import {
 import type { SecurityCloudFindingSearch, SecurityCloudSearch } from "../../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
-import { CloudOverview, GetCloudFinding, ListCloudFindings, ReadCloudClock } from "../../../queries/security-cloud"
+import {
+	CloudOverview,
+	GetCloudFinding,
+	ListCloudFindings,
+	ReadCloudClock,
+} from "../../../queries/security-cloud"
 import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
 import { CloudPageNoDeps } from "./CloudPage"
 import { RetryCloud } from "./messages"
@@ -61,7 +66,8 @@ const fixtureData = (fixture: CloudFixture) =>
 	)
 
 /** Every service the page needs, app requests dropped. */
-export const cloudFixtureLayer = (fixture: CloudFixture) => Layer.mergeAll(fixtureData(fixture), silentAppRequests)
+export const cloudFixtureLayer = (fixture: CloudFixture) =>
+	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
 
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const cloudIslandFixturePage = (fixture: CloudFixture) =>
@@ -89,7 +95,11 @@ const list = (
 	overview: Effect.succeed(overview),
 	findings:
 		findings === "failed"
-			? Effect.fail(toLoadFailure(new CloudSecurityPersistenceError({ message: "Cloud findings are unavailable" })))
+			? Effect.fail(
+					toLoadFailure(
+						new CloudSecurityPersistenceError({ message: "Cloud findings are unavailable" }),
+					),
+				)
 			: Effect.succeed(findings),
 	detail: null,
 })

@@ -9,7 +9,11 @@ import { CLOUD_STATES, cloudFixtureEnvelope, cloudFixtureLayer } from "./fixture
 
 describe("security cloud parity", () => {
 	it.each(CLOUD_STATES)("draws %s", async (name, fixture) => {
-		const html = await componentHtml(CloudPageNoDeps, cloudFixtureEnvelope(fixture), cloudFixtureLayer(fixture))
+		const html = await componentHtml(
+			CloudPageNoDeps,
+			cloudFixtureEnvelope(fixture),
+			cloudFixtureLayer(fixture),
+		)
 		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 })
