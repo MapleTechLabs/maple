@@ -109,13 +109,19 @@ export const ZoneBody = (h: Html.H<Msg>, { props, model, queries }: ZoneBodyInpu
 			case "dns":
 				return dns.value === null ? null : DnsSection(h, dns.value, dns.isWaiting, ctx)
 			case "security":
-				return security.value === null ? null : SecuritySection(h, security.value, security.isWaiting, ctx)
+				return security.value === null
+					? null
+					: SecuritySection(h, security.value, security.isWaiting, ctx)
 			case "traffic":
 				return Traffic(h, {
 					detail: detail.value,
 					isWaiting: detail.isWaiting,
 					failure: detail.failure,
-					phase: ingestPhaseOf(status, valueOf(queries.usage), model.tickedMs ?? window?.nowMs ?? 0),
+					phase: ingestPhaseOf(
+						status,
+						valueOf(queries.usage),
+						model.tickedMs ?? window?.nowMs ?? 0,
+					),
 					signals: (loaded, isWaiting) =>
 						ZoneSignals(h, {
 							detail: loaded,
@@ -145,7 +151,8 @@ export const ZoneBody = (h: Html.H<Msg>, { props, model, queries }: ZoneBodyInpu
 							onLeaveLive: Msg.ClickedLeaveLive(),
 							onSort: (key) => Msg.ClickedBreakdownSort({ key }),
 							onLiveSort: (key) => Msg.ClickedLiveSort({ key }),
-							onToggle: (dimension, value) => Msg.ToggledFilter({ key: dimension.filterKey, value }),
+							onToggle: (dimension, value) =>
+								Msg.ToggledFilter({ key: dimension.filterKey, value }),
 							onRetry: Msg.ClickedRetryBreakdown(),
 							onRetryLive: Msg.ClickedRetryLiveTraffic(),
 						},

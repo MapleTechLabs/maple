@@ -123,10 +123,14 @@ export const BreakdownTable = <M>(h: Html.H<M>, options: BreakdownTableOptions<M
 								})
 								.children(formatNumber(row.requests)),
 							h.div
-								.class(cn("w-24 text-right text-xs tabular-nums", errorRateClass(row.errorRate)))
+								.class(
+									cn("w-24 text-right text-xs tabular-nums", errorRateClass(row.errorRate)),
+								)
 								.children(formatErrorRate(row.errorRate)),
 							h.div
-								.class("hidden w-24 text-right text-xs tabular-nums text-foreground-soft md:block")
+								.class(
+									"hidden w-24 text-right text-xs tabular-nums text-foreground-soft md:block",
+								)
 								.children(formatBytes(row.bytes)),
 						),
 				),

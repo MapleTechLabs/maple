@@ -79,7 +79,12 @@ const selectedOf = (filters: CloudflareFilters, dimension: DimensionDef): Readon
 const Busy = <M>(h: Html.H<M>, isWaiting: boolean) =>
 	h.div.attrs({ class: refreshingClass(isWaiting), "aria-busy": isWaiting ? "true" : undefined })
 
-const toolbarOf = <M>(h: Html.H<M>, inputs: BreakdownInputs<M>, count: number, meta: View.Content<M> | null) =>
+const toolbarOf = <M>(
+	h: Html.H<M>,
+	inputs: BreakdownInputs<M>,
+	count: number,
+	meta: View.Content<M> | null,
+) =>
 	Toolbar(h, {
 		search: inputs.search,
 		dimension: dimensionOf(inputs.dimension),
@@ -113,10 +118,17 @@ const StoredBody = <M>(h: Html.H<M>, inputs: BreakdownInputs<M>, data: ZoneBreak
 					align: "start",
 					className: "justify-start gap-x-3 gap-y-1 px-3 py-2 font-mono text-3xs",
 					children: [
-						...(collectedFrom === null ? [] : [h.span.children("collected from ", collectedFrom)]),
+						...(collectedFrom === null
+							? []
+							: [h.span.children("collected from ", collectedFrom)]),
 						...(canSearchLive
 							? [
-									TextLinkButton(h, { tone: "muted", isMono: true, size: "3xs", className: "ml-auto" })
+									TextLinkButton(h, {
+										tone: "muted",
+										isMono: true,
+										size: "3xs",
+										className: "ml-auto",
+									})
 										.on("click", inputs.messages.onSearchLive)
 										.children("Search all ", dimension.noun, " in Cloudflare"),
 								]

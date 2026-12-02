@@ -102,8 +102,7 @@ export const detailFields = (zoneName: string, search: ZoneSearch, window: Windo
 	...filterFields(filtersOf(search)),
 })
 
-export const warehouseTimeToMs = (value: string) =>
-	new Date(`${Str.replace(" ", "T")(value)}Z`).getTime()
+export const warehouseTimeToMs = (value: string) => new Date(`${Str.replace(" ", "T")(value)}Z`).getTime()
 
 export type ZoneRailDns = Readonly<{ queries: number; alwaysNxdomain: number }>
 
@@ -132,7 +131,11 @@ export const tabsOf = (dns: ZoneDns | null, security: ZoneSecurity | null): Read
 }
 
 /** The section the page renders: a tab without its dataset falls back to traffic. */
-export const sectionOf = (search: ZoneSearch, dns: ZoneDns | null, security: ZoneSecurity | null): ZoneTab => {
+export const sectionOf = (
+	search: ZoneSearch,
+	dns: ZoneDns | null,
+	security: ZoneSecurity | null,
+): ZoneTab => {
 	const tab = search.tab ?? "traffic"
 	if (tab === "dns" && dnsSummaryOf(dns) !== null) return "dns"
 	const events = firewallEventsOf(security)

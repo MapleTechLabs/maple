@@ -150,7 +150,11 @@ export const DnsSection = <M>(h: Html.H<M>, data: ZoneDns, isWaiting: boolean, c
 							.key(row.queryName)
 							.class(ROW_CLASS)
 							.children(
-								Cell(h, "w-0 min-w-56 flex-1 truncate font-mono text-xs text-foreground", row.queryName),
+								Cell(
+									h,
+									"w-0 min-w-56 flex-1 truncate font-mono text-xs text-foreground",
+									row.queryName,
+								),
 								Cell(
 									h,
 									"w-24 text-right text-xs tabular-nums text-foreground-soft",
@@ -239,7 +243,11 @@ export const SecuritySection = <M>(
 							.key(`${row.source}:${row.action}:${row.ruleId}:${row.host}`)
 							.class(ROW_CLASS)
 							.children(
-								Cell(h, "w-0 min-w-52 flex-1 truncate font-mono text-xs text-foreground", row.ruleId),
+								Cell(
+									h,
+									"w-0 min-w-52 flex-1 truncate font-mono text-xs text-foreground",
+									row.ruleId,
+								),
 								Cell(
 									h,
 									"hidden w-32 truncate font-mono text-xs text-foreground-soft md:block",

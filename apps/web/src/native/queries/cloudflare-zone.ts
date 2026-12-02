@@ -123,15 +123,12 @@ export class ReadCloudflareZoneBreakdown extends Query.Service<ReadCloudflareZon
 ) {
 	static readonly layer = this.toLayer((args) =>
 		warehouseRead(
-			Effect.map(
-				getCloudflareZoneBreakdown({ data: dataOf(args) }),
-				(breakdown): ZoneBreakdown => ({
-					totals: breakdown.totals,
-					coverage: breakdown.coverage,
-					coverageStart: breakdown.coverageStart,
-					ignoredFilters: breakdown.ignoredFilters,
-				}),
-			),
+			Effect.map(getCloudflareZoneBreakdown({ data: dataOf(args) }), (breakdown): ZoneBreakdown => ({
+				totals: breakdown.totals,
+				coverage: breakdown.coverage,
+				coverageStart: breakdown.coverageStart,
+				ignoredFilters: breakdown.ignoredFilters,
+			})),
 		),
 	)
 }

@@ -108,7 +108,8 @@ export const Traffic = <M>(h: Html.H<M>, inputs: TrafficInputs<M>) => {
 	if (detail.statusBuckets.length === 0 && !inputs.isWaiting) {
 		// Before any data is collected, "this zone has no traffic" would be the wrong thing to say.
 		const phase = inputs.phase
-		if (phase !== null && phase.kind !== "live" && phase.kind !== "backfilling") return IngestEmpty(h, phase)
+		if (phase !== null && phase.kind !== "live" && phase.kind !== "backfilling")
+			return IngestEmpty(h, phase)
 		return ZoneEmpty(h)
 	}
 	return h.div.class("space-y-6").children(inputs.signals(detail, inputs.isWaiting), inputs.breakdown)

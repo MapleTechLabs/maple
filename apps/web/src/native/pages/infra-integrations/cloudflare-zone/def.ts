@@ -193,8 +193,7 @@ export const ZoneDef = Html.component({
 				const range = rangeOf(queries.window)
 				const detail = valueOf(queries.detail)
 				const section = sectionOf(props.search, valueOf(queries.dns), valueOf(queries.security))
-				const hasRows =
-					detail !== null && (detail.statusBuckets.length > 0 || queries.detail.waiting)
+				const hasRows = detail !== null && (detail.statusBuckets.length > 0 || queries.detail.waiting)
 				return range === undefined || section !== "traffic" || !hasRows
 					? undefined
 					: {

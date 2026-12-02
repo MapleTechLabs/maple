@@ -3,7 +3,11 @@
 /** `/infra/cloudflare/$zoneName`: one zone's traffic, DNS and security; another zone is another instance. */
 import { Component, Subscription } from "@effect/ui"
 import * as Chart from "@maple/views/kit/charts/Chart"
-import { initFilterSections, updateFilterSections, withRemembered } from "@maple/views/kit/filters/FilterSections"
+import {
+	initFilterSections,
+	updateFilterSections,
+	withRemembered,
+} from "@maple/views/kit/filters/FilterSections"
 import { HStack } from "@maple/views/kit/Stack"
 import { Clock, Duration, Effect, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -19,7 +23,11 @@ import { reportBreadcrumbs, reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { ReadCloudflareUsage, RefreshCloudflareIngest, RefreshCloudflareInfra } from "../../../queries/cloudflare-infra"
+import {
+	ReadCloudflareUsage,
+	RefreshCloudflareIngest,
+	RefreshCloudflareInfra,
+} from "../../../queries/cloudflare-infra"
 import {
 	ReadCloudflareFilteredZones,
 	ReadCloudflareTopTraffic,
@@ -35,7 +43,13 @@ import { ResolveInfraWindow } from "../../../queries/infra"
 import { CloudflareStatus } from "../../../queries/integrations"
 import { initFrame, pickedSearch, resetSearch } from "../../infra/kit/Frame"
 import { valueOf } from "../../infra/kit/results"
-import { CompleteZoneReloadSpin, DEFAULT_PRESET, ReadZoneFilterSections, ZoneDef, type ZoneProps } from "./def"
+import {
+	CompleteZoneReloadSpin,
+	DEFAULT_PRESET,
+	ReadZoneFilterSections,
+	ZoneDef,
+	type ZoneProps,
+} from "./def"
 import { ZoneMessage as Msg } from "./def"
 import { filtersOf, type ZoneSearch } from "./derive"
 import { ZoneBody } from "./ZoneBody"
@@ -52,7 +66,10 @@ export const breadcrumbsOf = (zoneName: string) => [
 ]
 
 const navigate = (props: ZoneProps, search: ZoneSearch, isReplace = false) =>
-	Navigate.make({ url: hrefOf(AppRoute.InfraCloudflareZone({ zoneName: props.zoneName, search })), isReplace })
+	Navigate.make({
+		url: hrefOf(AppRoute.InfraCloudflareZone({ zoneName: props.zoneName, search })),
+		isReplace,
+	})
 
 /** One value in or out of a multi-select filter; `pathContains` is not toggled. */
 const toggled = (props: ZoneProps, key: Parameters<typeof Msg.ToggledFilter>[0]["key"], value: string) => {
@@ -77,7 +94,8 @@ export const ZonePageNoDeps = ZoneDef.make({
 			...initFrame(),
 		}).run(ReadZoneFilterSections()),
 	update: {
-		TickedIngestPoll: ($, { nowMs }) => $.evolve({ tickedMs: nowMs }).run(RefreshCloudflareIngest.make({})),
+		TickedIngestPoll: ($, { nowMs }) =>
+			$.evolve({ tickedMs: nowMs }).run(RefreshCloudflareIngest.make({})),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -137,21 +155,32 @@ export const ZonePageNoDeps = ZoneDef.make({
 		ClickedResetTimeRange: ($) => $.run(navigate($.props, resetSearch($.props.search, DEFAULT_PRESET))),
 		PickedTimeRange: ($, { patch }) => $.run(navigate($.props, pickedSearch($.props.search, patch))),
 		RejectedTimeRange: ($, { maxRangeSeconds }) =>
-			$.run(ShowToast.make({ type: "error", title: rejectedRangeTitle(maxRangeSeconds), description: "" })),
+			$.run(
+				ShowToast.make({
+					type: "error",
+					title: rejectedRangeTitle(maxRangeSeconds),
+					description: "",
+				}),
+			),
 	},
 	subscriptions: ($) => {
 		const window = AsyncResult.isSuccess($.queries.window) ? $.queries.window.value : null
 		const nowMs = $.model.tickedMs ?? window?.nowMs ?? 0
 		const phase = ingestPhaseOf(valueOf($.queries.status), valueOf($.queries.usage), nowMs)
 		return [
-			Subscription.make("cloudflare-zone-ingest-poll", phase !== null && phase.kind !== "live", (settling) =>
-				settling
-					? pollTicks(INGEST_POLL).pipe(
-							Stream.mapEffect(() =>
-								Effect.map(Clock.currentTimeMillis, (tickMs) => Msg.TickedIngestPoll({ nowMs: tickMs })),
-							),
-						)
-					: Stream.empty,
+			Subscription.make(
+				"cloudflare-zone-ingest-poll",
+				phase !== null && phase.kind !== "live",
+				(settling) =>
+					settling
+						? pollTicks(INGEST_POLL).pipe(
+								Stream.mapEffect(() =>
+									Effect.map(Clock.currentTimeMillis, (tickMs) =>
+										Msg.TickedIngestPoll({ nowMs: tickMs }),
+									),
+								),
+							)
+						: Stream.empty,
 			),
 			reportBreadcrumbs(breadcrumbsOf($.props.zoneName)),
 			reportSource(platformSource("cloudflare")),
@@ -165,7 +194,10 @@ export const ZonePageNoDeps = ZoneDef.make({
 				{
 					gap: "md",
 					titleContent: parts.title,
-					actions: HStack(h, { gap: "2", wrap: true }).children(parts.tabSwitch, parts.timeControls),
+					actions: HStack(h, { gap: "2", wrap: true }).children(
+						parts.tabSwitch,
+						parts.timeControls,
+					),
 					rightPanel: parts.rail,
 				},
 				[parts.hero, parts.zoneError, parts.body],

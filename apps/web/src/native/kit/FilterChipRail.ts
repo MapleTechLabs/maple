@@ -22,7 +22,10 @@ export type FilterChipRailOptions<C extends FilterChip, M> = Readonly<{
 }>
 
 /** Nothing without filters. */
-export const FilterChipRail = <C extends FilterChip, M>(h: Html.H<M>, options: FilterChipRailOptions<C, M>) => {
+export const FilterChipRail = <C extends FilterChip, M>(
+	h: Html.H<M>,
+	options: FilterChipRailOptions<C, M>,
+) => {
 	if (options.chips.length === 0) return null
 	const visible = options.isExpanded ? options.chips : options.chips.slice(0, VISIBLE_LIMIT)
 	const hidden = options.chips.length - visible.length

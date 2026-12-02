@@ -52,10 +52,12 @@ const zoneData = (answers: ZoneAnswers, isLab: boolean) =>
 	)
 
 /** Every service the zone page needs, app requests dropped. */
-export const zoneFixtureLayer = (answers: ZoneAnswers) => Layer.mergeAll(zoneData(answers, false), silentRequests)
+export const zoneFixtureLayer = (answers: ZoneAnswers) =>
+	Layer.mergeAll(zoneData(answers, false), silentRequests)
 
 /** The reads with the real chart env and app requests, for the shell lab's island. */
-export const zoneIslandLayers = (answers: ZoneAnswers) => [zoneData(answers, true), ...appRequestsLayer] as const
+export const zoneIslandLayers = (answers: ZoneAnswers) =>
+	[zoneData(answers, true), ...appRequestsLayer] as const
 
 /** The page's props for the answers' zone, in UTC, on a desktop viewport. */
 export const zoneFixtureProps = (orgId: string, answers: ZoneAnswers) => ({
