@@ -62,6 +62,9 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["partly-loaded", { statuses: { linear: ok(LINEAR_CONNECTED), chat: ok(ABSENT.chat) } }],
 	["empty", { statuses: ALL_ABSENT }],
 	["connected", { statuses: connected("ok") }],
+	// `member` and `flag-off` read a session, so their settings rail is the Clerk one (rows by grant and flag);
+	// the Foldkit baselines drew self-hosted mode's full rail. Their baselines were re-recorded from the
+	// native page; every byte outside the rail `<aside>` matched the Foldkit HTML.
 	["member", { statuses: connected("ok"), grants: MEMBER }],
 	["flag-off", { statuses: connected("ok"), hasDataSources: false }],
 	["filter-query", { statuses: connected("ok"), filter: "query" }],

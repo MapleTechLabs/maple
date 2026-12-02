@@ -15,14 +15,19 @@ import { Array as Arr } from "effect"
 import type { IntegrationBrand, IntegrationFeature } from "../../page/kit/integration-empty"
 
 // An integration page's empty state (Effect UI), as `page/kit/integration-empty`: the brand plate,
-// what the page will show, and the way to connect. A brand's `glyph` (a Foldkit view) is not drawn
-// here: the brands on Effect UI pages are all in the generated icon set.
+// what the page will show, and the way to connect. A brand's `glyph` (a Foldkit view) is not
+// drawn here: a mark outside the generated icon set comes as the plate's `glyph` option.
 
 /** The brand's mark on a tinted plate. */
 export const IntegrationIconPlate = <M>(
 	h: Html.H<M>,
 	brand: IntegrationBrand,
-	options: Readonly<{ size?: number; plateClassName?: string }> = {},
+	options: Readonly<{
+		size?: number
+		plateClassName?: string
+		/** A mark outside the generated set (a chat connector manifest's paths), in place of `brand.icon`. */
+		glyph?: View.Content<M>
+	}> = {},
 ) =>
 	h.span
 		.attrs({
@@ -49,7 +54,7 @@ export const IntegrationIconPlate = <M>(
 					"style",
 					brand.iconClassName === undefined ? styleText({ color: brand.accent }) : undefined,
 				)
-				.children(Icon(h, brand.icon, { size: options.size ?? 22 })),
+				.children(options.glyph ?? Icon(h, brand.icon, { size: options.size ?? 22 })),
 		)
 
 /** What the page will show, one card per feature. */
