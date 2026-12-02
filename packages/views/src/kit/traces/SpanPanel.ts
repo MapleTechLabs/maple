@@ -523,12 +523,12 @@ const detailOr = (span: SpanNodeData, found: Option.Option<SpanDetail>): SpanDet
 		events: [],
 	}))
 
-const LogEntryView = (h: H, log: LogEntry, timeZone: string) =>
+const LogEntryView = <M>(h: Html.H<M>, log: LogEntry, timeZone: string, onLog: (key: string) => M) =>
 	Pressable(h, {
 		className:
 			"block w-full p-2 text-left hover:bg-surface-sunken active:bg-surface-sunken cursor-pointer",
 	})
-		.on("click", SpanPanelMessage.ClickedLog({ key: log.key }))
+		.on("click", onLog(log.key))
 		.children(
 			HStack(h, {
 				gap: "2",
@@ -546,12 +546,13 @@ const LogEntryView = (h: H, log: LogEntry, timeZone: string) =>
 			}).children(log.body),
 		)
 
-/** The logs carrying this span's context. A row click asks the page to open that log. */
-const SpanLogs = (
-	h: H,
+/** The logs carrying a span's context; a row click sends `onLog` with the log's key. */
+export const SpanLogsView = <M>(
+	h: Html.H<M>,
 	logs: AsyncResult.AsyncResult<ReadonlyArray<LogEntry>, LoadFailure>,
 	timeZone: string,
 	docsHref: string | undefined,
+	onLog: (key: string) => M,
 ) =>
 	matchRead(logs, {
 		onEmpty: () =>
@@ -575,7 +576,7 @@ const SpanLogs = (
 						"No logs carry this span's trace context. Logs link here when your log bridge runs inside the active span.",
 						docsHref !== undefined && DocsLink(h, docsHref),
 					)
-				: h.div.class("divide-y").children(Arr.map(entries, (log) => LogEntryView(h, log, timeZone))),
+				: h.div.class("divide-y").children(Arr.map(entries, (log) => LogEntryView(h, log, timeZone, onLog))),
 	})
 
 /** The CPU the span and the spans under it used, as a flame graph and its top functions. */
@@ -727,7 +728,11 @@ export const SpanPanel = SpanPanelDef.make({
 				]
 			if (value === "infrastructure" && props.hasInfrastructureTab)
 				return [h.div.class("p-3").children(h.slots.infrastructure)]
-			return [SpanLogs(h, logs, props.timeZone, props.logsDocsHref)]
+			return [
+				SpanLogsView(h, logs, props.timeZone, props.logsDocsHref, (key) =>
+					SpanPanelMessage.ClickedLog({ key }),
+				),
+			]
 		}
 		return SidePanelFrame(h).children(
 			PanelHeader(h, span, state),
