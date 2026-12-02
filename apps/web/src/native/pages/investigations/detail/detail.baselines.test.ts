@@ -4,7 +4,7 @@ import type { V2Investigation } from "@maple/domain/http/v2"
 import { foldkitHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option } from "effect"
 import type { HtmlBuilder } from "foldkit/html"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { VERDICT_LAB_CASES } from "../../../../lab/verdict-fixture"
 import type { PageContext } from "../../../../page/contract"
 import { Message } from "../../../../page/investigations/detail/message"
@@ -13,6 +13,9 @@ import { init, update } from "../../../../page/investigations/detail/update"
 import { view } from "../../../../page/investigations/detail/view"
 import { AppRoute } from "../../../../route"
 import type { InvestigationSearch } from "../../../../route/search"
+
+// The verdict fixture stamps its running cases from the wall clock as it loads: pin the clock first.
+vi.hoisted(() => vi.useFakeTimers({ now: Date.parse("2026-10-01T12:00:00.000Z"), toFake: ["Date"] }))
 
 const context: PageContext = { orgId: OrgId.make("org_parity"), pinnedNamespace: null, timeZone: "UTC" }
 const NOW = Date.parse("2026-10-01T12:00:00.000Z")
