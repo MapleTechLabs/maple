@@ -379,6 +379,7 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
 | `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)               |
 | `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
 | any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
+| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
@@ -386,8 +387,10 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
   layout is the wrong-region row. The sidebar's namespace submenu is not in it: the shell's port adds it.
 - Leaving the app (an MCP client's redirect, a sign-in ticket, another region) is `LeaveForUrl`.
 - Clerk's cards mount through `MountClerkCard` (`mountClerkComponent`, shared with the Foldkit card).
-- Not ported yet: `/org-required` (`CreateOrg`, with option cards, region flags and the dither
-  preview), `/select-plan` (pricing cards, the plan gate's `SettledPlan`), and `/quick-start` (its
+- `/org-required` leaves on its own (`OpenFirstOrganization` reloads onto the org or its region's app,
+  `SignOutOfClerk`); the root folds nothing back. `showRegions` defaults to the deployment's
+  `hasMultipleRegions`.
+- Not ported yet: `/select-plan` (pricing cards, the plan gate's `SettledPlan`), and `/quick-start` (its
   steps, team invites, agent hand-off and the connect drawer).
 - The quick-start connect drawer embeds `/sources/new` (`page/sources/new/embed`) as a Foldkit submodel,
   with its subscriptions lifted by the root (`subscription.ts` `onboardingConnectFlow`) and its page
