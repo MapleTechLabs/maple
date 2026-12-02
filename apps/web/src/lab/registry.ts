@@ -57,15 +57,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/heartbeat",
 		title: "Heartbeat monitor",
 		description:
-			"The new-monitor form filled in for a nightly cron heartbeat, and the heartbeat's page with its Ping URL panel (`?state=`).",
+			"A heartbeat monitor's page with its Ping URL panel; its form is `/lab/uptime-form?item=heartbeat`.",
 		kind: "lab",
 		session: "none",
 	},
 	{
-		path: "/lab/uptime-allowance",
-		title: "Uptime monitor allowance",
+		path: "/lab/uptime-form",
+		title: "Uptime monitor form",
 		description:
-			"The new-monitor form saying what one more monitor costs: a paid plan past its 10, the last included one, a trial at its cap, and under it (`?state=billed|last|trial|free`).",
+			"The uptime monitor form (Effect UI) inside the real shell: new, ready, a test run passed or failed, TCP, DNS, a nightly cron heartbeat, the plan's allowance (billed, last, trial), a failed save, editing, and a member without the right (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -222,10 +222,18 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/schedule-form",
+		title: "Schedule form",
+		description:
+			"The on-call schedule form (Effect UI) inside the real shell: new, covered, weeknight gaps, a rotation already under way, a saved schedule with an override, editing, a tried save, a refused save, and a member without the right (`?item=`, `?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/oncall",
 		title: "On-call schedules",
 		description:
-			"The On-call tab empty and populated, the inbox's who-is-on-call strip, the schedule form new, editing, invalid and failing, the week calendar with overrides and a DST week, the override dialog and its delete confirmation, the chain dialog with people and schedules, and an incident timeline with pages (`?state=`).",
+			"The On-call tab empty and populated, the inbox's who-is-on-call strip (the schedule form is `/lab/schedule-form`), the week calendar with overrides and a DST week, the override dialog and its delete confirmation, the chain dialog with people and schedules, and an incident timeline with pages (`?state=`).",
 		kind: "lab",
 		session: "none",
 	},

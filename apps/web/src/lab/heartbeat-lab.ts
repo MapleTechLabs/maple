@@ -1,49 +1,31 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
 import { UptimeMonitorPublicId } from "@maple/domain/http/v2"
-import { Effect, Option, Result, Schema, Array as Arr } from "effect"
+import { Effect, Result, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import type { PageContext } from "../page/contract"
-import { destinationRow } from "../page/kit/alert-test-rows"
 import type { UptimeMonitor } from "../page/kit/uptime/derive"
 import { heartbeatMonitor } from "../page/kit/uptime/test-monitors"
-import * as FormMessage from "../page/alerts/uptime-form/message"
-import * as FormModel from "../page/alerts/uptime-form/model"
-import * as FormUpdate from "../page/alerts/uptime-form/update"
-import { view as formView } from "../page/alerts/uptime-form/view"
 import * as MonitorMessage from "../page/alerts/uptime-monitor/message"
 import * as MonitorModel from "../page/alerts/uptime-monitor/model"
 import * as MonitorUpdate from "../page/alerts/uptime-monitor/update"
 import { breadcrumbsOf, view as monitorView } from "../page/alerts/uptime-monitor/view"
 import type { Resources } from "../platform/resources"
 
-// `/lab/heartbeat`: a heartbeat monitor's create form and its page with the Ping URL panel, over
-// fixtures. `?state=` picks one: form, monitor.
+// `/lab/heartbeat`: a heartbeat monitor's page with the Ping URL panel, over fixtures. Its create
+// form is `/lab/uptime-form?item=heartbeat`.
 
-export const LabState = Schema.Literals(["form", "monitor"])
-export type LabState = typeof LabState.Type
-
-export const Flags = Schema.Struct({ state: LabState })
+export const Flags = Schema.Struct({})
 export type Flags = typeof Flags.Type
 
-export const flags: Effect.Effect<Flags> = Effect.sync(() => ({
-	state: Option.getOrElse(
-		Schema.decodeUnknownOption(LabState)(new URLSearchParams(window.location.search).get("state")),
-		(): LabState => "form",
-	),
-}))
+export const flags: Effect.Effect<Flags> = Effect.succeed({})
 
-export const Model = Schema.Struct({
-	state: LabState,
-	form: FormModel.Model,
-	monitor: MonitorModel.Model,
-})
+export const Model = Schema.Struct({ monitor: MonitorModel.Model })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-	GotFormMessage: { message: FormMessage.Message },
 	GotMonitorMessage: { message: MonitorMessage.Message },
 })
 export type Message = typeof Message.Type
@@ -108,29 +90,6 @@ const fold = <PM, PS>(
 	step: (model: PM, message: PS) => { readonly model: PM },
 ): PM => Arr.reduce(messages, model, (current, message) => step(current, message).model)
 
-/** A new Heartbeat filled in as the docs walk through it: a nightly job on cron, 30 minutes' grace. */
-const filledForm = () => {
-	const entered = FormUpdate.init({ _tag: "AlertsUptimeNew", search: { kind: "heartbeat" } }, CONTEXT).model
-	return fold(
-		entered,
-		[
-			FormMessage.Message.CompletedFetchSession({ orgId: ORG, grants: GRANTS }),
-			FormMessage.Message.CompletedFetchServices({ services: ["billing", "checkout", "search"] }),
-			FormMessage.Message.CompletedReadTimeZones({
-				zones: ["UTC", "America/New_York", "Europe/Berlin", "Asia/Tokyo"],
-			}),
-			FormMessage.Message.UpdatedDestinations({ orgId: ORG, rows: [destinationRow()] }),
-			FormMessage.Message.ChangedText({ field: "name", value: "nightly-billing-export" }),
-			FormMessage.Message.ChangedScheduleMode({ mode: "cron" }),
-			FormMessage.Message.ChangedText({ field: "cronExpression", value: "0 2 * * *" }),
-			FormMessage.Message.ChangedText({ field: "cronTimezone", value: "UTC" }),
-			FormMessage.Message.ChangedText({ field: "graceValue", value: "30" }),
-			FormMessage.Message.ChangedGraceUnit({ unit: "minutes" }),
-		],
-		(model, message) => FormUpdate.update(model, message, CONTEXT),
-	)
-}
-
 const openedMonitor = () => {
 	const entered = MonitorUpdate.init(
 		{ _tag: "AlertsUptimeMonitor", monitorId: publicId(MONITOR.id), search: {} },
@@ -152,25 +111,14 @@ const openedMonitor = () => {
 	)
 }
 
-export const init = (flags: Flags): Return => ({
-	model: { state: flags.state, form: filledForm(), monitor: openedMonitor() },
-})
+export const init = (_flags: Flags): Return => ({ model: { monitor: openedMonitor() } })
 
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
-		GotFormMessage: ({ message: child }) => {
-			const next = FormUpdate.update(model.form, child, CONTEXT)
-			return {
-				model: { ...model, form: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotFormMessage({ message: inner }),
-				),
-			}
-		},
 		GotMonitorMessage: ({ message: child }) => {
 			const next = MonitorUpdate.update(model.monitor, child, CONTEXT)
 			return {
-				model: { ...model, monitor: next.model },
+				model: { monitor: next.model },
 				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
 					Message.GotMonitorMessage({ message: inner }),
 				),
@@ -178,22 +126,13 @@ export const update = (model: Model, message: Message): Return =>
 		},
 	})
 
-export const breadcrumbs = (model: Model) =>
-	model.state === "form" ? [{ label: "Alerts" }, { label: "Uptime" }] : breadcrumbsOf()
+export const breadcrumbs = () => breadcrumbsOf()
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	model.state === "form"
-		? h.submodel({
-				slotId: "lab-heartbeat-form",
-				model: model.form,
-				view: formView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: FormMessage.Message) => Message.GotFormMessage({ message }),
-			})
-		: h.submodel({
-				slotId: "lab-heartbeat-monitor",
-				model: model.monitor,
-				view: monitorView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: MonitorMessage.Message) => Message.GotMonitorMessage({ message }),
-			})
+	h.submodel({
+		slotId: "lab-heartbeat-monitor",
+		model: model.monitor,
+		view: monitorView,
+		viewInputs: { context: CONTEXT },
+		toParentMessage: (message: MonitorMessage.Message) => Message.GotMonitorMessage({ message }),
+	})

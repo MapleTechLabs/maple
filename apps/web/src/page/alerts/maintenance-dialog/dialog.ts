@@ -34,7 +34,7 @@ import {
 } from "../shared/matcher-fields"
 import { SaveRequest, saveMaintenanceWindow, WEEKDAYS } from "../shared/maintenance-windows"
 import { msIso } from "../../kit/alert-time"
-import { localInputOf } from "../schedule-form/form"
+import { localInputOf } from "../shared/schedule-draft"
 import { parseLocalDateTime } from "../silence-dialog/dialog"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
