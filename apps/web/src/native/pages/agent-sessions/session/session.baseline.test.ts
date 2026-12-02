@@ -2,7 +2,8 @@
 import { OrgId } from "@maple/domain"
 import { foldkitHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Option, Result, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
 import type { PageContext } from "../../../../page/contract"
 import { parseMarkdownTexts } from "../../../../page/kit/message-response"
 import { Message } from "../../../../page/agent-sessions/session/message"
@@ -12,6 +13,14 @@ import { view } from "../../../../page/agent-sessions/session/view"
 import { sessionScores } from "../../../../page/agent-sessions/session/view-checks"
 import { sessionData } from "../../../../page/agent-sessions/session/derive"
 import { sessionHeader } from "../../../../page/agent-sessions/session/view-header"
+import { transcript } from "../../../../page/agent-sessions/session/view-transcript"
+import {
+	textHash,
+	transcriptRows as foldkitRows,
+} from "../../../../page/agent-sessions/session/transcript-rows"
+import { Record as Rec } from "effect"
+import { allRowsWindow, openKeysOf, ROWS_STATES } from "./transcript-states"
+import { transcriptMarkdown } from "./transcript-rows"
 import { detectAnswer } from "../list/states"
 import {
 	failure,
@@ -126,6 +135,9 @@ export const sessionFoldkitModel = async (answers: SessionAnswers): Promise<Mode
 	return settle(entered.model, replies, answers)
 }
 
+// Highlighted code is drawn once the highlighter loaded, so no state depends on load timing.
+beforeAll(() => Effect.runPromise(awaitHighlighter))
+
 describe("agent session baselines", () => {
 	it.each(SESSION_STATES)("draws %s", async (name, answers) => {
 		const model = await sessionFoldkitModel(answers)
@@ -150,5 +162,26 @@ describe("agent session header baseline", () => {
 			sessionHeader(h, model, sessionData(model).summary, "UTC"),
 		)
 		await expect(html).toMatchFileSnapshot("__parity__/header.html")
+	})
+})
+
+describe("agent session transcript rows baselines", () => {
+	it.each(ROWS_STATES)("draws %s", async (name, state) => {
+		const settled = await sessionFoldkitModel({ spans: "findings", search: { view: "transcript" } })
+		const options = { ...settled.options, showPayloads: state.showPayloads }
+		const base = { ...settled, options }
+		const rows = foldkitRows(base, sessionData(base))
+		const openRows = openKeysOf(rows, state)
+		const parsed = await Effect.runPromise(parseMarkdownTexts(transcriptMarkdown(openRows, rows)))
+		const model: Model = {
+			...base,
+			openRows,
+			transcriptWindow: allRowsWindow(rows),
+			markdown: Rec.fromEntries(
+				Arr.map(parsed, ({ text, document }) => [textHash(text), { document }]),
+			),
+		}
+		const html = await foldkitHtml<Message>((h) => transcript(h, model, sessionData(model), "UTC"))
+		await expect(html).toMatchFileSnapshot(`__parity__/${name}.html`)
 	})
 })

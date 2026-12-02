@@ -61,7 +61,7 @@ export type RowOptions = Readonly<{
 }>
 
 /** Indent lanes, the speaker slot (unless `flush`), and the body. */
-export const Row = (h: H, options: RowOptions, children: View.Children<Msg>) => {
+export const Row = (h: H, options: RowOptions, children: View.Children<Msg, never>) => {
 	const isHang = options.isHang ?? false
 	const isFlush = options.isFlush ?? false
 	return h.div
@@ -77,7 +77,7 @@ export const Row = (h: H, options: RowOptions, children: View.Children<Msg>) => 
 }
 
 /** A dashed aside with a question mark. */
-export const InlineNote = (h: H, children: View.Children<Msg>, className?: string) =>
+export const InlineNote = (h: H, children: View.Children<Msg, never>, className?: string) =>
 	h.div
 		.class(
 			cn(

@@ -2,8 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML is held to the baseline the Foldkit page drew (`__parity__/<state>.html`).
 import { componentHtml } from "@maple/views/parity/render"
-import { Array as Arr, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { Array as Arr, Effect, String as Str } from "effect"
+import { beforeAll, describe, expect, it } from "vitest"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { agentFixtureContext } from "../fixtures"
 import { sessionFixtureLayer } from "./fixture-answers"
 import { makeSessionPage } from "./SessionPage"
@@ -35,6 +36,9 @@ const withEntryMarker = Str.replace(
 	/(data-open="" data-slot="dialog-(?:backdrop|viewport|popup)")/g,
 	'$1 data-starting-style=""',
 )
+
+// Highlighted code is drawn once the highlighter loaded, so no state depends on load timing.
+beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 describe("agent session parity", () => {
 	it.each(Arr.filter(SESSION_STATES, ([name]) => HELD.has(name)))("draws %s", async (name, answers) => {

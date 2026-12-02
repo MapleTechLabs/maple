@@ -154,7 +154,7 @@ export const LaneClose = (
 		],
 	)
 
-const ParallelRule = (h: H, label: string, range: View.Children<Msg>) =>
+const ParallelRule = (h: H, label: string, range: View.Children<Msg, never>) =>
 	HStack(h, { gap: "2", align: "center", className: "py-1.5 text-muted-foreground" }).children(
 		Icon(h, "BranchForkIcon", { size: 12, className: "shrink-0" }),
 		TruncatedText(h, { text: label, className: typographyClass({ size: "xs", weight: "medium" }) }),

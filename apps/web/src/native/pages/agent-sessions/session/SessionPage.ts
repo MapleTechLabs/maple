@@ -422,47 +422,49 @@ const isInteractiveTarget = (target: unknown): boolean =>
 	target instanceof HTMLElement &&
 	target.closest("button, a, [role='button'], [role='menuitem'], [role='option']") !== null
 
+/** The page's Model on entry, from the link's search. */
+export const initialSessionModel = (search: Search): SessionModel => ({
+	query: search.tool ?? "",
+	options: {
+		agentSpansOnly: true,
+		collapseIdle: true,
+		mergeRepeats: false,
+		showThinking: true,
+		showPayloads: false,
+	},
+	isDisplayOpen: false,
+	collapsedTurns: [],
+	openRows: [],
+	checksChoice: { passed: null, skipped: null },
+	ledgerOpen: null,
+	revealedSpanId: null,
+	copy: { status: "idle", generation: 0 },
+	more: { key: "", firstCursor: null, requests: [], status: "loading" },
+	scoresAttempt: 0,
+	stamped: null,
+	clampedBodies: [],
+	payloadCopy: { key: null, status: "idle", generation: 0 },
+	codeCopy: { code: null, generation: 0 },
+	spanTab: null,
+	spanPanel: freshSpanPanel(search.span ?? null),
+	flowCanvas: Canvas.init({ minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, fitOnInit: Option.none() }),
+	isFlowRelaid: false,
+	lists: listsOf(
+		{
+			view: "",
+			waterfallWindow: emptyWindow,
+			transcriptWindow: emptyWindow,
+			focusedSpanId: null,
+			scroll: null,
+			landed: false,
+		},
+		viewOf(search.view),
+	),
+})
+
 export const makeSessionPage = () =>
 	SessionDef.make({
-		init: ($) =>
-			$.set({
-				query: $.props.search.tool ?? "",
-				options: {
-					agentSpansOnly: true,
-					collapseIdle: true,
-					mergeRepeats: false,
-					showThinking: true,
-					showPayloads: false,
-				},
-				isDisplayOpen: false,
-				collapsedTurns: [],
-				openRows: [],
-				checksChoice: { passed: null, skipped: null },
-				ledgerOpen: null,
-				revealedSpanId: null,
-				copy: { status: "idle", generation: 0 },
-				more: { key: "", firstCursor: null, requests: [], status: "loading" },
-				scoresAttempt: 0,
-				stamped: null,
-				clampedBodies: [],
-				payloadCopy: { key: null, status: "idle", generation: 0 },
-				codeCopy: { code: null, generation: 0 },
-				spanTab: null,
-				spanPanel: freshSpanPanel($.props.search.span ?? null),
-				flowCanvas: Canvas.init({ minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, fitOnInit: Option.none() }),
-				isFlowRelaid: false,
-				lists: listsOf(
-					{
-						view: "",
-						waterfallWindow: emptyWindow,
-						transcriptWindow: emptyWindow,
-						focusedSpanId: null,
-						scroll: null,
-						landed: false,
-					},
-					viewOf($.props.search.view),
-				),
-			}),
+		init: ($) => $.set(initialSessionModel($.props.search)),
 		update: {
 			LandedFirstPage: ($, { nextCursor }) => {
 				const key = readKeyOf(argsOf($.props))
