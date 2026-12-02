@@ -174,10 +174,10 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/incident-actions",
-		title: "Incident actions",
+		path: "/lab/alert-rule",
+		title: "Alert rule",
 		description:
-			"A rule's History tab with time to acknowledge; the incident page itself is `/lab/incident`.",
+			"The alert rule page (Effect UI) inside the real shell: healthy, firing, held, disabled, grouped, a raw SQL rule's query time, the checks panel paged and filtered, a rail bucket, silenced, locked for an analyst, the History tab with times to acknowledge, and an anomaly rule (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -257,7 +257,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/anomaly-alerts",
 		title: "Anomaly alerts",
 		description:
-			"Anomaly rules in the rule editor (scoped and the protected default), an anomaly rule's incident with the detector's evidence, the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
+			"Anomaly rules in the rule editor (scoped and the protected default), an anomaly rule's incident with the detector's evidence (the rule page is `/lab/alert-rule?item=anomaly`), the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
 		kind: "lab",
 		session: "none",
 	},

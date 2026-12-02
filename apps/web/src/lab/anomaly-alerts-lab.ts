@@ -6,8 +6,7 @@ import { Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as 
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import { AlertDestinationId, AlertRuleId } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { AlertDestinationId } from "@maple/domain/http"
 import * as Menu from "@maple/views/ui/menu"
 import * as DestinationDialog from "../page/alerts/destination/dialog"
 import { menuIdOf } from "../page/alerts/editor/dest-steps"
@@ -27,10 +26,6 @@ import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { nativeLabPage } from "../native/lab"
 import { AlertFiringHero, heroSummaryOf } from "../native/pages/overview/Hero"
-import * as RuleMessage from "../page/alerts/rule/message"
-import * as RuleModel from "../page/alerts/rule/model"
-import * as RuleUpdate from "../page/alerts/rule/update"
-import { breadcrumbsOf as ruleCrumbs, view as ruleView } from "../page/alerts/rule/view"
 import {
 	anomalyIncidentRow,
 	defaultAnomalyRuleRow,
@@ -53,8 +48,9 @@ import { labGrants, LabRole, readLabRole } from "./viewer-role"
 
 // `/lab/anomaly-alerts`: anomalies paging through alert rules, over fixtures. `?state=` picks one:
 // editor-new, editor-blank, editor-scoped, editor-default, editor-critical-destination,
-// hub-anomalies, hub-anomalies-resolved, hub-anomalies-empty, hub-rules, rule-anomaly, overview-banner.
-// `?role=member|analyst` reads the hub as that viewer. An anomaly rule's incident is in `/lab/incident`.
+// hub-anomalies, hub-anomalies-resolved, hub-anomalies-empty, hub-rules, overview-banner.
+// `?role=member|analyst` reads the hub as that viewer. An anomaly rule's incident is in `/lab/incident`,
+// its rule page in `/lab/alert-rule?item=anomaly`.
 
 export const LabState = Schema.Literals([
 	"editor-new",
@@ -66,7 +62,6 @@ export const LabState = Schema.Literals([
 	"hub-anomalies-resolved",
 	"hub-anomalies-empty",
 	"hub-rules",
-	"rule-anomaly",
 	"overview-banner",
 ])
 export type LabState = typeof LabState.Type
@@ -86,14 +81,12 @@ export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
 	editor: EditorModel.Model,
-	rule: RuleModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
 	GotEditorMessage: { message: EditorMessage.Message },
-	GotRuleMessage: { message: RuleMessage.Message },
 })
 export type Message = typeof Message.Type
 
@@ -248,37 +241,6 @@ const editorFor = (state: LabState) =>
 
 const PAGER_ID = Schema.decodeSync(AlertDestinationId)("0199a001-0000-7000-8000-000000000009")
 
-/** The scoped anomaly rule's page, with its anomalies in the window. */
-const ruleFor = () => {
-	const rule = scopedAnomalyRuleRow()
-	const entered = RuleUpdate.init(
-		{ _tag: "AlertRule", ruleId: Schema.decodeSync(AlertRuleId)(rule.id), search: {} },
-		CONTEXT,
-	).model
-	return fold(
-		entered,
-		[
-			RuleMessage.Message.CompletedResolveWindow({
-				window: {
-					startTime: formatWarehouseDateTime(NOW - 24 * 3_600_000),
-					endTime: formatWarehouseDateTime(NOW),
-				},
-				nowMs: NOW,
-				mode: "Load",
-			}),
-			RuleMessage.Message.ReadDiagnosisClock({ nowMs: NOW }),
-			RuleMessage.Message.UpdatedRules({ orgId: ORG, rows: RULES }),
-			RuleMessage.Message.UpdatedRuleStates({
-				orgId: ORG,
-				rows: [stateRow(8, { group_key: "__total__", last_value: 2 })],
-			}),
-			RuleMessage.Message.UpdatedIncidents({ orgId: ORG, rows: [...OPEN, ...RESOLVED] }),
-			RuleMessage.Message.UpdatedDestinations({ orgId: ORG, rows: [destinationRow()] }),
-		],
-		(model, message) => RuleUpdate.update(model, message, CONTEXT),
-	)
-}
-
 const isEditor = Str.startsWith("editor")
 
 export const init = (flags: Flags): Return => ({
@@ -286,7 +248,6 @@ export const init = (flags: Flags): Return => ({
 		state: flags.state,
 		hub: hubFor(flags.state, flags.role),
 		editor: editorFor(flags.state),
-		rule: ruleFor(),
 	},
 	commands: [],
 })
@@ -311,23 +272,10 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotRuleMessage: ({ message: child }) => {
-			const next = RuleUpdate.update(model.rule, child, CONTEXT)
-			return {
-				model: { ...model, rule: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotRuleMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
 export const breadcrumbs = (model: Model) =>
-	model.state === "rule-anomaly"
-		? ruleCrumbs(model.rule)
-		: isEditor(model.state)
-			? editorCrumbs(model.editor)
-			: hubBreadcrumbs(model.hub)
+	isEditor(model.state) ? editorCrumbs(model.editor) : hubBreadcrumbs(model.hub)
 
 // Rule ids are real UUIDs so each name links to its rule page.
 const RULE_IDS = {
@@ -406,27 +354,19 @@ const overviewBanners = nativeLabPage("overview-banners", OverviewBanners, {})
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 	model.state === "overview-banner"
 		? overviewBanners(h)
-		: model.state === "rule-anomaly"
+		: isEditor(model.state)
 			? h.submodel({
-					slotId: "lab-anomaly-rule",
-					model: model.rule,
-					view: ruleView,
+					slotId: "lab-anomaly-editor",
+					model: model.editor,
+					view: editorView,
 					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: RuleMessage.Message) => Message.GotRuleMessage({ message }),
+					toParentMessage: (message: EditorMessage.Message) =>
+						Message.GotEditorMessage({ message }),
 				})
-			: isEditor(model.state)
-				? h.submodel({
-						slotId: "lab-anomaly-editor",
-						model: model.editor,
-						view: editorView,
-						viewInputs: { context: CONTEXT },
-						toParentMessage: (message: EditorMessage.Message) =>
-							Message.GotEditorMessage({ message }),
-					})
-				: h.submodel({
-						slotId: "lab-anomaly-hub",
-						model: model.hub,
-						view: hubView,
-						viewInputs: { context: CONTEXT },
-						toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
-					})
+			: h.submodel({
+					slotId: "lab-anomaly-hub",
+					model: model.hub,
+					view: hubView,
+					viewInputs: { context: CONTEXT },
+					toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
+				})
