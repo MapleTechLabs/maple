@@ -1,4 +1,5 @@
 import { BillingBalance, BillingCustomer, BillingSubscription } from "@maple/domain/http"
+import { Record as Rec } from "effect"
 
 // Customers for every billing banner the shell draws, shared by the Foldkit baselines, the native
 // port's parity test and its Story tests.
@@ -15,19 +16,16 @@ const balance = (usage: number, granted = 100) =>
 		overageAllowed: false,
 	})
 
-const onTrial = (daysLeft: number, usage: { logs: number; traces?: number }) =>
+const onTrial = (daysLeft: number, balances: Readonly<Record<string, number>>) =>
 	new BillingCustomer({
 		id: "org_1",
 		subscriptions: [
 			new BillingSubscription({ planId: "trial", status: "active", trialEndsAt: NOW + daysLeft * DAY }),
 		],
-		balances: {
-			logs: balance(usage.logs),
-			...(usage.traces === undefined ? {} : { traces: balance(usage.traces) }),
-		},
+		balances: Rec.map(balances, (usage) => balance(usage)),
 	})
 
-const onStartup = (logsUsage: number, extra: { pastDue?: boolean } = {}) =>
+const onStartup = (logsUsage: number, pastDue = false) =>
 	new BillingCustomer({
 		id: "org_1",
 		subscriptions: [
@@ -35,7 +33,7 @@ const onStartup = (logsUsage: number, extra: { pastDue?: boolean } = {}) =>
 				planId: "startup",
 				status: "active",
 				plan: { name: "Startup" },
-				...(extra.pastDue === true ? { pastDue: true } : {}),
+				pastDue,
 			}),
 		],
 		balances: { logs: balance(logsUsage) },
@@ -71,7 +69,7 @@ export const BANNER_STATES: ReadonlyArray<BannerState> = [
 		}),
 		isQuotaApproachingDismissed: false,
 	},
-	{ name: "past-due", customer: onStartup(10, { pastDue: true }), isQuotaApproachingDismissed: false },
+	{ name: "past-due", customer: onStartup(10, true), isQuotaApproachingDismissed: false },
 	{ name: "quota-approaching", customer: onStartup(85), isQuotaApproachingDismissed: false },
 	{ name: "quota-approaching-dismissed", customer: onStartup(85), isQuotaApproachingDismissed: true },
 	{ name: "quota-over", customer: onStartup(100), isQuotaApproachingDismissed: false },
