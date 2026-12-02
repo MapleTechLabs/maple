@@ -32,6 +32,13 @@ import { ConnectInstructions } from "../../../kit/GuidedSetup"
 import { QuickStartMessage } from "./messages"
 import type { ConnectData, ConnectKeys as ConnectKeysSchema } from "./model"
 import { STEP_BODY_CLASS, StepFooter } from "./Shell"
+import {
+	GOOD_TEXT_CLASS,
+	PreviewHeadline,
+	StepFooterHint,
+	StepLede,
+	statusTextClass,
+} from "../../../kit/OnboardingParts"
 
 type H = Html.H<QuickStartMessage>
 
@@ -74,7 +81,7 @@ const ProviderRow = <R>(h: H, inputs: ConnectInputs<R>, platform: StackPlatform)
 						gap: "1.5",
 						align: "center",
 						as: "span",
-						className: "text-sm text-severity-info",
+						className: GOOD_TEXT_CLASS,
 					}).children(Icon(h, "CircleCheckIcon", { size: 14 }), "Connected"),
 					inputs.resumable.includes(platform) &&
 						Button(h, { variant: "ghost", size: "sm" }, ["Show token"])
@@ -193,11 +200,9 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 	return h.div.class(STEP_BODY_CLASS).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Connect your stack"),
-			h.p
-				.class("text-title leading-relaxed text-muted-foreground")
-				.children(
-					"Add a few lines to your app, or hand one prompt to your coding agent. Every request then shows up in Maple.",
-				),
+			StepLede(h).children(
+				"Add a few lines to your app, or hand one prompt to your coding agent. Every request then shows up in Maple.",
+			),
 		),
 		ComputerNote(h, inputs.setupLink),
 		platforms.length > 0 &&
@@ -232,9 +237,7 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 		StepFooter(
 			h,
 			[
-				h.span
-					.class("hidden text-sm text-muted-foreground sm:inline")
-					.children("We keep listening while you move on."),
+				StepFooterHint(h).children("We keep listening while you move on."),
 				Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
 					"click",
 					QuickStartMessage.ClickedContinue({ step: "connect" }),
@@ -255,7 +258,7 @@ export const SIGNALS: ReadonlyArray<
 ]
 
 const StatusText = (h: H, isGood: boolean, text: string) =>
-	h.span.class(isGood ? "text-xs text-severity-info" : "text-xs text-muted-foreground").children(text)
+	h.span.class(statusTextClass(isGood)).children(text)
 
 /** What has reached Maple so far, re-read every few seconds while the step shows. */
 export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, state: QuickStartState) => {
@@ -270,13 +273,11 @@ export const ConnectPreview = (h: H, orgName: string, connect: ConnectData, stat
 			HStack(h, { gap: "3", align: "end", justify: "between" }).children(
 				VStack(h, { gap: "1" }).children(
 					Eyebrow(h, { variant: "label" }, [`Arriving in ${orgName}`]),
-					h.span
-						.class("font-display text-xl font-semibold")
-						.children(
-							arriving === 0
-								? "Waiting for your first data"
-								: `${arriving} of ${rows.length} signals arriving`,
-						),
+					PreviewHeadline(h).children(
+						arriving === 0
+							? "Waiting for your first data"
+							: `${arriving} of ${rows.length} signals arriving`,
+					),
 				),
 				Badge(h, { variant: "meta", size: "dense", className: "gap-1.5 px-2" }).children(
 					StatusDot(h, { tone: "ok" }),

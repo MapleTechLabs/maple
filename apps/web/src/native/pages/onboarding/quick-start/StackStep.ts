@@ -27,6 +27,7 @@ import type { QuickStartState } from "../../../../page/onboarding/quick-start-st
 import { PixelGlyph, type PixelGlyphName } from "../../../kit/OptionCard"
 import { QuickStartMessage } from "./messages"
 import { STEP_BODY_CLASS, StepFooter } from "./Shell"
+import { PreviewHeadline, StepFooterHint, StepLede } from "../../../kit/OnboardingParts"
 
 type H = Html.H<QuickStartMessage>
 
@@ -130,24 +131,16 @@ export const StackStep = (h: H, state: QuickStartState, query: string, hasPlan: 
 		.children(
 			VStack(h, { gap: "2.5" }).children(
 				Heading(h, { level: 1, variant: "display" }).children("What are you running?"),
-				h.p
-					.class("text-title leading-relaxed text-muted-foreground")
-					.children(
-						"Pick everything that applies. We set up just those, and you can add more later.",
-					),
+				StepLede(h).children(
+					"Pick everything that applies. We set up just those, and you can add more later.",
+				),
 			),
 			LanguageGroup(h, state, query),
 			PlatformGroup(h, state),
 			StepFooter(
 				h,
 				[
-					...(picked === 0
-						? [
-								h.span
-									.class("hidden text-sm text-muted-foreground sm:inline")
-									.children("Not sure yet? You can skip this."),
-							]
-						: []),
+					...(picked === 0 ? [StepFooterHint(h).children("Not sure yet? You can skip this.")] : []),
 					Button(h, { size: "lg", variant: picked === 0 ? "outline" : "default" }, [
 						picked === 0 ? "Skip for now" : "Continue",
 						Icon(h, "ArrowRightIcon", { size: 16 }),
@@ -208,11 +201,9 @@ export const StackPreview = (h: H, orgName: string, state: QuickStartState) => {
 	return VStack(h, { gap: "4" }).children(
 		VStack(h, { gap: "1" }).children(
 			Eyebrow(h, { variant: "label" }, [`What ${orgName} gets`]),
-			h.span
-				.class("font-display text-xl font-semibold")
-				.children(
-					surfaces.length === 0 ? "Nothing picked yet" : `${surfaces.length} places light up`,
-				),
+			PreviewHeadline(h).children(
+				surfaces.length === 0 ? "Nothing picked yet" : `${surfaces.length} places light up`,
+			),
 		),
 		surfaces.length === 0
 			? h.p

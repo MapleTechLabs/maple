@@ -31,6 +31,7 @@ import { SIGNALS } from "./ConnectStep"
 import { QuickStartMessage } from "./messages"
 import type { ConnectData } from "./model"
 import { BackButton } from "./Shell"
+import { GOOD_TEXT_CLASS, StartCardTitle } from "../../../kit/OnboardingParts"
 
 type H = Html.H<QuickStartMessage>
 
@@ -121,7 +122,7 @@ const Headline = (h: H, isLive: boolean, orgName: string) =>
 			hiddenClassName: "translate-y-1.5",
 			className: "flex flex-col items-center gap-3",
 			children: [
-				h.p.class("text-sm text-severity-info").children("Data is flowing"),
+				h.p.class(GOOD_TEXT_CLASS).children("Data is flowing"),
 				Heading(h, { level: 1, variant: "display" }).children(`${orgName} is live`),
 			],
 		},
@@ -146,7 +147,7 @@ const StartCardLink = (h: H, card: StartCard) =>
 		}).children(
 			PixelGlyph(h, card.glyph, false),
 			VStack(h, { gap: "1", as: "span" }).children(
-				h.span.class("text-title font-medium").children(card.title),
+				StartCardTitle(h).children(card.title),
 				h.span.class("text-ui leading-relaxed text-muted-foreground").children(card.finding),
 			),
 			HStack(h, {

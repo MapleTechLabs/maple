@@ -37,6 +37,7 @@ import {
 	WaitCopyStatus,
 	WritePrompt,
 } from "./agent-messages"
+import { PROMPT_TEXT_CLASS } from "../../../kit/OnboardingParts"
 
 const STAGE_LABELS = {
 	connect_agent: "Connect agent",
@@ -133,7 +134,7 @@ const CopyFallback = <M>(h: Html.H<M>, options: AgentPromptOptions<M>) => {
 					Textarea(h, {
 						id: `agent-prompt-${options.surface}`,
 						className: REPLAY_BLOCK_CLASS,
-						controlClassName: "font-mono text-xs",
+						controlClassName: PROMPT_TEXT_CLASS,
 					})
 						.attrs({ readonly: "", rows: "5", "aria-label": "Setup prompt" })
 						.value(model.copiedPrompt),

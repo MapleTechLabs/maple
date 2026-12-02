@@ -23,6 +23,7 @@ import { AppRoute } from "../../../../route/app-route"
 import { hrefOf } from "../../../../route/routers"
 import { QuickStartMessage } from "./messages"
 import { STEP_BODY_CLASS } from "./Shell"
+import { PreviewHeadline, PreviewLabel, STEP_FOOTER_LAYOUT, StepLede } from "../../../kit/OnboardingParts"
 
 type H = Html.H<QuickStartMessage>
 
@@ -156,9 +157,7 @@ export const TeamStep = (h: H, team: Team, orgName: string) => {
 	return h.div.class(STEP_BODY_CLASS).children(
 		VStack(h, { gap: "2.5" }).children(
 			Heading(h, { level: 1, variant: "display" }).children("Bring in your team and tools"),
-			h.p
-				.class("text-title leading-relaxed text-muted-foreground")
-				.children("Maple shows up where you already work. Every one of these is optional."),
+			StepLede(h).children("Maple shows up where you already work. Every one of these is optional."),
 		),
 		// Wrapped, so the column's side padding lands outside the list's border, not inside it.
 		h.div.children(
@@ -172,7 +171,7 @@ export const TeamStep = (h: H, team: Team, orgName: string) => {
 		ActionBar(h, {
 			label: "Step actions",
 			as: "footer",
-			className: "mx-6 mb-4 sm:mx-12 lg:mx-16",
+			className: STEP_FOOTER_LAYOUT,
 			leading: [
 				Button(h, { variant: "ghost", isDisabled: isBusy }, [Icon(h, "ArrowLeftIcon"), "Back"]).on(
 					"click",
@@ -218,7 +217,7 @@ export const TeamPreview = (h: H) =>
 	VStack(h, { className: "gap-3.5" }).children(
 		VStack(h, { gap: "1", className: "mb-1" }).children(
 			Eyebrow(h, { variant: "label" }, ["Where Maple shows up"]),
-			h.span.class("font-display text-xl font-semibold").children("Right where the work happens"),
+			PreviewHeadline(h).children("Right where the work happens"),
 		),
 		...Arr.map(SURFACES, (surface) =>
 			VStack(h, {
@@ -230,7 +229,7 @@ export const TeamPreview = (h: H) =>
 					align: "center",
 					className: typographyClass({ size: "xs", tone: "muted" }),
 				}).children(Icon(h, surface.icon, { size: 14 }), surface.where),
-				h.span.class("text-ui font-medium").children(surface.title),
+				PreviewLabel(h).children(surface.title),
 				Typography(h, { size: "xs", tone: "muted", className: "leading-snug" }).children(
 					surface.body,
 				),

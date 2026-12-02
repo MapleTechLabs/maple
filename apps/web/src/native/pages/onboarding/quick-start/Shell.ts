@@ -16,7 +16,12 @@ import { Layer } from "@maple/views/kit/Layer"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr } from "effect"
 import type { QuickStartState, StepId } from "../../../../page/onboarding/quick-start-state"
-import { DitherBackdrop } from "../../../kit/OnboardingParts"
+import {
+	DitherBackdrop,
+	HEADER_BAND_CLASS,
+	OnboardingBrand,
+	STEP_FOOTER_LAYOUT,
+} from "../../../kit/OnboardingParts"
 import { QuickStartMessage } from "./messages"
 
 type H = Html.H<QuickStartMessage>
@@ -24,9 +29,6 @@ type H = Html.H<QuickStartMessage>
 /** A step's column: side padding on everything but its footer, which pads itself. */
 export const STEP_BODY_CLASS =
 	"flex flex-1 flex-col gap-7 pt-4 [&>:not(:last-child)]:px-6 sm:[&>:not(:last-child)]:px-12 lg:[&>:not(:last-child)]:px-16"
-
-/** The step's footer lines up with the padded body above it. */
-const STEP_FOOTER_LAYOUT = "mx-6 mb-4 sm:mx-12 lg:mx-16"
 
 /** A fade out of blur as each step mounts (`theme.css`); keyed, so a new step plays it again. */
 const ENTER_CLASS = "onboarding-enter"
@@ -120,12 +122,9 @@ const Header = (h: H, options: ShellOptions) =>
 		align: "center",
 		justify: "between",
 		as: "header",
-		className: "shrink-0 px-6 py-5 sm:px-12 lg:px-16",
+		className: HEADER_BAND_CLASS,
 	}).children(
-		HStack(h, { gap: "2" }).children(
-			Icon(h, "MapleMark", { size: 20, className: "text-brand-maple" }).attr("aria-hidden", "true"),
-			h.span.class("font-display text-lg font-semibold tracking-tight").children("maple"),
-		),
+		OnboardingBrand(h, false),
 		HStack(h, { gap: "3" }).children(
 			Trail(h, trailOf(options.state, options.trail, options.step)),
 			options.account,
