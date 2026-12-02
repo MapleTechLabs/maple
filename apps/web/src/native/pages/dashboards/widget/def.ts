@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The widget editor's props, Model, queries and what the view and update read from them. */
-import { DashboardId, TimeRangeSchema } from "@maple/domain/http"
+import { DashboardId, DashboardVariableSchema, TimeRangeSchema } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Schema } from "effect"
@@ -14,7 +14,13 @@ import { RawSqlState } from "../../../../page/dashboards/widget/raw-sql"
 import { DashboardWidgetSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { LiveWidgetBoard } from "../../../queries/dashboard-widget"
+import {
+	LiveWidgetBoard,
+	ReadWidgetMetricKeys,
+	ReadWidgetVariableOptions,
+} from "../../../queries/dashboard-widget"
+import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
+import { autocompleteWindowOf, pickedMetricsOf, readsMetrics, variableRequestsOf } from "./data"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { WidgetEditorMessage } from "./messages"
 
@@ -45,6 +51,12 @@ export const WidgetEditorModel = Schema.Struct({
 	nowMs: Schema.NullOr(Schema.Number),
 	/** The preview pane's quantized width; `null` until measured. */
 	previewWidth: Schema.NullOr(Schema.Number),
+	/** The board's variables, as last read: the preview reads each at the editor's selection. */
+	variables: Schema.Array(DashboardVariableSchema),
+	/** What the metric picker searched for. */
+	metricSearch: Schema.String,
+	/** The where editor's lookups start once the query editor takes focus. */
+	isAutocompleteActive: Schema.Boolean,
 	isSaving: Schema.Boolean,
 	/** The unsaved-changes confirmation, and where the held navigation was going. */
 	isLeaveOpen: Schema.Boolean,
@@ -63,12 +75,15 @@ export const ENTRY_MODEL: WidgetEditorModel = {
 	timeRange: null,
 	nowMs: null,
 	previewWidth: null,
+	variables: [],
+	metricSearch: "",
+	isAutocompleteActive: false,
 	isSaving: false,
 	isLeaveOpen: false,
 	pendingLeaveUrl: null,
 }
 
-type Args = { readonly props: WidgetEditorProps }
+type Args = { readonly props: WidgetEditorProps; readonly model: WidgetEditorModel }
 
 export const WidgetEditorDef = Html.component({
 	name: "DashboardWidgetEditor",
@@ -83,6 +98,39 @@ export const WidgetEditorDef = Html.component({
 				AsyncResult.isSuccess(result)
 					? WidgetEditorMessage.ReceivedBoard({ document: result.value })
 					: undefined,
+		},
+		// The metric list, while a query reads metrics; its first answer fills any query with none.
+		metricOptions: {
+			query: ListMetricOptions,
+			args: ({ props, model }: Args) =>
+				readsMetrics(model.state)
+					? { orgId: props.context.orgId, search: model.metricSearch }
+					: undefined,
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? WidgetEditorMessage.ReceivedMetricOptions({ options: result.value.options })
+					: undefined,
+		},
+		metricKeys: {
+			query: ReadWidgetMetricKeys,
+			args: ({ props, model }: Args) => {
+				const metrics = pickedMetricsOf(model.state)
+				return metrics.length === 0 ? undefined : { orgId: props.context.orgId, metrics }
+			},
+		},
+		autocomplete: {
+			query: ReadAutocompleteLookups,
+			args: ({ props, model }: Args) => {
+				const window = autocompleteWindowOf(model, props.context.timeZone)
+				return window === null ? undefined : { orgId: props.context.orgId, window }
+			},
+		},
+		variableOptions: {
+			query: ReadWidgetVariableOptions,
+			args: ({ props, model }: Args) => {
+				const requests = variableRequestsOf(props, model)
+				return requests.length === 0 ? undefined : { requests }
+			},
 		},
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: WIDGET_CHART_TOKENS }) },
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },

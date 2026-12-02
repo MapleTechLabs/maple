@@ -1,13 +1,30 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** What the editor reads from its Model and the stored widget: dirtiness, Apply's gate, the preview widget. */
-import type { DashboardDocument } from "@maple/domain/http"
+import { type DashboardDocument, IsoDateTimeString, type TimeRange } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { codeUnitAt } from "@maple/strings"
 import { encodeJson } from "@maple/views/data/request-key"
 import { dataSourcePromql, dataSourceRawSql } from "@maple/widgets/dashboard"
-import { Array as Arr, Option, Schema, Struct } from "effect"
-import { toPanelType } from "../../../../page/dashboards/kit/chart-registry"
+import {
+	computeBucketSecondsForWidthRange,
+	formatBucketSecondsShort,
+	resolveTimeRangeWindow,
+} from "@maple/query-engine"
+import { AsyncData } from "foldkit"
+import { Array as Arr, Option, Record as Rec, Result, Schema, Struct } from "effect"
+import {
+	DEFAULT_WIDGET_WIDTH_PX,
+	maxDataPointsForWidth,
+	toPanelType,
+} from "../../../../page/dashboards/kit/chart-registry"
+import {
+	type OptionsSlots,
+	planOptionRequests,
+	planVariablesOf,
+} from "../../../../page/dashboards/kit/variables"
+import { planWidget, type WidgetFailure, type WidgetGate } from "../../../../page/dashboards/kit/widget-data"
+import { variableValuesFromSearch } from "../../../../route/dashboard-controls"
 import type { EditorState } from "../../../../page/dashboards/widget/editor-state"
 import {
 	buildDisplay,
@@ -31,6 +48,7 @@ import {
 } from "../../../../page/dashboards/widget/raw-sql"
 import { pickDashboardControlParams } from "../../../../route/dashboard-controls"
 import { AppRoute, hrefOf } from "../../../../route"
+import type { TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import type { SourceMode, WidgetEditorModel, WidgetEditorProps } from "./def"
 
 type Model = WidgetEditorModel
@@ -49,7 +67,7 @@ export const openedSourceOf = (widget: Widget): SourceMode =>
 
 /** The first answer seeds the editor once; later answers keep the edits (and the board keeps updating). */
 export const seededFrom = (model: Model, document: DashboardDocument, widget: Widget): Model => {
-	if (model.state !== null) return model
+	if (model.state !== null) return { ...model, variables: document.variables ?? [] }
 	const seeded = toInitialState(widget)
 	const mode = openedSourceOf(widget)
 	return {
@@ -62,6 +80,7 @@ export const seededFrom = (model: Model, document: DashboardDocument, widget: Wi
 		rawSql: initRawSql(widget),
 		promql: initPromql(widget),
 		timeRange: model.timeRange ?? document.timeRange,
+		variables: document.variables ?? [],
 	}
 }
 
@@ -210,4 +229,132 @@ export const previewWidgetOf = (model: Model, widget: Widget | null): Widget | n
 				: sourceDataSourceOf(widget, source, state),
 		display: source === null ? buildDisplay(widget, preview) : buildSqlDisplay(widget, state),
 	}
+}
+
+const decodeIso = Schema.decodeUnknownOption(IsoDateTimeString)
+
+/** A picker's pick as a board time range: a preset, or an absolute window; `null` when it reads neither. */
+export const timeRangeOfPatch = (patch: TimeSearchPatch): TimeRange | null => {
+	if (patch.timePreset !== undefined) return { type: "relative", value: patch.timePreset }
+	const bounds = Option.all({ startTime: decodeIso(patch.startTime), endTime: decodeIso(patch.endTime) })
+	return Option.match(bounds, {
+		onNone: () => null,
+		onSome: ({ startTime, endTime }): TimeRange => ({ type: "absolute", startTime, endTime }),
+	})
+}
+
+/** The metrics each query reads (one each), for the picker's keys. */
+export const pickedMetricsOf = (state: EditorState | null) =>
+	Arr.flatMap(state?.queries ?? [], (query) =>
+		query.dataSource === "metrics" && query.metricName !== ""
+			? [{ metricName: query.metricName, metricType: query.metricType }]
+			: [],
+	)
+
+export const readsMetrics = (state: EditorState | null): boolean =>
+	Arr.some(state?.queries ?? [], (query) => query.dataSource === "metrics")
+
+/** The preview's window: the editor's range, snapped, once the clock is read. */
+export const previewWindowOf = (model: Model, timeZone: string) =>
+	model.timeRange === null || model.nowMs === null
+		? null
+		: resolveTimeRangeWindow(model.timeRange, { snap: true, timeZone, nowMs: model.nowMs })
+
+/** The where editor's lookups' window: the preview's, once the editor took focus. */
+export const autocompleteWindowOf = (model: Model, timeZone: string) => {
+	if (!model.isAutocompleteActive) return null
+	const window = previewWindowOf(model, timeZone)
+	return window === null ? null : { startTime: window.startTime, endTime: window.endTime }
+}
+
+/** Every query variable's option list the preview needs over its window. */
+export const variableRequestsOf = (props: WidgetEditorProps, model: Model) =>
+	planOptionRequests(
+		props.context.orgId,
+		model.variables,
+		{},
+		previewWindowOf(model, props.context.timeZone),
+		"Load",
+	).requests
+
+type VariableAnswers = Readonly<
+	Record<string, Readonly<{ key: string; result: Result.Result<ReadonlyArray<string>, WidgetFailure> }>>
+>
+
+/** The answered option lists as the slots the shared variable planning reads; unanswered ones load. */
+const optionSlotsOf = (
+	props: WidgetEditorProps,
+	model: Model,
+	answers: VariableAnswers | null,
+): OptionsSlots =>
+	Rec.fromEntries(
+		Arr.map(variableRequestsOf(props, model), (request) => {
+			const answer = answers?.[request.name]
+			return [
+				request.name,
+				answer === undefined || answer.key !== request.key
+					? { key: request.key, data: AsyncData.Loading() }
+					: {
+							key: request.key,
+							data: Result.match(answer.result, {
+								onSuccess: (data) => AsyncData.Success({ data }),
+								onFailure: (error) => AsyncData.Failure({ error }),
+							}),
+						},
+			] as const
+		}),
+	)
+
+/** What the preview asks for: the widget's request and a stat's trend, over the preview's window. */
+export const previewGatesOf = (
+	props: WidgetEditorProps,
+	model: Model,
+	widget: Widget | null,
+	answers: VariableAnswers | null,
+): Readonly<{ gate: WidgetGate | null; sparkGate: WidgetGate | null }> => {
+	const window = previewWindowOf(model, props.context.timeZone)
+	if (widget === null || window === null) return { gate: null, sparkGate: null }
+	const variables = planVariablesOf(
+		props.context.orgId,
+		model.variables,
+		variableValuesFromSearch(props.search),
+		optionSlotsOf(props, model, answers),
+		window,
+	)
+	const panel = toPanelType(widget.visualization, widget.display.chartId)
+	const range = widget.timeRange === undefined ? undefined : { widgetTimeRange: widget.timeRange }
+	const gate = planWidget({
+		orgId: props.context.orgId,
+		dataSource: widget.dataSource,
+		window,
+		...range,
+		maxDataPoints: maxDataPointsForWidth(model.previewWidth ?? DEFAULT_WIDGET_WIDTH_PX, panel),
+		variables,
+	})
+	// The trend is asked for beside the stat; it does not read the stat's value.
+	const sparkline = widget.display.sparkline
+	const sparkGate =
+		panel === "stat" && sparkline?.enabled === true && sparkline.dataSource !== undefined
+			? planWidget({
+					orgId: props.context.orgId,
+					dataSource: sparkline.dataSource,
+					window,
+					...range,
+					variables,
+				})
+			: null
+	return { gate, sparkGate }
+}
+
+/** The interval placeholder's "Auto (2m)": the bucket the preview resolves to right now. */
+export const autoIntervalLabel = (model: Model, timeZone: string): string => {
+	const range = model.state?.timeRange ?? model.timeRange
+	if (range === null || model.nowMs === null || model.state === null) return "Auto"
+	const window = resolveTimeRangeWindow(range, { snap: true, timeZone, nowMs: model.nowMs })
+	if (window === null) return "Auto"
+	const panel = toPanelType(model.state.visualization, model.state.chartId)
+	const seconds = computeBucketSecondsForWidthRange(window.startTime, window.endTime, {
+		maxDataPoints: maxDataPointsForWidth(model.previewWidth ?? DEFAULT_WIDGET_WIDTH_PX, panel),
+	})
+	return `Auto (${formatBucketSecondsShort(seconds)})`
 }

@@ -2,11 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The widget editor's reads: the live board it edits, and one preview request's answer. */
 import { DashboardDocument } from "@maple/domain/http"
+import { DashboardVariableSchema } from "@maple/widgets/dashboard"
+import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { Query } from "@effect/ui"
-import { Effect, Option, Schema } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Schema } from "effect"
 import { documentStream } from "../../data/collections/document-stream"
+import { fetchVariableOptions } from "../../page/dashboards/kit/variables"
 import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../../page/dashboards/kit/widget-data"
+import { metricValueOf, readMetricKeys } from "../../page/kit/query-builder/metric-options"
+import { MetricKeysSchema } from "../../page/kit/query-builder/metrics-body"
+import { warehouseRead } from "./warehouse"
 
 /** The board's row, decoded, as it changes; `null` when the org has no such board. */
 export class LiveWidgetBoard extends Query.StreamService<LiveWidgetBoard>()("maple/LiveWidgetBoard", {
@@ -38,6 +44,82 @@ export class ReadWidgetPreview extends Query.Service<ReadWidgetPreview>()("maple
 						Effect.mapError(toWidgetFailure),
 						Effect.provideContext(context),
 					),
+		),
+	)
+}
+
+const MetricRef = Schema.Struct({
+	metricName: Schema.String,
+	metricType: Schema.Literals(QUERY_BUILDER_METRIC_TYPES),
+})
+
+/** Each picked metric's own keys (`name::type`), the "by" choices; a failed read is left out. */
+export class ReadWidgetMetricKeys extends Query.Service<ReadWidgetMetricKeys>()(
+	"maple/ReadWidgetMetricKeys",
+	{
+		args: { orgId: Schema.String, metrics: Schema.Array(MetricRef) },
+		success: Schema.Record(Schema.String, MetricKeysSchema),
+		staleTime: "5 minutes",
+	},
+) {
+	static readonly layer = this.toLayer(({ metrics }) =>
+		Effect.map(
+			Effect.forEach(
+				metrics,
+				(metric) =>
+					Effect.option(
+						Effect.map(
+							warehouseRead(readMetricKeys(metric)),
+							(keys) => [metricValueOf(metric), keys] as const,
+						),
+					),
+				{ concurrency: "unbounded" },
+			),
+			(entries) => Rec.fromEntries(Arr.getSomes(entries)),
+		),
+	)
+}
+
+const OptionsRequest = Schema.Struct({
+	name: Schema.String,
+	key: Schema.String,
+	variable: DashboardVariableSchema,
+	window: Schema.Struct({ startTime: Schema.String, endTime: Schema.String }),
+})
+
+/** The board's query variables' option lists over the preview's window, by name, each settled. */
+export class ReadWidgetVariableOptions extends Query.Service<ReadWidgetVariableOptions>()(
+	"maple/ReadWidgetVariableOptions",
+	{
+		args: { requests: Schema.Array(OptionsRequest) },
+		success: Schema.Record(
+			Schema.String,
+			Schema.Struct({
+				key: Schema.String,
+				result: Schema.Result(Schema.Array(Schema.String), WidgetFailure),
+			}),
+		),
+		staleTime: "1 minute",
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Effect.context<WarehouseServices>(),
+			(context) =>
+				({ requests }) =>
+					Effect.map(
+						Effect.forEach(
+							requests,
+							({ name, key, variable, window }) =>
+								fetchVariableOptions(variable, window).pipe(
+									Effect.mapError(toWidgetFailure),
+									Effect.result,
+									Effect.map((result) => [name, { key, result }] as const),
+								),
+							{ concurrency: "unbounded" },
+						),
+						Rec.fromEntries,
+					).pipe(Effect.provideContext(context)),
 		),
 	)
 }

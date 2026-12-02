@@ -90,7 +90,7 @@ export type PageInputs<R> = Readonly<{
 	widgetId: string
 	dashboardHref: string
 	/** The open editor: the preview and query editor beside the settings rail. */
-	editor: () => View.Content<WidgetEditorMessage, R>
+	editor: () => View.Content<WidgetEditorMessage, R> | null
 }>
 
 export const pageView = <R>(h: H, inputs: PageInputs<R>) =>

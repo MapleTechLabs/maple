@@ -5,7 +5,14 @@ import { Component } from "@effect/ui"
 import { appRequestsLayer } from "../../../app-requests"
 import { onIslandEvents, reportBlocking, reportBreadcrumbs, reportTopbar } from "../../../chrome"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
-import { LiveWidgetBoard, ReadWidgetPreview } from "../../../queries/dashboard-widget"
+import {
+	LiveWidgetBoard,
+	ReadWidgetMetricKeys,
+	ReadWidgetPreview,
+	ReadWidgetVariableOptions,
+} from "../../../queries/dashboard-widget"
+import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
+import { ReadWhereKeyValues } from "../../../queries/where-values"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { applyPermission, canApply, isBlockingNavigation } from "./data"
 import {
@@ -17,8 +24,9 @@ import {
 	type WidgetEditorModel,
 	type WidgetEditorProps,
 } from "./def"
-import { editorView } from "./editor"
+import { editorView, viewOf } from "./editor"
 import {
+	GenerateEditorId,
 	GenerateListQueryId,
 	ReadWidgetEditorClock,
 	SaveDashboardWidget,
@@ -80,7 +88,10 @@ const view: Impl["view"] = (h, model) => {
 		boardName: boardOf(queries)?.name ?? null,
 		widgetId: props.widgetId,
 		dashboardHref: `/dashboards/${props.dashboardId}`,
-		editor: () => editorView(h, model),
+		editor: () => {
+			const v = viewOf(props, model, queries)
+			return v === null ? null : editorView(h, v)
+		},
 	})
 }
 
@@ -98,11 +109,17 @@ export const seededWidgetEditorPage = (seed: Partial<WidgetEditorModel>) =>
 export const widgetEditorPageLayers = [
 	LiveWidgetBoard.layer,
 	ReadWidgetPreview.layer,
+	ReadWidgetMetricKeys.layer,
+	ReadWidgetVariableOptions.layer,
+	ListMetricOptions.layer,
+	ReadAutocompleteLookups.layer,
+	ReadWhereKeyValues.layer,
 	ReadThemeColors.layer,
 	LoadChartRuntime.layer,
 	ReadSessionGrants.layer,
 	SaveDashboardWidget.layer,
 	GenerateListQueryId.layer,
+	GenerateEditorId.layer,
 ] as const
 
 export const WidgetEditorPage = WidgetEditorPageNoDeps.pipe(

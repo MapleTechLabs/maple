@@ -16,6 +16,8 @@ import {
 } from "./data"
 import { widgetOf, WidgetEditorDef, type WidgetEditorModel } from "./def"
 import { GenerateListQueryId, SaveDashboardWidget } from "./messages"
+import { editUpdate } from "./update-edits"
+import { withDefaultMetric } from "../../../../page/dashboards/widget/metric-options"
 
 type Impl = Parameters<typeof WidgetEditorDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ReadClock: unknown }>
@@ -109,4 +111,9 @@ export const shellUpdate = {
 		}).run(LeavePage.make({ url: $.model.pendingLeaveUrl ?? backHref($.props), isReplace: false })),
 }
 
-export const update: Impl["update"] = { ...shellUpdate }
+export const update: Impl["update"] = {
+	...shellUpdate,
+	...editUpdate,
+	ReceivedMetricOptions: ($, { options }) =>
+		$.model.state === null ? $.model : $.evolve({ state: withDefaultMetric($.model.state, options) }),
+}
