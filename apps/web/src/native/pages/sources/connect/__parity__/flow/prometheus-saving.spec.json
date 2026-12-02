@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": null,
+	"chosen": null,
+	"live": "pending",
+	"hint": {
+		"connect": "Waiting for the probe to finish.",
+		"choose": "Saving.",
+		"live": "Saved. Safe to leave while the first scrape runs."
+	}
+}
