@@ -28,10 +28,15 @@ import {
 	ListSecurityTargets,
 } from "../../../queries/security-code"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { AddTargetDialog } from "../kit/AddTargetDialog"
-import { CreateSecurityTarget, StartFirstRun } from "../kit/add-target-form"
+import { AddTargetDialog as DefaultAddTargetDialog, makeAddTargetDialog } from "../kit/AddTargetDialog"
+import { type AddTargetModel, CreateSecurityTarget, StartFirstRun } from "../kit/add-target-form"
 import { GateState } from "../kit/CodeParts"
-import { SaveSecuritySettings, SpendSettingsDialog } from "../kit/SpendSettingsDialog"
+import {
+	makeSpendSettingsDialog,
+	SaveSecuritySettings,
+	SpendSettingsDialog as DefaultSpendSettingsDialog,
+	type SpendSettingsModel,
+} from "../kit/SpendSettingsDialog"
 import { SECURITY_RAIL, SecurityLayout } from "../SecurityLayout"
 import { breadcrumbsOf, securityRailFlags } from "../sources"
 import {
@@ -112,7 +117,19 @@ const TabsDef = Html.component({
 			}): { orgId: string; runIds: ReadonlyArray<SecurityAuditRunId> } | undefined => {
 				if (!AsyncResult.isSuccess(queries.targets) || AsyncResult.isInitial(queries.runs))
 					return undefined
-				const data: TabsData = dataOf(props, queries, 0)
+				// Every read but this one: touching `latestRuns` here would read it from its own args.
+				const data: TabsData = dataOf(
+					props,
+					{
+						targets: queries.targets,
+						runs: queries.runs,
+						targetRuns: queries.targetRuns,
+						findings: queries.findings,
+						githubStatus: queries.githubStatus,
+						settings: queries.settings,
+					},
+					0,
+				)
 				const runIds = Arr.flatMap(targetsOf(data), (target) =>
 					Option.toArray(Option.fromUndefinedOr(latestRunFor(data, target.id)?.id)),
 				)
@@ -185,9 +202,19 @@ const CLOCK = Duration.minutes(1)
 const without = (held: ReadonlyArray<SeverityBucket>, bucket: SeverityBucket) =>
 	Arr.filter(held, (each) => each !== bucket)
 
-/** The page entered with `seed` over a fresh model, for tests and labs. */
-export const makeTabsPage = (seed: Partial<TabsModel> = {}) =>
-	TabsDef.make({
+/** Dialog forms a test or lab opens part filled in. */
+export type DialogSeeds = Readonly<{
+	addTarget?: Partial<AddTargetModel> | undefined
+	spend?: Partial<SpendSettingsModel> | undefined
+}>
+
+/** The page entered with `seed` over a fresh model, its dialogs over `dialogs`, for tests and labs. */
+export const makeTabsPage = (seed: Partial<TabsModel> = {}, dialogs: DialogSeeds = {}) => {
+	const AddTargetDialog =
+		dialogs.addTarget === undefined ? DefaultAddTargetDialog : makeAddTargetDialog(dialogs.addTarget)
+	const SpendSettingsDialog =
+		dialogs.spend === undefined ? DefaultSpendSettingsDialog : makeSpendSettingsDialog(dialogs.spend)
+	return TabsDef.make({
 		init: ($) =>
 			$.set({
 				nowMs: 0,
@@ -393,7 +420,8 @@ export const makeTabsPage = (seed: Partial<TabsModel> = {}) =>
 			const settings = settingsOf(data)
 			const overlay = [
 				AddTargetDialog(h, {
-					key: `security-add-target-${model.dialogGeneration}`,
+					// Mounted afresh per open, and once the org's settings arrive, so it starts from their models.
+					key: `security-add-target-${model.dialogGeneration}-${settings === null ? "unread" : "read"}`,
 					props: {
 						open: model.isAddTargetOpen,
 						repositories: activeRepositoriesOf(data),
@@ -443,6 +471,7 @@ export const makeTabsPage = (seed: Partial<TabsModel> = {}) =>
 			}
 		},
 	})
+}
 
 export const TabsPageNoDeps = makeTabsPage()
 
