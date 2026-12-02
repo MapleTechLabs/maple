@@ -139,8 +139,9 @@ export const GcpCardMessage = UiSchema.TaggedEnum({
 	PickedConnectionAction: { id: Schema.String, action: ConnectionAction },
 	ClosedDisconnect: {},
 	ConfirmedDisconnect: {},
+	/** `entry` is the cleanup reminder to keep, taken when the delete was sent (null: nothing to clean). */
 	CompletedDisconnect: {
-		id: Schema.String,
+		entry: Schema.NullOr(RemovedConnector),
 		cleanupScript: Schema.NullOr(Schema.String),
 		error: Schema.NullOr(Schema.String),
 	},
