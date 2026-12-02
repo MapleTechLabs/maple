@@ -6,7 +6,8 @@ import { SecurityAuditRun, SecurityAuditSettings, SecurityAuditTarget } from "@m
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Command, UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Schema } from "effect"
+import { Clock, Effect, Schema } from "effect"
+import { SEARCH_DEBOUNCE } from "@maple/views/data/timing"
 import { SeverityBucket } from "../../../../page/security/kit/findings"
 import { startRun } from "../../../../page/security/kit/api"
 import { MapleAiClient } from "../../../../platform/api-clients"
@@ -47,6 +48,8 @@ export const TabsMessage = UiSchema.TaggedEnum({
 	SawLiveRuns: { runIds: Schema.Array(SecurityAuditRunId) },
 	/** The URL's search changed from outside the box (Back, a link): the box follows it. */
 	ChangedRouteQuery: { q: Schema.String },
+	/** "Show rejected" turned on in the URL: the disproved section unfolds. */
+	ChangedRouteRejected: { rejected: Schema.Boolean },
 	ClickedRetry: {},
 	ClickedAddTarget: {},
 	ClosedAddTarget: {},
@@ -119,3 +122,15 @@ export class StartSecurityRun extends Command.Service<StartSecurityRun>()("secur
 		),
 	)
 }
+
+export const ReadSecurityClock = Command.make("securityCode/ReadClock", {}, () =>
+	Effect.map(Clock.currentTimeMillis, (nowMs) => TabsMessage.ReadClock({ nowMs })),
+)
+
+/** The search box's debounce, as the errors hub's; a newer keystroke bumps the generation. */
+export const WaitSecuritySearchDebounce = Command.make(
+	"securityCode/SearchDebounce",
+	{ args: { generation: Schema.Number } },
+	({ generation }) =>
+		Effect.as(Effect.sleep(SEARCH_DEBOUNCE), TabsMessage.ElapsedSearchDebounce({ generation })),
+)
