@@ -12,9 +12,6 @@ import { view as detectionFormView } from "../../page/security/detection-form/vi
 import * as DependenciesUpdate from "../../page/security/dependencies/update"
 import { view as dependenciesView } from "../../page/security/dependencies/view"
 import { breadcrumbsOf as tabsCrumbs, detectionFormCrumbs } from "../../page/security/kit/layout"
-import * as RunPage from "../../page/security/run/model"
-import * as RunUpdate from "../../page/security/run/update"
-import { breadcrumbsOf as runCrumbs, view as runView } from "../../page/security/run/view"
 import * as CloudPage from "../../page/security/cloud/model"
 import * as CloudUpdate from "../../page/security/cloud/update"
 import { breadcrumbsOf as cloudCrumbs, view as cloudView } from "../../page/security/cloud/view"
@@ -29,7 +26,6 @@ import { defineShellLab } from "../shell-lab"
 
 const Model = Schema.Struct({
 	scenario: Scenario,
-	run: Schema.NullOr(RunPage.Model),
 	telemetry: Schema.NullOr(TelemetryPage.Model),
 	auditLog: Schema.NullOr(AuditLogPage.Model),
 	detectionForm: Schema.NullOr(DetectionFormPage.Model),
@@ -39,7 +35,6 @@ const Model = Schema.Struct({
 type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
-	GotRunMessage: { message: RunPage.Message },
 	GotTelemetryMessage: { message: TelemetryPage.Message },
 	GotAuditLogMessage: { message: AuditLogPage.Message },
 	GotDetectionFormMessage: { message: DetectionFormPage.Message },
@@ -58,7 +53,7 @@ const flags = Effect.all({
 		const state = Option.getOrNull(
 			Option.fromNullishOr(new URLSearchParams(window.location.search).get("state")),
 		)
-		return isScenario(state) ? state : "run-live"
+		return isScenario(state) ? state : "exposure"
 	}),
 })
 
@@ -66,7 +61,6 @@ const init = (input: typeof Flags.Type) => {
 	const built = build(input.scenario, input.nowMs)
 	const empty: Model = {
 		scenario: input.scenario,
-		run: null,
 		telemetry: null,
 		auditLog: null,
 		detectionForm: null,
@@ -74,13 +68,6 @@ const init = (input: typeof Flags.Type) => {
 		cloud: null,
 	}
 	switch (built._tag) {
-		case "Run":
-			return {
-				model: { ...empty, run: built.step.model },
-				commands: Command.mapMessages(built.step.commands, (message) =>
-					Message.GotRunMessage({ message }),
-				),
-			}
 		case "Telemetry":
 			return {
 				model: { ...empty, telemetry: built.step.model },
@@ -121,16 +108,6 @@ const init = (input: typeof Flags.Type) => {
 
 const update = (model: Model, message: Message) =>
 	Message.match(message, {
-		GotRunMessage: ({ message: inner }) => {
-			if (model.run === null) return { model }
-			const next = RunUpdate.update(model.run, inner, context)
-			return {
-				model: { ...model, run: next.model },
-				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
-					Message.GotRunMessage({ message: child }),
-				),
-			}
-		},
 		GotTelemetryMessage: ({ message: inner }) => {
 			if (model.telemetry === null) return { model }
 			const next = TelemetryUpdate.update(model.telemetry, inner, context)
@@ -192,47 +169,39 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 				viewInputs: { context },
 				toParentMessage: (message) => Message.GotCloudMessage({ message }),
 			})
-		: model.run !== null
+		: model.telemetry !== null
 			? h.submodel({
-					slotId: "security-lab-run",
-					model: model.run,
-					view: runView,
+					slotId: "security-lab-telemetry",
+					model: model.telemetry,
+					view: telemetryView,
 					viewInputs: { context },
-					toParentMessage: (message) => Message.GotRunMessage({ message }),
+					toParentMessage: (message) => Message.GotTelemetryMessage({ message }),
 				})
-			: model.telemetry !== null
+			: model.dependencies !== null
 				? h.submodel({
-						slotId: "security-lab-telemetry",
-						model: model.telemetry,
-						view: telemetryView,
+						slotId: "security-lab-dependencies",
+						model: model.dependencies,
+						view: dependenciesView,
 						viewInputs: { context },
-						toParentMessage: (message) => Message.GotTelemetryMessage({ message }),
+						toParentMessage: (message) => Message.GotDependenciesMessage({ message }),
 					})
-				: model.dependencies !== null
+				: model.detectionForm !== null
 					? h.submodel({
-							slotId: "security-lab-dependencies",
-							model: model.dependencies,
-							view: dependenciesView,
+							slotId: "security-lab-detection-form",
+							model: model.detectionForm,
+							view: detectionFormView,
 							viewInputs: { context },
-							toParentMessage: (message) => Message.GotDependenciesMessage({ message }),
+							toParentMessage: (message) => Message.GotDetectionFormMessage({ message }),
 						})
-					: model.detectionForm !== null
+					: model.auditLog !== null
 						? h.submodel({
-								slotId: "security-lab-detection-form",
-								model: model.detectionForm,
-								view: detectionFormView,
+								slotId: "security-lab-audit-log",
+								model: model.auditLog,
+								view: auditLogView,
 								viewInputs: { context },
-								toParentMessage: (message) => Message.GotDetectionFormMessage({ message }),
+								toParentMessage: (message) => Message.GotAuditLogMessage({ message }),
 							})
-						: model.auditLog !== null
-							? h.submodel({
-									slotId: "security-lab-audit-log",
-									model: model.auditLog,
-									view: auditLogView,
-									viewInputs: { context },
-									toParentMessage: (message) => Message.GotAuditLogMessage({ message }),
-								})
-							: h.empty
+						: h.empty
 
 export const lab = defineShellLab("Security Center", {
 	Model,
@@ -246,15 +215,13 @@ export const lab = defineShellLab("Security Center", {
 	breadcrumbs: (model: Model) =>
 		model.cloud !== null
 			? cloudCrumbs(model.cloud)
-			: model.run !== null
-				? runCrumbs(model.run)
-				: model.telemetry !== null
-					? tabsCrumbs(model.telemetry.tab)
-					: model.dependencies !== null
-						? tabsCrumbs("dependencies")
-						: model.auditLog !== null
-							? tabsCrumbs("auditLog")
-							: model.detectionForm !== null
-								? detectionFormCrumbs()
-								: [],
+			: model.telemetry !== null
+				? tabsCrumbs(model.telemetry.tab)
+				: model.dependencies !== null
+					? tabsCrumbs("dependencies")
+					: model.auditLog !== null
+						? tabsCrumbs("auditLog")
+						: model.detectionForm !== null
+							? detectionFormCrumbs()
+							: [],
 })

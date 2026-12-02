@@ -9,15 +9,12 @@ import {
 	AuditTrailPersistenceError,
 	CloudSecurityPersistenceError,
 } from "@maple/domain/http"
-import { SecurityAuditRunId } from "@maple/domain/security-audit"
 import { Result, Schema, Array as Arr, String as Str } from "effect"
 import { AsyncData, type Command } from "foldkit"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { PageContext } from "../../page/contract"
 import * as DependenciesPage from "../../page/security/dependencies/model"
 import * as DependenciesUpdate from "../../page/security/dependencies/update"
-import * as RunPage from "../../page/security/run/model"
-import * as RunUpdate from "../../page/security/run/update"
 import * as AuditLogPage from "../../page/security/audit-log/model"
 import * as AuditLogUpdate from "../../page/security/audit-log/update"
 import * as DetectionFormPage from "../../page/security/detection-form/model"
@@ -30,15 +27,6 @@ import type { Resources } from "../../platform/resources"
 import { AppRoute } from "../../route"
 import type { SecurityDependenciesSearch, SecurityDetectionNewSearch } from "../../route/search"
 import * as Menu from "@maple/views/ui/menu"
-import {
-	DEEP_RUN_IDS,
-	eventsOf,
-	labTargetsOf,
-	RUN_IDS,
-	runDetailOf,
-	runFindingsOf,
-	unitsOf,
-} from "../security-fixture"
 import {
 	cleanRepositoriesOf,
 	FINDING_IDS,
@@ -80,12 +68,6 @@ import { detectionDestinationsOf, detectionsOf, ON_CALL_ID } from "../security-d
 // own requests would get. API Commands are dropped; dialog and select Commands still run.
 
 export const SCENARIOS = [
-	"run-live",
-	"run-incomplete",
-	"run-failed",
-	"run-cancelled",
-	"run-deep-incomplete",
-	"run-deep-live",
 	"exposure",
 	"exposure-empty",
 	"audit-log",
@@ -168,45 +150,6 @@ const fold = <M, Msg>(
 			}
 		},
 	)
-
-const runId = (id: string) => Schema.decodeSync(SecurityAuditRunId)(id)
-
-type RunStep = Step<RunPage.Model, RunPage.Message>
-const R = RunPage.Message
-
-const run = (id: string, nowMs: number): RunStep => {
-	const entered = RunUpdate.init(AppRoute.SecurityRun({ runId: runId(id) }), context)
-	const detail = runDetailOf(nowMs, id)
-	return fold<RunPage.Model, RunPage.Message>(
-		{ model: entered.model, commands: entered.commands ?? [] },
-		(model, message) => RunUpdate.update(model, message, context),
-		[
-			() => R.ReadClock({ nowMs }),
-			() => R.CompletedReadGrants({ grants: Policy.allPermissions }),
-			(model) => R.CompletedFetchRun({ key: model.run.key ?? "", result: Result.succeed(detail) }),
-			(model) =>
-				R.CompletedFetchEvents({
-					key: model.events.key ?? "",
-					result: Result.succeed(eventsOf(nowMs, id)),
-				}),
-			(model) =>
-				R.CompletedFetchUnits({
-					key: model.units.key ?? "",
-					result: Result.succeed(detail.unitTotal === 0 ? { units: [] } : unitsOf(id)),
-				}),
-			(model) =>
-				R.CompletedFetchTargets({
-					key: model.targets.key ?? "",
-					result: Result.succeed(labTargetsOf(nowMs)),
-				}),
-			(model) =>
-				R.CompletedFetchFindings({
-					key: model.findings.key ?? "",
-					result: Result.succeed(runFindingsOf(nowMs, id)),
-				}),
-		],
-	)
-}
 
 type AuditLogStep = Step<AuditLogPage.Model, AuditLogPage.Message>
 const A = AuditLogPage.Message
@@ -380,7 +323,6 @@ const cloudList = (nowMs: number, overview: CloudPage.Overview, page: CloudPage.
 	])
 
 export type Built =
-	| Readonly<{ _tag: "Run"; step: RunStep }>
 	| Readonly<{ _tag: "Telemetry"; step: TelemetryStep }>
 	| Readonly<{ _tag: "AuditLog"; step: AuditLogStep }>
 	| Readonly<{ _tag: "DetectionForm"; step: DetectionFormStep }>
@@ -447,18 +389,6 @@ export const build = (scenario: Scenario, nowMs: number): Built => {
 						}),
 				]),
 			}
-		case "run-live":
-			return { _tag: "Run", step: run(RUN_IDS.dashboard, nowMs) }
-		case "run-incomplete":
-			return { _tag: "Run", step: run(RUN_IDS.billing, nowMs) }
-		case "run-failed":
-			return { _tag: "Run", step: run(RUN_IDS.terraform, nowMs) }
-		case "run-cancelled":
-			return { _tag: "Run", step: run(RUN_IDS.billingCancelled, nowMs) }
-		case "run-deep-incomplete":
-			return { _tag: "Run", step: run(DEEP_RUN_IDS.incomplete, nowMs) }
-		case "run-deep-live":
-			return { _tag: "Run", step: run(DEEP_RUN_IDS.live, nowMs) }
 		case "exposure":
 			return { _tag: "Telemetry", step: exposure(nowMs, exposureOf(nowMs)) }
 		case "exposure-empty":

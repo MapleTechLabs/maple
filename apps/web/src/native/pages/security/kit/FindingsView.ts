@@ -28,12 +28,20 @@ import {
 	SCORED_BUCKETS,
 	type SeverityBucket,
 } from "../../../../page/security/kit/findings"
-import { SECTION_HINT } from "../../../../page/security/kit/findings-view"
 import { locationOf } from "../../../../page/security/kit/format"
 import { IssueSeverityIcon } from "../../../kit/AlertMarks"
 import { SecuritySeverityBadge } from "../Parts"
 
-export { SECTION_HINT }
+/** Copy for the hint on each group, where the bucket needs one. */
+export const SECTION_HINT = {
+	critical: null,
+	high: null,
+	medium: null,
+	low: null,
+	informational: null,
+	needs_validation: "No severity estimate",
+	rejected: "Disproved by a second model",
+} satisfies Record<SeverityBucket, string | null>
 
 /** A dot per bucket: the severity ramp, a hollow ring for info, dashed for an unproven lead. */
 export const BucketDot = <M>(h: Html.H<M>, bucket: SeverityBucket, className?: string) =>

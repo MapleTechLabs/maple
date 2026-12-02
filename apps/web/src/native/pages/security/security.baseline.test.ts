@@ -15,7 +15,6 @@ import { view as detectionFormView } from "../../../page/security/detection-form
 import { view as devicesView } from "../../../page/security/devices/view"
 import { view as findingsView } from "../../../page/security/findings/view"
 import { view as repoScanView } from "../../../page/security/repo-scan/view"
-import { view as runView } from "../../../page/security/run/view"
 import { view as telemetryView } from "../../../page/security/telemetry/view"
 import { SECURITY_NOW_MS } from "./fixtures"
 
@@ -31,8 +30,6 @@ const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, P
 	const built = build(scenario, SECURITY_NOW_MS)
 	const inputs = { context }
 	switch (built._tag) {
-		case "Run":
-			return ["run", drawView(runView, built.step.model, inputs)]
 		case "Telemetry":
 			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
 		case "AuditLog":
