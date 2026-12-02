@@ -7,6 +7,7 @@ import * as FoldkitDialog from "@maple/views/ui/dialog"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Record as Rec, Result, Schema } from "effect"
 import type { PageContext } from "../../../../page/contract"
+import type { ConnectProvider } from "../../../../page/integrations/connect"
 import { Message } from "../../../../page/integrations/message"
 import type { Model, Statuses } from "../../../../page/integrations/model"
 import { init, update } from "../../../../page/integrations/update"
@@ -83,10 +84,15 @@ export const foldkitModelOf = (given: FoldkitGiven): Model => {
 /** The Model with a connect start in flight and the shared disconnect dialog settled as `dialog` says. */
 export const withDetailState = (
 	model: Model,
-	options: Readonly<{ isStarting?: boolean; dialog?: "open" | "pending" }>,
+	options: Readonly<{ isStarting?: boolean; dialog?: "open" | "pending"; attempt?: ConnectProvider }>,
 ): Model => ({
 	...model,
-	connect: { ...model.connect, isStarting: options.isStarting === true },
+	connect: {
+		...model.connect,
+		isStarting: options.isStarting === true,
+		active:
+			options.attempt === undefined ? model.connect.active : { provider: options.attempt, attempt: 1 },
+	},
 	// Settled open, as the kit's dialog baselines draw it: `ClickedDisconnect` would catch its opening
 	// transition (`data-starting-style`), a frame no one sees.
 	disconnect:
@@ -97,3 +103,7 @@ export const withDetailState = (
 					isPending: options.dialog === "pending",
 				},
 })
+
+/** `messages` sent to the Foldkit page in order. */
+export const sendAll = (model: Model, messages: ReadonlyArray<Message>): Model =>
+	Arr.reduce(messages, model, (current, message) => update(current, message, foldkitContext).model)
