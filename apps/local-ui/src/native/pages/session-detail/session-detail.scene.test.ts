@@ -11,7 +11,7 @@ import { CopyButtonMessage, WaitCopyStatus, WriteClipboard } from "@maple/views/
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { snapToMinute } from "../../../lib/time"
-import { GoBack, RefetchedInPlace } from "../../outbox"
+import { GoBack, RefetchedInPlace } from "../../requests"
 import { TEST_NOW_MS, testContext } from "../../testing/context"
 import { CompleteSessionDetailReloadSpin, LocalSessionDetailMessage, RefreshSessionDetail } from "./def"
 import { ACTIVE_DETAIL, FIXTURE_DETAIL, localSessionDetailFixtureLayer, SESSION_ID } from "./detail-fixtures"

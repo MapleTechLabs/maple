@@ -5,7 +5,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { DateTime, Effect, Layer } from "effect"
 import type { NativePageProps } from "../../context"
 import { ResolveLocalWindow } from "../../data/window"
-import { Inbox, Navigate, Outbox, RefetchedInPlace, RememberRange, RequestPresence } from "../../outbox"
+import { RootRequests, Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../requests"
 import { TEST_NOW_MS, testContext } from "../../testing/context"
 import { ListLocalSessions, ReadLocalSessionFacets, RefreshSessions } from "./def"
 
@@ -114,6 +114,5 @@ export const localSessionsFixtureLayer = (answers: SessionsFixtureAnswers = {}) 
 		RememberRange.toLayer(() => Effect.void),
 		RefetchedInPlace.toLayer(() => Effect.void),
 		RequestPresence.toLayer(() => Effect.void),
-		Outbox.silent,
-		Inbox.empty,
+		RootRequests.silent,
 	)

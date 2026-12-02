@@ -10,38 +10,16 @@ import {
 	spanLogsWindowMs,
 	TraceSource,
 } from "@maple/views/traces/trace-source"
-import { Clock, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Effect, Layer, Option, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { readLocalEnv } from "../env"
 import { LocalLog, logKey, normalizeLog } from "../lib/log-shape"
 import { boundsForRange, parseClickHouseDateTime, toClickHouseDateTime, WIDEST_RANGE } from "../lib/time"
-import { cachedAs, readCached, recordCached } from "./cached"
-import type { QueryKey } from "./cache-store"
 import { localParams, queryFirstRow, queryRows, queryRowsIfTableExists } from "./local-query"
-import { LocalQueryCache } from "./query-cache"
 
-// The trace views' reads over `/local/query`. Every answer is recorded in the result cache, which
-// the views read first (`cachedSpanDetail`, `cachedSpanLogs`) and revalidate unless fresh.
-
-const StoredLogs = Schema.Array(LocalLog)
+// The trace views' reads over `/local/query`; the views keep their answers in Effect UI queries.
 
 type LogsRequest = Pick<SpanLogsRequest, "traceId" | "spanId" | "startTime" | "durationMs" | "limit">
-
-const spanDetailCacheKey = (request: SpanDetailRequest): QueryKey => [
-	"local",
-	"span-detail",
-	request.traceId,
-	request.spanId,
-]
-
-const spanLogsCacheKey = (request: LogsRequest): QueryKey => [
-	"local",
-	"span-logs",
-	request.traceId,
-	request.spanId,
-	request.startTime,
-	request.durationMs,
-]
 
 /** One span's full attribute maps, then its events (the detail row names the granules to seek). */
 const fetchSpanDetail = (request: SpanDetailRequest, apiBase: string) =>
@@ -80,8 +58,6 @@ const fetchSpanDetail = (request: SpanDetailRequest, apiBase: string) =>
 			resourceAttributes: parseAttributes(row.resourceAttributes),
 			events,
 		}
-		const now = yield* Clock.currentTimeMillis
-		yield* recordCached(spanDetailCacheKey(request), detail, now)
 		return Option.some(detail)
 	})
 
@@ -96,16 +72,9 @@ export const fetchSpanLogRecords = (request: LogsRequest, apiBase: string) => {
 	const query = CH.logsListQuery({ traceId: request.traceId, spanId: request.spanId, limit: request.limit })
 	return Effect.gen(function* () {
 		const rows = yield* queryRows(CH.compile(query, localParams(bounds)), apiBase)
-		const logs = Arr.map(rows, normalizeLog)
-		const now = yield* Clock.currentTimeMillis
-		yield* recordCached(spanLogsCacheKey(request), logs, now)
-		return logs
+		return Arr.map(rows, normalizeLog)
 	})
 }
-
-/** The span's logs as the cache keeps them (whole `LocalLog`s, the sheet opens on one). */
-export const cachedSpanLogRecords = (request: LogsRequest) =>
-	readCached(spanLogsCacheKey(request), cachedAs(StoredLogs))
 
 /** The profile's rows carry a slice's first sample time; a slow export can stamp it a little off. */
 const PROFILE_PAD_MS = 60_000
@@ -166,28 +135,14 @@ export const TraceSourceLocal = Layer.effect(
 	TraceSource,
 	Effect.gen(function* () {
 		const http = yield* HttpClient.HttpClient
-		const cache = yield* LocalQueryCache
 		const { apiBase } = yield* readLocalEnv
-		const run = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient | LocalQueryCache>) =>
-			effect.pipe(
-				Effect.provideService(HttpClient.HttpClient, http),
-				Effect.provideService(LocalQueryCache, cache),
-			)
+		const run = <A, E>(effect: Effect.Effect<A, E, HttpClient.HttpClient>) =>
+			Effect.provideService(effect, HttpClient.HttpClient, http)
 		return TraceSource.of({
 			spanDetail: (request) => run(fetchSpanDetail(request, apiBase)),
 			spanLogs: (request) =>
 				run(fetchSpanLogRecords(request, apiBase)).pipe(Effect.map((logs) => Arr.map(logs, toEntry))),
 			spanProfile: (request) => run(fetchSpanProfile(request, apiBase)),
-			cachedSpanDetail: (request) =>
-				run(readCached(spanDetailCacheKey(request), cachedAs(SpanDetail))).pipe(
-					Effect.map(Option.map(({ data, isFresh }) => ({ data, isFresh }))),
-				),
-			cachedSpanLogs: (request) =>
-				run(cachedSpanLogRecords(request)).pipe(
-					Effect.map(
-						Option.map(({ data, isFresh }) => ({ data: Arr.map(data, toEntry), isFresh })),
-					),
-				),
 		})
 	}),
 )

@@ -14,8 +14,8 @@ import { Array as Arr } from "effect"
 import { DOCS_LOCAL_MODE_SEND_TELEMETRY } from "../../lib/links"
 import { resolveRange, WIDEST_RANGE } from "../../lib/time"
 
-// The shared `SignalEmptyState` with Maple Local's on-ramp (Effect UI), as
-// `page/kit/signal-empty-state` and `page/kit/connect-guide`: this server's OTLP endpoint to copy.
+// The shared `SignalEmptyState` with Maple Local's on-ramp (Effect UI): this server's OTLP
+// endpoint to copy, the same guide the sidebar's Connect popover shows.
 // The copy buttons own their status, so the page keeps no copies record.
 
 type Content<M> = View.Content<M>

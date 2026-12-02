@@ -13,8 +13,6 @@ import { serviceMapLoading } from "../../service-map/map/loading"
 import * as ServiceMap from "../../service-map/map/service-map"
 import { view } from "../../service-map/map/view"
 import * as Canvas from "../../service-map/xyflow/canvas"
-import { servicePanel } from "../../service-map/panel/service-panel"
-import * as Tabs from "../../ui/tabs"
 import { ServiceMapLoading } from "./MapLoading"
 import { ServicePanel } from "./ServicePanel"
 import { ServiceMapView } from "./ServiceMapView"
@@ -149,52 +147,39 @@ describe("service map kit parity", () => {
 		).toBeNull()
 	})
 
-	const panelOf = (selected: "service" | "infrastructure" | null) => {
+	/** The kit panel with `selected` open: held to the Foldkit panel's HTML, frozen when Local left it. */
+	const panelHtml = (selected: "service" | "infrastructure" | null) => {
 		const map = step(revealed, ServiceMap.Message.ClickedNode({ nodeId: firstService }))
-		const common = {
-			serviceId: firstService,
-			map,
-			overviews: bench.overviews,
-			edges: bench.edges,
-			dbEdges: bench.dbEdges,
-			platform: undefined,
-			durationSeconds: DURATION_SECONDS,
-			serviceHref: (service: string) => `/services/${service}`,
-			tracesHref: `/traces?services=${firstService}`,
-			toMapMessage: (message: ServiceMap.Message) => message,
-		}
-		return parityDifference(
-			(h) =>
-				servicePanel(h, {
-					...common,
-					...(selected !== null && {
-						infrastructure: {
-							tabs: Tabs.init({ idBase: 60, values: ["service", "infrastructure"], selected }),
-							toTabsMessage: () => ServiceMap.Message.ClickedPane(),
-							count: 2,
-							content: () => [h.p([], ["infra"])],
-						},
-					}),
+		return effectUiHtml((h) =>
+			ServicePanel(h, {
+				serviceId: firstService,
+				map,
+				overviews: bench.overviews,
+				edges: bench.edges,
+				dbEdges: bench.dbEdges,
+				platform: undefined,
+				durationSeconds: DURATION_SECONDS,
+				serviceHref: (service: string) => `/services/${service}`,
+				tracesHref: `/traces?services=${firstService}`,
+				toMapMessage: (message: ServiceMap.Message) => message,
+				...(selected !== null && {
+					infrastructure: {
+						selected,
+						onSelect: () => ServiceMap.Message.ClickedPane(),
+						count: 2,
+						content: () => [h.p("infra")],
+					},
 				}),
-			(h) =>
-				ServicePanel(h, {
-					...common,
-					...(selected !== null && {
-						infrastructure: {
-							selected,
-							onSelect: () => ServiceMap.Message.ClickedPane(),
-							count: 2,
-							content: () => [h.p("infra")],
-						},
-					}),
-				}),
+			}),
 		)
 	}
 
 	it.each([null, "service", "infrastructure"] as const)(
-		"draws the service panel (Infrastructure tab: %s) as the Foldkit one",
+		"draws the service panel (Infrastructure tab: %s) as the Foldkit one did",
 		async (selected) => {
-			expect(await panelOf(selected)).toBeNull()
+			await expect(await panelHtml(selected)).toMatchFileSnapshot(
+				`__parity__/service-panel-${selected ?? "none"}.html`,
+			)
 		},
 	)
 })

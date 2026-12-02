@@ -8,9 +8,11 @@ import { DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { FILTER_DRAWER_ID } from "../../page/kit/page-shell"
 
-// Local's page shell (Effect UI), as `page/kit/page-shell` draws it: the filter rail beside a
+/** The Filters drawer below `md`. */
+export const FILTER_DRAWER_ID = "local-filter-drawer"
+
+// Local's page shell (Effect UI): the filter rail beside a
 // toolbar over the scrolling content. Below `md` the rail moves behind a Filters button; where
 // the root drew a Foldkit page's drawer, a native page draws its own (`isFilterDrawerOpen`).
 

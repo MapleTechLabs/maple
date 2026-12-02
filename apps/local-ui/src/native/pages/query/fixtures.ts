@@ -4,7 +4,7 @@
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import type { NativePageProps } from "../../context"
-import { Inbox, Navigate, Outbox } from "../../outbox"
+import { RootRequests, Navigate } from "../../requests"
 import { testContext } from "../../testing/context"
 import {
 	type LocalTable,
@@ -60,8 +60,7 @@ export const localQueryFixtureLayer = (answers: QueryFixtureAnswers = {}) =>
 		ReadQueryTables.toLayer(Effect.succeed(() => answer(answers.tables ?? { value: FIXTURE_TABLES }))),
 		RunLocalQuery.toLayer(Effect.succeed(() => answer(answers.run ?? "never"))),
 		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-		Inbox.empty,
+		RootRequests.silent,
 	)
 
 export const runFailed = (title: string, detail: string) =>

@@ -76,18 +76,60 @@ Per page, shared in `packages/views` or Local's own port:
 
 Status (2026-12-02): the island (`src/native/island.ts`, `outbox.ts`, `context.ts`, `pages.ts`), the
 native kit (`src/native/kit`: page shell with its own Filters drawer, toolbar with stats and search,
-placeholders, signal empty state with the connect guide) and the shared window query
-(`src/native/data/window.ts`) are done. Native and registered, each held to its Foldkit baselines
-with its scene tests ported and its Foldkit page deleted: `/logs` (7/8 exact, `empty` gains the
-shared `gap-4`), `/query` (7/7), `/sessions` (7/7), `/sessions/<id>` (7/7), `/errors` (11/11).
-The island element is keyed by its island key, so moving between two native pages mounts the new
-one; the stale-data notice's Try again reaches a native page through its `Inbox`
-(`onRefreshRequested`). The Foldkit logs explorer in `packages/views/src/logs` is deleted; its
-HTML is kept as the explorer pieces' baselines (`logs/explorer/__parity__`). Native pages read
-through Effect UI queries, not `LocalQueryCache`, so returning to a page refetches instead of
-opening on the cached answer, and Refresh spins for `RELOAD_SPIN` rather than until the reads
-settle. Left: metrics, metric-detail, services, service-detail, traces, trace-detail, service-map
-(then the Foldkit map views in `packages/views/src/service-map`).
+placeholders, signal empty state with the connect guide, `LinkRow`, `SeriesChart`) and the shared
+window query (`src/native/data/window.ts`) are done. **Every Local page is native**, each held to
+its Foldkit baselines with its scene tests ported and its Foldkit page deleted: `/logs` (7/8 exact,
+`empty` gains the shared `gap-4`), `/query` (7/7), `/sessions` (7/7), `/sessions/<id>` (7/7),
+`/errors` (11/11), `/metrics` (9/9), `/metrics/<name>` (10/10), `/services` (8/8),
+`/services/<name>` (9/9), `/traces` (10/10; the next page loading is a scene test, a server render
+cannot start a load), `/traces/<id>` (7/7), `/service-map` (9/9). The island element is keyed by
+its island key, so moving between two native pages mounts the new one; the stale-data notice's Try
+again reaches a native page through its `Inbox` (`onRefreshRequested`). Native pages read through
+Effect UI queries, not `LocalQueryCache`, so returning to a page refetches instead of opening on the
+cached answer, and Refresh spins for `RELOAD_SPIN` rather than until the reads settle. Moved to the
+views kit on the way: the chart runtime and theme colour queries (`kit/charts/ChartQueries`, the
+dashboard re-exports them) and the trace anatomy's `ServiceSpectrumBar`. The Foldkit service panel
+(`service-map/panel/service-panel`) is deleted, its HTML frozen as the kit panel's baselines. The
+Foldkit map view (`service-map/map/view`, `loading`, `legend`) and the Foldkit trace views
+(`traces/timeline`, `waterfall`, `span-panel`) stay: the dashboard lab (`lab/entries/bench`,
+`timeline-lab`, `worst-case-lab`) and the kit parity tests still draw them.
+
+Known gaps against the Foldkit pages: the timeline's hover tooltip that followed the pointer is gone
+(the kit Timeline keeps hover inside; the dashboard has none either); a page's draft search box no
+longer follows a hash change made elsewhere (props do not reach `update`), as on `/sessions`.
+
+### Local root swap (done 2026-12-02, `eui/z1-local`)
+
+`apps/local-ui` has no Foldkit left: `src/entry.ts` mounts `root/LocalRoot.ts` with `BrowserHost.mount`
+and nothing in the app imports `foldkit` (the views kit still does, transitively).
+
+- **Frame** (`root/frame/*`): sidebar and mobile sheet, lockup, nav, ingest pill, Connect popover
+  (the native `ConnectGuide`), connection screens, stale notice, built on the shared kit. Held to 12
+  Foldkit frame baselines (`root/__parity__`); one intended difference: no toast regions (nothing in
+  Local toasts).
+- **App tooltip**: `packages/views/src/kit/AppTooltip.ts`, the delegated `data-tooltip` host as an
+  Effect UI component (the Foldkit `ui/tooltip-host` reading is shared; it only gained exports). The
+  dashboard root can mount the same one.
+- **Routing**: the root owns the hash (`hashchange`, `location.hash` push, `location.replace`
+  replace) and the `visited` list for Back. Not `BrowserRouter`: Local's pages write free-form search
+  params, and the Router treats an href to the same route with only undeclared params changed as no
+  navigation.
+- **Requests**: `native/requests.ts` replaces the island's Outbox and Inbox. Pages run the same
+  `Navigate`, `RememberRange`, `GoBack`, `RequestPresence`, `RefetchedInPlace` Commands; their layers
+  offer to `RootRequests` (a queue the root subscribes to). Try again publishes to every page's
+  `onRefreshRequested` (`root-refresh`).
+- **Reads**: signal presence is a root query (`ReadSignalPresence`, reused for its stale time, its
+  `version` bumped by a refresh in place) handed to pages in `NativeContext.presence`. The server probe
+  stays a Command loop in the root (its retry, backoff and 401 redirect need the previous state).
+- **Stale notice**: the root cannot see into page queries, so it says only "Can't reach Maple Local."
+  over the kept views once the server had answered in this document; a server never reached shows
+  the disconnected screen.
+- **Deleted**: the island, registry, `PageOutMessage`, the Foldkit root, shell and page kit,
+  `LocalQueryCache` and the saved-results cache (a reload no longer opens on saved answers; a trace's
+  Logs-tab row reads its log again), and `foldkit` / `@foldkit/vite-plugin` from the package.
+
+Left: `NativeContext.presence` could become the query read directly by each page; a shared
+`TraceListSource` for `/traces`.
 
 Order, smallest first: island, logs, query, sessions, session-detail, errors, metrics,
 metric-detail, services, service-detail, traces, trace-detail, service-map. Each page: Foldkit

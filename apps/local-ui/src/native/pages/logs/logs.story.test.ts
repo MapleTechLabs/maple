@@ -14,7 +14,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from 
 import { assert, describe, it } from "vitest"
 import { boundsForRange, WIDEST_RANGE } from "../../../lib/time"
 import { traceHash } from "../../../page/kit/log-sheet"
-import { Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../outbox"
+import { Navigate, RefetchedInPlace, RememberRange, RequestPresence } from "../../requests"
 import { CompleteLocalLogsReloadSpin, LocalLogsMessage } from "./def"
 import { FIXTURE_ANCHOR_MS, fixtureProps } from "./fixtures"
 import { LocalLogsPageNoDeps } from "./LocalLogsPage"
@@ -134,8 +134,8 @@ describe("local logs", () => {
 		story(
 			Effect.gen(function* () {
 				const s = yield* entered()
-				assert.include(s.subscriptions, "island-refresh")
-				s.subscription("island-refresh", LocalLogsMessage.ClickedRefresh()).expectExact(
+				assert.include(s.subscriptions, "root-refresh")
+				s.subscription("root-refresh", LocalLogsMessage.ClickedRefresh()).expectExact(
 					RefreshLogs,
 					RefetchedInPlace,
 					CompleteLocalLogsReloadSpin,
