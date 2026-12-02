@@ -1,7 +1,9 @@
 import { KUBERNETES_ROOT, KUBERNETES_VIEWS } from "../../model/infra/kubernetes/views"
 import { Schema, Array as Arr, String as Str } from "effect"
+import type { BrandId } from "@maple/domain/brand"
 import type { IconName } from "@maple/views/ui/icon.helpers"
 import { PROVIDERS } from "../../model/kit/providers"
+import { sectionsOf as securitySections } from "../../pages/security/sources"
 
 // The sidebar's nav tree and helpers, with generated icon names.
 
@@ -243,6 +245,8 @@ export type NavAudience = typeof NavAudience.Type
 export type NavFlags = Readonly<{
 	/** The reader may open the Security hub (`security:manage`). */
 	security: boolean
+	/** The org has the security posture pages (Safesight always does); unset counts as on. */
+	securityPosture?: boolean
 }>
 
 const analystNavGroups = (): ReadonlyArray<NavGroup> => [
@@ -337,16 +341,64 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 	},
 ]
 
+/** The hub's own lists, which Safesight's sidebar shows above the sources. */
+const HUB_ROWS: ReadonlySet<string> = new Set(["findings", "compliance"])
+
 /**
- * `navGroups(flags, audience)`; `security` gates the Security row, an analyst gets
- * {@link analystNavGroups} and a role limited to namespaces {@link scopedNavGroups}.
+ * Safesight is the Security hub on its own: the Security rail's rows are the sidebar, with no
+ * inner rail. A reader without `security:manage` gets none of them (Sources and Settings sit in the footer).
  */
-export const navGroups = (flags: NavFlags, audience: NavAudience = "operator"): ReadonlyArray<NavGroup> =>
-	audience === "operator"
-		? operatorNavGroups(flags)
-		: audience === "analyst"
-			? analystNavGroups()
-			: scopedNavGroups()
+const safesightNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => {
+	if (!flags.security) return []
+	const rows = Arr.flatMap(securitySections({ hasFindings: flags.securityPosture ?? true }), (section) =>
+		Arr.flatMap(section.items, (row) =>
+			row.kind === "link"
+				? [
+						{
+							section: section.id,
+							id: row.id,
+							item: { title: row.label, href: row.href, icon: row.icon },
+						},
+					]
+				: [],
+		),
+	)
+	const group = (
+		id: string,
+		label: string | undefined,
+		keep: (row: (typeof rows)[number]) => boolean,
+	): NavGroup => ({
+		id,
+		...(label === undefined ? undefined : { label }),
+		items: Arr.map(Arr.filter(rows, keep), (row) => row.item),
+	})
+	return Arr.filter(
+		[
+			group("findings", undefined, (row) => HUB_ROWS.has(row.id)),
+			group("sources", "By source", (row) => row.section === "sources" && !HUB_ROWS.has(row.id)),
+			group("activity", "Activity", (row) => row.section === "activity"),
+		],
+		(navGroup) => navGroup.items.length > 0,
+	)
+}
+
+/**
+ * `navGroups(flags, audience, brand)`; `security` gates the Security row, an analyst gets
+ * {@link analystNavGroups} and a role limited to namespaces {@link scopedNavGroups}. The Safesight
+ * build draws {@link safesightNavGroups} for every audience.
+ */
+export const navGroups = (
+	flags: NavFlags,
+	audience: NavAudience = "operator",
+	brand: BrandId = "maple",
+): ReadonlyArray<NavGroup> =>
+	brand === "safesight"
+		? safesightNavGroups(flags)
+		: audience === "operator"
+			? operatorNavGroups(flags)
+			: audience === "analyst"
+				? analystNavGroups()
+				: scopedNavGroups()
 
 /** Segment-aware prefix match: `/services` must not claim `/service-map`. */
 export const isPathActive = (currentPath: string, href: string): boolean =>

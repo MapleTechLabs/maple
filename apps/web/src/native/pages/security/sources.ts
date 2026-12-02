@@ -4,6 +4,7 @@ import { Array as Arr, Option } from "effect"
 import type { NavShellSection } from "../../kit/NavShell"
 import { AppRoute, hrefOf } from "../../../route"
 import type { BreadcrumbEntry } from "../../breadcrumb"
+import { BRAND } from "../../../platform/brand"
 
 // The code security audit is the one source with tabs of its own (Overview, Findings, Runs).
 
@@ -174,8 +175,7 @@ export const DESCRIPTION = {
 	secrets:
 		"Credentials committed to your connected repositories, anywhere in their history. Rescanned on every push.",
 	iac: "Misconfigurations in Terraform, CloudFormation, Kubernetes, Helm and Dockerfiles in your connected repositories.",
-	auditLog:
-		"Who changed what, and what was refused, in Maple and your connected platforms. Visible to roles that read the audit log.",
+	auditLog: `Who changed what, and what was refused, in ${BRAND.name} and your connected platforms. Visible to roles that read the audit log.`,
 	detections:
 		"A detection opens an alert incident when enough matching audit events arrive within its window.",
 } satisfies Record<SecuritySource, string>

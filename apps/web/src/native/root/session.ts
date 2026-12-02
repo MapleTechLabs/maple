@@ -16,8 +16,10 @@ import { getAiCardGate } from "../model/kit/billing/plan-gating"
 import type { Inputs as OnboardingInputs } from "../model/onboarding/inputs"
 import { customerOf, type Gate, planGate, wrongRegionOf } from "../model/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
+import { effectiveFlags, isSafesight } from "../../platform/brand"
 import {
 	AppRoute,
+	brandRouteRedirect,
 	flaggedRouteRedirect,
 	hrefOf,
 	isPublicRoute,
@@ -130,7 +132,7 @@ export const isWrongRegion = (model: RootModel): boolean =>
 const flagOf = (model: RootModel, flag: "profiling" | "securityPosture" | "llmEvals") =>
 	!isClerkAuthEnabled ||
 	isLabMode() ||
-	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
+	Option.exists(clerkOrganizationOf(model), (organization) => effectiveFlags(organization.flags)[flag])
 
 /** The viewport flags every page gets, as the shell reads them. */
 export const mediaOf = (model: RootModel) => ({
@@ -261,7 +263,7 @@ const sessionRedirect = (model: RootModel): Option.Option<Redirect> => {
 const flagRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 	isClerkAuthEnabled
 		? Option.flatMap(clerkOrganizationOf(model), (organization) =>
-				flaggedRouteRedirect(model.route, organization.flags),
+				flaggedRouteRedirect(model.route, effectiveFlags(organization.flags)),
 			)
 		: flaggedRouteRedirect(model.route, ENABLED_ORGANIZATION_FEATURE_FLAGS)
 
@@ -271,11 +273,26 @@ const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 		? Option.flatMap(
 				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (snapshot) => snapshot.maybeGrants),
 				(grants) =>
-					Option.orElse(scopedRoleRedirect(model.route, Policy.isScoped(grants)), () =>
-						securityRouteRedirect(model.route, Policy.can(grants, "security:manage")),
+					Option.orElse(
+						scopedRoleRedirect(model.route, Policy.isScoped(grants), isSafesight()),
+						() =>
+							securityRouteRedirect(
+								model.route,
+								Policy.can(grants, "security:manage"),
+								isSafesight(),
+							),
 					),
 			)
 		: Option.none()
+
+/**
+ * Safesight sends home and the telemetry pages to `/security`, or straight on to where `/security`
+ * would send the viewer (its first list, or Settings for a role that cannot open it): one redirect.
+ */
+const brandRedirectOf = (model: RootModel): Option.Option<Redirect> =>
+	Option.map(brandRouteRedirect(model.route, isSafesight()), (toSecurity) =>
+		Option.getOrElse(redirectOf({ ...model, route: AppRoute.Security() }), () => toSecurity),
+	)
 
 /** The redirect due for the route and session, if any (the Foldkit root's `followRedirects`). */
 export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
@@ -285,6 +302,7 @@ export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 		? base
 		: base.pipe(
 				Option.orElse(() => Option.flatMap(planGateOf(model), (gate) => gate.redirect)),
+				Option.orElse(() => brandRedirectOf(model)),
 				Option.orElse(() => flagRedirectOf(model)),
 				Option.orElse(() => roleRedirectOf(model)),
 			)
@@ -294,6 +312,7 @@ export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 export const isRouteHeldBack = (model: RootModel): boolean =>
 	!isLabMode() &&
 	(Option.exists(planGateOf(model), (gate) => gate.isSplash || Option.isSome(gate.redirect)) ||
+		Option.isSome(brandRedirectOf(model)) ||
 		Option.isSome(flagRedirectOf(model)) ||
 		Option.isSome(roleRedirectOf(model)))
 

@@ -11,6 +11,8 @@ interface ImportMetaEnv {
 	readonly VITE_ELECTRIC_SYNC_DISABLED?: string
 	readonly VITE_ELECTRIC_SYNC_URL?: string
 	readonly VITE_INGEST_URL?: string
+	/** On the Safesight build: the Maple app, where an org adds the Maple plan that ingests telemetry. */
+	readonly VITE_MAPLE_APP_URL?: string
 	readonly VITE_MAPLE_AUTH_MODE?: string
 	readonly VITE_MAPLE_COOKIE_DOMAIN?: string
 	readonly VITE_MAPLE_ENVIRONMENT?: string

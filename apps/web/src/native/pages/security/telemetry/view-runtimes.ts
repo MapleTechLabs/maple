@@ -25,7 +25,9 @@ import {
 } from "./derive"
 import type { Runtimes } from "./derive"
 import { TelemetryMessage as Message } from "./messages"
-import type { Clock } from "./view-exposure"
+import { type Clock, MAPLE_PLAN_URL, TelemetryOnRamp } from "./view-exposure"
+import type { Brand } from "@maple/domain/brand"
+import { BRAND, isSafesight } from "../../../../platform/brand"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, String as Str } from "effect"
@@ -457,7 +459,18 @@ const upgradesPanel = (h: H, upgrades: ReadonlyArray<CriticalUpgrade>) =>
 		),
 	)
 
-const runtimesEmpty = (h: H) =>
+const runtimesEmpty = (h: H, brand: Brand, planUrl: string | null) =>
+	isSafesight(brand)
+		? TelemetryOnRamp(h, {
+				icon: "MicrochipIcon",
+				title: "No runtimes reported yet",
+				description:
+					"Runtimes lists the language runtimes your services run and flags the ones past end of life, read from the telemetry they send. Not sending telemetry to Maple yet? That takes a Maple plan.",
+				planUrl,
+			})
+		: mapleRuntimesEmpty(h)
+
+const mapleRuntimesEmpty = (h: H) =>
 	Empty(h, emptyFrameClass("dashed")).children(
 		EmptyHeader(h).children(
 			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "MicrochipIcon")),
@@ -474,14 +487,16 @@ const runtimesEmpty = (h: H) =>
 		),
 	)
 
-/** The tab's panels over the week's runtimes, or its empty state. */
+/** The tab's panels over the week's runtimes, or its empty state (Safesight's is an on-ramp to Maple). */
 export const runtimesBody = (
 	h: H,
 	runtimes: Runtimes,
 	clock: Clock,
+	brand: Brand = BRAND,
+	planUrl: string | null = MAPLE_PLAN_URL,
 ): ReadonlyArray<View.Content<Message>> => {
 	const entries = runtimeEntries(runtimes)
-	if (entries.length === 0) return [runtimesEmpty(h)]
+	if (entries.length === 0) return [runtimesEmpty(h, brand, planUrl)]
 	const hasNoVersion = Arr.some(currentEntries(entries), (entry) => entry.posture.status === "no_version")
 	const upgrades = criticalUpgrades(entries)
 	return [

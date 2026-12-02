@@ -24,6 +24,7 @@ import { hrefOf } from "../../../../route/routers"
 import { QuickStartMessage } from "./messages"
 import { STEP_BODY_CLASS } from "./Shell"
 import { PreviewHeadline, PreviewLabel, STEP_FOOTER_LAYOUT, StepLede } from "../../../kit/OnboardingParts"
+import { isSafesight } from "../../../../platform/brand"
 
 type H = Html.H<QuickStartMessage>
 
@@ -58,13 +59,18 @@ const TOOLS: ReadonlyArray<Tool> = [
 		action: "Add to Slack",
 		href: hrefOf(AppRoute.Integrations({ search: { integration: "chat-slack" } })),
 	},
-	{
-		icon: "ClaudeIcon",
-		name: "Maple in your editor",
-		line: "Ask Claude, Codex or Cursor about production while you code.",
-		action: "Set up",
-		href: hrefOf(AppRoute.Mcp()),
-	},
+	// Maple's MCP server answers about telemetry; the Safesight app has no /mcp page.
+	...(isSafesight()
+		? []
+		: [
+				{
+					icon: "ClaudeIcon",
+					name: "Maple in your editor",
+					line: "Ask Claude, Codex or Cursor about production while you code.",
+					action: "Set up",
+					href: hrefOf(AppRoute.Mcp()),
+				} satisfies Tool,
+			]),
 ]
 
 const ToolRow = (h: H, tool: Tool) =>

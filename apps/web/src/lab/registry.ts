@@ -1120,7 +1120,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security-telemetry",
 		title: "Security telemetry",
 		description:
-			"Security > Exposure and Runtimes (Effect UI) inside the real shell, over the answers their parity baselines are drawn from: a week of scanner traffic, no scanner traffic and the runtimes table (`?item=`).",
+			"Security > Exposure and Runtimes (Effect UI) inside the real shell, over the answers their parity baselines are drawn from: a week of scanner traffic, no scanner traffic, the runtimes table and no runtimes (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

@@ -80,6 +80,7 @@ export type ShownInputs = Readonly<{ query: string; serviceNames: ReadonlyArray<
 const sameInputs = (a: ShownInputs, b: ShownInputs) =>
 	a.query === b.query &&
 	a.theme === b.theme &&
+	a.brand === b.brand &&
 	sameItems(a.serviceNames, b.serviceNames) &&
 	sameItems(a.dashboards, b.dashboards) &&
 	sameItems(a.favorites, b.favorites) &&

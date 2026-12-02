@@ -35,6 +35,7 @@ import {
 import { PALETTE_ID } from "../root/shell/palette"
 import { type Context, shownFor } from "../root/shell/palette"
 import { PinnedDashboardRow } from "../root/shell/dashboards-shape"
+import { BRAND } from "../../platform/brand"
 
 // The command palette (Effect UI), as `shell/palette`: a command dialog over an inline autocomplete of the
 // pages, dashboards, services and actions, fuzzy-searched as the Foldkit palette ranks them. The root mounts
@@ -176,6 +177,7 @@ const contextOf = (props: PaletteProps): Context => ({
 	dashboards: props.dashboards,
 	favorites: props.favorites,
 	theme: props.theme,
+	brand: BRAND.id,
 })
 
 const entryOf = (props: PaletteProps, serviceNames: ReadonlyArray<string>, id: string) =>

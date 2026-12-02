@@ -8,9 +8,10 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { MAPLE_REGION_LABELS } from "@maple/domain/organization-regions"
 import { initialsFrom } from "@maple/ui/lib/initials"
-import { Array as Arr, Option } from "effect"
+import { Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { getNoCardTrial } from "../model/kit/billing/plan-gating"
+import { isSafesight } from "../../platform/brand"
 import { hasMultipleRegions } from "../../platform/region"
 import { onCallStatusOf } from "./shell/oncall"
 import { FLAGGED_HREFS } from "./shell/palette-entries"
@@ -48,6 +49,7 @@ import {
 	shellAudience,
 	shellNavGroups,
 	type ShellState,
+	visibleFlaggedHrefs,
 	surfacesOf,
 	userImageOf,
 	userNameOf,
@@ -133,11 +135,14 @@ export const sidebarRegions = (
 				onToggleSectionMenu: (title) =>
 					toShell(ShellMessage.ClickedMenuTrigger({ menu: Menu.NavSection({ title }) })),
 			}),
-			...PinnedDashboards(h, {
-				dashboards: Option.getOrNull(AsyncData.getData(shell.dashboards)),
-				favorites: shell.dashboardFavorites,
-				currentPath,
-			}),
+			// Safesight has no dashboards.
+			...(isSafesight()
+				? []
+				: PinnedDashboards(h, {
+						dashboards: Option.getOrNull(AsyncData.getData(shell.dashboards)),
+						favorites: shell.dashboardFavorites,
+						currentPath,
+					})),
 		],
 		footer: ShellSidebarFooter(h, {
 			currentPath,
@@ -149,20 +154,26 @@ export const sidebarRegions = (
 				initials: clerk === null ? "RT" : initialsFrom(name),
 				imageUrl: userImageOf(clerk),
 			},
-			iosPrompt: IosAppPrompt(h, {
-				userId: Option.getOrNull(iosPromptUser(shell, clerk)),
-				isMobile: shell.isMobile,
-				onDismiss: (userId) => toShell(ShellMessage.ClickedDismissIosPrompt({ userId })),
-			}),
-			onCall: Option.match(AsyncData.getData(shell.onCall), {
-				onNone: () => [],
-				onSome: (snapshot) =>
-					OnCallPill(h, {
-						status: onCallStatusOf(snapshot, shell.onCallNowMs),
-						tip,
-						isRail: isRailOf(shell),
+			// Safesight has no mobile app and no on-call: both are Maple's.
+			iosPrompt: isSafesight()
+				? []
+				: IosAppPrompt(h, {
+						userId: Option.getOrNull(iosPromptUser(shell, clerk)),
+						isMobile: shell.isMobile,
+						onDismiss: (userId) => toShell(ShellMessage.ClickedDismissIosPrompt({ userId })),
 					}),
-			}),
+			onCall: Option.match(
+				Option.filter(AsyncData.getData(shell.onCall), () => !isSafesight()),
+				{
+					onNone: () => [],
+					onSome: (snapshot) =>
+						OnCallPill(h, {
+							status: onCallStatusOf(snapshot, shell.onCallNowMs),
+							tip,
+							isRail: isRailOf(shell),
+						}),
+				},
+			),
 		}),
 	}
 }
@@ -218,15 +229,16 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 			breadcrumbs: page?.breadcrumbs ?? [],
 			trial: clerk === null ? null : getNoCardTrial(clerk.customer, clerk.customerReadAtMs),
 			sourceLink,
+			// The checklist and the Connect panel set up telemetry, which Safesight does not sell.
 			checklist:
-				clerk === null
+				clerk === null || isSafesight()
 					? null
 					: OnboardingChecklist(h, {
 							key: `checklist-${orgId}`,
 							props: { orgId, path: currentPath },
 						}),
 			connect:
-				hidesTopbarConnect(currentPath) || !isOperator
+				hidesTopbarConnect(currentPath) || !isOperator || isSafesight()
 					? null
 					: ConnectPanel(h, {
 							open: model.isConnectOpen,
@@ -325,14 +337,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 					dashboards: Option.getOrElse(AsyncData.getData(shell.dashboards), () => []),
 					favorites: shell.dashboardFavorites,
 					theme: shell.theme,
-					visibleFlagged: Arr.flatMap(shellNavGroups(clerk), (group) =>
-						Arr.flatMap(group.items, (item) =>
-							Arr.filter(
-								[item.href, ...Arr.map(item.subItems ?? [], (sub) => sub.href)],
-								(href) => FLAGGED_HREFS.has(href),
-							),
-						),
-					),
+					visibleFlagged: visibleFlaggedHrefs(clerk, FLAGGED_HREFS),
 					audience: shellAudience(clerk),
 				},
 				onEmit: (event) => {

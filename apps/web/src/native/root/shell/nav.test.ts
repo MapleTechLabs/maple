@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest"
 import { isNavItemActive, type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
+import { AppRoute, hrefOf } from "../../../route"
+import { sectionsOf as securitySourceSections } from "../../pages/security/sources"
 
 const OFF: NavFlags = { security: false }
 
@@ -145,5 +147,53 @@ describe("navGroups", () => {
 			Arr.findFirst(group.items, (item) => item.title === "Cloud cost"),
 		)
 		expect(Option.getOrUndefined(cost)).toMatchObject({ href: "/cost", badge: "Beta" })
+	})
+})
+
+describe("the Safesight build", () => {
+	const ON: NavFlags = { security: true }
+	const hrefsOf = (groups: ReadonlyArray<{ items: ReadonlyArray<{ href: string }> }>) =>
+		Arr.flatMap(groups, (group) => Arr.map(group.items, (item) => item.href))
+	const railHrefs = (hasFindings: boolean) =>
+		Arr.flatMap(securitySourceSections({ hasFindings }), (section) =>
+			Arr.flatMap(section.items, (row) => (row.kind === "link" ? [row.href] : [])),
+		)
+
+	test("the sidebar is the Security rail's rows, the hub's own lists first, for every audience", () => {
+		for (const audience of ["operator", "analyst", "scoped"] as const) {
+			const groups = navGroups(ON, audience, "safesight")
+			expect(Arr.map(groups, (group) => group.id)).toEqual(["findings", "sources", "activity"])
+			expect(new Set(hrefsOf(groups))).toEqual(new Set(railHrefs(true)))
+			expect(hrefsOf(groups.slice(0, 1))).toEqual([
+				hrefOf(AppRoute.SecurityFindings({ search: {} })),
+				hrefOf(AppRoute.SecurityCompliance({ search: {} })),
+			])
+		}
+	})
+
+	test("without the posture pages it drops the rows the rail drops", () => {
+		const groups = navGroups({ security: true, securityPosture: false }, "operator", "safesight")
+		expect(new Set(hrefsOf(groups))).toEqual(new Set(railHrefs(false)))
+		expect(Arr.map(groups, (group) => group.id)).not.toContain("findings")
+	})
+
+	test("a reader without security:manage gets no rows", () => {
+		expect(navGroups(OFF, "operator", "safesight")).toEqual([])
+	})
+
+	test("a code audit run highlights only the Code row", () => {
+		const active = Arr.filter(
+			Arr.flatMap(navGroups(ON, "operator", "safesight"), (group) => group.items),
+			(item) => isNavItemActive("/security/code/runs/run_1", item),
+		)
+		expect(Arr.map(active, (item) => item.href)).toEqual([hrefOf(AppRoute.SecurityCode())])
+	})
+
+	test("Maple keeps its own groups, with the whole hub as one row", () => {
+		const groups = navGroups(ON, "operator", "maple")
+		expect(Arr.map(groups, (group) => group.id)).not.toContain("sources")
+		expect(Arr.filter(hrefsOf(groups), (href) => Str.startsWith("/security")(href))).toEqual([
+			"/security",
+		])
 	})
 })

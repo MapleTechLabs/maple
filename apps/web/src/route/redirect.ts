@@ -286,9 +286,75 @@ const isSecurityRoute = AppRoute.isAnyOf([
 	"SecurityFinding",
 ])
 
-/** The Security Center needs `security:manage`: anyone else opening it goes home. */
-export const securityRouteRedirect = (route: AppRoute, canReadSecurity: boolean): Option.Option<Redirect> =>
-	!canReadSecurity && isSecurityRoute(route) ? redirect(AppRoute.Home({ search: {} }), true) : Option.none()
+/**
+ * The Security Center needs `security:manage`: anyone else opening it goes home. Safesight's home is
+ * the Security Center, so there they go to Settings.
+ */
+export const securityRouteRedirect = (
+	route: AppRoute,
+	canReadSecurity: boolean,
+	isSafesight = false,
+): Option.Option<Redirect> =>
+	!canReadSecurity && isSecurityRoute(route)
+		? redirect(isSafesight ? AppRoute.Settings({ search: {} }) : AppRoute.Home({ search: {} }), true)
+		: Option.none()
+
+// What the Safesight build opens: the Security Center, where its sources connect (Sources and
+// Integrations), settings and account, and the sign-in, onboarding and plan pages.
+const isSafesightRoute = AppRoute.isAnyOf([
+	"Security",
+	"SecurityCode",
+	"SecurityCodeFindings",
+	"SecurityCodeRuns",
+	"SecurityExposure",
+	"SecurityRuntimes",
+	"SecuritySecrets",
+	"SecurityIac",
+	"SecurityDependencies",
+	"SecurityCloudFinding",
+	"SecurityCloud",
+	"SecurityDevices",
+	"SecurityFindings",
+	"SecurityCompliance",
+	"SecurityAuditLog",
+	"SecurityDetections",
+	"SecurityDetectionNew",
+	"SecurityRun",
+	"SecurityFinding",
+	"SecurityLegacyRuns",
+	"SecurityLegacyRun",
+	"SecurityLegacyFinding",
+	// A detection opens an alert incident, and alert emails link to it and to its rule.
+	"AlertIncident",
+	"AlertRule",
+	"AlertRuleLegacy",
+	// Public pages: a shared link and a status page.
+	"Share",
+	"StatusPageView",
+	"Sources",
+	"SourcesNew",
+	"Source",
+	"Integrations",
+	"Connectors",
+	"Settings",
+	"Developer",
+	"RoleEditor",
+	"BillingAiCredits",
+	"Account",
+	"CliLogin",
+	"McpAuthorize",
+	"QuickStart",
+	"SelectPlan",
+	"SignIn",
+	"SignUp",
+	"OrgRequired",
+	"Unsubscribe",
+	"NotFound",
+])
+
+/** The Safesight build has no telemetry pages: home and anything outside its set open `/security`. */
+export const brandRouteRedirect = (route: AppRoute, isSafesight: boolean): Option.Option<Redirect> =>
+	isSafesight && !isSafesightRoute(route) ? redirect(AppRoute.Security(), true) : Option.none()
 
 // What a role limited to namespaces can open: the telemetry pages whose reads the API keeps to
 // its namespaces, the account, sign-in and plan pages every member has, and the status pages a
@@ -318,6 +384,15 @@ const isScopedRoleRoute = AppRoute.isAnyOf([
 	"NotFound",
 ])
 
-/** A role limited to namespaces opening a page it cannot read goes to Services, its first page. */
-export const scopedRoleRedirect = (route: AppRoute, isScoped: boolean): Option.Option<Redirect> =>
-	isScoped && !isScopedRoleRoute(route) ? redirect(AppRoute.Services({ search: {} }), true) : Option.none()
+/**
+ * A role limited to namespaces opening a page it cannot read goes to Services, its first page.
+ * Safesight has no Services (it would send them on to Security and back), so there it is Settings.
+ */
+export const scopedRoleRedirect = (
+	route: AppRoute,
+	isScoped: boolean,
+	isSafesight = false,
+): Option.Option<Redirect> =>
+	isScoped && !isScopedRoleRoute(route)
+		? redirect(isSafesight ? AppRoute.Settings({ search: {} }) : AppRoute.Services({ search: {} }), true)
+		: Option.none()

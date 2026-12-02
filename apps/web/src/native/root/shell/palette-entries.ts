@@ -1,4 +1,5 @@
 import type { ChatConnectorManifest } from "@maple/chat-platform/manifests"
+import type { BrandId } from "@maple/domain/brand"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import { Array as Arr, Option, Schema } from "effect"
 import { DashboardId } from "@maple/domain/http"
@@ -46,6 +47,8 @@ export type EntryInputs = Readonly<{
 	dashboards: ReadonlyArray<PinnedDashboardRow>
 	favorites: ReadonlyArray<string>
 	theme: Theme
+	/** The build's brand; Safesight lists only its own pages and connections. Maple when absent. */
+	brand?: BrandId
 }>
 
 /** What fuse indexes (`FUSE_OPTIONS.keys`), sent to the search Command. */
@@ -126,8 +129,8 @@ export const entriesFor = (
 			})
 
 /** Every section, its children and their views, deduplicated by title and href. */
-const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
-	const rows = navRowsOf(navGroups(EVERY_FLAG))
+const navigationEntries = (brand: BrandId): ReadonlyArray<PaletteEntry> => {
+	const rows = navRowsOf(navGroups(EVERY_FLAG, "operator", brand))
 	// One row per page, titled by its most specific row ("Traces", not its "Explore" parent);
 	// every title that opens the same page stays searchable as a keyword.
 	const unique = Arr.reverse(Arr.dedupeWith(Arr.reverse(rows), (a, b) => a.href === b.href))
@@ -145,8 +148,12 @@ const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
 			glyph: icon(row.icon),
 			target: href(row.href),
 		}
-		// A flagged page is behind its own flag.
-		return FLAGGED_HREFS.has(row.href) ? { ...entry, flaggedBy: row.href } : entry
+		// A flagged page is behind its own flag; in Safesight every page is a Security page.
+		return brand === "safesight"
+			? { ...entry, flaggedBy: "/security" }
+			: FLAGGED_HREFS.has(row.href)
+				? { ...entry, flaggedBy: row.href }
+				: entry
 	})
 }
 
@@ -199,17 +206,25 @@ const integrationGlyph = (entry: (typeof CATALOG)[number]): Glyph =>
 			? icon("GoogleCloudMonoIcon")
 			: icon(entry.icon.name)
 
+/** What Safesight connects: repositories, clouds, devices and the ticket tracker. */
+const SAFESIGHT_INTEGRATIONS: ReadonlySet<string> = new Set(["github", "aws", "gcp", "fleet", "linear"])
+
 // Every provider is typeable as "Connect <name>", so trying "railway" finds it from anywhere.
-const integrationEntries = (): ReadonlyArray<PaletteEntry> =>
-	Arr.map(CATALOG, (entry) => ({
-		id: `integration:${entry.id}`,
-		title: `Connect ${entry.name}`,
-		group: "Integrations",
-		keywords: `integration connect add source ${entry.name} ${entry.category}`,
-		glyph: integrationGlyph(entry),
-		target: href(hrefOf(AppRoute.Integrations({ search: { integration: entry.id } }))),
-		isAdvertised: entry.isNew ?? false,
-	}))
+const integrationEntries = (brand: BrandId): ReadonlyArray<PaletteEntry> =>
+	Arr.map(
+		brand === "safesight"
+			? Arr.filter(CATALOG, (entry) => SAFESIGHT_INTEGRATIONS.has(entry.id))
+			: CATALOG,
+		(entry): PaletteEntry => ({
+			id: `integration:${entry.id}`,
+			title: `Connect ${entry.name}`,
+			group: "Integrations",
+			keywords: `integration connect add source ${entry.name} ${entry.category}`,
+			glyph: integrationGlyph(entry),
+			target: href(hrefOf(AppRoute.Integrations({ search: { integration: entry.id } }))),
+			isAdvertised: entry.isNew ?? false,
+		}),
+	)
 
 const decodeDashboardId = Schema.decodeUnknownOption(DashboardId)
 
@@ -260,22 +275,32 @@ const actionEntries = (theme: Theme): ReadonlyArray<PaletteEntry> => {
 
 export const MAX_RESULTS = 12
 
-/** Every entry fuse searches, flagged rows included (the view drops those the org lacks). */
-export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => [
-	...navigationEntries(),
-	...footerEntries,
-	...Arr.map(inputs.serviceNames, (name): PaletteEntry => ({
+const serviceEntries = (serviceNames: ReadonlyArray<string>): ReadonlyArray<PaletteEntry> =>
+	Arr.map(serviceNames, (name): PaletteEntry => ({
 		id: `service:${name}`,
 		title: name,
 		group: "Services",
 		keywords: `service ${name}`,
 		glyph: { _tag: "Service", serviceName: name },
 		target: href(hrefOf(AppRoute.Service({ serviceName: name, search: {} }))),
-	})),
-	...dashboardEntries(inputs),
-	...integrationEntries(),
-	...actionEntries(inputs.theme),
-]
+	}))
+
+/**
+ * Every entry fuse searches, flagged rows included (the view drops those the org lacks). Safesight
+ * has no services or dashboards to list.
+ */
+export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => {
+	const brand = inputs.brand ?? "maple"
+	return [
+		...navigationEntries(brand),
+		...footerEntries,
+		...(brand === "safesight"
+			? []
+			: [...serviceEntries(inputs.serviceNames), ...dashboardEntries(inputs)]),
+		...integrationEntries(brand),
+		...actionEntries(inputs.theme),
+	]
+}
 
 export const searchEntriesOf = (entries: ReadonlyArray<PaletteEntry>): ReadonlyArray<SearchEntry> =>
 	Arr.map(entries, ({ id, title, keywords }) => ({ id, title, keywords }))

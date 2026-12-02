@@ -6,6 +6,7 @@
 import { InfraSurfaceLiteral } from "@maple/domain/http"
 import type { BillingCustomer } from "@maple/domain/http"
 import { V2Source } from "@maple/domain/http/v2"
+import type { BrandId } from "@maple/domain/brand"
 import * as Policy from "@maple/domain/policy"
 import { PopupPosition } from "@maple/views/ui/anchor"
 import { Array as Arr, Option, Record as Rec, Schema } from "effect"
@@ -18,6 +19,7 @@ import {
 	resolveInfraSurfaces,
 } from "../../../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
+import { BRAND } from "../../../platform/brand"
 import type { ClerkOrganization, ClerkUser } from "../../../platform/clerk"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { type NavAudience, type NavGroup, navGroups, NavSurface } from "./nav"
@@ -230,10 +232,30 @@ export const userImageOf = (clerk: ShellClerk | null): string =>
 export const hidesTopbarConnect = (currentPath: string): boolean => /^\/sources(\/new)?\/?$/.test(currentPath)
 
 /** The nav for the viewer: Security needs `security:manage` (members never see it); self-hosted shows it. */
-export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
+export const shellNavGroups = (
+	clerk: ShellClerk | null = null,
+	brand: BrandId = BRAND.id,
+): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "security:manage")))
-	return navGroups({ security: canReadSecurity }, shellAudience(clerk))
+	return navGroups({ security: canReadSecurity }, shellAudience(clerk), brand)
+}
+
+/** The flagged rows (`FLAGGED_HREFS`) the viewer's nav shows; Safesight's rows are all the Security hub's. */
+export const visibleFlaggedHrefs = (
+	clerk: ShellClerk | null,
+	flagged: ReadonlySet<string>,
+	brand: BrandId = BRAND.id,
+): ReadonlyArray<string> => {
+	const groups = shellNavGroups(clerk, brand)
+	if (brand === "safesight") return groups.length > 0 ? ["/security"] : []
+	return Arr.flatMap(groups, (group) =>
+		Arr.flatMap(group.items, (item) =>
+			Arr.filter([item.href, ...Arr.map(item.subItems ?? [], (sub) => sub.href)], (href) =>
+				flagged.has(href),
+			),
+		),
+	)
 }

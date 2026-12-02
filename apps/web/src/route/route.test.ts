@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest"
 import { DATA_INTEGRATIONS } from "./data-integrations"
 import {
 	AppRoute,
+	brandRouteRedirect,
 	flaggedRouteRedirect,
 	hrefOf,
 	routeRedirect,
@@ -566,5 +567,68 @@ describe("routes", () => {
 
 	test("an unknown path is NotFound", () => {
 		expect(parse("/nope/nope")).toEqual(AppRoute.NotFound({ path: "/nope/nope" }))
+	})
+})
+
+describe("the Safesight build", () => {
+	test("home and a telemetry page open /security; Maple keeps them", () => {
+		for (const path of ["/", "/traces", "/services", "/alerts", "/dashboards", "/infra"]) {
+			expect(brandRouteRedirect(parse(path), true)).toEqual(
+				Option.some({ url: "/security", isReplace: true }),
+			)
+			expect(brandRouteRedirect(parse(path), false)).toEqual(Option.none())
+		}
+	})
+
+	test("Security, the pages its sources connect from, settings and sign-in stay put", () => {
+		for (const path of [
+			"/security",
+			"/security/findings",
+			"/security/code/runs",
+			"/security/cloud",
+			"/sources",
+			"/sources/new?integration=github",
+			"/integrations?integration=github",
+			"/settings",
+			"/account",
+			"/quick-start",
+			"/select-plan",
+			"/sign-in",
+		]) {
+			expect(brandRouteRedirect(parse(path), true)).toEqual(Option.none())
+		}
+	})
+
+	test("a role limited to namespaces settles on Settings in one redirect, never Services", () => {
+		const first = scopedRoleRedirect(parse("/security/findings"), true, true)
+		expect(first).toEqual(Option.some({ url: "/settings", isReplace: true }))
+		const settings = parse("/settings")
+		expect(scopedRoleRedirect(settings, true, true)).toEqual(Option.none())
+		expect(brandRouteRedirect(settings, true)).toEqual(Option.none())
+		expect(scopedRoleRedirect(parse("/security/findings"), true, false)).toEqual(
+			Option.some({ url: "/services", isReplace: true }),
+		)
+	})
+
+	test("shared links, status pages and the alert pages its emails link to are not redirected", () => {
+		for (const path of [
+			"/share/tok_1",
+			"/status-pages/page_1/view",
+			"/alerts/incidents/inc_1",
+			"/alerts/rules/11111111-1111-4111-8111-111111111111",
+		]) {
+			const route = parse(path)
+			expect(route._tag).not.toBe("NotFound")
+			expect(brandRouteRedirect(route, true)).toEqual(Option.none())
+		}
+	})
+
+	test("a reader without security:manage goes to Settings, not home, which would send them back", () => {
+		expect(securityRouteRedirect(parse("/security/findings"), false, true)).toEqual(
+			Option.some({ url: "/settings", isReplace: true }),
+		)
+		expect(securityRouteRedirect(parse("/security/findings"), false, false)).toEqual(
+			Option.some({ url: "/", isReplace: true }),
+		)
 	})
 })

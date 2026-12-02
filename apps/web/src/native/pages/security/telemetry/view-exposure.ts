@@ -26,7 +26,9 @@ import {
 import type { Exposure } from "./derive"
 import { TelemetryMessage as Message } from "./messages"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
+import type { Brand } from "@maple/domain/brand"
+import { BRAND, isSafesight } from "../../../../platform/brand"
 import {
 	ATTACK_STAGE_LABELS,
 	SCANNER_KIND_LABELS,
@@ -38,7 +40,15 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { Badge } from "@maple/views/kit/Display"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
+import { LinkButton } from "@maple/views/kit/Button"
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
@@ -394,7 +404,50 @@ const sourcesPanel = (h: H, clock: Clock, sources: Exposure["sources"]) =>
 		),
 	)
 
-const exposureEmpty = (h: H) =>
+/**
+ * The Maple app's plan page (`VITE_MAPLE_APP_URL`), where a Safesight org adds the Maple plan that
+ * ingests telemetry; null when the build does not know the Maple app.
+ */
+export const maplePlanUrlOf = (mapleAppUrl: string | undefined): string | null => {
+	const base = Str.replace(/\/+$/, "")(Str.trim(mapleAppUrl ?? ""))
+	return base === "" ? null : `${base}/settings/billing`
+}
+
+export const MAPLE_PLAN_URL = maplePlanUrlOf(import.meta.env.VITE_MAPLE_APP_URL)
+
+/** Safesight's empty telemetry tab: what the tab would show, and a link to send telemetry through Maple. */
+export const TelemetryOnRamp = (
+	h: H,
+	options: Readonly<{ icon: IconName; title: string; description: string; planUrl: string | null }>,
+) =>
+	Empty(h, emptyFrameClass("dashed")).children(
+		EmptyHeader(h).children(
+			EmptyMedia(h, { variant: "icon" }).children(Icon(h, options.icon)),
+			EmptyTitle(h).children(options.title),
+			EmptyDescription(h).children(options.description),
+		),
+		options.planUrl === null
+			? null
+			: EmptyContent(h).children(
+					LinkButton(h, { href: options.planUrl, variant: "outline" }, [
+						"See Maple plans",
+						Icon(h, "ExternalLinkIcon"),
+					]),
+				),
+	)
+
+const exposureEmpty = (h: H, brand: Brand, planUrl: string | null) =>
+	isSafesight(brand)
+		? TelemetryOnRamp(h, {
+				icon: "GlobeIcon",
+				title: "No scanner traffic in the last 7 days",
+				description:
+					"Exposure shows scanners probing your endpoints for paths like /.env or /.git/config, read from your HTTP server telemetry. Not sending telemetry to Maple yet? That takes a Maple plan.",
+				planUrl,
+			})
+		: mapleExposureEmpty(h)
+
+const mapleExposureEmpty = (h: H) =>
 	Empty(h, emptyFrameClass("dashed")).children(
 		EmptyHeader(h).children(
 			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "GlobeIcon")),
@@ -413,13 +466,15 @@ export const telemetryLoading = (h: H): ReadonlyArray<View.Content<Message>> => 
 	Placeholder(h, "h-64 w-full"),
 ]
 
-/** The tab's panels over a week's traffic, or its empty state. */
+/** The tab's panels over a week's traffic, or its empty state (Safesight's is an on-ramp to Maple). */
 export const exposureBody = (
 	h: H,
 	exposure: Exposure,
 	clock: Clock,
+	brand: Brand = BRAND,
+	planUrl: string | null = MAPLE_PLAN_URL,
 ): ReadonlyArray<View.Content<Message>> => {
-	if (isExposureEmpty(exposure)) return [exposureEmpty(h)]
+	if (isExposureEmpty(exposure)) return [exposureEmpty(h, brand, planUrl)]
 	const categories = categoryRows(exposure)
 	const exposed = exposedRows(exposure)
 	const catchAll = catchAllServices(exposure)
