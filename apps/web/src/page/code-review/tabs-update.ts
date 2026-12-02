@@ -2,14 +2,12 @@ import { Command, Update } from "foldkit"
 import type { AppRoute } from "../../route"
 import type { PageContext, PageReturn } from "../contract"
 import type * as CiTab from "./ci/model"
-import type * as PullRequestsTab from "./pull-requests/model"
 import type * as SettingsTab from "./settings/model"
 import type * as TeamTab from "./team/model"
 import * as Ci from "./ci/update"
 import type { Carried } from "./kit/frame-update"
 import { breadcrumbsOf } from "./kit/layout"
 import { emptyRetained, mergeRetained, type Retained } from "./kit/retained"
-import * as PullRequests from "./pull-requests/update"
 import * as Settings from "./settings/update"
 import * as Team from "./team/update"
 import { Message, type Model, type Tab } from "./tabs"
@@ -19,7 +17,7 @@ type Return = PageReturn<Model, Message>
 export type CodeReviewRoute = Extract<
 	AppRoute,
 	{
-		readonly _tag: "CodeReviewPullRequests" | "CodeReviewCi" | "CodeReviewTeam" | "CodeReviewSettings"
+		readonly _tag: "CodeReviewCi" | "CodeReviewTeam" | "CodeReviewSettings"
 	}
 >
 
@@ -38,12 +36,10 @@ const lift = <M, Inner>(
 		result.outMessage,
 	)
 
-const toPullRequests = (model: PullRequestsTab.Model): Tab => ({ _tag: "PullRequests", model })
 const toCi = (model: CiTab.Model): Tab => ({ _tag: "Ci", model })
 const toTeam = (model: TeamTab.Model): Tab => ({ _tag: "Team", model })
 const toSettings = (model: SettingsTab.Model): Tab => ({ _tag: "Settings", model })
 
-const wrapPullRequests = (message: PullRequestsTab.Message) => Message.GotPullRequestsMessage({ message })
 const wrapCi = (message: CiTab.Message) => Message.GotCiMessage({ message })
 const wrapTeam = (message: TeamTab.Message) => Message.GotTeamMessage({ message })
 const wrapSettings = (message: SettingsTab.Message) => Message.GotSettingsMessage({ message })
@@ -51,8 +47,6 @@ const wrapSettings = (message: SettingsTab.Message) => Message.GotSettingsMessag
 /** The tab a route shows. */
 const tabTagOf = (route: CodeReviewRoute): Tab["_tag"] => {
 	switch (route._tag) {
-		case "CodeReviewPullRequests":
-			return "PullRequests"
 		case "CodeReviewCi":
 			return "Ci"
 		case "CodeReviewTeam":
@@ -66,8 +60,6 @@ const tabTagOf = (route: CodeReviewRoute): Tab["_tag"] => {
 const enter = (base: Omit<Model, "tab">, route: CodeReviewRoute, context: PageContext): Return => {
 	const carried: Carried = { retained: base.retained, nowMs: base.nowMs }
 	switch (route._tag) {
-		case "CodeReviewPullRequests":
-			return lift(base, PullRequests.init(route, context, carried), toPullRequests, wrapPullRequests)
 		case "CodeReviewCi":
 			return lift(base, Ci.init(route, context, carried), toCi, wrapCi)
 		case "CodeReviewTeam":
@@ -81,11 +73,6 @@ const enter = (base: Omit<Model, "tab">, route: CodeReviewRoute, context: PageCo
 const leaving = (model: Model): Readonly<{ retained: Retained; nowMs: number }> => {
 	const { tab } = model
 	switch (tab._tag) {
-		case "PullRequests":
-			return {
-				retained: mergeRetained(model.retained, PullRequests.retainedOf(tab.model)),
-				nowMs: tab.model.frame.nowMs,
-			}
 		case "Ci":
 			return {
 				retained: mergeRetained(model.retained, Ci.retainedOf(tab.model)),
@@ -112,15 +99,6 @@ export const routeChanged = (model: Model, route: CodeReviewRoute, context: Page
 	const { tab } = model
 	if (tabTagOf(route) !== tab._tag) return enter(leaving(model), route, context)
 	switch (route._tag) {
-		case "CodeReviewPullRequests":
-			return tab._tag === "PullRequests"
-				? lift(
-						model,
-						PullRequests.routeChanged(tab.model, route, context),
-						toPullRequests,
-						wrapPullRequests,
-					)
-				: { model }
 		case "CodeReviewCi":
 			return tab._tag === "Ci"
 				? lift(model, Ci.routeChanged(tab.model, route, context), toCi, wrapCi)
@@ -137,13 +115,6 @@ export const routeChanged = (model: Model, route: CodeReviewRoute, context: Page
 export const contextChanged = (model: Model, context: PageContext): Return => {
 	const { tab } = model
 	switch (tab._tag) {
-		case "PullRequests":
-			return lift(
-				model,
-				PullRequests.contextChanged(tab.model, context),
-				toPullRequests,
-				wrapPullRequests,
-			)
 		case "Ci":
 			return lift(model, Ci.contextChanged(tab.model, context), toCi, wrapCi)
 		case "Team":
@@ -157,15 +128,6 @@ export const contextChanged = (model: Model, context: PageContext): Return => {
 export const update = (model: Model, message: Message, context: PageContext): Return => {
 	const { tab } = model
 	return Message.match<Return>(message, {
-		GotPullRequestsMessage: ({ message: inner }) =>
-			tab._tag === "PullRequests"
-				? lift(
-						model,
-						PullRequests.update(tab.model, inner, context),
-						toPullRequests,
-						wrapPullRequests,
-					)
-				: { model },
 		GotCiMessage: ({ message: inner }) =>
 			tab._tag === "Ci" ? lift(model, Ci.update(tab.model, inner, context), toCi, wrapCi) : { model },
 		GotTeamMessage: ({ message: inner }) =>
@@ -180,7 +142,6 @@ export const update = (model: Model, message: Message, context: PageContext): Re
 }
 
 const BREADCRUMB_TAB = {
-	PullRequests: "pull-requests",
 	Ci: "ci",
 	Team: "team",
 	Settings: "settings",

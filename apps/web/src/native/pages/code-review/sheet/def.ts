@@ -68,6 +68,18 @@ export class RefreshReviewCiRuns extends Command.Service<RefreshReviewCiRuns>()(
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+/** The stat tiles' labels, in order; the loading skeleton shows them too. */
+export const SHEET_STAT_LABELS = {
+	outcome: "Outcome",
+	confidence: "Confidence",
+	quality: "Quality",
+	issues: "Issues",
+	duration: "Duration",
+	model: "Model",
+	tokens: "Tokens",
+	reviewed: "Reviewed",
+} as const
+
 const LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000
 const MINUTE_MS = 60_000
 /** The latest runs the sheet lists. */

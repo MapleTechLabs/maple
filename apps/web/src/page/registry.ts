@@ -44,6 +44,7 @@ import * as DashboardWidget from "./dashboards/widget"
 import * as CodeReview from "./code-review"
 import * as CodeReviewAnalytics from "../native/pages/code-review/analytics"
 import * as CodeReviewIssues from "../native/pages/code-review/issues"
+import * as CodeReviewPullRequests from "../native/pages/code-review/pull-requests"
 import * as SecurityAuditLog from "./security/audit-log"
 import * as SecurityDetectionNew from "./security/detection-form"
 import * as SecurityDetections from "./security/detections"
@@ -184,6 +185,7 @@ export const pages = [
 	DashboardWidget.page,
 	CodeReviewAnalytics.page,
 	CodeReviewIssues.page,
+	CodeReviewPullRequests.page,
 	CodeReview.page,
 	SecurityTabs.page,
 	SecurityTelemetry.page,

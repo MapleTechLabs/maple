@@ -30,12 +30,11 @@ import {
 	SEVERITY_TONE,
 	SKIP_LABELS,
 } from "../../../../page/code-review/kit/code-review-format"
-import { SHEET_STAT_LABELS } from "../../../../page/code-review/kit/review-sheet-sections"
 import { paragraphs, ROOT_CLASS } from "../../../../page/kit/message-response"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
 import { BulletList, Section } from "../kit/Parts"
-import type { H, ReviewSheetMessage } from "./def"
+import { type H, type ReviewSheetMessage, SHEET_STAT_LABELS } from "./def"
 import { PostMergeSection, ProductionSection } from "./view-more"
 
 /** A message's paragraphs in the Markdown body's layout (the sheet never parses it). */

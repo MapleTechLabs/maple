@@ -67,21 +67,3 @@ export const repositoryLink = <M>(
 				},
 				[label],
 			)
-
-/** For a click target inside a clickable row: filters the list in place, the row's click left alone. */
-export const inRowFilterLink = <M>(
-	h: HtmlBuilder<M>,
-	onClick: M,
-	children: ReadonlyArray<Html | string>,
-	className?: string,
-): Html =>
-	textLink(
-		h,
-		{
-			onClick,
-			clickOptions: { propagation: "Stop" },
-			tone: "inherit",
-			className: cn("min-w-0 text-left", className),
-		},
-		children,
-	)

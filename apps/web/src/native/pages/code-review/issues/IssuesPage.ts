@@ -23,7 +23,7 @@ import {
 	FINDING_STATUS_LABELS,
 	SEVERITY_LABELS,
 } from "../../../../page/code-review/kit/code-review-format"
-import { draftQuery, syncedDraft } from "../../../../page/code-review/kit/search"
+import { draftQuery, syncedDraft } from "../kit/search"
 import * as TimeRangePickerFoldkit from "../../../../page/kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"

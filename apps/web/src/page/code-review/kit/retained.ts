@@ -2,8 +2,6 @@ import {
 	CodeReviewAnalytics,
 	CodeReviewCiAnalytics,
 	CodeReviewCiRunsResponse,
-	CodeReviewDetail,
-	CodeReviewListResponse,
 	CodeReviewTeam,
 	GithubIntegrationStatus,
 } from "@maple/domain/http"
@@ -17,10 +15,8 @@ import { CACHE_TTL_MS, ResponseCache } from "./page-steps"
 export const Retained = Schema.Struct({
 	analytics: ResponseCache(CodeReviewAnalytics),
 	ciAnalytics: ResponseCache(CodeReviewCiAnalytics),
-	reviews: ResponseCache(CodeReviewListResponse),
 	ciRuns: ResponseCache(CodeReviewCiRunsResponse),
 	team: ResponseCache(CodeReviewTeam),
-	details: ResponseCache(CodeReviewDetail),
 	githubStatus: ResponseCache(GithubIntegrationStatus),
 })
 export type Retained = typeof Retained.Type
@@ -28,20 +24,16 @@ export type Retained = typeof Retained.Type
 export const emptyRetained: Retained = {
 	analytics: {},
 	ciAnalytics: {},
-	reviews: {},
 	ciRuns: {},
 	team: {},
-	details: {},
 	githubStatus: {},
 }
 
 export const mergeRetained = (base: Retained, next: Partial<Retained>): Retained => ({
 	analytics: { ...base.analytics, ...next.analytics },
 	ciAnalytics: { ...base.ciAnalytics, ...next.ciAnalytics },
-	reviews: { ...base.reviews, ...next.reviews },
 	ciRuns: { ...base.ciRuns, ...next.ciRuns },
 	team: { ...base.team, ...next.team },
-	details: { ...base.details, ...next.details },
 	githubStatus: { ...base.githubStatus, ...next.githubStatus },
 })
 
