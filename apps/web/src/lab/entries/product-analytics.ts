@@ -29,7 +29,7 @@ import {
 } from "../../native/pages/product-analytics/fixtures"
 import { ProductAnalyticsPageNoDeps } from "../../native/pages/product-analytics/ProductAnalyticsPage"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/product-analytics?item=<state>&data=worst`: the Events, Funnels and Paths tabs (Effect UI)

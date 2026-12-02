@@ -28,7 +28,7 @@ import { AsyncResult } from "effect/reactivity"
 import { summaryChecksOf } from "../../../../page/alerts/shared/check-summary"
 import { previewPayload } from "../../../../page/alerts/shared/preview"
 import type { PresetValue } from "../../../../page/kit/time-controls"
-import type { BreadcrumbEntry } from "../../../../shell"
+import type { BreadcrumbEntry } from "../../../breadcrumb"
 import type { AlertRuleSearch } from "../../../../route/search"
 import type { ChecksResponse, RuleWindow } from "../../../queries/alert-rule"
 

@@ -19,7 +19,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { BreadcrumbEntry } from "../../../../shell"
+import type { BreadcrumbEntry } from "../../../breadcrumb"
 import {
 	COMPONENT_STATUS_LABEL,
 	COMPONENT_STATUS_TONE,

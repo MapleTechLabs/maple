@@ -10,7 +10,7 @@ import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { RULE_CHART_TOKENS } from "../../../../page/alerts/shared/rule-chart"
 import { ANOMALY_CHART_TOKENS } from "../../../kit/AnomalyEvidence"
-import type { BreadcrumbEntry } from "../../../../shell"
+import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { ruleHref } from "../../../../page/kit/alert-links"
 import { type IncidentView, incidentViewOf, patchedRows, type RowPatch } from "./derive"
 

@@ -6,7 +6,7 @@ import { budgetsPageSpec } from "../../native/pages/cost/budgets"
 import { budgetsIslandFixturePage } from "../../native/pages/cost/budgets/fixtures"
 import { type BudgetsAnswers, BUDGETS_STATES } from "../../native/pages/cost/budgets/states"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/cost-budgets?item=<state>&data=worst`: the Budgets list (Effect UI) inside the real shell, over

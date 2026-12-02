@@ -13,7 +13,7 @@ import {
 import { nativeStateOf } from "../../native/pages/cost/main/native-states"
 import { COST_STATES, type CostState } from "../../native/pages/cost/main/states"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/cost?item=<state>&data=worst`: the Cost page (Effect UI) inside the real shell over synthetic

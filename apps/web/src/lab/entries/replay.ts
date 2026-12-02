@@ -8,7 +8,7 @@ import { ReplayDetailPageNoDeps } from "../../native/pages/replays/detail/Replay
 import { MANIFEST, REPLAY_SESSION, SESSION_ID, TRANSCRIPT } from "../../native/pages/replays/fixture-data"
 import { type ReplayDetailFixture, replayDetailIslandLayers } from "../../native/pages/replays/fixtures"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/replay?item=<state>`: the replay detail page (Effect UI) inside the real shell, its reads

@@ -6,7 +6,7 @@ import { Component, UiSchema } from "@effect/ui"
 import { TestHost } from "@effect/ui/testing"
 import { Array as Arr, Effect, Layer, Option, PubSub, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
-import { PageOutMessage } from "../page/contract"
+import { PageRequest } from "./page-context"
 import {
 	appRequestsLayer,
 	LeavePage,
@@ -182,7 +182,7 @@ describe("island channels", () => {
 					},
 					{
 						_tag: "Request",
-						out: PageOutMessage.RequestedNavigation({
+						out: PageRequest.RequestedNavigation({
 							url: "/dashboards",
 							isReplace: false,
 							toast: { type: "success", title: "Imported", description: "" },
@@ -192,13 +192,13 @@ describe("island channels", () => {
 					{ _tag: "Leave", url: "/alerts", isReplace: false },
 					{
 						_tag: "Request",
-						out: PageOutMessage.RequestedNamespacePin({
+						out: PageRequest.RequestedNamespacePin({
 							maybeNamespace: Option.some("payments"),
 						}),
 					},
-					{ _tag: "Request", out: PageOutMessage.RequestedInfraSurfaces() },
-					{ _tag: "Request", out: PageOutMessage.RequestedReconnectOrgCollections() },
-					{ _tag: "Request", out: PageOutMessage.RequestedCustomerRefresh({}) },
+					{ _tag: "Request", out: PageRequest.RequestedInfraSurfaces() },
+					{ _tag: "Request", out: PageRequest.RequestedReconnectOrgCollections() },
+					{ _tag: "Request", out: PageRequest.RequestedCustomerRefresh({}) },
 				])
 			}),
 		))

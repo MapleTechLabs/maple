@@ -3,13 +3,10 @@
 // Each `/org-required` state's HTML is held to the baseline the Foldkit form draws inside the onboarding
 // container (`__parity__/<state>.html`), with one region and with two.
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
-import { Submodel } from "foldkit"
 import { describe, expect, it } from "vitest"
-import * as Onboarding from "../../../../page/onboarding"
 import type * as Foldkit from "../../../../page/onboarding/create-org"
-import * as FoldkitView from "../../../../page/onboarding/create-org-view"
 import { ClerkOrganization } from "../../../../platform/clerk"
 import { CreateOrgPageNoDeps, CreateOrgView } from "./CreateOrgPage"
 import {
@@ -21,19 +18,7 @@ import {
 	OpenFirstOrganization,
 	SignOutOfClerk,
 } from "./messages"
-import { EMAIL, type State, STATES } from "./parity-states"
-
-const foldkit = (state: State) =>
-	foldkitHtml<Onboarding.Message>((h) =>
-		h.submodel({
-			slotId: "onboarding:OrgRequired",
-			model: state.model,
-			view: Submodel.defineView<Foldkit.Model, Foldkit.Message>((model, inner) =>
-				FoldkitView.view(inner, model, state.email, state.memberships, state.showRegions),
-			),
-			toParentMessage: Onboarding.toCreateOrg,
-		}),
-	)
+import { EMAIL, STATES } from "./parity-states"
 
 /** The Foldkit Model less its screen tag: the same fields, the same phases. */
 const nativeModel = ({ _tag, ...model }: Foldkit.Model): CreateOrgModel => model
@@ -65,14 +50,6 @@ export const noRequests = Layer.mergeAll(
 )
 
 describe("org required parity", () => {
-	it("the Foldkit form draws each state's baseline", async () => {
-		await Promise.all(
-			Arr.map(STATES, async (state) =>
-				expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
-			),
-		)
-	})
-
 	it("the Effect UI form draws each state's baseline", async () => {
 		await Promise.all(
 			Arr.map(STATES, async (state) =>

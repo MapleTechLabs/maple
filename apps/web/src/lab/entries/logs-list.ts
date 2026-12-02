@@ -15,7 +15,7 @@ import {
 	logsListProbe,
 } from "../../native/pages/logs/LogsListPage"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/logs-list?item=<state>&data=worst`: the `/logs` page (Effect UI) inside the real shell, over fixtures.

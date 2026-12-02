@@ -5,7 +5,7 @@ import {
 } from "@maple/query-engine"
 import { Option, Schema, Array as Arr } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
-import type { PageContext } from "../../../page/contract"
+import type { PageContext } from "../../page-context"
 import type { ServiceSearch } from "../../../route/search"
 
 // Pure halves of the route and the service panels: tab, environment scope, query inputs.

@@ -1,15 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-// Clerk-mode `/sign-in` (each preview state), `/sign-up` and the session task cards, held to what the
-// Foldkit onboarding container draws (`__parity__/<state>.html`).
+// Clerk-mode `/sign-in` (each preview state), `/sign-up` and the session task cards, held to the
+// baselines the Foldkit onboarding container drew (`__parity__/<state>.html`).
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { accountLayout } from "../../../../layout/account-layout"
-import * as Onboarding from "../../../../page/onboarding"
-import { type ClerkComponent, clerkCard } from "../../../../page/onboarding/clerk-card"
-import * as FoldkitView from "../../../../page/onboarding/clerk-sign-in-view"
+import type { ClerkComponent } from "../../../../page/onboarding/clerk-card"
 import { LeaveForUrl } from "../workspace"
 import { ClerkCardPage } from "./ClerkCard"
 import { ClerkSignInModel, ClerkSignInPageNoDeps, ClerkSignInView } from "./ClerkSignInPage"
@@ -92,14 +89,6 @@ const CARDS: ReadonlyArray<readonly [string, ClerkComponent]> = [
 	["task-setup-mfa", "TaskSetupMFA"],
 ]
 
-const foldkitSignIn = (model: ClerkSignInModel) =>
-	foldkitHtml<Onboarding.Message>((h) =>
-		FoldkitView.view(h, { _tag: "ClerkSignIn", target: TARGET, ...model }, Onboarding.toClerkSignIn),
-	)
-
-const foldkitCard = (component: ClerkComponent) =>
-	foldkitHtml<Onboarding.Message>((h) => accountLayout(h, [clerkCard(h, component, TARGET)]))
-
 const SignInProbe = Html.component({
 	name: "ClerkSignInProbe",
 	props: Schema.Struct({ model: ClerkSignInModel }),
@@ -118,17 +107,6 @@ const noRequests = Layer.mergeAll(
 )
 
 describe("Clerk screens parity", () => {
-	it("the Foldkit views draw each state's baseline", async () => {
-		await Promise.all([
-			...Arr.map(SIGN_IN_STATES, async ([name, model]) =>
-				expect(await foldkitSignIn(model)).toMatchFileSnapshot(`__parity__/${name}.html`),
-			),
-			...Arr.map(CARDS, async ([name, component]) =>
-				expect(await foldkitCard(component)).toMatchFileSnapshot(`__parity__/${name}.html`),
-			),
-		])
-	})
-
 	it("the Effect UI screens draw each state's baseline", async () => {
 		await Promise.all([
 			...Arr.map(SIGN_IN_STATES, async ([name, model]) =>

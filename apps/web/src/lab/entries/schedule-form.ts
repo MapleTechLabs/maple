@@ -26,7 +26,7 @@ import {
 } from "../../page/alerts/shared/oncall-test-fixtures"
 import { emptyForm, type Form, formFromSchedule } from "../../page/alerts/shared/schedule-draft"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/schedule-form?item=<state>&data=worst`: the on-call schedule form (Effect UI) inside the real

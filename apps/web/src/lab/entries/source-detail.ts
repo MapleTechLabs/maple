@@ -8,7 +8,7 @@ import { type DetailAnswers, DETAIL_STATES } from "../../native/pages/sources/de
 import { RULED } from "../../native/pages/sources/detail-fixture-data"
 import { toPublicSourceId } from "../../page/sources/kit/shared"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/source-detail?item=<state>&data=worst`: one source (Effect UI) inside the real shell, over

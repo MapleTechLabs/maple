@@ -3,15 +3,11 @@
 // Each state's HTML is held to the baseline the Foldkit MCP consent view draws inside the onboarding
 // container (`__parity__/<state>.html`), with each kind of workspace card.
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
-import { Submodel } from "foldkit"
 import { describe, expect, it } from "vitest"
-import * as Onboarding from "../../../../page/onboarding"
-import * as Foldkit from "../../../../page/onboarding/mcp-authorize"
-import * as FoldkitView from "../../../../page/onboarding/mcp-authorize-view"
 import { CreateOrganization, SwitchOrganization } from "../../../kit/org-switcher-messages"
-import { foldkitWorkspace, nativeWorkspace, type WorkspaceKind } from "../parity-workspace"
+import { nativeWorkspace, type WorkspaceKind } from "../parity-workspace"
 import { LeaveForUrl } from "../workspace"
 import {
 	DecideMcpAuthorization,
@@ -58,19 +54,6 @@ const infoOf = (state: State) => ({
 	expiresAtLabel: "12:10:00 PM",
 })
 
-const foldkitModel = (state: State): Foldkit.Model => ({
-	_tag: "McpAuthorize",
-	requestId: "mcpreq_1",
-	state:
-		state.step === "loading"
-			? Foldkit.State.Loading()
-			: state.step === "ready"
-				? Foldkit.State.Ready({ info: infoOf(state) })
-				: state.step === "redirecting"
-					? Foldkit.State.Redirecting()
-					: Foldkit.State.Failed({ message: state.failure ?? FAILURE }),
-})
-
 const nativeModel = (state: State): McpAuthorizeModel => ({
 	requestId: "mcpreq_1",
 	state:
@@ -82,18 +65,6 @@ const nativeModel = (state: State): McpAuthorizeModel => ({
 					? McpAuthorizeState.Redirecting()
 					: McpAuthorizeState.Failed({ message: state.failure ?? FAILURE }),
 })
-
-const foldkit = (state: State) =>
-	foldkitHtml<Onboarding.Message>((h) =>
-		h.submodel({
-			slotId: "mcp-authorize",
-			model: foldkitModel(state),
-			view: Submodel.defineView<Foldkit.Model, Foldkit.Message>((model, inner) =>
-				FoldkitView.view(inner, model, foldkitWorkspace(h, state.workspace)),
-			),
-			toParentMessage: Onboarding.toMcpAuthorize,
-		}),
-	)
 
 const ProbeProps = Schema.Struct({
 	model: McpAuthorizeModel,
@@ -120,14 +91,6 @@ const noRequests = Layer.mergeAll(
 )
 
 describe("MCP authorize parity", () => {
-	it("the Foldkit view draws each state's baseline", async () => {
-		await Promise.all(
-			Arr.map(STATES, async (state) =>
-				expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
-			),
-		)
-	})
-
 	it("the Effect UI screen draws each state's baseline", async () => {
 		await Promise.all(
 			Arr.map(STATES, async (state) =>

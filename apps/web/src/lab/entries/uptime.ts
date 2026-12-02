@@ -11,7 +11,7 @@ import {
 	UPTIME_STATES,
 } from "../../native/pages/alerts/uptime-monitor/states"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/uptime?item=<state>&data=worst`: the uptime monitor page (Effect UI) inside the real shell,

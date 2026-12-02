@@ -10,7 +10,7 @@ import { defineNativePage } from "../../native/island"
 import { sloFormPageSpec } from "../../native/pages/alerts/slo-form"
 import { type SloFormAnswers, sloFormIslandFixturePage } from "../../native/pages/alerts/slo-form/fixtures"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/slo-form?item=<state>&data=worst`: the SLO form (Effect UI) inside the real shell, over

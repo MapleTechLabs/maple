@@ -11,7 +11,7 @@ import type { Search } from "../../native/pages/replays/list-search"
 import { ReplaysListPageNoDeps } from "../../native/pages/replays/ReplaysListPage"
 import type { ReplaysPage } from "../../native/queries/replays-list"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 import { LAB_FACETS, labSessions } from "../replays/fixture"
 

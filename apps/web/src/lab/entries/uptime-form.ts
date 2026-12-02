@@ -18,7 +18,7 @@ import type { MonitorAllowance } from "../../page/kit/billing/uptime-allowance"
 import { emptyForm, type Form } from "../../page/kit/uptime/form"
 import { httpMonitor } from "../../page/kit/uptime/test-monitors"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/uptime-form?item=<state>&data=worst`: the uptime monitor form (Effect UI) inside the real shell,

@@ -10,7 +10,7 @@ import { EvalsPageNoDeps } from "../../native/pages/agent-sessions/evals/EvalsPa
 import { type AgentAnswers, agentIslandLayers } from "../../native/pages/agent-sessions/fixtures"
 import { AppRoute } from "../../route"
 import { EVALS_WINDOW, EVALUATORS } from "../agent-evals-fixture"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/agent-evals?item=<state>&data=worst`: the Evals tab (Effect UI) inside the real shell.

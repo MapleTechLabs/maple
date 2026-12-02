@@ -6,7 +6,7 @@ import { sloPageSpec } from "../../native/pages/alerts/slo"
 import { rawSloIdOf, sloIslandFixturePage } from "../../native/pages/alerts/slo/fixtures"
 import { type SloAnswers, SLO_STATES } from "../../native/pages/alerts/slo/states"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/slo?item=<state>&data=worst`: the SLO page (Effect UI) inside the real shell, over the same

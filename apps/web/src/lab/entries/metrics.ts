@@ -11,7 +11,7 @@ import { MetricsBrowsePageNoDeps } from "../../native/pages/metrics/MetricsBrows
 import type { MetricRow } from "../../native/pages/metrics/shared"
 import { AppRoute } from "../../route"
 import type { MetricsSearch } from "../../route/search"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/metrics?item=<state>&data=worst`: the metrics explorer (Effect UI) inside the real shell,

@@ -21,7 +21,7 @@ import { type ServicesListAnswers, servicesListIslandLayers } from "../../native
 import { ServicesListPageNoDeps } from "../../native/pages/services/ServicesListPage"
 import { AppRoute } from "../../route"
 import type { ServicesSearch } from "../../route/search"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/services?item=<state>&data=worst`: the services list (Effect UI) inside the real shell, one

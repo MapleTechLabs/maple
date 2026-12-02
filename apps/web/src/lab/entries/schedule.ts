@@ -10,7 +10,7 @@ import {
 	SCHEDULE_STATES,
 } from "../../native/pages/alerts/schedule/states"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/schedule?item=<state>&data=worst`: the on-call schedule page (Effect UI) inside the real

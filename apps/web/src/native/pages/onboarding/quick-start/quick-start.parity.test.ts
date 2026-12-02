@@ -4,16 +4,10 @@
 // container (`__parity__/<state>.html`): every step (region, plan, stack, connect, live, team) and the
 // variants each one branches on. The account cluster is the container's; here it is the bare label.
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
-import { Array as Arr, Effect, Layer, pipe, Schema, String as Str } from "effect"
+import { componentHtml } from "@maple/views/parity/render"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { AsyncData } from "foldkit"
-import { Submodel } from "foldkit"
 import { describe, expect, it } from "vitest"
-import * as Onboarding from "../../../../page/onboarding"
-import * as PricingCardsView from "../../../../page/onboarding/pricing-cards-view"
-import * as Foldkit from "../../../../page/onboarding/quick-start"
-import * as QuickStartTeamView from "../../../../page/onboarding/quick-start-team-view"
-import * as QuickStartView from "../../../../page/onboarding/quick-start-view"
 import {
 	DEFAULT_QUICK_START_STATE as DEFAULT_STATE,
 	QuickStartState,
@@ -47,38 +41,6 @@ import {
 import { CONNECT_SOURCES } from "../../sources/connect/connect-states"
 import { ALL_ABSENT } from "../../integrations/hub-states"
 import { type State, STATES } from "./parity-states"
-
-const foldkit = (state: State) =>
-	foldkitHtml<Onboarding.Message>((h) =>
-		h.submodel({
-			slotId: "onboarding:QuickStart",
-			model: state.model,
-			view: Submodel.defineView<Foldkit.Model, Foldkit.Message>(
-				(model, inner) =>
-					QuickStartView.view(inner, model, {
-						accountCluster: (label) => QuickStartView.accountClusterOf(inner, [label]),
-						needsRegion: state.needsRegion,
-						hasPlan: state.hasPlan,
-						timeZone: "UTC",
-						orgName: state.orgName,
-						teamStep: (orgName) => QuickStartTeamView.teamStep(inner, model.team, orgName),
-						planStep: QuickStartTeamView.planStep(
-							inner,
-							state.isCustomerLoading,
-							state.offer,
-							inner.submodel({
-								slotId: "quick-start-pricing",
-								model: model.pricing,
-								view: PricingCardsView.view,
-								viewInputs: { offer: state.offer },
-								toParentMessage: (message) => Foldkit.Message.GotPricingMessage({ message }),
-							}),
-						),
-					}) ?? inner.empty,
-			),
-			toParentMessage: Onboarding.toQuickStart,
-		}),
-	)
 
 const ProbeProps = Schema.Struct({
 	state: QuickStartState,
@@ -271,30 +233,7 @@ const native = (state: State) =>
 	)
 
 const DRAWER_STATE = "connect-drawer-open"
-const SHEET_HEADER = '<div class="flex flex-col gap-2 p-6'
-const SHEET_CLOSE = '<button aria-label="Close"'
-
-/**
- * The intended difference in `connect-drawer-open`: the flow's header and panel sit in one
- * `display: contents` div inside the sheet (an Effect UI component has one root). The baseline stays
- * the Foldkit screen's, which this test still holds.
- */
-const withFlowWrapper = (html: string): string =>
-	pipe(
-		html,
-		Str.replace(SHEET_CLOSE, `</div>${SHEET_CLOSE}`),
-		Str.replace(SHEET_HEADER, `<div class="contents">${SHEET_HEADER}`),
-	)
-
 describe("quick start parity", () => {
-	it("the Foldkit screen draws each state's baseline", async () => {
-		await Promise.all(
-			Arr.map(STATES, async (state) =>
-				expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
-			),
-		)
-	})
-
 	it("the Effect UI screen draws each ported state's baseline", async () => {
 		await Promise.all(
 			Arr.map(
@@ -305,9 +244,10 @@ describe("quick start parity", () => {
 		)
 	})
 
-	it("the Effect UI screen draws the open drawer as the Foldkit one, its flow in one wrapper", async () => {
+	it("the Effect UI screen draws the open drawer as the Foldkit one did, its flow in one wrapper", async () => {
 		const [state] = Arr.filter(STATES, ({ name }) => name === DRAWER_STATE)
 		if (state === undefined) return expect.unreachable(`no ${DRAWER_STATE} state`)
-		expect(await native(state)).toBe(withFlowWrapper(await foldkit(state)))
+		// The Foldkit screen's HTML with the wrapper added, frozen when the Foldkit screen was deleted.
+		await expect(await native(state)).toMatchFileSnapshot(`__parity__/${DRAWER_STATE}-native.html`)
 	})
 })

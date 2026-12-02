@@ -18,7 +18,7 @@ import {
 } from "../../native/pages/investigations/list/fixtures"
 import type { InvestigationsSearch } from "../../route/search"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/investigations?item=<state>&data=worst`: the investigations list (Effect UI) inside the real

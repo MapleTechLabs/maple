@@ -10,7 +10,7 @@ import type { Search } from "../../native/pages/users/list-search"
 import { UsersListPageNoDeps } from "../../native/pages/users/UsersListPage"
 import { Component } from "@effect/ui"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/users?item=<state>&data=worst`: the users directory (Effect UI) inside the real shell, one

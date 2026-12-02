@@ -10,7 +10,7 @@ import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { DEFAULT_RANGE_DAYS, RangeDays } from "../../../../page/alerts/shared/coverage-preview"
 import { oncallTabHref, scheduleIdFromUrl } from "../../../../page/alerts/shared/oncall-schedules"
-import type { BreadcrumbEntry } from "../../../../shell"
+import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { nativePageProps } from "../../../context"
 import {
 	ListOnCallShifts,

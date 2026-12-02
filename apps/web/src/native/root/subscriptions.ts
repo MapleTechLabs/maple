@@ -44,6 +44,10 @@ import {
 } from "./shell/streams"
 import { BUILT_COMMIT, staleBuildRecovery, versionChecks } from "./shell/version"
 
+/** A DOM event stream that reads its target on subscribe, so importing this needs no DOM. */
+const domEvents = <E extends Event = Event>(target: () => EventTarget, type: string): Stream.Stream<E> =>
+	Stream.suspend(() => Stream.fromEventListener<E>(target(), type))
+
 type RootSubscription = Subscription.Subscription<RootMessage, RootServices>
 
 const toShell = (message: ShellMessage) => RootMessage.GotShellMessage({ message })
@@ -72,7 +76,7 @@ const internalHrefOf = (event: MouseEvent): Option.Option<string> => {
 	return Option.some(`${url.pathname}${url.search}${url.hash}`)
 }
 
-const linkClicks: Stream.Stream<RootMessage> = Stream.fromEventListener<MouseEvent>(document, "click").pipe(
+const linkClicks: Stream.Stream<RootMessage> = domEvents<MouseEvent>(() => document, "click").pipe(
 	Stream.flatMap((event) =>
 		Stream.fromIterable(
 			Option.toArray(
@@ -82,10 +86,7 @@ const linkClicks: Stream.Stream<RootMessage> = Stream.fromEventListener<MouseEve
 	),
 )
 
-const poppedUrls: Stream.Stream<RootMessage> = Stream.fromEventListener<PopStateEvent>(
-	window,
-	"popstate",
-).pipe(
+const poppedUrls: Stream.Stream<RootMessage> = domEvents<PopStateEvent>(() => window, "popstate").pipe(
 	Stream.map(() => {
 		navigated()
 		return RootMessage.PoppedUrl({ href: window.location.href })
@@ -93,8 +94,8 @@ const poppedUrls: Stream.Stream<RootMessage> = Stream.fromEventListener<PopState
 )
 
 /** Emits nothing: the browser's own leave prompt on reload or tab close, while subscribed. */
-const unloadPrompt: Stream.Stream<RootMessage> = Stream.fromEventListener<BeforeUnloadEvent>(
-	window,
+const unloadPrompt: Stream.Stream<RootMessage> = domEvents<BeforeUnloadEvent>(
+	() => window,
 	"beforeunload",
 ).pipe(
 	Stream.tap((event) => Effect.sync(() => event.preventDefault())),
@@ -102,10 +103,7 @@ const unloadPrompt: Stream.Stream<RootMessage> = Stream.fromEventListener<Before
 )
 
 /** Emits nothing: an Alt+click on a tri-state filter label presses that row's Exclude button. */
-const altClickExclude: Stream.Stream<RootMessage> = Stream.fromEventListener<MouseEvent>(
-	document,
-	"click",
-).pipe(
+const altClickExclude: Stream.Stream<RootMessage> = domEvents<MouseEvent>(() => document, "click").pipe(
 	Stream.tap((event) =>
 		Effect.sync(() => {
 			const label =
@@ -120,10 +118,13 @@ const altClickExclude: Stream.Stream<RootMessage> = Stream.fromEventListener<Mou
 )
 
 /** This tab's zone pick, or another tab's `storage` write of the key. */
-const timeZoneChanges: Stream.Stream<RootMessage> = Stream.merge(
-	Stream.map(Stream.fromEventListener(window, TIME_ZONE_PREFERENCE_EVENT), () => true),
+export const timeZoneChanges: Stream.Stream<RootMessage> = Stream.merge(
 	Stream.map(
-		Stream.fromEventListener<StorageEvent>(window, "storage"),
+		domEvents(() => window, TIME_ZONE_PREFERENCE_EVENT),
+		() => true,
+	),
+	Stream.map(
+		domEvents<StorageEvent>(() => window, "storage"),
 		(event) => event.key === TIMEZONE_STORAGE_KEY,
 	),
 ).pipe(
@@ -173,8 +174,9 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			!isClerkAuthEnabled,
 			Subscription.make(
 				"self-hosted-session",
-				Stream.map(Stream.fromEventListener(window, SELF_HOSTED_AUTH_EVENT), () =>
-					RootMessage.ChangedSelfHostedSession(),
+				Stream.map(
+					domEvents(() => window, SELF_HOSTED_AUTH_EVENT),
+					() => RootMessage.ChangedSelfHostedSession(),
 				),
 			),
 		),

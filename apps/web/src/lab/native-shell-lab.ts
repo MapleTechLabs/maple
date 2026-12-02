@@ -6,7 +6,7 @@ import type { NativePageEntry } from "../native/root/pages"
 import type { AppRoute } from "../route"
 import type { ShellClerk } from "../shell"
 import type { LabEntry } from "./define"
-import { type LabData, type ShellLabState, shellLabHref } from "./native-shell-program"
+import { type LabData, type ShellLabState, shellLabHref } from "./lab-state"
 
 /** What the lab needs of a page definition: its native entry (`defineNativePage`). */
 export interface NativeShellLabPage {

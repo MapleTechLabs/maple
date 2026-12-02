@@ -6,7 +6,7 @@ import { sourcesListPageSpec } from "../../native/pages/sources"
 import { listIslandFixturePage } from "../../native/pages/sources/list-fixtures"
 import { type ListAnswers, LIST_STATES } from "../../native/pages/sources/list-states"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/sources-list?item=<state>&data=worst`: the sources list (Effect UI) inside the real shell,

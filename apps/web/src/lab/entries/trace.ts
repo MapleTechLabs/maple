@@ -14,7 +14,7 @@ import { tracePageSpec } from "../../native/pages/traces/trace"
 import { TracePageNoDeps } from "../../native/pages/traces/TracePage"
 import { AppRoute } from "../../route"
 import type { TraceSearch } from "../../route/search"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/trace?item=<state>`: one trace's page (Effect UI) inside the real shell, over fixtures.

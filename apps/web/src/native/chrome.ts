@@ -8,7 +8,7 @@
  */
 import { Subscription } from "@effect/ui"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
-import type { BreadcrumbEntry } from "../shell"
+import type { BreadcrumbEntry } from "./breadcrumb"
 import type { PageSourceRef } from "../shell/source-link"
 import { Inbox, type IslandEvent, type IslandReport, Outbox, type PageRails } from "./outbox"
 

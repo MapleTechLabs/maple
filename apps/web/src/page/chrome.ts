@@ -1,7 +1,7 @@
 import { Array as Arr, String as Str } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, isPublicRoute } from "../route"
-import type { BreadcrumbEntry } from "../shell"
+import type { BreadcrumbEntry } from "../native/breadcrumb"
 import { skeleton, skeletonList } from "@maple/views/ui/skeleton"
 import { dashboardPage, pageBody, pageContent } from "./kit/dashboard-page"
 import { resourceNotFound } from "./kit/resource-not-found"

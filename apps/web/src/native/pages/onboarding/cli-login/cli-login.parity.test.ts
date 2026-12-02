@@ -4,15 +4,12 @@
 // container (`__parity__/<state>.html`), with each kind of workspace card.
 import { Html } from "@effect/ui/html"
 import * as OtpField from "@maple/views/kit/OtpField"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
-import { Submodel } from "foldkit"
 import { describe, expect, it } from "vitest"
-import * as Onboarding from "../../../../page/onboarding"
 import * as Foldkit from "../../../../page/onboarding/cli-login"
-import * as FoldkitView from "../../../../page/onboarding/cli-login-view"
 import { CreateOrganization, SwitchOrganization } from "../../../kit/org-switcher-messages"
-import { foldkitWorkspace, nativeWorkspace, type WorkspaceKind } from "../parity-workspace"
+import { nativeWorkspace, type WorkspaceKind } from "../parity-workspace"
 import { DecideCliDevice, InspectCliDevice, CliLoginMessage, CliLoginState } from "./messages"
 import { CliLoginPageNoDeps } from "./CliLoginPage"
 import { CliLoginModel, CliLoginView } from "./view"
@@ -81,23 +78,6 @@ const stateOf = <T>(
 	}
 }
 
-const foldkit = (state: State) =>
-	foldkitHtml<Onboarding.Message>((h) =>
-		h.submodel({
-			slotId: "cli-login",
-			model: {
-				_tag: "CliLogin",
-				state: stateOf<Foldkit.State>(state.step, Foldkit.State),
-				otp: otpOf(state.code),
-				pendingCode: null,
-			},
-			view: Submodel.defineView<Foldkit.Model, Foldkit.Message>((model, inner) =>
-				FoldkitView.view(inner, model, foldkitWorkspace(h, state.workspace)),
-			),
-			toParentMessage: Onboarding.toCliLogin,
-		}),
-	)
-
 const nativeModel = (state: State): CliLoginModel => ({
 	state: stateOf<CliLoginState>(state.step, CliLoginState),
 	otp: otpOf(state.code),
@@ -123,14 +103,6 @@ const noRequests = Layer.mergeAll(
 )
 
 describe("CLI login parity", () => {
-	it("the Foldkit view draws each state's baseline", async () => {
-		await Promise.all(
-			Arr.map(STATES, async (state) =>
-				expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
-			),
-		)
-	})
-
 	it("the Effect UI screen draws each state's baseline", async () => {
 		await Promise.all(
 			Arr.map(STATES, async (state) =>

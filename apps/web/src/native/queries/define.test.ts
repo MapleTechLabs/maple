@@ -3,12 +3,12 @@
 import { OrgId } from "@maple/domain"
 import { requestKey } from "@maple/views/data/request-key"
 import { Query } from "@effect/ui"
-import { Effect, Layer, Option, Ref, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Option, Ref, Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { ReadCache, readThrough } from "../../data/read-cache"
-import * as Preload from "../../page/preload"
-import { preloadRoute } from "../../page/registry"
-import type { PageContext } from "../../page/contract"
+import { DESKTOP_MEDIA, toNativeContext } from "../context"
+import { page as recommendationPage } from "../pages/recommendations"
+import type { PageContext } from "../page-context"
 import { AppRoute } from "../../route"
 import { cachedRead } from "./define"
 import { recommendationsRead } from "./recommendations"
@@ -103,9 +103,14 @@ describe("cachedRead", () => {
 describe("native page preload", () => {
 	const orgId = Schema.decodeSync(OrgId)("org_acme")
 	const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
-	const preloaded = () => preloadRoute(AppRoute.Recommendation({ recommendationKey: "rec_1" }), context, 0)
+	const preloaded = () =>
+		recommendationPage.native.preload(
+			AppRoute.Recommendation({ recommendationKey: "rec_1" }),
+			{ context: toNativeContext(context), media: DESKTOP_MEDIA },
+			0,
+		)
 
-	test("a recommendation link holds the key of the list the page reads", () => {
-		expect(Preload.keysOf(preloaded())).toEqual([recommendationsRead.keyOf({ orgId })])
+	test("a recommendation link warms the list the page reads", () => {
+		expect(Arr.map(preloaded(), (preload) => preload.key)).toEqual([recommendationsRead.keyOf({ orgId })])
 	})
 })

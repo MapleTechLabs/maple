@@ -19,7 +19,7 @@ import {
 	type TracesListModel,
 } from "../../native/pages/traces/TracesListPage"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/traces?item=<state>&data=worst`: the `/traces` page (Effect UI) inside the real shell, over fixtures.

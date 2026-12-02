@@ -11,7 +11,7 @@ import {
 	routeIdOf,
 } from "../../native/pages/alerts/escalation-chain/states"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/escalation-editor?item=<state>&data=worst`: the escalation chain editor (Effect UI) inside the

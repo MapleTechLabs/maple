@@ -14,7 +14,7 @@ import { bucketMs } from "../../native/pages/metrics/exemplars"
 import type { ExemplarArgs } from "../../native/queries/metric-detail"
 import { AppRoute } from "../../route"
 import type { MetricSearch } from "../../route/search"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import {
 	EXEMPLARS_CATALOG,
 	EXEMPLARS_DISTRIBUTION,

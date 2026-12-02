@@ -1,33 +1,27 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { parityDifference } from "@maple/views/parity/render"
+import { effectUiHtml, parityDifference } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
 import { heading } from "@maple/views/ui/heading"
 import { field, fieldLabel } from "@maple/views/ui/field"
 import { Field } from "@maple/views/kit/Field"
-import { accountLayout } from "../../layout/account-layout"
 import { AccountFieldLabel, AccountIntro, AccountLayout } from "./AccountLayout"
 
 const ids = { control: "c", label: "l", error: "e" }
 const state = { isInvalid: true, isDirty: true, isFilled: true, isFocused: false, isTouched: true }
 
+// The layout's baselines were frozen from the Foldkit `accountLayout`, which it matched, when that was deleted.
 describe("account layout parity", () => {
 	it("draws the artwork, header, footer and the form's children", async () => {
-		expect(
-			await parityDifference(
-				(h) => accountLayout(h, [h.div([], ["Form"]), h.p([], ["More"])]),
-				(h) => AccountLayout(h, [h.div("Form"), h.p("More")]),
-			),
-		).toBeNull()
+		await expect(
+			await effectUiHtml((h) => AccountLayout(h, [h.div("Form"), h.p("More")])),
+		).toMatchFileSnapshot("__parity__/account-layout-form.html")
 	})
 
 	it("draws an empty form", async () => {
-		expect(
-			await parityDifference(
-				(h) => accountLayout(h, []),
-				(h) => AccountLayout(h, []),
-			),
-		).toBeNull()
+		await expect(await effectUiHtml((h) => AccountLayout(h, []))).toMatchFileSnapshot(
+			"__parity__/account-layout-empty.html",
+		)
 	})
 
 	it("the intro draws the title and the line under it, as the sign-in screens do", async () => {

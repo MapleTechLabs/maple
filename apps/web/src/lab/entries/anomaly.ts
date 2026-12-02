@@ -22,7 +22,7 @@ import {
 	anomalyIslandFixturePage,
 } from "../../native/pages/anomalies/fixtures"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/anomaly?item=<state>&data=worst`: the anomaly page (Effect UI) inside the real shell, one

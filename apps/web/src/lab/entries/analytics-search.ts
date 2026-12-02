@@ -26,7 +26,7 @@ import {
 	SEARCH_TIMESERIES,
 	SEARCH_WINDOW,
 } from "../analytics-search-fixture"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/analytics-search?item=<state>&data=worst`: web analytics' Search tab (Effect UI) inside the
