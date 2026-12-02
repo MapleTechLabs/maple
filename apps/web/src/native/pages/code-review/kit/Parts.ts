@@ -13,7 +13,6 @@ import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/ui/stack"
 import { Array as Arr } from "effect"
 import { ciResultLabel, ciResultTone } from "../../../../page/code-review/kit/ci-format"
-import { traceKept } from "../../../../page/code-review/kit/parts"
 import { AppRoute, hrefOf } from "../../../../route"
 import { SectionHeading } from "../../../kit/SectionHeading"
 
@@ -40,6 +39,12 @@ export const CiResultBadge = <M>(h: Html.H<M>, result: string, attempt = 1, clas
 			attempt > 1 ? Typography(h, { size: "xs", tone: "muted" }).children(`attempt ${attempt}`) : null,
 		)
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** `traces` drops a span 30 days after its UTC day; `ci_runs` keeps a year, so older runs have no trace. */
+export const traceKept = (startedAtMs: number, nowMs: number): boolean =>
+	nowMs < Math.floor(startedAtMs / DAY_MS) * DAY_MS + 30 * DAY_MS
 
 /** The trace page, narrowed to the run's start so the lookup prunes partitions; none once expired. */
 export const TraceLink = <M>(h: Html.H<M>, run: CodeReviewCiRun, nowMs: number, className?: string) =>

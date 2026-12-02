@@ -8,6 +8,8 @@
 import {
 	CodeReviewAnalytics,
 	CodeReviewAnalyticsQuery,
+	CodeReviewCiAnalytics,
+	CodeReviewCiQuery,
 	CodeReviewCiRunsQuery,
 	CodeReviewCiRunsResponse,
 	CodeReviewDetail,
@@ -24,6 +26,7 @@ import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import {
 	getAnalytics,
+	getCiAnalytics,
 	getReview,
 	listCiRuns,
 	listFindings,
@@ -91,6 +94,32 @@ export class GetCodeReviewAnalytics extends Query.Service<GetCodeReviewAnalytics
 	},
 ) {
 	static readonly layer = this.toLayer(analyticsRead.fetcher)
+}
+
+const CiAnalyticsArgs = { orgId: Schema.String, query: CodeReviewCiQuery }
+type CiAnalyticsArgs = Readonly<{ orgId: string; query: CodeReviewCiQuery }>
+
+export const ciAnalyticsRead = cachedRead({
+	operation: "codeReview.ciAnalytics",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: CodeReviewCiAnalytics,
+	orgId: ({ orgId }: CiAnalyticsArgs) => orgId,
+	input: ({ query }: CiAnalyticsArgs) => ({ query }),
+	load: ({ query }: CiAnalyticsArgs) => getCiAnalytics(query),
+})
+
+/** `codeReview.ciAnalytics`: the CI tab's read, and (without the workflow) its workflow list. */
+export class GetCodeReviewCiAnalytics extends Query.Service<GetCodeReviewCiAnalytics>()(
+	"maple/GetCodeReviewCiAnalytics",
+	{
+		args: CiAnalyticsArgs,
+		success: CodeReviewCiAnalytics,
+		error: LoadFailure,
+		staleTime: "1 minute",
+		tags: [CodeReviewTag],
+	},
+) {
+	static readonly layer = this.toLayer(ciAnalyticsRead.fetcher)
 }
 
 /** The review sheet's reads; its Try again invalidates only them. */
