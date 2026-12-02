@@ -75,13 +75,17 @@ export const lab = nativeShellLab("Google Cloud dashboard", {
 	}),
 	orgId: "org_lab_gcp_dashboard",
 	page: () =>
-		defineNativePage("DashboardView", viewIslandFixturePage(CASE, { tiles, variableOptions }), {
-			...dashboardViewSpec,
-			props: (route, envelope) => ({
-				...envelope,
-				dashboardId: DASHBOARD_ID,
-				search: route.search,
-				context: { ...envelope.context, requiresSession: true },
-			}),
-		}),
+		defineNativePage(
+			"DashboardView",
+			viewIslandFixturePage(CASE, { tiles, variableOptions, isChartReady: true }),
+			{
+				...dashboardViewSpec,
+				props: (route, envelope) => ({
+					...envelope,
+					dashboardId: DASHBOARD_ID,
+					search: route.search,
+					context: { ...envelope.context, requiresSession: true },
+				}),
+			},
+		),
 })

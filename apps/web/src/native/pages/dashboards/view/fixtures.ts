@@ -98,6 +98,8 @@ const tileLayer = (c: ViewCase) => {
 export type FixtureReads = Readonly<{
 	tiles?: Layer.Layer<ReadTemplateTile>
 	variableOptions?: Layer.Layer<ReadVariableOptions>
+	/** The real chart runtime and theme colours, so a lab's charts draw (the baselines keep them loading). */
+	isChartReady?: boolean
 }>
 
 const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
@@ -114,8 +116,8 @@ const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 		// An answered board has read its share links too: widget menus gain "Embed chart".
 		ReadDashboardShares.toLayer(() => (c.answered === true ? Effect.succeed([]) : Effect.never)),
 		LiveOrgDashboardTags.toLayer(() => Stream.make([])),
-		ReadThemeColors.toLayer(() => Stream.never),
-		LoadChartRuntime.toLayer(() => Effect.never),
+		reads.isChartReady === true ? ReadThemeColors.layer : ReadThemeColors.toLayer(() => Stream.never),
+		reads.isChartReady === true ? LoadChartRuntime.layer : LoadChartRuntime.toLayer(() => Effect.never),
 		reads.tiles ?? tileLayer(c),
 		reads.variableOptions ?? ReadVariableOptions.toLayer(() => Effect.never),
 		SaveBoardTimeRange.toLayer(() => Effect.never),

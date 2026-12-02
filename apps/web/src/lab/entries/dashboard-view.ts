@@ -31,7 +31,7 @@ const caseOf = (item: string): ViewCase =>
 
 const labPage = (item: string) => {
 	const c = caseOf(item)
-	return defineNativePage("DashboardView", viewIslandFixturePage(c), {
+	return defineNativePage("DashboardView", viewIslandFixturePage(c, { isChartReady: true }), {
 		...dashboardViewSpec,
 		props: (route, envelope) => ({
 			...envelope,
