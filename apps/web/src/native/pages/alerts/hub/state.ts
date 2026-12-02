@@ -18,7 +18,7 @@ import type {
 	AlertRuleStateRow,
 } from "@maple/web-data/collections/alerts"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, type Option } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { withAcknowledgement } from "../../../../page/alerts/shared/commands"
 import type { OrgMember } from "../../../../page/alerts/shared/org-members"
@@ -34,8 +34,17 @@ export type Read<A> =
 	| Readonly<{ _tag: "Loaded"; value: A }>
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
 
-/** A read as `Read`; a refresh keeps the last answer on screen, and a failure being read again is loading. */
+/**
+ * A read as `Read`; a refresh keeps the last answer on screen, a failed refresh too, and a failure
+ * being read again is loading.
+ */
 export const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> =>
+	Option.match(AsyncResult.value(result), {
+		onSome: (value): Read<A> => ({ _tag: "Loaded", value }),
+		onNone: () => freshReadOf(result),
+	})
+
+const freshReadOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> =>
 	AsyncResult.matchWithError(result, {
 		onInitial: (): Read<A> => ({ _tag: "Loading" }),
 		onError: (failure): Read<A> => (result.waiting ? { _tag: "Loading" } : { _tag: "Failed", failure }),
@@ -44,8 +53,9 @@ export const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read
 		onSuccess: (value): Read<A> => ({ _tag: "Loaded", value: value.value }),
 	})
 
+/** The read's latest answer, a failed refresh's previous one included; `null` before any. */
 export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
-	AsyncResult.isSuccess(result) ? result.value : null
+	Option.getOrNull(AsyncResult.value(result))
 
 /** The loaded list, or none while loading or failed. */
 export const listOf = <A>(read: Read<ReadonlyArray<A>>): ReadonlyArray<A> =>

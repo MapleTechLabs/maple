@@ -39,6 +39,8 @@ export type Given = HubAnswers &
 		model?: Partial<HubModel>
 		/** Self-hosted: no session to read, every permission held. */
 		isSelfHosted?: boolean
+		/** When the schedules were read; the clock's own by default. */
+		schedulesReadAtMs?: number
 	}>
 
 type Name =
@@ -107,7 +109,10 @@ const seedOf = (s: Seeded, options: Given) => {
 		namespaces: valueOf(options.namespaces),
 		slos: valueOf(options.slos),
 		chains: valueOf(options.chains),
-		schedules: schedules === undefined ? undefined : { schedules, readAtMs: NOW },
+		schedules:
+			schedules === undefined
+				? undefined
+				: { schedules, readAtMs: options.schedulesReadAtMs ?? options.model?.nowMs ?? NOW },
 		members: options.members,
 		silences: valueOf(options.silences),
 		windows: valueOf(options.windows),
@@ -165,7 +170,7 @@ export const given = (options: Given) =>
 export const story = (options: Given) =>
 	Effect.gen(function* () {
 		const s = yield* Story.make(HubPageNoDeps, propsOf(options))
-		s.expectExact(ReadHubClock).resolve(ReadHubClock, Msg.TickedClock({ nowMs: NOW }))
+		s.expectExact(ReadHubClock).resolve(ReadHubClock, Msg.TickedClock({ nowMs: options.model?.nowMs ?? NOW }))
 		const seed = seedOf(s, options)
 		s.given(seed.model, seed.given)
 		Arr.forEach(seed.failures, ([name, failure]) => {
