@@ -2,11 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { AiCardGate } from "@maple/domain/billing"
 import type { Html } from "@effect/ui/html"
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { AI_CARD_COPY, BILLING_HREF } from "../../page/kit/billing/ai-card-gate"
 
-// `AiCardAction` (Effect UI), as `page/kit/billing/ai-card-gate`'s `aiCardAction`.
+// `AiCardAction` and `AiCardNotice` (Effect UI), as `page/kit/billing/ai-card-gate`'s `aiCardAction` and `aiCardNotice`.
 
 /** The link in an AI start button's place ("Add card to use AI"), its tooltip saying why. */
 export const AiCardAction = <M>(
@@ -18,3 +19,18 @@ export const AiCardAction = <M>(
 		Icon(h, "CreditCardIcon"),
 		AI_CARD_COPY[gate].short,
 	]).attr("title", AI_CARD_COPY[gate].body)
+
+/** The callout an AI surface shows while Maple AI waits on a card (or a plan), linking to Billing. */
+export const AiCardNotice = <M>(
+	h: Html.H<M>,
+	gate: AiCardGate,
+	options: Readonly<{ className?: string | undefined; size?: "sm" | undefined }> = {},
+) =>
+	Alert(h, { variant: "info", role: "status", size: options.size, className: options.className }).children(
+		Icon(h, "CreditCardIcon"),
+		AlertTitle(h, "text-foreground").children(AI_CARD_COPY[gate].title),
+		AlertDescription(h).children(AI_CARD_COPY[gate].body),
+		AlertAction(h).children(
+			LinkButton(h, { size: "sm", href: BILLING_HREF }, [AI_CARD_COPY[gate].action]),
+		),
+	)
