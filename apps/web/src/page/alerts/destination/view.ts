@@ -227,7 +227,12 @@ const providerPicker = (h: H, model: Model, grants: ReadonlyArray<Policy.Permiss
 const fieldBlock = (h: H, children: ReadonlyArray<Html>, state: FieldState = IDLE) =>
 	field(h, { className: "items-stretch gap-1.5", state }, children)
 
-const connectionFields = (h: H, model: Model, isEditing: boolean): ReadonlyArray<Html> => {
+const connectionFields = (
+	h: H,
+	model: Model,
+	isEditing: boolean,
+	isEmailAvailable: boolean,
+): ReadonlyArray<Html> => {
 	const { form } = model
 	switch (form.type) {
 		case "pagerduty": {
@@ -389,7 +394,7 @@ const connectionFields = (h: H, model: Model, isEditing: boolean): ReadonlyArray
 				]),
 			]
 		case "email":
-			return isClerkAuthEnabled
+			return isEmailAvailable
 				? [
 						emailFields(h, {
 							model: model.email,
@@ -664,7 +669,12 @@ const fieldHelper = (h: H, type: AlertDestinationType): ReadonlyArray<Html> => {
 export const view = Submodel.defineView<
 	Model,
 	Message,
-	Readonly<{ id: string; grants: ReadonlyArray<Policy.Permission> }>
+	Readonly<{
+		id: string
+		grants: ReadonlyArray<Policy.Permission>
+		/** Email recipients need Clerk; a test draws them with it on. */
+		isEmailAvailable?: boolean
+	}>
 >((model, inputs, h) => {
 	const isEditing = model.editingId !== null
 	const provider = destinationProvider(model.form.type, model.form.chatConnector)
@@ -758,7 +768,12 @@ export const view = Submodel.defineView<
 									suggestedDestinationName(toFormState(model.form)) || "Production paging",
 							}),
 						]),
-						...connectionFields(h, model, isEditing),
+						...connectionFields(
+							h,
+							model,
+							isEditing,
+							inputs.isEmailAvailable ?? isClerkAuthEnabled,
+						),
 					]),
 				],
 			),
