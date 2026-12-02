@@ -23,9 +23,11 @@ import { DEFAULT_PRESET, seriesInput } from "../../../../page/infra-integrations
 import { pickTimeSearch } from "../../../../page/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraVercelSearch, VercelProjectScope } from "../../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL, NO_RAILS } from "../../../outbox"
 import { FLEET_BAND_BOXED, FleetBandLoading } from "../../../kit/InfraListParts"
 import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -88,6 +90,7 @@ export const VercelListMessage = UiSchema.TaggedEnum({
 	TickedEmptyRefresh: {},
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
+	ClosedRailSheet: {},
 })
 export type VercelListMessage = typeof VercelListMessage.Type
 const Msg = VercelListMessage
@@ -217,6 +220,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 				},
 			}),
 		GotLinkedCursor: ($) => $.model,
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => {
 		const status = connectedOf($.queries)
@@ -228,6 +232,8 @@ export const VercelListPageNoDeps = VercelListDef.make({
 			status !== null &&
 			(status.logsEnabled || status.tracesEnabled)
 		return [
+			// The rail is drawn once the team is connected.
+			reportRails(status === null ? NO_RAILS : CONTEXT_RAIL),
 			Subscription.make("vercel-empty-refresh", isEmpty, (empty) =>
 				empty
 					? pollTicks(EMPTY_REFRESH).pipe(Stream.map(() => Msg.TickedEmptyRefresh()))
@@ -360,6 +366,7 @@ export const VercelListPageNoDeps = VercelListDef.make({
 					}),
 					rightPanel:
 						o === null ? undefined : OverviewRail(h, o, valueOf(queries.deployments), clock),
+					rails: railSheetsOf(props, Msg.ClosedRailSheet()),
 				},
 				[body],
 			),

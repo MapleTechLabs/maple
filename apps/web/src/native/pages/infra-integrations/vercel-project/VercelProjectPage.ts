@@ -23,10 +23,11 @@ import {
 import { pickTimeSearch, type TimeSearch } from "../../../../page/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
 import { InfraVercelProjectSearch, VercelBreakdownBy, type VercelProjectTab } from "../../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { rejectedRangeTitle, TimeSearchPatch } from "../../../kit/TimeRangePicker"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { type InfraWindow, ResolveInfraWindow } from "../../../queries/infra"
@@ -107,6 +108,7 @@ export const VercelProjectMessage = UiSchema.TaggedEnum({
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	GotLinkedCursor: { message: LinkedCursorMessage },
+	ClosedRailSheet: {},
 })
 export type VercelProjectMessage = typeof VercelProjectMessage.Type
 const Msg = VercelProjectMessage
@@ -343,8 +345,11 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 				},
 			}),
 		GotLinkedCursor: ($) => $.model,
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => [
+		// The rail draws on every tab.
+		reportRails(CONTEXT_RAIL),
 		reportBreadcrumbs(
 			breadcrumbsOf(
 				factsOf($.props.projectId, valueOf($.queries.status), valueOf($.queries.projects)).title,
@@ -427,6 +432,7 @@ export const VercelProjectPageNoDeps = VercelProjectDef.make({
 						serviceMapHref,
 						onRetryStatus: Msg.ClickedRetryStatus(),
 					}),
+					rails: railSheetsOf(props, Msg.ClosedRailSheet()),
 				},
 				[VStack(h, { gap: "6", className: "min-w-0" }).children(hero.body, ...body)],
 			),
