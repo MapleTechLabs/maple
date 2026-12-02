@@ -16,9 +16,9 @@ import {
 	NativeSessionDetailPage,
 	NativeErrorsPage,
 	NativeMetricsPage,
+	NativeMetricDetailPage,
 } from "../native/pages"
 import type { PageViewInputs } from "./kit/inputs"
-import * as MetricDetail from "./metric-detail"
 import * as ServiceDetail from "./service-detail"
 import * as ServiceMap from "./service-map"
 import * as Services from "./services"
@@ -37,7 +37,6 @@ export const PageModel = Schema.Union([
 	Traces.Model,
 	TraceDetail.Model,
 	NativeIslandModel,
-	MetricDetail.Model,
 	Services.Model,
 	ServiceDetail.Model,
 	ServiceMap.Model,
@@ -49,7 +48,6 @@ export const PageMessage = defineMessageUnion({
 	GotTracesMessage: { message: Traces.Message },
 	GotTraceDetailMessage: { message: TraceDetail.Message },
 	GotNativeMessage: { message: NativeIslandMessage },
-	GotMetricDetailMessage: { message: MetricDetail.Message },
 	GotServicesMessage: { message: Services.Message },
 	GotServiceDetailMessage: { message: ServiceDetail.Message },
 	GotServiceMapMessage: { message: ServiceMap.Message },
@@ -77,7 +75,6 @@ const lift = <M>(
 const toTraces = (message: Traces.Message) => PageMessage.GotTracesMessage({ message })
 const toTraceDetail = (message: TraceDetail.Message) => PageMessage.GotTraceDetailMessage({ message })
 const toNative = (message: NativeIslandMessage) => PageMessage.GotNativeMessage({ message })
-const toMetricDetail = (message: MetricDetail.Message) => PageMessage.GotMetricDetailMessage({ message })
 const toServices = (message: Services.Message) => PageMessage.GotServicesMessage({ message })
 const toServiceDetail = (message: ServiceDetail.Message) => PageMessage.GotServiceDetailMessage({ message })
 const toServiceMap = (message: ServiceMap.Message) => PageMessage.GotServiceMapMessage({ message })
@@ -88,7 +85,7 @@ export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 		TraceDetail: ({ traceId }) => lift(TraceDetail.init(context, traceId), toTraceDetail),
 		Logs: () => lift(NativeLogsPage.init("logs"), toNative),
 		Metrics: () => lift(NativeMetricsPage.init("metrics"), toNative),
-		MetricDetail: ({ metricName }) => lift(MetricDetail.init(context, metricName), toMetricDetail),
+		MetricDetail: ({ metricName }) => lift(NativeMetricDetailPage.init(metricName), toNative),
 		Services: () => lift(Services.init(context), toServices),
 		ServiceDetail: ({ serviceName }) => lift(ServiceDetail.init(context, serviceName), toServiceDetail),
 		ServiceMap: () => lift(ServiceMap.init(context), toServiceMap),
@@ -110,10 +107,6 @@ export const updatePage = (page: PageModel, message: PageMessage, context: PageC
 				: unchanged,
 		GotNativeMessage: ({ message: m }) =>
 			page._tag === "NativePage" ? lift(updateNativePage(page, m), toNative) : unchanged,
-		GotMetricDetailMessage: ({ message: m }) =>
-			page._tag === "MetricDetailPage"
-				? lift(MetricDetail.update(page, m, context), toMetricDetail)
-				: unchanged,
 		GotServicesMessage: ({ message: m }) =>
 			page._tag === "ServicesPage" ? lift(Services.update(page, m, context), toServices) : unchanged,
 		GotServiceDetailMessage: ({ message: m }) =>
@@ -142,12 +135,6 @@ export const refreshPage = (page: PageModel, context: PageContext): PageReturn =
 			PageMessage.GotTraceDetailMessage({ message: TraceDetail.Message.ClickedRefresh() }),
 			context,
 		)
-	if (page._tag === "MetricDetailPage")
-		return updatePage(
-			page,
-			PageMessage.GotMetricDetailMessage({ message: MetricDetail.Message.ClickedRefresh() }),
-			context,
-		)
 	if (page._tag === "ServicesPage")
 		return updatePage(
 			page,
@@ -174,8 +161,6 @@ export const locationChanged = (page: PageModel, context: PageContext): PageRetu
 	if (page._tag === "TracesPage") return lift(Traces.locationChanged(page, context), toTraces)
 	if (page._tag === "TraceDetailPage")
 		return lift(TraceDetail.locationChanged(page, context), toTraceDetail)
-	if (page._tag === "MetricDetailPage")
-		return lift(MetricDetail.locationChanged(page, context), toMetricDetail)
 	if (page._tag === "ServicesPage") return lift(Services.locationChanged(page, context), toServices)
 	if (page._tag === "ServiceDetailPage")
 		return lift(ServiceDetail.locationChanged(page, context), toServiceDetail)
@@ -187,7 +172,6 @@ export const locationChanged = (page: PageModel, context: PageContext): PageRetu
 export const lanesOf = (page: PageModel): ReadonlyArray<Lane> => {
 	if (page._tag === "TracesPage") return Traces.lanes(page)
 	if (page._tag === "TraceDetailPage") return TraceDetail.lanes(page)
-	if (page._tag === "MetricDetailPage") return MetricDetail.lanes(page)
 	if (page._tag === "ServicesPage") return Services.lanes(page)
 	if (page._tag === "ServiceDetailPage") return ServiceDetail.lanes(page)
 	if (page._tag === "ServiceMapPage") return ServiceMap.lanes(page)
@@ -224,12 +208,6 @@ export const viewPage = <P>(
 					view: native.value.view,
 				})
 	}
-	if (page._tag === "MetricDetailPage")
-		return h.submodel({
-			...slot("page:metric-detail", toMetricDetail),
-			model: page,
-			view: MetricDetail.view,
-		})
 	if (page._tag === "ServicesPage")
 		return h.submodel({ ...slot("page:services", toServices), model: page, view: Services.view })
 	if (page._tag === "ServiceDetailPage")
