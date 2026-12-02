@@ -10,7 +10,8 @@ import { appRequestsLayer } from "../app-requests"
 import { AgentHandoffLayers } from "./quick-start-layers"
 import { QuickStartPage } from "../pages/onboarding/quick-start/QuickStartPage"
 import type { QuickStartProps } from "../pages/onboarding/quick-start/model"
-import { RootMessage } from "./model"
+import { AccountCluster, type AccountInputs } from "./AccountCluster"
+import type { RootMessage } from "./model"
 import { pageChannelsLayer } from "./pages"
 import { ONBOARDING_KEY } from "./onboarding-view"
 
@@ -18,5 +19,9 @@ const QuickStartScreen = Component.provide(QuickStartPage, [...AgentHandoffLayer
 	(provided) => Component.provide(provided, () => pageChannelsLayer(ONBOARDING_KEY)),
 )
 
-export const quickStartView = (h: Html.H<RootMessage>, key: string, props: QuickStartProps) =>
-	QuickStartScreen(h, { key, props, slots: { account: h.text("") } })
+export const quickStartView = (
+	h: Html.H<RootMessage>,
+	key: string,
+	props: QuickStartProps,
+	account: AccountInputs,
+) => QuickStartScreen(h, { key, props, slots: { account: AccountCluster(h, account) } })

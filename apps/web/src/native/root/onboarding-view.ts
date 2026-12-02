@@ -165,24 +165,34 @@ export const OnboardingScreen = (
 					},
 				}),
 			QuickStart: ({ search }) =>
-				quickStartView(h, key, {
-					orgId: Option.getOrElse(inputs.maybeOrgId, () => ""),
-					needsRegion: needsRegion(inputs.maybeOrganization),
-					hasPlan:
-						inputs.customer.data._tag === "Success" || inputs.customer.data._tag === "Failure"
-							? hasPlanOf(inputs.customer)
-							: null,
-					isPlanActive: hasSelectedPlan(customer),
-					offer: hasLapsedPlan(customer) ? "Subscribe" : "Trial",
-					isCheckoutReturn: search.checkout === "complete",
-					orgName: Option.match(inputs.maybeOrganization, {
-						onNone: () => "Your team",
-						onSome: (organization) => organization.name,
-					}),
-					timeZone: inputs.timeZone,
-					redirectUrl: search.redirect_url,
-					connectContext,
-				}),
+				quickStartView(
+					h,
+					key,
+					{
+						orgId: Option.getOrElse(inputs.maybeOrgId, () => ""),
+						needsRegion: needsRegion(inputs.maybeOrganization),
+						hasPlan:
+							inputs.customer.data._tag === "Success" || inputs.customer.data._tag === "Failure"
+								? hasPlanOf(inputs.customer)
+								: null,
+						isPlanActive: hasSelectedPlan(customer),
+						offer: hasLapsedPlan(customer) ? "Subscribe" : "Trial",
+						isCheckoutReturn: search.checkout === "complete",
+						orgName: Option.match(inputs.maybeOrganization, {
+							onNone: () => "Your team",
+							onSome: (organization) => organization.name,
+						}),
+						timeZone: inputs.timeZone,
+						redirectUrl: search.redirect_url,
+						connectContext,
+					},
+					{
+						isClerk: isClerkAuthEnabled,
+						maybeOrganization: inputs.maybeOrganization,
+						memberships: inputs.memberships,
+						maybeUser: inputs.maybeUser,
+					},
+				),
 		},
 		() => null,
 	)

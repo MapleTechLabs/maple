@@ -51,6 +51,8 @@ export const OrgSwitcherLayout = UiSchema.TaggedEnum({
 	WorkspaceCard: {},
 	/** "Open in <region>" (`openHref`, absent when that region has no app URL) beside "Switch organization". */
 	RegionActions: { openHref: Schema.NullOr(Schema.String), openLabel: Schema.String },
+	/** The onboarding header's trigger: the org's avatar and name, opening below, end-aligned. */
+	Header: {},
 	/** The sidebar header's row: the org's avatar, name and pin (or "Organization"), opening to the right. */
 	Sidebar: { imageUrl: Schema.String, pinned: Schema.NullOr(Schema.String), regionSuffix: Schema.String },
 })
@@ -188,6 +190,26 @@ const SidebarLayout = (
 		),
 	)
 
+/** The onboarding header's trigger: an outline button with the org's avatar and name. */
+const HeaderLayout = (h: H, props: OrgSwitcherProps, model: OrgSwitcherModel, render: Trigger) =>
+	// One box-less wrapper: the trigger, its focus guards and the dialog sit in the header row.
+	h.div
+		.class("contents")
+		.children(
+			...render.withTrigger(
+				render.trigger(
+					Button(h, { variant: "outline", size: "sm", className: "pl-1.5" }, [
+						OrgAvatar(h, props.name, "size-5"),
+						Typography(h, { truncate: true, className: "max-w-40" })
+							.attr("title", props.name)
+							.children(props.name),
+						Icon(h, "ChevronExpandYIcon", { className: "ml-0.5 text-muted-foreground" }),
+					]),
+				),
+			),
+			CreateDialog(h, `${props.id}-create`, model),
+		)
+
 /** The trigger in its layout, its menu, and the create dialog beside the trigger. */
 export const OrgSwitcherView = (h: H, props: OrgSwitcherProps, model: OrgSwitcherModel) => {
 	const layout = props.layout ?? OrgSwitcherLayout.WorkspaceCard()
@@ -195,7 +217,7 @@ export const OrgSwitcherView = (h: H, props: OrgSwitcherProps, model: OrgSwitche
 		props: {
 			id: props.id,
 			side: layout._tag === "Sidebar" ? "right" : "bottom",
-			align: layout._tag === "WorkspaceCard" ? "end" : "start",
+			align: layout._tag === "WorkspaceCard" || layout._tag === "Header" ? "end" : "start",
 			sideOffset: 4,
 			initialOpen: props.initialMenuOpen,
 			reportsOpen: layout._tag === "Sidebar",
@@ -230,6 +252,8 @@ export const OrgSwitcherView = (h: H, props: OrgSwitcherProps, model: OrgSwitche
 							return WorkspaceCardLayout(h, props, model, render)
 						case "RegionActions":
 							return RegionActionsLayout(h, props, model, render, layout)
+						case "Header":
+							return HeaderLayout(h, props, model, render)
 						case "Sidebar":
 							return SidebarLayout(h, props, model, render, layout)
 					}
