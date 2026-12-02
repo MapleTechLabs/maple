@@ -10,11 +10,39 @@ import { getReplaysFacets, listReplays } from "@maple/web-data/warehouse/replays
 import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { ReplaysFacets, ReplaysPage } from "../../page/replays/list/model"
+import { SessionRow } from "../pages/replays/session-row"
 import { ReplaysSearch } from "../../route/search"
 import { filterInputs, MAX_RETAINED_REPLAYS, PAGE_SIZE } from "../pages/replays/list-search"
 import { cachedRead } from "./define"
 import { warehouseRead } from "./warehouse"
+
+/** One `listReplays` page. */
+export const ReplaysPage = Schema.Struct({
+	rows: Schema.Array(SessionRow),
+	hasMore: Schema.Boolean,
+	nextCursor: Schema.NullOr(Schema.String),
+})
+export type ReplaysPage = typeof ReplaysPage.Type
+
+const FacetItem = Schema.Struct({ name: Schema.String, count: Schema.Number })
+
+/** `getReplaysFacets`: option counts, header totals and the session-length distribution. */
+export const ReplaysFacets = Schema.Struct({
+	services: Schema.Array(FacetItem),
+	browsers: Schema.Array(FacetItem),
+	countries: Schema.Array(FacetItem),
+	devices: Schema.Array(FacetItem),
+	groups: Schema.Array(FacetItem),
+	pages: Schema.Array(FacetItem),
+	tags: Schema.Array(FacetItem),
+	errorCount: Schema.Number,
+	totalSessions: Schema.Number,
+	liveSessions: Schema.Number,
+	durationBuckets: Schema.Array(FacetItem),
+	durationP50: Schema.Number,
+	durationP95: Schema.Number,
+})
+export type ReplaysFacets = typeof ReplaysFacets.Type
 
 /** Every list read; Try again and Reload invalidate it. */
 export const ReplaysTag = Query.Tag("replays")

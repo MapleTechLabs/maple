@@ -4,7 +4,7 @@ import { badge } from "@maple/views/ui/display"
 import { eyebrow } from "@maple/views/ui/eyebrow"
 import type { IconName } from "@maple/views/ui/icon"
 import { statusDot } from "@maple/views/ui/status-dot"
-import type { SessionListItem, SessionRow } from "./session-row"
+import type { SessionListItem, SessionRow } from "../../../native/pages/replays/session-row"
 import { String as Str } from "effect"
 
 // Shared parts of the sessions list and its pills.

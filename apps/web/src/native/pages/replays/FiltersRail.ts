@@ -29,9 +29,9 @@ import {
 	SESSION_TAG_DOTS,
 	SESSION_TAG_LABELS,
 	SESSION_TAG_ORDER,
-} from "../../../page/replays/kit/session-tags"
+} from "./session-tags"
 import { browserIconFor, deviceIconFor } from "../../../page/replays/kit/sessions-parts"
-import type { ReplaysFacets } from "../../../page/replays/list/model"
+import type { ReplaysFacets } from "../../queries/replays-list"
 import type { ListResult, ReplaysListQueries } from "./list-derive"
 import { ReplaysListMessage as Msg } from "./list-messages"
 import { type Facet, hasSidebarFilters, type Range, type Search, selectedTags } from "./list-search"

@@ -14,7 +14,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { parseRange } from "@maple/views/ui/filters/range-format"
 import { Array as Arr, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { emptyWindow, VirtualWindow } from "../../../page/replays/kit/virtualize"
+import { emptyWindow, VirtualWindow } from "./virtualize"
 import { PRESET_VALUES } from "../../../page/kit/time-controls"
 import { AppRoute, hrefOf } from "../../../route"
 import { ReplaysSearch } from "../../../route/search"
@@ -28,7 +28,7 @@ import { FILTER_RAIL } from "../../outbox"
 import { GetReplaysFacets, ListReplays, ResolveReplaysWindow } from "../../queries/replays-list"
 import { ReadSignalPresence } from "../../queries/users"
 import { FiltersRail } from "./FiltersRail"
-import { hasMoreOf, isMoreFailed, type ReplaysListQueries, rowsOf } from "./list-derive"
+import { hasMoreOf, type ReplaysListQueries, rowsOf } from "./list-derive"
 import {
 	CompleteReplaysReloadSpin,
 	DebounceReplaysDraft,
@@ -262,9 +262,12 @@ const committedDraft = (model: ReplaysListModel, search: Search, range: Range) =
 	return withRange(search, range, parseRange(draft.min, "s"), parseRange(draft.max, "s"))
 }
 
-/** The sentinel or Load more asks for the next page; the list holds one load at a time. */
-const canLoadMore = (queries: ReplaysListQueries) =>
-	AsyncResult.isSuccess(queries.list) && !queries.list.waiting && hasMoreOf(queries.list)
+/** The next page is there and nothing loads it: the sentinel asks then; Load more also retries a failed one. */
+const canLoadMore = (queries: ReplaysListQueries, isRetry: boolean) =>
+	AsyncResult.isSuccess(queries.list) &&
+	!queries.list.waiting &&
+	hasMoreOf(queries.list) &&
+	(queries.list.value.more._tag === "Available" || (isRetry && queries.list.value.more._tag === "Failed"))
 
 export const ReplaysListPageNoDeps = ReplaysListDef.make({
 	init: ($) => $.set(initialReplaysListModel($.props.search)).run(ReadReplaysFilterSections()),
@@ -274,10 +277,9 @@ export const ReplaysListPageNoDeps = ReplaysListDef.make({
 				? $.model
 				: $.set(synced($.model, search)),
 		// A failed page waits for its retry (Load more), not for the sentinel.
-		ReachedListEnd: ($) =>
-			canLoadMore($.queries) && !isMoreFailed($.queries.list) ? $.loadMore("list") : $.model,
+		ReachedListEnd: ($) => (canLoadMore($.queries, false) ? $.loadMore("list") : $.model),
 		ChangedVirtualWindow: ($, { window }) => $.evolve({ virtualWindow: window }),
-		ClickedLoadMore: ($) => (canLoadMore($.queries) ? $.loadMore("list") : $.model),
+		ClickedLoadMore: ($) => (canLoadMore($.queries, true) ? $.loadMore("list") : $.model),
 		ClickedReload: ($) => {
 			const refreshVersion = $.model.refreshVersion + 1
 			return $.evolve({ refreshVersion, isReloading: true })

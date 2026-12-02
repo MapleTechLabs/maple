@@ -5,12 +5,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import {
-	sessionListItems,
-	type SessionListItem,
-	type SessionRow,
-} from "../../../page/replays/kit/session-row"
-import type { ReplaysFacets, ReplaysPage } from "../../../page/replays/list/model"
+import { sessionListItems, type SessionListItem, type SessionRow } from "./session-row"
+import type { ReplaysFacets, ReplaysPage } from "../../queries/replays-list"
 import type { ResolvedReplaysWindow } from "../../queries/replays-list"
 import { collapsesLowSignal, MAX_RETAINED_REPLAYS, type Search, selectedTags } from "./list-search"
 

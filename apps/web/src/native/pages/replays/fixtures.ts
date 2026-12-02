@@ -3,7 +3,7 @@
 /** The replays pages on fixture data, for their tests and lab entries: no API, no writes. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
-import type { ReplaysFacets, ReplaysPage } from "../../../page/replays/list/model"
+import type { ReplaysFacets, ReplaysPage } from "../../queries/replays-list"
 import type { ReplaysSearch } from "../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext, type MediaFlags } from "../../context"

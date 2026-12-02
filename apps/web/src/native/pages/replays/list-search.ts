@@ -4,11 +4,7 @@ import { formatCompact } from "@maple/views/ui/filters/range-format"
 import { Array as Arr, String as Str } from "effect"
 import type { TimeWindow } from "../../../data/time-range"
 import type { ReplaysSearch } from "../../../route/search"
-import {
-	isQualityTier,
-	nextTagSelection,
-	sessionTagsFromSearch,
-} from "../../../page/replays/kit/session-tags"
+import { isQualityTier, nextTagSelection, sessionTagsFromSearch } from "./session-tags"
 
 export type Search = typeof ReplaysSearch.Type
 

@@ -27,7 +27,7 @@ import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AsyncData } from "foldkit"
-import type { SessionListItem } from "../../../page/replays/kit/session-row"
+import type { SessionListItem } from "./session-row"
 import { AppRoute, hrefOf } from "../../../route"
 import { ListToolbar, ToolbarStat } from "../../kit/ListToolbar"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
@@ -49,7 +49,7 @@ import {
 import { ReplaysListMessage as Msg } from "./list-messages"
 import { hasActiveFilters, type Search, selectedTags } from "./list-search"
 import { WatchListEnd, SessionsList, SessionsListSkeleton } from "./SessionsList"
-import type { VirtualWindow } from "../../../page/replays/kit/virtualize"
+import type { VirtualWindow } from "./virtualize"
 
 type H = Html.H<Msg>
 
@@ -57,18 +57,16 @@ export const HeaderStats = (h: H, queries: ReplaysListQueries) => {
 	const facets = facetsOf(queries)
 	return facets === undefined
 		? null
-		: h.div
-				.class("hidden items-center gap-3 sm:flex")
-				.children(
-					ToolbarStat(h, { value: formatNumber(facets.totalSessions), label: "sessions" }),
-					facets.liveSessions > 0
-						? ToolbarStat(h, {
-								value: formatNumber(facets.liveSessions),
-								label: "live",
-								dot: "ok",
-							})
-						: null,
-				)
+		: h.div.class("hidden items-center gap-3 sm:flex").children(
+				ToolbarStat(h, { value: formatNumber(facets.totalSessions), label: "sessions" }),
+				facets.liveSessions > 0
+					? ToolbarStat(h, {
+							value: formatNumber(facets.liveSessions),
+							label: "live",
+							dot: "ok",
+						})
+					: null,
+			)
 }
 
 export const AnalyticsLink = (h: H, search: Search) =>

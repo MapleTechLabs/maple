@@ -23,13 +23,13 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import type { SessionListItem, SessionRow } from "../../../page/replays/kit/session-row"
+import type { SessionListItem, SessionRow } from "./session-row"
 import {
 	SESSION_TAG_DESCRIPTIONS,
 	SESSION_TAG_LABELS,
 	SESSION_TAG_ORDER,
 	SESSION_TAG_STYLES,
-} from "../../../page/replays/kit/session-tags"
+} from "./session-tags"
 import { browserIconFor, deviceIconFor } from "../../../page/replays/kit/sessions-parts"
 import { RelativeTime } from "../../kit/RelativeTime"
 

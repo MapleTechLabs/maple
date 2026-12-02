@@ -16,14 +16,9 @@ import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
-import type { SessionListItem } from "../../../page/replays/kit/session-row"
-import { SESSION_TAG_DOTS, SESSION_TAG_LABELS } from "../../../page/replays/kit/session-tags"
-import {
-	KEYS_ATTRIBUTE,
-	keysValue,
-	virtualizeSessions,
-	type VirtualWindow,
-} from "../../../page/replays/kit/virtualize"
+import type { SessionListItem } from "./session-row"
+import { SESSION_TAG_DOTS, SESSION_TAG_LABELS } from "./session-tags"
+import { KEYS_ATTRIBUTE, keysValue, virtualizeSessions, type VirtualWindow } from "./virtualize"
 import { COLUMNS, ColumnHeader, SessionListRow, type SessionsListOptions } from "./SessionListRow"
 
 /** The virtualizer over the page scroller: the rows to render and where. */

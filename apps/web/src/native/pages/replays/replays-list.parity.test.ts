@@ -5,7 +5,7 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
-import type { ReplaysPage } from "../../../page/replays/list/model"
+import type { ReplaysPage } from "../../queries/replays-list"
 import { sessionRow } from "./fixture-data"
 import {
 	FIXTURE_FAILURE,
