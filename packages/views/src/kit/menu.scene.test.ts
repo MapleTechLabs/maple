@@ -388,3 +388,33 @@ describe("typeahead", () => {
 		assert.deepStrictEqual(typeaheadMatch(labels, 2, "d", "u"), { buffer: "du", index: Option.some(3) })
 	})
 })
+
+describe("menu scene: reportsOpen", () => {
+	const reporting = HtmlScene.make(
+		Menu,
+		{ id: "m", reportsOpen: true },
+		{
+			elements: Html,
+			view: (menu, h) =>
+				MenuView(h, menu, {
+					entries: ENTRIES,
+					toView: ({ trigger, withTrigger }) =>
+						h.div.children(withTrigger(trigger(h.button.children("Actions")))),
+				}),
+		},
+	)
+
+	it("reports each open and close, however it closes", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* reporting
+				s.click(trigger)
+					.emitted(MenuEvents.ChangedOpen({ open: true }))
+					.expectMount(MOUNT)
+					.resolve(HtmlCommand.WaitForPaint, undefined)
+					.keydown(menu, "Escape")
+					.emitted(MenuEvents.ChangedOpen({ open: false }))
+					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
+			}),
+		))
+})

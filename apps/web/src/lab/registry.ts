@@ -462,10 +462,10 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/dashboard-share",
-		title: "Dashboard share",
+		path: "/lab/dashboard-view",
+		title: "Dashboard view",
 		description:
-			"The dashboard's Share dialog, open: not shared, shared with no expiry, a link that expires and one that already has (`?state=`).",
+			"One dashboard (Effect UI) in the real shell, one state at a time, over the fixtures its parity test holds to the Foldkit baselines: loading, the snapshot and failure states, a blank board, tiles loading, answered and failed, groups and tabs, edit mode, variables, the import notice, each menu and dialog (Share, tags, picker) and a reader's view (`?item=`). Grips, keys and menus work; writes land nowhere.",
 		kind: "lab",
 		session: "none",
 	},
@@ -490,14 +490,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Trial banners",
 		description:
 			"The no-card trial's banners over fixtures: signals at their cap, the last days, a cap coming up, and the trial ended.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/dashboard-import-notice",
-		title: "Dashboard import notice",
-		description:
-			'The "Imported from Grafana: N items need attention" notice on an imported board, collapsed or expanded (`?state=collapsed|expanded`).',
 		kind: "lab",
 		session: "none",
 	},
@@ -1452,14 +1444,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Overview charts",
 		description:
 			"Service-detail chart bench pinned to cursor sync: the cross-browser gate's overview scenario.",
-		kind: "bench",
-		session: "none",
-	},
-	{
-		path: "/lab/bench/dashboard-grid",
-		title: "Dashboard grid",
-		description:
-			"A `?n=`-widget dashboard (default 50) in edit mode for drag, resize and mount timing via window.__dashboardGridBench.",
 		kind: "bench",
 		session: "none",
 	},

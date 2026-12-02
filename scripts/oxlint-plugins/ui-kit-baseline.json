@@ -6,7 +6,6 @@
 		"apps/web/src/page/agent-sessions/session/transcript-blocks.ts": 8,
 		"apps/web/src/page/agent-sessions/session/view-checks.ts": 1,
 		"apps/web/src/page/agent-sessions/session/view-toolbar.ts": 1,
-		"apps/web/src/page/dashboards/view/picker.ts": 1,
 		"apps/web/src/page/infra-integrations/supabase/project/view-callers.ts": 2,
 		"apps/web/src/page/integrations/view-chat.ts": 1,
 		"apps/web/src/page/integrations/view-github-repos.ts": 1,

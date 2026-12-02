@@ -43,6 +43,8 @@ export const MenuProps = Schema.Struct({
 	sideOffset: Schema.optional(Schema.Finite),
 	/** Starts open (a restored menu, a lab state). */
 	initialOpen: Schema.optional(Schema.Boolean),
+	/** Emits `ChangedOpen` each time it opens or closes, for an owner that styles around it. */
+	reportsOpen: Schema.optional(Schema.Boolean),
 })
 export type MenuProps = typeof MenuProps.Type
 
@@ -87,6 +89,8 @@ export const MenuEvents = UiSchema.TaggedEnum({
 	ToggledCheckbox: { value: Schema.String },
 	SelectedRadio: { value: Schema.String },
 	SelectedSubmenuItem: { submenu: Schema.String, value: Schema.String },
+	/** Opened or closed; only with `reportsOpen`. */
+	ChangedOpen: { open: Schema.Boolean },
 })
 export type MenuEvents = typeof MenuEvents.Type
 
@@ -452,7 +456,12 @@ export const Menu = MenuDef.make({
 	}),
 	update: ($, message) => {
 		const next = menuStep($.model, message)
-		const changed = $.set(next.model).run(...next.commands)
+		const stepped = $.set(next.model).run(...next.commands)
+		const isOpen = isPopupOpen(next.model.phase)
+		const changed =
+			$.props.reportsOpen === true && isOpen !== isPopupOpen($.model.phase)
+				? stepped.emit(MenuEvents.ChangedOpen({ open: isOpen }))
+				: stepped
 		return Option.match(next.event, { onNone: () => changed, onSome: (event) => changed.emit(event) })
 	},
 	parts: (p, model) => {
