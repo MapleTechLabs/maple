@@ -52,7 +52,7 @@ const rowsOf = (data: LabData) =>
 			}))
 		: LIST_ROWS
 
-const MANY = Arr.map(Arr.range(1, 12), (n) => listInvestigation(n, n * 9, { status: "diagnosed" }))
+const MANY = Arr.map(Arr.range(1, 9), (n) => listInvestigation(n, n * 9, { status: "diagnosed" }))
 
 type LabState = Readonly<{
 	answers: ListAnswers

@@ -12,7 +12,7 @@ const minutesAgo = (minutes: number) => new Date(LIST_NOW - minutes * 60_000).to
 
 type Overrides = Partial<V2Investigation> & Readonly<{ title?: string; scope?: string | null }>
 
-/** An investigation numbered `n`, updated `minutes` ago, with `overrides` on top. */
+/** An investigation numbered `n` (1 to 9: it spells the id), updated `minutes` ago, with `overrides` on top. */
 export const listInvestigation = (n: number, minutes: number, overrides: Overrides = {}): V2Investigation => {
 	const { title, scope, ...rest } = overrides
 	return {
@@ -40,7 +40,12 @@ export const LIST_ROWS: ReadonlyArray<V2Investigation> = [
 		title: "Why is search slow this afternoon?",
 		scope: null,
 		status: "investigating",
-		subject: { type: "freeform", title: "Why is search slow this afternoon?", prompt: "Why?", context_refs: [] },
+		subject: {
+			type: "freeform",
+			title: "Why is search slow this afternoon?",
+			prompt: "Why?",
+			context_refs: [],
+		},
 		seeded_by: "user",
 		report: null,
 		severity: null,
