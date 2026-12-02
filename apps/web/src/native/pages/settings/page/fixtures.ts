@@ -183,6 +183,42 @@ import {
 	type PersonOption,
 } from "../../../queries/settings-audit"
 import type { BillingTabModel } from "../billing/model"
+import {
+	ApplyRecommendation,
+	DeleteIngestRule,
+	DeleteMapping,
+	MoveIngestRules,
+	RefreshIngestion,
+	RollIngestKey,
+	seededIngestionTab,
+	ToggleIngestRule,
+	ToggleMapping,
+	TriageRecommendation,
+} from "../ingestion/IngestionTab"
+import { SaveAttributeMapping } from "../ingestion/MappingDialog"
+import type { IngestionTabModel } from "../ingestion/model"
+import { ListAttributeMappings, ListRecommendations } from "../../../queries/recommendations"
+import {
+	ListIngestRules,
+	type OverviewRow,
+	ReadIngestKeys,
+	ReadIngestOverview,
+	ReadIngestRuleStats,
+	ReadIngestRuleSuggestions,
+	ReadMappingAttributeKeys,
+} from "../../../queries/settings-ingestion"
+import { ReadQuickStart } from "../../../queries/overview"
+import {
+	DEFAULT_QUICK_START_STATE,
+	type QuickStartState,
+} from "../../../../page/onboarding/quick-start-state"
+import type {
+	V2AttributeMapping,
+	V2IngestKeys,
+	V2IngestRule,
+	V2IngestRuleSuggestions,
+	V2Recommendation,
+} from "@maple/domain/http/v2"
 import { AddBillingTaxId, RemoveBillingTaxId, SaveBillingDetails } from "../billing/DetailsDialog"
 
 export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
@@ -225,6 +261,16 @@ export type SettingsAnswers = Readonly<{
 	/** The Data sources tab's reads; each never answers unless given. */
 	dataSources?: Answer<ReadonlyArray<V2DataSource>> | undefined
 	dataSourceCatalog?: Answer<V2DataSourceCatalog> | undefined
+	/** The Ingestion tab's reads; each never answers unless given (the quick start reads its default). */
+	ingestOverview?: Answer<ReadonlyArray<OverviewRow>> | undefined
+	ingestKeys?: Answer<V2IngestKeys> | undefined
+	recommendations?: Answer<ReadonlyArray<V2Recommendation>> | undefined
+	mappings?: Answer<ReadonlyArray<V2AttributeMapping>> | undefined
+	ingestRules?: Answer<ReadonlyArray<V2IngestRule>> | undefined
+	ingestRuleStats?: Answer<V2IngestRuleStats> | undefined
+	ingestRuleSuggestions?: Answer<V2IngestRuleSuggestions> | undefined
+	attributeKeys?: Answer<ReadonlyArray<string>> | undefined
+	quickStart?: QuickStartState | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -383,6 +429,25 @@ const fixtureData = (answers: SettingsAnswers) =>
 		UpdateCatalogEntry.toLayer(() => Effect.never),
 		DeleteDataSource.toLayer(() => Effect.never),
 		RefreshDataSources.toLayer(() => Effect.void),
+		ReadIngestOverview.toLayer(() => answers.ingestOverview ?? Effect.never),
+		ReadIngestKeys.toLayer(() => answers.ingestKeys ?? Effect.never),
+		ListRecommendations.toLayer(() => answers.recommendations ?? Effect.never),
+		ListAttributeMappings.toLayer(() => answers.mappings ?? Effect.never),
+		ListIngestRules.toLayer(() => answers.ingestRules ?? Effect.never),
+		ReadIngestRuleStats.toLayer(() => answers.ingestRuleStats ?? Effect.never),
+		ReadIngestRuleSuggestions.toLayer(() => answers.ingestRuleSuggestions ?? Effect.never),
+		ReadMappingAttributeKeys.toLayer(() => answers.attributeKeys ?? Effect.never),
+		ReadQuickStart.toLayer(() => Effect.succeed(answers.quickStart ?? DEFAULT_QUICK_START_STATE)),
+		RefreshIngestion.toLayer(() => Effect.void),
+		RollIngestKey.toLayer(() => Effect.never),
+		ApplyRecommendation.toLayer(() => Effect.never),
+		TriageRecommendation.toLayer(() => Effect.never),
+		ToggleMapping.toLayer(() => Effect.never),
+		DeleteMapping.toLayer(() => Effect.never),
+		ToggleIngestRule.toLayer(() => Effect.never),
+		MoveIngestRules.toLayer(() => Effect.never),
+		DeleteIngestRule.toLayer(() => Effect.never),
+		SaveAttributeMapping.toLayer(() => Effect.never),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -422,6 +487,7 @@ export type SettingsSeeds = Readonly<{
 	automation?: Partial<AutomationTabModel> | undefined
 	groupingRules?: Partial<GroupingRulesModel> | undefined
 	dataSources?: Partial<DataSourcesTabModel> | undefined
+	ingestion?: Partial<IngestionTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -441,6 +507,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			setupHealth: seededSetupHealthTab(seeds.setupHealth ?? {}),
 			automation: seededAutomationTab(seeds.automation ?? {}, seeds.groupingRules ?? {}),
 			dataSources: seededDataSourcesTab(seeds.dataSources ?? {}),
+			ingestion: seededIngestionTab(seeds.ingestion ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

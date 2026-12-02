@@ -12,7 +12,7 @@ const MappingDialog = await import("../../../../page/settings/ingestion/mapping-
 const { Message } = await import("../../../../page/settings/message")
 const { ADMIN, MEMBER, pageHtml, settled, steps } = await import("../page/baseline-support")
 const fx = await import("./fixture-ingestion")
-const { Effect, Result } = await import("effect")
+const { Effect, Result, String: Str } = await import("effect")
 const { awaitHighlighter } = await import("@maple/views/lib/highlight")
 
 // The setup snippets colour once the highlighter loads; wait for it so every state is coloured.
@@ -124,7 +124,7 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 
 // The rule sparks' SVG `<title>` is dropped: Effect UI's SVG vocabulary has none, so the spark
 // keeps only its `aria-label` (the open item in docs/effect-ui-migration.md). Same bars.
-const withoutSvgTitles = (html: string) => html.replace(/<title>[^<]*<\/title>/g, "")
+const withoutSvgTitles = Str.replace(/<title>[^<]*<\/title>/g, "")
 
 describe("Foldkit /settings Ingestion baselines", () => {
 	it.each(STATES)("%s", async (name, model) => {

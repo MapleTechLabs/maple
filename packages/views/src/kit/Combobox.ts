@@ -56,6 +56,8 @@ export const ComboboxProps = Schema.Struct({
 	autoHighlight: Schema.optional(Schema.Boolean),
 	/** `defaultOpen`: read once, at mount. */
 	initialOpen: Schema.optional(Schema.Boolean),
+	/** An autocomplete's text at mount (an edit form's saved value); read once. */
+	initialInput: Schema.optional(Schema.String),
 })
 export type ComboboxProps = typeof ComboboxProps.Type
 
@@ -339,7 +341,7 @@ const initialModel = (props: ComboboxProps): ComboboxModel => ({
 	generation: 0,
 	side: "bottom",
 	align: "start",
-	inputValue: props.mode === "single" ? (props.selected[0] ?? "") : "",
+	inputValue: props.mode === "single" ? (props.selected[0] ?? "") : (props.initialInput ?? ""),
 	highlighted: props.autoHighlight === true ? 0 : null,
 })
 

@@ -34,6 +34,16 @@ import { CodeBlock } from "./CodeBlock"
 const CHIP_CLASS =
 	"flex items-center gap-1.5 border font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
+/** The first six stacks' marks in a row, the collapsed guide's hint at what it covers. */
+export const FrameworkIconStrip = <M>(h: Html.H<M>) =>
+	h.span
+		.attrs({ class: "text-muted-foreground flex shrink-0 items-center gap-2", "aria-hidden": "true" })
+		.children(
+			Arr.map(Arr.take(sdkSnippets, 6), (snippet) =>
+				Icon(h, FRAMEWORK_ICONS[snippet.language], { size: 14 }),
+			),
+		)
+
 /** Pill chips (`compact`) or labelled cards under "Pick your stack". */
 export const FrameworkPicker = <M>(
 	h: Html.H<M>,

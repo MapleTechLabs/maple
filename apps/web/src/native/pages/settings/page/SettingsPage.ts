@@ -38,6 +38,7 @@ import { DataSourcesTab, dataSourcesTabLayers, screenOf } from "../data-sources/
 import { Screen as DataSourcesScreen } from "../data-sources/model"
 import { connectButton as DataSourcesConnect } from "../data-sources/view-list"
 import { ListDataSources } from "../../../queries/settings-data-sources"
+import { IngestionTab, ingestionTabLayers } from "../ingestion/IngestionTab"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -324,6 +325,21 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "ingestion":
+						return h.keepAlive((s) =>
+							tabs.ingestion(s, {
+								key: "ingestion",
+								props: {
+									orgId,
+									// The quick-start storage key: the org in Clerk mode, `default` self-hosted.
+									orgKey: h.props.context.requiresSession ? orgId : "default",
+									grants,
+									timeZone,
+									pinnedNamespace: h.props.context.pinnedNamespace,
+									isHosted: visibility.isClerk,
+								},
+							}),
+						)
 					case "data-sources":
 						return h.keepAlive((s) =>
 							tabs.dataSources(s, {
@@ -500,6 +516,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	setupHealth: SetupHealthTab,
 	automation: AutomationTab,
 	dataSources: DataSourcesTab,
+	ingestion: IngestionTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -518,6 +535,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...billingTabLayers,
 		...auditLogTabLayers,
 		...aiTabLayers,
+		...ingestionTabLayers,
 		...retentionTabLayers,
 		...setupHealthTabLayers,
 		...automationTabLayers,
