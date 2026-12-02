@@ -48,6 +48,7 @@ import type {
 import type { EditorStep } from "./def"
 import type { EditorModel } from "./model"
 import type { Ctx } from "./reads"
+import { withSheet } from "./sheet"
 
 type Made<C extends { readonly make: (...args: never) => unknown }> = ReturnType<C["make"]>
 
@@ -110,11 +111,15 @@ export const andRun = (step: Out, ...run: ReadonlyArray<EditorCommand>): Out => 
 	run: [...step.run, ...run],
 })
 
-/** The step written to `$`. */
-export const apply = ($: EditorStep, step: Out) => $.set(step.model).run(...step.run)
-
 /** The handler's `$` as a step's context. */
 export const ctxOf = ($: EditorStep): Ctx => ({ model: $.model, props: $.props, queries: $.queries })
+
+/** The step written to `$`, the side sheet following what is open. */
+export const apply = ($: EditorStep, step: Out) =>
+	$.set(withSheet({ ...ctxOf($), model: step.model })).run(...step.run)
+
+/** A step of `$`'s own context, written back to it. */
+export const stepWith = ($: EditorStep, step: (c: Ctx) => Out) => apply($, step(ctxOf($)))
 
 export const toast = (type: "success" | "error", title: string, description = "") =>
 	ShowToast.make({ type, title, description })
