@@ -34,6 +34,7 @@ import { Schema } from "effect"
 import { clickStream, NODE_LINK_ATTRIBUTE, nodeLinkClick } from "../clicks"
 import { CONTROL_GUTTER, fitScale, graphOf, HEADING_GUTTER } from "./graph"
 import { hstackClass } from "@maple/views/ui/stack"
+import { typographyClass } from "@maple/views/ui/typography"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
@@ -203,9 +204,11 @@ const spineNode = <M>(
 								.children(data.status),
 							data.detail
 								? [
-										h.span
-											.class("min-w-0 flex-1 truncate text-muted-foreground")
-											.children(data.detail),
+										Typography(h, {
+											tone: "muted",
+											truncate: true,
+											className: "min-w-0 flex-1",
+										}).children(data.detail),
 									]
 								: [],
 						),
@@ -594,7 +597,10 @@ const caption = <M>(h: H<M>, graph: ProvenanceGraph, nowMs: number) => {
 						gap: "1.5",
 						align: "center",
 						as: "span",
-						className: "shrink-0 text-xs text-muted-foreground tabular-nums",
+						className: cn(
+							"shrink-0",
+							typographyClass({ size: "xs", tone: "muted", numeric: true }),
+						),
 					}).children(
 						running === null ? [] : [StatusDot(h, { tone: "live" })],
 						graph.caption,
