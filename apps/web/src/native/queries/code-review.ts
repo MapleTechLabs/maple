@@ -13,6 +13,8 @@ import {
 	CodeReviewDetail,
 	CodeReviewFindingsQuery,
 	CodeReviewFindingsResponse,
+	CodeReviewListQuery,
+	CodeReviewListResponse,
 	PrReviewId,
 } from "@maple/domain/http"
 import { Query } from "@effect/ui"
@@ -20,7 +22,13 @@ import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { IdleTtl } from "../../data/idle-ttl"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
-import { getAnalytics, getReview, listCiRuns, listFindings } from "../../page/code-review/kit/api"
+import {
+	getAnalytics,
+	getReview,
+	listCiRuns,
+	listFindings,
+	listReviews,
+} from "../../page/code-review/kit/api"
 import { cachedRead } from "./define"
 
 /** Every Code Review read; Try again invalidates it. */
@@ -170,4 +178,33 @@ export class ListCodeReviewFindings extends Query.Service<ListCodeReviewFindings
 	},
 ) {
 	static readonly layer = this.toLayer(findingsRead.fetcher)
+}
+
+/** The Pull requests list; its Try again and polling refetch only it. */
+export const CodeReviewListTag = Query.Tag("code-review-list")
+
+const ReviewsArgs = { orgId: Schema.String, query: CodeReviewListQuery }
+type ReviewsArgs = Readonly<{ orgId: string; query: CodeReviewListQuery }>
+
+export const reviewsRead = cachedRead({
+	operation: "codeReview.listReviews",
+	idleTtlMs: IdleTtl.codeReview,
+	schema: CodeReviewListResponse,
+	orgId: ({ orgId }: ReviewsArgs) => orgId,
+	input: ({ query }: ReviewsArgs) => ({ query }),
+	load: ({ query }: ReviewsArgs) => listReviews(query),
+})
+
+/** `codeReview.listReviews`: the Pull requests tab's list. */
+export class ListCodeReviewReviews extends Query.Service<ListCodeReviewReviews>()(
+	"maple/ListCodeReviewReviews",
+	{
+		args: ReviewsArgs,
+		success: CodeReviewListResponse,
+		error: LoadFailure,
+		staleTime: "1 minute",
+		tags: [CodeReviewTag, CodeReviewListTag],
+	},
+) {
+	static readonly layer = this.toLayer(reviewsRead.fetcher)
 }

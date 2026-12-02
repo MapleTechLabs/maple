@@ -99,3 +99,39 @@ export const FindingsListSkeleton = <M>(h: Html.H<M>) =>
 			),
 		),
 	)
+
+const REVIEW_COLUMNS: ReadonlyArray<SkeletonColumn> = [
+	{ label: "Pull request", head: "px-4", cell: "px-4 py-2.5", lead: true },
+	{
+		label: "Outcome",
+		head: "hidden w-40 px-3 md:table-cell",
+		cell: "hidden px-3 py-2.5 md:table-cell",
+		bar: "h-3 w-20",
+	},
+	{
+		label: "Confidence",
+		head: "hidden w-28 px-3 lg:table-cell",
+		cell: "hidden px-3 lg:table-cell",
+		bar: "h-3 w-9",
+		align: "right",
+	},
+	{
+		label: "Quality",
+		head: "hidden w-24 px-3 lg:table-cell",
+		cell: "hidden px-3 lg:table-cell",
+		bar: "h-3 w-11",
+		align: "right",
+	},
+	{ label: "Issues", head: "w-24 px-3", cell: "px-3", bar: "h-3 w-6", align: "right" },
+	{
+		label: "Reviewed",
+		head: "hidden w-28 px-4 sm:table-cell",
+		cell: "hidden px-4 sm:table-cell",
+		bar: "h-3 w-14",
+		align: "right",
+	},
+]
+
+/** The Pull requests table while its first page loads. */
+export const ReviewTableSkeleton = <M>(h: Html.H<M>) =>
+	Busy(h, "Loading pull requests", Panel(h).children(TableSkeleton(h, REVIEW_COLUMNS)))
