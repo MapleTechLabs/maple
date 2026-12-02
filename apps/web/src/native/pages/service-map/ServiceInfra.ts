@@ -98,7 +98,7 @@ const workloadRow = <M>(h: Html.H<M>, workload: ServiceWorkload, time: TimeSearc
 				: [
 						TextLink(h, {
 							href: workloadLink(workload, time).href,
-							className: "text-3xs",
+							size: "3xs",
 						}).children("View workload →"),
 					],
 			TextLink(h, { href: podsHref(workload, kind, time), size: "3xs" }).children("View pods →"),
