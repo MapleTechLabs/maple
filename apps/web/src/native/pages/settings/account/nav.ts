@@ -1,8 +1,10 @@
-import { accountTabValues } from "../../../route/search"
-import type { NavShellSection } from "../../kit/nav-shell"
-import { Array as Arr, Option } from "effect"
+import { accountTabValues } from "../../../../route/search"
+import type { NavShellSection } from "../../../../page/kit/nav-shell"
+import { Array as Arr, Option, Schema } from "effect"
 
 export type AccountTab = (typeof accountTabValues)[number]
+
+export const AccountTabValue = Schema.Literals(accountTabValues)
 
 export const accountTabLabels = {
 	profile: "Profile",

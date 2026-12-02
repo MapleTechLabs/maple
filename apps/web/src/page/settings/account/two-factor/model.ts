@@ -3,7 +3,7 @@ import { defineMessageUnion } from "foldkit/message"
 import * as CopyButton from "@maple/views/ui/copy-button"
 import * as Dialog from "@maple/views/ui/dialog"
 import * as OtpField from "@maple/views/ui/otp-field"
-import { AccountUser } from "../user"
+import { AccountUser } from "../../../../native/pages/settings/account/user"
 
 /**
  * Enrollment: scan the `createTOTP()` key, type a code, then the backup codes `verifyTOTP()`

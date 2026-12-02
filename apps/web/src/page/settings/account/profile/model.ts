@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { File } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import * as Dialog from "@maple/views/ui/dialog"
-import { AccountUser } from "../user"
+import { AccountUser } from "../../../../native/pages/settings/account/user"
 
 /** Name edits tagged with the user they were typed against, so a user switch drops them. */
 export const NameDraft = Schema.Struct({

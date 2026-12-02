@@ -3,7 +3,7 @@ import { defineMessageUnion } from "foldkit/message"
 import * as Dialog from "@maple/views/ui/dialog"
 import * as Menu from "@maple/views/ui/menu"
 import * as OtpField from "@maple/views/ui/otp-field"
-import { AccountEmail, AccountUser } from "../user"
+import { AccountEmail, AccountUser } from "../../../../native/pages/settings/account/user"
 
 /** The add flow: create the address, then verify the emailed code on that address. */
 export const AddStep = Schema.Union([

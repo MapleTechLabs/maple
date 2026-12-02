@@ -1,5 +1,5 @@
 /** The signed-in user, sessions and digest the /account tabs are drawn from, in tests and the lab. */
-import type { AccountUser } from "../../../../page/settings/account/user"
+import type { AccountUser } from "./user"
 import type { SessionRow } from "../../../../page/settings/account/sessions/model"
 
 /** The clock the tabs read relative times against: 30 Nov 2026, 12:00 UTC. */

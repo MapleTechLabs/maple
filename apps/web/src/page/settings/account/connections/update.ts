@@ -5,8 +5,8 @@ import { ClerkActionError } from "../../../../platform/clerk"
 import * as Dialog from "@maple/views/ui/dialog"
 import type { IconName } from "@maple/views/ui/icon"
 import { PageOutMessage, type PageReturn } from "../../../contract"
-import { settled, withUser, withUserReverified } from "../clerk-write"
-import { readAccountUser } from "../user"
+import { settled, withUser, withUserReverified } from "../../../../native/pages/settings/account/clerk-write"
+import { readAccountUser } from "../../../../native/pages/settings/account/user"
 import { Message, type Model, ProviderId } from "./model"
 
 type Return = PageReturn<Model, Message>

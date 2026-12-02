@@ -6,9 +6,9 @@ import * as Dialog from "@maple/views/ui/dialog"
 import * as Menu from "@maple/views/ui/menu"
 import * as OtpField from "@maple/views/ui/otp-field"
 import { PageOutMessage, type PageReturn } from "../../../contract"
-import { settled, withUser, withUserReverified } from "../clerk-write"
+import { settled, withUser, withUserReverified } from "../../../../native/pages/settings/account/clerk-write"
 import { initCode, isComplete } from "../code-field"
-import { type AccountEmail, readAccountUser } from "../user"
+import { type AccountEmail, readAccountUser } from "../../../../native/pages/settings/account/user"
 import { type AddStep, Message, type Model } from "./model"
 
 type Return = PageReturn<Model, Message>

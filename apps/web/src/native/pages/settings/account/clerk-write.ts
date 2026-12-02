@@ -1,11 +1,11 @@
 import { Effect, Result } from "effect"
-import type { ClerkUserResource } from "../../../platform/clerk"
+import type { ClerkUserResource } from "../../../../platform/clerk"
 import {
 	type ClerkActionError,
 	clerkTry,
 	clerkTryReverified,
 	currentClerkUser,
-} from "../../../platform/clerk"
+} from "../../../../platform/clerk"
 
 // The `/account` tabs' writes: a call on the signed-in Clerk user, settled into a message with
 // Clerk's own failure text.
@@ -33,3 +33,9 @@ export const settled =
 			Effect.result,
 			Effect.map(toMessage),
 		)
+
+/** The write's outcome as one of two messages, the failure in Clerk's own words. */
+export const settledWith =
+	<A, B>(onSuccess: (value: A) => B, onFailure: (error: string) => B) =>
+	(effect: Effect.Effect<A, ClerkActionError>): Effect.Effect<B> =>
+		Effect.match(effect, { onSuccess, onFailure: (error) => onFailure(error.message) })

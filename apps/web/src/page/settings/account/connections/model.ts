@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { defineMessageUnion } from "foldkit/message"
 import * as Dialog from "@maple/views/ui/dialog"
-import { AccountUser } from "../user"
+import { AccountUser } from "../../../../native/pages/settings/account/user"
 
 export const ProviderId = Schema.Literals(["google", "github"])
 export type ProviderId = typeof ProviderId.Type

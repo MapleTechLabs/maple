@@ -4,7 +4,7 @@ import type { ClerkSessionActivityResource } from "../../../../platform/clerk"
 import { ClerkActionError, currentClerkSessionId } from "../../../../platform/clerk"
 import * as Dialog from "@maple/views/ui/dialog"
 import { PageOutMessage, type PageReturn } from "../../../contract"
-import { settled, withUser, withUserReverified } from "../clerk-write"
+import { settled, withUser, withUserReverified } from "../../../../native/pages/settings/account/clerk-write"
 import { Message, type Model, type SessionRow } from "./model"
 
 type Return = PageReturn<Model, Message>

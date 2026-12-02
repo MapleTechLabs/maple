@@ -4,8 +4,8 @@ import * as Dialog from "@maple/views/ui/dialog"
 import { signOutOfClerk } from "../../../../platform/clerk"
 import { PageOutMessage, type PageReturn } from "../../../contract"
 import { checkImage, clickFileInput } from "../../../kit/image-dropzone"
-import { settled, withUser, withUserReverified } from "../clerk-write"
-import { type AccountUser, readAccountUser } from "../user"
+import { settled, withUser, withUserReverified } from "../../../../native/pages/settings/account/clerk-write"
+import { type AccountUser, readAccountUser } from "../../../../native/pages/settings/account/user"
 import { Message, type Model } from "./model"
 
 type Return = PageReturn<Model, Message>

@@ -12,7 +12,7 @@ import { imageDropzone, typeToConfirmField } from "../../../kit/image-dropzone"
 import { saveBar } from "../../../kit/save-bar"
 import { settingsSection, settingsSections } from "../../../kit/settings-section"
 import { fieldIds, stateFor, textField } from "../fields"
-import type { AccountUser } from "../user"
+import type { AccountUser } from "../../../../native/pages/settings/account/user"
 import { Message, type Model } from "./model"
 import { AVATAR_INPUT_ID, isConfirmMatching, isNameDirty, namesOf } from "./update"
 

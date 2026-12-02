@@ -35,7 +35,7 @@ import * as TwoFactor from "../../../../page/settings/account/two-factor/update"
 import { Message as TwoFactorMsg } from "../../../../page/settings/account/two-factor/model"
 import * as EmailPreferences from "../../../../page/settings/account/email-preferences/update"
 import { Message as EmailPreferencesMsg } from "../../../../page/settings/account/email-preferences/model"
-import type { AccountTab } from "../../../../page/settings/account/nav"
+import type { AccountTab } from "./nav"
 import { ADA, ADA_SECURED, NOW, SESSIONS, SUBSCRIPTION_FIELDS } from "./fixture-account"
 
 const context: PageContext = { orgId: OrgId.make("org_parity"), pinnedNamespace: null, timeZone: "UTC" }

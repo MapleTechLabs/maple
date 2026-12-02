@@ -1,8 +1,8 @@
 import { Effect, Result, Schema } from "effect"
 import { Command } from "foldkit"
 import { PageOutMessage, type PageReturn } from "../../../contract"
-import { settled, withUserReverified } from "../clerk-write"
-import { readAccountUser } from "../user"
+import { settled, withUserReverified } from "../../../../native/pages/settings/account/clerk-write"
+import { readAccountUser } from "../../../../native/pages/settings/account/user"
 import { Message, type Model } from "./model"
 
 type Return = PageReturn<Model, Message>
