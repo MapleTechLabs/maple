@@ -83,3 +83,17 @@ export const LinkTabStrip = <M>(
 			),
 		})
 		.children(Arr.map(tabs, (tab) => TabLink(h, tab, options.isDense === true)))
+
+/** A tab's label kept as wide as its medium weight, as `page/kit/underline-tabs`' `underlineTabLabel`. */
+export const UnderlineTabLabel = TabLabel
+
+/**
+ * A tablist of underlined tabs whose items the caller draws, as `page/kit/underline-tabs`'
+ * `underlineTabStrip` with its default divider and bleed.
+ */
+export const UnderlineTabStrip = <M>(h: Html.H<M>, label: string) =>
+	h.div.attrs({
+		role: "tablist",
+		"aria-label": label,
+		class: "flex items-center gap-6 overflow-x-auto overflow-y-hidden border-b -mx-4 -mb-4 px-4",
+	})

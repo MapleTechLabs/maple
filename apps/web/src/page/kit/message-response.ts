@@ -324,7 +324,8 @@ const viewsFor = <M>(
 }
 
 /** The Streamdown root: its spacing, then the panel's heading scale, then the caller's prose classes. */
-const ROOT_CLASS = cn(
+/** The message body's root class, shared with the Effect UI plain-text body. */
+export const ROOT_CLASS = cn(
 	"space-y-4 whitespace-normal",
 	"size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
 	"[&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_h4]:text-sm",
@@ -333,7 +334,8 @@ const ROOT_CLASS = cn(
 )
 
 /** Paragraphs are separated by a blank line; single newlines fold into the paragraph. */
-const paragraphs = (text: string): ReadonlyArray<string> =>
+/** A plain message's paragraphs, the way it reads before its Markdown parses. */
+export const paragraphs = (text: string): ReadonlyArray<string> =>
 	Arr.filter(
 		Arr.map(Str.split(/\n\s*\n/u)(text), (paragraph) =>
 			Str.trim(Str.replace(/\s*\n\s*/gu, " ")(paragraph)),
