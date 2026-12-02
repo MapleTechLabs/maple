@@ -20,6 +20,9 @@ import type { StatusAnswers } from "../../integrations/hub-states"
 import { awsLayer } from "../../integrations/providers/aws-fixtures"
 import { prometheusLayer } from "../../integrations/providers/prometheus-fixtures"
 import { vercelLayer } from "../../integrations/providers/vercel-fixtures"
+import { railwayLayer } from "../../integrations/providers/railway-fixtures"
+import { railwayFlowSpec } from "../../integrations/providers/railway-flow"
+import { initRailwayCard } from "../../integrations/providers/railway-model"
 import { type StatusResults, statusesOf } from "../../integrations/statuses"
 import { RetrySources } from "../list-messages"
 import { connectImpl } from "./ConnectPage"
@@ -42,6 +45,7 @@ export const connectFixtureData = (c: ConnectCase) => {
 		prometheusLayer(statuses.scrapeTargets === undefined ? {} : { status: statuses.scrapeTargets }),
 		awsLayer(statuses.aws === undefined ? {} : { status: statuses.aws }),
 		vercelLayer(statuses.vercel === undefined ? {} : { status: statuses.vercel }),
+		railwayLayer(statuses.railway === undefined ? {} : { status: statuses.railway }),
 		ReadSessionGrants.toLayer(() => grantsOf(c)),
 		ListSources.toLayer(() =>
 			c.list === undefined || c.list === "loading" ? Effect.never : Effect.succeed(c.list),
@@ -106,10 +110,16 @@ const resultsOf = (answers: StatusAnswers): StatusResults => {
 }
 
 /** What the flow would have reported by the time the page draws (a server render runs no subscription). */
-export const reportedSpecOf = (c: ConnectCase): FlowSpec | null =>
-	c.integration === undefined || hasOwnFlow(c.integration)
+export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
+	const statuses = c.statuses ?? {}
+	const ok = <A>(answer: Readonly<{ ok: A }> | Readonly<{ failed: unknown }> | undefined): A | null =>
+		answer !== undefined && "ok" in answer ? answer.ok : null
+	if (c.integration === undefined) return null
+	if (c.integration === "railway") return railwayFlowSpec(ok(statuses.railway), initRailwayCard())
+	return hasOwnFlow(c.integration)
 		? null
-		: genericFlowOf(overviewOf(statusesOf(resultsOf(c.statuses ?? {})), INTEGRATIONS_NOW, c.integration))
+		: genericFlowOf(overviewOf(statusesOf(resultsOf(statuses)), INTEGRATIONS_NOW, c.integration))
+}
 
 /** The page in the case's state: its form, the created source, the step and the reported flow. */
 export const seededConnectPage = (c: ConnectCase) =>
