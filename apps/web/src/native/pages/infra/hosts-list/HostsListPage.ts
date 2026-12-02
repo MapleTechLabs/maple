@@ -227,7 +227,7 @@ export const HostsListPageNoDeps = HostsListDef.make({
 			const refreshVersion = $.model.refreshVersion + 1
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
-				.run(CompleteHostsReloadSpin({ version: refreshVersion }))
+				.run(CompleteHostsReloadSpin.make({ version: refreshVersion }))
 		},
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
