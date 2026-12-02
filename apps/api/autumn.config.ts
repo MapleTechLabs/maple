@@ -9,6 +9,11 @@ import {
 	ENTERPRISE_SSO_FEATURE_ID,
 	OPENROUTER_BYOK_ADDON_ID,
 	OPENROUTER_BYOK_FEATURE_ID,
+	SAFESIGHT_TEAM_AI_CREDITS_USD,
+	SAFESIGHT_TEAM_DEVELOPERS,
+	SAFESIGHT_TEAM_PLAN_ID,
+	SAFESIGHT_TEAM_PRICE_USD,
+	SECURITY_PRODUCT_FEATURE_ID,
 	TRIAL_DURATION_DAYS,
 	TRIAL_PLAN_ID,
 	TRIAL_SIGNAL_GB,
@@ -151,6 +156,13 @@ export const enterpriseScim = feature({
 	type: "boolean",
 })
 
+// Marks a plan as the security product on its own (Safesight), with no observability allowances.
+export const securityProduct = feature({
+	id: SECURITY_PRODUCT_FEATURE_ID,
+	name: "Security product",
+	type: "boolean",
+})
+
 export const startup = plan({
 	id: "startup",
 	name: "Startup",
@@ -250,6 +262,35 @@ export const startup = plan({
 			// One credit is one dollar of model spend after markup.
 			featureId: "ai_credits",
 			included: 1,
+			price: {
+				amount: 1,
+				billingUnits: 1,
+				billingMethod: "usage_based",
+				interval: "month",
+			},
+		},
+	],
+})
+
+// Safesight Team: the security hub on its own, at a flat monthly price. No logs, traces, metrics or
+// monitors: without a balance the ingest gateway and the uptime allowance refuse them, as for an org
+// with no plan. Seats are not metered, so the developer limit lives in the description.
+// Its own group, so it can sit beside a Maple plan.
+export const safesightTeam = plan({
+	id: SAFESIGHT_TEAM_PLAN_ID,
+	name: "Safesight Team",
+	description: `Up to ${SAFESIGHT_TEAM_DEVELOPERS} developers, unlimited repositories and cloud accounts, $${SAFESIGHT_TEAM_AI_CREDITS_USD} of AI credit each month.`,
+	group: "safesight",
+	price: {
+		amount: SAFESIGHT_TEAM_PRICE_USD,
+		interval: "month",
+	},
+	items: [
+		{ featureId: SECURITY_PRODUCT_FEATURE_ID },
+		{
+			// Startup's credit mechanism with a larger allowance: past it, a dollar a credit.
+			featureId: "ai_credits",
+			included: SAFESIGHT_TEAM_AI_CREDITS_USD,
 			price: {
 				amount: 1,
 				billingUnits: 1,

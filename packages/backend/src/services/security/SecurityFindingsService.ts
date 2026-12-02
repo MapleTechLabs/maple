@@ -4,6 +4,7 @@
  * The ai Worker has no `VcsSyncQueueProducer`, so dependencies read through `DependencyScanReader`,
  * which each app provides.
  */
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import {
 	type SecurityFindingEntry,
 	type SecurityFindingPolicy,
@@ -133,7 +134,7 @@ export interface SecurityFindingsServiceApi {
 	) => Effect.Effect<CloudRead>
 	readonly readDevices: (tenant: TenantContext) => Effect.Effect<DevicesRead>
 	/** The All findings page: every source ranked together, behind the `securityPosture` rollout. */
-	/** Fails unless the org is in the `securityPosture` rollout. */
+	/** Fails unless the org has the security product (`SecurityProductAccess`). */
 	readonly requirePosture: (tenant: TenantContext) => Effect.Effect<void, SecurityPostureDisabledError>
 	readonly list: (
 		tenant: TenantContext,
@@ -282,6 +283,7 @@ export class SecurityFindingsService extends Context.Service<
 >()("@maple/backend/services/security/SecurityFindingsService", {
 	make: Effect.gen(function* () {
 		const featureFlags = yield* OrganizationFeatureFlagsService
+		const securityProduct = yield* SecurityProductAccess
 		const auditStore = yield* SecurityAuditStore
 		const dependencyReader = yield* DependencyScanReader
 		const warehouse = yield* WarehouseQueryService
@@ -296,8 +298,7 @@ export class SecurityFindingsService extends Context.Service<
 		const requirePosture = Effect.fn("SecurityFindingsService.requirePosture")(function* (
 			tenant: TenantContext,
 		) {
-			const flags = yield* featureFlags.flags(tenant.orgId)
-			if (!flags.securityPosture) {
+			if (!(yield* securityProduct.enabled(tenant.orgId))) {
 				return yield* new SecurityPostureDisabledError({
 					message: "All findings is not enabled for this organization.",
 				})
@@ -842,6 +843,7 @@ export class SecurityFindingsService extends Context.Service<
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide([
 			OrganizationFeatureFlagsService.layer,
+			SecurityProductAccess.layer,
 			SecurityAuditStore.layer,
 			WarehouseQueryService.layer,
 			RuntimeReleaseCatalog.layer,

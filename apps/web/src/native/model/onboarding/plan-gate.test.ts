@@ -1,4 +1,5 @@
 import { OrgId } from "@maple/domain"
+import { SAFESIGHT_TEAM_PLAN_ID } from "@maple/domain/billing"
 import { BillingCustomer, BillingSubscription } from "@maple/domain/http"
 import { Option } from "effect"
 import { describe, expect, test } from "vitest"
@@ -63,6 +64,24 @@ describe("plan gate", () => {
 			gate(AppRoute.SelectPlan({ search: { redirect_url: "/traces" } }), customerWith("active"))
 				.redirect,
 		).toEqual(Option.some({ url: "/traces", isReplace: true }))
+	})
+
+	test("a security-only org on Safesight Team is in the app, never sent back to pick a plan", () => {
+		const safesight: CustomerSlot = {
+			orgId: "org_1",
+			data: CustomerData.Success({
+				data: new BillingCustomer({
+					id: "org_1",
+					subscriptions: [
+						new BillingSubscription({ planId: SAFESIGHT_TEAM_PLAN_ID, status: "active" }),
+					],
+				}),
+			}),
+		}
+		expect(gate(home, safesight).redirect).toEqual(Option.none())
+		expect(
+			gate(AppRoute.SelectPlan({ search: { redirect_url: "/security" } }), safesight).redirect,
+		).toEqual(Option.some({ url: "/security", isReplace: true }))
 	})
 
 	test("a failed customer read fails open", () => {

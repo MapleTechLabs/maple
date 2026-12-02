@@ -15,6 +15,7 @@ import {
 	testRepoLayer,
 } from "@maple/backend/services/integrations/vcs/__tests__/harness"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { SandboxFetcher } from "@maple/backend/platform/bindings"
 import { envPorts, SANDBOX_BINDING } from "@maple/backend/platform/env-ports"
 import { RepoScanService } from "./RepoScanService"
@@ -34,7 +35,7 @@ const sandboxPort = (sandbox: boolean) =>
 		? envPorts({ [SANDBOX_BINDING]: { fetch: () => Promise.resolve(new Response(null)) } })
 		: SandboxFetcher.none
 
-const serviceFor = (sent: Array<VcsSyncJob>, enabled = true, sandbox = true) => {
+const serviceFor = (sent: Array<VcsSyncJob>, enabled = true, sandbox = true, plan = false) => {
 	const db = createTestDb(trackedDbs)
 	return Layer.effect(RepoScanService, RepoScanService.make).pipe(
 		Layer.provideMerge(
@@ -43,8 +44,14 @@ const serviceFor = (sent: Array<VcsSyncJob>, enabled = true, sandbox = true) => 
 				testRepoLayer(db),
 				recordingQueueLayer(sent),
 				sandboxPort(sandbox),
-				OrganizationFeatureFlagsService.fixed(
-					enabled ? ENABLED_ORGANIZATION_FEATURE_FLAGS : DISABLED_ORGANIZATION_FEATURE_FLAGS,
+				SecurityProductAccess.withPlans(() => plan).pipe(
+					Layer.provide(
+						OrganizationFeatureFlagsService.fixed(
+							enabled
+								? ENABLED_ORGANIZATION_FEATURE_FLAGS
+								: DISABLED_ORGANIZATION_FEATURE_FLAGS,
+						),
+					),
 				),
 			),
 		),
@@ -175,6 +182,16 @@ describe("RepoScanService", () => {
 			)
 			assert.deepStrictEqual(sent, [])
 		}).pipe(Effect.provide(serviceFor(sent, false)))
+	})
+
+	it.effect("serves an org outside the rollout that holds a security product plan", () => {
+		const sent: Array<VcsSyncJob> = []
+		return Effect.gen(function* () {
+			const service = yield* RepoScanService
+			yield* seed
+			const listed = yield* service.listRepositories(org)
+			assert.strictEqual(listed.repositories.length, 1)
+		}).pipe(Effect.provide(serviceFor(sent, false, true, true)))
 	})
 
 	it.effect("queues a manual scan of a connected repository and refuses an unknown one", () => {

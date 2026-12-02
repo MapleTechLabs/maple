@@ -1,3 +1,4 @@
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import {
 	COMPLIANCE_COVERAGE_KEYS,
 	COMPLIANCE_FRAMEWORKS,
@@ -49,7 +50,6 @@ import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Clock, Context, Effect, Layer, Option } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { CloudSecurityStore } from "@maple/backend/services/cloud-security/CloudSecurityStore"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
@@ -69,7 +69,7 @@ import {
 } from "./compliance-signals"
 
 // The Compliance page: every security source's store read once per request, turned into signals,
-// and each framework's controls evaluated against them. Behind the `securityPosture` rollout.
+// and each framework's controls evaluated against them. Behind `SecurityProductAccess`.
 
 /** How far back telemetry (runtimes, scanner probes) is read. */
 export const COMPLIANCE_TELEMETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
@@ -206,13 +206,12 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 		make: Effect.gen(function* () {
 			const database = yield* Database
 			const cloud = yield* CloudSecurityStore
-			const featureFlags = yield* OrganizationFeatureFlagsService
+			const securityProduct = yield* SecurityProductAccess
 			const warehouse = yield* WarehouseQueryService
 			const releaseCatalog = yield* RuntimeReleaseCatalog
 
 			const requireRollout = Effect.fn("ComplianceService.requireRollout")(function* (orgId: OrgId) {
-				const flags = yield* featureFlags.flags(orgId)
-				if (!flags.securityPosture) {
+				if (!(yield* securityProduct.enabled(orgId))) {
 					return yield* new ComplianceDisabledError({
 						message: "Compliance is not enabled for this organization.",
 					})
@@ -664,7 +663,7 @@ export class ComplianceService extends Context.Service<ComplianceService, Compli
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide([
 			CloudSecurityStore.layer,
-			OrganizationFeatureFlagsService.layer,
+			SecurityProductAccess.layer,
 			WarehouseQueryService.layer,
 			RuntimeReleaseCatalog.layer,
 		]),

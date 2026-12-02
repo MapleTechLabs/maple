@@ -558,6 +558,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/select-plan",
+		title: "Select plan",
+		description:
+			"The plan page over a catalog with both brands' plans: Maple shows Startup and Enterprise, a Safesight build only Safesight Team.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/onboarding-checklist",
 		title: "Onboarding checklist",
 		description:

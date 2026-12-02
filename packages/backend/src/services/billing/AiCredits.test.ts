@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
+import { SAFESIGHT_TEAM_PLAN_ID } from "@maple/domain/billing"
 import { BillingCustomer, OrgId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -41,6 +42,15 @@ describe("missingAiCredits", () => {
 			(c) => Option.isNone(missingAiCredits(c, NOW)),
 		)
 		assert.deepStrictEqual(allowed, [true, true, true, true])
+	})
+
+	it("lets a security-only org on Safesight Team spend its monthly credit, card already on file", () => {
+		const safesight = Schema.decodeSync(BillingCustomer)({
+			id: "org_a",
+			subscriptions: [{ planId: SAFESIGHT_TEAM_PLAN_ID, status: "active" }],
+			balances: { ai_credits: { granted: 50, usage: 12, remaining: 38, overageAllowed: true } },
+		})
+		assert.isTrue(Option.isNone(missingAiCredits(safesight, NOW)))
 	})
 
 	it("refuses a plan without AI credits for good", () => {

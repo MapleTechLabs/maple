@@ -11,6 +11,7 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import { RepoScanSink } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { SandboxSpawnError, SandboxTimeoutError } from "@maple/backend/services/sandbox/contract"
 import { REPO_SANDBOX_IMPLEMENTATION } from "@maple/backend/services/sandbox/repo-mount"
 import {
@@ -184,8 +185,12 @@ const layerFor = (h: Harness, enabled = true) => {
 					resolveRef: () => Effect.succeedSome(Schema.decodeSync(GitCommitSha)(h.head)),
 				}),
 		}),
-		OrganizationFeatureFlagsService.fixed(
-			enabled ? ENABLED_ORGANIZATION_FEATURE_FLAGS : DISABLED_ORGANIZATION_FEATURE_FLAGS,
+		SecurityProductAccess.withPlans().pipe(
+			Layer.provide(
+				OrganizationFeatureFlagsService.fixed(
+					enabled ? ENABLED_ORGANIZATION_FEATURE_FLAGS : DISABLED_ORGANIZATION_FEATURE_FLAGS,
+				),
+			),
 		),
 		Layer.succeed(VcsSyncQueue, {
 			send: (job, options) =>

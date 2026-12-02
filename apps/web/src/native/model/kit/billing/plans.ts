@@ -32,6 +32,12 @@ const PLAN_FEATURES: Record<string, PlanFeature[]> = {
 		{ icon: "code", label: "API access", value: "Full" },
 		{ icon: "shield", label: "Support", value: "Priority" },
 	],
+	safesight: [
+		{ icon: "code", label: "Repository and dependency scans", value: "" },
+		{ icon: "radar", label: "Cloud posture checks", value: "" },
+		{ icon: "laptop", label: "Device posture", value: "" },
+		{ icon: "check", label: "AI security audits", value: "" },
+	],
 } satisfies Record<string, PlanFeature[]>
 
 export function getPlanFeatures(planSlug: string | undefined): PlanFeature[] {
@@ -43,6 +49,7 @@ const STARTUP_DESCRIPTION = "For growing teams"
 const PLAN_DESCRIPTIONS: Record<string, string> = {
 	starter: "For individuals and small projects",
 	startup: STARTUP_DESCRIPTION,
+	safesight: "Security for your whole engineering team",
 } satisfies Record<string, string>
 
 export function getPlanDescription(planSlug: string): string {

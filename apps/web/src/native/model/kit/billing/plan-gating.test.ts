@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Array as Arr } from "effect"
+import { SAFESIGHT_TEAM_PLAN_ID } from "@maple/domain/billing"
 import {
 	BillingBalance,
 	BillingCustomer,
@@ -124,6 +125,34 @@ describe("hasSelectedPlan", () => {
 		expect(hasSelectedPlan(addOnCustomer)).toBe(false)
 		expect(hasSelectedPlan(defaultCustomer)).toBe(false)
 		expect(hasSelectedPlan(scheduledCustomer)).toBe(false)
+	})
+})
+
+describe("a security-only org on Safesight Team", () => {
+	const safesightTeam = buildCustomer(
+		[
+			buildSubscription({
+				planId: SAFESIGHT_TEAM_PLAN_ID,
+				plan: new BillingSubscriptionPlan({ name: "Safesight Team", archived: false }),
+			}),
+		],
+		{ balances: { ai_credits: buildBalance("ai_credits", { granted: 50, remaining: 50 }) } },
+	)
+
+	it("holds a selected plan, so the gate keeps it in the app", () => {
+		expect(hasSelectedPlan(safesightTeam)).toBe(true)
+		expect(hasPaidPlan(safesightTeam)).toBe(true)
+		expect(resolvePlanAccess({ customer: safesightTeam, isLoading: false })).toBe("app")
+	})
+
+	it("needs no card for AI and has no trial running", () => {
+		expect(getAiCardGate(safesightTeam)).toBeNull()
+		expect(getNoCardTrial(safesightTeam, Date.now())).toBeNull()
+	})
+
+	it("has no ingest quota to warn about: it holds no observability allowance", () => {
+		expect(getFeatureQuotas(safesightTeam)).toEqual([])
+		expect(getQuotaStatus(safesightTeam)).toBe("ok")
 	})
 })
 

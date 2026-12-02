@@ -1,4 +1,5 @@
 import { Array as Arr, Option, Predicate, Record as Rec, Schema, String as Str } from "effect"
+import type { BrandId } from "./brand"
 
 /**
  * Shared billing gate — the single source of truth for "is this an actively
@@ -72,6 +73,29 @@ export const TRIAL_SIGNAL_GB = 100
 
 /** The base plan a card buys; the no-card trial's days carry over to it. */
 export const STARTUP_PLAN_ID = "startup"
+
+/**
+ * Safesight Team, the security-only plan: flat price, no observability allowances, so the ingest
+ * gateway and the uptime allowance find no balance and refuse, as for an org with no plan. Its own
+ * Autumn group, so a Maple plan can sit beside it.
+ */
+export const SAFESIGHT_TEAM_PLAN_ID = "safesight_team"
+
+/** The boolean feature that marks a plan as the security product on its own. */
+export const SECURITY_PRODUCT_FEATURE_ID = "security_product"
+
+/** Safesight Team's flat monthly price, in dollars. */
+export const SAFESIGHT_TEAM_PRICE_USD = 249
+
+/** Developers Safesight Team covers. Seats are not metered yet: the plan copy states the limit. */
+export const SAFESIGHT_TEAM_DEVELOPERS = 25
+
+/** Dollars of AI credit Safesight Team includes each month; usage past it is billed per credit. */
+export const SAFESIGHT_TEAM_AI_CREDITS_USD = 50
+
+/** The product a plan is sold under: Safesight Team is Safesight's, every other plan Maple's. */
+export const planBrandOf = (planId: string): BrandId =>
+	planId === SAFESIGHT_TEAM_PLAN_ID ? "safesight" : "maple"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
