@@ -57,7 +57,9 @@ export const AccountMenu = <M>(h: Html.H<M>, options: AccountMenuOptions<M>) => 
 				entries: [
 					{
 						_tag: "RadioGroup",
-						items: [{ value: ALL_ACCOUNTS, label: "All accounts", isChecked: value === undefined }],
+						items: [
+							{ value: ALL_ACCOUNTS, label: "All accounts", isChecked: value === undefined },
+						],
 					},
 					{ _tag: "Separator" },
 					{
@@ -116,18 +118,28 @@ export const AccountsStrip = <M>(
 				.children(
 					HStack(h, { gap: "2", as: "span" }).children(
 						StatusDot(h, { tone: account.health.tone }),
-						Typography(h, { size: "xs", tone: "foreground", weight: "medium", truncate: true }).children(
-							account.name,
-						),
+						Typography(h, {
+							size: "xs",
+							tone: "foreground",
+							weight: "medium",
+							truncate: true,
+						}).children(account.name),
 						h.span
 							.class("ml-auto text-2xs tabular-nums text-foreground")
 							.children(formatPercentColumn(fraction)),
 					),
-					h.span.class("block h-1 w-full overflow-hidden rounded-full bg-muted").children(
-						h.span
-							.class("block h-full rounded-full bg-foreground-subtle")
-							.attr("style", styleText({ width: `${Math.max(fraction * 100, fraction > 0 ? 1.5 : 0)}%` })),
-					),
+					h.span
+						.class("block h-1 w-full overflow-hidden rounded-full bg-muted")
+						.children(
+							h.span
+								.class("block h-full rounded-full bg-foreground-subtle")
+								.attr(
+									"style",
+									styleText({
+										width: `${Math.max(fraction * 100, fraction > 0 ? 1.5 : 0)}%`,
+									}),
+								),
+						),
 					h.span
 						.class(cn("truncate font-mono text-3xs", TONE_TEXT[account.health.tone]))
 						.children(

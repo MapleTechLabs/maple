@@ -50,14 +50,30 @@ const ZoneBand = (h: H, zones: ReadonlyArray<ZoneRow>, activeScope: ZoneScope | 
 		noun: "zone",
 		caption: "worst signal per zone",
 		segments: [
-			{ key: "healthy", count: zones.length - serving5xx - mostly4xx - lowVolume, className: TONE_FILL.ok },
+			{
+				key: "healthy",
+				count: zones.length - serving5xx - mostly4xx - lowVolume,
+				className: TONE_FILL.ok,
+			},
 			{ key: "mostly 4xx", count: mostly4xx, className: TONE_FILL.warn },
 			{ key: "serving 5xx", count: serving5xx, className: TONE_FILL.crit },
 			{ key: "low volume", count: lowVolume, className: TONE_FILL.neutral },
 		],
 		cells: [
-			{ scope: "serving5xx", label: "Serving 5xx", hint: "1% or more of requests", value: serving5xx, tone: "crit" },
-			{ scope: "mostly4xx", label: "Mostly 4xx", hint: "half or more of requests", value: mostly4xx, tone: "warn" },
+			{
+				scope: "serving5xx",
+				label: "Serving 5xx",
+				hint: "1% or more of requests",
+				value: serving5xx,
+				tone: "crit",
+			},
+			{
+				scope: "mostly4xx",
+				label: "Mostly 4xx",
+				hint: "half or more of requests",
+				value: mostly4xx,
+				tone: "warn",
+			},
 			{
 				scope: "lowVolume",
 				label: "Low volume",
@@ -85,7 +101,13 @@ const WorkerBand = (h: H, rows: ReadonlyArray<WorkerListRow>, activeScope: Worke
 			{ key: "erroring", count: erroring, className: TONE_FILL.crit },
 		],
 		cells: [
-			{ scope: "erroring", label: "Erroring", hint: "1% or more of invocations or DO calls", value: erroring, tone: "crit" },
+			{
+				scope: "erroring",
+				label: "Erroring",
+				hint: "1% or more of invocations or DO calls",
+				value: erroring,
+				tone: "crit",
+			},
 			{
 				scope: "slow",
 				label: "Slow",
@@ -111,7 +133,10 @@ const matches = (query: string, ...fields: ReadonlyArray<string>) =>
 	query === "" || Arr.some(fields, (field) => Str.includes(query)(Str.toLowerCase(field)))
 
 const Busy = (h: H, waiting: boolean) =>
-	h.div.attrs({ class: cn("space-y-4", refreshingClass(waiting)), "aria-busy": waiting ? "true" : undefined })
+	h.div.attrs({
+		class: cn("space-y-4", refreshingClass(waiting)),
+		"aria-busy": waiting ? "true" : undefined,
+	})
 
 export type BodyInputs = Readonly<{
 	search: CloudflareSearch
@@ -150,7 +175,12 @@ const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
 			zones: filtered,
 			sparks: inputs.data.sparks,
 			accounts: scope.showAccountColumn
-				? new Map(Arr.map([...scope.zoneAccount], ([zone, id]) => [zone, scope.accountNames.get(id) ?? id]))
+				? new Map(
+						Arr.map([...scope.zoneAccount], ([zone, id]) => [
+							zone,
+							scope.accountNames.get(id) ?? id,
+						]),
+					)
 				: undefined,
 			sort: inputs.zoneSort,
 			onSort: (key) => Msg.ClickedZoneSort({ key }),
@@ -192,7 +222,9 @@ const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow
 			children:
 				previews > 0
 					? [
-							Label(h, { className: "flex text-xs font-normal text-muted-foreground sm:text-xs" }).children(
+							Label(h, {
+								className: "flex text-xs font-normal text-muted-foreground sm:text-xs",
+							}).children(
 								...SwitchControl(h, {
 									id: "cloudflare-previews",
 									inputId: "cloudflare-previews-input",
@@ -207,7 +239,8 @@ const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow
 		WorkerTable(h, {
 			rows: filtered,
 			accounts: scope.showAccountColumn ? scope.accountNames : undefined,
-			emptyMessage: filtered.length === 0 && rows.length > 0 ? "No Workers match these filters" : undefined,
+			emptyMessage:
+				filtered.length === 0 && rows.length > 0 ? "No Workers match these filters" : undefined,
 		}),
 	)
 }
@@ -230,21 +263,23 @@ export const ListBody = (h: H, inputs: BodyInputs) => {
 						onSort: (key) => Msg.ClickedQueueSort({ key }),
 						isWaiting: inputs.waiting.platform,
 					})
-	return h.div.class("space-y-6").children(
-		inputs.phase === null ? null : IngestBanner(h, inputs.phase),
-		scope.showAccountColumn
-			? AccountsStrip(
-					h,
-					scope.accounts,
-					accountShares(scope.view, data, scope.zoneAccount),
-					accountCounts(scope.accounts, data, scope.zoneAccount),
-					(accountId) => Msg.ClickedAccount({ accountId }),
-				)
-			: scope.scopedAccount === undefined
-				? null
-				: AccountHealthLine(h, scope.scopedAccount),
-		body,
-	)
+	return h.div
+		.class("space-y-6")
+		.children(
+			inputs.phase === null ? null : IngestBanner(h, inputs.phase),
+			scope.showAccountColumn
+				? AccountsStrip(
+						h,
+						scope.accounts,
+						accountShares(scope.view, data, scope.zoneAccount),
+						accountCounts(scope.accounts, data, scope.zoneAccount),
+						(accountId) => Msg.ClickedAccount({ accountId }),
+					)
+				: scope.scopedAccount === undefined
+					? null
+					: AccountHealthLine(h, scope.scopedAccount),
+			body,
+		)
 }
 
 export const NoTraffic = (h: H) =>

@@ -72,8 +72,9 @@ const windowFields = <E>(window: AsyncResult.AsyncResult<InfraWindow, E>) =>
 	AsyncResult.isSuccess(window) ? window.value.window : undefined
 
 /** The data reads start once the status says connected with analytics scopes. */
-const isReadable = <E>(status: AsyncResult.AsyncResult<{ readonly connected: boolean; readonly analyticsCapable: boolean }, E>) =>
-	AsyncResult.isSuccess(status) && status.value.connected && status.value.analyticsCapable
+const isReadable = <E>(
+	status: AsyncResult.AsyncResult<{ readonly connected: boolean; readonly analyticsCapable: boolean }, E>,
+) => AsyncResult.isSuccess(status) && status.value.connected && status.value.analyticsCapable
 
 export const CloudflareListDef = Html.component({
 	name: "CloudflareListPage",

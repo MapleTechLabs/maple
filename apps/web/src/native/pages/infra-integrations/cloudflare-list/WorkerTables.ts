@@ -42,7 +42,11 @@ const workerMeta = <M>(h: Html.H<M>, row: WorkerListRow) => [
 	row.isPreview ? "preview deploy" : "",
 ]
 
-const WorkerRowView = <M>(h: Html.H<M>, row: WorkerListRow, accounts: ReadonlyMap<string, string> | undefined) => {
+const WorkerRowView = <M>(
+	h: Html.H<M>,
+	row: WorkerListRow,
+	accounts: ReadonlyMap<string, string> | undefined,
+) => {
 	const health = workerHealth(row)
 	const invocationsOnly = row.requests > 0
 	return h.a
@@ -84,7 +88,13 @@ const WorkerRowView = <M>(h: Html.H<M>, row: WorkerListRow, accounts: ReadonlyMa
 				.class(cn("w-24 text-foreground-soft", NUMERIC_CELL))
 				.children(invocationsOnly ? formatNumber(row.requests) : EMPTY_VALUE),
 			h.div
-				.class(cn("w-20", NUMERIC_CELL, invocationsOnly ? errorRateClass(row.errorRate) : "text-muted-foreground"))
+				.class(
+					cn(
+						"w-20",
+						NUMERIC_CELL,
+						invocationsOnly ? errorRateClass(row.errorRate) : "text-muted-foreground",
+					),
+				)
 				.children(invocationsOnly ? formatErrorRate(row.errorRate) : EMPTY_VALUE),
 			h.div
 				.class(
@@ -97,7 +107,11 @@ const WorkerRowView = <M>(h: Html.H<M>, row: WorkerListRow, accounts: ReadonlyMa
 				.children(row.cpuP99Ms > 0 ? formatLatency(row.cpuP99Ms) : EMPTY_VALUE),
 			h.div
 				.class(
-					cn("w-24", NUMERIC_CELL, row.durationP99Ms >= SLOW_P99_MS ? "text-severity-warn" : "text-foreground-soft"),
+					cn(
+						"w-24",
+						NUMERIC_CELL,
+						row.durationP99Ms >= SLOW_P99_MS ? "text-severity-warn" : "text-foreground-soft",
+					),
 				)
 				.children(row.durationP99Ms > 0 ? formatLatency(row.durationP99Ms) : EMPTY_VALUE),
 		)
@@ -118,9 +132,9 @@ export const WorkerTable = <M>(
 		[
 			h.div.class("w-2 shrink-0"),
 			ColumnHead(h, { label: "Worker", width: columnClass({ min: "56" }) }),
-			options.accounts === undefined
-				? null
-				: ColumnHead(h, { label: "Account", width: "w-28", hidden: "hidden lg:flex" }),
+			...(options.accounts === undefined
+				? []
+				: [ColumnHead(h, { label: "Account", width: "w-28", hidden: "hidden lg:flex" })]),
 			ColumnHead(h, { label: "Invocations", align: "right", width: "w-24" }),
 			ColumnHead(h, { label: "Errors", align: "right", width: "w-20" }),
 			ColumnHead(h, { label: "CPU p99", align: "right", width: "w-20", hidden: "hidden md:flex" }),
@@ -178,7 +192,9 @@ export const QueueTable = <M>(
 						.class(QUEUE_ROW)
 						.children(
 							h.div
-								.class("w-0 min-w-56 flex-1 truncate font-mono text-xs font-medium text-foreground")
+								.class(
+									"w-0 min-w-56 flex-1 truncate font-mono text-xs font-medium text-foreground",
+								)
 								.children(queue.queueName),
 							NumCell(h, formatNumber(Math.round(queue.backlogMessages))),
 							NumCell(h, formatNumber(Math.round(queue.backlogMessagesMax))),
