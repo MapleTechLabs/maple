@@ -1,0 +1,187 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The dashboard view's props, Model, queries and what the view and update read from them. */
+import type { DashboardDocument } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { Html } from "@effect/ui/html"
+import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { WIDGET_CHART_TOKENS } from "../../../../page/dashboards/kit/chart-tokens"
+import { DashboardSearch } from "../../../../route/search"
+import { nativePageProps } from "../../../context"
+import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
+import { DashboardBoardSnapshot, LiveDashboardBoard } from "../../../queries/dashboard-view"
+import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ViewMessage } from "./messages"
+
+export const ViewProps = nativePageProps({ dashboardId: Schema.String, search: DashboardSearch })
+export type ViewProps = typeof ViewProps.Type
+
+/** One tile: revealed once in view, its quantized width, and the viewer's narrowing. */
+export const TileSlot = Schema.Struct({
+	isRevealed: Schema.Boolean,
+	widthPx: Schema.NullOr(Schema.Number),
+	isNarrowed: Schema.optionalKey(Schema.Boolean),
+})
+export type TileSlot = typeof TileSlot.Type
+
+export const ViewModel = Schema.Struct({
+	/** The clock the window resolves against: read on entry, a range change, Reload and each tick. */
+	nowMs: Schema.NullOr(Schema.Number),
+	/** Only an explicit Reload leaves the window unsnapped, so every tile reads "now". */
+	clockRead: Schema.Literals(["Navigation", "AutoRefresh", "Reload"]),
+	/** Bumped by every Reload and tick; the spinner ends on its own version. */
+	refreshVersion: Schema.Number,
+	isReloading: Schema.Boolean,
+	/** Keys the live read: Sync again starts a fresh bounded wait and a fresh snapshot read. */
+	syncAttempt: Schema.Number,
+	/** The live board never answered in time: the HTTP snapshot is read. */
+	isSnapshotRequested: Schema.Boolean,
+	/** The canvas width; 0 until measured, and nothing draws on the wrong tier before. */
+	gridWidth: Schema.Number,
+	tiles: Schema.Record(Schema.String, TileSlot),
+	/** A failed write turns the board read-only with this reason. */
+	persistenceError: Schema.NullOr(Schema.String),
+	titleDraft: Schema.NullOr(Schema.String),
+	isImportReportOpen: Schema.Boolean,
+	/** Menus a state starts open (the lab and parity); a menu keeps its own open state after. */
+	initialWidgetMenu: Schema.NullOr(Schema.String),
+	isMoreMenuInitiallyOpen: Schema.Boolean,
+})
+export type ViewModel = typeof ViewModel.Type
+
+export const entryModel: ViewModel = {
+	nowMs: null,
+	clockRead: "Navigation",
+	refreshVersion: 0,
+	isReloading: false,
+	syncAttempt: 0,
+	isSnapshotRequested: false,
+	gridWidth: 0,
+	tiles: {},
+	persistenceError: null,
+	titleDraft: null,
+	isImportReportOpen: false,
+	initialWidgetMenu: null,
+	isMoreMenuInitiallyOpen: false,
+}
+
+type Args = { readonly props: ViewProps; readonly model: ViewModel }
+
+export const ViewDef = Html.component({
+	name: "DashboardView",
+	props: ViewProps,
+	model: ViewModel,
+	message: ViewMessage,
+	queries: {
+		board: {
+			query: LiveDashboardBoard,
+			args: ({ props, model }: Args) => ({
+				orgId: props.context.orgId,
+				dashboardId: props.dashboardId,
+				attempt: model.syncAttempt,
+			}),
+			// Nothing within the bounded wait: the snapshot is read meanwhile.
+			onChange: (result) =>
+				AsyncResult.isSuccess(result) && result.value._tag === "Unavailable"
+					? ViewMessage.TimedOutLiveBoard()
+					: undefined,
+		},
+		snapshot: {
+			query: DashboardBoardSnapshot,
+			args: ({ props, model }: Args) =>
+				model.isSnapshotRequested
+					? { dashboardId: props.dashboardId, attempt: model.syncAttempt }
+					: undefined,
+		},
+		// Self-hosted mode has no session and holds every permission.
+		grants: {
+			query: ReadSessionGrants,
+			args: ({ props }: { readonly props: ViewProps }) =>
+				props.context.requiresSession ? { orgId: props.context.orgId } : undefined,
+		},
+		themeColors: { query: ReadThemeColors, args: () => ({ tokens: WIDGET_CHART_TOKENS }) },
+		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
+	},
+})
+
+export type Queries = Parameters<Parameters<typeof ViewDef.view>[0]>[0]["queries"]
+
+export const grantsOf = (props: ViewProps, queries: Queries): ReadonlyArray<Policy.Permission> =>
+	!props.context.requiresSession
+		? Policy.allPermissions
+		: AsyncResult.isSuccess(queries.grants)
+			? (queries.grants.value ?? [])
+			: []
+
+/** What the board read came to: still reading, failed, no such board, or the board. */
+export type BoardState =
+	| Readonly<{ _tag: "Loading" }>
+	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
+	| Readonly<{ _tag: "Missing" }>
+	/** `isSnapshot`: an HTTP read while live sync is down, drawn read-only. */
+	| Readonly<{ _tag: "Ready"; document: DashboardDocument; isSnapshot: boolean }>
+
+/** The live board wins; the snapshot stands in only while live sync has not answered. */
+export const boardOf = (model: ViewModel, queries: Queries): BoardState => {
+	const live = queries.board
+	if (AsyncResult.isSuccess(live) && live.value._tag === "Document")
+		return { _tag: "Ready", document: live.value.document, isSnapshot: false }
+	if (AsyncResult.isSuccess(live) && live.value._tag === "Missing") return { _tag: "Missing" }
+	if (!model.isSnapshotRequested) return { _tag: "Loading" }
+	return AsyncResult.matchWithError(queries.snapshot, {
+		onInitial: (): BoardState => ({ _tag: "Loading" }),
+		onSuccess: ({ value }): BoardState => ({ _tag: "Ready", document: value, isSnapshot: true }),
+		onError: (failure): BoardState => ({ _tag: "Failed", failure }),
+		onDefect: (): BoardState => ({ _tag: "Failed", failure: SNAPSHOT_DEFECT }),
+	})
+}
+
+const SNAPSHOT_DEFECT: LoadFailure = toLoadFailure(new Error("The dashboard could not be read"))
+
+export const documentOf = (model: ViewModel, queries: Queries): DashboardDocument | null => {
+	const board = boardOf(model, queries)
+	return board._tag === "Ready" ? board.document : null
+}
+
+/** The board's breadcrumb: its name, or what kept it from loading. */
+export const breadcrumbLabelOf = (board: BoardState): string =>
+	board._tag === "Loading"
+		? "Loading…"
+		: board._tag === "Failed"
+			? "Couldn't load"
+			: board._tag === "Missing"
+				? "Not found"
+				: board.document.name
+
+export const chartRuntimeOf = (queries: Queries): ChartRuntime =>
+	AsyncResult.isSuccess(queries.chartRuntime)
+		? { _tag: "Ready" }
+		: AsyncResult.isFailure(queries.chartRuntime)
+			? { _tag: "Failed", reason: "The chart library could not load" }
+			: { _tag: "Loading" }
+
+/** The facts the edit gates read: who may edit, and whether writes are off. */
+export type WriteGate = Readonly<{
+	grants: ReadonlyArray<Policy.Permission>
+	canEdit: boolean
+	/** A write failed, or the board is an HTTP snapshot. */
+	isWriteBlocked: boolean
+	/** Edit mode in the URL, for a role that may edit, with writes on. */
+	isEditing: boolean
+}>
+
+export const writeGateOf = (props: ViewProps, model: ViewModel, queries: Queries): WriteGate => {
+	const grants = grantsOf(props, queries)
+	const canEdit = Policy.can(grants, "dashboards:edit")
+	const board = boardOf(model, queries)
+	const isWriteBlocked = model.persistenceError !== null || (board._tag === "Ready" && board.isSnapshot)
+	return {
+		grants,
+		canEdit,
+		isWriteBlocked,
+		isEditing: props.search.mode === "edit" && canEdit && !isWriteBlocked,
+	}
+}

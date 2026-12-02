@@ -1,0 +1,120 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The dashboard view's messages, and the Commands and Mounts that only touch the browser. */
+import { Command, Mount, UiSchema } from "@effect/ui"
+import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
+
+export const ViewMessage = UiSchema.TaggedEnum({
+	/** The live board sat without an answer past the bounded wait. */
+	TimedOutLiveBoard: {},
+	/** "Sync again" on the snapshot banner, or Try again on the load error. */
+	ClickedRetrySync: {},
+	ReadClock: { nowMs: Schema.Number },
+	MeasuredGrid: { width: Schema.Number },
+	MeasuredTile: { widgetId: Schema.String, widthPx: Schema.Number },
+	RevealedTile: { widgetId: Schema.String },
+	ClickedNarrowRange: { widgetId: Schema.String },
+	ClickedReload: {},
+	/** One auto-refresh tick: a new snapped clock for every tile. */
+	TickedAutoRefresh: {},
+	CompletedReloadSpin: { version: Schema.Number },
+	ClickedReloadPage: {},
+	/** The persistence banner's Try again: editing comes back, the next write tells whether it holds. */
+	ClickedRetryPersistence: {},
+	CameBackOnline: {},
+})
+export type ViewMessage = typeof ViewMessage.Type
+
+export const ReadViewClock = Command.make("dashboard-view/ReadClock", {}, () =>
+	Effect.map(Clock.currentTimeMillis, (nowMs) => ViewMessage.ReadClock({ nowMs })),
+)
+
+const RELOAD_SPIN = Duration.millis(600)
+
+/** The Reload spinner's minimum turn; a newer Reload owns the spinner. */
+export const CompleteViewReloadSpin = Command.make(
+	"dashboard-view/CompleteReloadSpin",
+	{ args: { version: Schema.Number } },
+	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), ViewMessage.CompletedReloadSpin({ version })),
+)
+
+/** "Reload page" on a chart tile whose chart code failed to load. */
+export const ReloadViewPage = Command.make("dashboard-view/ReloadPage", {}, () =>
+	Effect.sync(() => window.location.reload()),
+)
+
+/** The canvas width now and on every resize: the grid tier follows it. */
+export const MeasureViewGrid = Mount.makeStream("MeasureDashboardViewGrid", {}, (element: Element) =>
+	Stream.callback<number>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				Queue.offerUnsafe(queue, Math.round(element.getBoundingClientRect().width))
+				const observer = new ResizeObserver((entries) => {
+					const entry = entries.at(-1)
+					if (entry !== undefined) Queue.offerUnsafe(queue, Math.round(entry.contentRect.width))
+				})
+				observer.observe(element)
+				return observer
+			}),
+			(observer) => Effect.sync(() => observer.disconnect()),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	),
+)
+
+const WIDTH_STEP_PX = 100
+
+/** The tile width on a 100 px grid, so a resize does not re-key every fetch. */
+const quantizeWidthPx = (widthPx: number): number | undefined =>
+	!Number.isFinite(widthPx) || widthPx <= 0
+		? undefined
+		: Math.max(WIDTH_STEP_PX, Math.floor(widthPx / WIDTH_STEP_PX) * WIDTH_STEP_PX)
+
+/** What a tile's watcher saw: its quantized width, or that it came into view. */
+export type TileSight = Readonly<{ _tag: "Width"; widthPx: number }> | Readonly<{ _tag: "Revealed" }>
+
+/**
+ * A tile's quantized width now and on every resize, and that it came within 200 px of the viewport
+ * for 200 ms. Once revealed a tile keeps its data; leaving the viewport is not reported.
+ */
+export const WatchViewTile = Mount.makeStream("WatchDashboardViewTile", {}, (element: Element) =>
+	Stream.callback<TileSight>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const measure = (width: number) => {
+					const widthPx = quantizeWidthPx(width)
+					if (widthPx !== undefined) Queue.offerUnsafe(queue, { _tag: "Width", widthPx })
+				}
+				measure(element.getBoundingClientRect().width)
+				const resizes = new ResizeObserver((entries) =>
+					Arr.forEach(entries, (entry) => measure(entry.contentRect.width)),
+				)
+				resizes.observe(element)
+				const reveal = { timer: 0, isShown: false }
+				const intersections = new IntersectionObserver(
+					(entries) => {
+						const isIntersecting = Arr.some(entries, (entry) => entry.isIntersecting)
+						if (isIntersecting && !reveal.isShown && reveal.timer === 0) {
+							reveal.timer = window.setTimeout(() => {
+								reveal.timer = 0
+								reveal.isShown = true
+								Queue.offerUnsafe(queue, { _tag: "Revealed" })
+							}, 200)
+						} else if (!isIntersecting) {
+							window.clearTimeout(reveal.timer)
+							reveal.timer = 0
+						}
+					},
+					{ rootMargin: "200px" },
+				)
+				intersections.observe(element)
+				return { resizes, intersections, reveal }
+			}),
+			({ resizes, intersections, reveal }) =>
+				Effect.sync(() => {
+					window.clearTimeout(reveal.timer)
+					resizes.disconnect()
+					intersections.disconnect()
+				}),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	),
+)
