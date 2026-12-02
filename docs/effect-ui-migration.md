@@ -430,13 +430,18 @@ Status (2026-12-02):
 - Ported (held to their baselines, hydrate checked in the browser): `LiveCostSources`,
   `LiveCostStatement`, `LiveCostBudgets` (static), `LiveLogsStream`, `LiveTraceWaterfall`,
   `LiveProductPaths`, `LiveProductFunnel`, `PricingCalculator`, `PricingComparisonCalculator`,
-  `LiveMetrics`, `LiveErrors`, `LiveWebAnalytics`, `LiveLogsVolumeChart`. Kit additions:
+  `LiveMetrics`, `LiveErrors`, `LiveWebAnalytics`, `LiveLogsVolumeChart`, `LiveCostExplorer`. Kit additions:
   `LogsStream` `initialRowHeight` and `isOpenExpanding`, `Waterfall` `initialRowHeight`.
 - Intended difference: the pricing volume sliders step by 10 (was 50 from a minimum of 10), so their
   defaults sit on the step grid. The browser snapped 100 to 110, and hydration reprices what the field holds.
-- Left: `LiveCostExplorer`, `DocsSearch`, `Lightbox`, `NavBar`, `TraceVisualization` (needs the trace
+- Left: `DocsSearch`, `Lightbox`, `NavBar`, `TraceVisualization` (needs the trace
   flamegraph, `traces/flamegraph*`, ported to the kit first). Then `src/foldkit-island`, the Foldkit
   deps and the `@foldkit/vite-plugin` dev hook go.
+- Size: every measured page loads 47 to 64 KB more gzipped JS than before (index 493 to 557 KB),
+  because NavBar and Lightbox, on every page, still load Foldkit (its client, `submodel` and
+  `popup-state` chunks, about 65 KB gz) beside Effect UI's runtime (`island` and `client` chunks,
+  about 46 KB gz). The landing cannot get smaller than it was until those two islands move and Foldkit
+  leaves the bundle; that is not measured yet.
 
 ### Sign-in: ported, mounted at the root swap
 
@@ -466,17 +471,17 @@ session (plan refreshes, the customer read). The ports live in `native/pages/onb
 its Foldkit view's HTML per state and shown at `/lab/onboarding-screens`; the Foldkit screens stay until
 Z1, which mounts the component for the screen key and drops `page/onboarding`'s container.
 
-| Screen (key)                                 | Component          | The root gives it                                                 |
-| -------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
-| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                    |
-| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                          |
-| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                 |
-| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)               |
-| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
-| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
-| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
+| Screen (key)                                 | Component          | The root gives it                                                            |
+| -------------------------------------------- | ------------------ | ---------------------------------------------------------------------------- |
+| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                               |
+| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                                     |
+| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                            |
+| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)                          |
+| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                                        |
+| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs            |
+| `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)                   |
 | `/select-plan` (`SelectPlan`)                | `SelectPlanPage`   | `orgId`, `isReactivating`, `isCheckoutReturn`, `isPlanActive`, `redirectUrl` |
-| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props (with `connectContext`), the `account` slot      |
+| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props (with `connectContext`), the `account` slot                 |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
