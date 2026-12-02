@@ -6,7 +6,11 @@
  * run on the client.
  */
 import * as Policy from "@maple/domain/policy"
-import { RepoScanFindingKind, type RepoScanFindingStatus, type RepoScanFindingTriageStatus } from "@maple/domain/repo-scan"
+import {
+	RepoScanFindingKind,
+	type RepoScanFindingStatus,
+	type RepoScanFindingTriageStatus,
+} from "@maple/domain/repo-scan"
 import type { View } from "@effect/ui"
 import { Command, Component, Subscription } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -21,7 +25,11 @@ import { appRequestsLayer, CloseRailSheet, ShowToast } from "../../../app-reques
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { railSheetsOf } from "../../../kit/DashboardPage"
-import { ListRepoScanFindings, ListRepoScanRepositories, ReadRepoScanClock } from "../../../queries/security-repo-scan"
+import {
+	ListRepoScanFindings,
+	ListRepoScanRepositories,
+	ReadRepoScanClock,
+} from "../../../queries/security-repo-scan"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SECURITY_RAIL, SecurityLayout } from "../SecurityLayout"
 import { breadcrumbsOf, securityRailFlags } from "../sources"
@@ -103,7 +111,8 @@ const grantsOf = (props: RepoScanProps, queries: Pick<Queries, "grants">): Reado
 			? (queries.grants.value ?? [])
 			: []
 
-const nowOf = (queries: Pick<Queries, "clock">) => (AsyncResult.isSuccess(queries.clock) ? queries.clock.value : 0)
+const nowOf = (queries: Pick<Queries, "clock">) =>
+	AsyncResult.isSuccess(queries.clock) ? queries.clock.value : 0
 
 const toast = (type: "success" | "error", title: string, description = "") =>
 	ShowToast.make({ type, title, description })
@@ -214,7 +223,13 @@ const body = (h: Html.H<Msg>, view: RepoScanView): ReadonlyArray<View.Content<Ms
 		case "Loading":
 			return [RepoScanLoading(h)]
 		case "Failed":
-			return [ErrorState(h, { failure: state.failure, title: FAILED_TITLE[kind], onRetry: Msg.ClickedRetry() })]
+			return [
+				ErrorState(h, {
+					failure: state.failure,
+					title: FAILED_TITLE[kind],
+					onRetry: Msg.ClickedRetry(),
+				}),
+			]
 		case "NotConnected":
 			return [NotConnected(h, kind)]
 		case "Ready":
@@ -262,7 +277,9 @@ const subscriptions: Impl["subscriptions"] = ($) => {
 		$.model.pendingScans.length > 0 &&
 			Subscription.make("scanPoll", true, () =>
 				pollTicks(SCAN_POLL).pipe(
-					Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.TickedScanPoll({ nowMs }))),
+					Stream.mapEffect(() =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.TickedScanPoll({ nowMs })),
+					),
 				),
 			),
 		Subscription.make("scans", scans, () => Stream.make(Msg.SawScans())),

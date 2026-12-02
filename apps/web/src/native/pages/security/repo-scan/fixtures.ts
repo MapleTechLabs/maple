@@ -29,7 +29,13 @@ import {
 	ListRepoScanRepositories,
 	ReadRepoScanClock,
 } from "../../../queries/security-repo-scan"
-import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import {
+	type FixtureGrants,
+	grantsLayer,
+	SECURITY_NOW_MS,
+	securityFixtureEnvelope,
+	silentAppRequests,
+} from "../fixtures"
 import {
 	PollRepoScans,
 	RefreshRepoScanFindings,
@@ -101,7 +107,12 @@ export const repoScanFixture = (kind: RepoScanFindingKind, state: RepoScanState)
 		case "error":
 			return { ...answered(noRepositories, noFindings), repositories: Effect.fail(failureOf(state)) }
 		case "disabled":
-			return { ...answered(noRepositories, noFindings), isEnabled: false, repositories: null, findings: null }
+			return {
+				...answered(noRepositories, noFindings),
+				isEnabled: false,
+				repositories: null,
+				findings: null,
+			}
 		case "loading":
 			return { ...answered(noRepositories, noFindings), repositories: null, findings: null }
 	}
@@ -110,7 +121,8 @@ export const repoScanFixture = (kind: RepoScanFindingKind, state: RepoScanState)
 /** Every state of both pages, named `<kind>-<state>` as the baselines are. */
 export const REPO_SCAN_FIXTURES: ReadonlyArray<readonly [string, RepoScanFixture]> = Arr.flatMap(
 	["secret", "misconfiguration"] as const,
-	(kind) => Arr.map(REPO_SCAN_STATES, (state) => [`${kind}-${state}`, repoScanFixture(kind, state)] as const),
+	(kind) =>
+		Arr.map(REPO_SCAN_STATES, (state) => [`${kind}-${state}`, repoScanFixture(kind, state)] as const),
 )
 
 const writes = Layer.mergeAll(
@@ -140,7 +152,10 @@ export const repoScanFixturePage = (fixture: RepoScanFixture) => seededRepoScanP
 export const repoScanIslandFixturePage = (fixture: RepoScanFixture) =>
 	repoScanFixturePage(fixture).pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))
 
-export const repoScanFixtureProps = <E extends NativePageEnvelope>(envelope: E, fixture: RepoScanFixture) => ({
+export const repoScanFixtureProps = <E extends NativePageEnvelope>(
+	envelope: E,
+	fixture: RepoScanFixture,
+) => ({
 	...envelope,
 	context: { ...envelope.context, hasSecurityPosture: fixture.isEnabled },
 	kind: fixture.kind,

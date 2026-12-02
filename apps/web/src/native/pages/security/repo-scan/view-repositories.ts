@@ -62,7 +62,14 @@ const SecretCoverage = (h: H, view: RepoScanView, scan: RepoScanSummary) => {
 
 /** When, at which commit, and for secrets whether the whole history or only new commits were read. */
 const ScanSummary = (h: H, view: RepoScanView, scan: RepoScanSummary) =>
-	HStack(h, { gap: "1.5", align: "center", wrap: true, shrink: true, as: "span", className: "text-xs" }).children(
+	HStack(h, {
+		gap: "1.5",
+		align: "center",
+		wrap: true,
+		shrink: true,
+		as: "span",
+		className: "text-xs",
+	}).children(
 		Typography(h, { tone: "muted" }).children(SCAN_LABEL[scan.status]),
 		RelativeTime(h, {
 			value: scan.finishedAt ?? scan.startedAt,
@@ -72,7 +79,9 @@ const ScanSummary = (h: H, view: RepoScanView, scan: RepoScanSummary) =>
 			className: "text-muted-foreground",
 		}),
 		Dot(h),
-		Typography(h, { tone: "muted", mono: true }).attr("title", scan.commitSha).children(shortSha(scan.commitSha)),
+		Typography(h, { tone: "muted", mono: true })
+			.attr("title", scan.commitSha)
+			.children(shortSha(scan.commitSha)),
 		...SecretCoverage(h, view, scan),
 	)
 
@@ -81,9 +90,11 @@ const ScanNote = (h: H, scan: RepoScanSummary) =>
 	scan.error === null
 		? []
 		: [
-				Typography(h, { size: "xs", tone: scan.status === "failed" ? "error" : "warning", as: "p" }).children(
-					scan.error,
-				),
+				Typography(h, {
+					size: "xs",
+					tone: scan.status === "failed" ? "error" : "warning",
+					as: "p",
+				}).children(scan.error),
 			]
 
 export const ScanButton = (h: H, view: RepoScanView, repository: RepoScanRepository) => {
@@ -125,14 +136,21 @@ const RepositoryRow = (h: H, view: RepoScanView, repository: RepoScanRepository)
 				VStack(h, { gap: "1", shrink: true, className: "max-w-xl" }).children(
 					HStack(h, { gap: "2", align: "center", wrap: true, shrink: true, as: "span" }).children(
 						Icon(h, "GithubIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
-						TextLink(h, { href: repository.htmlUrl, size: "sm", weight: "medium", className: "min-w-0" })
+						TextLink(h, {
+							href: repository.htmlUrl,
+							size: "sm",
+							weight: "medium",
+							className: "min-w-0",
+						})
 							.attrs({ target: "_blank", rel: "noopener noreferrer" })
 							.children(RepositoryName(h, repository.fullName)),
 						Typography(h, { size: "xs", tone: "muted", mono: true, className: "shrink-0" })
 							.attr("title", "Tracked branch: the only branch scanned")
 							.children(repository.trackedBranch),
 					),
-					scan === null ? Muted(h, "Scanned on the next push, or now.") : ScanSummary(h, view, scan),
+					scan === null
+						? Muted(h, "Scanned on the next push, or now.")
+						: ScanSummary(h, view, scan),
 					...(scan === null ? [] : ScanNote(h, scan)),
 					// Phones drop the scan column, so its button rides here.
 					canScan
@@ -150,7 +168,11 @@ const RepositoryRow = (h: H, view: RepoScanView, repository: RepoScanRepository)
 		)
 }
 
-export const RepositoriesPanel = (h: H, view: RepoScanView, repositories: ReadonlyArray<RepoScanRepository>) =>
+export const RepositoriesPanel = (
+	h: H,
+	view: RepoScanView,
+	repositories: ReadonlyArray<RepoScanRepository>,
+) =>
 	Panel(h, { className: "overflow-hidden" }).children(
 		Table(h, { variant: "bare", ariaLabel: "Repositories" }).children(
 			TableHeader(h).children(
@@ -164,6 +186,8 @@ export const RepositoriesPanel = (h: H, view: RepoScanView, repositories: Readon
 					),
 				),
 			),
-			TableBody(h).children(...Arr.map(repositories, (repository) => RepositoryRow(h, view, repository))),
+			TableBody(h).children(
+				...Arr.map(repositories, (repository) => RepositoryRow(h, view, repository)),
+			),
 		),
 	)

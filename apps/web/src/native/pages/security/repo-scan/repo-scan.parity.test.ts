@@ -4,7 +4,12 @@
 // (`__parity__/<kind>-<state>.html`, written while both pages rendered the same markup).
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { describe, expect, it } from "vitest"
-import { REPO_SCAN_FIXTURES, repoScanFixtureEnvelope, repoScanFixtureLayer, repoScanFixturePage } from "./fixtures"
+import {
+	REPO_SCAN_FIXTURES,
+	repoScanFixtureEnvelope,
+	repoScanFixtureLayer,
+	repoScanFixturePage,
+} from "./fixtures"
 
 const BASELINES: Readonly<Record<string, string>> = import.meta.glob("./__parity__/*.html", {
 	query: "?raw",

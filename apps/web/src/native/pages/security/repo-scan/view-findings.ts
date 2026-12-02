@@ -116,10 +116,14 @@ const TitleCell = (h: H, finding: RepoScanFindingView) =>
 	})
 		.on("click", Msg.ClickedFinding({ findingId: finding.id }))
 		.children(
-			Typography(h, { size: "sm", truncate: true }).attr("title", finding.title).children(finding.title),
+			Typography(h, { size: "sm", truncate: true })
+				.attr("title", finding.title)
+				.children(finding.title),
 			Muted(
 				h,
-				finding.kind === "secret" ? finding.ruleId : `${finding.ruleId} · ${finding.resourceType ?? "config"}`,
+				finding.kind === "secret"
+					? finding.ruleId
+					: `${finding.ruleId} · ${finding.resourceType ?? "config"}`,
 				typographyClass({ mono: true, truncate: true }),
 			),
 		)

@@ -32,7 +32,14 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SheetDetailHeader } from "../../../kit/SheetDetailHeader"
 import { AdvisorySeverityBadge } from "../Parts"
-import { fileHrefOf, locationOf, reasonErrorOf, selectedFindingOf, shortSha, STATUS_FILTER_LABEL } from "./derive"
+import {
+	fileHrefOf,
+	locationOf,
+	reasonErrorOf,
+	selectedFindingOf,
+	shortSha,
+	STATUS_FILTER_LABEL,
+} from "./derive"
 import { RepoScanMessage as Msg } from "./messages"
 import type { Clock, RepoScanView } from "./view-repositories"
 
@@ -44,7 +51,9 @@ const EXTERNAL = { target: "_blank", rel: "noopener noreferrer" } as const
 export const sheetIdOf = (kind: RepoScanView["data"]["kind"]) => `security-${kind}-finding`
 
 const Value = (h: H, text: string, mono = false) =>
-	Typography(h, { size: mono ? "xs" : "sm", mono, truncate: true }).attr("title", text).children(text)
+	Typography(h, { size: mono ? "xs" : "sm", mono, truncate: true })
+		.attr("title", text)
+		.children(text)
 
 const Commit = (h: H, sha: string) =>
 	Typography(h, { size: "xs", mono: true }).attr("title", sha).children(shortSha(sha))
@@ -139,7 +148,9 @@ const ReasonField = (h: H, view: RepoScanView) => {
 		Textarea(h, { id: REASON_IDS.control })
 			.attrs({
 				placeholder:
-					view.data.kind === "secret" ? "Why is this not a live credential?" : "Why is this not a risk here?",
+					view.data.kind === "secret"
+						? "Why is this not a live credential?"
+						: "Why is this not a risk here?",
 				"aria-labelledby": REASON_IDS.label,
 				"aria-describedby": error === null ? (REASON_IDS.description ?? "") : REASON_IDS.error,
 				"aria-invalid": error === null ? "false" : "true",
@@ -149,7 +160,9 @@ const ReasonField = (h: H, view: RepoScanView) => {
 			.on("input", ({ value }) => Msg.ChangedReason({ value }))
 			.on("blur", Msg.BlurredReason()),
 		error === null
-			? FieldDescription(h, { ids: REASON_IDS, state }).children("Required to dismiss or accept the risk.")
+			? FieldDescription(h, { ids: REASON_IDS, state }).children(
+					"Required to dismiss or accept the risk.",
+				)
 			: FieldError(h, { ids: REASON_IDS, state }).attr("role", "alert").children(error),
 	)
 }
@@ -177,7 +190,9 @@ const Triage = (h: H, view: RepoScanView, finding: RepoScanFindingView) => {
 			VStack(h, { gap: "3" }).children(
 				Typography(h, { size: "sm", as: "p" }).children(
 					STATUS_FILTER_LABEL[finding.status],
-					...(finding.statusChangedAt === null ? [] : [" ", When(h, finding.statusChangedAt, view.clock)]),
+					...(finding.statusChangedAt === null
+						? []
+						: [" ", When(h, finding.statusChangedAt, view.clock)]),
 				),
 				finding.statusReason === null
 					? null
@@ -187,7 +202,12 @@ const Triage = (h: H, view: RepoScanView, finding: RepoScanFindingView) => {
 				gated((isLocked) =>
 					Button(
 						h,
-						{ variant: "outline", isLoading: saving === "open", isDisabled: isLocked, className: "self-start" },
+						{
+							variant: "outline",
+							isLoading: saving === "open",
+							isDisabled: isLocked,
+							className: "self-start",
+						},
 						["Reopen"],
 					).on("click", Msg.ClickedTriage({ status: "open" })),
 				),

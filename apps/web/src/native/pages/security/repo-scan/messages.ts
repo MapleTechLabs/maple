@@ -93,7 +93,9 @@ export class RequestRepoScan extends Command.Service<RequestRepoScan>()("repoSca
 			MapleInternalApiClient,
 			(api) =>
 				({ repositoryId }) =>
-					api.repoScan.scanRepository({ params: { repositoryId } }).pipe(Effect.mapError(toLoadFailure)),
+					api.repoScan
+						.scanRepository({ params: { repositoryId } })
+						.pipe(Effect.mapError(toLoadFailure)),
 		),
 	)
 }

@@ -14,7 +14,12 @@ import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Duration, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { type PendingScan, type RepoScanModel, type StatusFilter, StatusFilter as StatusFilterSchema } from "./messages"
+import {
+	type PendingScan,
+	type RepoScanModel,
+	type StatusFilter,
+	StatusFilter as StatusFilterSchema,
+} from "./messages"
 
 export const STATUS_FILTERS: ReadonlyArray<StatusFilter> = StatusFilterSchema.literals
 
@@ -63,7 +68,8 @@ export const repositoriesOf = (data: RepoScanData): ReadonlyArray<RepoScanReposi
 	valueOf(data.repositories)?.repositories ?? []
 
 /** False on a deployment without the repository sandbox: nothing is scanned and Scan now is hidden. */
-export const scanAvailableOf = (data: RepoScanData): boolean => valueOf(data.repositories)?.scanAvailable ?? true
+export const scanAvailableOf = (data: RepoScanData): boolean =>
+	valueOf(data.repositories)?.scanAvailable ?? true
 
 /**
  * How much history a secret scan read, for the scan line. Null for a misconfiguration page or a
@@ -86,7 +92,10 @@ export const secretCoverageOf = (
 			return { label: "more secrets than a scan keeps", isPartial: true }
 		case "timed_out":
 			return {
-				label: scan.secretMode === "full" ? "history too large to scan fully" : "new commits partly read",
+				label:
+					scan.secretMode === "full"
+						? "history too large to scan fully"
+						: "new commits partly read",
 				isPartial: true,
 			}
 		case "skipped":
@@ -157,7 +166,8 @@ export const isScanPending = (model: RepoScanModel, repositoryId: VcsRepositoryI
 const isSettled = (pending: PendingScan, repositories: ReadonlyArray<RepoScanRepository>): boolean =>
 	Option.exists(
 		Arr.findFirst(repositories, (repository) => repository.id === pending.repositoryId),
-		({ latestScan: scan }) => scan !== null && scan.id !== pending.previousScanId && scan.status !== "running",
+		({ latestScan: scan }) =>
+			scan !== null && scan.id !== pending.previousScanId && scan.status !== "running",
 	)
 
 /** The scans still to poll for, and whether any finished (so the findings are read again). */
@@ -180,7 +190,8 @@ export const scansKeyOf = (data: RepoScanData): string =>
 	Arr.join(
 		Arr.map(
 			repositoriesOf(data),
-			(repository) => `${repository.id}:${repository.latestScan?.id ?? ""}:${repository.latestScan?.status ?? ""}`,
+			(repository) =>
+				`${repository.id}:${repository.latestScan?.id ?? ""}:${repository.latestScan?.status ?? ""}`,
 		),
 		",",
 	)
