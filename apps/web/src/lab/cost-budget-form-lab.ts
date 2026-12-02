@@ -2,32 +2,24 @@ import { OrgId } from "@maple/domain"
 import { CloudCostPersistenceError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Result, Schema } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import * as FormPage from "../page/cost/budget-form/model"
 import * as FormUpdate from "../page/cost/budget-form/update"
 import { view as formView } from "../page/cost/budget-form/view"
-import * as ListPage from "../page/cost/budgets/model"
-import * as ListUpdate from "../page/cost/budgets/update"
-import { view as listView } from "../page/cost/budgets/view"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
 import { AppRoute } from "../route"
 import type { CostBudgetNewSearch } from "../route/search"
-import { budgetDestinationsOf, budgetFormOptions, budgetsOf, noBudgets } from "./cost-budgets-fixture"
+import { budgetDestinationsOf, budgetFormOptions, budgetsOf } from "./cost-budgets-fixture"
 import { keepLocal } from "./local-commands"
 
-// `/lab/cost-budgets`: the Budgets list and the budget editor over fixtures. `?state=` picks one.
+// `/lab/cost-budget-form`: the budget editor over fixtures. `?state=` picks one; the Budgets list is
+// `/lab/cost-budgets` (Effect UI).
 
 export const LabState = Schema.Literals([
-	"list",
-	"empty",
-	"loading",
-	"error",
-	"viewer",
-	"delete",
 	"form-new",
 	"form-prefilled",
 	"form-edit",
@@ -43,19 +35,17 @@ export type Flags = typeof Flags.Type
 export const flags: Effect.Effect<Flags> = Effect.sync(() => ({
 	state: Option.getOrElse(
 		Schema.decodeUnknownOption(LabState)(new URLSearchParams(window.location.search).get("state")),
-		(): LabState => "list",
+		(): LabState => "form-new",
 	),
 }))
 
 export const Model = Schema.Struct({
 	state: LabState,
-	list: Schema.NullOr(ListPage.Model),
-	form: Schema.NullOr(FormPage.Model),
+	form: FormPage.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
-	GotListMessage: { message: ListPage.Message },
 	GotFormMessage: { message: FormPage.Message },
 })
 export type Message = typeof Message.Type
@@ -101,36 +91,8 @@ const fold = <PageModel, PageMessage>(
 		},
 	)
 
-const listStep = (model: ListPage.Model, message: ListPage.Message) =>
-	ListUpdate.update(model, message, CONTEXT)
 const formStep = (model: FormPage.Model, message: FormPage.Message) =>
 	FormUpdate.update(model, message, CONTEXT)
-
-const listFor = (state: LabState): Step<ListPage.Model, ListPage.Message> => {
-	const entered = ListUpdate.enter(CONTEXT, true).model
-	const grants = () =>
-		ListPage.Message.CompletedReadGrants({ orgId: ORG, grants: state === "viewer" ? MEMBER : ENGINEER })
-	const answered = (model: ListPage.Model) =>
-		ListPage.Message.CompletedFetchBudgets({
-			key: model.list.key ?? "",
-			result:
-				state === "error"
-					? Result.fail(
-							toLoadFailure(
-								new CloudCostPersistenceError({ message: "Cost could not be read" }),
-							),
-						)
-					: Result.succeed(state === "empty" ? noBudgets : BUDGETS),
-		})
-	return fold(entered, listStep, [
-		grants,
-		...(state === "loading" ? [] : [answered]),
-		...Arr.map(
-			state === "delete" ? Arr.take(BUDGETS.budgets, 1) : [],
-			(budget) => () => ListPage.Message.ClickedDelete({ id: budget.id }),
-		),
-	])
-}
 
 const searchFor = (state: LabState): CostBudgetNewSearch =>
 	state === "form-edit"
@@ -189,37 +151,17 @@ const formFor = (state: LabState): Step<FormPage.Model, FormPage.Message> => {
 	])
 }
 
-const isFormState = (state: LabState): boolean => Str.startsWith("form-")(state)
-
 export const init = (flags: Flags): Return => {
-	if (isFormState(flags.state)) {
-		const form = formFor(flags.state)
-		return {
-			model: { state: flags.state, list: null, form: form.model },
-			commands: Command.mapMessages(form.commands, (message) => Message.GotFormMessage({ message })),
-		}
-	}
-	const list = listFor(flags.state)
+	const form = formFor(flags.state)
 	return {
-		model: { state: flags.state, list: list.model, form: null },
-		commands: Command.mapMessages(list.commands, (message) => Message.GotListMessage({ message })),
+		model: { state: flags.state, form: form.model },
+		commands: Command.mapMessages(form.commands, (message) => Message.GotFormMessage({ message })),
 	}
 }
 
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
-		GotListMessage: ({ message: child }) => {
-			if (model.list === null) return { model }
-			const next = listStep(model.list, child)
-			return {
-				model: { ...model, list: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotListMessage({ message: inner }),
-				),
-			}
-		},
 		GotFormMessage: ({ message: child }) => {
-			if (model.form === null) return { model }
 			const next = formStep(model.form, child)
 			return {
 				model: { ...model, form: next.model },
@@ -232,29 +174,15 @@ export const update = (model: Model, message: Message): Return =>
 
 export const breadcrumbs = (model: Model) => [
 	{ label: "Cloud cost", href: "/cost" },
-	...(model.form === null
-		? [{ label: "Budgets", isPageHeading: true }]
-		: [
-				{ label: "Budgets", href: "/cost/budgets" },
-				{ label: model.form.editingId === null ? "New budget" : "Edit budget", isPageHeading: true },
-			]),
+	{ label: "Budgets", href: "/cost/budgets" },
+	{ label: model.form.editingId === null ? "New budget" : "Edit budget", isPageHeading: true },
 ]
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	model.form !== null
-		? h.submodel({
-				slotId: "lab-cost-budget-form",
-				model: model.form,
-				view: formView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: FormPage.Message) => Message.GotFormMessage({ message }),
-			})
-		: model.list !== null
-			? h.submodel({
-					slotId: "lab-cost-budgets",
-					model: model.list,
-					view: listView,
-					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: ListPage.Message) => Message.GotListMessage({ message }),
-				})
-			: h.empty
+	h.submodel({
+		slotId: "lab-cost-budget-form",
+		model: model.form,
+		view: formView,
+		viewInputs: { context: CONTEXT },
+		toParentMessage: (message: FormPage.Message) => Message.GotFormMessage({ message }),
+	})

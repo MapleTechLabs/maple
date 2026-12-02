@@ -328,7 +328,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/cost-budgets",
 		title: "Cloud cost budgets",
 		description:
-			"The Budgets list and the budget editor over fixture budgets: on track, over, off, empty, failing, a viewer's read-only list, the delete dialog and each state of the form (`?state=`).",
+			"The Budgets list (Effect UI) inside the real shell over fixture budgets: on track, over, off, empty, failing, loading, a member's locked list, before the session answers, a save in flight and the delete dialog (`?item=`, `?data=worst`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/cost-budget-form",
+		title: "Cloud cost budget form",
+		description:
+			"The budget editor over fixture budgets: new, prefilled from a slice of spend, editing, invalid, options that failed and a member without the right (`?state=`).",
 		kind: "lab",
 		session: "none",
 	},
