@@ -88,8 +88,6 @@ export type WorkloadAnswers = Readonly<{
 	traceSide?: Answer<TraceSide>
 	fleet?: Answer<ReadonlyArray<FleetRead>>
 	statementSpans?: Answer<ReadonlyArray<StatementSpan>>
-	/** Show every statement, not the top few. */
-	showAll?: boolean
 	/** False holds the chart library unloaded. */
 	charts?: boolean
 }>
@@ -139,7 +137,6 @@ export const WORKLOAD_STATES: ReadonlyArray<readonly [string, WorkloadAnswers]> 
 		{ ...RUN_LOADED, search: { startTime: "2026-10-14 10:00:00", endTime: "2026-10-14 13:00:00" } },
 	],
 	["sql", SQL_LOADED],
-	["sql-show-all", { ...SQL_LOADED, showAll: true }],
 	["sql-top-queries-failed", { ...SQL_LOADED, topQueries: { failed: FAILURE } }],
 	["sql-peek", { ...SQL_LOADED, search: { peek: PEEK_HASH }, statementSpans: { ok: PEEK_SPANS } }],
 	["sql-peek-spans-loading", { ...SQL_LOADED, search: { peek: PEEK_HASH } }],
