@@ -171,7 +171,7 @@ Source: `getCacheInfo` in [cache.ts](../packages/ui/src/lib/cache.ts).
 
 ## Errors & exceptions
 
-Drives the error banner in the log detail view ([view-panels.ts](../packages/views/src/logs/log-sheet/view-panels.ts)) and the highest-priority log chip.
+Drives the error banner in the log detail view ([LogSheetView.ts](../packages/views/src/logs/sheet/LogSheetView.ts)) and the highest-priority log chip.
 
 | Attribute           | What Maple does with it                                                                                         |
 | ------------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -225,7 +225,7 @@ For log records (not spans). Drives the per-row color in the log list and the tr
 | `ERROR`                  | severity-error |
 | `FATAL`                  | severity-fatal |
 
-Matching is case-insensitive. Source: `SEVERITY_COLORS` in [severity.ts](../packages/ui/src/lib/severity.ts). `ERROR` and `FATAL` also render the error banner at the top of the log detail view ([log-sheet/view.ts](../packages/views/src/logs/log-sheet/view.ts)).
+Matching is case-insensitive. Source: `SEVERITY_COLORS` in [severity.ts](../packages/ui/src/lib/severity.ts). `ERROR` and `FATAL` also render the error banner at the top of the log detail view ([sheet/LogSheetView.ts](../packages/views/src/logs/sheet/LogSheetView.ts)).
 
 ## Kubernetes & infrastructure
 
