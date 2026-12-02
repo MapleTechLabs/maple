@@ -192,8 +192,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	{
 		path: "/lab/slos",
 		title: "SLOs",
+		description: "The SLOs tab empty and populated (`?state=`); the SLO page is `/lab/slo`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/slo",
+		title: "SLO page",
 		description:
-			"The SLOs tab and an SLO page healthy, burning, out of budget or failing its status read (`?state=`).",
+			"The SLO page (Effect UI) inside the real shell: healthy, loading, burning, only the slow tier firing, a capped low target, holding, sparse, no data, out of budget with and without its incident, a failed status or history read, incidents unavailable, alerting off, a member without the right, the delete confirm and an unknown SLO (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},

@@ -1,12 +1,10 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId } from "@maple/domain"
-import { SloPublicId } from "@maple/domain/http/v2"
 import { sloRuleName } from "@maple/domain/slo"
 import { Effect, Option, Result, Schema, Array as Arr } from "effect"
 import { Command, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
-import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as HubMessage from "../page/alerts/hub/message"
 import * as HubModel from "../page/alerts/hub/model"
 import * as HubUpdate from "../page/alerts/hub/update"
@@ -17,42 +15,17 @@ import {
 	checkoutSlo,
 	lowTargetSlo,
 	searchSlo,
-	sloHistory,
 	sloStatus,
 	sloUuid,
-	type SloScenario,
 } from "../page/alerts/shared/slo-test-fixtures"
-import { destinationRow, hubAt, NOW, ORG } from "../page/kit/alert-test-rows"
-import * as SloMessage from "../page/alerts/slo/message"
-import * as SloModel from "../page/alerts/slo/model"
-import * as SloUpdate from "../page/alerts/slo/update"
-import { breadcrumbsOf, view as sloView } from "../page/alerts/slo/view"
+import { hubAt, NOW, ORG } from "../page/kit/alert-test-rows"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
 
-// `/lab/slos`: the SLOs tab and the SLO page over fixtures (the form is `/lab/slo-form`). `?state=` picks one:
-// tab-empty, tab, loading, healthy, burning, slow (only the slow tier fires), low-target (a 90%
-// target, capped factors), holding, sparse (too few events to judge), no-data, exhausted,
-// budget-spent (its incident open), burning-spent (both incidents open), status-error,
-// incidents-unavailable.
+// `/lab/slos`: the SLOs tab over fixtures (the SLO page is `/lab/slo`, the form `/lab/slo-form`).
+// `?state=` picks tab-empty or tab.
 
-export const LabState = Schema.Literals([
-	"tab-empty",
-	"tab",
-	"loading",
-	"healthy",
-	"burning",
-	"slow",
-	"low-target",
-	"holding",
-	"sparse",
-	"no-data",
-	"exhausted",
-	"budget-spent",
-	"burning-spent",
-	"status-error",
-	"incidents-unavailable",
-])
+export const LabState = Schema.Literals(["tab-empty", "tab"])
 export type LabState = typeof LabState.Type
 
 export const Flags = Schema.Struct({ state: LabState })
@@ -68,13 +41,11 @@ export const flags: Effect.Effect<Flags> = Effect.sync(() => ({
 export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
-	slo: SloModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
-	GotSloMessage: { message: SloMessage.Message },
 })
 export type Message = typeof Message.Type
 
@@ -86,7 +57,6 @@ const CONTEXT: PageContext = {
 	timeZone: "UTC",
 }
 const GRANTS = Policy.grantsOf(["org:engineer"])
-const publicId = Schema.encodeSync(SloPublicId)
 
 /** The pages' reads and writes are dropped: the fixture is all the data there is. */
 const keepLocal = <M>(commands: ReadonlyArray<Command.Command<M, never, Resources>> | undefined) =>
@@ -170,99 +140,9 @@ const hubFor = (state: LabState) => {
 	)
 }
 
-const RESOLVED = {
-	...INCIDENT,
-	status: "resolved",
-	severity: "warning",
-	resolved_at: INCIDENT.last_triggered_at,
-}
-
-type SloPageFixture = Readonly<{
-	slo: ReturnType<typeof checkoutSlo>
-	scenario: SloScenario
-	incidents: ReadonlyArray<typeof INCIDENT>
-}>
-
-/** The SLO, its figures and its incidents for a state of the SLO page. */
-const pageFixture = (state: LabState): SloPageFixture => {
-	const checkout = { slo: checkoutSlo(), incidents: [RESOLVED] }
-	switch (state) {
-		case "burning":
-		case "holding":
-			return { ...checkout, scenario: state, incidents: [INCIDENT] }
-		case "slow":
-			return {
-				...checkout,
-				scenario: "slow",
-				incidents: [burnIncidentRow({ severity: "warning", threshold: 3, last_observed_value: 3.2 })],
-			}
-		case "low-target":
-			return { slo: LOW_TARGET, scenario: "capped", incidents: HUB_INCIDENTS }
-		case "sparse":
-			return { ...checkout, scenario: "sparse", incidents: [] }
-		case "no-data":
-			return { slo: SIGNUP, scenario: "no-data", incidents: [] }
-		case "exhausted":
-			return { ...checkout, scenario: "exhausted" }
-		case "budget-spent":
-			return { ...checkout, scenario: "exhausted", incidents: [budgetIncidentRow(), RESOLVED] }
-		case "burning-spent":
-			return { ...checkout, scenario: "spent-burning", incidents: [INCIDENT, budgetIncidentRow()] }
-		default:
-			return { ...checkout, scenario: "healthy" }
-	}
-}
-
-const sloFor = (state: LabState) => {
-	const { slo, scenario, incidents } = pageFixture(state)
-	const figures = { sloId: slo.id, targetPercent: slo.target_percent }
-	const entered = SloUpdate.init({ _tag: "AlertsSlo", sloId: publicId(slo.id), search: {} }, CONTEXT).model
-	const base = [
-		SloMessage.Message.ReadClock({ nowMs: NOW }),
-		SloMessage.Message.CompletedFetchSession({ orgId: ORG, grants: GRANTS }),
-	]
-	if (state === "loading")
-		return fold(entered, base, (model, message) => SloUpdate.update(model, message, CONTEXT))
-	return fold(
-		entered,
-		[
-			...base,
-			SloMessage.Message.CompletedFetchSlo({ key: entered.slo.key ?? "", result: Result.succeed(slo) }),
-			SloMessage.Message.CompletedFetchStatus({
-				key: entered.status.key ?? "",
-				result:
-					state === "status-error"
-						? Result.fail(toLoadFailure(new Error("The warehouse query timed out.")))
-						: Result.succeed(sloStatus(scenario, figures)),
-			}),
-			SloMessage.Message.CompletedFetchHistory({
-				key: entered.history.key ?? "",
-				result: Result.succeed(sloHistory(scenario, { ...figures, days: slo.window_days })),
-			}),
-			SloMessage.Message.UpdatedDestinations({ orgId: ORG, rows: [destinationRow()] }),
-			state === "incidents-unavailable"
-				? SloMessage.Message.FailedLoadIncidents({ orgId: ORG })
-				: SloMessage.Message.UpdatedIncidents({ orgId: ORG, rows: [...incidents] }),
-		],
-		(model, message) => SloUpdate.update(model, message, CONTEXT),
-	)
-}
-
-export const init = (flags: Flags): Return => {
-	const slo = sloFor(flags.state)
-	return {
-		model: { state: flags.state, hub: hubFor(flags.state), slo },
-		// The SLO page's chart runtime still loads, so its charts draw.
-		commands: Command.mapMessages(
-			Arr.filter(
-				SloUpdate.init({ _tag: "AlertsSlo", sloId: publicId(checkoutSlo().id), search: {} }, CONTEXT)
-					.commands ?? [],
-				(command) => command.name === "LoadChartRuntime",
-			),
-			(message) => Message.GotSloMessage({ message }),
-		),
-	}
-}
+export const init = (flags: Flags): Return => ({
+	model: { state: flags.state, hub: hubFor(flags.state) },
+})
 
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
@@ -275,34 +155,15 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotSloMessage: ({ message: child }) => {
-			const next = SloUpdate.update(model.slo, child, CONTEXT)
-			return {
-				model: { ...model, slo: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotSloMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
-const isTab = (state: LabState) => state === "tab" || state === "tab-empty"
-export const breadcrumbs = (model: Model) =>
-	isTab(model.state) ? hubBreadcrumbs(model.hub) : breadcrumbsOf()
+export const breadcrumbs = (model: Model) => hubBreadcrumbs(model.hub)
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	isTab(model.state)
-		? h.submodel({
-				slotId: "lab-slos-hub",
-				model: model.hub,
-				view: hubView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
-			})
-		: h.submodel({
-				slotId: "lab-slos-page",
-				model: model.slo,
-				view: sloView,
-				viewInputs: { context: CONTEXT },
-				toParentMessage: (message: SloMessage.Message) => Message.GotSloMessage({ message }),
-			})
+	h.submodel({
+		slotId: "lab-slos-hub",
+		model: model.hub,
+		view: hubView,
+		viewInputs: { context: CONTEXT },
+		toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
+	})
