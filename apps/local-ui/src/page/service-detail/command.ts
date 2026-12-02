@@ -9,7 +9,7 @@ import {
 	fetchOperationsTimeseries,
 	fetchOverview,
 	fetchProfile,
-} from "./fetch"
+} from "../../native/pages/service-detail/fetch"
 import { Message } from "./message"
 
 const Window = {
