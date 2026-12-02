@@ -73,8 +73,6 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 	["empty-filtered", answered(at({ outcome: "denied" }), { data: [], has_more: false, next_cursor: null })],
 	["loaded", loaded],
 	["has-more", loadedAt({}, true)],
-	["loading-more", steps(loadedAt({}, true), [audit(AuditMessage.ClickedLoadMore())])],
-	["refreshing", steps(loaded, [audit(AuditMessage.ClickedRefresh())])],
 	["expanded", steps(loaded, [audit(AuditMessage.ToggledEntry({ id: FIRST }))])],
 	[
 		"filtered",

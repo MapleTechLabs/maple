@@ -112,6 +112,14 @@ import {
 	UnlinkBillingOrg,
 } from "../billing/commands"
 import { seededBillingTab } from "../billing/BillingTab"
+import { RefreshAuditLog, ScrollToAuditEntry, seededAuditLogTab } from "../audit-log/AuditLogTab"
+import type { AuditLogTabModel } from "../audit-log/model"
+import {
+	type AuditPage,
+	ListAuditEntries,
+	ListAuditMembers,
+	type PersonOption,
+} from "../../../queries/settings-audit"
 import type { BillingTabModel } from "../billing/model"
 import { AddBillingTaxId, RemoveBillingTaxId, SaveBillingDetails } from "../billing/DetailsDialog"
 
@@ -136,6 +144,9 @@ export type SettingsAnswers = Readonly<{
 	domains?: Answer<ReadonlyArray<DomainRow>> | undefined
 	/** The Billing tab's reads; each never answers unless given. */
 	billing?: BillingAnswers | undefined
+	/** The audit log's pages, in order; never answers unless given. */
+	auditPages?: Answer<ReadonlyArray<AuditPage>> | undefined
+	auditMembers?: ReadonlyArray<PersonOption> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -246,6 +257,17 @@ const fixtureData = (answers: SettingsAnswers) =>
 		SaveBillingDetails.toLayer(() => Effect.never),
 		AddBillingTaxId.toLayer(() => Effect.never),
 		RemoveBillingTaxId.toLayer(() => Effect.never),
+		ListAuditEntries.toLayer((_args, cursor) =>
+			answers.auditPages === undefined || answers.auditPages === null
+				? Effect.never
+				: Effect.flatMap(answers.auditPages, (pages) => {
+						const index = Option.isNone(cursor) ? 0 : Number(cursor.value.cursor)
+						return pages[index] === undefined ? Effect.never : Effect.succeed(pages[index])
+					}),
+		),
+		ListAuditMembers.toLayer(() => Effect.succeed(answers.auditMembers ?? [])),
+		RefreshAuditLog.toLayer(() => Effect.void),
+		ScrollToAuditEntry.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -278,6 +300,7 @@ export type SettingsSeeds = Readonly<{
 	roles?: Partial<RolesTabModel> | undefined
 	domains?: Partial<DomainsTabModel> | undefined
 	billing?: Partial<BillingTabModel> | undefined
+	auditLog?: Partial<AuditLogTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -291,6 +314,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			keys: seededKeysTab(seeds.keys ?? {}),
 			mcp: McpTab,
 			billing: seededBillingTab(seeds.billing ?? {}),
+			auditLog: seededAuditLogTab(seeds.auditLog ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

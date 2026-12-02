@@ -29,6 +29,7 @@ import { KeysTab, keysTabLayers } from "../keys/KeysTab"
 import { canCreateApiKey } from "../keys/model"
 import { McpTab, mcpTabLayers } from "../mcp/McpTab"
 import { BillingTab, billingTabLayers } from "../billing/BillingTab"
+import { AuditLogTab, auditLogTabLayers } from "../audit-log/AuditLogTab"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -295,6 +296,19 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
 							}),
 						)
+					case "audit-log":
+						return h.keepAlive((s) =>
+							tabs.auditLog(s, {
+								key: "audit-log",
+								props: {
+									orgId,
+									search: h.props.search,
+									nowMs: model.nowMs,
+									timeZone,
+									isClerk: h.props.context.requiresSession,
+								},
+							}),
+						)
 					case "billing":
 						return h.keepAlive((s) =>
 							tabs.billing(s, {
@@ -376,6 +390,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	keys: KeysTab,
 	mcp: McpTab,
 	billing: BillingTab,
+	auditLog: AuditLogTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -392,6 +407,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...keysTabLayers,
 		...mcpTabLayers,
 		...billingTabLayers,
+		...auditLogTabLayers,
 		...appRequestsLayer,
 	]),
 )

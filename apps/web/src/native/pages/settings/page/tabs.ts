@@ -15,6 +15,8 @@ import { MEMBERS_DESCRIPTION } from "../members/view"
 import { KEYS_DESCRIPTION } from "../keys/view"
 import type { McpTab } from "../mcp/McpTab"
 import type { BillingTab } from "../billing/BillingTab"
+import type { AuditLogTab } from "../audit-log/AuditLogTab"
+import { AUDIT_LOG_DESCRIPTION } from "../audit-log/view"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
 
@@ -27,6 +29,7 @@ export type SettingsTabs = Readonly<{
 	keys: typeof KeysTab
 	mcp: typeof McpTab
 	billing: typeof BillingTab
+	auditLog: typeof AuditLogTab
 }>
 
 export type TabContext = Readonly<{
@@ -52,6 +55,8 @@ export const tabDescription = <M>(
 			return KEYS_DESCRIPTION
 		case "mcp":
 			return MCP_DESCRIPTION
+		case "audit-log":
+			return AUDIT_LOG_DESCRIPTION
 		default:
 			return undefined
 	}
