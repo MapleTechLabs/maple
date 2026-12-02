@@ -40,7 +40,6 @@ import { VercelCardMessage as Msg, type VercelConfigure, settingsChange } from "
 
 type H = Html.H<Msg>
 type Status = VercelIntegrationStatus
-type Close = <B>(button: B) => B
 
 const ID = VERCEL_CONFIGURE_DIALOG_ID
 const FORM_ID = "vercel-token-form"
@@ -59,15 +58,7 @@ const Header = (h: H, title: string) =>
 		),
 	)
 
-const Body = (h: H, ...children: ReadonlyArray<View.Content<Msg>>) =>
-	DialogPanel(h, "dialog", ID, { className: "flex flex-col gap-5" }).children(...children)
-
-const Cancel = (h: H, configure: VercelConfigure, close: Close) => {
-	const button = Button(h, { variant: "outline", isDisabled: isBusy(configure), slot: "dialog-close" }, [
-		"Cancel",
-	])
-	return isBusy(configure) ? button : close(button)
-}
+const Body = (h: H) => DialogPanel(h, "dialog", ID, { className: "flex flex-col gap-5" })
 
 const Back = (h: H, configure: VercelConfigure) => {
 	const button = Button(h, { variant: "outline", isDisabled: isBusy(configure) }, ["Back"])
@@ -89,12 +80,11 @@ const Primary = (
 const TokenStage = (
 	h: H,
 	configure: VercelConfigure,
-	close: Close,
+	cancel: View.Content<Msg>,
 	copy: Readonly<{ title: string; note: string; submit: string }>,
 ) => [
 	Header(h, copy.title),
-	Body(
-		h,
+	Body(h).children(
 		h.form
 			.attr("id", FORM_ID)
 			.on("submit", Msg.SubmittedToken(), { preventDefault: true })
@@ -102,7 +92,7 @@ const TokenStage = (
 	),
 	DialogFooter(h, "dialog").children(
 		FooterNote(h, [copy.note]),
-		Cancel(h, configure, close),
+		cancel,
 		Button(
 			h,
 			{
@@ -117,8 +107,7 @@ const TokenStage = (
 
 const TeamStage = (h: H, configure: VercelConfigure, teams: ReadonlyArray<VercelTeam>) => [
 	Header(h, "Connect Vercel"),
-	Body(
-		h,
+	Body(h).children(
 		TeamList(h, configure, teams),
 		Refusal(h, "Vercel didn't list the team's projects", configure.error),
 	),
@@ -139,8 +128,7 @@ const ConnectSettingsStage = (h: H, configure: VercelConfigure, team: VercelTeam
 	const drains = Arr.filter(SIGNALS, (signal) => configure.draft[signal.flag]).length
 	return [
 		Header(h, `Connect ${team.name}`),
-		Body(
-			h,
+		Body(h).children(
 			HobbyWarning(h, team),
 			SettingsFields(h, configure, configure.projects ?? []),
 			Refusal(h, "Vercel refused the drains", configure.error),
@@ -158,18 +146,17 @@ const ConnectSettingsStage = (h: H, configure: VercelConfigure, team: VercelTeam
 }
 
 /** Configure: saving re-applies the drains on Vercel at once. */
-const SettingsStage = (h: H, configure: VercelConfigure, status: Status, close: Close) => {
+const SettingsStage = (h: H, configure: VercelConfigure, status: Status, cancel: View.Content<Msg>) => {
 	const change = settingsChange(status, configure.draft)
 	return [
 		Header(h, `Configure ${status.team?.name ?? "Vercel"}`),
-		Body(
-			h,
+		Body(h).children(
 			SettingsFields(h, configure, configure.projects ?? []),
 			Refusal(h, "Vercel refused the change", configure.error),
 		),
 		DialogFooter(h, "dialog").children(
 			FooterNote(h, [change.problem ?? "Saving updates the drains on Vercel immediately."]),
-			Cancel(h, configure, close),
+			cancel,
 			Primary(
 				h,
 				{
@@ -183,10 +170,11 @@ const SettingsStage = (h: H, configure: VercelConfigure, status: Status, close: 
 	]
 }
 
-const stages = (h: H, configure: VercelConfigure, status: Status | null, close: Close) => {
-	if (configure.target === "configure" && status !== null) return SettingsStage(h, configure, status, close)
+const stages = (h: H, configure: VercelConfigure, status: Status | null, cancel: View.Content<Msg>) => {
+	if (configure.target === "configure" && status !== null)
+		return SettingsStage(h, configure, status, cancel)
 	if (configure.target === "token")
-		return TokenStage(h, configure, close, {
+		return TokenStage(h, configure, cancel, {
 			title: `New token for ${status?.team?.name ?? "Vercel"}`,
 			note: `Maple checks it can see ${status?.team?.name ?? "the team"} and re-applies the drains.`,
 			submit: "Save token",
@@ -197,7 +185,7 @@ const stages = (h: H, configure: VercelConfigure, status: Status | null, close: 
 	if (configure.projects !== null && team !== undefined) return ConnectSettingsStage(h, configure, team)
 	if (configure.teams !== null && configure.teams.length > 1)
 		return TeamStage(h, configure, configure.teams)
-	return TokenStage(h, configure, close, {
+	return TokenStage(h, configure, cancel, {
 		title: "Connect Vercel",
 		note: "Maple lists the token's teams and projects. Nothing is created yet.",
 		submit: "Continue",
@@ -238,15 +226,23 @@ export const VercelConfigureDialogs = (
 			key: ID,
 			props: { id: ID, kind: "dialog", open: configure !== null, hasTrigger: false },
 			onEmit: (event) => (event._tag === "RequestedClose" ? Msg.ClosedConfigure() : undefined),
-			view: (dialog) =>
-				(configure === null
-					? null
-					: DialogPortal(h, dialog, {
-							hasDescription: false,
-							className: "sm:max-w-xl",
-							nestedDialogs: configure.isConfirmOpen ? 1 : 0,
-						})?.children(...stages(h, configure, status, (button) => dialog.close(button)))) ??
-				h.text(""),
+			view: (dialog) => {
+				if (configure === null) return h.text("")
+				// Cancel closes the dialog, except while a request is out.
+				const button = Button(
+					h,
+					{ variant: "outline", isDisabled: isBusy(configure), slot: "dialog-close" },
+					["Cancel"],
+				)
+				const cancel = isBusy(configure) ? button : dialog.close(button)
+				return (
+					DialogPortal(h, dialog, {
+						hasDescription: false,
+						className: "sm:max-w-xl",
+						nestedDialogs: configure.isConfirmOpen ? 1 : 0,
+					})?.children(...stages(h, configure, status, cancel)) ?? h.text("")
+				)
+			},
 		}),
 		configure !== null &&
 			configure.target === "configure" &&

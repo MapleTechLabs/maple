@@ -109,9 +109,6 @@ const SIGNALS = {
 /** Vercel samples only logs and traces. */
 const SAMPLED = new Set<string>(["logs", "traces"])
 
-const cell = <B extends { attr: (name: "role", value: string) => B }>(builder: B) =>
-	builder.attr("role", "cell")
-
 /** The six drains: what each carries, what it powers, its sampling and its state on Vercel. */
 export const ReceivesSection = (h: H, props: Props, status: Status) =>
 	Section(
@@ -137,42 +134,42 @@ export const ReceivesSection = (h: H, props: Props, status: Status) =>
 					.key(key)
 					.attr("role", "row")
 					.children(
-						cell(
-							HStack(h, {
-								gap: "2.5",
-								align: "start",
-								shrink: true,
-								className: "min-w-0 flex-1",
-							}),
-						).children(
-							StatusDot(h, { tone: state.tone, className: "mt-1.5" }),
-							VStack(h, { gap: "1", shrink: true }).children(
-								Typography(h, { size: "sm", weight: "medium", mono: true }).children(
-									signal.title,
-								),
-								Typography(h, { size: "xs", tone: "muted", truncate: true }).children(
-									signal.carries,
+						HStack(h, {
+							gap: "2.5",
+							align: "start",
+							shrink: true,
+							className: "min-w-0 flex-1",
+						})
+							.attr("role", "cell")
+							.children(
+								StatusDot(h, { tone: state.tone, className: "mt-1.5" }),
+								VStack(h, { gap: "1", shrink: true }).children(
+									Typography(h, { size: "sm", weight: "medium", mono: true }).children(
+										signal.title,
+									),
+									Typography(h, { size: "xs", tone: "muted", truncate: true }).children(
+										signal.carries,
+									),
 								),
 							),
-						),
-						cell(
-							Typography(h, {
-								size: "xs",
-								tone: "muted",
-								className: "w-56 shrink-0 max-md:hidden",
-							}),
-						).children(signal.powers),
-						cell(
-							Typography(h, {
-								size: "xs",
-								numeric: true,
-								className: "w-20 shrink-0 text-right",
-							}),
-						).children(
-							SAMPLED.has(key) && status[flag]
-								? `${Math.round(status.samplingRate * 100)}%`
-								: "—",
-						),
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							className: "w-56 shrink-0 max-md:hidden",
+						})
+							.attr("role", "cell")
+							.children(signal.powers),
+						Typography(h, {
+							size: "xs",
+							numeric: true,
+							className: "w-20 shrink-0 text-right",
+						})
+							.attr("role", "cell")
+							.children(
+								SAMPLED.has(key) && status[flag]
+									? `${Math.round(status.samplingRate * 100)}%`
+									: "—",
+							),
 						Typography(h, {
 							size: "xs",
 							tone: TONE_TEXT[state.tone],
