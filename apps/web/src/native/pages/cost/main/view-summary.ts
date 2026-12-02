@@ -1,0 +1,202 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The Cost page's figures row and its daily chart. */
+import type { CostSourceSummary, CostTimeseriesResponse, CostTotalsResponse } from "@maple/domain/http"
+import { currencyUnit, EMPTY_VALUE, pluralize } from "@maple/ui/lib/format"
+import type { SeriesMark } from "@maple/views/charts/timeseries-legend"
+import { BarChart } from "@maple/views/kit/charts/BarChart"
+import { ChartEmpty, ChartLoading } from "@maple/views/kit/ChartState"
+import { Delta } from "@maple/views/kit/Delta"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { PanelChartBody } from "@maple/views/kit/Panel"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
+import { styleText } from "@maple/views/kit/style-text"
+import { Array as Arr, Record as Rec } from "effect"
+import { ChartCard } from "../../../kit/ChartCard"
+import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
+import {
+	chartRows,
+	type CostGroupBy,
+	DIMENSIONS,
+	formatDay,
+	formatMoney,
+	formatMoneyChange,
+	groupByOf,
+	isEmptySeries,
+	type PreviousPeriod,
+	previousPeriodOf,
+	seriesLabels,
+} from "../shared/derive"
+import { keyMark } from "../shared/marks"
+import { failureOf, valueOf } from "./def"
+import { CostMessage as Msg } from "./messages"
+import type { CostView, H } from "./view-state"
+
+const daysText = (days: number): string => `${days} ${pluralize(days, "day")}`
+
+/** What the totals cannot say in a figure: days still open to a restatement, and mixed currencies. */
+const notes = (totals: CostTotalsResponse): ReadonlyArray<string> => [
+	...(totals.estimatedDays > 0
+		? [
+				totals.estimatedDays === 1
+					? "The last day is not final yet. The provider can still restate it."
+					: `The last ${totals.estimatedDays} days are not final yet. The provider can still restate them.`,
+			]
+		: []),
+	// The API reads one currency at a time: the others are named, never added in.
+	...(totals.currencies.length > 1
+		? [
+				`Showing ${totals.currency}. This window also has cost in ${Arr.join(
+					Arr.filter(totals.currencies, (currency) => currency !== totals.currency),
+					", ",
+				)}, which is not added in.`,
+			]
+		: []),
+]
+
+/** Whether the period before the window is synced, so a change against it means something. */
+export const previousOf = (v: CostView, totals: CostTotalsResponse): PreviousPeriod =>
+	previousPeriodOf(v.sources, v.window, totals.days, v.search)
+
+const Figures = (h: H, totals: CostTotalsResponse, previous: PreviousPeriod) => {
+	const previousSynced = previous === "synced"
+	const currency = totals.currency
+	const change = totals.cost - totals.previousCost
+	const lines = notes(totals)
+	return VStack(h, { gap: "2" }).children(
+		StatRail(h, { columns: 3 }).children(
+			StatRailItem(h, {
+				eyebrow: "Cost",
+				value: formatMoney(totals.cost, currency),
+				subline: `Over ${daysText(totals.days)}`,
+				compact: true,
+			}),
+			StatRailItem(h, {
+				eyebrow: "Change",
+				// A period still being backfilled reads as cheaper than it was: no change is shown against it.
+				value: previousSynced ? formatMoneyChange(change, currency) : EMPTY_VALUE,
+				subline: !previousSynced
+					? previous === "syncing"
+						? `The ${daysText(totals.days)} before are still syncing`
+						: `The ${daysText(totals.days)} before start earlier than the history read`
+					: totals.previousCost > 0
+						? HStack(h, { gap: "1.5", as: "span", inline: true }).children(
+								// Rising cost is not good news: the delta reads it as the worse direction.
+								Delta(h, {
+									current: totals.cost,
+									previous: totals.previousCost,
+									invert: true,
+								}),
+								`against the ${daysText(totals.days)} before`,
+							)
+						: `No cost in the ${daysText(totals.days)} before`,
+				compact: true,
+			}),
+			StatRailItem(h, {
+				eyebrow: "Average per day",
+				value: formatMoney(totals.days > 0 ? totals.cost / totals.days : 0, currency),
+				subline: "Per UTC day",
+				compact: true,
+			}),
+		),
+		lines.length > 0 &&
+			VStack(h, { gap: "0.5" }).children(
+				Arr.map(lines, (line) =>
+					Typography(h, { size: "xs", tone: "muted", as: "p" }).children(line),
+				),
+			),
+	)
+}
+
+/** The row of figures: cost in the window, the change against the period before, the daily average. */
+export const FiguresRow = (h: H, v: CostView) => {
+	const totals = valueOf(v.totals)
+	const failure = failureOf(v.totals)
+	return totals !== null
+		? Figures(h, totals, previousOf(v, totals))
+		: failure !== null
+			? ErrorState(h, { failure, title: "Couldn't load cost totals", onRetry: Msg.ClickedRetry() })
+			: StatRailLoading(h, 3, 3)
+}
+
+const CHART_ID = "cost-daily-chart"
+/** The plot and its legend under it. */
+const CHART_HEIGHT = 300
+
+/** Each series' mark in the legend, by the name it plots under. */
+const marksOf = (
+	response: CostTimeseriesResponse,
+	dimension: CostGroupBy,
+	sources: ReadonlyArray<CostSourceSummary>,
+): Readonly<Record<string, SeriesMark>> => {
+	const labels = seriesLabels(dimension, response.series, sources)
+	return Rec.fromEntries(
+		Arr.flatMap(response.series, (series, index) => {
+			const mark = series.other ? null : keyMark(dimension, series.key, sources)
+			const label = labels[index]
+			return mark === null || label === undefined ? [] : [[label, mark] as const]
+		}),
+	)
+}
+
+/** Under the title: the unit of the bars, and what the lighter ones mean. */
+const descriptionOf = (v: CostView): string => {
+	const totals = valueOf(v.totals)
+	const response = valueOf(v.timeseries)
+	const unit =
+		totals === null || totals.currency === "" ? "Per UTC day." : `${totals.currency} per UTC day.`
+	const estimatedFrom = response?.estimatedFrom ?? null
+	return estimatedFrom === null
+		? unit
+		: `${unit} Lighter bars from ${formatDay(estimatedFrom)} are not final yet.`
+}
+
+const Plot = (h: H, v: CostView, response: CostTimeseriesResponse) => {
+	if (v.theme === null) return ChartLoading(h, { variant: "bar", height: CHART_HEIGHT })
+	const dimension = groupByOf(v.search)
+	return h.div.attrs({ class: "w-full", style: styleText({ height: `${CHART_HEIGHT}px` }) }).children(
+		BarChart(h, {
+			model: v.model.chart,
+			onMessage: (message) => Msg.GotChartMessage({ message }),
+			chartId: CHART_ID,
+			data: chartRows(response, dimension, v.sources),
+			seriesMarks: marksOf(response, dimension, v.sources),
+			theme: v.theme,
+			unit: currencyUnit(response.currency),
+			// Cost days are UTC calendar days, whatever the viewer's zone.
+			timeZone: "UTC",
+			nowMs: v.nowMs,
+			stacked: true,
+			legend: "visible",
+		}),
+	)
+}
+
+/** Stacked bars per UTC day, one series per key of the grouping, the tail folded into "Other". */
+export const DailyChart = (h: H, v: CostView) => {
+	const response = valueOf(v.timeseries)
+	const failure = failureOf(v.timeseries)
+	return ChartCard(
+		h,
+		{
+			title: `Daily cost by ${DIMENSIONS[groupByOf(v.search)].noun}`,
+			description: descriptionOf(v),
+		},
+		[
+			PanelChartBody(h).children(
+				response !== null
+					? isEmptySeries(response)
+						? ChartEmpty(h, { height: CHART_HEIGHT }, ["No cost in this window"])
+						: Plot(h, v, response)
+					: failure !== null
+						? ErrorState(h, {
+								failure,
+								title: "Couldn't load daily cost",
+								onRetry: Msg.ClickedRetry(),
+							})
+						: ChartLoading(h, { variant: "bar", height: CHART_HEIGHT }),
+			),
+		],
+	)
+}
