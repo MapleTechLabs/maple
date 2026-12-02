@@ -134,36 +134,32 @@ export const FileCard = (h: H, configure: GcpConfigure, options: FileCardOptions
 		size: "sm",
 		keepsFillInk: children === undefined,
 	} as const
-	return h.div
-		.class("overflow-clip rounded-md border")
-		.children(
-			HStack(h, { gap: "2", align: "center", wrap: true, className: stripClass("bar") }).children(
-				Typography(h, { size: "xs", tone: "muted", mono: true }).children(
-					promptShown ? "Prompt for a coding agent" : name,
-					shown !== null &&
-						!promptShown &&
-						` · ${countLabel(Str.split("\n")(shown).length, "line")}`,
-				),
-				HStack(h, {
-					gap: "2",
-					align: "center",
-					justify: "end",
-					wrap: true,
-					as: "span",
-					className: "ml-auto",
-				}).children(
-					prompt !== undefined && PromptButton(h, configure, prompt),
-					visible === null
-						? CopyButtonView(h, { ...look, status: "idle" }).disabled(true)
-						: CopyButton(h, { key: COPY_ID, props: { ...look, value: visible } }),
-					...(children ?? []),
-				),
+	return h.div.class("overflow-clip rounded-md border").children(
+		HStack(h, { gap: "2", align: "center", wrap: true, className: stripClass("bar") }).children(
+			Typography(h, { size: "xs", tone: "muted", mono: true }).children(
+				promptShown ? "Prompt for a coding agent" : name,
+				shown !== null && !promptShown && ` · ${countLabel(Str.split("\n")(shown).length, "line")}`,
 			),
-			failure !== null
-				? h.div.class("p-3").children(LoadFailureRow(h, failure, Msg.ClickedScriptRetry()))
-				: shown === null
-					? h.div.class("p-3").children(Skeleton(h, { className: "h-26 w-full" }))
-					: FileText(h, shown, { expanded: configure.isScriptExpanded, promptShown, secret, name }),
-			Footer(h, configure, { name, secret, canExpand: shown !== null && failure === null }),
-		)
+			HStack(h, {
+				gap: "2",
+				align: "center",
+				justify: "end",
+				wrap: true,
+				as: "span",
+				className: "ml-auto",
+			}).children(
+				prompt !== undefined && PromptButton(h, configure, prompt),
+				visible === null
+					? CopyButtonView(h, { ...look, status: "idle" }).disabled(true)
+					: CopyButton(h, { key: COPY_ID, props: { ...look, value: visible } }),
+				...(children ?? []),
+			),
+		),
+		failure !== null
+			? h.div.class("p-3").children(LoadFailureRow(h, failure, Msg.ClickedScriptRetry()))
+			: shown === null
+				? h.div.class("p-3").children(Skeleton(h, { className: "h-26 w-full" }))
+				: FileText(h, shown, { expanded: configure.isScriptExpanded, promptShown, secret, name }),
+		Footer(h, configure, { name, secret, canExpand: shown !== null && failure === null }),
+	)
 }

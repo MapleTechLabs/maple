@@ -174,7 +174,7 @@ const ForwardOutputPrompt = (h: H) =>
 		),
 	)
 
-const FilterField = (h: H, configure: GcpConfigure, sinkExists: boolean, logRouter: string) => {
+const FilterField = (h: H, configure: GcpConfigure, sinkExists: boolean, logRouter: string | undefined) => {
 	const choice = gcpLogFilterChoice(configure.filter, sinkExists)
 	const state: FieldState = { ...IDLE, isFilled: sinkExists }
 	return Field(h, { className: "items-stretch gap-2.5", state }).children(
@@ -185,7 +185,7 @@ const FilterField = (h: H, configure: GcpConfigure, sinkExists: boolean, logRout
 			className: typographyClass({ size: "xs", tone: "muted" }),
 		}).children(
 			h.span,
-			choice.keep
+			choice.keep && logRouter !== undefined
 				? ExternalLink(h, logRouter, "Current filter in Log Router")
 				: ExternalLink(h, `${DOCS}#log-filter`, "Custom filter"),
 		),
@@ -224,8 +224,13 @@ const FilterField = (h: H, configure: GcpConfigure, sinkExists: boolean, logRout
 	)
 }
 
-/** The log filter under Logs, closed on its current choice. */
-export const LogFilter = (h: H, configure: GcpConfigure, sinkExists: boolean, logRouter: string) =>
+/** The log filter under Logs, closed on its current choice; `logRouter` links the sink's current filter. */
+export const LogFilter = (
+	h: H,
+	configure: GcpConfigure,
+	sinkExists: boolean,
+	logRouter: string | undefined,
+) =>
 	CollapsibleView(
 		h,
 		{

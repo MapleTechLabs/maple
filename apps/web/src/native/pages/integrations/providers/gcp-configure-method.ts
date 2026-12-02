@@ -204,6 +204,12 @@ const ManualBody = (h: H, configure: GcpConfigure, connector: V2GcpConnector, st
 	]
 }
 
+/** The console steps or the setup file, for a method other than the script. */
+export const MethodSetup = (h: H, configure: GcpConfigure, connector: V2GcpConnector, state: SetupState) =>
+	configure.method === "manual"
+		? ManualBody(h, configure, connector, state)
+		: [CodeBody(h, configure, connector, { ...state, plan: planOf(connector, state.setup) })]
+
 /** The Set up step without the script: the console steps or the file, and what Maple has confirmed. */
 export const MethodApplyStage = (
 	h: H,

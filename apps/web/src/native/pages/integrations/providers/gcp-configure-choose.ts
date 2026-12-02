@@ -28,8 +28,13 @@ import { Array as Arr, String as Str } from "effect"
 import {
 	GCP_SCOPE_NAMES,
 	gcpCollectLock,
+	type GcpDraftEffect,
 	logRouterUrl,
 } from "../../../../page/infra-integrations/gcp/connector-state"
+import type {
+	Capability,
+	GcpFlags,
+} from "../../../../page/infra-integrations/gcp/integration/gcp-configure-schema"
 import { CONFIGURE_DIALOG_ID } from "../../../../page/infra-integrations/gcp/integration/gcp-configure"
 import {
 	CAPABILITIES,
@@ -84,15 +89,17 @@ const NoteLine = (h: H, tone: "warn" | "info", text: string) =>
 		Typography(h, { size: "xs", as: "p", className: "text-pretty" }).children(text),
 	)
 
-/** What to collect, each switch with what saving it does and when. */
-const CollectFields = (
+/** What to collect, each switch with what saving it does and when (`effect`, for a connection). */
+export const CollectFields = (
 	h: H,
-	configure: GcpConfigure,
-	connector: V2GcpConnector,
-	metricsAvailable: boolean,
+	options: Readonly<{
+		flags: GcpFlags
+		metricsAvailable: boolean
+		effect?: (capability: Capability) => GcpDraftEffect | null
+		logFilter: View.Content<Msg>
+	}>,
 ) => {
-	const flags = configure.chooseFlags
-	const changes = chooseChanges(connector, flags)
+	const { flags, metricsAvailable } = options
 	const locks = Arr.map(CAPABILITY_IDS, (capability) => gcpCollectLock(flags, capability, metricsAvailable))
 	return h.fieldset.class(vstackClass({ gap: "3" })).children(
 		h.legend.class(cn(GCP_TITLE, "mb-3")).children("What should Maple collect?"),
@@ -100,7 +107,7 @@ const CollectFields = (
 			idPrefix: "gcp-collect",
 			rows: Arr.map(CAPABILITY_IDS, (capability, index) => {
 				const { spec, flag, effects } = CAPABILITIES[capability]
-				const note = changes.effect(capability)
+				const note = options.effect?.(capability) ?? null
 				const lock = locks[index] ?? null
 				return {
 					spec,
@@ -114,16 +121,7 @@ const CollectFields = (
 						...(note === null
 							? []
 							: [NoteLine(h, note === "stops-now" ? "warn" : "info", effects[note])]),
-						...(capability === "logs" && flags.logs_enabled
-							? [
-									LogFilter(
-										h,
-										configure,
-										connector.applied_logs_enabled === true,
-										logRouterUrl(connector),
-									),
-								]
-							: []),
+						...(capability === "logs" && flags.logs_enabled ? [options.logFilter] : []),
 					],
 				}
 			}),
@@ -142,7 +140,19 @@ export const ChooseStage = (
 	const { changed, scripted } = chooseChanges(connector, configure.chooseFlags)
 	return [
 		ConfigureHeader(h, options.title, 1),
-		ConfigurePanel(h).children(CollectFields(h, configure, connector, options.metricsAvailable)),
+		ConfigurePanel(h).children(
+			CollectFields(h, {
+				flags: configure.chooseFlags,
+				metricsAvailable: options.metricsAvailable,
+				effect: (capability) => chooseChanges(connector, configure.chooseFlags).effect(capability),
+				logFilter: LogFilter(
+					h,
+					configure,
+					connector.applied_logs_enabled === true,
+					logRouterUrl(connector),
+				),
+			}),
+		),
 		ConfigureFooter(h).children(
 			changed.length > 0 &&
 				!scripted &&
