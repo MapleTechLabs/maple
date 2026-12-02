@@ -267,7 +267,7 @@ const emptyGridSubscription = (props: NativePageProps, queries: Queries | undefi
 	const filters = metricsFiltersOf(props)
 	const anchor = AsyncResult.isSuccess(queries.window) ? queries.window.value.anchorMs : 0
 	return Subscription.make(
-		`metrics-empty:${anchor}:${filters.type ?? ""}:${filters.search ?? ""}:${filters.service ?? ""}`,
+		`metrics-empty|${anchor}|${filters.type ?? ""}|${filters.search ?? ""}|${filters.service ?? ""}`,
 		Stream.succeed(LocalMetricsMessage.SettledEmpty()),
 	)
 }
