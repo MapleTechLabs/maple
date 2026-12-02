@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards/templates`: the catalogue, and the selection's live preview. Below `lg` the panel is a right sheet. */
+import type { V2DashboardTemplatePreview } from "@maple/domain/http/v2"
 import { resolveTimeRangeWindow } from "@maple/query-engine"
 import { Component, Subscription, type View } from "@effect/ui"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
@@ -82,21 +83,23 @@ const chartRuntimeOf = (queries: Queries): ChartRuntime =>
 			? { _tag: "Failed", reason: "The chart library could not load" }
 			: { _tag: "Loading" }
 
-/** What each shown preview widget asks for over the preview's own range, once the clock is read. */
-const gatesOf = (props: TemplatesProps, model: TemplatesModel, queries: Queries): PanelInputs["gates"] => {
-	if (!AsyncResult.isSuccess(queries.preview) || model.nowMs === null) return {}
-	const preview = queries.preview.value
+/** What each shown preview widget asks for over the preview's own range, its variables at their defaults. */
+export const planPreviewGates = (
+	options: Readonly<{ orgId: string; timeZone: string; nowMs: number }>,
+	preview: V2DashboardTemplatePreview,
+	widgets: ReturnType<typeof previewWidgetsOf>,
+): PanelInputs["gates"] => {
 	const window = resolveTimeRangeWindow(preview.timeRange, {
-		timeZone: props.context.timeZone,
-		nowMs: model.nowMs,
+		timeZone: options.timeZone,
+		nowMs: options.nowMs,
 	})
 	// The preview declares no variables, so nothing waits on one.
 	const variables = { names: [], values: previewVariableValues(preview.variables) }
 	return Rec.fromEntries(
-		Arr.map(previewWidgetsOf(queries).slice(0, MAX_PREVIEW_WIDGETS), (widget) => [
+		Arr.map(widgets.slice(0, MAX_PREVIEW_WIDGETS), (widget) => [
 			widget.id,
 			planWidget({
-				orgId: props.context.orgId,
+				orgId: options.orgId,
 				dataSource: widget.dataSource,
 				window,
 				...(widget.timeRange === undefined ? undefined : { widgetTimeRange: widget.timeRange }),
@@ -105,6 +108,16 @@ const gatesOf = (props: TemplatesProps, model: TemplatesModel, queries: Queries)
 		]),
 	)
 }
+
+/** The gates once the preview answered and the clock was read. */
+const gatesOf = (props: TemplatesProps, model: TemplatesModel, queries: Queries): PanelInputs["gates"] =>
+	!AsyncResult.isSuccess(queries.preview) || model.nowMs === null
+		? {}
+		: planPreviewGates(
+				{ orgId: props.context.orgId, timeZone: props.context.timeZone, nowMs: model.nowMs },
+				queries.preview.value,
+				previewWidgetsOf(queries),
+			)
 
 const panelInputsOf = (props: TemplatesProps, model: TemplatesModel, queries: Queries): PanelInputs => ({
 	parameters: model.parameters,

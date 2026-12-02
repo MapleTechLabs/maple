@@ -1,11 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The template gallery's update: the URL owns the selection; the preview arms after a short wait. */
+import * as Policy from "@maple/domain/policy"
 import { String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { filledParametersOf, missingRequiredOf } from "./data"
-import { selectedOf, TemplatesDef, type TemplatesModel } from "./def"
+import { grantsOf, selectedOf, TemplatesDef, type TemplatesModel } from "./def"
 import {
 	AwaitCreatedDashboard,
 	CreateFromTemplate,
@@ -107,7 +108,7 @@ export const update: Update = {
 	},
 	// Only filled parameters are sent.
 	ClickedCreate: ($, { templateId }) =>
-		$.model.isCreating
+		$.model.isCreating || !Policy.can(grantsOf($.props, $.queries), "dashboards:edit")
 			? $.model
 			: $.evolve({ isCreating: true }).run(
 					CreateFromTemplate.make({
