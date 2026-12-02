@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards/$id`: one board, its toolbar, its grid of tiles, groups, and the dialogs around it. */
+import { SnapshotBanner } from "../kit/SnapshotBanner"
 import { containerKeyFor, type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import { Component, Subscription, type View } from "@effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -55,7 +56,6 @@ import {
 	ImportReportNotice,
 	NotFound,
 	PersistenceBanner,
-	SnapshotBanner,
 	ViewSkeleton,
 } from "./view-body"
 import { TagEditor, TagEditorEvents } from "../kit/TagEditor"
@@ -284,7 +284,8 @@ const view: Impl["view"] = (h, model) => {
 									model.persistenceError,
 									ViewMessage.ClickedRetryPersistence(),
 								),
-							board.isSnapshot && SnapshotBanner(h, ViewMessage.ClickedRetrySync()),
+							board.isSnapshot &&
+								SnapshotBanner(h, "this dashboard", ViewMessage.ClickedRetrySync()),
 							...(previewed === null
 								? Board(h, frame, board.document)
 								: [Preview(h, frame, previewed)]),
