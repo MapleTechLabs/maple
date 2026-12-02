@@ -4,8 +4,8 @@ import type { EventRow, Manifest, ReplayDetail } from "../../../page/replays/det
 import type { ReplaysFacets } from "../../../page/replays/list/model"
 
 export const LIST_WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
-export const LIST_NOW = Date.parse("2026-10-01T12:00:00Z")
-export const DETAIL_NOW = Date.parse("2026-10-01T11:30:00Z")
+export const LIST_NOW = Date.UTC(2026, 9, 1, 12)
+export const DETAIL_NOW = Date.UTC(2026, 9, 1, 11, 30)
 
 export const sessionRow = (sessionId: string, userName = ""): SessionRow => ({
 	sessionId,

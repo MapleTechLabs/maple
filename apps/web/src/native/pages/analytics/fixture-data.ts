@@ -6,7 +6,7 @@ import type { Breakdowns } from "../../kit/AnalyticsFilterRail"
 
 export const FIXTURE_WINDOW = { startTime: "2026-09-25 00:00:00", endTime: "2026-10-01 12:00:00" }
 /** The window's end, as the page's clock reads it. */
-export const FIXTURE_NOW = Date.parse("2026-10-01T12:00:00Z")
+export const FIXTURE_NOW = Date.UTC(2026, 9, 1, 12)
 
 export const PRESENT: SignalPresences = { sessions: { status: "present", lastSeenMs: FIXTURE_NOW } }
 export const ABSENT: SignalPresences = { sessions: { status: "absent", lastSeenMs: null } }
