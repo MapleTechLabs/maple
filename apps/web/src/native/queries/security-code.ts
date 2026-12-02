@@ -2,7 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The code security audit's reads, keyed by org: targets, runs, findings, one run, the settings. */
 import {
+	SECURITY_AUDIT_EVENTS_DEFAULT_LIMIT,
+	SecurityAuditEventsResponse,
 	SecurityAuditFindingsResponse,
+	SecurityAuditUnitsResponse,
 	SecurityAuditRunDetail,
 	SecurityAuditRunsResponse,
 	SecurityAuditSettings,
@@ -12,7 +15,16 @@ import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/securit
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Record as Rec, type Result, Result as Res, Schema } from "effect"
-import { getRun, getSettings, listFindings, listRuns, listTargets } from "../../page/security/kit/api"
+import {
+	getRun,
+	getSettings,
+	listFindings,
+	listRunEvents,
+	listRunFindings,
+	listRunUnits,
+	listRuns,
+	listTargets,
+} from "../../page/security/kit/api"
 import { gateOf } from "../../page/security/kit/format"
 import { cachedRead } from "./define"
 
@@ -22,6 +34,8 @@ export const SecurityTargetsTag = Query.Tag("securityCodeTargets")
 export const SecurityRunsTag = Query.Tag("securityCodeRuns")
 /** Every target's findings: a triage write or a finished run invalidates them. */
 export const SecurityFindingsTag = Query.Tag("securityCodeFindings")
+/** One run's events and ledger: a poll, a cancel or Try again reads them again. */
+export const SecurityRunLogTag = Query.Tag("securityCodeRunLog")
 /** The org's spend limit, this month's spend and its default models. */
 export const SecuritySettingsTag = Query.Tag("securityCodeSettings")
 
@@ -264,4 +278,77 @@ export class GetSecurityLatestRuns extends Query.Service<GetSecurityLatestRuns>(
 					answered(runIds, (runId) => one({ orgId, runId })),
 		),
 	)
+}
+
+// One run's own reads: its newest page of events, its coverage ledger and what it reported.
+
+type RunOnly = { readonly orgId: string; readonly runId: SecurityAuditRunId }
+
+export const runEventsRead = cachedRead({
+	operation: "securityAudit.listRunEvents",
+	idleTtlMs: 30_000,
+	schema: SecurityAuditEventsResponse,
+	orgId: (args: RunOnly) => args.orgId,
+	input: ({ runId }) => ({ runId }),
+	load: ({ runId }) => unsettle(listRunEvents(runId, { limit: SECURITY_AUDIT_EVENTS_DEFAULT_LIMIT })),
+})
+
+export const runUnitsRead = cachedRead({
+	operation: "securityAudit.listRunUnits",
+	idleTtlMs: 30_000,
+	schema: SecurityAuditUnitsResponse,
+	orgId: (args: RunOnly) => args.orgId,
+	input: ({ runId }) => ({ runId }),
+	load: ({ runId }) => unsettle(listRunUnits(runId)),
+})
+
+/** What this run reported, from its own snapshot: a later run seeing them again changes nothing. */
+export const runFindingsRead = cachedRead({
+	operation: "securityAudit.listRunFindings",
+	idleTtlMs: 30_000,
+	schema: SecurityAuditFindingsResponse,
+	orgId: (args: RunOnly) => args.orgId,
+	input: ({ runId }) => ({ runId }),
+	load: ({ runId }) => unsettle(listRunFindings(runId)),
+})
+
+const RUN_ARGS = { orgId: Schema.String, runId: SecurityAuditRunId }
+
+export class ListSecurityRunEvents extends Query.Service<ListSecurityRunEvents>()(
+	"maple/SecurityCodeRunEvents",
+	{
+		args: RUN_ARGS,
+		success: SecurityAuditEventsResponse,
+		error: LoadFailure,
+		staleTime: STALE,
+		tags: [SecurityRunLogTag],
+	},
+) {
+	static readonly layer = this.toLayer(runEventsRead.fetcher)
+}
+
+export class ListSecurityRunUnits extends Query.Service<ListSecurityRunUnits>()(
+	"maple/SecurityCodeRunUnits",
+	{
+		args: RUN_ARGS,
+		success: SecurityAuditUnitsResponse,
+		error: LoadFailure,
+		staleTime: STALE,
+		tags: [SecurityRunLogTag],
+	},
+) {
+	static readonly layer = this.toLayer(runUnitsRead.fetcher)
+}
+
+export class ListSecurityRunFindings extends Query.Service<ListSecurityRunFindings>()(
+	"maple/SecurityCodeRunFindings",
+	{
+		args: RUN_ARGS,
+		success: SecurityAuditFindingsResponse,
+		error: LoadFailure,
+		staleTime: STALE,
+		tags: [SecurityFindingsTag],
+	},
+) {
+	static readonly layer = this.toLayer(runFindingsRead.fetcher)
 }
