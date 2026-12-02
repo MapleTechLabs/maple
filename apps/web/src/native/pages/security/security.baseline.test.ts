@@ -22,9 +22,7 @@ import { view as repoScanView } from "../../../page/security/repo-scan/view"
 import { view as runView } from "../../../page/security/run/view"
 import { view as tabsView } from "../../../page/security/tabs/view"
 import { view as telemetryView } from "../../../page/security/telemetry/view"
-
-/** One fixed instant, so relative times and day counts never move. */
-export const SECURITY_NOW_MS = Date.parse("2026-10-31T14:32:00Z")
+import { SECURITY_NOW_MS } from "./fixtures"
 
 type Draw = (h: HtmlBuilder<unknown>) => Html
 
@@ -54,30 +52,34 @@ const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, D
 	}
 }
 
-const draw = async (folder: string, state: string, render: Draw) => {
-	const html = await foldkitHtml<unknown>(render)
-	await expect(html).toMatchFileSnapshot(`${folder}/__parity__/${state}.html`)
-}
+const html = (render: Draw) => foldkitHtml(render)
+const file = (folder: string, state: string) => `${folder}/__parity__/${state}.html`
 
 describe("security baselines", () => {
 	it.each(SCENARIOS)("draws %s", async (scenario) => {
 		const [folder, render] = scenarioDraw(scenario)
-		await draw(folder, scenario, render)
+		await expect(await html(render)).toMatchFileSnapshot(file(folder, scenario))
 	})
 
 	it.each(Devices.STATES)("draws devices %s", async (state) => {
 		const { model } = Devices.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await draw("devices", state, (h) => devicesView(model, { context }, h))
+		await expect(await html((h) => devicesView(model, { context }, h))).toMatchFileSnapshot(
+			file("devices", state),
+		)
 	})
 
 	it.each(Findings.STATES)("draws findings %s", async (state) => {
 		const { model } = Findings.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await draw("findings", state, (h) => findingsView(model, { context }, h))
+		await expect(await html((h) => findingsView(model, { context }, h))).toMatchFileSnapshot(
+			file("findings", state),
+		)
 	})
 
 	it.each(Compliance.STATES)("draws compliance %s", async (state) => {
 		const { model } = Compliance.labInit({ nowMs: SECURITY_NOW_MS, state })
-		await draw("compliance", state, (h) => complianceView(model, { context }, h))
+		await expect(await html((h) => complianceView(model, { context }, h))).toMatchFileSnapshot(
+			file("compliance", state),
+		)
 	})
 
 	const repoStates = Arr.flatMap(["secret", "misconfiguration"] as const, (kind) =>
@@ -86,6 +88,8 @@ describe("security baselines", () => {
 	it.each(repoStates)("draws repo scan %s %s", async (kind, state) => {
 		const { model } = RepoScan.labInit({ nowMs: SECURITY_NOW_MS, state, kind })
 		const pageContext = { ...context, hasSecurityPosture: model.isEnabled }
-		await draw("repo-scan", `${kind}-${state}`, (h) => repoScanView(model, { context: pageContext }, h))
+		await expect(await html((h) => repoScanView(model, { context: pageContext }, h))).toMatchFileSnapshot(
+			file("repo-scan", `${kind}-${state}`),
+		)
 	})
 })

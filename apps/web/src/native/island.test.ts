@@ -229,6 +229,7 @@ describe("native page island", () => {
 				audience: "analyst",
 				hasProfiling: true,
 				hasLlmEvals: false,
+				hasSecurityPosture: false,
 				aiCardGate: null,
 				requiresSession: isClerkAuthEnabled,
 			},

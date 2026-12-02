@@ -31,6 +31,8 @@ export const NativePageContext = Schema.Struct({
 	audience: NavAudience,
 	hasProfiling: Schema.Boolean,
 	hasLlmEvals: Schema.Boolean,
+	/** The org is in the `securityPosture` rollout (All findings, Compliance, repository scans). */
+	hasSecurityPosture: Schema.Boolean,
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/** Permissions come from the session (Clerk); self-hosted mode has none and holds every permission. */
 	requiresSession: Schema.Boolean,
@@ -91,6 +93,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	audience: context.audience ?? "operator",
 	hasProfiling: context.hasProfiling ?? false,
 	hasLlmEvals: context.hasLlmEvals ?? false,
+	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	aiCardGate: context.aiCardGate ?? null,
 	requiresSession: isClerkAuthEnabled,
 })
@@ -109,6 +112,7 @@ export const fixtureNativeContext = (fields: {
 	readonly orgId: string
 	readonly timeZone: string
 	readonly requiresSession?: boolean
+	readonly hasSecurityPosture?: boolean
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
 	pinnedNamespace: null,
@@ -117,6 +121,7 @@ export const fixtureNativeContext = (fields: {
 	audience: "operator",
 	hasProfiling: false,
 	hasLlmEvals: false,
+	hasSecurityPosture: fields.hasSecurityPosture ?? false,
 	aiCardGate: null,
 	requiresSession: fields.requiresSession ?? false,
 })
