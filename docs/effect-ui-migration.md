@@ -362,6 +362,40 @@ shown at `/lab/sign-in`. At Z1 the root, in self-hosted mode, mounts `SignInPage
 (remounting it on entry, which replaces the `init` reset), provides `MapleAuthApi`, and handles the
 `SignedIn({ token })` event exactly as `foldSignInOutMessage` does; then `page/sign-in` goes.
 
+### Onboarding screens: ported in part, mounted at the root swap
+
+Every `page/onboarding` route is drawn by the root outside the shell (`view.ts` `onboardingView`), keyed
+by `Onboarding.keyOf` and fed the session (`Onboarding.Inputs`), so none is a registry page and none
+can be an island: several are signed-out or org-less, and the root folds their outcomes into the
+session (plan refreshes, the customer read). The ports live in `native/pages/onboarding`, each held to
+its Foldkit view's HTML per state and shown at `/lab/onboarding-screens`; the Foldkit screens stay until
+Z1, which mounts the component for the screen key and drops `page/onboarding`'s container.
+
+| Screen (key)                                 | Component          | The root gives it                                                 |
+| -------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
+| `/unsubscribe` (`Unsubscribe:<token>`)       | `UnsubscribePage`  | `token` (remount on a new key)                                    |
+| `/mcp-authorize`                             | `McpAuthorizePage` | `requestId`, `workspace`                                          |
+| `/cli-login`                                 | `CliLoginPage`     | `userCode`, `region`, `workspace`                                 |
+| `/sign-in` signed out (`ClerkSignIn`)        | `ClerkSignInPage`  | `target` (`validateInternalRedirect(redirect_url)`)               |
+| `/sign-up`, `/sign-in` with a pending task   | `ClerkCardPage`    | `component`, `target`                                             |
+| any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
+
+- `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
+  Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
+  switches and creates on its own (`SwitchOrganization`, `CreateOrganization`). Its `RegionActions`
+  layout is the wrong-region row. The sidebar's namespace submenu is not in it: the shell's port adds it.
+- Leaving the app (an MCP client's redirect, a sign-in ticket, another region) is `LeaveForUrl`.
+- Clerk's cards mount through `MountClerkCard` (`mountClerkComponent`, shared with the Foldkit card).
+- Not ported yet: `/org-required` (`CreateOrg`, with option cards, region flags and the dither
+  preview), `/select-plan` (pricing cards, the plan gate's `SettledPlan`), and `/quick-start` (its
+  steps, team invites, agent hand-off and the connect drawer).
+- The quick-start connect drawer embeds `/sources/new` (`page/sources/new/embed`) as a Foldkit submodel,
+  with its subscriptions lifted by the root (`subscription.ts` `onboardingConnectFlow`) and its page
+  facts folded by `connectFlowOut`. It keeps working untouched while quick start is Foldkit. When quick
+  start ports before the connect flow does, the drawer keeps the flow as a Foldkit island inside the
+  native drawer (the island adapter in reverse: a Mount that runs the Foldkit flow on its element and
+  reports its out messages as events), until the integrations lane ports the flow as a component.
+
 ## Risks
 
 | Risk                                                             | Mitigation                                                                                                 |
