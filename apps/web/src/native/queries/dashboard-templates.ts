@@ -29,10 +29,10 @@ export class ListDashboardTemplates extends Query.Service<ListDashboardTemplates
 		Effect.map(
 			MapleApiV2Client,
 			(client) => () =>
-				Effect.map(
-					client.dashboards.listTemplates({ query: { limit: LIST_LIMIT_MAX } }),
-					(response) => response.data,
-				).pipe(Effect.mapError(toLoadFailure)),
+				Effect.mapBoth(client.dashboards.listTemplates({ query: { limit: LIST_LIMIT_MAX } }), {
+					onSuccess: (response) => response.data,
+					onFailure: toLoadFailure,
+				}),
 		),
 	)
 }
