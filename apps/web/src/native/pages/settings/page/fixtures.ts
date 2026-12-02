@@ -150,6 +150,19 @@ import {
 } from "../automation/AutomationTab"
 import { type GroupingRulesModel, RefreshGroupingRules, SaveGroupingRules } from "../automation/GroupingRules"
 import {
+	CreateDataSource,
+	DeleteDataSource,
+	RefreshDataSourceCatalog,
+	RefreshDataSources,
+	seededDataSourcesTab,
+	TestDataSource,
+	UpdateCatalogEntry,
+	UpdateDataSource,
+} from "../data-sources/DataSourcesTab"
+import type { DataSourcesTabModel } from "../data-sources/model"
+import { ListDataSources, ReadDataSourceCatalog } from "../../../queries/settings-data-sources"
+import type { V2DataSource, V2DataSourceCatalog } from "@maple/domain/http/v2"
+import {
 	ListRecentEscalations,
 	ReadEscalationDestinations,
 	ReadEscalationPolicy,
@@ -209,6 +222,9 @@ export type SettingsAnswers = Readonly<{
 	escalationAttempts?: Answer<IssueEscalationAttemptsResponse> | undefined
 	escalationDestinations?: ReadonlyArray<AlertDestinationDocument> | undefined
 	groupingRules?: Answer<GroupingConfigDocument> | undefined
+	/** The Data sources tab's reads; each never answers unless given. */
+	dataSources?: Answer<ReadonlyArray<V2DataSource>> | undefined
+	dataSourceCatalog?: Answer<V2DataSourceCatalog> | undefined
 }>
 
 export type BillingAnswers = Readonly<{
@@ -358,6 +374,15 @@ const fixtureData = (answers: SettingsAnswers) =>
 		RetryAutomationRead.toLayer(() => Effect.void),
 		SaveGroupingRules.toLayer(() => Effect.never),
 		RefreshGroupingRules.toLayer(() => Effect.void),
+		ListDataSources.toLayer(() => answers.dataSources ?? Effect.never),
+		ReadDataSourceCatalog.toLayer(() => answers.dataSourceCatalog ?? Effect.never),
+		CreateDataSource.toLayer(() => Effect.never),
+		UpdateDataSource.toLayer(() => Effect.never),
+		TestDataSource.toLayer(() => Effect.never),
+		RefreshDataSourceCatalog.toLayer(() => Effect.never),
+		UpdateCatalogEntry.toLayer(() => Effect.never),
+		DeleteDataSource.toLayer(() => Effect.never),
+		RefreshDataSources.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -396,6 +421,7 @@ export type SettingsSeeds = Readonly<{
 	setupHealth?: Partial<SetupHealthTabModel> | undefined
 	automation?: Partial<AutomationTabModel> | undefined
 	groupingRules?: Partial<GroupingRulesModel> | undefined
+	dataSources?: Partial<DataSourcesTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -414,6 +440,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 			retention: seededRetentionTab(seeds.retention ?? {}),
 			setupHealth: seededSetupHealthTab(seeds.setupHealth ?? {}),
 			automation: seededAutomationTab(seeds.automation ?? {}, seeds.groupingRules ?? {}),
+			dataSources: seededDataSourcesTab(seeds.dataSources ?? {}),
 		},
 		SETTINGS_NOW,
 		seeds.page,

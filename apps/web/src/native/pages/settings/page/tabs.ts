@@ -20,6 +20,7 @@ import type { AiTab } from "../ai/AiTab"
 import type { RetentionTab } from "../retention/RetentionTab"
 import { SETUP_HEALTH_DESCRIPTION, type SetupHealthTab } from "../setup-health/SetupHealthTab"
 import type { AutomationTab } from "../automation/AutomationTab"
+import type { DataSourcesTab } from "../data-sources/DataSourcesTab"
 import { AUDIT_LOG_DESCRIPTION } from "../audit-log/view"
 import { MCP_DESCRIPTION } from "../mcp/view"
 import type { SettingsReads } from "./state"
@@ -38,6 +39,7 @@ export type SettingsTabs = Readonly<{
 	retention: typeof RetentionTab
 	setupHealth: typeof SetupHealthTab
 	automation: typeof AutomationTab
+	dataSources: typeof DataSourcesTab
 }>
 
 export type TabContext = Readonly<{

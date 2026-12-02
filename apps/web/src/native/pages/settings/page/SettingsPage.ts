@@ -34,6 +34,10 @@ import { AiTab, aiTabLayers } from "../ai/AiTab"
 import { RetentionTab, retentionTabLayers } from "../retention/RetentionTab"
 import { SetupHealthTab, setupHealthTabLayers } from "../setup-health/SetupHealthTab"
 import { AutomationTab, automationTabLayers } from "../automation/AutomationTab"
+import { DataSourcesTab, dataSourcesTabLayers, screenOf } from "../data-sources/DataSourcesTab"
+import { Screen as DataSourcesScreen } from "../data-sources/model"
+import { connectButton as DataSourcesConnect } from "../data-sources/view-list"
+import { ListDataSources } from "../../../queries/settings-data-sources"
 import { withoutCheckoutReturn } from "../../../../page/kit/billing/checkout-return"
 import {
 	activeTabOf,
@@ -66,6 +70,8 @@ export const SettingsPageModel = Schema.Struct({
 	isRolesCreateOpen: Schema.Boolean,
 	/** The Domains tab's add dialog, opened from the header's button. */
 	isDomainsAddOpen: Schema.Boolean,
+	/** The Data sources tab's view; `null` until it moves, so a link's source or kind opens first. */
+	dataSourcesScreen: Schema.NullOr(DataSourcesScreen),
 })
 export type SettingsPageModel = typeof SettingsPageModel.Type
 
@@ -77,6 +83,7 @@ export const SETTINGS_PAGE_ENTRY: SettingsPageModel = {
 	isMembersInviteOpen: false,
 	isRolesCreateOpen: false,
 	isDomainsAddOpen: false,
+	dataSourcesScreen: null,
 }
 
 export const SettingsPageMessage = UiSchema.TaggedEnum({
@@ -94,6 +101,8 @@ export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ClosedRolesCreate: {},
 	ClickedAddDomain: {},
 	ClosedDomainsAdd: {},
+	/** The Data sources tab moved to another view, or the header's Connect opened the kind picker. */
+	ChangedDataSourcesScreen: { screen: DataSourcesScreen },
 	/** The Billing tab's checkout return settled: drop `checkout=complete` from the URL. */
 	SettledCheckout: { isConfirmed: Schema.Boolean },
 })
@@ -144,6 +153,12 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					props.context.requiresSession ? { orgId: props.context.orgId } : undefined,
 			},
 			customer: { query: ReadSettingsCustomer, args: ({ props }) => ({ orgId: props.context.orgId }) },
+			// The Data sources header offers Connect once the list has a source.
+			dataSources: {
+				query: ListDataSources,
+				args: ({ props }) =>
+					props.search.tab === "data-sources" ? { orgId: props.context.orgId } : undefined,
+			},
 			// The Domains header offers Add domain only once the organization is known.
 			org: {
 				query: ReadClerkOrganization,
@@ -194,6 +209,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			ClosedRolesCreate: ($) => $.evolve({ isRolesCreateOpen: false }),
 			ClickedAddDomain: ($) => $.evolve({ isDomainsAddOpen: true }),
 			ClosedDomainsAdd: ($) => $.evolve({ isDomainsAddOpen: false }),
+			ChangedDataSourcesScreen: ($, { screen }) => $.evolve({ dataSourcesScreen: screen }),
 			// A confirmed plan also has the root re-read the app's customer (plan gate, quota banners).
 			SettledCheckout: ($, { isConfirmed }) =>
 				$.run(
@@ -236,6 +252,14 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			const grants = grantsOf(reads)
 			const timeZone = h.props.context.timeZone
 			const userId = AsyncResult.isSuccess(reads.session) ? reads.session.value.userId : null
+			// Connecting is admin-only, so a shared connect link opens the list for members.
+			const dataSourcesScreen =
+				model.dataSourcesScreen ??
+				screenOf(
+					Policy.can(grants, "data_sources:manage")
+						? { source: h.props.search.source, connect: h.props.search.connect }
+						: { source: h.props.search.source },
+				)
 			// Each tab is kept once opened, so coming back shows it as it was left (a draft, an open
 			// dialog) while its reads refresh, as the Foldkit page's kept tabs did.
 			const tabContent = (() => {
@@ -298,6 +322,23 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 									createKind: model.keysCreate,
 								},
 								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
+							}),
+						)
+					case "data-sources":
+						return h.keepAlive((s) =>
+							tabs.dataSources(s, {
+								key: "data-sources",
+								props: {
+									orgId,
+									canManage: Policy.can(grants, "data_sources:manage"),
+									nowMs: model.nowMs,
+									timeZone,
+									screen: dataSourcesScreen,
+								},
+								onEmit: {
+									ChangedScreen: ({ screen }) =>
+										SettingsPageMessage.ChangedDataSourcesScreen({ screen }),
+								},
 							}),
 						)
 					case "automation":
@@ -400,12 +441,24 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						? gated("members:manage", "Invite member", SettingsPageMessage.ClickedInviteMember())
 						: active === "roles"
 							? gated("roles:manage", "Create role", SettingsPageMessage.ClickedCreateRole())
-							: active === "domains"
-								? // The Foldkit header kept an empty actions slot until the organization was known.
-									AsyncResult.isSuccess(h.queries.org) && h.queries.org.value !== null
-									? AddDomainButton(h, SettingsPageMessage.ClickedAddDomain())
+							: active === "data-sources"
+								? dataSourcesScreen._tag === "List" &&
+									AsyncResult.isSuccess(h.queries.dataSources) &&
+									h.queries.dataSources.value.length > 0
+									? DataSourcesConnect(
+											h,
+											Policy.can(grants, "data_sources:manage"),
+											SettingsPageMessage.ChangedDataSourcesScreen({
+												screen: { _tag: "PickKind" },
+											}),
+										)
 									: null
-								: undefined
+								: active === "domains"
+									? // The Foldkit header kept an empty actions slot until the organization was known.
+										AsyncResult.isSuccess(h.queries.org) && h.queries.org.value !== null
+										? AddDomainButton(h, SettingsPageMessage.ClickedAddDomain())
+										: null
+									: undefined
 			return DashboardPage(
 				h,
 				{
@@ -446,6 +499,7 @@ export const SETTINGS_TABS: SettingsTabs = {
 	retention: RetentionTab,
 	setupHealth: SetupHealthTab,
 	automation: AutomationTab,
+	dataSources: DataSourcesTab,
 }
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
@@ -467,6 +521,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		...retentionTabLayers,
 		...setupHealthTabLayers,
 		...automationTabLayers,
+		...dataSourcesTabLayers,
 		...appRequestsLayer,
 	]),
 )
