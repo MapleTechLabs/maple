@@ -1,7 +1,7 @@
 import { Schema, Array as Arr } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { highlightCode } from "@maple/views/lib/highlight"
-import { highlight, highlightKey } from "../../page/investigations/conversation/kit/code-highlight"
+import { highlight, highlightKey } from "../../native/pages/investigations/conversation/code-highlight"
 import { codeBlock as fenceBlock } from "../../page/investigations/conversation/kit/view-code"
 import { codeBlock } from "../../page/kit/code-block"
 import type * as CopyButton from "@maple/views/ui/copy-button"
