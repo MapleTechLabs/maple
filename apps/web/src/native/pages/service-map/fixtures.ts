@@ -6,7 +6,8 @@ import { computeNodePositions, DEFAULT_LAYOUT_CONFIG } from "@maple/views/servic
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import type { Stored } from "@maple/views/service-map/map/state"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
-import { Array as Arr, Effect, Layer, Option, Record as Rec, Stream } from "effect"
+import { WorldDocument } from "@maple/domain/http"
+import { Array as Arr, Effect, Layer, Option, Record as Rec, Result, Stream } from "effect"
 import { ServiceMapSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -33,6 +34,7 @@ import {
 	RefreshServiceMap,
 	RetryServiceMapFacets,
 	SaveServiceMapWorld,
+	ServiceMapMessage,
 } from "./messages"
 import { MAP_FACETS_WINDOW, MAP_NOW, MAP_WINDOW, type MapAnswers } from "./states"
 import {
@@ -84,7 +86,15 @@ const mapData = (answers: MapAnswers) =>
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		RefreshServiceMap.toLayer(() => Effect.void),
 		RetryServiceMapFacets.toLayer(() => Effect.void),
-		LoadServiceMapWorld.toLayer(() => out),
+		// An empty shared world, so the 3D canvas draws (it waits for the world).
+		LoadServiceMapWorld.toLayer(({ orgId }) =>
+			Effect.succeed(
+				ServiceMapMessage.CompletedLoadWorld({
+					orgId,
+					result: Result.succeed(new WorldDocument({ schemaVersion: 1, entities: [] })),
+				}),
+			),
+		),
 		SaveServiceMapWorld.toLayer(() => out),
 	)
 
