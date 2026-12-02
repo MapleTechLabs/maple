@@ -39,14 +39,14 @@ export type OptionCardOptions<M> = Readonly<{
 	label: string
 	title: string
 	description: string
-	media: View.Child<M>
+	media: View.Content<M>
 	/** `row`: media, text, check side by side. `stacked`: media and check above the text. */
 	layout?: "row" | "stacked" | undefined
 	/** Content pinned to the bottom of a `stacked` card. */
-	footer?: View.Child<M> | undefined
+	footer?: View.Content<M> | undefined
 }>
 
-const rowBody = <M>(h: Html.H<M>, options: OptionCardOptions<M>, check: View.Child<M>) => [
+const rowBody = <M>(h: Html.H<M>, options: OptionCardOptions<M>, check: View.Content<M>) => [
 	options.media,
 	h.div
 		.class("min-w-0 flex-1 pt-px")
@@ -59,7 +59,7 @@ const rowBody = <M>(h: Html.H<M>, options: OptionCardOptions<M>, check: View.Chi
 	check,
 ]
 
-const stackedBody = <M>(h: Html.H<M>, options: OptionCardOptions<M>, check: View.Child<M>) => [
+const stackedBody = <M>(h: Html.H<M>, options: OptionCardOptions<M>, check: View.Content<M>) => [
 	HStack(h, { align: "start", justify: "between" }).children(options.media, check),
 	h.div
 		.class("space-y-1")
