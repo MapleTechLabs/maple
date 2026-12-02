@@ -4,7 +4,8 @@
  * Each reads `window`/`document` only when subscribed, so importing it needs no DOM.
  */
 import { isDialogOpen, isEditableTarget, pressedKey } from "@maple/ui/lib/keyboard"
-import { Clock, Duration, Effect, Result, Stream, String as Str } from "effect"
+import { eventsFilterMap, eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
+import { Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { ONCALL_CHANGED_EVENT } from "../../model/alerts/shared/oncall-schedules"
 import { SAVE_SHORTCUT_ATTRIBUTE } from "../../model/kit/save-bar"
 import { DASHBOARD_FAVORITES_EVENT, readDashboardFavorites } from "./favorites"
@@ -36,25 +37,21 @@ export const smallViewportChanges = Stream.map(mediaMatches(SMALL_QUERY), (isBel
 	ShellMessage.ChangedSmallViewport({ isBelowSm }),
 )
 
-const keydowns = (target: () => EventTarget) =>
-	Stream.suspend(() => Stream.fromEventListener<KeyboardEvent>(target(), "keydown"))
-
-const some = (message: ShellMessage | null) =>
-	message === null ? Result.fail(undefined) : Result.succeed(message)
-
-/** The sidebar's ⌘B / Ctrl+B toggle. */
-export const sidebarShortcut: Stream.Stream<ShellMessage> = Stream.filterMap(
-	keydowns(() => window),
-	(event) => {
-		if (event.key !== "b" || !(event.metaKey || event.ctrlKey)) return Result.fail(undefined)
-		event.preventDefault()
-		return Result.succeed(ShellMessage.PressedSidebarShortcut())
-	},
-)
+/** The sidebar's ⌘B / Ctrl+B toggle; cancelled inside the dispatch, so the browser's own ⌘B is not. */
+export const sidebarShortcut: Stream.Stream<ShellMessage> = eventsFilterMapPreventDefault({
+	target: () => window,
+	type: "keydown",
+	filterMapEvent: (event) =>
+		event.key === "b" && (event.metaKey || event.ctrlKey)
+			? Option.some(ShellMessage.PressedSidebarShortcut())
+			: Option.none(),
+})
 
 /**
  * Mod+K opens the palette anywhere, Mod+S presses the save bar's Save (in a field too) when the page
  * shows one; `?`, `T` and `/` only outside fields and dialogs, and not after an element handled the key.
+ * Runs inside the keydown's dispatch: the `preventDefault` keeps the browser's own Mod+K, Mod+S (Save
+ * page) and `/` (quick find), and `defaultPrevented` is what the elements' handlers did before it.
  */
 const shortcutOf = (event: KeyboardEvent): ShellMessage | null => {
 	const key = Str.toLowerCase(pressedKey(event))
@@ -90,10 +87,11 @@ const shortcutOf = (event: KeyboardEvent): ShellMessage | null => {
 	return message
 }
 
-export const globalShortcuts: Stream.Stream<ShellMessage> = Stream.filterMap(
-	keydowns(() => document),
-	(event) => some(shortcutOf(event)),
-)
+export const globalShortcuts: Stream.Stream<ShellMessage> = eventsFilterMap({
+	target: () => document,
+	type: "keydown",
+	filterMapEvent: (event) => Option.fromNullishOr(shortcutOf(event)),
+})
 
 /** The list starred or unstarred a dashboard. */
 export const favoritesChanges: Stream.Stream<ShellMessage> = Stream.suspend(() =>

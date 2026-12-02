@@ -6,6 +6,7 @@
  * prompt, and every hosted page's reports.
  */
 import { Subscription } from "@effect/ui"
+import { eventsFilterMap, eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
 import { Array as Arr, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { pollTicks } from "../../data/poll"
 import { rendersShell } from "../model/chrome"
@@ -44,7 +45,10 @@ import {
 } from "./shell/streams"
 import { BUILT_COMMIT, staleBuildRecovery, versionChecks } from "./shell/version"
 
-/** A DOM event stream that reads its target on subscribe, so importing this needs no DOM. */
+/**
+ * A DOM event stream that reads its target on subscribe, so importing this needs no DOM. It queues
+ * each event: a cancel belongs in `eventsFilterMap`, which runs inside the dispatch.
+ */
 const domEvents = <E extends Event = Event>(target: () => EventTarget, type: string): Stream.Stream<E> =>
 	Stream.suspend(() => Stream.fromEventListener<E>(target(), type))
 
@@ -52,7 +56,10 @@ type RootSubscription = Subscription.Subscription<RootMessage, RootServices>
 
 const toShell = (message: ShellMessage) => RootMessage.GotShellMessage({ message })
 
-/** A same-origin link the router follows: a plain left click, no target, no download. */
+/**
+ * A same-origin link the router follows: a plain left click, no target, no download. Runs inside the
+ * click's dispatch, so its `preventDefault` stops the browser's own navigation.
+ */
 const internalHrefOf = (event: MouseEvent): Option.Option<string> => {
 	if (
 		event.defaultPrevented ||
@@ -76,15 +83,12 @@ const internalHrefOf = (event: MouseEvent): Option.Option<string> => {
 	return Option.some(`${url.pathname}${url.search}${url.hash}`)
 }
 
-const linkClicks: Stream.Stream<RootMessage> = domEvents<MouseEvent>(() => document, "click").pipe(
-	Stream.flatMap((event) =>
-		Stream.fromIterable(
-			Option.toArray(
-				Option.map(internalHrefOf(event), (href) => RootMessage.ClickedInternalLink({ href })),
-			),
-		),
-	),
-)
+const linkClicks: Stream.Stream<RootMessage> = eventsFilterMap({
+	target: () => document,
+	type: "click",
+	filterMapEvent: (event) =>
+		Option.map(internalHrefOf(event), (href) => RootMessage.ClickedInternalLink({ href })),
+})
 
 const poppedUrls: Stream.Stream<RootMessage> = domEvents<PopStateEvent>(() => window, "popstate").pipe(
 	Stream.map(() => {
@@ -94,28 +98,26 @@ const poppedUrls: Stream.Stream<RootMessage> = domEvents<PopStateEvent>(() => wi
 )
 
 /** Emits nothing: the browser's own leave prompt on reload or tab close, while subscribed. */
-const unloadPrompt: Stream.Stream<RootMessage> = domEvents<BeforeUnloadEvent>(
-	() => window,
-	"beforeunload",
-).pipe(
-	Stream.tap((event) => Effect.sync(() => event.preventDefault())),
-	Stream.drain,
-)
+const unloadPrompt: Stream.Stream<RootMessage> = eventsFilterMapPreventDefault({
+	target: () => window,
+	type: "beforeunload",
+	filterMapEvent: () => Option.some(undefined),
+}).pipe(Stream.drain)
 
 /** Emits nothing: an Alt+click on a tri-state filter label presses that row's Exclude button. */
-const altClickExclude: Stream.Stream<RootMessage> = domEvents<MouseEvent>(() => document, "click").pipe(
-	Stream.tap((event) =>
-		Effect.sync(() => {
-			const label =
-				event.target instanceof Element ? event.target.closest("label[data-alt-exclude]") : null
-			const exclude = label?.parentElement?.querySelector("button[data-filter-exclude]")
-			if (!event.altKey || !(exclude instanceof HTMLButtonElement)) return
-			event.preventDefault()
-			exclude.click()
-		}),
-	),
-	Stream.drain,
-)
+const altClickExclude: Stream.Stream<RootMessage> = eventsFilterMap({
+	target: () => document,
+	type: "click",
+	filterMapEvent: (event) => {
+		const label = event.target instanceof Element ? event.target.closest("label[data-alt-exclude]") : null
+		const exclude = label?.parentElement?.querySelector("button[data-filter-exclude]")
+		if (!event.altKey || !(exclude instanceof HTMLButtonElement)) return Option.none()
+		// In the dispatch, so the label's own activation (toggling its checkbox) is cancelled.
+		event.preventDefault()
+		exclude.click()
+		return Option.none()
+	},
+})
 
 /** This tab's zone pick, or another tab's `storage` write of the key. */
 export const timeZoneChanges: Stream.Stream<RootMessage> = Stream.merge(
