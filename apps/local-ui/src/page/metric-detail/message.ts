@@ -6,7 +6,7 @@ import { CachedOf } from "../../data/cached"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { BreakdownRequest, EntryRequest, TimeseriesRequest } from "./requests"
 import { MetricEntry } from "../../native/pages/metrics/catalog"
-import { BreakdownRow, SeriesPoint } from "./fetch"
+import { BreakdownRow, SeriesPoint } from "../../native/pages/metric-detail/fetch"
 
 export const Message = defineMessageUnion({
 	CompletedReadClock: { nowMs: Schema.Number },

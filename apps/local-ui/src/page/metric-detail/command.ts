@@ -10,7 +10,7 @@ import {
 	fetchMetricTimeseries,
 	BreakdownRow,
 	SeriesPoint,
-} from "./fetch"
+} from "../../native/pages/metric-detail/fetch"
 import { Message } from "./message"
 
 export const ReadClock = readClock("ReadMetricDetailClock", Message.CompletedReadClock)

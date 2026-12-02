@@ -1,9 +1,9 @@
 import { CH } from "@maple/query-engine"
-import type { TimeBounds } from "../../lib/time"
-import { isCounter, isMetricType } from "../../lib/units"
+import type { TimeBounds } from "../../../lib/time"
+import { isCounter, isMetricType } from "../../../lib/units"
 import { DateTime, Effect, Schema, Array as Arr } from "effect"
-import { localParams, queryRows } from "../../data/local-query"
-import { foldCatalogRows, type MetricEntry } from "../../native/pages/metrics/catalog"
+import { localParams, queryRows } from "../../../data/local-query"
+import { foldCatalogRows, type MetricEntry } from "../metrics/catalog"
 
 // The metric detail page's queries.
 

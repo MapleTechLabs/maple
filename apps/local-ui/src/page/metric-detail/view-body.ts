@@ -23,7 +23,7 @@ import { failureWithoutData, isAwaitingFirstData } from "@maple/views/data/keyed
 import { humanizeUnit, isCounter } from "../../lib/units"
 import { seriesChart } from "../kit/series-chart"
 import type { MetricEntry } from "../../native/pages/metrics/catalog"
-import type { BreakdownRow } from "./fetch"
+import type { BreakdownRow } from "../../native/pages/metric-detail/fetch"
 import { chartOf } from "./load"
 import { Message } from "./message"
 import type { Model } from "./model"

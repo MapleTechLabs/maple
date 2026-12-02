@@ -5,7 +5,7 @@ import { Schema } from "effect"
 import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { MetricEntry } from "../../native/pages/metrics/catalog"
-import { BreakdownRow, SeriesPoint } from "./fetch"
+import { BreakdownRow, SeriesPoint } from "../../native/pages/metric-detail/fetch"
 
 export const Model = Schema.TaggedStruct("MetricDetailPage", {
 	metricName: Schema.String,
