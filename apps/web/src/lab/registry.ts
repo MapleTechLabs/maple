@@ -422,14 +422,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/gcp",
-		title: "Google Cloud log filter",
-		description:
-			"The Google Cloud configuration's Log filter for a new connection and an existing sink, with what each choice asks the setup script for.",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/gcp-connect",
 		title: "Google Cloud connect",
 		description:
@@ -654,14 +646,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/crash",
-		title: "Crash page",
-		description:
-			"A button that crashes a real Foldkit program, so the crash page renders the way it does when the app dies.",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/gcp-dashboard",
 		title: "Google Cloud dashboard",
 		description:
@@ -670,25 +654,9 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/widgets",
-		title: "Widgets",
-		description:
-			"Every dashboard widget renderer over its bundled sample data: the fastest way to eyeball a chart change without a backend.",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/nodes",
 		title: "Provenance nodes",
 		description: "Every provenance-canvas node and edge state, in the production renderer, at 1:1.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/timeline",
-		title: "Trace timeline",
-		description:
-			"The trace view tabs over a synthetic trace with a wide dynamic range: a 2s root down to sub-millisecond spans that only resolve at deep zoom, with span event markers and the events panel.",
 		kind: "lab",
 		session: "none",
 	},
@@ -721,14 +689,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Filter rail",
 		description:
 			"The `/replays` page (Effect UI) over a day of facets: the rail's list, range and identity sections, to judge their density (`?item=rail|filtered`).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/flow",
-		title: "Trace flow",
-		description:
-			"One synthetic trace exercising every Flow view card variant: server, edge, HTTP client, db, cache hit/miss, messaging, orphan.",
 		kind: "lab",
 		session: "none",
 	},
@@ -897,14 +857,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "MCP tool",
 		description:
 			"One MCP tool's page (Effect UI) in the real shell: the slowest and failed calls, a tool with no failures, loading and an error. Pick one with ?item=.",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/logs",
-		title: "Logs stream",
-		description:
-			"The `/logs` stream over a production-like fixture: access lines, slow queries, a payment outage with stack traces, JSON bodies. Toggles for wrap, density, search and pinned columns.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1245,14 +1197,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/worst-case",
-		title: "Worst case",
-		description:
-			"Existing components over worst-case fixture data (long names, extreme numbers, unbroken URLs, 8KB messages) behind a Demo data / Worst case toggle, for before and after screenshots.",
-		kind: "lab",
-		session: "none",
-	},
-	{
 		path: "/lab/status-pages",
 		title: "Status pages",
 		description:
@@ -1289,14 +1233,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Status page settings",
 		description:
 			"The status page editor (Effect UI): Basic settings with Who can view under the custom domain, and Appearance with logo and favicon uploads and colour pickers (?item=public|password|set-password|internal|member|domain-pending|appearance|appearance-dark|appearance-empty).",
-		kind: "lab",
-		session: "none",
-	},
-	{
-		path: "/lab/condition-builder",
-		title: "Condition builder",
-		description:
-			"The query panel's where clause as field, operator and value rows: empty, populated, a clause the rows can't show, and text mode.",
 		kind: "lab",
 		session: "none",
 	},
@@ -1397,21 +1333,6 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/query-builder",
-		title: "Query builder",
-		description: "MVP query builder against real warehouse data for the signed-in org.",
-		kind: "lab",
-		session: "required",
-	},
-	{
-		path: "/lab/bench/service-map",
-		title: "Service map",
-		description:
-			"Synthetic topology at configurable size (?services=&edges=&rps=&seed=&groups=) with a window.__smBench FPS harness.",
-		kind: "bench",
-		session: "none",
-	},
-	{
 		path: "/lab/bench/service-detail",
 		title: "Service detail charts",
 		description: "The service-detail MetricsGrid with synthetic rows.",
@@ -1449,25 +1370,11 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/bench/logs",
-		title: "Logs table",
-		description: "The real LogsTableView over 2,000 synthetic rows × 12 chips: hover and scroll perf.",
-		kind: "bench",
-		session: "none",
-	},
-	{
 		path: "/lab/bench/overview",
 		title: "Overview charts",
 		description:
 			"Service-detail chart bench pinned to cursor sync: the cross-browser gate's overview scenario.",
 		kind: "bench",
-		session: "none",
-	},
-	{
-		path: "/lab/charts",
-		title: "TanStack charts",
-		description: "Production charts beside their TanStack counterparts over identical rows.",
-		kind: "lab",
 		session: "none",
 	},
 	{
