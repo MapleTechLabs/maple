@@ -170,6 +170,16 @@ export const DetailHeader = (h: Html.H<Msg>, inputs: DetailInputs) =>
 		},
 	)
 
+/** The page's popup attempt for `integration`, and the attempt whose popup closed. */
+export const attemptOf = (state: DetailState, integration: string) => {
+	const active = state.connect.active
+	const isOwn = active !== null && active.provider === integration
+	return {
+		connectAttempt: isOwn ? active.attempt : 0,
+		closedAttempt: isOwn && state.connect.isClosed ? active.attempt : 0,
+	}
+}
+
 /** The integration's own card under the header; nothing while its provider is not ported. */
 export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
 	Option.getOrNull(
@@ -186,6 +196,7 @@ export const DetailCard = (h: Html.H<Msg>, inputs: DetailInputs) =>
 				isAttemptOut: inputs.state.connect.active?.provider === inputs.entry.id,
 				disconnect: inputs.state.disconnect,
 				connectedVersion: inputs.state.connected[inputs.entry.id] ?? 0,
+				...attemptOf(inputs.state, inputs.entry.id),
 			},
 			cardMessage,
 		),

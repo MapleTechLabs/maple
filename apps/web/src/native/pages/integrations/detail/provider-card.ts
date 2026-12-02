@@ -29,6 +29,10 @@ export const ProviderCardProps = Schema.Struct({
 	disconnect: Schema.Struct({ open: Schema.Boolean, isPending: Schema.Boolean }),
 	/** Successful connects of this provider seen by the page: a change is a fresh connection. */
 	connectedVersion: Schema.Number,
+	/** The page's popup attempt for this card's provider (0 when none): a new one is a connect start. */
+	connectAttempt: Schema.optionalKey(Schema.Number),
+	/** The attempt whose popup closed (0 when none): a change is a closed popup. */
+	closedAttempt: Schema.optionalKey(Schema.Number),
 })
 export type ProviderCardProps = typeof ProviderCardProps.Type
 
