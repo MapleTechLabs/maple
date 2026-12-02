@@ -12,7 +12,7 @@ const BRANDFETCH_CLIENT_ID = "1id0IQ-4i8Z46-n-DfQ"
 const INK_ON_DARK_ACCENT = "#FFFFFF"
 const INK_ON_BRIGHT_ACCENT = "#1E1B17"
 
-const brandfetchUrl = (domain: string, size = 64): string =>
+export const brandfetchUrl = (domain: string, size = 64): string =>
 	`https://cdn.brandfetch.io/${domain}/w/${size}/h/${size}/theme/dark/icon.jpeg?c=${BRANDFETCH_CLIENT_ID}`
 
 export interface DestinationProvider {
