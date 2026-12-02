@@ -169,13 +169,13 @@ const service = (
 
 const WORKER_NAMES = ["api-router", "auth", "images", "cron-sync", "webhooks", "search", "mailer", "idle"]
 
-const usage = (services: ReadonlyArray<typeof CloudflareServiceUsage.Encoded>, previous?: number) =>
+const usage = (services: ReadonlyArray<typeof CloudflareServiceUsage.Encoded>, previous: number) =>
 	Schema.decodeSync(CloudflareUsageResponse)({
 		windowStart: NOW - 24 * HOUR,
 		windowEnd: NOW,
 		bucketSeconds: 3600,
 		totalRequests: Arr.reduce(services, 0, (sum, s) => sum + s.totalRequests),
-		...(previous === undefined ? {} : { previousTotalRequests: previous }),
+		previousTotalRequests: previous,
 		firewallBlockedEvents: 42,
 		services,
 	})
