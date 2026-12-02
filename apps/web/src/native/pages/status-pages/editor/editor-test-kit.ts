@@ -20,7 +20,7 @@ import { Array as Arr, Effect, type Scope } from "effect"
 import { ORG as ALERT_ORG } from "../../../../page/kit/alert-test-rows"
 import { component, statusPage, statusPageConfig } from "../../../../page/status-pages/shared/test-pages"
 import { ADMIN, customDomain, EDITOR_NOW } from "../editor-states"
-import { ComputeEditorOrgKey, ReadEditorClock } from "./commands-local"
+import { ComputeEditorOrgKey, FetchEditorPreview, ReadEditorClock, WaitEditorPreview } from "./commands-local"
 import { Navigate } from "../../../app-requests"
 import { EditorPageNoDeps } from "./EditorPage"
 import { EDITOR_MONITORS, editorFixtureProps } from "./fixtures"
@@ -181,3 +181,38 @@ export const drawnStory = (s: Cursor, fixture: Fixture = {}) => drawn(s.model, f
 /** A navigation asked for is the root's to carry out: acknowledged, it no longer holds the story. */
 export const acknowledgeNavigations = (s: Cursor) =>
 	Arr.some(s.pending, (pending) => pending.command.name === "app/Navigate") ? s.keepPending(Navigate) : s
+
+const settleOnce = (s: Cursor): boolean => {
+	const next = Arr.head(s.pending)
+	if (next._tag === "None") return false
+	const command = next.value.command
+	const generation = (args: unknown) =>
+		typeof args === "object" &&
+		args !== null &&
+		"generation" in args &&
+		typeof args.generation === "number"
+			? args.generation
+			: 0
+	switch (command.name) {
+		case "statusPageEditor/ReadClock":
+			s.resolve(ReadEditorClock, Msg.ReadClock({ nowMs: NOW }))
+			return true
+		case "statusPageEditor/WaitPreview":
+			s.resolve(WaitEditorPreview, Msg.ElapsedPreviewDebounce({ generation: generation(command.args) }))
+			return true
+		case "statusPageEditor/Preview":
+			s.resolve(FetchEditorPreview, Msg.FailedFetchPreview({ generation: generation(command.args) }))
+			return true
+		default:
+			return false
+	}
+}
+
+/** The clock, the preview's pause and its read answered until none is left, so `given` may replace the Model. */
+export const settled = (s: Cursor): Cursor => {
+	const rounds = Arr.makeBy(8, () => null)
+	Arr.forEach(rounds, () => {
+		settleOnce(s)
+	})
+	return s
+}
