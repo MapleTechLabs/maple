@@ -1,13 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr } from "effect"
-import { Mount } from "foldkit"
 import { describe, expect, it } from "vitest"
-import {
-	MountRunningClock as FoldkitRunningClock,
-	toolNodes,
-} from "../../../../page/investigations/conversation/kit/view-tool"
-import { differences, pair } from "./parity-pairs"
+import { held, rendered } from "./parity-pairs"
 import type { ToolPart } from "./ui-message"
 import { ToolNodes } from "./view-tool"
 
@@ -31,12 +26,6 @@ const PARTS = {
 
 const OPEN = new Set(["tool:t1", "tool:t3", "group:t1"])
 
-const foldkitHost = (withClock: boolean) => ({
-	isOpen: (id: string) => OPEN.has(id),
-	onToggle: (id: string) => ({ toggle: id }),
-	...(withClock && { clockMount: Mount.mapMessage(FoldkitRunningClock(), () => ({ clock: true })) }),
-})
-
 const nativeHost = (withClock: boolean) => ({
 	isOpen: (id: string) => OPEN.has(id),
 	onToggle: (id: string) => ({ toggle: id }),
@@ -56,12 +45,10 @@ const CASES: ReadonlyArray<ReadonlyArray<ToolPart>> = [
 describe("tool row parity", () => {
 	it.each([true, false])("draws single calls and groups (clock %s)", async (withClock) => {
 		expect(
-			await differences(
+			await held(
+				`tool-rows-${withClock}`,
 				Arr.map(CASES, (parts) =>
-					pair(
-						(h) => h.div([], toolNodes(h, parts, "k", foldkitHost(withClock))),
-						(h) => h.div(ToolNodes(h, parts, "k", nativeHost(withClock))),
-					),
+					rendered((h) => h.div(ToolNodes(h, parts, "k", nativeHost(withClock)))),
 				),
 			),
 		).toEqual(Arr.map(CASES, () => null))

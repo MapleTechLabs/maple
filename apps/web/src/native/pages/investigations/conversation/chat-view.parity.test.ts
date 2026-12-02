@@ -1,16 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr } from "effect"
-import { Mount } from "foldkit"
 import { describe, expect, it } from "vitest"
-import { MountMessageScroller } from "../../../../page/investigations/conversation/kit/scroller"
-import { init as foldkitInit } from "../../../../page/investigations/conversation/update"
-import { conversationView, emptyNotice } from "../../../../page/investigations/conversation/view"
 import type { ChatModel } from "./chat-model"
 import { chatInitModel } from "./chat-update"
 import { ChatView, EmptyNotice } from "./chat-view"
 import { FIXTURE_THREAD, THREAD_START_MS } from "./fixture-thread"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, rendered } from "./parity-pairs"
 
 /** The fields both Models share, set on each side's entry Model. */
 type Shared = Partial<
@@ -53,51 +49,29 @@ const NOW = THREAD_START_MS + 60_000
 describe("chat view parity", () => {
 	it("draws the thread, its notices and composer in each state", async () => {
 		expect(
-			await differences(
+			await held(
+				"chat-view",
 				Arr.map(CASES, ({ shared, gate, canReply, fallback }) =>
-					pair(
-						(h) =>
-							conversationView(
-								h,
-								{ ...foldkitInit("org:inv-1").model, ...shared },
-								{
-									toMessage: (message) => ({ message }),
-									timeZone: "UTC",
-									textareaId: "chat-1",
-									placeholder: "Ask about this investigation",
-									emptyState: () => emptyNotice(h, "Ready", "Ask a question."),
-									scrollerMount: Mount.mapMessage(
-										MountMessageScroller({ focusMessageId: null }),
-										() => ({ s: 1 }),
-									),
-									knownServices: new Set(["checkout"]),
-									nowMs: NOW,
-									suggestions: { items: SUGGESTIONS, onSelect: (text) => ({ text }) },
-									...(gate !== undefined && { aiCardGate: gate }),
-									...(canReply !== undefined && { canReply }),
-									...(fallback === true && { fallback: h.p([], ["Report"]) }),
-								},
-							),
-						(h) =>
-							ChatView(
-								h,
-								{ ...chatInitModel("org:inv-1"), ...shared },
-								{
-									onChat: (message) => ({ message }),
-									timeZone: "UTC",
-									textareaId: "chat-1",
-									placeholder: "Ask about this investigation",
-									emptyState: () => EmptyNotice(h, "Ready", "Ask a question."),
-									knownServices: new Set(["checkout"]),
-									nowMs: NOW,
-									theme: null,
-									isChartRuntimeReady: false,
-									suggestions: SUGGESTIONS,
-									...(gate !== undefined && { aiCardGate: gate }),
-									...(canReply !== undefined && { canReply }),
-									...(fallback === true && { fallback: h.p("Report") }),
-								},
-							),
+					rendered((h) =>
+						ChatView(
+							h,
+							{ ...chatInitModel("org:inv-1"), ...shared },
+							{
+								onChat: (message) => ({ message }),
+								timeZone: "UTC",
+								textareaId: "chat-1",
+								placeholder: "Ask about this investigation",
+								emptyState: () => EmptyNotice(h, "Ready", "Ask a question."),
+								knownServices: new Set(["checkout"]),
+								nowMs: NOW,
+								theme: null,
+								isChartRuntimeReady: false,
+								suggestions: SUGGESTIONS,
+								...(gate !== undefined && { aiCardGate: gate }),
+								...(canReply !== undefined && { canReply }),
+								...(fallback === true && { fallback: h.p("Report") }),
+							},
+						),
 					),
 				),
 			),

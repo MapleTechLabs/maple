@@ -3,9 +3,7 @@
 import type { AnnotationSegment } from "@maple/domain/chat-annotations"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { approvalCard } from "../../../../page/investigations/conversation/kit/view-cards"
-import { inlineCard } from "../../../../page/investigations/conversation/kit/view-inline"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, rendered } from "./parity-pairs"
 import { ApprovalCard } from "./view-cards"
 import { InlineCard } from "./view-inline"
 
@@ -92,26 +90,18 @@ const approvalOptions = ([toolName, input]: readonly [string, unknown], state: A
 describe("chat card parity", () => {
 	it("draws every inline card", async () => {
 		expect(
-			await differences(
-				Arr.map(CARDS, (card) =>
-					pair(
-						(h) => inlineCard(h, card, "UTC", NOW),
-						(h) => InlineCard(h, card, "UTC", NOW),
-					),
-				),
+			await held(
+				"inline-cards",
+				Arr.map(CARDS, (card) => rendered((h) => InlineCard(h, card, "UTC", NOW))),
 			),
 		).toEqual(nulls(CARDS.length))
 	})
 
 	it("draws every approval summary", async () => {
 		expect(
-			await differences(
-				Arr.map(APPROVALS, (entry) =>
-					pair(
-						(h) => approvalCard(h, approvalOptions(entry, {})),
-						(h) => ApprovalCard(h, approvalOptions(entry, {})),
-					),
-				),
+			await held(
+				"approval-summaries",
+				Arr.map(APPROVALS, (entry) => rendered((h) => ApprovalCard(h, approvalOptions(entry, {})))),
 			),
 		).toEqual(nulls(APPROVALS.length))
 	})
@@ -128,13 +118,9 @@ describe("chat card parity", () => {
 			{ ruleId: "rule_9182", enabled: false },
 		]
 		expect(
-			await differences(
-				Arr.map(states, (state) =>
-					pair(
-						(h) => approvalCard(h, approvalOptions(entry, state)),
-						(h) => ApprovalCard(h, approvalOptions(entry, state)),
-					),
-				),
+			await held(
+				"approval-states",
+				Arr.map(states, (state) => rendered((h) => ApprovalCard(h, approvalOptions(entry, state)))),
 			),
 		).toEqual(nulls(states.length))
 	})

@@ -14,6 +14,8 @@ export type InlineCodeOptions = Readonly<{
 	tone?: keyof typeof INLINE_CODE_TONE | undefined
 	/** Tight tracking, for a key prefix beside a name. */
 	isTight?: boolean | undefined
+	/** The strong surface behind the chip: always, or only under the pointer (a chip that links). */
+	surface?: "strong" | "strong-on-press" | undefined
 	className?: string | undefined
 }>
 
@@ -25,6 +27,8 @@ export const InlineCode = <M>(h: Html.H<M>, options: InlineCodeOptions = {}) =>
 				INLINE_CODE_SIZE[options.size ?? "inherit"],
 				INLINE_CODE_TONE[options.tone ?? "inherit"],
 				options.isTight === true && "tracking-tight",
+				options.surface === "strong" && "bg-surface-strong",
+				options.surface === "strong-on-press" && "hover:bg-surface-strong active:bg-surface-strong",
 				options.className,
 			),
 		),

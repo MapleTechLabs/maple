@@ -1,8 +1,7 @@
 import { Schema, Array as Arr } from "effect"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { highlightCode } from "@maple/views/lib/highlight"
-import { highlight, highlightKey } from "../../native/pages/investigations/conversation/code-highlight"
-import { codeBlock as fenceBlock } from "../../page/investigations/conversation/kit/view-code"
+import { chatFence } from "../investigation-pieces"
 import { codeBlock } from "../../page/kit/code-block"
 import type * as CopyButton from "@maple/views/ui/copy-button"
 import { kitSection } from "./kit-layout"
@@ -31,8 +30,6 @@ const SNIPPETS: ReadonlyArray<{ readonly label: string; readonly code: string }>
 	},
 ]
 
-const FENCE = `from opentelemetry import trace\n\ntracer = trace.get_tracer(__name__)\n\ndef get_order(id: int):\n    with tracer.start_as_current_span("get_order") as span:\n        span.set_attribute("order.id", id)  # tag it\n        return db.fetch(id) or None`
-
 const LOG_BODY = encodePrettyJson({
 	level: "error",
 	message: "upstream timed out after 3000ms",
@@ -42,14 +39,10 @@ const LOG_BODY = encodePrettyJson({
 	http: { method: "POST", route: "/v1/orders/:id", status: 504 },
 })
 
-// Read per render: the tokens are plain until the highlighter has loaded.
-const fenceHighlights = () => ({ [highlightKey("py", FENCE)]: highlight("py", FENCE) })
-
 export const codeSection = <M>(
 	h: HtmlBuilder<M>,
 	copy: CopyButton.Model,
 	toCopyMessage: (message: CopyButton.Message) => M,
-	onCopy: (value: string) => M,
 ): Html =>
 	kitSection(h, "Code", [
 		h.div(
@@ -58,16 +51,7 @@ export const codeSection = <M>(
 				codeBlock(h, { code, language: label, copy, toCopyMessage }),
 			),
 		),
-		fenceBlock(
-			h,
-			{
-				highlights: fenceHighlights(),
-				onCopy,
-				onDownload: onCopy,
-			},
-			FENCE,
-			"py",
-		),
+		chatFence(h),
 		h.pre(
 			[h.Class("font-mono text-ui leading-relaxed whitespace-pre-wrap break-words")],
 			[h.code([h.InnerHTML(highlightCode(LOG_BODY, "json"))], [])],

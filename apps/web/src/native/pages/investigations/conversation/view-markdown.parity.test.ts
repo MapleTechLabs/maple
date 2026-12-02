@@ -3,11 +3,9 @@
 import { parseMarkdown } from "@foldkit/markdown/vite"
 import { Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { chatMarkdownOverrides } from "../../../../page/investigations/conversation/kit/view-markdown"
-import { messageResponse } from "../../../../page/kit/message-response"
 import { MessageResponse } from "../../../kit/MessageResponse"
 import { highlight, highlightKey } from "./code-highlight"
-import { differences, nulls, pair } from "./parity-pairs"
+import { held, nulls, rendered } from "./parity-pairs"
 import { ChatMarkdownOverrides } from "./view-markdown"
 
 const NOW = Date.parse("2026-10-01T12:00:00.000Z")
@@ -67,26 +65,16 @@ describe("chat markdown parity", () => {
 
 	it.each([false, true])("draws tables, chart fences and code (runtime ready %s)", async (ready) => {
 		expect(
-			await differences([
-				pair(
-					(h) =>
-						messageResponse(
-							h,
-							document,
-							TEXT,
-							"text-sm",
-							undefined,
-							chatMarkdownOverrides(h, SERVICES, charts(ready), code(ready)),
-						),
-					(h) =>
-						MessageResponse(
-							h,
-							document,
-							TEXT,
-							"text-sm",
-							undefined,
-							ChatMarkdownOverrides(h, SERVICES, charts(ready), code(ready)),
-						),
+			await held(`markdown-${ready}`, [
+				rendered((h) =>
+					MessageResponse(
+						h,
+						document,
+						TEXT,
+						"text-sm",
+						undefined,
+						ChatMarkdownOverrides(h, SERVICES, charts(ready), code(ready)),
+					),
 				),
 			]),
 		).toEqual(nulls(1))

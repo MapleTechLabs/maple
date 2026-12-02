@@ -1,7 +1,6 @@
 import { legend } from "../worst-case-fixture"
-import { verdict } from "../worst-case-docs"
 import type { Html } from "foldkit/html"
-import { verdictCard } from "../../page/investigations/detail/view-verdict"
+import { worstCaseVerdict } from "../investigation-pieces"
 import { queryBuilderLegend } from "../query-builder-legend"
 import { Message, type Model } from "./model"
 import * as TraceBox from "./trace-box"
@@ -60,5 +59,5 @@ export const legendSection = (h: H, model: Model): Html => {
 
 export const verdictSection = (h: H, model: Model): Html =>
 	wcSection(h, "wc-verdict", "Investigation VerdictCard", [
-		h.div([h.Class("max-w-3xl")], [verdictCard(h, verdict(model.mode), model.nowMs)]),
+		h.div([h.Class("max-w-3xl")], [worstCaseVerdict[model.mode](h)]),
 	])

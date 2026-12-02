@@ -1,7 +1,6 @@
 import { attributes } from "../worst-case-fixture"
 import type { Html } from "foldkit/html"
-import { toolStandalone } from "../../page/investigations/conversation/kit/view-tool"
-import type { ToolPart } from "../../native/pages/investigations/conversation/ui-message"
+import { worstCaseTools } from "../investigation-pieces"
 import type * as AttributesPanel from "@maple/views/ui/attributes/attributes-panel"
 import { tableView as attributesTableView } from "@maple/views/ui/attributes/attributes-view"
 import { listFooterText } from "@maple/views/ui/logs/viewer"
@@ -15,30 +14,9 @@ import { Array as Arr } from "effect"
 
 // The misc section. The alert rules table over worst-case rows is `/lab/alerts-hub?item=rules&data=worst`.
 
-/** The two tool calls: a settled call with its argument and result, and a live one. */
-const toolParts = (toolName: string, service: string): ReadonlyArray<ToolPart> => [
-	{
-		_tag: "dynamic-tool",
-		toolCallId: "wc-tool-1",
-		toolName,
-		state: "output-available",
-		input: { service },
-		output: "ok",
-	},
-	{ _tag: "dynamic-tool", toolCallId: "wc-tool-2", toolName, state: "input-available", input: {} },
-]
-
-const LONG_TOOL = "mcp__maple__query_traces_by_service_and_time_window"
-
 export const miscSection = (h: H, model: Model): Html => {
 	const isDemo = model.mode === "demo"
 	const severities = isDemo ? ["INFO", "ERROR"] : ["", "TRACE2", "EMERGENCY_UNRECOVERABLE"]
-	const toolName = isDemo ? "query_traces" : LONG_TOOL
-	const service = isDemo ? "api" : "checkout-service-payments-reconciliation-worker-eu-west-1"
-	const host = {
-		isOpen: (id: string) => model.openTools.includes(id),
-		onToggle: (id: string) => Message.ToggledTool({ id }),
-	}
 	return wcSection(h, "wc-misc", "Misc: severity, log body, attributes, tool header", [
 		h.div(
 			[h.Class("flex items-center gap-2")],
@@ -80,9 +58,6 @@ export const miscSection = (h: H, model: Model): Html => {
 					Message.GotAttributesMessage({ message }),
 			}),
 		]),
-		narrow(
-			h,
-			Arr.map(toolParts(toolName, service), (part) => toolStandalone(h, part, host)),
-		),
+		narrow(h, [worstCaseTools[model.mode](h)]),
 	])
 }

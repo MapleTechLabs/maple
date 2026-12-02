@@ -1,91 +1,58 @@
-import { labAiCardGate } from "../ai-card-gate-flag"
-import { OrgId } from "@maple/domain"
-import { Effect, Option, Schema, Array as Arr } from "effect"
-import type { Command } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import type { PageContext } from "../../page/contract"
-import type { Resources } from "../../platform/resources"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Array as Arr, Option } from "effect"
+import { defineNativePage } from "../../native/island"
+import { investigationPageSpec } from "../../native/pages/investigations/detail"
+import {
+	type InvestigationAnswers,
+	investigationIslandFixturePage,
+} from "../../native/pages/investigations/detail/fixtures"
+import { caseOf, investigationStates } from "../../native/pages/investigations/detail/states"
 import { AppRoute } from "../../route"
-import { Message } from "../../page/investigations/detail/message"
-import { Model } from "../../page/investigations/detail/model"
-import { init as pageInit, update as pageUpdate } from "../../page/investigations/detail/update"
-import { view as pageView } from "../../page/investigations/detail/view"
-import { VERDICT_LAB_CASES } from "../verdict-fixture"
-import { defineShellLab } from "../shell-lab"
+import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/investigation`: the investigation page over the diagnosed fixture, without the live shape.
-// API reads are dropped and answered here; the org has one connected repository.
+// `/lab/investigation?item=<state>`: the investigation page (Effect UI) inside the real shell, over
+// fixtures, with one connected repository. Every state its parity test draws: `case-*` each verdict
+// case, `evidence`, `chat` and `transcript` its tabs, `action-open` a proposed action's sheet (and the
+// handoff inside it), `card-gate` the no-card trial, `resolving` and `restarting` a write in flight.
 
-const context: PageContext = {
-	orgId: Schema.decodeSync(OrgId)("org_lab"),
-	pinnedNamespace: null,
-	timeZone: "UTC",
-	...labAiCardGate(),
-}
+const STATES = investigationStates()
 
-const diagnosed = Option.getOrThrow(Arr.findFirst(VERDICT_LAB_CASES, (entry) => entry.key === "diagnosed"))
+/** The diagnosed case first: the default. */
+const ITEMS: readonly [string, ...ReadonlyArray<string>] = [
+	"case-diagnosed",
+	...Arr.filter(
+		Arr.map(STATES, ([name]) => name),
+		(name) => name !== "case-diagnosed",
+	),
+]
 
-const isLocalCommand = (command: { readonly name: string }): boolean =>
-	!/^(Fetch|Resolve|Restart|LoadInvestigation)/.test(command.name)
-
-type Step = Readonly<{ model: Model; commands: ReadonlyArray<Command.Command<Message, never, Resources>> }>
-
-const send = (step: Step, message: Message): Step => {
-	const next = pageUpdate(step.model, message, context)
-	return {
-		model: next.model,
-		commands: [...step.commands, ...Arr.filter(next.commands ?? [], isLocalCommand)],
-	}
-}
-
-/** `?action=<n>` opens that proposed action's sheet, so the handoff inside it can be linked to. */
-const Flags = Schema.Struct({ action: Schema.NullOr(Schema.Number) })
-
-const init = (flags: typeof Flags.Type) => {
-	const id = diagnosed.investigation.id
-	const search = flags.action === null ? {} : { action: flags.action }
-	const entered = pageInit(AppRoute.Investigation({ id, search }), context)
-	const start: Step = { model: entered.model, commands: Arr.filter(entered.commands ?? [], isLocalCommand) }
-	return Arr.reduce(
-		[
-			Message.SyncedInvestigation({
-				orgId: context.orgId,
-				id,
-				attempt: 0,
-				sync: { _tag: "Ready", investigation: diagnosed.investigation },
-			}),
-			Message.CompletedFetchHandoffRepo({ repo: "acme/checkout" }),
-		],
-		start,
-		send,
+const answersOf = (item: string): InvestigationAnswers =>
+	Option.getOrElse(
+		Option.map(
+			Arr.findFirst(STATES, ([name]) => name === item),
+			([, answers]) => answers,
+		),
+		(): InvestigationAnswers => ({}),
 	)
-}
 
-const update = (model: Model, message: Message) => {
-	const next = pageUpdate(model, message, context)
-	return { model: next.model, commands: Arr.filter(next.commands ?? [], isLocalCommand) }
-}
+const diagnosed = caseOf("diagnosed")
 
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.submodel({
-		slotId: "investigation-lab",
-		model,
-		view: pageView,
-		viewInputs: { context },
-		toParentMessage: (message: Message) => message,
-	})
-
-export const lab = defineShellLab("Investigation", {
-	Model,
-	Message,
-	Flags,
-	flags: Effect.sync(() => {
-		const raw = new URLSearchParams(window.location.search).get("action") ?? ""
-		return { action: /^\d+$/u.test(raw) ? Number(raw) : null }
-	}),
-	init,
-	update,
-	view,
-	currentPath: "/investigations",
-	breadcrumbs: [{ label: "Investigations" }, { label: "Retry budget exhausted" }],
+export const lab = nativeShellLab("Investigation", {
+	path: "/lab/investigation",
+	items: ITEMS,
+	route: AppRoute.Investigation({ id: diagnosed.id, search: {} }),
+	orgId: "org_lab_investigation",
+	page: (item) => {
+		const answers: InvestigationAnswers = { repo: "acme/checkout", ...answersOf(item) }
+		return defineNativePage("Investigation", investigationIslandFixturePage(answers, Date.now()), {
+			...investigationPageSpec,
+			props: (route, envelope) => ({
+				id: answers.id ?? route.id,
+				search: answers.search ?? route.search,
+				...envelope,
+				context: { ...envelope.context, aiCardGate: answers.aiCardGate ?? null },
+			}),
+		})
+	},
 })
