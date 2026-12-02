@@ -1,0 +1,26 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each provider's connect flow part way through a step, drawn by its card with `flow` props, held to the
+// Foldkit flow view's baseline (`__parity__/flow/<state>.html`) and the spec that flow answered.
+import { componentHtml } from "@maple/views/parity/render"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
+import { Effect } from "effect"
+import { beforeAll, describe, expect, it } from "vitest"
+import { flowSpecOf, isScrapeCase, scrapeFlowCard } from "./flow-fixtures"
+import { FLOW_STATES } from "./flow-states"
+
+beforeAll(() => Effect.runPromise(awaitHighlighter))
+
+const cardOf = (c: (typeof FLOW_STATES)[number][1]) => (isScrapeCase(c) ? scrapeFlowCard(c) : null)
+
+describe("connect flow parity", () => {
+	it.each(FLOW_STATES)("draws %s", async (name, c) => {
+		const card = cardOf(c)
+		if (card === null) throw new Error(`no card fixture for ${name}`)
+		const html = await componentHtml(card.component, card.props, card.layer)
+		await expect(html).toMatchFileSnapshot(`__parity__/flow/${name}.html`)
+		await expect(JSON.stringify(flowSpecOf(c), null, "\t")).toMatchFileSnapshot(
+			`__parity__/flow/${name}.spec.json`,
+		)
+	})
+})

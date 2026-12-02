@@ -4,7 +4,9 @@
  * The scrape-target edit dialog (with its auth type select) and the delete confirmation, as
  * `page/integrations/view-prometheus-form`. The card owns `open` and the pending states.
  */
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
+import { HStack } from "@maple/views/kit/Stack"
 import type { V2ScrapeTarget } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
@@ -59,15 +61,21 @@ type TextFieldOptions = Readonly<{
 	error?: string | undefined
 	min?: string
 	max?: string
+	/** At the label's end: a "Where to find this" link. */
+	aside?: View.Content<Msg> | undefined
 }>
 
-const textField = (h: H, model: PrometheusCardModel, options: TextFieldOptions) => {
+/** One text field of the target form, bound to its form slot. */
+export const textField = (h: H, model: PrometheusCardModel, options: TextFieldOptions) => {
 	const fieldModel = model.form[options.field]
 	const state = Field.stateOf(fieldModel, options.error !== undefined)
 	const ids = idsOf(options.id, options.description !== undefined)
 	const { field } = options
+	const label = Field.FieldLabel(h, { ids, state }).children(options.label)
 	return Field.Field(h, { state }).children(
-		Field.FieldLabel(h, { ids, state }).children(options.label),
+		options.aside === undefined
+			? label
+			: HStack(h, { gap: "2", justify: "between" }).children(label, options.aside),
 		Field.FieldInput(h, { ids, state })
 			.attrs({
 				type: options.type,
@@ -100,7 +108,8 @@ const keepPlaceholder = (
 		? "Leave blank to keep existing"
 		: fallback
 
-const authField = (h: H, model: PrometheusCardModel) => {
+/** The auth type select; picking one clears every credential field. */
+export const authField = (h: H, model: PrometheusCardModel) => {
 	const ids = idsOf(AUTH_ID)
 	const state = Field.stateOf(Field.init(), false)
 	return Field.Field(h, { state }).children(
@@ -110,21 +119,23 @@ const authField = (h: H, model: PrometheusCardModel) => {
 			props: { id: AUTH_ID, value: model.form.authType, entries: AUTH_ENTRIES },
 			onEmit: { ChangedValue: ({ value }) => Msg.PickedAuthType({ value }) },
 			view: (select) =>
-				h.div
-					.class("contents")
-					.children(
-						SelectView(h, select, {
-							entries: AUTH_ENTRIES,
-							ariaLabel: "Authentication",
-							className: "w-full",
-						}),
-					),
+				h.div.class("contents").children(
+					SelectView(h, select, {
+						entries: AUTH_ENTRIES,
+						ariaLabel: "Authentication",
+						className: "w-full",
+					}),
+				),
 		}),
 	)
 }
 
 /** The bearer token or basic auth fields the picked auth type asks for. */
-const credentialFields = (h: H, model: PrometheusCardModel, targets: ReadonlyArray<V2ScrapeTarget>) => [
+export const credentialFields = (
+	h: H,
+	model: PrometheusCardModel,
+	targets: ReadonlyArray<V2ScrapeTarget>,
+) => [
 	model.form.authType === "bearer" &&
 		textField(h, model, {
 			field: "token",

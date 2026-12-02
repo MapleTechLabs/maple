@@ -34,6 +34,10 @@ import {
 	withDefaultName,
 } from "./prometheus-model"
 import { prometheusCardView } from "./prometheus-view"
+import { prometheusFlowSpec } from "./prometheus-flow"
+import { PrometheusFlowView } from "./prometheus-flow-view"
+import { reportFlow } from "../../sources/connect/flow"
+import { AsyncData } from "foldkit"
 
 export { PrometheusCardMessage } from "./prometheus-model"
 
@@ -248,6 +252,7 @@ const update: Impl["update"] = {
 							: ProviderCardEvents.WroteSource(),
 					),
 	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "scrapeTargets" })),
+	ReportedFlow: ($, { spec }) => $.emit(ProviderCardEvents.ReportedFlow({ spec })),
 }
 
 /** A tick every `every`, while `key` is not empty; a new key starts the wait over. */
@@ -263,6 +268,31 @@ const every = (name: string, period: "30 seconds" | "10 seconds", key: string, m
 
 const decodeTargetId = Schema.decodeUnknownOption(ScrapeTargetId)
 
+/** The selected target's newest scheduled check, once its checks read answered. */
+const latestOf = (queries: PrometheusQueries) => {
+	const data = keyedOf(queries.checks).data
+	return AsyncData.isSuccess(data) || AsyncData.isRefreshing(data) ? (data.data[0] ?? null) : null
+}
+
+const scrapeIntegrationOf = (props: PrometheusCardProps) =>
+	props.integration === "warpstream" ? "warpstream" : "prometheus"
+
+/** Where the connect flow stands, while the card draws it (`flow` props). */
+export const prometheusSpecOf = (
+	props: PrometheusCardProps,
+	model: PrometheusCardModel,
+	queries: PrometheusQueries,
+) =>
+	props.flow === undefined
+		? null
+		: prometheusFlowSpec({
+				integration: scrapeIntegrationOf(props),
+				model,
+				targets: targetsOf(queries),
+				latest: latestOf(queries),
+				hasAddedTarget: props.flow.hasAddedTarget,
+			})
+
 export const prometheusCardImpl: Impl = {
 	init: ($) =>
 		$.set({
@@ -276,8 +306,20 @@ export const prometheusCardImpl: Impl = {
 	subscriptions: ($) => [
 		every("scrape-targets-refresh", "30 seconds", "on", Msg.TickedTargetsRefresh()),
 		every("scrape-checks-refresh", "10 seconds", $.model.selectedId ?? "", Msg.TickedChecksRefresh()),
+		reportFlow(prometheusSpecOf($.props, $.model, $.queries), (spec) => Msg.ReportedFlow({ spec })),
 	],
-	view: (h, model) => prometheusCardView(h, h.props, model, h.queries),
+	view: (h, model) =>
+		h.props.flow === undefined
+			? prometheusCardView(h, h.props, model, h.queries)
+			: PrometheusFlowView(h, {
+					integration: scrapeIntegrationOf(h.props),
+					stage: h.props.flow.stage,
+					model,
+					targets: targetsOf(h.queries),
+					latest: latestOf(h.queries),
+					nowMs: h.props.nowMs,
+					timeZone: h.props.timeZone,
+				}),
 }
 
 export const PrometheusCard = PrometheusCardDef.make(prometheusCardImpl)

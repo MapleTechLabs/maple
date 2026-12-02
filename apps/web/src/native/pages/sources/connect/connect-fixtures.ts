@@ -4,7 +4,7 @@
 import { Component } from "@effect/ui"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer, Option } from "effect"
+import { Array as Arr, Effect, Layer, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { overviewOf } from "../../../../page/integrations/derive"
 import { defaultSourceName } from "../../../../page/sources/kit/platforms"
@@ -19,6 +19,8 @@ import { hubFixtureData } from "../../integrations/hub-fixtures"
 import type { StatusAnswers } from "../../integrations/hub-states"
 import { awsLayer } from "../../integrations/providers/aws-fixtures"
 import { prometheusLayer } from "../../integrations/providers/prometheus-fixtures"
+import { prometheusFlowSpec } from "../../integrations/providers/prometheus-flow"
+import { initPrometheusCard } from "../../integrations/providers/prometheus-model"
 import { vercelLayer } from "../../integrations/providers/vercel-fixtures"
 import { railwayLayer } from "../../integrations/providers/railway-fixtures"
 import { railwayFlowSpec } from "../../integrations/providers/railway-flow"
@@ -152,6 +154,17 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 			props: { ...FLOW_CARD_PROPS, integration: "github" },
 			model: initGithubCard(),
 			status: ok(statuses.github),
+		})
+	if (c.integration === "prometheus" || c.integration === "warpstream")
+		return prometheusFlowSpec({
+			integration: c.integration,
+			model: initPrometheusCard(),
+			targets: Arr.filter(
+				ok(statuses.scrapeTargets) ?? [],
+				(target) => target.target_type === "prometheus",
+			),
+			latest: null,
+			hasAddedTarget: c.hasAddedTarget === true,
 		})
 	if (c.integration === "cloudflare")
 		return cloudflareFlowSpec({

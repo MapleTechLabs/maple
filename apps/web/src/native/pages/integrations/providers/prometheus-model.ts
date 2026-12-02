@@ -5,6 +5,7 @@
  * and its update: the selected target's checks (a query re-read every 10 s), probes, the enable
  * switch, the edit dialog and the delete confirmation.
  */
+import { FlowSpec } from "../../sources/connect/flow"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { ScrapeTargetId } from "@maple/domain/http"
 import {
@@ -124,6 +125,8 @@ export const PrometheusCardMessage = UiSchema.TaggedEnum({
 	ConfirmedTargetDelete: {},
 	CompletedTargetDelete: { id: ScrapeTargetId, failure: Failure },
 	ClickedRetry: {},
+	/** `/sources/new`: where the flow stands, each time it changes. */
+	ReportedFlow: { spec: FlowSpec },
 })
 export type PrometheusCardMessage = typeof PrometheusCardMessage.Type
 

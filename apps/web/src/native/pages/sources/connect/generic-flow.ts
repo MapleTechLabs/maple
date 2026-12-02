@@ -18,6 +18,8 @@ const OWN_FLOW: ReadonlySet<DataIntegration> = new Set<DataIntegration>([
 	"cloudflare",
 	"github",
 	"supabase",
+	"prometheus",
+	"warpstream",
 ])
 
 export const hasOwnFlow = (integration: DataIntegration): boolean => OWN_FLOW.has(integration)
