@@ -8,7 +8,7 @@ import {
 	type PresenceState,
 	type TelemetrySignalKind,
 } from "@maple/views/data/signal-presence"
-import { Option, Record as Rec, Schema } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { LocalEnv } from "../env"
 import { rangeOf as contextRangeOf, type PageContext } from "../page/contract"
 import type { PageViewInputs } from "../page/kit/inputs"
@@ -54,7 +54,9 @@ export const toNativeContext = (inputs: PageViewInputs, lastIngestAtMs: number |
 	rememberedRange: inputs.context.rememberedRange,
 	timeFormat: inputs.context.timeFormat,
 	canGoBack: inputs.context.canGoBack,
-	presence: Rec.fromEntries(PRESENCE_SIGNALS.map((signal) => [signal, inputs.presenceOf(signal)] as const)),
+	presence: Rec.fromEntries(
+		Arr.map(PRESENCE_SIGNALS, (signal) => [signal, inputs.presenceOf(signal)] as const),
+	),
 	presenceNowMs: inputs.presenceNowMs,
 	clockMs: inputs.clockMs,
 	lastIngestAtMs,
