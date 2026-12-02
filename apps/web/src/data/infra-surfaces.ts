@@ -1,7 +1,7 @@
 import { InfraPresenceRequest, InfraPresenceResponse, type InfraSurfaceLiteral } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Effect, Option, Record } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { MapleInternalApiClient } from "../platform/api-clients"
 import type { NavSurface } from "../shell/nav"
 import { readThrough } from "./read-cache"
