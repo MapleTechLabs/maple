@@ -13,7 +13,7 @@ import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"
 import { updateFindingStatus } from "../../../../page/security/kit/api"
 import { MapleAiClient } from "../../../../platform/api-clients"
-import { SecurityFindingsTag } from "../../../queries/security-code"
+import { SecurityFindingsTag, SecurityTargetsTag } from "../../../queries/security-code"
 
 export const FindingModel = Schema.Struct({
 	nowMs: Schema.Finite,
@@ -49,7 +49,7 @@ export const ReadFindingClock = Command.make("securityFinding/ReadClock", {}, ()
 
 /** Try again: the target's findings and the targets read again. */
 export class RetryFinding extends Command.Service<RetryFinding>()("securityFinding/Retry", {
-	invalidates: () => [SecurityFindingsTag],
+	invalidates: () => [SecurityFindingsTag, SecurityTargetsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
