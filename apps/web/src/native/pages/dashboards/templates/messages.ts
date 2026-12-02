@@ -9,6 +9,7 @@ import { Clock, Duration, Effect, Queue, Record as Rec, Schema, Stream } from "e
 import type { OrgCollections } from "../../../../data/collections/org-collections"
 import { awaitTxid } from "../../../../page/dashboards/kit/store"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
+import { ListDashboardTemplates } from "../../../queries/dashboard-templates"
 import { ReadinessFilter } from "./data"
 
 export const TemplatesMessage = UiSchema.TaggedEnum({
@@ -94,6 +95,14 @@ export class CreateFromTemplate extends Command.Service<CreateFromTemplate>()(
 					),
 		),
 	)
+}
+
+/** Try again: the catalogue is read again. */
+export class RetryTemplates extends Command.Service<RetryTemplates>()("templates/RetryTemplates", {
+	args: ListDashboardTemplates.args,
+	invalidates: (args) => [ListDashboardTemplates.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 /** Waits for the new row on the shape stream; nothing waits on it. */
