@@ -18,7 +18,13 @@ type Row = Readonly<{
 	isCurrentUser: boolean
 }>
 
-const person = (id: string, name: string, role: string, daysAgo: number, customRoleId: string | null = null): Row => ({
+const person = (
+	id: string,
+	name: string,
+	role: string,
+	daysAgo: number,
+	customRoleId: string | null = null,
+): Row => ({
 	id: `mem_${id}`,
 	name,
 	identifier: `${id}@acme.test`,

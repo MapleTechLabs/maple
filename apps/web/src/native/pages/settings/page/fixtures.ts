@@ -5,7 +5,8 @@ import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Component } from "@effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer, Option, Stream } from "effect"
+import type { RoleListResponse } from "@maple/domain/http"
 import type { SettingsSearch } from "../../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
@@ -39,6 +40,25 @@ import { RollApiKey } from "../keys/RollKeyDialog"
 import { McpTab, RevokeMcpConnection } from "../mcp/McpTab"
 import { ApiKeyRows, type LiveApiKeys } from "../../../queries/settings-keys"
 import { makeSettingsPage, type SettingsPageModel } from "./SettingsPage"
+import {
+	CLERK_PAGE_SIZE,
+	type InvitationRow,
+	ListInvitations,
+	ListMembers,
+	ListOrgRoles,
+	type MemberRow,
+} from "../../../queries/settings-members"
+import { roleList } from "../../../../page/settings/roles/test-roles"
+import {
+	InviteMember,
+	RemoveMember,
+	ResendInvitation,
+	RevokeInvitation,
+	SetMemberRole,
+	TrackMemberInvited,
+} from "../members/commands"
+import { seededMembersTab } from "../members/MembersTab"
+import type { MembersTabModel } from "../members/model"
 
 export const SETTINGS_NOW = Date.UTC(2026, 10, 20, 12, 0, 0)
 
@@ -52,7 +72,27 @@ export type SettingsAnswers = Readonly<{
 	admins?: Answer<AdminsInfo> | undefined
 	/** The live keys; `null` never answers (still syncing). */
 	keys?: LiveApiKeys | null | undefined
+	/** Every member, served ten to a page; `total` defaults to their count. */
+	members?: Answer<ListAnswer<MemberRow>> | undefined
+	invitations?: Answer<ListAnswer<InvitationRow>> | undefined
+	roles?: Answer<RoleListResponse> | undefined
 }>
+
+/** A Clerk list as the fixtures serve it: the rows, and the total Clerk reports. */
+export type ListAnswer<Row> = Readonly<{ rows: ReadonlyArray<Row>; total?: number | undefined }>
+
+/** The page of `list` a cursor names, as the Clerk list reads answer it. */
+const pageOf = <Row>(list: ListAnswer<Row>, cursor: Option.Option<number>) => {
+	const page = Option.getOrElse(cursor, () => 1)
+	return {
+		rows: list.rows.slice((page - 1) * CLERK_PAGE_SIZE, page * CLERK_PAGE_SIZE),
+		total: list.total ?? list.rows.length,
+		page,
+	}
+}
+
+const pagedAnswer = <Row>(value: Answer<ListAnswer<Row>> | undefined, cursor: Option.Option<number>) =>
+	Effect.map(answer(value, { rows: [] }), (list) => pageOf(list, cursor))
 
 export const sessionOf = (grants: ReadonlyArray<Policy.Permission>): SettingsSession => ({
 	grants,
@@ -88,6 +128,15 @@ const fixtureData = (answers: SettingsAnswers) =>
 				: Stream.make(answers.keys ?? { _tag: "Rows" as const, rows: [] }),
 		),
 		RevokeApiKey.toLayer(() => Effect.never),
+		ListMembers.toLayer((_args, cursor) => pagedAnswer(answers.members, cursor)),
+		ListInvitations.toLayer((_args, cursor) => pagedAnswer(answers.invitations, cursor)),
+		ListOrgRoles.toLayer(() => answer(answers.roles, roleList([]))),
+		InviteMember.toLayer(() => Effect.never),
+		TrackMemberInvited.toLayer(() => Effect.void),
+		SetMemberRole.toLayer(() => Effect.never),
+		RemoveMember.toLayer(() => Effect.never),
+		RevokeInvitation.toLayer(() => Effect.never),
+		ResendInvitation.toLayer(() => Effect.never),
 		RollApiKey.toLayer(() => Effect.never),
 	)
 
@@ -116,6 +165,7 @@ export type SettingsSeeds = Readonly<{
 	page?: Partial<SettingsPageModel> | undefined
 	general?: Partial<GeneralTabModel> | undefined
 	keys?: Partial<KeysTabModel> | undefined
+	members?: Partial<MembersTabModel> | undefined
 }>
 
 /** The page with its Model and tabs entered with `seeds`, not yet provided. */
@@ -123,6 +173,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 	makeSettingsPage(
 		{
 			general: seededGeneralTab(seeds.general ?? {}),
+			members: seededMembersTab(seeds.members ?? {}),
 			keys: seededKeysTab(seeds.keys ?? {}),
 			mcp: McpTab,
 		},

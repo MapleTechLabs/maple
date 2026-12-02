@@ -812,6 +812,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/settings-native-members",
+		title: "Settings (Effect UI), Members",
+		description:
+			"The Effect UI /settings page on its Members tab inside the real shell (`?item=`): an admin, a member, the make-admin confirm strip and the invite dialog.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-dialogs",
 		title: "Settings dialogs",
 		description:

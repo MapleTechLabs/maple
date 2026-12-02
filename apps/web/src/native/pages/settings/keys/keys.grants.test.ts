@@ -20,7 +20,7 @@ const MEMBER = Policy.grantsOf(["org:member"])
 const ANALYST = Policy.grantsOf(["org:analyst"])
 const ENGINEER = [...MEMBER, "api_keys:create_restricted" as const]
 const PLAIN = new BillingCustomer({ id: "org_parity", subscriptions: [] })
-const MODEL = { nowMs: 0, deniedTab: null, keysCreate: null }
+const MODEL = { nowMs: 0, deniedTab: null, keysCreate: null, isMembersInviteOpen: false }
 
 const canCreateApi = (grants: ReadonlyArray<Policy.Permission>) =>
 	Policy.can(grants, "api_keys:manage") || Policy.can(grants, "api_keys:create_restricted")

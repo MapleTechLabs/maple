@@ -54,7 +54,7 @@ describe("/settings grants", () => {
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps())
 					s.given(
-						{ nowMs: 0, deniedTab: null, keysCreate: null },
+						{ nowMs: 0, deniedTab: null, keysCreate: null, isMembersInviteOpen: false },
 						{ session: sessionOf(grants), customer: PLAIN },
 					)
 					s.expect(button("General")).toExist()
@@ -145,7 +145,7 @@ describe("/settings grants", () => {
 					Effect.gen(function* () {
 						const page = yield* HtmlScene.make(SettingsPageNoDeps, settingsFixtureProps())
 						page.given(
-							{ nowMs: 0, deniedTab: null, keysCreate: null },
+							{ nowMs: 0, deniedTab: null, keysCreate: null, isMembersInviteOpen: false },
 							{ session: sessionOf(grants), customer: PLAIN },
 						)
 						const tab = Arr.findFirst(Scene.children(page.view, GeneralTab), () => true)

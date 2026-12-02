@@ -6,6 +6,7 @@ import { Html } from "@effect/ui/html"
 import { Clock, Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { CreatableApiKeyKind } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { SettingsSearch, SettingsTab } from "../../../../route/search"
 import { AppRoute, hrefOf } from "../../../../route"
 import { settingsTabLabels, visibleSections } from "../../../../page/settings/nav"
@@ -18,6 +19,8 @@ import type { PageRails } from "../../../outbox"
 import { ReadSettingsCustomer, ReadSettingsSession } from "../../../queries/settings-session"
 import { GeneralTab, generalTabLayers } from "../general/GeneralTab"
 import { KeysHeaderActions } from "../keys/header"
+import { MembersHeaderActions } from "../members/header"
+import { MembersTab, membersTabLayers } from "../members/MembersTab"
 import { KeysTab, keysTabLayers } from "../keys/KeysTab"
 import { canCreateApiKey } from "../keys/model"
 import { McpTab, mcpTabLayers } from "../mcp/McpTab"
@@ -46,6 +49,8 @@ export const SettingsPageModel = Schema.Struct({
 	deniedTab: Schema.NullOr(SettingsTab),
 	/** The Keys tab's create dialog, opened from the header's button: its kind while open. */
 	keysCreate: Schema.NullOr(CreatableApiKeyKind),
+	/** The Members tab's invite dialog, opened from the header's button. */
+	isMembersInviteOpen: Schema.Boolean,
 })
 export type SettingsPageModel = typeof SettingsPageModel.Type
 
@@ -58,6 +63,8 @@ export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ClickedCreateKey: {},
 	PickedCreateKeyKind: { kind: CreatableApiKeyKind },
 	ClosedKeysCreate: {},
+	ClickedInviteMember: {},
+	ClosedMembersInvite: {},
 })
 export type SettingsPageMessage = typeof SettingsPageMessage.Type
 
@@ -109,9 +116,13 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 		},
 	}).make({
 		init: ($) =>
-			$.set({ nowMs: entryNowMs, deniedTab: null, keysCreate: null, ...seed }).run(
-				ReadSettingsClock.make({}),
-			),
+			$.set({
+				nowMs: entryNowMs,
+				deniedTab: null,
+				keysCreate: null,
+				isMembersInviteOpen: false,
+				...seed,
+			}).run(ReadSettingsClock.make({})),
 		update: {
 			ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 			ClickedTab: ($, { tab }) =>
@@ -136,6 +147,11 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 				}),
 			PickedCreateKeyKind: ($, { kind }) => $.evolve({ keysCreate: kind }),
 			ClosedKeysCreate: ($) => $.evolve({ keysCreate: null }),
+			ClickedInviteMember: ($) =>
+				Policy.can(grantsOf(readsOf($)), "members:manage")
+					? $.evolve({ isMembersInviteOpen: true })
+					: $.model,
+			ClosedMembersInvite: ($) => $.evolve({ isMembersInviteOpen: false }),
 		},
 		subscriptions: ($) => {
 			const reads = readsOf($)
@@ -167,63 +183,82 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			const ctx = { reads, nowMs: model.nowMs, tabs }
 			const orgId = h.props.context.orgId
 			const grants = grantsOf(reads)
+			const timeZone = h.props.context.timeZone
+			const userId = AsyncResult.isSuccess(reads.session) ? reads.session.value.userId : null
 			// Each tab is kept once opened, so coming back shows it as it was left (a draft, an open
 			// dialog) while its reads refresh, as the Foldkit page's kept tabs did.
-			const tabContent =
-				active === "general"
-					? h.keepAlive((s) =>
+			const tabContent = (() => {
+				switch (active) {
+					case "general":
+						return h.keepAlive((s) =>
 							tabs.general(s, {
 								key: "general",
 								props: { orgId, grants, isKnownMember: isKnownMember(reads) },
 							}),
 						)
-					: active === "mcp"
-						? h.keepAlive((s) =>
-								tabs.mcp(s, {
-									key: "mcp",
-									props: {
-										orgId,
-										grants,
-										nowMs: model.nowMs,
-										timeZone: h.props.context.timeZone,
-									},
-								}),
-							)
-						: active === "keys"
-							? h.keepAlive((s) =>
-									tabs.keys(s, {
-										key: "keys",
-										props: {
-											orgId,
-											grants,
-											userId: AsyncResult.isSuccess(reads.session)
-												? reads.session.value.userId
-												: null,
-											nowMs: model.nowMs,
-											timeZone: h.props.context.timeZone,
-											createKind: model.keysCreate,
-										},
-										onEmit: {
-											ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate(),
-										},
-									}),
-								)
-							: // Not yet on Effect UI: the page is registered only once every tab is.
-								undefined
+					case "members":
+						return h.keepAlive((s) =>
+							tabs.members(s, {
+								key: "members",
+								props: {
+									orgId,
+									grants,
+									isKnownMember: isKnownMember(reads),
+									nowMs: model.nowMs,
+									timeZone,
+									isInviteOpen: model.isMembersInviteOpen,
+								},
+								onEmit: { ClosedInvite: () => SettingsPageMessage.ClosedMembersInvite() },
+							}),
+						)
+					case "mcp":
+						return h.keepAlive((s) =>
+							tabs.mcp(s, {
+								key: "mcp",
+								props: { orgId, grants, nowMs: model.nowMs, timeZone },
+							}),
+						)
+					case "keys":
+						return h.keepAlive((s) =>
+							tabs.keys(s, {
+								key: "keys",
+								props: {
+									orgId,
+									grants,
+									userId,
+									nowMs: model.nowMs,
+									timeZone,
+									createKind: model.keysCreate,
+								},
+								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
+							}),
+						)
+					default:
+						// Not yet on Effect UI: the page is registered only once every tab is.
+						return undefined
+				}
+			})()
+			const headerActions = isBare
+				? undefined
+				: active === "keys"
+					? KeysHeaderActions(h, {
+							grants,
+							isRoleUnknown: isRoleUnknown(reads),
+							onCreate: SettingsPageMessage.ClickedCreateKey(),
+							onPickKind: (kind) => SettingsPageMessage.PickedCreateKeyKind({ kind }),
+						})
+					: active === "members"
+						? MembersHeaderActions(h, {
+								grants,
+								onInvite: SettingsPageMessage.ClickedInviteMember(),
+							})
+						: undefined
 			return DashboardPage(
 				h,
 				{
 					title: isBare ? undefined : settingsTabLabels[active],
 					description: isBare ? undefined : tabDescription(ctx, active),
-					actions:
-						isBare || active !== "keys"
-							? undefined
-							: KeysHeaderActions(h, {
-									grants,
-									isRoleUnknown: isRoleUnknown(reads),
-									onCreate: SettingsPageMessage.ClickedCreateKey(),
-									onPickKind: (kind) => SettingsPageMessage.PickedCreateKeyKind({ kind }),
-								}),
+					actions: headerActions,
 					width: "settings",
 					titleContent: isLoading ? LoadingTitle(h) : undefined,
 					filtersLabel: "Settings",
@@ -245,7 +280,12 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 		},
 	})
 
-export const SETTINGS_TABS: SettingsTabs = { general: GeneralTab, keys: KeysTab, mcp: McpTab }
+export const SETTINGS_TABS: SettingsTabs = {
+	general: GeneralTab,
+	members: MembersTab,
+	keys: KeysTab,
+	mcp: McpTab,
+}
 
 export const SettingsPageNoDeps = makeSettingsPage(SETTINGS_TABS)
 
@@ -254,6 +294,7 @@ export const SettingsPage = SettingsPageNoDeps.pipe(
 		ReadSettingsSession.layer,
 		ReadSettingsCustomer.layer,
 		...generalTabLayers,
+		...membersTabLayers,
 		...keysTabLayers,
 		...mcpTabLayers,
 		...appRequestsLayer,

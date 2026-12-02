@@ -6,6 +6,11 @@ import { defineNativePage } from "../../native/island"
 import { ACME_ORG } from "../../native/pages/settings/general/fixtures"
 import { fixtureKeys, VIEWER_ID } from "../../native/pages/settings/keys/fixture-keys"
 import {
+	fixtureInvitations,
+	fixtureMembers,
+	fixtureRoles,
+} from "../../native/pages/settings/members/fixture-members"
+import {
 	type SettingsAnswers,
 	type SettingsSeeds,
 	sessionOf,
@@ -32,6 +37,10 @@ const ITEMS = [
 	"keys-roll",
 	"keys-create",
 	"mcp",
+	"members",
+	"members-member",
+	"members-confirm",
+	"members-invite",
 ] as const
 type Item = (typeof ITEMS)[number]
 
@@ -49,6 +58,24 @@ const answers = (
 })
 
 const grafana = fixtureKeys()[1] ?? null
+
+/** The Members tab's reads over `answers`: the cast, two invitations and an on-call custom role. */
+const withMembers = (base: SettingsAnswers): SettingsAnswers => ({
+	...base,
+	roles: Effect.succeed(fixtureRoles()),
+	members: Effect.succeed({ rows: fixtureMembers() }),
+	invitations: Effect.succeed({ rows: fixtureInvitations() }),
+})
+
+const GRACE_TO_ADMIN = {
+	_tag: "Confirming",
+	memberId: "mem_grace",
+	userId: "user_grace",
+	name: "Grace Hopper",
+	next: "admin",
+	roleName: "Admin",
+	ref: { _tag: "BuiltIn", clerkKey: "org:admin" },
+} as const
 
 const stateOf = (item: Item): readonly [SettingsTab, SettingsAnswers, SettingsSeeds] => {
 	switch (item) {
@@ -84,6 +111,14 @@ const stateOf = (item: Item): readonly [SettingsTab, SettingsAnswers, SettingsSe
 			return ["keys", answers(ADMIN), { page: { keysCreate: "standard" } }]
 		case "mcp":
 			return ["mcp", answers(ADMIN), {}]
+		case "members":
+			return ["members", withMembers(answers(ADMIN)), {}]
+		case "members-member":
+			return ["members", withMembers(answers(MEMBER)), {}]
+		case "members-confirm":
+			return ["members", withMembers(answers(ADMIN)), { members: { pendingRole: GRACE_TO_ADMIN } }]
+		case "members-invite":
+			return ["members", withMembers(answers(ADMIN)), { page: { isMembersInviteOpen: true } }]
 	}
 }
 

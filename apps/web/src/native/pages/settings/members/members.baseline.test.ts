@@ -73,7 +73,13 @@ const STATES: ReadonlyArray<readonly [string, Model]> = [
 	["member", steps(at(MEMBER), [ORG, ROLES, MEMBERS(), ADMIN_NAME])],
 	[
 		"role-unknown",
-		steps(entered({ tab: "members" }), [Message.ReadClock({ nowMs: BASELINE_NOW }), sessionFailed, ORG, ROLES, MEMBERS()]),
+		steps(entered({ tab: "members" }), [
+			Message.ReadClock({ nowMs: BASELINE_NOW }),
+			sessionFailed,
+			ORG,
+			ROLES,
+			MEMBERS(),
+		]),
 	],
 	["confirm-admin", patched(admin, () => ({ pendingRole: { _tag: "Confirming", ...toAdmin } }))],
 	["saving-admin", patched(admin, () => ({ pendingRole: { _tag: "Saving", ...toAdmin } }))],
