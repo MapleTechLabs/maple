@@ -17,12 +17,12 @@ import type { RailItem, StatusTone } from "../../page/kit/connect-flow"
 export type { RailItem, StatusTone } from "../../page/kit/connect-flow"
 export { CHANGE_LATER_NOTE, connectionTabItem } from "../../page/kit/connect-flow"
 
-type Children<M> = ReadonlyArray<View.Content<M> | string>
+type Children<M, R = never> = ReadonlyArray<View.Content<M, R> | string | null | false>
 
 /** The step's two columns: the step itself, and the rail of what Maple reads beside it. */
 export const FlowColumns = <M, R = never>(
 	h: Html.H<M>,
-	main: ReadonlyArray<View.Content<M, R> | string>,
+	main: Children<M, R>,
 	rail: View.Content<M, R> | null,
 ) =>
 	h.div
@@ -37,7 +37,7 @@ export type StepCardOptions = Readonly<{
 }>
 
 /** The step's one card: a titled body. */
-export const StepCard = <M>(h: Html.H<M>, options: StepCardOptions, children: Children<M>) =>
+export const StepCard = <M, R = never>(h: Html.H<M>, options: StepCardOptions, children: Children<M, R>) =>
 	h.section
 		.class("flex flex-col gap-5 rounded-md border border-border bg-card p-5")
 		.children(

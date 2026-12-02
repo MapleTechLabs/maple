@@ -19,7 +19,12 @@ import { RelativeTime } from "../../../kit/RelativeTime"
 import { FlowColumns } from "../../../kit/ConnectFlow"
 import { IntegrationsHubMessage as HubMsg, RetryStatuses } from "../../integrations/hub-messages"
 import * as Detail from "../../integrations/detail/connect-flow"
-import { cardMessage, commandsOf, connectSubscriptionsWith } from "../../integrations/detail/detail-page"
+import {
+	cardMessage,
+	commandsOf,
+	completeOAuthReturn,
+	connectSubscriptionsWith,
+} from "../../integrations/detail/detail-page"
 import { ProviderCardEvents, type ProviderCardEvent } from "../../integrations/detail/provider-card"
 import { mountProviderCard } from "../../integrations/detail/provider-cards"
 import { statusesOf } from "../../integrations/statuses"
@@ -40,6 +45,8 @@ export type ConnectFlowHostProps = typeof ConnectFlowHostProps.Type
 export const ConnectFlowHostEvents = UiSchema.TaggedEnum({
 	/** Where the flow stands, each time it changes. */
 	Reported: { spec: FlowSpec },
+	/** A write that adds a source (WarpStream's target): the page reads the sources again. */
+	Wrote: {},
 })
 
 const Msg = UiSchema.TaggedEnum({
@@ -83,7 +90,13 @@ const genericSpecOf = (props: ConnectFlowHostProps, queries: Queries) =>
 		: genericFlowOf(overviewOf(statusesOf(queries), nowOf(queries, props.nowMs), props.integration))
 
 export const connectFlowHostImpl: Impl = {
-	init: ($) => $.set(Detail.initDetail()),
+	// The provider return this load carries (a callback that landed on this page), finished here.
+	init: ($) =>
+		$.set(Detail.initDetail()).run(
+			Command.map(completeOAuthReturn, (message) =>
+				Component.isNoop(message) ? message : hub(message),
+			),
+		),
 	update: {
 		Hub: ($, { message }) =>
 			HubMsg.match(message, {
@@ -127,7 +140,11 @@ export const connectFlowHostImpl: Impl = {
 				ReadChatCallback: () => $,
 			}),
 		Card: ($, { event }) =>
-			event._tag === "ReportedFlow" ? $.emit(ConnectFlowHostEvents.Reported({ spec: event.spec })) : $,
+			event._tag === "ReportedFlow"
+				? $.emit(ConnectFlowHostEvents.Reported({ spec: event.spec }))
+				: event._tag === "WroteSource"
+					? $.emit(ConnectFlowHostEvents.Wrote())
+					: $,
 		ReportedGeneric: ($, { spec }) => $.emit(ConnectFlowHostEvents.Reported({ spec })),
 	},
 	subscriptions: ($) => [
@@ -146,7 +163,7 @@ export const connectFlowHostImpl: Impl = {
 
 /** A card event: the flow's report is the host's, the rest the hub's messages. */
 const onCardEvent = (event: ProviderCardEvent): Msg | undefined => {
-	if (event._tag === "ReportedFlow") return Msg.Card({ event })
+	if (event._tag === "ReportedFlow" || event._tag === "WroteSource") return Msg.Card({ event })
 	const message = cardMessage(event)
 	return message === undefined ? undefined : hub(message)
 }
