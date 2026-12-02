@@ -1,8 +1,6 @@
-import { Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
-import { Message } from "./message"
-import type { Model, SharedDashboard } from "./model"
-import { init, update } from "./update"
+import { entryModel, type SharedDashboard, type ShareSearchValue } from "./def"
+import { resolveShareWindow } from "./logic"
 
 // 05:00 in Los Angeles and 21:00 in Tokyo, both on 2026-10-01.
 const NOW = Date.parse("2026-10-01T12:00:00Z")
@@ -22,19 +20,9 @@ const board = (savedRange: string): SharedDashboard => ({
 	},
 })
 
-/** The share page opened in a `pageTimeZone` page with `search`. */
-const windowOf = (search: Model["search"], pageTimeZone: string, savedRange = "1h", nowMs = NOW) =>
-	Arr.reduce(
-		[
-			Message.CompletedResolveClock({ nowMs }),
-			Message.CompletedResolveShare({
-				token: "tok",
-				resolve: { _tag: "Ready", share: board(savedRange) },
-			}),
-		],
-		init({ token: "tok", search }).model,
-		(model, message) => update(model, message, pageTimeZone).model,
-	).window
+/** The share page opened in a `pageTimeZone` page with `search`, its clock read at `nowMs`. */
+const windowOf = (search: ShareSearchValue, pageTimeZone: string, savedRange = "1h", nowMs = NOW) =>
+	resolveShareWindow({ ...entryModel, nowMs }, search, board(savedRange), pageTimeZone)
 
 describe("share link time zone", () => {
 	test("today from Los Angeles opened in Tokyo covers the Los Angeles day", () => {

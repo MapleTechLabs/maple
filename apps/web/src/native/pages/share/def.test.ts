@@ -1,7 +1,7 @@
 import { redactForShare } from "@maple/widgets/dashboard"
 import { Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
-import { SharedDashboard } from "./model"
+import { SharedDashboard } from "./def"
 
 const decode = Schema.decodeUnknownSync(SharedDashboard)
 
