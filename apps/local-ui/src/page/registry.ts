@@ -14,9 +14,9 @@ import {
 	NativeQueryPage,
 	NativeSessionsPage,
 	NativeSessionDetailPage,
+	NativeErrorsPage,
 } from "../native/pages"
 import type { PageViewInputs } from "./kit/inputs"
-import * as Errors from "./errors"
 import * as MetricDetail from "./metric-detail"
 import * as Metrics from "./metrics"
 import * as ServiceDetail from "./service-detail"
@@ -42,7 +42,6 @@ export const PageModel = Schema.Union([
 	Services.Model,
 	ServiceDetail.Model,
 	ServiceMap.Model,
-	Errors.Model,
 	PlaceholderPage,
 ])
 export type PageModel = typeof PageModel.Type
@@ -56,7 +55,6 @@ export const PageMessage = defineMessageUnion({
 	GotServicesMessage: { message: Services.Message },
 	GotServiceDetailMessage: { message: ServiceDetail.Message },
 	GotServiceMapMessage: { message: ServiceMap.Message },
-	GotErrorsMessage: { message: Errors.Message },
 })
 export type PageMessage = typeof PageMessage.Type
 
@@ -86,7 +84,6 @@ const toMetricDetail = (message: MetricDetail.Message) => PageMessage.GotMetricD
 const toServices = (message: Services.Message) => PageMessage.GotServicesMessage({ message })
 const toServiceDetail = (message: ServiceDetail.Message) => PageMessage.GotServiceDetailMessage({ message })
 const toServiceMap = (message: ServiceMap.Message) => PageMessage.GotServiceMapMessage({ message })
-const toErrors = (message: Errors.Message) => PageMessage.GotErrorsMessage({ message })
 
 export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 	AppRoute.match<PageReturn>(route, {
@@ -98,7 +95,7 @@ export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 		Services: () => lift(Services.init(context), toServices),
 		ServiceDetail: ({ serviceName }) => lift(ServiceDetail.init(context, serviceName), toServiceDetail),
 		ServiceMap: () => lift(ServiceMap.init(context), toServiceMap),
-		Errors: () => lift(Errors.init(context), toErrors),
+		Errors: () => lift(NativeErrorsPage.init("errors"), toNative),
 		Sessions: () => lift(NativeSessionsPage.init("sessions"), toNative),
 		SessionDetail: ({ sessionId }) => lift(NativeSessionDetailPage.init(sessionId), toNative),
 		Query: () => lift(NativeQueryPage.init("query"), toNative),
@@ -132,8 +129,6 @@ export const updatePage = (page: PageModel, message: PageMessage, context: PageC
 			page._tag === "ServiceMapPage"
 				? lift(ServiceMap.update(page, m, context), toServiceMap)
 				: unchanged,
-		GotErrorsMessage: ({ message: m }) =>
-			page._tag === "ErrorsPage" ? lift(Errors.update(page, m, context), toErrors) : unchanged,
 	})
 }
 
@@ -182,12 +177,6 @@ export const refreshPage = (page: PageModel, context: PageContext): PageReturn =
 			PageMessage.GotServiceMapMessage({ message: ServiceMap.Message.ClickedRefresh() }),
 			context,
 		)
-	if (page._tag === "ErrorsPage")
-		return updatePage(
-			page,
-			PageMessage.GotErrorsMessage({ message: Errors.Message.ClickedRefresh() }),
-			context,
-		)
 	return { model: page }
 }
 
@@ -203,7 +192,6 @@ export const locationChanged = (page: PageModel, context: PageContext): PageRetu
 	if (page._tag === "ServiceDetailPage")
 		return lift(ServiceDetail.locationChanged(page, context), toServiceDetail)
 	if (page._tag === "ServiceMapPage") return lift(ServiceMap.locationChanged(page, context), toServiceMap)
-	if (page._tag === "ErrorsPage") return lift(Errors.locationChanged(page, context), toErrors)
 	return { model: page }
 }
 
@@ -216,7 +204,6 @@ export const lanesOf = (page: PageModel): ReadonlyArray<Lane> => {
 	if (page._tag === "ServicesPage") return Services.lanes(page)
 	if (page._tag === "ServiceDetailPage") return ServiceDetail.lanes(page)
 	if (page._tag === "ServiceMapPage") return ServiceMap.lanes(page)
-	if (page._tag === "ErrorsPage") return Errors.lanes(page)
 	return []
 }
 
@@ -268,7 +255,5 @@ export const viewPage = <P>(
 		})
 	if (page._tag === "ServiceMapPage")
 		return h.submodel({ ...slot("page:service-map", toServiceMap), model: page, view: ServiceMap.view })
-	if (page._tag === "ErrorsPage")
-		return h.submodel({ ...slot("page:errors", toErrors), model: page, view: Errors.view })
 	return h.div([], [])
 }
