@@ -118,6 +118,9 @@ export const isSidebarOpenIn = (cookie: string): boolean =>
 
 /** Persisted shell UI state, read once before the first render. */
 export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* () {
+	const dismissedIos = yield* readPrefixed(IOS_PROMPT_STORAGE_PREFIX, (raw) =>
+		raw === "1" ? Option.some(true) : Option.none(),
+	)
 	return {
 		isSidebarOpen: isSidebarOpenIn(document.cookie),
 		isMobile: window.matchMedia(MOBILE_QUERY).matches,
@@ -138,11 +141,7 @@ export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* ()
 			Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(NavSurface))),
 		),
 		isQuotaApproachingDismissed: yield* readQuotaApproachingDismissed,
-		iosPromptDismissedUsers: Rec.keys(
-			yield* readPrefixed(IOS_PROMPT_STORAGE_PREFIX, (raw) =>
-				raw === "1" ? Option.some(true) : Option.none(),
-			),
-		),
+		iosPromptDismissedUsers: Rec.keys(dismissedIos),
 		platform: detectPlatform(),
 	}
 })

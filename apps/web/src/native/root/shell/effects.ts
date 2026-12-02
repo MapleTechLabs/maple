@@ -35,7 +35,8 @@ const leaveFor = (url: string) => Effect.sync(() => window.location.assign(url))
 /** The last hour's presence probe and every integration status, in one request. */
 export const loadInfraSurfaces = (orgId: string) =>
 	Effect.gen(function* () {
-		const window = lastHourWindow(yield* Clock.currentTimeMillis)
+		const nowMs = yield* Clock.currentTimeMillis
+		const window = lastHourWindow(nowMs)
 		const response = yield* (yield* MapleInternalApiClient).integrations.infraSurfaces({
 			payload: new InfraPresenceRequest({ startTime: window.startTime, endTime: window.endTime }),
 		})
