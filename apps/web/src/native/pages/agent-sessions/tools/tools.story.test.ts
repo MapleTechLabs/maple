@@ -8,6 +8,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { SelectionArgs } from "../../../queries/agent-tools"
 import { MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import { MountSparkline } from "@maple/views/kit/charts/Sparkline"
+import * as Chart from "@maple/views/charts/chart"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
 import { agentFixtureContext } from "../fixtures"
@@ -205,7 +206,7 @@ describe("agent tools view", () => {
 					refreshVersion: 0,
 					isReloading: false,
 					tableSort: { key: "calls", dir: "desc" },
-					chart: { tooltip: Option.none(), focus: Option.none() },
+					chart: Chart.init(),
 					percentileHighlight: 0,
 				},
 				{
