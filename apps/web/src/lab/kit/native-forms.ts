@@ -36,6 +36,7 @@ import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { Switch } from "@maple/views/kit/Switch"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Array as Arr, Option, Schema } from "effect"
+import { DEFAULT_THRESHOLD_COLOR } from "../../native/pages/dashboards/widget/update-edits"
 import { KitPage, KitRow, KitSection } from "./native-layout"
 
 const INPUT_SIZES = ["sm", "default", "lg"] as const
@@ -151,8 +152,10 @@ const Fields = (h: H) => {
 }
 
 const Choices = (h: H, model: Model) => [
-	KitRow(h, "checkbox", [
-		...Arr.map(
+	KitRow(
+		h,
+		"checkbox",
+		Arr.map(
 			[
 				["unchecked", "Unchecked", {}],
 				["checked", "Checked", {}],
@@ -171,7 +174,7 @@ const Choices = (h: H, model: Model) => [
 					text,
 				),
 		),
-	]),
+	),
 	KitRow(h, "radio group", [
 		RadioGroup(h, { label: "Percentile", className: "flex gap-4" }).children(
 			Arr.flatMap(RADIOS, (item) => [
@@ -191,8 +194,10 @@ const Choices = (h: H, model: Model) => [
 			]),
 		),
 	]),
-	KitRow(h, "switch", [
-		...Arr.map(
+	KitRow(
+		h,
+		"switch",
+		Arr.map(
 			[
 				["off", "Off", false],
 				["on", "On", false],
@@ -210,7 +215,7 @@ const Choices = (h: H, model: Model) => [
 					text,
 				),
 		),
-	]),
+	),
 ]
 
 const NativeSelects = (h: H) =>
@@ -244,7 +249,6 @@ const ColorPickers = (h: H, model: Model) =>
 			value: model.color,
 			label: "Threshold color",
 			onInput: (color) => Message.PickedColor({ color }),
-			presets: ["#e5484d", "#f5a524", "#30a46c", "#0090ff", "#8e4ec6"],
 		}),
 		h.span.class("font-mono text-xs text-muted-foreground").children(model.color),
 	])
@@ -322,7 +326,7 @@ export const KitForms = Html.component({ name: "KitFormsLab", model: Model, mess
 		percentile: "p95",
 		segment: "http",
 		regions: ["eu"],
-		color: "#f5a524",
+		color: DEFAULT_THRESHOLD_COLOR,
 		search: "",
 		plan: "Startup",
 	}),
