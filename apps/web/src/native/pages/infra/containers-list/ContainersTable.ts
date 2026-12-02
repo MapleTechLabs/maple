@@ -19,7 +19,7 @@ import {
 	ROW_LINK_CLASS,
 	SkeletonRows,
 } from "../../../kit/DataTable"
-import { AvgPeak } from "../../../kit/InfraCells"
+import { AvgPeakColumn, PeakMetersSkeleton, RowMetaSkeleton } from "../../../kit/InfraCells"
 import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { ContainerRow } from "../../../queries/infra"
@@ -64,13 +64,8 @@ export const ContainersTableLoading = <M>(h: Html.H<M>) =>
 		{ ariaLabel: "Containers" },
 		columns<M>(h, null),
 		SkeletonRows(h, 6, () => [
-			Column(h, { min: "64" }).children(
-				Skeleton(h, { className: "h-4 w-48" }),
-				Skeleton(h, { className: "mt-1.5 h-3 w-40" }),
-			),
-			h.div
-				.class("hidden w-44 space-y-1.5 md:block")
-				.children(Skeleton(h, { className: "h-2.5 w-44" }), Skeleton(h, { className: "h-2.5 w-44" })),
+			Column(h, { min: "64" }).children(Skeleton(h, { className: "h-4 w-48" }), RowMetaSkeleton(h)),
+			PeakMetersSkeleton(h),
 			SkeletonLine(h, { width: "32", visibleFrom: "lg" }),
 			SkeletonLine(h, { width: "32", visibleFrom: "lg" }),
 			Skeleton(h, { className: "h-3 w-24" }),
@@ -132,20 +127,16 @@ const ContainerLink = <M>(h: Html.H<M>, container: ContainerRow, inputs: Contain
 					{ label: "MEM", fraction: container.memoryPctPeak },
 				]),
 			),
-			h.div.class("hidden w-32 text-right lg:block").children(
-				AvgPeak(h, {
-					avg: container.cpuPct,
-					peak: container.cpuPctPeak,
-					format: formatWholePercent,
-				}),
-			),
-			h.div.class("hidden w-32 text-right lg:block").children(
-				AvgPeak(h, {
-					avg: container.memoryPct,
-					peak: container.memoryPctPeak,
-					format: formatWholePercent,
-				}),
-			),
+			AvgPeakColumn(h, {
+				avg: container.cpuPct,
+				peak: container.cpuPctPeak,
+				format: formatWholePercent,
+			}),
+			AvgPeakColumn(h, {
+				avg: container.memoryPct,
+				peak: container.memoryPctPeak,
+				format: formatWholePercent,
+			}),
 			h.div.class("w-24 text-right").children(
 				ListRelativeTime(h, {
 					value: container.lastSeen,

@@ -7,6 +7,7 @@
 import type { Html } from "@effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { ListFooter } from "@maple/views/kit/ListFooter"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { pageRangeLabel } from "../../page/infra/kit/offset-pager"
@@ -94,3 +95,15 @@ export const OffsetPager = <M>(h: Html.H<M>, options: OffsetPagerOptions<M>) => 
 		],
 	})
 }
+
+/** An `AvgPeak` in a list's right-aligned column, shown from `lg`. */
+export const AvgPeakColumn = <M>(h: Html.H<M>, options: AvgPeakOptions) =>
+	h.div.class("hidden w-32 text-right lg:block").children(AvgPeak(h, options))
+
+/** A fleet row's loading cells: the meta line under the name, and the two peak meters from `md`. */
+export const RowMetaSkeleton = <M>(h: Html.H<M>) => Skeleton(h, { className: "mt-1.5 h-3 w-40" })
+
+export const PeakMetersSkeleton = <M>(h: Html.H<M>) =>
+	h.div
+		.class("hidden w-44 space-y-1.5 md:block")
+		.children(Skeleton(h, { className: "h-2.5 w-44" }), Skeleton(h, { className: "h-2.5 w-44" }))

@@ -46,6 +46,54 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/infra-k8s-nodes",
+		title: "Infra Kubernetes nodes",
+		description:
+			"The Kubernetes nodes list (Effect UI) inside the real shell over fixture nodes: loaded, scoped to ended, searched, filtered, searched and scoped empty, filtered to none, the facets failing, a custom range, the setup empty state, loading and failing (`?item=`); `data=worst` lists long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-k8s-node",
+		title: "Infra Kubernetes node",
+		description:
+			"One Kubernetes node (Effect UI) inside the real shell: loaded, without kubelet or runtime, no data, the summary, pods or series failing, pods loading, a custom range and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-k8s-pods",
+		title: "Infra Kubernetes pods",
+		description:
+			"The Kubernetes pods list (Effect UI) inside the real shell over fixture pods: loaded, a pod peeked (and its reads failing), the first of many pages, filtered, searched, the Ended and an empty scope, filtered empty, nothing running, the summary or facets failing, a custom range, the setup empty state, loading and failing (`?item=`); `data=worst` lists long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-k8s-pod",
+		title: "Infra Kubernetes pod",
+		description:
+			"One Kubernetes pod (Effect UI) inside the real shell: loaded with a restarted container, without a namespace, quiet containers, restarts unreported or failing, no data, the summary or series failing, a custom range and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-k8s-workloads",
+		title: "Infra Kubernetes workloads",
+		description:
+			"The Kubernetes workloads list (Effect UI) inside the real shell over fixture workloads: loaded, StatefulSets and Jobs, scoped, searched, filtered, filtered empty or to none, the facets failing, an empty kind in a reporting cluster, the presence probe pending, the setup empty state, a custom range, loading and failing (`?item=`); `data=worst` lists long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-k8s-workload",
+		title: "Infra Kubernetes workload",
+		description:
+			"One Kubernetes workload (Effect UI) inside the real shell: a Deployment and a StatefulSet, without a namespace or CPU usage, no data, the summary, pods or series failing, pods loading, a custom range and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/infra-containers",
 		title: "Infra containers",
 		description:

@@ -24,7 +24,12 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../route"
 import type { DocsPage } from "../../page/kit/docs"
-import { type HostsView, pickTimeSearch, type TimeSearch } from "../../page/kit/view-tabs"
+import {
+	type HostsView,
+	type KubernetesView,
+	pickTimeSearch,
+	type TimeSearch,
+} from "../../page/kit/view-tabs"
 import { LinkTabStrip } from "./LinkTabStrip"
 import { ListToolbar, ToolbarCount } from "./ListToolbar"
 import { PageDocsLink } from "./SignalEmptyState"
@@ -232,6 +237,30 @@ export const HostsViewTabs = <M>(h: Html.H<M>, view: HostsView, search: TimeSear
 				id: "containers",
 				title: "Containers",
 				href: hrefOf(AppRoute.InfraContainers({ search: window })),
+			},
+		],
+		view,
+	)
+}
+
+/** The Kubernetes section's views, in tab order, each carrying the window. */
+export const KubernetesViewTabs = <M>(h: Html.H<M>, view: KubernetesView, search: TimeSearch) => {
+	const window = pickTimeSearch(search)
+	return ViewTabStrip(
+		h,
+		"Kubernetes views",
+		[
+			{ id: "pods", title: "Pods", href: hrefOf(AppRoute.InfraKubernetesPods({ search: window })) },
+			{
+				id: "workloads",
+				title: "Workloads",
+				href: hrefOf(AppRoute.InfraKubernetesWorkloads({ search: window })),
+			},
+			{ id: "nodes", title: "Nodes", href: hrefOf(AppRoute.InfraKubernetesNodes({ search: window })) },
+			{
+				id: "services",
+				title: "Services",
+				href: hrefOf(AppRoute.InfraKubernetesServices({ search: window })),
 			},
 		],
 		view,
