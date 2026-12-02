@@ -4,7 +4,7 @@ import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { Message, type Model } from "./chart"
-import { MeasureChartContainer } from "./chart-mounts"
+import { MeasureChartContainer } from "./foldkit/chart-mounts"
 import { pathsTooltip } from "./paths-tooltip"
 import {
 	labelOf,

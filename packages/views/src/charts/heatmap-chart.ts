@@ -5,7 +5,7 @@ import { Option, Array as Arr, Record as Rec } from "effect"
 import { Submodel } from "foldkit"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
 import type { Message, Model } from "./chart"
-import { MeasureChartContainer } from "./chart-mounts"
+import { MeasureChartContainer } from "./foldkit/chart-mounts"
 import { ChartSpec, ChartTooltip } from "./chart-spec"
 import { FOOTNOTE_BLOCK_H, solveHeatmapLayout } from "./heatmap-layout"
 import { heatmapLegend } from "./heatmap-legend"
@@ -20,7 +20,7 @@ import {
 	timeTooltipLabel,
 	truncateYLabel,
 } from "./heatmap-model"
-import { plotFrame } from "./plot-frame"
+import { plotFrame } from "./foldkit/plot-frame"
 import { sequentialColorScale } from "./sequential-colors"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { typography } from "../ui/typography"

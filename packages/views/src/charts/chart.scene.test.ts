@@ -17,7 +17,9 @@ import {
 import { modifyFields } from "foldkit/struct"
 import { describe, expect as expectValue, test } from "vitest"
 import * as Chart from "./chart"
-import { MeasureChartContainer, MountChart, PortalTooltipBody } from "./chart-mounts"
+import { PortalTooltipBody } from "./foldkit/chart-mounts"
+import { MountChart } from "./foldkit/chart-mounts"
+import { MeasureChartContainer } from "./foldkit/chart-mounts"
 import { CHART_SPEC_ATTRIBUTE, ChartTooltip, decodeChartSpec } from "./chart-spec"
 import * as PieChart from "./pie-chart"
 

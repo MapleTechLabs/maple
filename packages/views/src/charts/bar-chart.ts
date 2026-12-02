@@ -1,19 +1,9 @@
-import { cn } from "@maple/ui/lib/utils"
-import { Option, Array as Arr, Record as Rec } from "effect"
-import { Submodel } from "foldkit"
-import type { Attribute, Html } from "foldkit/html"
-import type { Message, Model } from "./chart"
-import { type ChartHostName, MeasureChartContainer } from "./chart-mounts"
-import {
-	hiddenChartKeys,
-	type SeriesMark,
-	type TimeseriesLegendInputs,
-	timeseriesLegend,
-} from "./timeseries-legend"
+import { Array as Arr, Record as Rec } from "effect"
+import type { Model } from "./chart"
+import { type ChartHostName } from "./chart-mounts"
+import { hiddenChartKeys, type SeriesMark, type TimeseriesLegendInputs } from "./timeseries-legend"
 import { bucketTimeseries, MAX_BAR_SERIES, OTHER_LABEL } from "./series/bucket-series"
-import { ChartSpec, ChartTooltip, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
-import { bucketTooltipBody } from "./bucket-tooltip"
-import { plotFrame } from "./plot-frame"
+import { ChartSpec, rowsCache, specCache, type TimeseriesAxisSpec } from "./chart-spec"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { type RateBasis, SERIES_FALLBACK_COLOR, seriesColorTokens, seriesDefinitionsOf } from "./timeseries"
 
@@ -122,34 +112,3 @@ export const barChartParts = (model: Model, inputs: BarChartInputs) => {
 	}
 	return { legend, spec }
 }
-
-export const view = /* @__PURE__ */ Submodel.defineView<Model, Message, BarChartInputs>(
-	(model, inputs, h) => {
-		const parts = barChartParts(model, inputs)
-		const tooltipBody = (portal: Attribute<Message>): Option.Option<Html> =>
-			Option.flatMap(model.tooltip, (tooltip) =>
-				ChartTooltip.match(tooltip, {
-					Bucket: (bucket) => Option.some(bucketTooltipBody(h, bucket, portal)),
-					PieSlice: () => Option.none(),
-					NumericBin: () => Option.none(),
-					CategoricalBin: () => Option.none(),
-					HeatmapSlot: () => Option.none(),
-				}),
-			)
-		return h.div(
-			[h.Class(cn("h-full w-full", inputs.className)), h.OnMount(MeasureChartContainer())],
-			[
-				plotFrame(h, {
-					chartId: inputs.chartId,
-					className: "h-full w-full",
-					ariaLabel: "Time series",
-					...(inputs.host === undefined ? undefined : { host: inputs.host }),
-					spec: parts.spec,
-					legend: timeseriesLegend(h, model, parts.legend),
-					legendPlacement: inputs.legend === "right" ? "right" : "bottom",
-					tooltipBody,
-				}),
-			],
-		)
-	},
-)

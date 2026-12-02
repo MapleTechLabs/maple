@@ -1,20 +1,16 @@
 import { cn } from "@maple/ui/lib/utils"
 import { Option } from "effect"
 import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-import type { Message } from "./chart"
-import { CHART_LABEL_ATTRIBUTE, CHART_SPEC_ATTRIBUTE, type ChartSpec, encodeChartSpec } from "./chart-spec"
-import {
-	type ChartHostName,
-	type ChartRenderer,
-	MountChart,
-	PLOT_BOX_ATTRIBUTE,
-	PortalTooltipBody,
-} from "./chart-mounts"
+import type { Message } from "../chart"
+import { CHART_LABEL_ATTRIBUTE, CHART_SPEC_ATTRIBUTE, type ChartSpec, encodeChartSpec } from "../chart-spec"
+import { type ChartHostName, type ChartRenderer, PLOT_BOX_ATTRIBUTE } from "../chart-mounts"
+import { PortalTooltipBody } from "./chart-mounts"
+import { MountChart } from "./chart-mounts"
 // The tooltip shell theming, imported here because every chart goes through the frame.
-import "./plot/plot-tooltip.css"
-import { layer } from "../ui/layer"
-import { fillRegion } from "../ui/scroll-region"
-import { hstack } from "../ui/stack"
+import "../plot/plot-tooltip.css"
+import { layer } from "../../ui/layer"
+import { fillRegion } from "../../ui/scroll-region"
+import { hstack } from "../../ui/stack"
 
 // `PlotFrame`. The markup and class composition are the React component's; the chart itself
 // is mounted by `MountChart`.

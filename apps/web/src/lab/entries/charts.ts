@@ -18,6 +18,8 @@ import { ChartRuntime, ChartRuntimeMessage, isChartRuntimeReady } from "@maple/v
 import { LoadChartRuntime } from "@maple/views/charts/foldkit/chart-runtime"
 import * as AreaChart from "@maple/views/charts/area-chart"
 import * as BarChart from "@maple/views/charts/bar-chart"
+import * as FoldkitAreaChart from "@maple/views/charts/foldkit/area-chart"
+import * as FoldkitBarChart from "@maple/views/charts/foldkit/bar-chart"
 import * as HeatmapChart from "@maple/views/charts/heatmap-chart"
 import * as HistogramChart from "@maple/views/charts/histogram-chart"
 import * as PieChart from "@maple/views/charts/pie-chart"
@@ -279,11 +281,11 @@ const chartNode = (
 			className: PRODUCTION_CHART_CLASS,
 		}
 		return timeseries.kind === "bar"
-			? [h.submodel({ ...common, view: BarChart.view, viewInputs: { ...base, stacked: true } })]
+			? [h.submodel({ ...common, view: FoldkitBarChart.view, viewInputs: { ...base, stacked: true } })]
 			: [
 					h.submodel({
 						...common,
-						view: AreaChart.view,
+						view: FoldkitAreaChart.view,
 						viewInputs: { ...base, mark: timeseries.kind },
 					}),
 				]

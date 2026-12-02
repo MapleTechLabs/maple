@@ -3,8 +3,8 @@ import { Submodel } from "foldkit"
 import type { Html } from "foldkit/html"
 import type { Message, Model } from "./chart"
 import type { ChartSpec } from "./chart-spec"
-import { bucketTooltipBody } from "./bucket-tooltip"
-import { plotFrame } from "./plot-frame"
+import { bucketTooltipBody } from "./foldkit/bucket-tooltip"
+import { plotFrame } from "./foldkit/plot-frame"
 
 // The plot frame of the throughput, error rate and latency charts, with the bucket tooltip.
 // Embed it with `h.submodel`; the definition is built in the Mount.
