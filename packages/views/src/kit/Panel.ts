@@ -40,11 +40,11 @@ export type PanelOptions = Readonly<{
 	joined?: "top" | "bottom" | undefined
 	/** Edge to edge on the media backdrop, for a figure taken fullscreen. */
 	bleed?: boolean | undefined
-	/** The panel's own type: mono (a chart figure), or small and muted (a raw payload in a `pre`). */
-	text?: "mono" | "xs-muted" | undefined
+	/** The panel's own type: mono (a chart figure), small (a list row), or small and muted (a raw payload in a `pre`). */
+	text?: "mono" | "xs" | "xs-muted" | undefined
 }>
 
-const TEXT_STYLES = { mono: "font-mono", "xs-muted": "text-xs text-muted-foreground" } as const
+const TEXT_STYLES = { mono: "font-mono", xs: "text-xs", "xs-muted": "text-xs text-muted-foreground" } as const
 
 const JOINED_STYLES = { top: "rounded-t-none border-t-0", bottom: "rounded-b-none shadow-none" } as const
 

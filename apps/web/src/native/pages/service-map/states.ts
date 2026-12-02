@@ -97,7 +97,7 @@ export const DB_SUMMARY = new ServiceDbQuerySummaryResponse({
 
 /** How the fixture answers one state's reads; `pending` leaves that read unanswered. */
 export type MapAnswers = Readonly<{
-	search?: ServiceMapSearch
+	search?: typeof ServiceMapSearch.Type
 	facets?: ReadonlyArray<string> | "failed" | "pending"
 	bundle?: Bundle | "failed" | "pending"
 	presence?: SignalPresences
