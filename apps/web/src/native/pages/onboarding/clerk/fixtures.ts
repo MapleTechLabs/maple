@@ -1,10 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Clerk-mode `/sign-in` over a fake probe, for the lab: on a "preview" every access key is refused. */
+/** The Clerk screens over fake requests, for the lab. */
 import { Component } from "@effect/ui"
 import { Effect } from "effect"
+import { CreateOrganization, SwitchOrganization } from "../../../kit/org-switcher-messages"
 import { LeaveForUrl } from "../workspace"
 import { ClerkSignInPageNoDeps } from "./ClerkSignInPage"
+import { WrongRegionPageNoDeps } from "./WrongRegionPage"
 import { CheckPreviewSignIn, ClerkSignInMessage, RequestPreviewTicket } from "./messages"
 
 export const clerkSignInFixturePage = (isPreview: boolean) =>
@@ -21,3 +23,12 @@ export const clerkSignInFixturePage = (isPreview: boolean) =>
 			LeaveForUrl.toLayer(() => Effect.void),
 		]),
 	)
+
+/** The wrong-region notice for the lab: a switch, a create and a leave all stay put. */
+export const wrongRegionFixturePage = WrongRegionPageNoDeps.pipe(
+	Component.provide([
+		LeaveForUrl.toLayer(() => Effect.void),
+		SwitchOrganization.toLayer(() => Effect.never),
+		CreateOrganization.toLayer(() => Effect.never),
+	]),
+)

@@ -10,7 +10,7 @@ import { CREATE_VALUE, ORG_PREFIX } from "../../shell/clerk-org-switcher"
 import { currentRegion } from "../../platform/region"
 import { ORGS } from "./org-switcher-fixtures"
 import { CreateOrganization, OrgSwitcherMessage, SwitchOrganization } from "./org-switcher-messages"
-import { OrgSwitcherNoDeps, type OrgSwitcherProps } from "./OrgSwitcher"
+import { OrgSwitcherLayout, OrgSwitcherNoDeps, type OrgSwitcherProps } from "./OrgSwitcher"
 
 const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -143,6 +143,27 @@ describe("org switcher", () => {
 							CreateOrganization,
 							OrgSwitcherMessage.FailedCreateOrganization({ message: "Down" }),
 						)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("in the wrong-region layout it offers Open in the org's region beside Switch organization", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(OrgSwitcherNoDeps, {
+						...PROPS,
+						layout: OrgSwitcherLayout.RegionActions({
+							openHref: "https://app.eu.maple.dev/traces",
+							openLabel: "Open in EU",
+						}),
+					})
+					s.expect(HtmlLocator.role("link", { name: "Open in EU" }))
+						.toHaveAttribute("href", "https://app.eu.maple.dev/traces")
+						.expect(HtmlLocator.role("button", { name: "Switch organization" }))
+						.toHaveAttribute("aria-haspopup", "menu")
+						.expect(HtmlLocator.role("button", { name: "Switch" }))
+						.toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

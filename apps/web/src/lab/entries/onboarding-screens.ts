@@ -6,7 +6,7 @@ import { unsubscribeFixturePage } from "../../native/pages/onboarding/unsubscrib
 import { ORGS } from "../../native/kit/org-switcher-fixtures"
 import { currentRegion } from "../../platform/region"
 import { ClerkCardPage } from "../../native/pages/onboarding/clerk/ClerkCard"
-import { clerkSignInFixturePage } from "../../native/pages/onboarding/clerk/fixtures"
+import { clerkSignInFixturePage, wrongRegionFixturePage } from "../../native/pages/onboarding/clerk/fixtures"
 import { cliLoginFixturePage } from "../../native/pages/onboarding/cli-login/fixtures"
 import { mcpAuthorizeFixturePage } from "../../native/pages/onboarding/mcp-authorize/fixtures"
 import { Workspace } from "../../native/pages/onboarding/workspace"
@@ -84,6 +84,15 @@ const pages = {
 	"clerk-sign-up": nativeLabPage("clerk-sign-up", ClerkCardPage, {
 		component: "SignUp",
 		target: "/quick-start",
+	}),
+	"wrong-region": nativeLabPage("wrong-region", wrongRegionFixturePage, {
+		region: currentRegion === "us" ? "eu" : "us",
+		href: "/traces",
+		leaveTarget: null,
+		orgName: ORGS[1].name,
+		memberships: ORGS,
+		activeOrgId: ORGS[1].id,
+		regionUrl: "https://app.example.test",
 	}),
 	"mcp-incomplete": nativeLabPage("mcp-incomplete", mcpAuthorizeFixturePage("loading", false), {
 		workspace: SELF_HOSTED,

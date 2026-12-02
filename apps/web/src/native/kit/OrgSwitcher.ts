@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
+import { Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { parseMapleRegion } from "@maple/domain/organization-regions"
-import { Button } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
 import {
 	DialogDescription,
@@ -14,7 +14,7 @@ import {
 	DialogTitle,
 } from "@maple/views/kit/DialogView"
 import { Menu } from "@maple/views/kit/Menu"
-import { MenuView } from "@maple/views/kit/MenuView"
+import { type MenuTriggerRender, MenuView } from "@maple/views/kit/MenuView"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -37,6 +37,13 @@ import {
 // (`setActive`, then a reload or the org's region); a new org is created, then switched to.
 // The sidebar's namespace submenu stays with the shell's port.
 
+export const OrgSwitcherLayout = UiSchema.TaggedEnum({
+	WorkspaceCard: {},
+	/** "Open in <region>" (`openHref`, absent when that region has no app URL) beside "Switch organization". */
+	RegionActions: { openHref: Schema.NullOr(Schema.String), openLabel: Schema.String },
+})
+export type OrgSwitcherLayout = typeof OrgSwitcherLayout.Type
+
 export const OrgSwitcherProps = Schema.Struct({
 	/** The menu's id; the create dialog is `<id>-create`. */
 	id: Schema.String,
@@ -44,6 +51,8 @@ export const OrgSwitcherProps = Schema.Struct({
 	activeOrgId: Schema.NullOr(Schema.String),
 	/** The card's name: the active org's, or "Current workspace". */
 	name: Schema.String,
+	/** Where the trigger sits: the workspace card (default), or the wrong-region notice's actions. */
+	layout: Schema.optional(OrgSwitcherLayout),
 	/** Starts with the menu open (a lab state). */
 	initialMenuOpen: Schema.optional(Schema.Boolean),
 	/** Starts with the create dialog open (a lab state). */
@@ -86,13 +95,48 @@ const CreateDialog = (h: H, dialogId: string, model: OrgSwitcherModel) =>
 		},
 	})
 
-/** The card, its "Switch" trigger and menu, and the create dialog beside the trigger. */
-export const OrgSwitcherView = (h: H, props: OrgSwitcherProps, model: OrgSwitcherModel) =>
-	Menu(h, {
+type Trigger = MenuTriggerRender<OrgSwitcherMessage>
+
+/** The workspace card: the name under "Workspace" and the "Switch" trigger, with the dialog after it. */
+const WorkspaceCardLayout = (h: H, props: OrgSwitcherProps, model: OrgSwitcherModel, render: Trigger) =>
+	HStack(h, {
+		gap: "3",
+		align: "center",
+		justify: "between",
+		className: "border border-border bg-surface-sunken px-3 py-2",
+	}).children(
+		h.div
+			.class("min-w-0")
+			.children(
+				Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Workspace"),
+				Typography(h, { size: "sm", weight: "medium", truncate: true, as: "p" }).children(props.name),
+			),
+		...render.withTrigger(render.trigger(Button(h, { variant: "outline", size: "sm" }, ["Switch"]))),
+		CreateDialog(h, `${props.id}-create`, model),
+	)
+
+/** The wrong-region notice's row: "Open in <region>", then "Switch organization" and the dialog. */
+const RegionActionsLayout = (
+	h: H,
+	props: OrgSwitcherProps,
+	model: OrgSwitcherModel,
+	render: Trigger,
+	layout: Extract<OrgSwitcherLayout, { _tag: "RegionActions" }>,
+) =>
+	HStack(h, { gap: "2", align: "center", wrap: true, className: "mt-6" }).children(
+		layout.openHref !== null && LinkButton(h, { href: layout.openHref }, [layout.openLabel]),
+		...render.withTrigger(render.trigger(Button(h, { variant: "outline" }, ["Switch organization"]))),
+		CreateDialog(h, `${props.id}-create`, model),
+	)
+
+/** The trigger in its layout, its menu, and the create dialog beside the trigger. */
+export const OrgSwitcherView = (h: H, props: OrgSwitcherProps, model: OrgSwitcherModel) => {
+	const layout = props.layout ?? OrgSwitcherLayout.WorkspaceCard()
+	return Menu(h, {
 		props: {
 			id: props.id,
 			side: "bottom",
-			align: "end",
+			align: layout._tag === "WorkspaceCard" ? "end" : "start",
 			sideOffset: 4,
 			initialOpen: props.initialMenuOpen,
 		},
@@ -104,29 +148,13 @@ export const OrgSwitcherView = (h: H, props: OrgSwitcherProps, model: OrgSwitche
 			MenuView(h, menu, {
 				entries: switcherEntries(h, props.memberships, props.activeOrgId),
 				className: "min-w-56",
-				toView: ({ trigger, withTrigger }) =>
-					HStack(h, {
-						gap: "3",
-						align: "center",
-						justify: "between",
-						className: "border border-border bg-surface-sunken px-3 py-2",
-					}).children(
-						h.div
-							.class("min-w-0")
-							.children(
-								Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Workspace"),
-								Typography(h, {
-									size: "sm",
-									weight: "medium",
-									truncate: true,
-									as: "p",
-								}).children(props.name),
-							),
-						...withTrigger(trigger(Button(h, { variant: "outline", size: "sm" }, ["Switch"]))),
-						CreateDialog(h, `${props.id}-create`, model),
-					),
+				toView: (render) =>
+					layout._tag === "WorkspaceCard"
+						? WorkspaceCardLayout(h, props, model, render)
+						: RegionActionsLayout(h, props, model, render, layout),
 			}),
 	})
+}
 
 const closedCreate = { isCreateOpen: false, name: "", region: currentRegion, errorMessage: null }
 
