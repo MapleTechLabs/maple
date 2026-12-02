@@ -129,7 +129,7 @@ export const DISCONNECTS: ReadonlyMap<string, DisconnectSpec> = new Map<string, 
 ])
 
 /** The disconnect; answers the `DISCONNECTS` key its toast and refreshes come from. */
-const mutation = (integration: string) =>
+export const disconnectMutation = (integration: string) =>
 	Effect.gen(function* () {
 		const internal = yield* MapleInternalApiClient
 		const v2 = yield* MapleApiV2Client
@@ -172,7 +172,7 @@ export const Disconnect = Command.define("DisconnectIntegration", {
 	args: { integration: Schema.String },
 	messages: [Message.CompletedDisconnect],
 	execute: ({ integration }) =>
-		mutation(integration).pipe(
+		disconnectMutation(integration).pipe(
 			Effect.match({
 				onFailure: (error) =>
 					Message.CompletedDisconnect({ integration, failure: toLoadFailure(error) }),

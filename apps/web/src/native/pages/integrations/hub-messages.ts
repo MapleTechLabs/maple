@@ -6,6 +6,9 @@ import { Command, UiSchema } from "@effect/ui"
 import { Array as Arr, Effect, Schema } from "effect"
 import { HubFilter } from "../../../page/integrations/catalog"
 import { StatusName } from "../../../page/integrations/message"
+import { ConnectProvider } from "../../../page/integrations/connect"
+import { OAuthReturnOutcome } from "../../../page/integrations/oauth-return"
+import { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	AwsStatus,
 	ChatConnectors,
@@ -38,6 +41,38 @@ export const IntegrationsHubMessage = UiSchema.TaggedEnum({
 	/** The hub's one Try again: re-reads every status that failed. */
 	ClickedRetryFailedStatuses: {},
 	ClosedRailSheet: {},
+	// The detail view (`?integration=`): the OAuth connect flow, the shared disconnect and the card's asks.
+	/** The header or card Connect: a new popup attempt for the page's provider. */
+	ClickedConnect: {},
+	SucceededStartConnect: { attempt: Schema.Number },
+	FailedStartConnect: { attempt: Schema.Number, title: Schema.String, description: Schema.String },
+	/** The authorize URL arrived but the popup was gone and could not be reopened. */
+	BlockedConnectPopup: { attempt: Schema.Number },
+	/** Every 3 s while a polling provider's popup is out. */
+	PolledConnect: { attempt: Schema.Number },
+	ClosedConnectPopup: { attempt: Schema.Number },
+	EndedConnectGrace: { attempt: Schema.Number },
+	/** The callback page's `postMessage` (`maple:integration:<provider>`). */
+	ReceivedConnectMessage: {
+		provider: ConnectProvider,
+		status: Schema.String,
+		message: Schema.NullOr(Schema.String),
+	},
+	/** Another tab finished a return whose popup lost its opener. */
+	ReceivedConnectRelay: { provider: ConnectProvider, status: Schema.String, message: Schema.String },
+	/** The provider return this page was opened with, finished (`null`: there was none). */
+	CompletedOAuthReturn: { outcome: Schema.NullOr(OAuthReturnOutcome) },
+	ClickedDisconnect: {},
+	ClosedDisconnect: {},
+	ConfirmedDisconnect: {},
+	CompletedDisconnect: { integration: Schema.String, failure: Schema.NullOr(LoadFailure) },
+	/** A card's Try again on its status read. */
+	ClickedRetryStatus: { name: StatusName },
+	RequestedToast: {
+		type: Schema.Literals(["success", "error", "warning"]),
+		title: Schema.String,
+		description: Schema.String,
+	},
 })
 export type IntegrationsHubMessage = typeof IntegrationsHubMessage.Type
 
