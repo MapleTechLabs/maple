@@ -10,7 +10,16 @@ import { makeSessionPage } from "./SessionPage"
 import { SESSION_ID, SESSION_STATES } from "./states"
 
 /** The states this port holds so far; the rest follow with their views. */
-const HELD = new Set(["loading", "failed", "too-large", "not-found", "not-found-windowed"])
+const HELD = new Set([
+	"loading",
+	"failed",
+	"too-large",
+	"not-found",
+	"not-found-windowed",
+	"overview",
+	"overview-clean",
+	"overview-capture-off",
+])
 
 describe("agent session parity", () => {
 	it.each(Arr.filter(SESSION_STATES, ([name]) => HELD.has(name)))("draws %s", async (name, answers) => {
