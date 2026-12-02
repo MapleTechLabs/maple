@@ -25,7 +25,7 @@ import { Array as Arr } from "effect"
 import { providerBrand } from "../../../../page/kit/providers"
 import { AppRoute, hrefOf } from "../../../../route"
 import { AccountChoiceRow, IntegrationNotice } from "../../../kit/ConnectFlowParts"
-import { FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
+import { FeatureList, FeaturePanel, type FeatureRow } from "../../../kit/FeatureList"
 import { IntegrationIconPlate } from "../../../kit/IntegrationEmpty"
 import { SwitchRow } from "../../../kit/SwitchRow"
 import { manageLockOf, type ProviderCardProps } from "../detail/provider-card"
@@ -67,17 +67,18 @@ const needsApprovalNote = (h: H, login: string) =>
 		`Maple could not confirm you are an owner of ${login}: GitHub did not share organization roles with the Maple app. An owner of ${login} can approve the app's pending permission request (organization Settings > GitHub Apps > Review request), then connect again.`,
 	)
 
-const InstallationPicker = (
+/** The picker's parts: the card holds them in a column, the connect flow's step card directly. */
+export const installationPickerParts = (
 	h: H,
 	props: Props,
 	selection: GithubInstallationSelection,
-	status: GithubIntegrationStatus,
+	status: GithubIntegrationStatus | null,
 ) => {
 	const selecting = pickerOf(props).selecting
-	const current = status.accountLogin
+	const current = status?.accountLogin ?? null
 	const replacesCurrent =
 		current !== null && Arr.some(selection.installations, (choice) => choice.accountLogin !== current)
-	return VStack(h, { gap: "3" }).children(
+	return [
 		muted(
 			h,
 			selection.installations.length > 0
@@ -87,7 +88,7 @@ const InstallationPicker = (
 		replacesCurrent &&
 			muted(
 				h,
-				status.connected
+				status?.connected === true
 					? `This Maple organization is connected to ${current}. Choosing a different account replaces it and removes ${current}'s synced repositories and commit history from Maple.`
 					: `This Maple organization was connected to ${current} before it lost access. Choosing a different account replaces it and removes ${current}'s synced repositories and commit history from Maple.`,
 			),
@@ -125,8 +126,15 @@ const InstallationPicker = (
 			{ variant: "outline", className: "w-fit", isDisabled: props.isStarting || selecting !== null },
 			[Icon(h, "GithubIcon"), "Install on another GitHub account"],
 		).on("click", Msg.ClickedInstallApp()),
-	)
+	]
 }
+
+const InstallationPicker = (
+	h: H,
+	props: Props,
+	selection: GithubInstallationSelection,
+	status: GithubIntegrationStatus,
+) => VStack(h, { gap: "3" }).children(...installationPickerParts(h, props, selection, status))
 
 /** What the audit log collects, one switch per category, nested under its row on the card. */
 const AuditCategoryList = (
@@ -157,8 +165,17 @@ const AuditCategoryList = (
 		),
 	)
 
-/** CI traces and the audit log switch here; PR review is per repository, so its row links there. */
-const Features = (h: H, props: Props, model: GithubCardModel, status: GithubIntegrationStatus) => {
+/**
+ * CI traces and the audit log switch here; PR review is per repository, so its row links there. A
+ * titled panel on the card, a plain list in the connect flow's Choose data step.
+ */
+export const Features = (
+	h: H,
+	props: Props,
+	model: GithubCardModel,
+	status: GithubIntegrationStatus,
+	place: "card" | "flow" = "card",
+) => {
 	// Each position's id is pinned, so a reorder of the catalog fails to compile.
 	const [ciTraces, auditLog, prReview]: readonly [
 		IntegrationFeatureSpec<"ciTraces">,
@@ -184,10 +201,14 @@ const Features = (h: H, props: Props, model: GithubCardModel, status: GithubInte
 			isChecked: auditLogOn,
 			isDisabled: model.isSavingAuditLog,
 			onToggle: Msg.ToggledAuditLog(),
-			...(auditLogOn && {
-				note: { _tag: "Info", text: `${collected} of ${GITHUB_AUDIT_CATEGORIES.length} categories` },
-				children: [AuditCategoryList(h, model, status, lockReason)],
-			}),
+			...(place === "card" &&
+				auditLogOn && {
+					note: {
+						_tag: "Info",
+						text: `${collected} of ${GITHUB_AUDIT_CATEGORIES.length} categories`,
+					},
+					children: [AuditCategoryList(h, model, status, lockReason)],
+				}),
 		},
 		{
 			spec: prReview,
@@ -198,7 +219,9 @@ const Features = (h: H, props: Props, model: GithubCardModel, status: GithubInte
 			},
 		},
 	]
-	return FeaturePanel(h, { idPrefix: "github", title: "What Maple does", rows, error: null, lockReason })
+	return place === "card"
+		? FeaturePanel(h, { idPrefix: "github", title: "What Maple does", rows, error: null, lockReason })
+		: FeatureList(h, { idPrefix: "github", rows, lockReason })
 }
 
 const Connected = (h: H, props: Props, model: GithubCardModel, status: GithubIntegrationStatus) => {
@@ -279,7 +302,7 @@ const NotConnected = (h: H) =>
 		),
 	})
 
-const Deactivated = (h: H, props: Props, status: GithubIntegrationStatus) => {
+export const Deactivated = (h: H, props: Props, status: GithubIntegrationStatus) => {
 	const suspended = status.state === "suspended"
 	const account =
 		status.accountLogin !== null && status.accountLogin !== ""

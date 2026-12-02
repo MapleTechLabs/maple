@@ -25,6 +25,8 @@ import { RetryStatuses } from "../hub-messages"
 import { keyedOf } from "../statuses"
 import { RailwayCardMessage as Msg, RailwayCardModel, initRailwayCard } from "./railway-model"
 import { railwayCardView } from "./railway-view"
+import { RailwayFlowView, railwayFlowSpec } from "./railway-flow"
+import { reportFlow } from "../../sources/connect/flow"
 
 export { RailwayCardMessage } from "./railway-model"
 
@@ -158,6 +160,7 @@ const update: Impl["update"] = {
 	ClosedDisconnect: ($) => $.emit(ProviderCardEvents.ClosedDisconnect()),
 	ConfirmedDisconnect: ($) => $.emit(ProviderCardEvents.ConfirmedDisconnect()),
 	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "railway" })),
+	ReportedFlow: ($, { spec }) => $.emit(ProviderCardEvents.ReportedFlow({ spec })),
 }
 
 /** Environments wait for a first sync on a healthy connection: re-read every 15 s until none do. */
@@ -168,6 +171,10 @@ export const railwayCardImpl: Impl = {
 	init: ($) => $.set(initRailwayCard()),
 	update,
 	subscriptions: ($) => [
+		reportFlow(
+			$.props.flow === undefined ? null : railwayFlowSpec(statusOf($.queries), $.model),
+			(spec) => Msg.ReportedFlow({ spec }),
+		),
 		Subscription.make("railway-settle", isSettling(statusOf($.queries)), (active) =>
 			active
 				? Stream.tick("15 seconds").pipe(
@@ -177,7 +184,16 @@ export const railwayCardImpl: Impl = {
 				: Stream.empty,
 		),
 	],
-	view: (h, model) => railwayCardView(h, h.props, model, keyedOf(h.queries.status)),
+	view: (h, model) =>
+		h.props.flow === undefined
+			? railwayCardView(h, h.props, model, keyedOf(h.queries.status))
+			: RailwayFlowView(h, {
+					stage: h.props.flow.stage,
+					model,
+					status: statusOf(h.queries),
+					nowMs: h.props.nowMs,
+					timeZone: h.props.timeZone,
+				}),
 }
 
 export const RailwayCard = RailwayCardDef.make(railwayCardImpl)

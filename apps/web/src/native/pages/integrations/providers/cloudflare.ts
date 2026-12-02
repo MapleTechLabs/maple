@@ -37,6 +37,8 @@ import {
 	SaveCloudflareZones,
 } from "./cloudflare-model"
 import { cloudflareCardView } from "./cloudflare-view"
+import { CloudflareFlowView, cloudflareFlowSpec } from "./cloudflare-flow"
+import { reportFlow } from "../../sources/connect/flow"
 
 export { CloudflareCardMessage } from "./cloudflare-model"
 
@@ -237,6 +239,7 @@ const update: Impl["update"] = {
 	ClosedDisconnect: ($) => $.emit(ProviderCardEvents.ClosedDisconnect()),
 	ConfirmedDisconnect: ($) => $.emit(ProviderCardEvents.ConfirmedDisconnect()),
 	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "cloudflare" })),
+	ReportedFlow: ($, { spec }) => $.emit(ProviderCardEvents.ReportedFlow({ spec })),
 }
 
 /** A fresh connection still discovering or collecting: its status and usage are re-read. */
@@ -255,6 +258,14 @@ export const settleTicks: Stream.Stream<Msg> = Stream.tick("30 seconds").pipe(
 const once = <A>(key: A, isActive: (key: A) => boolean, message: (key: A) => Msg) =>
 	isActive(key) ? Stream.make(message(key)) : Stream.empty
 
+const flowInputsOf = (props: ProviderCardProps, model: CloudflareCardModel, queries: Queries) => ({
+	props,
+	model,
+	status: statusOf(queries),
+	usage: usageOf(queries),
+	nowMs: nowOf(model, props),
+})
+
 export const cloudflareCardImpl: Impl = {
 	init: ($) =>
 		$.set(
@@ -268,6 +279,12 @@ export const cloudflareCardImpl: Impl = {
 	subscriptions: ($) => {
 		const status = statusOf($.queries)
 		return [
+			reportFlow(
+				$.props.flow === undefined
+					? null
+					: cloudflareFlowSpec(flowInputsOf($.props, $.model, $.queries)),
+				(spec) => Msg.ReportedFlow({ spec }),
+			),
 			Subscription.make(
 				"cloudflare-settling",
 				isSettling($.queries, nowOf($.model, $.props)),
@@ -307,14 +324,16 @@ export const cloudflareCardImpl: Impl = {
 		]
 	},
 	view: (h, model) =>
-		cloudflareCardView(h, {
-			props: h.props,
-			model,
-			nowMs: nowOf(model, h.props),
-			status: keyedOf(h.queries.status),
-			usage: keyedOf(h.queries.usage),
-			hasCharts: AsyncResult.isSuccess(h.queries.chartRuntime),
-		}),
+		h.props.flow !== undefined
+			? CloudflareFlowView(h, h.props.flow.stage, flowInputsOf(h.props, model, h.queries))
+			: cloudflareCardView(h, {
+					props: h.props,
+					model,
+					nowMs: nowOf(model, h.props),
+					status: keyedOf(h.queries.status),
+					usage: keyedOf(h.queries.usage),
+					hasCharts: AsyncResult.isSuccess(h.queries.chartRuntime),
+				}),
 }
 
 export const CloudflareCard = CloudflareCardDef.make(cloudflareCardImpl)

@@ -168,6 +168,7 @@ export const sourceConnectionImpl: Impl = {
 				ConfirmedDisconnect: () => $,
 				ClickedRetryStatus: () => $,
 				RequestedToast: () => $,
+				ReportedFlow: () => $,
 			}),
 	},
 	subscriptions: ($) =>
