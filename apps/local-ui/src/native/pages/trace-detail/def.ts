@@ -9,6 +9,8 @@ import { Command, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { SpanId, TraceId } from "@maple/domain"
 import { LoadFailure } from "@maple/views/data/load-failure"
+import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
+import { logQueriesLayer } from "@maple/views/logs/queries"
 import { RELOAD_SPIN } from "@maple/views/data/timing"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import { TraceData } from "@maple/views/traces/trace-data"
@@ -181,6 +183,8 @@ export const localTraceDetailDataLayers = [
 	ReadLocalTrace.layer,
 	RefreshTraceDetail.layer,
 	ReadSpanLog.layer,
+	SpanQueriesLayer,
+	logQueriesLayer,
 ] as const
 
 /** The hash as the sheet keys its opening: the sheet closes once the hash moves on. */

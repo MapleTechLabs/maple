@@ -20,10 +20,10 @@ import {
 	NativeServicesPage,
 	NativeServiceDetailPage,
 	NativeTracesPage,
+	NativeTraceDetailPage,
 } from "../native/pages"
 import type { PageViewInputs } from "./kit/inputs"
 import * as ServiceMap from "./service-map"
-import * as TraceDetail from "./trace-detail"
 
 // Every page: its Model in the root, its Messages lifted, one entry per route.
 
@@ -33,16 +33,10 @@ export type PlaceholderPage = typeof PlaceholderPage.Type
 
 export const placeholder = (route: string): PlaceholderPage => ({ _tag: "PlaceholderPage", route })
 
-export const PageModel = Schema.Union([
-	TraceDetail.Model,
-	NativeIslandModel,
-	ServiceMap.Model,
-	PlaceholderPage,
-])
+export const PageModel = Schema.Union([NativeIslandModel, ServiceMap.Model, PlaceholderPage])
 export type PageModel = typeof PageModel.Type
 
 export const PageMessage = defineMessageUnion({
-	GotTraceDetailMessage: { message: TraceDetail.Message },
 	GotNativeMessage: { message: NativeIslandMessage },
 	GotServiceMapMessage: { message: ServiceMap.Message },
 })
@@ -66,14 +60,13 @@ const lift = <M>(
 	...(result.outMessage !== undefined && { outMessage: result.outMessage }),
 })
 
-const toTraceDetail = (message: TraceDetail.Message) => PageMessage.GotTraceDetailMessage({ message })
 const toNative = (message: NativeIslandMessage) => PageMessage.GotNativeMessage({ message })
 const toServiceMap = (message: ServiceMap.Message) => PageMessage.GotServiceMapMessage({ message })
 
 export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 	AppRoute.match<PageReturn>(route, {
 		Traces: () => lift(NativeTracesPage.init("traces"), toNative),
-		TraceDetail: ({ traceId }) => lift(TraceDetail.init(context, traceId), toTraceDetail),
+		TraceDetail: ({ traceId }) => lift(NativeTraceDetailPage.init(traceId), toNative),
 		Logs: () => lift(NativeLogsPage.init("logs"), toNative),
 		Metrics: () => lift(NativeMetricsPage.init("metrics"), toNative),
 		MetricDetail: ({ metricName }) => lift(NativeMetricDetailPage.init(metricName), toNative),
@@ -90,10 +83,6 @@ export const initPage = (route: AppRoute, context: PageContext): PageReturn =>
 export const updatePage = (page: PageModel, message: PageMessage, context: PageContext): PageReturn => {
 	const unchanged: PageReturn = { model: page }
 	return PageMessage.match<PageReturn>(message, {
-		GotTraceDetailMessage: ({ message: m }) =>
-			page._tag === "TraceDetailPage"
-				? lift(TraceDetail.update(page, m, context), toTraceDetail)
-				: unchanged,
 		GotNativeMessage: ({ message: m }) =>
 			page._tag === "NativePage" ? lift(updateNativePage(page, m), toNative) : unchanged,
 		GotServiceMapMessage: ({ message: m }) =>
@@ -106,12 +95,6 @@ export const updatePage = (page: PageModel, message: PageMessage, context: PageC
 /** The notice's Try again: the open page's own refresh, where it has one. */
 export const refreshPage = (page: PageModel, context: PageContext): PageReturn => {
 	if (page._tag === "NativePage") return lift(refreshNativePage(page), toNative)
-	if (page._tag === "TraceDetailPage")
-		return updatePage(
-			page,
-			PageMessage.GotTraceDetailMessage({ message: TraceDetail.Message.ClickedRefresh() }),
-			context,
-		)
 	if (page._tag === "ServiceMapPage")
 		return updatePage(
 			page,
@@ -123,15 +106,12 @@ export const refreshPage = (page: PageModel, context: PageContext): PageReturn =
 
 /** The open page sees a new fragment (filters, range, selection) without being rebuilt. */
 export const locationChanged = (page: PageModel, context: PageContext): PageReturn => {
-	if (page._tag === "TraceDetailPage")
-		return lift(TraceDetail.locationChanged(page, context), toTraceDetail)
 	if (page._tag === "ServiceMapPage") return lift(ServiceMap.locationChanged(page, context), toServiceMap)
 	return { model: page }
 }
 
 /** The requests the page may have in flight; the root stops those a step supersedes or abandons. */
 export const lanesOf = (page: PageModel): ReadonlyArray<Lane> => {
-	if (page._tag === "TraceDetailPage") return TraceDetail.lanes(page)
 	if (page._tag === "ServiceMapPage") return ServiceMap.lanes(page)
 	return []
 }
@@ -148,12 +128,6 @@ export const viewPage = <P>(
 		viewInputs,
 		toParentMessage: (message: M) => toParent(toPage(message)),
 	})
-	if (page._tag === "TraceDetailPage")
-		return h.submodel({
-			...slot("page:trace-detail", toTraceDetail),
-			model: page,
-			view: TraceDetail.view,
-		})
 	if (page._tag === "NativePage") {
 		const native = nativePageOf(page.pageId)
 		return native._tag === "None"
