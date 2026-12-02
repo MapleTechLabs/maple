@@ -355,13 +355,17 @@ export const costFixtureLayer = (answers: CostAnswers) =>
 		Outbox.silent,
 	)
 
+/** Whether the answers' viewer reads grants from a session: every fixture but the self-hosted one. */
+export const requiresSessionOf = (answers: CostAnswers): boolean =>
+	(answers.grants ?? grantsOfStart(answers.start)) !== "all"
+
 /** The page's props in the lab's org at UTC on a desktop viewport; on a session unless self-hosted. */
 export const costFixtureProps = (answers: CostAnswers) => ({
 	search: searchFor(answers.start),
 	context: fixtureNativeContext({
 		orgId: COST_ORG,
 		timeZone: "UTC",
-		requiresSession: (answers.grants ?? grantsOfStart(answers.start)) !== "all",
+		requiresSession: requiresSessionOf(answers),
 	}),
 	media: DESKTOP_MEDIA,
 })

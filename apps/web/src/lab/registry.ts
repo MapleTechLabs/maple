@@ -320,7 +320,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/cost",
 		title: "Cloud cost",
 		description:
-			"The cost page over synthetic cost: populated, filtered, every source status, the on-ramp, the first-sync wait, an empty window, failing and loading (`?state=`).",
+			"The Cost page (Effect UI) inside the real shell over synthetic cost: populated, filtered, every source status, the on-ramp, the first-sync wait, an empty window, failing and loading, each add-source step, the remove and link dialogs, a member's locked page (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
