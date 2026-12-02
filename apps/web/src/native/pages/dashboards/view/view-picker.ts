@@ -49,30 +49,49 @@ export type PickerOptions = Readonly<{
 	nowMs: number | null
 }>
 
-const PickerCard = (h: H, title: string, description: string, onClick: ViewMessage, preview: View.Content<ViewMessage>) =>
+const PickerCard = (
+	h: H,
+	title: string,
+	description: string,
+	onClick: ViewMessage,
+	preview: View.Content<ViewMessage>,
+) =>
 	CardButton(h, { className: vstackClass({ gap: "3", className: "p-4" }) })
 		.on("click", onClick)
 		.children(
 			preview,
 			VStack(h, { gap: "0.5" }).children(
 				Typography(h, { size: "xs", weight: "medium", as: "div" }).children(title),
-				description !== "" && Typography(h, { size: "2xs", tone: "muted", as: "div" }).children(description),
+				description !== "" &&
+					Typography(h, { size: "2xs", tone: "muted", as: "div" }).children(description),
 			),
 		)
 
 /** A heading on the All tab, then a three-column grid of cards. */
-const PickerSectionView = (h: H, title: string, showHeading: boolean, cards: ReadonlyArray<View.Content<ViewMessage>>) =>
+const PickerSectionView = (
+	h: H,
+	title: string,
+	showHeading: boolean,
+	cards: ReadonlyArray<View.Content<ViewMessage>>,
+) =>
 	VStack(h, { gap: "3" }).children(
 		showHeading && Eyebrow(h, { as: "h3" }, [title]),
 		h.div.class("grid grid-cols-3 gap-3").children(...cards),
 	)
 
 /** The preset's title over its thumbnail, in a 4:3 box. */
-const PreviewFrame = (h: H, title: string | undefined, className: string, children: ReadonlyArray<View.Content<ViewMessage>>) =>
+const PreviewFrame = (
+	h: H,
+	title: string | undefined,
+	className: string,
+	children: ReadonlyArray<View.Content<ViewMessage>>,
+) =>
 	h.div
 		.class(`aspect-[4/3] ${className}`)
 		.children(
-			Typography(h, { size: "3xs", tone: "muted", as: "div" }).children(...(title === undefined ? [] : [title])),
+			Typography(h, { size: "3xs", tone: "muted", as: "div" }).children(
+				...(title === undefined ? [] : [title]),
+			),
 			...children,
 		)
 
@@ -98,7 +117,11 @@ const ChartPreview = (h: H, options: PickerOptions, chartId: string, key: string
 }
 
 /** A miniature table of the preset's columns over sample rows. */
-const RowsPreview = (h: H, preset: WidgetPresetDefinition, rows: ReadonlyArray<Readonly<Record<string, unknown>>>) => {
+const RowsPreview = (
+	h: H,
+	preset: WidgetPresetDefinition,
+	rows: ReadonlyArray<Readonly<Record<string, unknown>>>,
+) => {
 	const columns = preset.display.columns ?? []
 	const align = (value: string | undefined) => styleText({ textAlign: value ?? "left" })
 	return PreviewFrame(h, preset.display.title, "flex flex-col overflow-hidden", [
@@ -106,7 +129,10 @@ const RowsPreview = (h: H, preset: WidgetPresetDefinition, rows: ReadonlyArray<R
 			TableHeader(h).children(
 				TableRow(h, "border-b border-border").children(
 					...Arr.map(columns, (column) =>
-						TableHead(h, [column.header], "px-1 py-0.5 text-4xs").attr("style", align(column.align)),
+						TableHead(h, [column.header], "px-1 py-0.5", "4xs").attr(
+							"style",
+							align(column.align),
+						),
 					),
 				),
 			),
@@ -137,25 +163,37 @@ const MarkdownPreview = (h: H, preset: WidgetPresetDefinition) => {
 		"flex flex-col gap-1 overflow-hidden p-1",
 		Arr.map(lines, (line) =>
 			h.div
-				.class(`truncate text-4xs ${Str.startsWith("#")(line) ? "font-semibold" : "text-muted-foreground"}`)
+				.class(
+					`truncate text-4xs ${Str.startsWith("#")(line) ? "font-semibold" : "text-muted-foreground"}`,
+				)
 				.children(Str.replace(/[*`]/g, "")(Str.replace(/^#+\s*/, "")(line))),
 		),
 	)
 }
 
-const PresetPreview = (h: H, options: PickerOptions, entry: PickerSection, preset: WidgetPresetDefinition) => {
+const PresetPreview = (
+	h: H,
+	options: PickerOptions,
+	entry: PickerSection,
+	preset: WidgetPresetDefinition,
+) => {
 	switch (entry.preview) {
 		case "stat":
-			return PreviewFrame(h, preset.display.title, "flex flex-col items-center justify-center gap-1.5", [
-				Typography(h, { size: "lg", weight: "semibold", numeric: true, as: "div" }).children(
-					formatStatValue(
-						STAT_PRESET_SAMPLE_VALUES[preset.id] ?? 0,
-						preset.display.unit,
-						preset.display.prefix,
-						preset.display.suffix,
+			return PreviewFrame(
+				h,
+				preset.display.title,
+				"flex flex-col items-center justify-center gap-1.5",
+				[
+					Typography(h, { size: "lg", weight: "semibold", numeric: true, as: "div" }).children(
+						formatStatValue(
+							STAT_PRESET_SAMPLE_VALUES[preset.id] ?? 0,
+							preset.display.unit,
+							preset.display.prefix,
+							preset.display.suffix,
+						),
 					),
-				),
-			])
+				],
+			)
 		case "rows":
 			return RowsPreview(
 				h,

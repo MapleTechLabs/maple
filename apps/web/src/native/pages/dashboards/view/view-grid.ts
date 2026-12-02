@@ -73,7 +73,8 @@ const GridCell = <R>(h: H, ctx: CanvasContext<R>, widget: Widget, item: GridItem
 			class: cn(
 				"group/cell",
 				lifted !== null && "z-20 opacity-90 will-change-transform",
-				ctx.keyboardMove?.widgetId === widget.id && "z-10 rounded-lg outline-2 outline-offset-2 outline-primary",
+				ctx.keyboardMove?.widgetId === widget.id &&
+					"z-10 rounded-lg outline-2 outline-offset-2 outline-primary",
 			),
 			style: styleText(
 				lifted === null
@@ -169,7 +170,9 @@ export const DashboardGrid = <R>(h: H, ctx: CanvasContext<R>, grid: CanvasGrid) 
 							.children(
 								"Press Space to pick up. Arrow keys move, Shift and arrow keys resize, Space drops, Escape cancels.",
 							),
-						h.output.attrs({ "aria-live": "polite", class: "sr-only" }).children(ctx.gridAnnouncement),
+						h.output
+							.attrs({ "aria-live": "polite", class: "sr-only" })
+							.children(ctx.gridAnnouncement),
 					]
 				: []),
 		)
@@ -188,7 +191,9 @@ export const DashboardCanvas = <R>(h: H, ctx: CanvasContext<R>) => {
 				(grid === null || isLocked) &&
 				h.p
 					.class("mb-3 text-xs text-muted-foreground")
-					.children("Showing a layout adapted to this width. Widen the window to rearrange widgets."),
+					.children(
+						"Showing a layout adapted to this width. Widen the window to rearrange widgets.",
+					),
 			grid !== null && rootWidgetsOf(ctx.document).length > 0 && DashboardGrid(h, ctx, grid),
 			...(grid === null ? [] : ctx.sections(gridOf)),
 		)

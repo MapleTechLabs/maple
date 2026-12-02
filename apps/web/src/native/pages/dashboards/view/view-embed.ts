@@ -68,11 +68,27 @@ const warehouseDateTime = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)
 
 const IframeSnippet = (h: H, url: string, tab: "html" | "react") => {
 	const html = Arr.join(
-		["<iframe", `  src="${url}"`, '  width="100%"', '  height="400"', '  style="border: 0"', '  loading="lazy"', "></iframe>"],
+		[
+			"<iframe",
+			`  src="${url}"`,
+			'  width="100%"',
+			'  height="400"',
+			'  style="border: 0"',
+			'  loading="lazy"',
+			"></iframe>",
+		],
 		"\n",
 	)
 	const jsx = Arr.join(
-		["<iframe", `  src="${url}"`, '  width="100%"', "  height={400}", "  style={{ border: 0 }}", '  loading="lazy"', "/>"],
+		[
+			"<iframe",
+			`  src="${url}"`,
+			'  width="100%"',
+			"  height={400}",
+			"  style={{ border: 0 }}",
+			'  loading="lazy"',
+			"/>",
+		],
 		"\n",
 	)
 	return TabsView(h, {
@@ -99,12 +115,22 @@ const IframeSnippet = (h: H, url: string, tab: "html" | "react") => {
 const NotPublicNotice = (h: H, isOrgOnly: boolean, isBusy: boolean) =>
 	Panel(h, { tone: "muted", className: "space-y-3 px-3.5 py-3" }).children(
 		HStack(h, { gap: "3", align: "start" }).children(
-			Icon(h, "GlobeIcon", { size: 16, className: typographyClass({ tone: "muted", className: "mt-0.5 shrink-0" }) }),
+			Icon(h, "GlobeIcon", {
+				size: 16,
+				className: typographyClass({ tone: "muted", className: "mt-0.5 shrink-0" }),
+			}),
 			h.div.class("space-y-1").children(
 				Typography(h, { size: "sm", weight: "medium", as: "div" }).children(
-					isOrgOnly ? "This dashboard is shared with your organization only" : "This dashboard isn't shared",
+					isOrgOnly
+						? "This dashboard is shared with your organization only"
+						: "This dashboard isn't shared",
 				),
-				Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
+				Typography(h, {
+					size: "xs",
+					tone: "muted",
+					as: "p",
+					className: "leading-relaxed",
+				}).children(
 					"Embeds only work on public dashboards. Making it public lets anyone with the dashboard's link view all of it, not just this chart.",
 				),
 			),
@@ -116,12 +142,14 @@ const NotPublicNotice = (h: H, isOrgOnly: boolean, isBusy: boolean) =>
 				h.li.children('Select "Anyone with the link"'),
 				h.li.children("Reopen Embed chart from this chart's menu"),
 			),
-		h.div.class("ml-7").children(
-			Button(h, { size: "sm", variant: "destructive", isDisabled: isBusy }, [
-				Icon(h, "GlobeIcon"),
-				"Make dashboard public",
-			]).on("click", ViewMessage.ClickedMakePublic()),
-		),
+		h.div
+			.class("ml-7")
+			.children(
+				Button(h, { size: "sm", variant: "destructive", isDisabled: isBusy }, [
+					Icon(h, "GlobeIcon"),
+					"Make dashboard public",
+				]).on("click", ViewMessage.ClickedMakePublic()),
+			),
 	)
 
 type UrlOption = Readonly<{
@@ -146,7 +174,13 @@ const exampleValue = (variable: Variable, options: EmbedDialogOptions) => {
 const UrlOptions = (h: H, options: EmbedDialogOptions) => {
 	const now = options.nowMs
 	const rows: ReadonlyArray<UrlOption> = [
-		{ key: "theme", icon: "SunIcon", param: "theme", description: "light or dark", example: "&theme=light" },
+		{
+			key: "theme",
+			icon: "SunIcon",
+			param: "theme",
+			description: "light or dark",
+			example: "&theme=light",
+		},
 		{
 			key: "range",
 			icon: "ClockIcon",
@@ -165,7 +199,13 @@ const UrlOptions = (h: H, options: EmbedDialogOptions) => {
 			key: "refresh",
 			icon: "ArrowRotateClockwiseIcon",
 			param: "refresh",
-			description: `Seconds: ${Arr.join(Arr.map(Arr.filter(REFRESH_INTERVAL_OPTIONS, (value) => value > 0), String), ", ")}. 0 turns it off`,
+			description: `Seconds: ${Arr.join(
+				Arr.map(
+					Arr.filter(REFRESH_INTERVAL_OPTIONS, (value) => value > 0),
+					String,
+				),
+				", ",
+			)}. 0 turns it off`,
 			example: "&refresh=60",
 		},
 		...(options.variables.length === 0
@@ -190,7 +230,9 @@ const UrlOptions = (h: H, options: EmbedDialogOptions) => {
 	return h.div.class("space-y-2").children(
 		h.div.children(
 			Typography(h, { size: "xs", weight: "medium", as: "div" }).children("URL options"),
-			Typography(h, { size: "xs", tone: "muted", as: "p" }).children("Append any of these to the embed link."),
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+				"Append any of these to the embed link.",
+			),
 		),
 		DividedList(h, { as: "ul", className: "overflow-hidden" }).children(
 			...Arr.map(rows, (option) =>
@@ -203,14 +245,21 @@ const UrlOptions = (h: H, options: EmbedDialogOptions) => {
 						),
 					)
 					.children(
-						HStack(h, { align: "center", as: "span", className: "h-5 text-muted-foreground" }).children(
-							Icon(h, option.icon, { size: 14 }),
-						),
-						TruncatedText(h, { text: option.param, className: typographyClass({ weight: "medium", mono: true }) }),
+						HStack(h, {
+							align: "center",
+							as: "span",
+							className: "h-5 text-muted-foreground",
+						}).children(Icon(h, option.icon, { size: 14 })),
+						TruncatedText(h, {
+							text: option.param,
+							className: typographyClass({ weight: "medium", mono: true }),
+						}),
 						Typography(h, { tone: "muted" }).children(option.description),
-						InlineCode(h, { size: "2xs", tone: "muted", className: "col-start-3 w-fit max-w-full truncate px-1.5" }).children(
-							option.example,
-						),
+						InlineCode(h, {
+							size: "2xs",
+							tone: "muted",
+							className: "col-start-3 w-fit max-w-full truncate px-1.5",
+						}).children(option.example),
 					),
 			),
 		),
@@ -261,7 +310,9 @@ export const EmbedDialog = (h: H, options: EmbedDialogOptions) =>
 						"Anyone with the link can view this chart. It stops working while the dashboard is not public.",
 					),
 				),
-				DialogPanel(h, "dialog", EMBED_DIALOG_ID, { className: "space-y-4" }).children(...EmbedContent(h, options)),
+				DialogPanel(h, "dialog", EMBED_DIALOG_ID, { className: "space-y-4" }).children(
+					...EmbedContent(h, options),
+				),
 				DialogFooter(h, "dialog").children(
 					Button(h, { variant: "outline" }, ["Done"]).on("click", ViewMessage.ClosedEmbedDialog()),
 				),

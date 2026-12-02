@@ -55,7 +55,10 @@ export const openEmbed = ($: $, widgetId: string) => {
 	return mint && !$.model.isShareBusy
 		? $.evolve({ ...patch, isShareBusy: true }).run(
 				ReadShareOrigin.make({}),
-				WriteBoardShare.make({ dashboardId: $.props.dashboardId, write: { _tag: "MintChart", widgetId } }),
+				WriteBoardShare.make({
+					dashboardId: $.props.dashboardId,
+					write: { _tag: "MintChart", widgetId },
+				}),
 			)
 		: $.evolve(patch).run(ReadShareOrigin.make({}))
 }
@@ -69,11 +72,15 @@ export const shareUpdate = {
 		return $.model.pendingAccess === server ? $.evolve({ pendingAccess: null }) : $.model
 	},
 	PickedShareAccess: ($: $, { value }: { readonly value: string }) =>
-		!isAccess(value) ? $.model : write($, { _tag: "SetBoardMode", access: value }, { pendingAccess: value }),
+		!isAccess(value)
+			? $.model
+			: write($, { _tag: "SetBoardMode", access: value }, { pendingAccess: value }),
 	/** A picked expiry preset rewrites the board link's expiry, keeping its mode. */
 	PickedShareExpiry: ($: $, { value }: { readonly value: string }) => {
 		const board = boardShareOf(sharesOf($))
-		const preset = Option.getOrUndefined(Arr.findFirst(EXPIRY_PRESETS, (candidate) => candidate.value === value))
+		const preset = Option.getOrUndefined(
+			Arr.findFirst(EXPIRY_PRESETS, (candidate) => candidate.value === value),
+		)
 		return board === undefined || preset === undefined
 			? $.model
 			: write($, { _tag: "SetBoardExpiry", mode: board.mode, days: preset.days })

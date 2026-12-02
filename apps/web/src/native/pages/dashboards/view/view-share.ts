@@ -26,7 +26,10 @@ import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, DateTime, Option } from "effect"
-import { SHAREABLE_WIDGET_KINDS, unsupportedShareWidgets } from "../../../../page/dashboards/kit/share-support"
+import {
+	SHAREABLE_WIDGET_KINDS,
+	unsupportedShareWidgets,
+} from "../../../../page/dashboards/kit/share-support"
 import {
 	type Access,
 	EXPIRY_PRESETS,
@@ -64,7 +67,12 @@ const ACCESS: ReadonlyArray<Readonly<{ value: Access; icon: IconName; title: str
 /** A muted (or error) line with the warning glyph. */
 export const NoticeRow = (h: H, tone: "muted" | "error", children: ReadonlyArray<string>) =>
 	h.div
-		.class(cn("flex items-start gap-2 text-xs leading-relaxed", tone === "error" ? TONE_TEXT.crit : "text-muted-foreground"))
+		.class(
+			cn(
+				"flex items-start gap-2 text-xs leading-relaxed",
+				tone === "error" ? TONE_TEXT.crit : "text-muted-foreground",
+			),
+		)
 		.children(
 			Icon(h, "CircleWarningIcon", { size: 14, className: "mt-0.5 shrink-0" }),
 			h.p.class("min-w-0").children(...children),
@@ -78,7 +86,9 @@ export const ShareLinkRow = (
 	HStack(h, { gap: "2" }).children(
 		h.div
 			.class("min-w-0 flex-1")
-			.children(CopyableField(h, { id: "dashboard-share-link", value: options.url, copyLabel: "Share link" })),
+			.children(
+				CopyableField(h, { id: "dashboard-share-link", value: options.url, copyLabel: "Share link" }),
+			),
 		Button(h, { size: "sm", variant: "outline" }, [Icon(h, "ArrowRotateClockwiseIcon"), "Replace"]).on(
 			"click",
 			ViewMessage.ClickedReplaceShare(),
@@ -102,10 +112,16 @@ const ExpiryRow = (h: H, board: ShareRow, options: ShareDialogOptions) => {
 	const when =
 		expiresAt === undefined
 			? null
-			: formatTimestampInTimezone(expiresAt, { timeZone: options.link.timeZone, style: "range", withYear: true })
+			: formatTimestampInTimezone(expiresAt, {
+					timeZone: options.link.timeZone,
+					style: "range",
+					withYear: true,
+				})
 	const expiresMs = expiresAt === undefined ? undefined : Option.getOrUndefined(DateTime.make(expiresAt))
 	const expired =
-		expiresMs !== undefined && options.nowMs !== null && DateTime.toEpochMillis(expiresMs) <= options.nowMs
+		expiresMs !== undefined &&
+		options.nowMs !== null &&
+		DateTime.toEpochMillis(expiresMs) <= options.nowMs
 	return HStack(h, { gap: "3", justify: "between" }).children(
 		VStack(h, { gap: "0.5", className: "min-w-0" }).children(
 			Typography(h, { size: "sm", weight: "medium", as: "div" }).children("Link expires"),
@@ -147,8 +163,12 @@ const AccessOption = (h: H, config: RadioGroupConfig<ViewMessage>, option: (type
 				className: "mt-0.5 shrink-0 text-muted-foreground group-has-[[data-checked]]:text-primary",
 			}),
 			Spaced(h, { space: "0.5", fill: true }).children(
-				Typography(h, { size: "sm", weight: "medium", as: "div", className: "leading-5" }).children(option.title),
-				Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(option.body),
+				Typography(h, { size: "sm", weight: "medium", as: "div", className: "leading-5" }).children(
+					option.title,
+				),
+				Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
+					option.body,
+				),
 			),
 			...Radio(h, config, option.value, "mt-0.5 shrink-0"),
 		)
@@ -167,7 +187,9 @@ export type ShareDialogOptions = Readonly<{
 }>
 
 const PanelContent = (h: H, options: ShareDialogOptions) => {
-	const boardShare = Option.getOrUndefined(Arr.findFirst(options.shares, (share) => share.widgetId === null))
+	const boardShare = Option.getOrUndefined(
+		Arr.findFirst(options.shares, (share) => share.widgetId === null),
+	)
 	const access: Access = options.pendingAccess ?? boardShare?.mode ?? "off"
 	const config: RadioGroupConfig<ViewMessage> = {
 		value: Option.some(access),
@@ -181,9 +203,9 @@ const PanelContent = (h: H, options: ShareDialogOptions) => {
 	}
 	const unsupported = unsupportedShareWidgets(options.document.widgets)
 	return [
-		RadioGroup(h, { className: "gap-0 divide-y divide-border-subtle overflow-hidden rounded-md border" }).children(
-			...Arr.map(ACCESS, (option) => AccessOption(h, config, option)),
-		),
+		RadioGroup(h, {
+			className: "gap-0 divide-y divide-border-subtle overflow-hidden rounded-md border",
+		}).children(...Arr.map(ACCESS, (option) => AccessOption(h, config, option))),
 		...(boardShare === undefined
 			? []
 			: [
@@ -232,7 +254,9 @@ export const ShareDialog = (h: H, options: ShareDialogOptions) =>
 						"Anyone you share with sees this dashboard's data, but cannot edit it.",
 					),
 				),
-				DialogPanel(h, "dialog", SHARE_DIALOG_ID, { className: "space-y-4" }).children(...PanelContent(h, options)),
+				DialogPanel(h, "dialog", SHARE_DIALOG_ID, { className: "space-y-4" }).children(
+					...PanelContent(h, options),
+				),
 				DialogFooter(h, "dialog").children(
 					Button(h, { variant: "outline" }, ["Done"]).on("click", ViewMessage.ClosedShareDialog()),
 				),

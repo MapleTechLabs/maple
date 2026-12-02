@@ -122,7 +122,8 @@ const tileOf = (h: H, frame: Frame, document: DashboardDocument) => {
 			},
 			onEmit: (event) =>
 				ViewTileEvents.match(event, {
-					PickedAction: ({ value }) => ViewMessage.PickedWidgetAction({ widgetId: widget.id, value }),
+					PickedAction: ({ value }) =>
+						ViewMessage.PickedWidgetAction({ widgetId: widget.id, value }),
 					NarrowedRange: () => ViewMessage.ClickedNarrowRange({ widgetId: widget.id }),
 					RequestedReloadPage: () => ViewMessage.ClickedReloadPage(),
 				}),
@@ -238,7 +239,7 @@ const Board = (h: H, frame: Frame, document: DashboardDocument) => {
 					isReadOnly: gate.isWriteBlocked,
 					onAddWidget: ViewMessage.ClickedAddWidget(),
 				})
-				: DashboardCanvas(h, {
+			: DashboardCanvas(h, {
 					...canvasOf(frame, document, tile),
 					sections: (gridOf) => Sections(h, frame, document, gridOf, tile),
 				}),
@@ -269,9 +270,15 @@ const view: Impl["view"] = (h, model) => {
 					? [NotFound(h, props.dashboardId)]
 					: [
 							model.persistenceError !== null &&
-								PersistenceBanner(h, model.persistenceError, ViewMessage.ClickedRetryPersistence()),
+								PersistenceBanner(
+									h,
+									model.persistenceError,
+									ViewMessage.ClickedRetryPersistence(),
+								),
 							board.isSnapshot && SnapshotBanner(h, ViewMessage.ClickedRetrySync()),
-								...(previewed === null ? Board(h, frame, board.document) : [Preview(h, frame, previewed)]),
+							...(previewed === null
+								? Board(h, frame, board.document)
+								: [Preview(h, frame, previewed)]),
 						]
 	const document = board._tag === "Ready" ? board.document : null
 	const isReadOnly = gate.isWriteBlocked || model.previewedVersionId !== null
@@ -285,7 +292,12 @@ const view: Impl["view"] = (h, model) => {
 						width: "full",
 						...(model.isHistoryOpen
 							? {
-									rightPanel: HistoryPanel(h, versionsStateOf(queries), model.previewedVersionId, clock),
+									rightPanel: HistoryPanel(
+										h,
+										versionsStateOf(queries),
+										model.previewedVersionId,
+										clock,
+									),
 									rightPanelWidth: "w-80",
 								}
 							: undefined),
@@ -318,9 +330,17 @@ const view: Impl["view"] = (h, model) => {
 									props.context.orgId,
 									document.variables ?? [],
 									model.variableOptions,
-									windowOf(model, timeRangeOf(props, document, gate.isEditing), props.context.timeZone),
+									windowOf(
+										model,
+										timeRangeOf(props, document, gate.isEditing),
+										props.context.timeZone,
+									),
 								),
-								window: windowOf(model, timeRangeOf(props, document, gate.isEditing), props.context.timeZone),
+								window: windowOf(
+									model,
+									timeRangeOf(props, document, gate.isEditing),
+									props.context.timeZone,
+								),
 								drafts: model.variableDrafts,
 								canManage: gate.isEditing && !isReadOnly,
 							}),
@@ -418,10 +438,15 @@ const subscriptions: Impl["subscriptions"] = ($) => [
 		{ label: "Dashboards", href: "/dashboards" },
 		{ label: breadcrumbLabelOf(boardOf($.model, $.queries)) },
 	]),
-	Subscription.make("dashboard-auto-refresh", autoRefreshSecondsOf($.props, $.model, $.queries), (seconds) =>
-		seconds <= 0
-			? Stream.empty
-			: pollTicks(Duration.seconds(seconds)).pipe(Stream.map(() => ViewMessage.TickedAutoRefresh())),
+	Subscription.make(
+		"dashboard-auto-refresh",
+		autoRefreshSecondsOf($.props, $.model, $.queries),
+		(seconds) =>
+			seconds <= 0
+				? Stream.empty
+				: pollTicks(Duration.seconds(seconds)).pipe(
+						Stream.map(() => ViewMessage.TickedAutoRefresh()),
+					),
 	),
 	// A gesture's window listeners and per-frame pointer step, while it lasts.
 	Subscription.make("dashboard-gesture", $.model.gesture?.widgetId ?? null, (widgetId) =>

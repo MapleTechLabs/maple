@@ -105,7 +105,12 @@ export const ViewMessage = UiSchema.TaggedEnum({
 	ReleasedPointer: {},
 	/** `pointercancel`, Escape or the window losing focus: the gesture ends where it began. */
 	CancelledPointer: {},
-	PressedGripKey: { widgetId: Schema.String, label: Schema.String, key: Schema.String, isShift: Schema.Boolean },
+	PressedGripKey: {
+		widgetId: Schema.String,
+		label: Schema.String,
+		key: Schema.String,
+		isShift: Schema.Boolean,
+	},
 	BlurredGrip: { widgetId: Schema.String },
 	/** The live board answered again. */
 	ChangedBoard: {},

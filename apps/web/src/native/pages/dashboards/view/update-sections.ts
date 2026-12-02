@@ -77,11 +77,17 @@ const sectionAction = ($: $, sectionId: string, value: string) => {
 			return $.run(...writeOf($, SectionEdit.ReorderSections({ fromIndex: index, toIndex: index + 1 })))
 		case "collapsed-default":
 			return $.run(
-				...writeOf($, SectionEdit.SetCollapsedDefault({ sectionId, collapsed: !(section.collapsed ?? false) })),
+				...writeOf(
+					$,
+					SectionEdit.SetCollapsedDefault({ sectionId, collapsed: !(section.collapsed ?? false) }),
+				),
 			)
 		case "collapsible":
 			return $.run(
-				...writeOf($, SectionEdit.SetCollapsible({ sectionId, collapsible: section.collapsible === false })),
+				...writeOf(
+					$,
+					SectionEdit.SetCollapsible({ sectionId, collapsible: section.collapsible === false }),
+				),
 			)
 		case "delete":
 			return $.evolve({ pendingSectionDelete: sectionId, isSectionDialogOpen: true })
@@ -93,15 +99,22 @@ const sectionAction = ($: $, sectionId: string, value: string) => {
 type Target = { readonly sectionId: string; readonly tabId: string }
 
 export const sectionUpdate = {
-	ClickedSectionChevron: ($: $, { sectionId, collapsed }: { readonly sectionId: string; readonly collapsed: boolean }) =>
-		applySectionView($, (search) => withSectionCollapsed(search, sectionId, collapsed)),
+	ClickedSectionChevron: (
+		$: $,
+		{ sectionId, collapsed }: { readonly sectionId: string; readonly collapsed: boolean },
+	) => applySectionView($, (search) => withSectionCollapsed(search, sectionId, collapsed)),
 	ClickedSectionTab: ($: $, { sectionId, tabId }: Target) =>
 		applySectionView($, (search) => withActiveTab(search, sectionId, tabId)),
 	ClickedAddSectionWidget: ($: $, { sectionId, tabId }: Target) =>
 		$.evolve({ isPickerOpen: true, pickerTarget: { sectionId, tabId } }),
-	PickedSectionAction: ($: $, { sectionId, value }: { readonly sectionId: string; readonly value: string }) =>
-		sectionAction($, sectionId, value),
-	StartedRename: ($: $, { sectionId, tabId }: { readonly sectionId: string; readonly tabId: string | null }) =>
+	PickedSectionAction: (
+		$: $,
+		{ sectionId, value }: { readonly sectionId: string; readonly value: string },
+	) => sectionAction($, sectionId, value),
+	StartedRename: (
+		$: $,
+		{ sectionId, tabId }: { readonly sectionId: string; readonly tabId: string | null },
+	) =>
 		!writeGateOf($.props, $.model, $.queries).isEditing
 			? $.model
 			: Option.match(titleOf($, sectionId, tabId), {
@@ -115,7 +128,8 @@ export const sectionUpdate = {
 		const rename = $.model.rename
 		if (rename === null) return $.model
 		const title = Str.trim(rename.draft)
-		const isUnchanged = title === "" || Option.exists(titleOf($, rename.sectionId, rename.tabId), (v) => v === title)
+		const isUnchanged =
+			title === "" || Option.exists(titleOf($, rename.sectionId, rename.tabId), (v) => v === title)
 		return $.evolve({ rename: null }).run(
 			...(isUnchanged
 				? []
@@ -123,7 +137,11 @@ export const sectionUpdate = {
 						$,
 						rename.tabId === null
 							? SectionEdit.RenameSection({ sectionId: rename.sectionId, title })
-							: SectionEdit.RenameTab({ sectionId: rename.sectionId, tabId: rename.tabId, title }),
+							: SectionEdit.RenameTab({
+									sectionId: rename.sectionId,
+									tabId: rename.tabId,
+									title,
+								}),
 					)),
 		)
 	},
@@ -140,7 +158,10 @@ export const sectionUpdate = {
 		const writes = writeOf($, SectionEdit.DeleteSection({ sectionId, action }))
 		const removed =
 			action === "delete"
-				? Arr.filter(documentOf($.model, $.queries)?.widgets ?? [], (widget) => widget.sectionId === sectionId)
+				? Arr.filter(
+						documentOf($.model, $.queries)?.widgets ?? [],
+						(widget) => widget.sectionId === sectionId,
+					)
 				: []
 		const toast =
 			removed.length === 0 || writes.length === 0
@@ -167,6 +188,8 @@ export const sectionUpdate = {
 	ConfirmedDeleteTab: ($: $, { action }: { readonly action: "move" | "delete" }) => {
 		const pending = $.model.pendingTabDelete
 		const closed = $.evolve({ isTabDialogOpen: false })
-		return pending === null ? closed : closed.run(...writeOf($, SectionEdit.DeleteTab({ ...pending, action })))
+		return pending === null
+			? closed
+			: closed.run(...writeOf($, SectionEdit.DeleteTab({ ...pending, action })))
 	},
 }

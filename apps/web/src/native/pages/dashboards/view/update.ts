@@ -32,8 +32,7 @@ const reload = ($: $, clockRead: "AutoRefresh" | "Reload") => {
 }
 
 export const update: Impl["update"] = {
-	TimedOutLiveBoard: ($) =>
-		$.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
+	TimedOutLiveBoard: ($) => $.evolve({ isSnapshotRequested: true }).run(ReconnectOrgCollections.make({})),
 	// A fresh bounded wait on the live board; the org's collections reconnect meanwhile.
 	ClickedRetrySync: ($) =>
 		$.evolve({ syncAttempt: $.model.syncAttempt + 1, isSnapshotRequested: false }).run(

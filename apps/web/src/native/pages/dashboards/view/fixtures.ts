@@ -61,7 +61,10 @@ const liveOf = (c: ViewCase): Stream.Stream<LiveBoard> =>
 
 const endpointOf = (widget: DashboardDocument["widgets"][number]): string | null => {
 	const source = widget.dataSource
-	return typeof source === "object" && source !== null && "endpoint" in source && typeof source.endpoint === "string"
+	return typeof source === "object" &&
+		source !== null &&
+		"endpoint" in source &&
+		typeof source.endpoint === "string"
 		? source.endpoint
 		: null
 }
@@ -84,7 +87,9 @@ const tileLayer = (c: ViewCase) => {
 		return answer.widgetId === c.failedWidget
 			? Effect.fail({ title: null, message: "The warehouse timed out", kind: "runtime" as const })
 			: Effect.succeed(
-					Option.getOrElse(Rec.get<string, unknown>(RESPONSES, answer.widgetId), () => ({ data: [] })),
+					Option.getOrElse(Rec.get<string, unknown>(RESPONSES, answer.widgetId), () => ({
+						data: [],
+					})),
 				)
 	})
 }
@@ -152,7 +157,10 @@ export const seedOf = (c: ViewCase): Partial<ViewModel> => ({
 	nowMs: VIEW_NOW,
 	gridWidth: 1200,
 	tiles: Rec.fromEntries(
-		Arr.map(c.document?.widgets ?? [], (widget) => [widget.id, { isRevealed: true, widthPx: 600 }] as const),
+		Arr.map(
+			c.document?.widgets ?? [],
+			(widget) => [widget.id, { isRevealed: true, widthPx: 600 }] as const,
+		),
 	),
 	isSnapshotRequested: c.snapshot !== undefined,
 	persistenceError: c.persistenceError ?? null,

@@ -33,18 +33,26 @@ const TextboxControl = (h: H, variable: Variable, current: string, draft: string
 	const label = chipLabel(variable)
 	const name = variable.name
 	return InputGroup(h, { className: "h-8 w-auto text-xs sm:text-xs" }).children(
-		InputGroupAddon(h, { className: "border-r border-input pe-2 font-mono text-muted-foreground" }).children(
-			label,
-		),
-		InputGroupInput(h, { id: `${variableComboIdOf(name)}-input`, size: "sm", controlClassName: "w-28 font-mono" })
+		InputGroupAddon(h, {
+			className: "border-r border-input pe-2 font-mono text-muted-foreground",
+		}).children(label),
+		InputGroupInput(h, {
+			id: `${variableComboIdOf(name)}-input`,
+			size: "sm",
+			controlClassName: "w-28 font-mono",
+		})
 			// Keyed by the committed value, so a URL change resets the input.
 			.key(`textbox-${name}-${current}`)
 			.attrs({ value: draft ?? current, placeholder: "any", "aria-label": `${label} variable` })
 			.on("input", ({ value }) => ViewMessage.ChangedVariableDraft({ name, value }))
 			.on("blur", ViewMessage.CommittedVariableDraft({ name }))
-			.on("keydown", ({ key }) => (key === "Enter" ? ViewMessage.CommittedVariableDraft({ name }) : undefined), {
-				preventDefault: true,
-			}),
+			.on(
+				"keydown",
+				({ key }) => (key === "Enter" ? ViewMessage.CommittedVariableDraft({ name }) : undefined),
+				{
+					preventDefault: true,
+				},
+			),
 	)
 }
 
@@ -84,7 +92,10 @@ export const VariableSelects = (h: H, options: VariablesOptions) => {
 					Icon(h, "PlusIcon").attr("data-icon", "inline-start"),
 					variables.length === 0 && "Variable",
 				])
-					.attr("aria-label", variables.length === 0 ? "Add dashboard variable" : "Manage dashboard variables")
+					.attr(
+						"aria-label",
+						variables.length === 0 ? "Add dashboard variable" : "Manage dashboard variables",
+					)
 					.on("click", ViewMessage.ClickedManageVariables()),
 		),
 	]

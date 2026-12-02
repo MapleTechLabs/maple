@@ -22,7 +22,12 @@ import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/ui/rule"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr, String as Str } from "effect"
-import { actorInitials, KIND_DOT, KIND_LABEL, type VersionRow } from "../../../../page/dashboards/view/history"
+import {
+	actorInitials,
+	KIND_DOT,
+	KIND_LABEL,
+	type VersionRow,
+} from "../../../../page/dashboards/view/history"
 import { GatedControl } from "../../../kit/GatedControl"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -47,7 +52,10 @@ const VersionItem = (h: H, version: VersionRow, isPreviewing: boolean, isCurrent
 				StatusDot(h, {
 					tone: "custom",
 					size: "lg",
-					className: cn("absolute left-[15px] top-[14px] ring-2 ring-background", KIND_DOT[version.changeKind]),
+					className: cn(
+						"absolute left-[15px] top-[14px] ring-2 ring-background",
+						KIND_DOT[version.changeKind],
+					),
 				}),
 				HStack(h, { gap: "2", align: "start" }).children(
 					h.div.class("min-w-0 flex-1").children(
@@ -61,12 +69,13 @@ const VersionItem = (h: H, version: VersionRow, isPreviewing: boolean, isCurrent
 								},
 								[KIND_LABEL[version.changeKind]],
 							),
-							isCurrent && Badge(h, { variant: "live", size: "xs", caps: true }).children("Current"),
+							isCurrent &&
+								Badge(h, { variant: "live", size: "xs", caps: true }).children("Current"),
 							version.isRestore &&
-								Icon(h, "ArrowPathIcon", { size: 10, className: "text-muted-foreground" }).attr(
-									"aria-label",
-									"restored",
-								),
+								Icon(h, "ArrowPathIcon", {
+									size: 10,
+									className: "text-muted-foreground",
+								}).attr("aria-label", "restored"),
 						),
 						h.div
 							.class("mt-0.5 truncate text-sm leading-snug text-foreground")
@@ -110,7 +119,9 @@ const NoHistory = (h: H) =>
 				Icon(h, "HistoryIcon", { size: 16, className: "text-muted-foreground" }),
 			),
 			EmptyTitle(h, typographyClass({ size: "xs", weight: "medium" })).children("No history yet"),
-			EmptyDescription(h, "text-2xs").children("Each save is captured here so you can revisit or restore."),
+			EmptyDescription(h, "text-2xs").children(
+				"Each save is captured here so you can revisit or restore.",
+			),
 		),
 	)
 
@@ -123,7 +134,13 @@ const List = (h: H, versions: ReadonlyArray<VersionRow>, previewedId: string | n
 				.children(
 					Separator(h, "vertical", "absolute left-4 top-3 bottom-3"),
 					...Arr.map(versions, (version) =>
-						VersionItem(h, version, previewedId === version.id, previewedId === null && version.id === latest, clock),
+						VersionItem(
+							h,
+							version,
+							previewedId === version.id,
+							previewedId === null && version.id === latest,
+							clock,
+						),
 					),
 				)
 }
@@ -138,10 +155,20 @@ export const HistoryPanel = (h: H, versions: VersionsState, previewedId: string 
 	VStack(h, { className: "h-full" }).children(
 		HStack(h, { gap: "2", align: "center", className: stripClass("header") }).children(
 			Icon(h, "HistoryIcon", { className: "size-4" }),
-			SectionHeading(h, { title: "History", count: String(versions._tag === "Ready" ? versions.versions.length : 0) }),
-			IconButton(h, { label: "Close history panel", size: "icon-xs", variant: "ghost-muted", className: "ml-auto" }, [
-				Icon(h, "XmarkIcon"),
-			]).on("click", ViewMessage.ClickedCloseHistory()),
+			SectionHeading(h, {
+				title: "History",
+				count: String(versions._tag === "Ready" ? versions.versions.length : 0),
+			}),
+			IconButton(
+				h,
+				{
+					label: "Close history panel",
+					size: "icon-xs",
+					variant: "ghost-muted",
+					className: "ml-auto",
+				},
+				[Icon(h, "XmarkIcon")],
+			).on("click", ViewMessage.ClickedCloseHistory()),
 		),
 		ScrollRegion(h).children(
 			versions._tag === "Loading"
@@ -197,7 +224,10 @@ export const PreviewBanner = (
 					Typography(h, { size: "2xs", tone: "muted" })
 						.attr("id", RESTORE_BLOCKED_ID)
 						.children("Restore is off while editing is unavailable"),
-				Button(h, { variant: "ghost", size: "sm" }, ["Cancel"]).on("click", ViewMessage.ClickedCancelPreview()),
+				Button(h, { variant: "ghost", size: "sm" }, ["Cancel"]).on(
+					"click",
+					ViewMessage.ClickedCancelPreview(),
+				),
 				GatedControl(h, { grants: options.grants }, "dashboards:edit", (isLocked) =>
 					Button(h, { variant: "default", size: "sm", isDisabled: isRestoreBlocked || isLocked }, [
 						Icon(h, "ArrowPathIcon").attr("data-icon", "inline-start"),

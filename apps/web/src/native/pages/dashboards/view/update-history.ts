@@ -30,7 +30,9 @@ export const historyUpdate = {
 	// A restore is a write: off while the board is a snapshot or a write failed.
 	ConfirmedRestore: ($: $) => {
 		const previewed = previewedOf($.model, $.queries)
-		return previewed === null || $.model.isRestoring || writeGateOf($.props, $.model, $.queries).isWriteBlocked
+		return previewed === null ||
+			$.model.isRestoring ||
+			writeGateOf($.props, $.model, $.queries).isWriteBlocked
 			? $.model
 			: $.evolve({ isRestoring: true }).run(
 					RestoreBoardVersion.make({
@@ -41,7 +43,10 @@ export const historyUpdate = {
 				)
 	},
 	// The restore cuts a version: the list reads again.
-	CompletedRestore: ($: $, { versionNumber, error }: { readonly versionNumber: number; readonly error: string | null }) =>
+	CompletedRestore: (
+		$: $,
+		{ versionNumber, error }: { readonly versionNumber: number; readonly error: string | null },
+	) =>
 		error !== null
 			? $.evolve({ isRestoring: false }).run(
 					ShowToast.make({ type: "error", title: "Restore failed", description: error }),
@@ -51,5 +56,11 @@ export const historyUpdate = {
 					isRestoring: false,
 					isRestoreOpen: false,
 					versionsGeneration: $.model.versionsGeneration + 1,
-				}).run(ShowToast.make({ type: "success", title: `Restored from v${versionNumber}`, description: "" })),
+				}).run(
+					ShowToast.make({
+						type: "success",
+						title: `Restored from v${versionNumber}`,
+						description: "",
+					}),
+				),
 }

@@ -16,6 +16,7 @@ import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
 import { ComboboxChipsInput, ComboboxHiddenInput, ComboboxListPopup } from "@maple/views/kit/ComboboxView"
 import { Icon } from "@maple/views/kit/Icon"
 import { isPopupMounted, isPopupOpen } from "@maple/views/kit/presence"
+import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Result, Schema } from "effect"
@@ -69,7 +70,8 @@ const VariableChipDef = Html.component({
 			onChange: (result) =>
 				AsyncResult.matchWithError(result, {
 					onInitial: () => undefined,
-					onSuccess: ({ value }) => VariableChipMessage.ReadOptions({ result: Result.succeed(value) }),
+					onSuccess: ({ value }) =>
+						VariableChipMessage.ReadOptions({ result: Result.succeed(value) }),
 					onError: (failure) => VariableChipMessage.ReadOptions({ result: Result.fail(failure) }),
 					onDefect: () => undefined,
 				}),
@@ -98,7 +100,8 @@ const displayValue = (props: VariableChipProps): string =>
 const itemsOf = (props: VariableChipProps) => {
 	const value = props.value?.isAll === true ? ALL_VALUE : (props.value?.value ?? "")
 	const all = props.variable.includeAll === true ? [ALL_VALUE] : []
-	const pinned = value !== "" && value !== ALL_VALUE && !props.options.options.includes(value) ? [value] : []
+	const pinned =
+		value !== "" && value !== ALL_VALUE && !props.options.options.includes(value) ? [value] : []
 	return [...all, ...pinned, ...props.options.options]
 }
 
@@ -119,7 +122,8 @@ export const VariableChip = VariableChipDef.make({
 			props: { id, mode: "single", items, selected },
 			onEmit: (event) =>
 				ComboboxEvents.match(event, {
-					ChangedValue: ({ value }) => (value === "" ? undefined : VariableChipMessage.PickedValue({ value })),
+					ChangedValue: ({ value }) =>
+						value === "" ? undefined : VariableChipMessage.PickedValue({ value }),
 					ChangedSelection: () => undefined,
 					ChangedInput: () => undefined,
 				}),
@@ -127,41 +131,48 @@ export const VariableChip = VariableChipDef.make({
 				const triggerId = `${id}-trigger`
 				const isOpen = isPopupOpen(combobox.phase)
 				return h.span.class("contents").children(
-					h.span.attrs({ class: "inline-flex items-stretch", "data-variable-anchor": id }).children(
-						combobox
-							.pickerTrigger(
-								Button(
-									h,
-									{
-										variant: "outline",
-										size: "sm",
-										mono: true,
-										className: "max-w-64 gap-1.5",
-										isDisabled: props.value === null && props.options.loading,
-										slot: "combobox-trigger",
-									},
-									[
-										Typography(h, { tone: "muted" }).children(label),
-										h.span
-											.class(
-												cn(
-													"truncate",
-													props.value === null &&
-														(props.options.error === null ? "text-muted-foreground" : TONE_TEXT.crit),
-												),
-											)
-											.children(displayValue(props)),
-										Icon(h, "ChevronDownIcon", { size: 12, className: "shrink-0 text-muted-foreground" }),
-									],
-								),
-							)
-							.attrs({
-								"aria-label": `${label} variable`,
-								tabindex: "0",
-								title: props.options.error ?? undefined,
-								"data-pressed": isOpen ? "" : undefined,
-							}),
-					),
+					HStack(h, { align: "stretch", inline: true, as: "span" })
+						.attr("data-variable-anchor", id)
+						.children(
+							combobox
+								.pickerTrigger(
+									Button(
+										h,
+										{
+											variant: "outline",
+											size: "sm",
+											mono: true,
+											className: "max-w-64 gap-1.5",
+											isDisabled: props.value === null && props.options.loading,
+											slot: "combobox-trigger",
+										},
+										[
+											Typography(h, { tone: "muted" }).children(label),
+											h.span
+												.class(
+													cn(
+														"truncate",
+														props.value === null &&
+															(props.options.error === null
+																? "text-muted-foreground"
+																: TONE_TEXT.crit),
+													),
+												)
+												.children(displayValue(props)),
+											Icon(h, "ChevronDownIcon", {
+												size: 12,
+												className: "shrink-0 text-muted-foreground",
+											}),
+										],
+									),
+								)
+								.attrs({
+									"aria-label": `${label} variable`,
+									tabindex: "0",
+									title: props.options.error ?? undefined,
+									"data-pressed": isOpen ? "" : undefined,
+								}),
+						),
 					ComboboxHiddenInput(h, combobox),
 					isPopupMounted(combobox.phase) &&
 						ComboboxListPopup(h, combobox, {
@@ -175,16 +186,24 @@ export const VariableChip = VariableChipDef.make({
 								value === ALL_VALUE ? "text-xs" : typographyClass({ size: "xs", mono: true }),
 							renderItem: (value) =>
 								value === ALL_VALUE
-									? ["All", h.span.class("ml-auto pl-4 text-3xs text-muted-foreground").children("no filter")]
+									? [
+											"All",
+											h.span
+												.class("ml-auto pl-4 text-3xs text-muted-foreground")
+												.children("no filter"),
+										]
 									: [value],
 							trigger: {
 								returnFocusId: triggerId,
 								sideOffset: 6,
 								header: h.div.class("border-b border-border px-1.5 py-1.5").children(
-									combobox.input(ComboboxChipsInput(h, { size: "sm", className: "w-full font-mono" }), {
-										slot: "combobox-chips-input",
-										placeholder: `Search ${label}…`,
-									}),
+									combobox.input(
+										ComboboxChipsInput(h, { size: "sm", className: "w-full font-mono" }),
+										{
+											slot: "combobox-chips-input",
+											placeholder: `Search ${label}…`,
+										},
+									),
 								),
 							},
 						}),

@@ -39,7 +39,11 @@ export const ErrorDetails = <M>(h: Html.H<M>, options: ErrorDetailsOptions<M>) =
 								.children(options.message),
 							CopyButton(h, {
 								key: `${options.id}-copy`,
-								props: { value: options.message, label: "Error message", className: "shrink-0" },
+								props: {
+									value: options.message,
+									label: "Error message",
+									className: "shrink-0",
+								},
 							}),
 						),
 					),

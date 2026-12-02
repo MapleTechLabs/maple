@@ -56,19 +56,28 @@ const Target = { orgId: Schema.String, dashboardId: Schema.String }
 
 /** A write whose whole effect is one mutation of the document. */
 const mutationLayer =
-	<Args extends { readonly orgId: string; readonly dashboardId: string }>(mutation: (args: Args) => Mutation) =>
+	<Args extends { readonly orgId: string; readonly dashboardId: string }>(
+		mutation: (args: Args) => Mutation,
+	) =>
 	(provide: <B, E>(effect: Effect.Effect<B, E, OrgCollections>) => Effect.Effect<B, E>) =>
 	(args: Args) =>
 		provide(written(args.orgId, args.dashboardId, mutation(args)))
 
 /** The picked range becomes the board's saved range (edit mode only). */
-export class SaveBoardTimeRange extends Command.Service<SaveBoardTimeRange>()("dashboard-view/SaveTimeRange", {
-	args: { ...Target, timeRange: TimeRangeSchema },
-	success: ViewMessage,
-}) {
+export class SaveBoardTimeRange extends Command.Service<SaveBoardTimeRange>()(
+	"dashboard-view/SaveTimeRange",
+	{
+		args: { ...Target, timeRange: TimeRangeSchema },
+		success: ViewMessage,
+	},
+) {
 	static readonly layer = this.toLayer(
 		withCollections(
-			mutationLayer(({ timeRange }) => (document, nowIso) => ({ ...document, timeRange, updatedAt: nowIso })),
+			mutationLayer(({ timeRange }) => (document, nowIso) => ({
+				...document,
+				timeRange,
+				updatedAt: nowIso,
+			})),
 		),
 	)
 }
@@ -93,7 +102,9 @@ export class RenameBoard extends Command.Service<RenameBoard>()("dashboard-view/
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
-		withCollections(mutationLayer(({ name }) => (document, nowIso) => ({ ...document, name, updatedAt: nowIso }))),
+		withCollections(
+			mutationLayer(({ name }) => (document, nowIso) => ({ ...document, name, updatedAt: nowIso })),
+		),
 	)
 }
 
@@ -102,17 +113,26 @@ export class SaveBoardTags extends Command.Service<SaveBoardTags>()("dashboard-v
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
-		withCollections(mutationLayer(({ tags }) => (document, nowIso) => ({ ...document, tags, updatedAt: nowIso }))),
+		withCollections(
+			mutationLayer(({ tags }) => (document, nowIso) => ({ ...document, tags, updatedAt: nowIso })),
+		),
 	)
 }
 
-export class SaveBoardVariables extends Command.Service<SaveBoardVariables>()("dashboard-view/SaveVariables", {
-	args: { ...Target, variables: Schema.Array(DashboardVariableSchema) },
-	success: ViewMessage,
-}) {
+export class SaveBoardVariables extends Command.Service<SaveBoardVariables>()(
+	"dashboard-view/SaveVariables",
+	{
+		args: { ...Target, variables: Schema.Array(DashboardVariableSchema) },
+		success: ViewMessage,
+	},
+) {
 	static readonly layer = this.toLayer(
 		withCollections(
-			mutationLayer(({ variables }) => (document, nowIso) => ({ ...document, variables, updatedAt: nowIso })),
+			mutationLayer(({ variables }) => (document, nowIso) => ({
+				...document,
+				variables,
+				updatedAt: nowIso,
+			})),
 		),
 	)
 }
@@ -122,7 +142,13 @@ export class RemoveBoardWidget extends Command.Service<RemoveBoardWidget>()("das
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
-		withCollections(mutationLayer(({ widgetId }) => (document, nowIso) => withoutWidget(document, widgetId, nowIso))),
+		withCollections(
+			mutationLayer(
+				({ widgetId }) =>
+					(document, nowIso) =>
+						withoutWidget(document, widgetId, nowIso),
+			),
+		),
 	)
 }
 
@@ -133,10 +159,15 @@ export class AutoLayoutBoard extends Command.Service<AutoLayoutBoard>()("dashboa
 }) {
 	static readonly layer = this.toLayer(
 		withCollections(
-			mutationLayer(() => (document, nowIso) =>
-				document.widgets.length === 0
-					? document
-					: { ...document, widgets: autoLaidOut(document.widgets, document.sections ?? []), updatedAt: nowIso },
+			mutationLayer(
+				() => (document, nowIso) =>
+					document.widgets.length === 0
+						? document
+						: {
+								...document,
+								widgets: autoLaidOut(document.widgets, document.sections ?? []),
+								updatedAt: nowIso,
+							},
 			),
 		),
 	)
@@ -163,13 +194,19 @@ export class CloneBoardWidget extends Command.Service<CloneBoardWidget>()("dashb
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
-		withCollections((provide) => ({ orgId, dashboardId, widgetId }) =>
-			Effect.gen(function* () {
-				const newId = generateWidgetId(yield* Clock.currentTimeMillis, yield* Random.next)
-				return yield* provide(
-					written(orgId, dashboardId, (document, nowIso) => withClone(document, widgetId, newId, nowIso)),
-				)
-			}),
+		withCollections(
+			(provide) =>
+				({ orgId, dashboardId, widgetId }) =>
+					Effect.gen(function* () {
+						const nowMs = yield* Clock.currentTimeMillis
+						const random = yield* Random.next
+						const newId = generateWidgetId(nowMs, random)
+						return yield* provide(
+							written(orgId, dashboardId, (document, nowIso) =>
+								withClone(document, widgetId, newId, nowIso),
+							),
+						)
+					}),
 		),
 	)
 }
@@ -207,23 +244,27 @@ export class AddBoardWidget extends Command.Service<AddBoardWidget>()("dashboard
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
-		withCollections((provide) => ({ orgId, dashboardId, presetId, chartId, target }) =>
-			Effect.gen(function* () {
-				const picked = pickedWidget({ presetId, chartId })
-				if (picked === null)
-					return ViewMessage.CompletedWrite({ result: Result.succeed<WriteSync>("Synced") })
-				const id = generateWidgetId(yield* Clock.currentTimeMillis, yield* Random.next)
-				return yield* provide(
-					written(orgId, dashboardId, (document, nowIso) =>
-						withAddedWidget(
-							document,
-							{ id, ...picked, layout: defaultWidgetLayout(picked.visualization) },
-							nowIso,
-							target,
-						),
-					),
-				)
-			}),
+		withCollections(
+			(provide) =>
+				({ orgId, dashboardId, presetId, chartId, target }) =>
+					Effect.gen(function* () {
+						const picked = pickedWidget({ presetId, chartId })
+						if (picked === null)
+							return ViewMessage.CompletedWrite({ result: Result.succeed<WriteSync>("Synced") })
+						const nowMs = yield* Clock.currentTimeMillis
+						const random = yield* Random.next
+						const id = generateWidgetId(nowMs, random)
+						return yield* provide(
+							written(orgId, dashboardId, (document, nowIso) =>
+								withAddedWidget(
+									document,
+									{ id, ...picked, layout: defaultWidgetLayout(picked.visualization) },
+									nowIso,
+									target,
+								),
+							),
+						)
+					}),
 		),
 	)
 }

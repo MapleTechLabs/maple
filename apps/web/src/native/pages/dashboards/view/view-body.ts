@@ -46,20 +46,18 @@ export const ViewSkeleton = <M>(h: Html.H<M>) => {
 				),
 				h.div.class("min-h-0 flex-1 p-2 pt-0").children(ChartSkeleton(h, "line")),
 			)
-	return h.div
-		.attrs({ role: "status", "aria-label": "Loading dashboard" })
-		.children(
-			h.span.class("sr-only").children("Loading dashboard"),
-			VStack(h, { gap: "4" })
-				.attr("aria-hidden", "true")
-				.children(
-					h.div
-						.class("grid grid-cols-2 gap-4 lg:grid-cols-4")
-						.children(...Arr.map([0, 1, 2, 3], (index) => ghost(index, "h-28"))),
-					Grid(h, { cols: 1, lg: 2, gap: "4" }).children(ghost(4, "h-64"), ghost(5, "h-64")),
-					ghost(6, "h-64"),
-				),
-		)
+	return h.div.attrs({ role: "status", "aria-label": "Loading dashboard" }).children(
+		h.span.class("sr-only").children("Loading dashboard"),
+		VStack(h, { gap: "4" })
+			.attr("aria-hidden", "true")
+			.children(
+				h.div
+					.class("grid grid-cols-2 gap-4 lg:grid-cols-4")
+					.children(...Arr.map([0, 1, 2, 3], (index) => ghost(index, "h-28"))),
+				Grid(h, { cols: 1, lg: 2, gap: "4" }).children(ghost(4, "h-64"), ghost(5, "h-64")),
+				ghost(6, "h-64"),
+			),
+	)
 }
 
 export const NotFound = <M>(h: Html.H<M>, dashboardId: string) =>
@@ -120,7 +118,11 @@ export const BlankDashboard = <M>(
 				}),
 				LinkButton(
 					h,
-					{ size: "sm", variant: "outline", href: hrefOf(AppRoute.DashboardsTemplates({ search: {} })) },
+					{
+						size: "sm",
+						variant: "outline",
+						href: hrefOf(AppRoute.DashboardsTemplates({ search: {} })),
+					},
 					["Start from a template"],
 				),
 				PageDocsLink(h, "dashboards"),
@@ -172,23 +174,26 @@ export type TitleMessages<M> = Readonly<{
 /** The heading, or its input while renaming. */
 export const BoardTitle = <M>(
 	h: Html.H<M>,
-	options: Readonly<{ name: string; draft: string | null; isReadOnly: boolean; messages: TitleMessages<M> }>,
+	options: Readonly<{
+		name: string
+		draft: string | null
+		isReadOnly: boolean
+		messages: TitleMessages<M>
+	}>,
 ) => {
 	const { messages } = options
 	if (options.draft !== null && !options.isReadOnly)
 		return VStack(h, { gap: "2.5", shrink: true }).children(
 			DetailEyebrow(h, ["Dashboard"]),
-			h.form
-				.on("submit", messages.onSubmit, { preventDefault: true })
-				.children(
-					InlineRenameInput(h, { isPageTitle: true, className: "w-full" })
-						.attrs({ value: options.draft, autofocus: "" })
-						.on("input", ({ value }) => messages.onDraft(value))
-						.on("blur", messages.onSubmit)
-						.on("keydown", ({ key }) => (key === "Escape" ? messages.onCancel : undefined), {
-							preventDefault: true,
-						}),
-				),
+			h.form.on("submit", messages.onSubmit, { preventDefault: true }).children(
+				InlineRenameInput(h, { isPageTitle: true, className: "w-full" })
+					.attrs({ value: options.draft, autofocus: "" })
+					.on("input", ({ value }) => messages.onDraft(value))
+					.on("blur", messages.onSubmit)
+					.on("keydown", ({ key }) => (key === "Escape" ? messages.onCancel : undefined), {
+						preventDefault: true,
+					}),
+			),
 		)
 	const isBlank = Str.trim(options.name) === ""
 	return DetailTitle(h, {
@@ -238,7 +243,10 @@ export const ImportReportNotice = <M>(
 		// Stays by the title when the list opens below it.
 		AlertAction(h, "sm:self-start").children(
 			Button(h, { size: "sm", variant: "ghost" }, [options.isOpen ? "Hide" : "Show"])
-				.attrs({ "aria-expanded": options.isOpen ? "true" : "false", "aria-controls": IMPORT_LIST_ID })
+				.attrs({
+					"aria-expanded": options.isOpen ? "true" : "false",
+					"aria-controls": IMPORT_LIST_ID,
+				})
 				.on("click", options.onToggle),
 			options.canDismiss &&
 				Button(h, { size: "sm", variant: "outline" }, ["Dismiss"]).on("click", options.onDismiss),

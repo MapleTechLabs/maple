@@ -5,7 +5,7 @@
  * shareable; the tiles re-plan from the new props. A query variable's options land in the Model.
  */
 import { AsyncData } from "foldkit"
-import { Result } from "effect"
+import { Array as Arr, Option, Result } from "effect"
 import type { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
 import { optionsSourceOf } from "../../../../page/dashboards/kit/variables"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -74,7 +74,9 @@ export const variableUpdate = {
 		}: { readonly name: string; readonly result: Result.Result<ReadonlyArray<string>, WidgetFailure> },
 	) => {
 		const document = documentOf($.model, $.queries)
-		const variable = document?.variables?.find((candidate) => candidate.name === name)
+		const variable = Option.getOrUndefined(
+			Arr.findFirst(document?.variables ?? [], (candidate) => candidate.name === name),
+		)
 		if (document === null || variable === undefined) return $.model
 		const isEditing = writeGateOf($.props, $.model, $.queries).isEditing
 		const window = windowOf($.model, timeRangeOf($.props, document, isEditing), $.props.context.timeZone)
@@ -84,6 +86,8 @@ export const variableUpdate = {
 			onSuccess: (options) => AsyncData.Success({ data: options }),
 			onFailure: (error) => AsyncData.Failure({ error }),
 		})
-		return $.evolve({ variableOptions: { ...$.model.variableOptions, [name]: { key: source.key, data } } })
+		return $.evolve({
+			variableOptions: { ...$.model.variableOptions, [name]: { key: source.key, data } },
+		})
 	},
 }

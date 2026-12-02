@@ -38,7 +38,12 @@ type EditableText = Readonly<{
 
 /** A span that renames on double-click, Enter or F2, else the input. */
 const InlineEditableText = (h: H, rename: Rename | null, options: EditableText) => {
-	if (options.isEditable && rename !== null && rename.sectionId === options.sectionId && rename.tabId === options.tabId)
+	if (
+		options.isEditable &&
+		rename !== null &&
+		rename.sectionId === options.sectionId &&
+		rename.tabId === options.tabId
+	)
 		return InlineRenameInput(h, { className: options.className })
 			.attrs({ value: rename.draft, "aria-label": options.ariaLabel, autofocus: "" })
 			.on("input", ({ value }) => ViewMessage.ChangedRenameDraft({ value }))
@@ -77,7 +82,9 @@ const TabBar = (h: H, rename: Rename | null, section: Section, activeTabId: stri
 		.children(
 			...Arr.map(section.tabs, (tab) => {
 				const isActive = tab.id === activeTabId
-				const pressable = Pressable(h, { className: "min-w-0 max-w-48 cursor-pointer font-medium outline-none" })
+				const pressable = Pressable(h, {
+					className: "min-w-0 max-w-48 cursor-pointer font-medium outline-none",
+				})
 					.attrs({ role: "tab", "aria-selected": isActive ? "true" : "false" })
 					.on("click", ViewMessage.ClickedSectionTab({ sectionId: section.id, tabId: tab.id }))
 				const keyed = isEditable
@@ -86,7 +93,9 @@ const TabBar = (h: H, rename: Rename | null, section: Section, activeTabId: stri
 							.on(
 								"keydown",
 								({ key }) =>
-									key === "F2" ? ViewMessage.StartedRename({ sectionId: section.id, tabId: tab.id }) : undefined,
+									key === "F2"
+										? ViewMessage.StartedRename({ sectionId: section.id, tabId: tab.id })
+										: undefined,
 								{ preventDefault: true },
 							)
 					: pressable
@@ -123,16 +132,26 @@ const TabBar = (h: H, rename: Rename | null, section: Section, activeTabId: stri
 										"opacity-0 transition-opacity focus-visible:opacity-100 group-hover/tab:opacity-100 pointer-coarse:opacity-100",
 								},
 								[Icon(h, "TrashIcon")],
-							).on("click", ViewMessage.ClickedDeleteTab({ sectionId: section.id, tabId: tab.id })),
+							).on(
+								"click",
+								ViewMessage.ClickedDeleteTab({ sectionId: section.id, tabId: tab.id }),
+							),
 					)
 			}),
 			isEditable &&
-				IconButton(h, { size: "icon-xs", label: "Add tab", variant: "ghost-muted", className: "shrink-0" }, [
-					Icon(h, "PlusIcon"),
-				]).on("click", ViewMessage.ClickedAddTab({ sectionId: section.id })),
+				IconButton(
+					h,
+					{ size: "icon-xs", label: "Add tab", variant: "ghost-muted", className: "shrink-0" },
+					[Icon(h, "PlusIcon")],
+				).on("click", ViewMessage.ClickedAddTab({ sectionId: section.id })),
 		)
 
-const optionEntries = (h: H, section: Section, index: number, sectionCount: number): ReadonlyArray<MenuEntry<ViewMessage>> => {
+const optionEntries = (
+	h: H,
+	section: Section,
+	index: number,
+	sectionCount: number,
+): ReadonlyArray<MenuEntry<ViewMessage>> => {
 	const isCollapsible = section.collapsible !== false
 	return [
 		{ _tag: "Item", value: "add-tab", label: "Add tab", icon: "PlusIcon" },
@@ -174,11 +193,17 @@ export type SectionViewInputs<R> = Readonly<{
 
 const SectionBody = <R>(h: H, inputs: SectionViewInputs<R>) => {
 	if (inputs.grid !== null) return h.div.class("pt-2").children(inputs.grid)
-	const add = ViewMessage.ClickedAddSectionWidget({ sectionId: inputs.section.id, tabId: inputs.activeTabId })
+	const add = ViewMessage.ClickedAddSectionWidget({
+		sectionId: inputs.section.id,
+		tabId: inputs.activeTabId,
+	})
 	return inputs.isEditable
 		? EmptyMessage(h, { className: "flex items-center gap-2 px-1 py-6 text-left" }).children(
 				h.span.children("No widgets in this group yet"),
-				Button(h, { variant: "ghost", size: "sm" }, [Icon(h, "PlusIcon"), "Add widget"]).on("click", add),
+				Button(h, { variant: "ghost", size: "sm" }, [Icon(h, "PlusIcon"), "Add widget"]).on(
+					"click",
+					add,
+				),
 			)
 		: EmptyMessage(h, { className: "px-1 py-6 text-left" }).children("This group is empty")
 }
@@ -202,12 +227,21 @@ export const SectionView = <R>(h: H, inputs: SectionViewInputs<R>) => {
 							},
 							[
 								Icon(h, "ChevronDownIcon", {
-									className: cn("transition-transform duration-150", isCollapsed && "-rotate-90"),
+									className: cn(
+										"transition-transform duration-150",
+										isCollapsed && "-rotate-90",
+									),
 								}),
 							],
 						)
 							.attr("aria-expanded", isCollapsed ? "false" : "true")
-							.on("click", ViewMessage.ClickedSectionChevron({ sectionId: section.id, collapsed: !isCollapsed }))
+							.on(
+								"click",
+								ViewMessage.ClickedSectionChevron({
+									sectionId: section.id,
+									collapsed: !isCollapsed,
+								}),
+							)
 					: h.div.attrs({ class: "size-6 shrink-0", "aria-hidden": "true" }),
 				InlineEditableText(h, inputs.rename, {
 					sectionId: section.id,
@@ -220,13 +254,20 @@ export const SectionView = <R>(h: H, inputs: SectionViewInputs<R>) => {
 				}),
 				hasTabs &&
 					!isCollapsed &&
-					h.div.class("ml-2 min-w-0 flex-1").children(TabBar(h, inputs.rename, section, activeTabId, isEditable)),
+					h.div
+						.class("ml-2 min-w-0 flex-1")
+						.children(TabBar(h, inputs.rename, section, activeTabId, isEditable)),
 				h.div.class(cn(hstackClass({ gap: "1" }), !hasTabs && "ml-auto")).children(
 					isEditable &&
 						!isCollapsed &&
-						IconButton(h, { size: "icon-xs", label: `Add widget to ${section.title}` }, [Icon(h, "PlusIcon")]).on(
+						IconButton(h, { size: "icon-xs", label: `Add widget to ${section.title}` }, [
+							Icon(h, "PlusIcon"),
+						]).on(
 							"click",
-							ViewMessage.ClickedAddSectionWidget({ sectionId: section.id, tabId: activeTabId }),
+							ViewMessage.ClickedAddSectionWidget({
+								sectionId: section.id,
+								tabId: activeTabId,
+							}),
 						),
 					isEditable &&
 						RowActionsMenu(h, {
@@ -236,7 +277,10 @@ export const SectionView = <R>(h: H, inputs: SectionViewInputs<R>) => {
 							label: `${section.title} options`,
 							onEmit: (event) =>
 								event._tag === "SelectedItem"
-									? ViewMessage.PickedSectionAction({ sectionId: section.id, value: event.value })
+									? ViewMessage.PickedSectionAction({
+											sectionId: section.id,
+											value: event.value,
+										})
 									: undefined,
 						}),
 				),
@@ -291,7 +335,10 @@ export const SectionDialogs = (h: H, inputs: SectionDialogsInputs) => {
 					: `This group holds ${countLabel(sectionCount, "widget")}. Keep them on the dashboard, or delete them with the group.`,
 			secondaryAction:
 				sectionCount > 0
-					? { label: "Keep widgets", onClick: ViewMessage.ConfirmedDeleteSection({ action: "ungroup" }) }
+					? {
+							label: "Keep widgets",
+							onClick: ViewMessage.ConfirmedDeleteSection({ action: "ungroup" }),
+						}
 					: undefined,
 			confirmLabel: sectionCount === 0 ? "Delete group" : "Delete group & widgets",
 			onConfirm: ViewMessage.ConfirmedDeleteSection({ action: "delete" }),

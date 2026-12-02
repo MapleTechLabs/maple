@@ -145,7 +145,9 @@ export const Toolbar = <R>(h: H, options: ToolbarOptions<R>) => {
 				label: "More dashboard actions",
 				initialOpen: options.isMoreMenuInitiallyOpen,
 				onEmit: (event) =>
-					event._tag === "SelectedItem" ? ViewMessage.PickedMoreAction({ value: event.value }) : undefined,
+					event._tag === "SelectedItem"
+						? ViewMessage.PickedMoreAction({ value: event.value })
+						: undefined,
 			}),
 		),
 	)

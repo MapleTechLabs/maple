@@ -34,7 +34,11 @@ export type GridState = Readonly<{
 }>
 
 /** What a step reads: the board, the measured width, and whether editing is on. */
-export type GridFrame = Readonly<{ document: DashboardDocument | null; gridWidth: number; isEditing: boolean }>
+export type GridFrame = Readonly<{
+	document: DashboardDocument | null
+	gridWidth: number
+	isEditing: boolean
+}>
 
 /** A step's next state, and the layout write it sends. */
 export type GridStep = Readonly<{
@@ -68,7 +72,8 @@ export const isGestureGrid = (
 ): grid is CanvasGrid =>
 	grid !== null && grid.tier.canonical && grid.geometry.cols === began.cols && grid.key === began.key
 
-const holds = (grid: CanvasGrid, widgetId: string) => Arr.some(grid.widgets, (widget) => widget.id === widgetId)
+const holds = (grid: CanvasGrid, widgetId: string) =>
+	Arr.some(grid.widgets, (widget) => widget.id === widgetId)
 
 /** What the grid draws now: a live gesture's preview, a just-dropped layout, or the stored one. */
 export const shownLayoutOf = (state: GridState, grid: CanvasGrid): Layout =>
@@ -76,11 +81,18 @@ export const shownLayoutOf = (state: GridState, grid: CanvasGrid): Layout =>
 		? state.gesture.preview
 		: state.keyboardMove !== null && holds(grid, state.keyboardMove.widgetId)
 			? state.keyboardMove.preview
-			: state.layoutWrite !== null && state.layoutWrite._tag !== "Failed" && state.layoutWrite.key === grid.key
+			: state.layoutWrite !== null &&
+				  state.layoutWrite._tag !== "Failed" &&
+				  state.layoutWrite.key === grid.key
 				? state.layoutWrite.layout
 				: grid.layout
 
-const send = (state: GridState, key: string, layout: Layout, changes: ReadonlyArray<LayoutChange>): GridStep => {
+const send = (
+	state: GridState,
+	key: string,
+	layout: Layout,
+	changes: ReadonlyArray<LayoutChange>,
+): GridStep => {
 	const generation = state.nextLayoutGeneration
 	return {
 		state: {
@@ -93,7 +105,13 @@ const send = (state: GridState, key: string, layout: Layout, changes: ReadonlyAr
 }
 
 /** A changed layout is one write of the tiles that moved; the grid keeps drawing it. */
-const commitLayout = (state: GridState, frame: GridFrame, widgetId: string, origin: Layout, final: Layout): GridStep => {
+const commitLayout = (
+	state: GridState,
+	frame: GridFrame,
+	widgetId: string,
+	origin: Layout,
+	final: Layout,
+): GridStep => {
 	const grid = gridOfWidget(frame, widgetId)
 	if (grid === null || sameLayout(final, origin)) return stay(state)
 	// Tiles a write in flight moved are written again: dropping one back must undo that write too.
@@ -267,7 +285,13 @@ export const endKeyboardMove = (state: GridState, frame: GridFrame, isCommit: bo
 	const gridAnnouncement = isCommit
 		? `${move.label} dropped at ${position}.`
 		: `Move cancelled. ${move.label} is back at ${position}.`
-	return commitLayout({ ...state, keyboardMove: null, gridAnnouncement }, frame, move.widgetId, move.origin, final)
+	return commitLayout(
+		{ ...state, keyboardMove: null, gridAnnouncement },
+		frame,
+		move.widgetId,
+		move.origin,
+		final,
+	)
 }
 
 type GripKey = Readonly<{ widgetId: string; label: string; key: string; isShift: boolean }>
@@ -283,7 +307,14 @@ const pickUp = (state: GridState, frame: GridFrame, key: GripKey): GridState => 
 			onNone: () => state,
 			onSome: (item) => ({
 				...state,
-				keyboardMove: { widgetId: key.widgetId, label, cols: grid.geometry.cols, key: grid.key, origin, preview: origin },
+				keyboardMove: {
+					widgetId: key.widgetId,
+					label,
+					cols: grid.geometry.cols,
+					key: grid.key,
+					origin,
+					preview: origin,
+				},
 				gridAnnouncement: `Picked up ${label} at ${describePosition(item)}. Arrow keys move it, Shift and arrow keys resize it, Space drops it, Escape cancels.`,
 			}),
 		},
@@ -311,7 +342,10 @@ export const keyboardStep = (state: GridState, frame: GridFrame, key: GripKey): 
 		keyboardMove: { ...move, preview: next },
 		gridAnnouncement: Option.match(
 			Arr.findFirst(next, (candidate) => candidate.i === move.widgetId),
-			{ onNone: () => state.gridAnnouncement, onSome: (item) => `${move.label}: ${describePosition(item)}.` },
+			{
+				onNone: () => state.gridAnnouncement,
+				onSome: (item) => `${move.label}: ${describePosition(item)}.`,
+			},
 		),
 	})
 }
@@ -322,9 +356,15 @@ export const keyboardStep = (state: GridState, frame: GridFrame, key: GripKey): 
  */
 export const cancelStaleMoves = (state: GridState, frame: GridFrame): GridStep => {
 	const { gesture, keyboardMove } = state
-	if (gesture !== null && (!frame.isEditing || !isGestureGrid(gridOfWidget(frame, gesture.widgetId), gesture)))
+	if (
+		gesture !== null &&
+		(!frame.isEditing || !isGestureGrid(gridOfWidget(frame, gesture.widgetId), gesture))
+	)
 		return cancelStaleMoves({ ...state, gesture: null }, frame)
-	if (keyboardMove !== null && (!frame.isEditing || !isGestureGrid(gridOfWidget(frame, keyboardMove.widgetId), keyboardMove)))
+	if (
+		keyboardMove !== null &&
+		(!frame.isEditing || !isGestureGrid(gridOfWidget(frame, keyboardMove.widgetId), keyboardMove))
+	)
 		return endKeyboardMove(state, frame, false)
 	return stay(state)
 }

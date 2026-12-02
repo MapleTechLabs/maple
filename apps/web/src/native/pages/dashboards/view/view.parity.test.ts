@@ -10,7 +10,11 @@ import { seededViewPage } from "./ViewPage"
 
 describe("dashboard view parity", () => {
 	it.each(VIEW_STATES)("draws %s", async (name, c) => {
-		const html = await componentHtml(seededViewPage(seedOf(c)), viewFixtureProps(VIEW_ORG, c), viewFixtureLayer(c))
+		const html = await componentHtml(
+			seededViewPage(seedOf(c)),
+			viewFixtureProps(VIEW_ORG, c),
+			viewFixtureLayer(c),
+		)
 		await expect(html).toMatchFileSnapshot(`../__parity__/view-${name}.html`)
 	})
 })

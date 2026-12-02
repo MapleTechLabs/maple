@@ -54,18 +54,20 @@ export const editModeHref = ($: $): string => {
 	return boardHref($, { ...kept, mode: "edit" })
 }
 
-const errorToast = (title: string, description = "") =>
-	ShowToast.make({ type: "error", title, description })
+const errorToast = (title: string, description = "") => ShowToast.make({ type: "error", title, description })
 
 const decodeIso = Schema.decodeUnknownOption(IsoDateTimeString)
 
 /** The picker's patch as a board range: a preset is relative, a custom window absolute. */
 const timeRangeOfPatch = (patch: TimeSearchPatch): TimeRange | undefined => {
 	if (patch.timePreset !== undefined) return { type: "relative", value: patch.timePreset }
-	return Option.match(Option.all({ startTime: decodeIso(patch.startTime), endTime: decodeIso(patch.endTime) }), {
-		onNone: () => undefined,
-		onSome: ({ startTime, endTime }): TimeRange => ({ type: "absolute", startTime, endTime }),
-	})
+	return Option.match(
+		Option.all({ startTime: decodeIso(patch.startTime), endTime: decodeIso(patch.endTime) }),
+		{
+			onNone: () => undefined,
+			onSome: ({ startTime, endTime }): TimeRange => ({ type: "absolute", startTime, endTime }),
+		},
+	)
 }
 
 /** Only an edit session saves a pick as the board's range; a viewer's pick stays in their URL. */
@@ -103,7 +105,9 @@ const moreAction = ($: $, value: string) => {
 	const isEditing = gateOf($).isEditing
 	switch (value) {
 		case "add-group":
-			return isEditing ? $.run(EditBoardSections.make({ ...targetOf($), edit: { _tag: "AddSection" } })) : $.model
+			return isEditing
+				? $.run(EditBoardSections.make({ ...targetOf($), edit: { _tag: "AddSection" } }))
+				: $.model
 		case "auto-layout":
 			return isEditing ? $.run(AutoLayoutBoard.make(targetOf($))) : $.model
 		case "tags":
@@ -116,11 +120,13 @@ const moreAction = ($: $, value: string) => {
 			return openShare($)
 		case "export":
 			// A preview still loading has no snapshot yet; exporting now would export the live board.
-			if ($.model.previewedVersionId !== null && shownDocumentOf($.model, $.queries) === null) return $.model
+			if ($.model.previewedVersionId !== null && shownDocumentOf($.model, $.queries) === null)
+				return $.model
 			return $.run(
 				ExportBoard.make({
 					...targetOf($),
-					snapshot: $.model.previewedVersionId === null ? null : shownDocumentOf($.model, $.queries),
+					snapshot:
+						$.model.previewedVersionId === null ? null : shownDocumentOf($.model, $.queries),
 				}),
 			)
 		default:
@@ -149,7 +155,9 @@ const widgetAction = ($: $, widgetId: string, value: string) => {
 				navigate(
 					hrefOf(
 						AppRoute.DashboardWidget({
-							dashboardId: AppRoute.DashboardWidget.fields.dashboardId.make($.props.dashboardId),
+							dashboardId: AppRoute.DashboardWidget.fields.dashboardId.make(
+								$.props.dashboardId,
+							),
 							widgetId,
 							search: pickDashboardControlParams($.props.search),
 						}),
@@ -187,7 +195,11 @@ const widgetAction = ($: $, widgetId: string, value: string) => {
 				onSome: (found) =>
 					$.run(
 						navigate(
-							hrefOf(AppRoute.AlertsCreate({ search: createAlertSearch($.props.dashboardId, found) })),
+							hrefOf(
+								AppRoute.AlertsCreate({
+									search: createAlertSearch($.props.dashboardId, found),
+								}),
+							),
 						),
 					),
 			})
@@ -211,7 +223,9 @@ export const writeUpdate = {
 	ClickedToggleEdit: ($: $) =>
 		$.run(
 			navigate(
-				gateOf($).isEditing ? boardHref($, pickDashboardControlParams($.props.search)) : editModeHref($),
+				gateOf($).isEditing
+					? boardHref($, pickDashboardControlParams($.props.search))
+					: editModeHref($),
 			),
 		),
 	PickedMoreAction: ($: $, { value }: { readonly value: string }) => moreAction($, value),
@@ -248,7 +262,9 @@ export const writeUpdate = {
 		Result.match(result, {
 			onFailure: (error) => $.evolve({ persistenceError: error }),
 			onSuccess: (sync) =>
-				sync === "Behind" ? $.run(ShowToast.make(behindToastContent)) : $.evolve({ persistenceError: null }),
+				sync === "Behind"
+					? $.run(ShowToast.make(behindToastContent))
+					: $.evolve({ persistenceError: null }),
 		}),
 	CompletedExport: ($: $, { error }: { readonly error: string | null }) =>
 		error === null ? $.model : $.run(errorToast("Couldn't export dashboard", error)),
@@ -278,8 +294,12 @@ export const pickerUpdate = {
 	PickedPickerTab: ($: $, { value }: { readonly value: string }) => $.evolve({ pickerTab: value }),
 	ClickedWidgetPreset: ($: $, { presetId }: { readonly presetId: string }) =>
 		addPicked($, { presetId, chartId: null }),
-	ClickedChartStyle: ($: $, { chartId }: { readonly chartId: string }) => addPicked($, { presetId: null, chartId }),
-	GotPickerChartMessage: ($: $, { slot, message }: { readonly slot: string; readonly message: Chart.Message }) =>
+	ClickedChartStyle: ($: $, { chartId }: { readonly chartId: string }) =>
+		addPicked($, { presetId: null, chartId }),
+	GotPickerChartMessage: (
+		$: $,
+		{ slot, message }: { readonly slot: string; readonly message: Chart.Message },
+	) =>
 		$.evolve({
 			pickerCharts: {
 				...$.model.pickerCharts,

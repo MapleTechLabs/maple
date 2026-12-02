@@ -224,13 +224,17 @@ const WidgetMenu = (h: H, props: ViewTileProps) => {
 				entries,
 				className: "w-max",
 				toView: ({ trigger, withTrigger }) =>
-					h.div.class("contents").children(
-						withTrigger(
-							trigger(
-								Button(h, { variant: "ghost", size: "icon-xs" }, [Icon(h, "DotsVerticalIcon")]),
-							).attr("aria-label", "Widget actions"),
+					h.div
+						.class("contents")
+						.children(
+							withTrigger(
+								trigger(
+									Button(h, { variant: "ghost", size: "icon-xs" }, [
+										Icon(h, "DotsVerticalIcon"),
+									]),
+								).attr("aria-label", "Widget actions"),
+							),
 						),
-					),
 			}),
 	})
 }

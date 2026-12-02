@@ -31,50 +31,57 @@ export class EditBoardSections extends Command.Service<EditBoardSections>()("das
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
-		withCollections((provide) => ({ orgId, dashboardId, edit }) =>
-			Effect.gen(function* () {
-				const nowMs = yield* Clock.currentTimeMillis
-				const ids = yield* Effect.forEach(Array.from({ length: idsNeeded(edit) }), () =>
-					Effect.map(Random.next, (random) => generateWidgetId(nowMs, random)),
-				)
-				const queue = { next: 0 }
-				const nextId = () => {
-					const id = ids[queue.next] ?? generateWidgetId(nowMs, 0)
-					queue.next += 1
-					return id
-				}
-				return yield* provide(
-					mutateDashboard(orgId, dashboardId, (document, nowIso) =>
-						applySectionEdit(edit, document, nowIso, nextId),
-					).pipe(
-						Effect.mapError((error) => errorMessageOf(error)),
-						Effect.result,
-						Effect.map((result) => ViewMessage.CompletedWrite({ result })),
-					),
-				)
-			}),
+		withCollections(
+			(provide) =>
+				({ orgId, dashboardId, edit }) =>
+					Effect.gen(function* () {
+						const nowMs = yield* Clock.currentTimeMillis
+						const ids = yield* Effect.forEach(Array.from({ length: idsNeeded(edit) }), () =>
+							Effect.map(Random.next, (random) => generateWidgetId(nowMs, random)),
+						)
+						const queue = { next: 0 }
+						const nextId = () => {
+							const id = ids[queue.next] ?? generateWidgetId(nowMs, 0)
+							queue.next += 1
+							return id
+						}
+						return yield* provide(
+							mutateDashboard(orgId, dashboardId, (document, nowIso) =>
+								applySectionEdit(edit, document, nowIso, nextId),
+							).pipe(
+								Effect.mapError((error) => errorMessageOf(error)),
+								Effect.result,
+								Effect.map((result) => ViewMessage.CompletedWrite({ result })),
+							),
+						)
+					}),
 		),
 	)
 }
 
 /** One commit per finished drag, resize or keyboard drop: only the changed boxes. */
-export class UpdateBoardLayouts extends Command.Service<UpdateBoardLayouts>()("dashboard-view/UpdateLayouts", {
-	args: { ...Target, generation: Schema.Number, layouts: Schema.Array(LayoutChange) },
-	success: ViewMessage,
-}) {
+export class UpdateBoardLayouts extends Command.Service<UpdateBoardLayouts>()(
+	"dashboard-view/UpdateLayouts",
+	{
+		args: { ...Target, generation: Schema.Number, layouts: Schema.Array(LayoutChange) },
+		success: ViewMessage,
+	},
+) {
 	static readonly layer = this.toLayer(
-		withCollections((provide) => ({ orgId, dashboardId, generation, layouts }) =>
-			provide(
-				mutateDashboard(
-					orgId,
-					dashboardId,
-					(document, nowIso) => withLayouts(document, layouts, nowIso) ?? document,
-				),
-			).pipe(
-				Effect.mapError((error) => errorMessageOf(error)),
-				Effect.result,
-				Effect.map((result) => ViewMessage.CompletedLayoutWrite({ generation, result })),
-			),
+		withCollections(
+			(provide) =>
+				({ orgId, dashboardId, generation, layouts }) =>
+					provide(
+						mutateDashboard(
+							orgId,
+							dashboardId,
+							(document, nowIso) => withLayouts(document, layouts, nowIso) ?? document,
+						),
+					).pipe(
+						Effect.mapError((error) => errorMessageOf(error)),
+						Effect.result,
+						Effect.map((result) => ViewMessage.CompletedLayoutWrite({ generation, result })),
+					),
 		),
 	)
 }
@@ -85,12 +92,18 @@ export class ExportBoard extends Command.Service<ExportBoard>()("dashboard-view/
 	success: ViewMessage,
 }) {
 	static readonly layer = this.toLayer(
-		withCollections((provide) => ({ orgId, dashboardId, snapshot }) =>
-			provide(snapshot === null ? readDocument(orgId, dashboardId) : Effect.succeed(snapshot)).pipe(
-				Effect.flatMap(downloadPortable),
-				Effect.as(ViewMessage.CompletedExport({ error: null })),
-				Effect.catch((error) => Effect.succeed(ViewMessage.CompletedExport({ error: errorMessageOf(error) }))),
-			),
+		withCollections(
+			(provide) =>
+				({ orgId, dashboardId, snapshot }) =>
+					provide(
+						snapshot === null ? readDocument(orgId, dashboardId) : Effect.succeed(snapshot),
+					).pipe(
+						Effect.flatMap(downloadPortable),
+						Effect.as(ViewMessage.CompletedExport({ error: null })),
+						Effect.catch((error) =>
+							Effect.succeed(ViewMessage.CompletedExport({ error: errorMessageOf(error) })),
+						),
+					),
 		),
 	)
 }

@@ -8,7 +8,7 @@ import * as Chart from "@maple/views/charts/chart"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { KeyedSchema } from "@maple/views/data/keyed"
-import { Schema } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { WidgetFailure } from "../../../../page/dashboards/kit/widget-data"
 import { Access } from "../../../../page/dashboards/view/share"
 import type { VersionRow } from "../../../../page/dashboards/view/history"
@@ -79,7 +79,11 @@ export const ViewModel = Schema.Struct({
 	pickerTarget: Schema.NullOr(SectionTarget),
 	/** The group (or tab) title being renamed, and its draft. */
 	rename: Schema.NullOr(
-		Schema.Struct({ sectionId: Schema.String, tabId: Schema.NullOr(Schema.String), draft: Schema.String }),
+		Schema.Struct({
+			sectionId: Schema.String,
+			tabId: Schema.NullOr(Schema.String),
+			draft: Schema.String,
+		}),
 	),
 	/** What the delete group and delete tab dialogs would delete; each stays while its dialog closes. */
 	pendingSectionDelete: Schema.NullOr(Schema.String),
@@ -217,18 +221,24 @@ export const ViewDef = Html.component({
 		// Once read, every widget menu offers "Embed chart"; the share dialog reads them too.
 		shares: {
 			query: ReadDashboardShares,
-			args: ({ props, model }: Args) => ({ dashboardId: props.dashboardId, generation: model.sharesGeneration }),
+			args: ({ props, model }: Args) => ({
+				dashboardId: props.dashboardId,
+				generation: model.sharesGeneration,
+			}),
 			onChange: (result) => (AsyncResult.isSuccess(result) ? ViewMessage.ChangedShares() : undefined),
 		},
 		// The tag editor's suggestions: every tag on the org's boards.
 		orgTags: {
 			query: LiveOrgDashboardTags,
-			args: ({ props, model }: Args) => (model.isTagEditorOpen ? { orgId: props.context.orgId } : undefined),
+			args: ({ props, model }: Args) =>
+				model.isTagEditorOpen ? { orgId: props.context.orgId } : undefined,
 		},
 		versions: {
 			query: ReadDashboardVersions,
 			args: ({ props, model }: Args) =>
-				model.isHistoryOpen ? { dashboardId: props.dashboardId, generation: model.versionsGeneration } : undefined,
+				model.isHistoryOpen
+					? { dashboardId: props.dashboardId, generation: model.versionsGeneration }
+					: undefined,
 		},
 		versionSnapshot: {
 			query: ReadDashboardVersionSnapshot,
@@ -317,7 +327,8 @@ export const writeGateOf = (props: ViewProps, model: ViewModel, queries: Queries
 		grants,
 		canEdit,
 		isWriteBlocked,
-		isEditing: props.search.mode === "edit" && canEdit && !isWriteBlocked && model.previewedVersionId === null,
+		isEditing:
+			props.search.mode === "edit" && canEdit && !isWriteBlocked && model.previewedVersionId === null,
 	}
 }
 
@@ -329,7 +340,7 @@ export const versionsOf = (queries: Queries): ReadonlyArray<VersionRow> =>
 export const previewedOf = (model: ViewModel, queries: Queries): VersionRow | null =>
 	model.previewedVersionId === null
 		? null
-		: (versionsOf(queries).find((row) => row.id === model.previewedVersionId) ?? null)
+		: Option.getOrNull(Arr.findFirst(versionsOf(queries), (row) => row.id === model.previewedVersionId))
 
 /** What the canvas draws: a previewed version's snapshot once read, else the live board. */
 export const shownDocumentOf = (model: ViewModel, queries: Queries): DashboardDocument | null =>

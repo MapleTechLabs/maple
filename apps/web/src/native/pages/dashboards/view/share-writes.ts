@@ -38,7 +38,8 @@ export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboa
 						const chart = (widgetId: string) => ({ params: { id, widget_id: widgetId } })
 						switch (write._tag) {
 							case "SetBoardMode":
-								if (write.access === "off") yield* client.dashboards.revokeShare({ params: { id } })
+								if (write.access === "off")
+									yield* client.dashboards.revokeShare({ params: { id } })
 								else
 									yield* client.dashboards.upsertShare({
 										params: { id },
@@ -54,7 +55,9 @@ export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboa
 										expiresAt:
 											write.days === null
 												? null
-												: DateTime.formatIso(DateTime.makeUnsafe(now + write.days * DAY_MS)),
+												: DateTime.formatIso(
+														DateTime.makeUnsafe(now + write.days * DAY_MS),
+													),
 									},
 								})
 								return
@@ -74,7 +77,8 @@ export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboa
 						}
 					}).pipe(
 						Effect.match({
-							onFailure: (error) => ViewMessage.CompletedShareWrite({ error: displayError(error).message }),
+							onFailure: (error) =>
+								ViewMessage.CompletedShareWrite({ error: displayError(error).message }),
 							onSuccess: () => ViewMessage.CompletedShareWrite({ error: null }),
 						}),
 					),
@@ -85,10 +89,13 @@ export class WriteBoardShare extends Command.Service<WriteBoardShare>()("dashboa
 const decodeVersionId = Schema.decodeUnknownEffect(DashboardVersionId)
 
 /** Restores a version: the server cuts a new version from it, which the live board echoes. */
-export class RestoreBoardVersion extends Command.Service<RestoreBoardVersion>()("dashboard-view/RestoreVersion", {
-	args: { dashboardId: Schema.String, versionId: Schema.String, versionNumber: Schema.Number },
-	success: ViewMessage,
-}) {
+export class RestoreBoardVersion extends Command.Service<RestoreBoardVersion>()(
+	"dashboard-view/RestoreVersion",
+	{
+		args: { dashboardId: Schema.String, versionId: Schema.String, versionNumber: Schema.Number },
+		success: ViewMessage,
+	},
+) {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			Effect.service(MapleApiV2Client),
