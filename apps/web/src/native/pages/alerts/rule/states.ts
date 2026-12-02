@@ -143,7 +143,7 @@ export const HISTORY: ReadonlyArray<AlertIncidentRow> = [
 	}),
 ]
 
-const GROUPED_RULE = ruleRow(2, { name: "Payment p95 latency", group_by: JSON.stringify(["service.name"]) })
+const GROUPED_RULE = ruleRow(2, { name: "Payment p95 latency", group_by: `["service.name"]` })
 const groupState = (group: string, fields: Parameters<typeof stateRow>[1] = {}) =>
 	stateRow(2, { group_key: group, ...fields })
 
