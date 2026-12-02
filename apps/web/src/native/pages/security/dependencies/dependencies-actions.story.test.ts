@@ -10,6 +10,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import {
+	findingsOf,
 	largeOrgOf,
 	neverScannedOf,
 	noFindings,
@@ -59,9 +60,7 @@ describe("security dependencies: scale and scope", () => {
 
 	it("the switcher reads the focused repository, even before any scan", () =>
 		scene({ repositories: neverScannedOf(NOW), findings: noFindings, search: PAYMENTS }, (s) =>
-			s
-				.expect(HtmlLocator.role("combobox", { name: "Repository" }))
-				.toHaveValue("acme/payments-api"),
+			s.expect(HtmlLocator.role("combobox", { name: "Repository" })).toHaveValue("acme/payments-api"),
 		))
 
 	it("re-picking the focused repository does not navigate again", () =>
@@ -92,4 +91,86 @@ describe("security dependencies: scale and scope", () => {
 			page.expect(text("axios")).toExist()
 		})
 	})
+})
+
+describe("security dependencies: Scan now", () => {
+	it("Scan now requests a scan, then shows it queued and polls until a newer scan finishes", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* story()
+				s.send(Msg.ClickedScanNow({ repositoryId: PAYMENTS_ID })).expectExact(ScanRepository)
+				s.resolve(ScanRepository, { queued: true }).expectExact(ShowToast)
+				expect(argsOf(s)).toMatchObject({ type: "success", title: "Scan queued" })
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.pendingScans).toHaveLength(1)
+				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 5_000 })).expectExact(
+					PollDependencyRepositories,
+				)
+				s.resolve(PollDependencyRepositories, Component.noop)
+				s.loaded("repositories", repositoriesOf(NOW))
+				expect(s.model.pendingScans).toHaveLength(1)
+				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 10_000 })).expectExact(
+					PollDependencyRepositories,
+				)
+				s.resolve(PollDependencyRepositories, Component.noop)
+				s.loaded("repositories", rescannedOf(NOW))
+				s.subscription('scan-settled:"1:0"', Msg.SettledScans()).expectExact(
+					RefreshDependencyFindings,
+				)
+				s.resolve(RefreshDependencyFindings, Component.noop)
+				expect(s.model.pendingScans).toEqual([])
+				s.loaded("findings", findingsOf(NOW))
+			}),
+		))
+
+	it("a second press while the request is in flight asks for nothing", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* story({ seed: { requestingScans: [PAYMENTS_ID] } })
+				s.send(Msg.ClickedScanNow({ repositoryId: PAYMENTS_ID }))
+				expect(s.pending).toEqual([])
+			}),
+		))
+
+	it("a queued scan shows on its button", () =>
+		scene(
+			{
+				search: PAYMENTS,
+				seed: {
+					pendingScans: [{ repositoryId: PAYMENTS_ID, requestedAtMs: NOW, previousScanId: null }],
+				},
+			},
+			(s) => s.expect(button("Scan queued")).toBeDisabled(),
+		))
+
+	it("a pending scan stops polling after two minutes", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* story({
+					seed: {
+						pendingScans: [
+							{ repositoryId: PAYMENTS_ID, requestedAtMs: NOW, previousScanId: null },
+						],
+					},
+				})
+				s.subscription("scan-poll:true", Msg.TickedScanPoll({ nowMs: NOW + 121_000 }))
+				expect(s.model.pendingScans).toEqual([])
+				expect(s.pending).toEqual([])
+			}),
+		))
+
+	it("a refused scan says why and lets Scan now be pressed again", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* story()
+				const failure = toLoadFailure(new DependencyScanPersistenceError({ message: "down" }))
+				s.send(Msg.ClickedScanNow({ repositoryId: PAYMENTS_ID })).expectExact(ScanRepository)
+				s.fail(ScanRepository, failure).expectExact(ShowToast)
+				expect(argsOf(s)).toMatchObject({ type: "error" })
+				s.resolve(ShowToast, Component.noop)
+				s.send(Msg.ClickedScanNow({ repositoryId: PAYMENTS_ID })).expectExact(ScanRepository)
+				s.fail(ScanRepository, failure).expectExact(ShowToast)
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
 })
