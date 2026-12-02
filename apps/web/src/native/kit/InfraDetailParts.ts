@@ -86,3 +86,12 @@ export const ResourceAttributesCardSkeleton = <M>(h: Html.H<M>) =>
 				),
 			),
 		)
+
+/** A titled run of attribute rows inside the resource attributes group. */
+export const AttributeSection = <M, R = never>(h: Html.H<M>, title: string, rows: View.Children<M, R>) =>
+	h.div
+		.class("space-y-0.5 py-2 first:pt-0 last:pb-0")
+		.children(
+			Typography(h, { size: "2xs", tone: "muted", weight: "medium", as: "div" }).children(title),
+			h.div.children(rows),
+		)

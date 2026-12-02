@@ -8,6 +8,7 @@ import {
 	ContainerDetailSummaryResponse,
 	ContainerFacetsResponse,
 	ContainersSummaryResponse,
+	HostDetailSummaryResponse,
 	ListContainersResponse,
 	ListHostsResponse,
 } from "@maple/domain/http"
@@ -19,6 +20,8 @@ import {
 	containerInfraTimeseries,
 	containersSummary,
 	getContainerFacets,
+	hostDetailSummary,
+	hostInfraTimeseries,
 	listContainers,
 	listHosts,
 } from "@maple/web-data/warehouse/infra"
@@ -290,6 +293,54 @@ export class ReadContainerSeries extends Query.Service<ReadContainerSeries>()("m
 	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
 		warehouseRead(
 			Effect.map(containerInfraTimeseries({ data: input }), (response) => ({
+				rows: response.data,
+				unit: response.unit,
+			})),
+		),
+	)
+}
+
+// --- one host -----------------------------------------------------------------------------------
+
+/** The summary alone: its failure's Try again refetches only it. */
+export const HostSummaryTag = Query.Tag("infra/host-summary")
+
+export class RetryHostSummary extends Command.Service<RetryHostSummary>()("infra/RetryHostSummary", {
+	invalidates: () => [HostSummaryTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export const HostSummary = HostDetailSummaryResponse.fields.data
+export type HostSummary = typeof HostSummary.Type
+
+/** The host's summary; `null` when it sent nothing in the window. */
+export class ReadHostSummary extends Query.Service<ReadHostSummary>()("maple/ReadHostSummary", {
+	args: { ...WindowFields, hostName: Schema.String },
+	success: HostSummary,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag, HostSummaryTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(Effect.map(hostDetailSummary({ data: input }), (response) => response.data)),
+	)
+}
+
+export const HostMetric = Schema.Literals(["cpu", "memory", "filesystem", "network", "load15"])
+export type HostMetric = typeof HostMetric.Type
+
+/** One metric's series for the host, bucketed for the window. */
+export class ReadHostSeries extends Query.Service<ReadHostSeries>()("maple/ReadHostSeries", {
+	args: { ...WindowFields, hostName: Schema.String, metric: HostMetric, bucketSeconds: Schema.Number },
+	success: SeriesData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [InfraTag],
+}) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(hostInfraTimeseries({ data: input }), (response) => ({
 				rows: response.data,
 				unit: response.unit,
 			})),

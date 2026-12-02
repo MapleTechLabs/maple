@@ -16,7 +16,7 @@ import type { SeriesData } from "../../page/kit/series"
 import { SeriesLegend } from "./SeriesLegend"
 
 // The infra chart cards (Effect UI): `page/kit/k8s-chart`'s Kubernetes metric card and
-// `page/infra/hosts/detail/view-panels`' host series legend.
+// `page/kit/series-legend`' host series legend.
 
 const K8S_CHART_HEIGHT = 280
 
