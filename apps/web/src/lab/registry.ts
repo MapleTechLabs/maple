@@ -174,10 +174,10 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
-		path: "/lab/incident-actions",
-		title: "Incident actions",
+		path: "/lab/alert-rule",
+		title: "Alert rule",
 		description:
-			"A rule's History tab with time to acknowledge; the incident page itself is `/lab/incident`.",
+			"The alert rule page (Effect UI) inside the real shell: healthy, firing, held, disabled, grouped, a raw SQL rule's query time, the checks panel paged and filtered, a rail bucket, silenced, locked for an analyst, the History tab with times to acknowledge, and an anomaly rule (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -192,8 +192,15 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 	{
 		path: "/lab/slos",
 		title: "SLOs",
+		description: "The SLOs tab empty and populated (`?state=`); the SLO page is `/lab/slo`.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/slo",
+		title: "SLO page",
 		description:
-			"The SLOs tab and an SLO page healthy, burning, out of budget or failing its status read (`?state=`).",
+			"The SLO page (Effect UI) inside the real shell: healthy, loading, burning, only the slow tier firing, a capped low target, holding, sparse, no data, out of budget with and without its incident, a failed status or history read, incidents unavailable, alerting off, a member without the right, the delete confirm and an unknown SLO (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -225,7 +232,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/escalation-editor",
 		title: "Escalation chain editor",
 		description:
-			"The escalation chain editor page new, populated, with a step inserted, invalid, asking to delete or to leave, read-only, with a long chain and paging someone whose role cannot respond (`?state=`).",
+			"The escalation chain editor (Effect UI) inside the real shell: populated, new, picked, a step inserted, invalid, a refused save, asking to delete (in use and unused) or to leave, read-only, a long chain, paging someone whose role cannot respond, a failed read and a malformed id (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -257,7 +264,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/anomaly-alerts",
 		title: "Anomaly alerts",
 		description:
-			"Anomaly rules in the rule editor (scoped and the protected default), an anomaly rule's incident with the detector's evidence, the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
+			"Anomaly rules in the rule editor (scoped and the protected default), an anomaly rule's incident with the detector's evidence (the rule page is `/lab/alert-rule?item=anomaly`), the Inbox's Anomalies view and the Overview's alert banner with open anomalies (`?state=`). The hub and the incident as an admin, a member or an analyst, who gets no Acknowledge (`?role=member|analyst`).",
 		kind: "lab",
 		session: "none",
 	},

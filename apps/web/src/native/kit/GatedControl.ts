@@ -6,9 +6,11 @@ import * as Policy from "@maple/domain/policy"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { LockedControl } from "@maple/views/kit/LockedControl"
+import { Array as Arr } from "effect"
 import { denialReason, denialTooltip, type Grants } from "../../page/kit/session-grants"
 
-// `GatedControl` (Effect UI), as `page/kit/session-grants`' `gatedControl`.
+// `GatedControl` and `GatedSwitch` (Effect UI), as `page/kit/session-grants`' `gatedControl` and
+// `page/kit/gated-controls`' `gatedSwitch`.
 
 /**
  * A control behind `permission`: enabled when the viewer holds it, else drawn disabled with the
@@ -45,3 +47,22 @@ export const GatedButton = <M>(
 		])
 		return isDisabled ? button : button.on("click", options.onClick)
 	})
+
+/**
+ * A `SwitchControl`'s parts behind `permission`, as `page/kit/gated-controls`' `gatedSwitch`: for a
+ * viewer without it the track (drawn disabled by the caller) carries the denial, and the hidden
+ * input stays outside the hover target.
+ */
+export const GatedSwitch = <M>(
+	h: Html.H<M>,
+	model: Grants,
+	permission: Policy.Permission,
+	parts: ReadonlyArray<View.Content<M>>,
+): ReadonlyArray<View.Content<M>> =>
+	Policy.can(model.grants, permission)
+		? parts
+		: Arr.map(parts, (part, index) =>
+				index === 0
+					? LockedControl(h, denialReason(permission), part, { tooltip: denialTooltip(permission) })
+					: part,
+			)
