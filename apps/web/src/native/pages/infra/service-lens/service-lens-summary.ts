@@ -9,7 +9,7 @@
 
 // Framework-free.
 import type { ListPodsResponse } from "@maple/domain/http"
-import { formatWholePercent } from "../../../../page/infra/kit/format"
+import { formatWholePercent } from "../kit/format"
 import { Array as Arr, Order } from "effect"
 
 type PodRow = ListPodsResponse["data"][number]

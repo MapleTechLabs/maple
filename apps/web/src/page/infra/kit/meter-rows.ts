@@ -1,4 +1,4 @@
-import { severityLevel } from "./format"
+import { severityLevel } from "../../../native/pages/infra/kit/format"
 import { BAR_FILL, BAR_VALUE_TONE } from "../../kit/severity-tokens"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

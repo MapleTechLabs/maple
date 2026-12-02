@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { severityLevel } from "../../../page/infra/kit/format"
+import { severityLevel } from "../infra/kit/format"
 import { BAR_FILL, BAR_VALUE_TONE } from "../../../page/kit/severity-tokens"
 import {
 	countLabel,

@@ -7,7 +7,11 @@ import {
 	sdkSnippets,
 } from "../../kit/sdk-snippets"
 import { ingestUrl } from "../../../platform/ingest-url"
-import { DOCKER_RECIPES, HOST_RECIPES, KUBERNETES_RECIPES } from "../../infra/kit/install-snippets"
+import {
+	DOCKER_RECIPES,
+	HOST_RECIPES,
+	KUBERNETES_RECIPES,
+} from "../../../native/pages/infra/kit/install-snippets"
 import type { InstallRecipe } from "../../kit/install-recipe"
 import { Array as Arr, String as Str, Option } from "effect"
 

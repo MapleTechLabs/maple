@@ -8,7 +8,7 @@ import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { typographyClass } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
-import { formatWholePercent } from "../../../../page/infra/kit/format"
+import { formatWholePercent } from "../kit/format"
 import type { SortDir } from "../../../../page/kit/table-sort"
 import { AppRoute, hrefOf } from "../../../../route"
 import {

@@ -10,7 +10,11 @@ import { icon } from "@maple/views/ui/icon"
 import * as TabsView from "@maple/views/ui/tabs-view"
 import { typography } from "@maple/views/ui/typography"
 import { InstallTab, Message, type Model, MountInstallModal } from "./install-modal"
-import { DOCKER_RECIPES, HOST_RECIPES, KUBERNETES_RECIPES } from "./install-snippets"
+import {
+	DOCKER_RECIPES,
+	HOST_RECIPES,
+	KUBERNETES_RECIPES,
+} from "../../../native/pages/infra/kit/install-snippets"
 
 // The install modal's dialog, rendered only while open or closing.
 

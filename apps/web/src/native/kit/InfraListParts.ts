@@ -30,12 +30,14 @@ import {
 	pickTimeSearch,
 	type TimeSearch,
 } from "../../page/kit/view-tabs"
+import { borderedBoxClass } from "@maple/views/ui/bordered-box"
 import { LinkTabStrip } from "./LinkTabStrip"
 import { ListToolbar, ToolbarCount } from "./ListToolbar"
 import { PageDocsLink } from "./SignalEmptyState"
 import { StatRailItem } from "./StatRail"
 
-export { FLEET_BAND_BOXED } from "../../page/infra/kit/fleet-band"
+/** A band standing alone on a page body rather than flush under a shell's header. */
+export const FLEET_BAND_BOXED = borderedBoxClass({ overflow: "hidden" })
 
 export type FleetBandSegment = Readonly<{ key: string; count: number; className: string }>
 
