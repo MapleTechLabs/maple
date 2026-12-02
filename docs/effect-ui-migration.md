@@ -381,6 +381,7 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
 | any org route, wrong region (`WrongRegion:`) | `WrongRegionPage`  | `region`, `href`, `leaveTarget` (`leaveTargetOf`), org name, orgs |
 | `/org-required` (`OrgRequired`)              | `CreateOrgPage`    | the user's `email`, `fullName`, `memberships` (Clerk orgs)        |
 | `/select-plan` (`SelectPlan`)                | `SelectPlanPage`   | `orgId`, `isReactivating`, `isCheckoutReturn`, `isPlanActive`, `redirectUrl` |
+| `/quick-start` (`QuickStart`)                | `QuickStartPage`   | see below: props, the `account` and drawer slots, its events       |
 
 - `workspace` is `Workspace.SelfHosted({ orgId })` or `Workspace.Clerk({ memberships, activeOrgId, name })`;
   Clerk mode draws `native/kit/OrgSwitcher` (the card, its Switch menu and the create dialog), which
@@ -397,19 +398,34 @@ Z1, which mounts the component for the screen key and drops `page/onboarding`'s 
   start's plan step can mount too) ask for `RefreshCustomer` (with "Plan updated successfully" after
   a no-card trial), `ShowToast` and `Navigate` (dropping `checkout=complete`): the root answers
   those app requests, since no Outbox exists outside an island.
-- Not ported yet: `/quick-start` (its steps, team invites, agent hand-off and the connect drawer). Its
-  baselines are in `native/pages/onboarding/quick-start/__parity__` (25 states: region, plan, stack,
-  connect with keys and agent runs, the open drawer, live, team), drawn with a bare account cluster.
-  The port can reuse `pricing/PricingCards` for the plan step (with `isPlanActive` and the
-  `/quick-start` clear URL), `native/kit/OnboardingParts`, `OptionCard` and `RegionFlag`. The root
-  will pass the account cluster (its menus), `needsRegion`, `hasPlan`, `orgName`, `timeZone`, the
-  customer access state, `isCheckoutReturn`, `redirectUrl` and `orgId`.
-- The quick-start connect drawer embeds `/sources/new` (`page/sources/new/embed`) as a Foldkit submodel,
-  with its subscriptions lifted by the root (`subscription.ts` `onboardingConnectFlow`) and its page
-  facts folded by `connectFlowOut`. It keeps working untouched while quick start is Foldkit. When quick
-  start ports before the connect flow does, the drawer keeps the flow as a Foldkit island inside the
-  native drawer (the island adapter in reverse: a Mount that runs the Foldkit flow on its element and
-  reports its out messages as events), until the integrations lane ports the flow as a component.
+- `/quick-start` (`QuickStart`): `QuickStartPage` (`native/pages/onboarding/quick-start`), held to 24 of
+  its 25 baselines (all but `connect-drawer-open`, see below) and shown at `/lab/onboarding`. The root
+  keeps its splash until the progress and (past the region gate) the customer are known; the page draws
+  `BootSplash` itself while `hasPlan` is `null`. It takes:
+    - props: `orgId`, `needsRegion`, `hasPlan` (`hasPlanOf`, `null` while the customer read is out),
+      `isPlanActive` (`hasSelectedPlan`), `offer` (`Subscribe` for `hasLapsedPlan`, else `Trial`),
+      `isCheckoutReturn`, `orgName` (else "Your team"), `timeZone`, `redirectUrl`. A `hasPlan` that
+      arrives after the save settles it (the old `SettledPlan`); an `isPlanActive` change ends the plan
+      cards' Stripe wait.
+    - slots: `account` (the org switcher and the user menu beside the trail, today's `accountCluster`),
+      and `connectFlowHeader` / `connectFlowBody`, the open platform's flow in the drawer.
+    - events: `OpenedConnectDrawer({ platform })` and `ClosedConnectDrawer`, so the root mounts that
+      platform's flow in the slots. The page owns the drawer's open state, reopens it on a pending OAuth
+      return (`PeekOAuthReturn`) and re-reads the providers when it closes.
+    - its requests as services (`Component.provide` at the root, since a component with slots takes none
+      of its own): the progress store, region and Clerk requests, connect reads (`LoadConnectPresence`,
+      `LoadConnected`, `SendTestTrace`, `ReadSetupKeys`), `LoadLiveFindings`, the team's (`LoadTeam`,
+      `InviteTeammate`), the agent hand-off's (`ResolveArm`, `MintHandoff`, `LoadAgentRun`,
+      `TrackAgentEvent`), the pricing cards' and the app requests (`Navigate` finishes, replacing the
+      URL; `RefreshCustomer`, `ShowToast`). `fixtures.ts` lists every one.
+- The drawer: `ConnectDrawer` is the native sheet frame. Its body is the `/sources/new` flow, which is
+  native on eui/p-sources-4 (`native/pages/sources/connect`, `host: "drawer"`, an `Exited` event) but not
+  on eui/phase4 yet. Until it is, the root fills the slots (or keeps the Foldkit flow as an island in
+  reverse); once it lands, the page mounts it in the drawer itself, `connect-drawer-open` joins the held
+  states, and the flow's own drawer tests (push flow, create, token, Done, late results, an
+  integration's popup) move from `page/onboarding/quick-start-drawer.scene.test.ts`.
+- The Foldkit screens stay until Z1. Their scene tests are ported (`quick-start*.scene.test.ts`, 39 tests);
+  `account-cluster.scene.test.ts` stays with the root's account cluster, which the shell port owns.
 
 ## Risks
 
