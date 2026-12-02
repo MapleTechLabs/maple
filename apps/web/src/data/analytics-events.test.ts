@@ -3,10 +3,7 @@ import { V2ApiKey, V2ApiKeyWithSecret } from "@maple/domain/http/v2"
 import { Array as Arr, Option, Result, Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { checkoutSlo } from "../page/alerts/shared/slo-test-fixtures"
 import { httpMonitor } from "../page/kit/uptime/test-monitors"
-import * as SloForm from "../page/alerts/slo-form/update"
-import { Message as SloFormMessage } from "../page/alerts/slo-form/message"
 import * as UptimeForm from "../page/alerts/uptime-form/update"
 import { Message as UptimeFormMessage } from "../page/alerts/uptime-form/message"
 import type { PageContext } from "../page/contract"
@@ -188,14 +185,6 @@ describe("product events", () => {
 				"TrackUptimeMonitorCreated",
 			),
 		).toBeUndefined()
-	})
-
-	test("a created SLO is slo_created; a failed save is not", () => {
-		const model = SloForm.init({ _tag: "AlertsSloNew", search: {} }, context).model
-		const saved = (result: Parameters<typeof SloFormMessage.CompletedSave>[0]["result"]) =>
-			SloForm.update(model, SloFormMessage.CompletedSave({ result }), context)
-		expect(names(saved(Result.succeed(checkoutSlo())))).toContain("TrackSloCreated")
-		expect(names(saved(Result.fail(toLoadFailure(new Error("boom")))))).not.toContain("TrackSloCreated")
 	})
 
 	test("a created status page is status_page_created; a failed create is not", () => {

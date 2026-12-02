@@ -27,18 +27,14 @@ import * as SloMessage from "../page/alerts/slo/message"
 import * as SloModel from "../page/alerts/slo/model"
 import * as SloUpdate from "../page/alerts/slo/update"
 import { breadcrumbsOf, view as sloView } from "../page/alerts/slo/view"
-import * as FormMessage from "../page/alerts/slo-form/message"
-import * as FormModel from "../page/alerts/slo-form/model"
-import * as FormUpdate from "../page/alerts/slo-form/update"
-import { view as formView } from "../page/alerts/slo-form/view"
 import type { PageContext } from "../page/contract"
 import type { Resources } from "../platform/resources"
 
-// `/lab/slos`: the SLOs tab, the SLO page and the SLO form over fixtures. `?state=` picks one:
+// `/lab/slos`: the SLOs tab and the SLO page over fixtures (the form is `/lab/slo-form`). `?state=` picks one:
 // tab-empty, tab, loading, healthy, burning, slow (only the slow tier fires), low-target (a 90%
 // target, capped factors), holding, sparse (too few events to judge), no-data, exhausted,
 // budget-spent (its incident open), burning-spent (both incidents open), status-error,
-// incidents-unavailable, form-new, form-low-target, form-invalid, form-edit.
+// incidents-unavailable.
 
 export const LabState = Schema.Literals([
 	"tab-empty",
@@ -56,10 +52,6 @@ export const LabState = Schema.Literals([
 	"burning-spent",
 	"status-error",
 	"incidents-unavailable",
-	"form-new",
-	"form-low-target",
-	"form-invalid",
-	"form-edit",
 ])
 export type LabState = typeof LabState.Type
 
@@ -77,14 +69,12 @@ export const Model = Schema.Struct({
 	state: LabState,
 	hub: HubModel.Model,
 	slo: SloModel.Model,
-	form: FormModel.Model,
 })
 export type Model = typeof Model.Type
 
 export const Message = defineMessageUnion({
 	GotHubMessage: { message: HubMessage.Message },
 	GotSloMessage: { message: SloMessage.Message },
-	GotFormMessage: { message: FormMessage.Message },
 })
 export type Message = typeof Message.Type
 
@@ -258,52 +248,10 @@ const sloFor = (state: LabState) => {
 	)
 }
 
-const formFor = (state: LabState) => {
-	const slo = searchSlo({ target_percent: 99.7 })
-	const entered = FormUpdate.init(
-		{ _tag: "AlertsSloNew", search: state === "form-edit" ? { sloId: publicId(slo.id) } : {} },
-		CONTEXT,
-	).model
-	const common = [
-		FormMessage.Message.CompletedFetchSession({ orgId: ORG, grants: GRANTS }),
-		FormMessage.Message.CompletedFetchServices({ services: ["checkout", "search", "payments"] }),
-		FormMessage.Message.UpdatedDestinations({ orgId: ORG, rows: [destinationRow()] }),
-	]
-	const extra =
-		state === "form-edit"
-			? [
-					FormMessage.Message.CompletedFetchExisting({
-						key: entered.existing.key ?? "",
-						result: Result.succeed(slo),
-					}),
-				]
-			: state === "form-invalid"
-				? [
-						FormMessage.Message.ChangedText({ field: "environments", value: "production" }),
-						FormMessage.Message.PickedTarget({ target: "custom" }),
-						FormMessage.Message.ChangedText({ field: "customTarget", value: "100" }),
-					]
-				: [
-						FormMessage.Message.ChangedText({ field: "name", value: "Checkout API" }),
-						FormMessage.Message.ChangedText({ field: "serviceName", value: "checkout" }),
-						FormMessage.Message.ChangedText({ field: "environments", value: "production" }),
-						// A 90% target tops out at 10x, so the alerting lines read the capped factors.
-						...(state === "form-low-target"
-							? [
-									FormMessage.Message.PickedTarget({ target: "custom" }),
-									FormMessage.Message.ChangedText({ field: "customTarget", value: "90" }),
-								]
-							: []),
-					]
-	return fold(entered, [...common, ...extra], (model, message) =>
-		FormUpdate.update(model, message, CONTEXT),
-	)
-}
-
 export const init = (flags: Flags): Return => {
 	const slo = sloFor(flags.state)
 	return {
-		model: { state: flags.state, hub: hubFor(flags.state), slo, form: formFor(flags.state) },
+		model: { state: flags.state, hub: hubFor(flags.state), slo },
 		// The SLO page's chart runtime still loads, so its charts draw.
 		commands: Command.mapMessages(
 			Arr.filter(
@@ -336,27 +284,11 @@ export const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotFormMessage: ({ message: child }) => {
-			const next = FormUpdate.update(model.form, child, CONTEXT)
-			return {
-				model: { ...model, form: next.model },
-				commands: Command.mapMessages(keepLocal(next.commands), (inner) =>
-					Message.GotFormMessage({ message: inner }),
-				),
-			}
-		},
 	})
 
 const isTab = (state: LabState) => state === "tab" || state === "tab-empty"
-const isForm = (state: LabState) =>
-	state === "form-new" || state === "form-low-target" || state === "form-invalid" || state === "form-edit"
-
 export const breadcrumbs = (model: Model) =>
-	isTab(model.state)
-		? hubBreadcrumbs(model.hub)
-		: isForm(model.state)
-			? [{ label: "Alerts" }, { label: "SLOs" }]
-			: breadcrumbsOf()
+	isTab(model.state) ? hubBreadcrumbs(model.hub) : breadcrumbsOf()
 
 export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 	isTab(model.state)
@@ -367,18 +299,10 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 				viewInputs: { context: CONTEXT },
 				toParentMessage: (message: HubMessage.Message) => Message.GotHubMessage({ message }),
 			})
-		: isForm(model.state)
-			? h.submodel({
-					slotId: "lab-slos-form",
-					model: model.form,
-					view: formView,
-					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: FormMessage.Message) => Message.GotFormMessage({ message }),
-				})
-			: h.submodel({
-					slotId: "lab-slos-page",
-					model: model.slo,
-					view: sloView,
-					viewInputs: { context: CONTEXT },
-					toParentMessage: (message: SloMessage.Message) => Message.GotSloMessage({ message }),
-				})
+		: h.submodel({
+				slotId: "lab-slos-page",
+				model: model.slo,
+				view: sloView,
+				viewInputs: { context: CONTEXT },
+				toParentMessage: (message: SloMessage.Message) => Message.GotSloMessage({ message }),
+			})
