@@ -167,9 +167,3 @@ export const updateFindingStatus = (
 			payload: { status, reason },
 		}),
 	)
-
-/** The org's GitHub installation and the repositories it can read: Add target's choices. */
-export const githubStatus = Effect.gen(function* () {
-	const api = yield* MapleInternalApiClient
-	return yield* api.integrations.githubStatus()
-}).pipe(settled)

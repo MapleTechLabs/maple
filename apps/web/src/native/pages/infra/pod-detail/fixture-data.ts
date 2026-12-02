@@ -3,7 +3,7 @@ import type { InfraKubernetesPodSearch } from "../../../../route/search"
 import { type Answer, FAILURE, type SeriesData, seriesOf } from "../kit/k8s-fixture-data"
 import { PEEK_SUMMARY, type PodSummary, RESTARTS, type RestartRow } from "../pods-list/fixture-data"
 
-export { NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
+export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
 export type PodDetailSearch = typeof InfraKubernetesPodSearch.Type
 export type PodMetric = "cpu_usage" | "cpu_limit" | "cpu_request" | "memory_limit" | "memory_request"

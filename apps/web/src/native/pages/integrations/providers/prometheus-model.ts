@@ -23,7 +23,7 @@ import { hostnameOf, SavePayload } from "../../../model/integrations/prometheus"
 import { isFormValid, parsedInterval } from "../../../model/integrations/update-prometheus"
 import { MapleApiV2Client } from "../../../../platform/api-clients"
 
-export { AuthType, FormFieldName } from "../../../model/integrations/prometheus-form-field"
+export { FormFieldName } from "../../../model/integrations/prometheus-form-field"
 export { hostnameOf } from "../../../model/integrations/prometheus"
 export { isFormValid, parsedInterval } from "../../../model/integrations/update-prometheus"
 

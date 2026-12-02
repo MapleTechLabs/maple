@@ -780,11 +780,3 @@ export const TraceViewComponent = TraceViewDef.make({
 			: [],
 	view: (h, model) => TraceViewBody(h, model, h.props, h.queries),
 })
-
-/** The trace drawn at a given Model: tests and lab stills. */
-export const traceViewProbe = (model: TraceViewModel) =>
-	TraceViewDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) => TraceViewBody(h, current, h.props, h.queries),
-	})

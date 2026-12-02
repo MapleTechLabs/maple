@@ -16,9 +16,9 @@ import {
 	MAPLE_API_DETAIL,
 	MAPLE_API_RELEASES,
 } from "../../../../lab/cloudflare-fixture"
-import { type Answer, FAILURE, NOW, orgId, status } from "../cloudflare-list/fixture-data"
+import { type Answer, FAILURE, NOW, status } from "../cloudflare-list/fixture-data"
 
-export { type Answer, FAILURE, NOW, orgId }
+export { type Answer, FAILURE, NOW }
 
 export type WorkerSearch = typeof InfraCloudflareWorkerSearch.Type
 

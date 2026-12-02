@@ -1,6 +1,5 @@
 /** The Railway list's rows: the search, the grouped and sorted view rows, and their formats. */
 import {
-	fleetSync,
 	groupRailwayServices,
 	hasConfiguredLimits,
 	type RailwayServiceGroup,
@@ -21,7 +20,7 @@ export const SortKey = Schema.Literals([
 ])
 export type SortKey = typeof SortKey.Type
 
-export { fleetSync, hasConfiguredLimits, type RailwayServiceGroup, type RailwaySync }
+export { hasConfiguredLimits, type RailwayServiceGroup, type RailwaySync }
 
 /** Peak use against the service's own limit, 0..1, or NaN when Railway reported no limit. */
 const ofLimit = (peak: number, limit: number) => (limit > 0 ? peak / limit : Number.NaN)

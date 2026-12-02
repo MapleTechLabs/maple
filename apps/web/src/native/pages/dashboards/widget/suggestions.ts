@@ -21,21 +21,6 @@ const EVENT_NAME_LIMIT = 200
 const PAGE_SUGGESTION_LIMIT = 100
 const FACET_LIMIT = 50
 
-/** The operation and input a lookup is keyed on. */
-export const suggestionRequestOf = (lookup: SuggestionLookup, window: TimeWindow) => {
-	switch (lookup) {
-		case "eventNames":
-			return { operation: "getProductEventNames", data: { ...window, limit: EVENT_NAME_LIMIT } }
-		case "pagePaths":
-			return { operation: "getWebAnalyticsPages", data: { ...window, limit: PAGE_SUGGESTION_LIMIT } }
-		case "facets":
-			return {
-				operation: "getWebAnalyticsBreakdowns",
-				data: { ...window, limitPerDimension: FACET_LIMIT },
-			}
-	}
-}
-
 const facet = (
 	field: FunnelPopulationFilterField,
 	rows: ReadonlyArray<{ readonly name: string }>,

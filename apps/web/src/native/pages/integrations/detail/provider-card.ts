@@ -5,8 +5,7 @@
  * the same props and hears the same events, and mounts each from `PROVIDER_CARDS` by module id, so
  * adding a provider stays one module. A card reads its own status query (shared with the page's).
  */
-import { UiSchema, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { UiSchema } from "@effect/ui"
 import { GithubInstallationSelection } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"
@@ -97,13 +96,6 @@ export const disconnectStateOf = <M>(
 	props: ProviderCardProps,
 	messages: Readonly<{ onClose: M; onConfirm: M }>,
 ): DisconnectState<M> => ({ ...props.disconnect, ...messages })
-
-/** A provider card as the page mounts it; `R` is what its component needs provided. */
-export type ProviderCardMount<R> = <M>(
-	h: Html.H<M>,
-	props: ProviderCardProps,
-	onEvent: (event: ProviderCardEvent) => M | undefined,
-) => View.Content<M, R>
 
 /** What a provider's header actions read: the page's statuses, the connect start and the shared disconnect. */
 export type HeaderActionsInputs<M> = Readonly<{

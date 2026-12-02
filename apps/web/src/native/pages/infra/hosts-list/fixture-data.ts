@@ -1,7 +1,5 @@
 /** The hosts list's fixture rows and states, shared by its baselines, parity, story tests and lab. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { OrgId } from "@maple/domain"
-import { Schema } from "effect"
 import type { InfraHostsSearch } from "../../../../route/search"
 
 export type HostRow = Readonly<{
@@ -18,7 +16,6 @@ export type HostRow = Readonly<{
 
 export type HostsSearch = typeof InfraHostsSearch.Type
 
-export const orgId = Schema.decodeSync(OrgId)("org_acme")
 export const WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 12:00:00" }
 export const NOW = Date.UTC(2026, 9, 1, 12)
 export const INGEST_KEY = "maple_sk_0123456789abcdef"

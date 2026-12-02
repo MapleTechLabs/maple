@@ -1,6 +1,6 @@
 /** Local's root facts for page tests and parity: one `NativeContext` per test. */
 import type { PresenceState } from "@maple/views/data/signal-presence"
-import type { NativeContext, NativePageProps } from "../context"
+import type { NativeContext } from "../context"
 
 /** The fixtures' clock: 2026-10-01 12:00:30 UTC. */
 export const TEST_NOW_MS = 1790856030000
@@ -24,5 +24,3 @@ export const testContext = (
 	lastIngestAtMs: null,
 	...overrides,
 })
-
-export const testProps = (context: NativeContext): NativePageProps => ({ context })

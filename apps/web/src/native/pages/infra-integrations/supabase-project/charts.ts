@@ -5,8 +5,6 @@ import type { SupabaseProjectTimeseriesRow } from "../../../model/infra-integrat
 
 type Row = SupabaseProjectTimeseriesRow
 
-export const CHART_IDS = ["traffic", "connections", "transactions"] as const
-
 /** Pooler clients and backends, plus Postgres' `max_connections` where a bucket reported it. */
 export const CONNECTIONS_CHART: MetricChart<Row> = {
 	id: "connections",

@@ -11,7 +11,7 @@ import * as Toast from "@maple/views/ui/toast.helpers"
 import { fromString as urlFromString } from "@/route/url"
 import type { NavigationToast } from "../page-context"
 import { rendersShell } from "../model/chrome"
-import { accessOf, CustomerData } from "../model/onboarding/plan-gate"
+import { CustomerData } from "../model/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { isPublicRoute, urlToAppRoute } from "../../route"
 import { completeRangeOf, isWithin, SessionTimeRange, withSessionRange } from "../../route/session-time-range"
@@ -345,6 +345,3 @@ export { syncSessionTimeRange }
 /** Everything that reads the route or the session (the Foldkit root's `settle`). */
 export const settle = (entries: ReadonlyArray<NativePageEntry>) =>
 	sequence(followRedirects(entries), loadCustomerStep, loadShell, loadPage(entries), syncSessionTimeRange)
-
-/** Whether the customer's access settled enough to remember. */
-export { accessOf }

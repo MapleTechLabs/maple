@@ -172,8 +172,5 @@ export const pieViewModel = (model: Model, inputs: PieChartInputs) => {
 	return { isEmpty, total, tableLegend, chipLegend, tableLegendW, legendState, spec }
 }
 
-/** A slice's value: the unit's format, else a plain number. */
-export const pieValueLabel = fmtValue
-
 export const PIE_LEGEND_LABEL = LEGEND_LABEL
 export const PIE_CHIP_STRIP_CLASS = CHIP_STRIP_CLASS

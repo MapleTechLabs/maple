@@ -6,7 +6,6 @@
  * `Created` and `Failed`.
  */
 import type { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
-import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox, inputId, type SelectionCause } from "@maple/views/kit/Combobox"
@@ -342,5 +341,3 @@ export const silenceDialogImpl: Parameters<typeof SilenceDialogDef.make>[0] = {
 }
 
 export const SilenceDialogNoDeps = SilenceDialogDef.make(silenceDialogImpl)
-
-export const SilenceDialog = SilenceDialogNoDeps.pipe(Component.provide([SaveSilence.layer]))

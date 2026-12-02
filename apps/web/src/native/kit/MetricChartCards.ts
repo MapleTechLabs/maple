@@ -14,7 +14,7 @@ import { Array as Arr } from "effect"
 import { type MetricChart, metricChartRows } from "../model/infra-integrations/kit/metric-charts"
 import { ChartCard } from "./ChartCard"
 
-export type { MetricChart, MetricSeries } from "../model/infra-integrations/kit/metric-charts"
+export type { MetricChart } from "../model/infra-integrations/kit/metric-charts"
 
 const GRID = gridClass({ cols: 1, lg: 2, gap: "4" })
 

@@ -9,7 +9,6 @@ import {
 	type DependencyFindingView,
 	type DependencyScanRepository,
 	DependencyFindingsResponse,
-	DependencyScanRepositoriesResponse,
 	VcsRepositoryId,
 } from "@maple/domain/http"
 import {
@@ -99,6 +98,3 @@ export type PageState =
 			findings: ReadonlyArray<DependencyFindingView>
 			production: DependencyFindingsResponse["production"]
 	  }>
-
-export type RepositoriesResponse = DependencyScanRepositoriesResponse
-export type FindingsResponse = DependencyFindingsResponse

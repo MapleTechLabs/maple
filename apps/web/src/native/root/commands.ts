@@ -155,13 +155,6 @@ export const navigateUrl = (url: string, isReplace: boolean): RootEffect =>
 		return RootMessage.ChangedUrl({ href: window.location.href })
 	})
 
-/** Leaves the app (another origin, a full load). */
-export const loadExternal = (href: string): RootEffect =>
-	Effect.sync(() => {
-		window.location.assign(href)
-		return RootMessage.Completed()
-	})
-
 /**
  * Effects waiting for their Command, by id. A Command's args are data, so the root's `update` parks
  * each Effect here and issues `RunRootWork` with its id; the Command takes it once (a replayed id,

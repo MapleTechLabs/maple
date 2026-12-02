@@ -6,7 +6,6 @@
  * keys it per opening, holds `open`, and hears `Closed` and `Saved`.
  */
 import { AlertRuleId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { FormDialog } from "@maple/views/kit/FormDialog"
@@ -22,8 +21,6 @@ import {
 	MaintenanceDialogProps,
 	SaveMaintenanceWindow,
 } from "./messages"
-
-export { MaintenanceDialogEvents, MaintenanceDialogProps } from "./messages"
 
 export const MaintenanceDialogDef = Html.component({
 	name: "MaintenanceDialog",
@@ -171,7 +168,3 @@ export const maintenanceDialogImpl: Parameters<typeof MaintenanceDialogDef.make>
 }
 
 export const MaintenanceDialogNoDeps = MaintenanceDialogDef.make(maintenanceDialogImpl)
-
-export const MaintenanceDialog = MaintenanceDialogNoDeps.pipe(
-	Component.provide([SupportedTimeZones.layer, SaveMaintenanceWindow.layer]),
-)

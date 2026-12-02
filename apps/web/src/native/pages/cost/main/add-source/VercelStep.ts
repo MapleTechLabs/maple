@@ -4,7 +4,7 @@
  * The add-source dialog's Vercel step: the team the org has connected, added with one click.
  * Nothing is typed: the connection already holds the token.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { VercelCostAddRequest, type VercelCostStatus, type VercelCostTeam } from "@maple/domain/http"
 import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
@@ -228,7 +228,3 @@ export const vercelStepImpl: Parameters<typeof VercelStepDef.make>[0] = {
 }
 
 export const VercelStepNoDeps = VercelStepDef.make(vercelStepImpl)
-
-export const VercelStep = VercelStepNoDeps.pipe(
-	Component.provide([ReadVercelCostStatus.layer, AddVercelCostSource.layer]),
-)

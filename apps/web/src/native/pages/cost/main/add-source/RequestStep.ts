@@ -4,7 +4,7 @@
  * The add-source dialog's request step: the provider someone wants Maple to read cost from, and
  * why. Opened from the providers, with the search that found nothing as the provider.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import {
 	FEATURE_REQUEST_NOTE_MAX_LENGTH,
@@ -231,5 +231,3 @@ export const requestStepImpl: Parameters<typeof RequestStepDef.make>[0] = {
 }
 
 export const RequestStepNoDeps = RequestStepDef.make(requestStepImpl)
-
-export const RequestStep = RequestStepNoDeps.pipe(Component.provide([SendCostSourceRequest.layer]))

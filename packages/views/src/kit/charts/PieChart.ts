@@ -12,7 +12,7 @@ import {
 	PIE_CHIP_STRIP_CLASS,
 	PIE_LEGEND_LABEL,
 	type PieChartInputs,
-	pieValueLabel,
+	fmtValue,
 	pieViewModel,
 } from "../../charts/pie-chart"
 import { ChartNoData } from "../ChartFrame"
@@ -47,7 +47,7 @@ const SliceTooltipBody = <M>(h: Html.H<M>, slice: PieSlice, unit: string | undef
 		h.div
 			.class("mt-0.5 text-muted-foreground tabular-nums")
 			.children(
-				Typography(h, { tone: "soft" }).children(pieValueLabel(slice.value, unit)),
+				Typography(h, { tone: "soft" }).children(fmtValue(slice.value, unit)),
 				h.span.class("px-1 text-foreground-subtle").children("·"),
 				h.span.children(formatPercent(slice.fraction)),
 			),

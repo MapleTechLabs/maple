@@ -108,7 +108,3 @@ export const seededHubPage = (seed: HubSeed) =>
  */
 export const hubIslandFixturePage = (answers: HubAnswers, seed: HubSeed = {}) =>
 	seededHubPage(seed).pipe(Component.provide([fixtureData(answers), ...appRequestsLayer]))
-
-/** The hub on fixture data with its app requests dropped: for a lab view that mounts it alone. */
-export const hubFixturePage = (answers: HubAnswers, seed: HubSeed = {}) =>
-	seededHubPage(seed).pipe(Component.provide([hubFixtureLayer(answers)]))

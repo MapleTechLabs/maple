@@ -1,5 +1,4 @@
 /** The sessions list's search: its filters, sort, warehouse inputs and evaluation options. */
-import { encodeJson } from "@maple/views/data/request-key"
 import { Array as Arr, Option, String as Str } from "effect"
 import type { AiSessionSortDir, AiSessionSortKey } from "@maple/domain/http"
 import type { ListAiSessionsInput } from "@maple/web-data/warehouse/ai-sessions"
@@ -184,8 +183,5 @@ export const countedFilters = (inputs: FilterInputs) => ({
 	toolNames: inputs.toolNames,
 	search: inputs.search,
 })
-
-export const filterKeyOf = (inputs: FilterInputs): string => encodeJson(inputs)
-export const detailsKeyOf = (inputs: FilterInputs): string => encodeJson(countedFilters(inputs))
 
 export type DisplayRow = SessionRow & { readonly hasDetails: boolean }

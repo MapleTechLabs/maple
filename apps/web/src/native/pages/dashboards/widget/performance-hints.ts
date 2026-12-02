@@ -164,17 +164,3 @@ export function getListPerformanceHints(
 
 	return hints
 }
-
-export function hasSlowHints(hints: PerformanceHint[]): boolean {
-	return Arr.some(hints, (h) => h.speed === "slow")
-}
-
-export function slowHintsSummary(hints: PerformanceHint[]): string {
-	const slow = Arr.filter(hints, (h) => h.speed === "slow")
-	if (slow.length === 0) return ""
-	const keys = Arr.join(
-		Arr.map(slow, (h) => h.key),
-		", ",
-	)
-	return `Slow Map column access: ${keys}. These filters/groups scan the full attributes Map for every row.`
-}

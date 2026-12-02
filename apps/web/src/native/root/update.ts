@@ -6,9 +6,8 @@
  */
 import { Clock, Duration, Effect, Option, Schema } from "effect"
 import { fromString as urlFromString } from "@/route/url"
-import { getActivePlan, hasSelectedPlan } from "../model/kit/billing/plan-gating"
+import { getActivePlan } from "../model/kit/billing/plan-gating"
 import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../model/onboarding/plan-gate"
-import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { ClerkSnapshot } from "../../platform/clerk"
 import { identityOf, isSameIdentity, type SessionIdentity } from "../../platform/session-identity"
 import { hrefOf, isPublicRoute, urlToAppRoute } from "../../route"
@@ -484,6 +483,3 @@ const navigateUrlBack = (href: string) =>
 		window.history.pushState(null, "", href)
 		return RootMessage.Completed()
 	})
-
-/** `isClerkAuthEnabled` and `hasSelectedPlan` for the view. */
-export { hasSelectedPlan, isClerkAuthEnabled }

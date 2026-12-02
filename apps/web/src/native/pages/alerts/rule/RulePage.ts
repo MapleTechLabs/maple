@@ -105,8 +105,6 @@ export const RuleDef = Html.component({
 	},
 })
 
-export type RuleQueries = Parameters<Parameters<typeof RuleDef.view>[0]>[0]["queries"]
-
 /** The page's reads and writes, without the app requests (the island and the lab add theirs). */
 export const ruleDataLayers = [
 	ResolveRuleWindow.layer,

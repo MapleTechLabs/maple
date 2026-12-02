@@ -8,7 +8,7 @@ import type { Html } from "@effect/ui/html"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { type AlertRuleRow, rowsToAlertDestinationDocuments } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../../../data/time-range"
 import { isProtectedDefault, saveIssues } from "./derive"
@@ -123,6 +123,3 @@ export const slowedMinutesOf = (v: EditorView): number | null =>
 					(rule) => rule.slowed_interval_minutes,
 				),
 			)
-
-/** The draft's name, trimmed. */
-export const trimmedName = (form: RuleForm): string => Str.trim(form.name)

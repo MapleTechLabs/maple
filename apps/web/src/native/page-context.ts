@@ -43,21 +43,6 @@ export interface ShellInfraSurfaces {
 	readonly remembered: ReadonlyArray<NavSurface> | undefined
 }
 
-export interface PageViewInputs {
-	readonly context: PageContext
-	/** Below `md`, for the few layouts that branch on it (the trace detail split). */
-	readonly isMobile?: boolean
-	/** Below `sm`, likewise (the analytics chart's narrow margin). */
-	readonly isBelowSm?: boolean
-	/** Below `lg`, likewise (the templates panel becomes a sheet). */
-	readonly isBelowLg?: boolean
-	/** Below `lg`, the page rail whose sheet the shell holds open, if any (native pages draw it). */
-	readonly openRail?: RailSheetSide | null
-}
-
-/** A page rail as a sheet below `lg`: the filter rail (left) or the context rail (right). */
-export type RailSheetSide = "filters" | "right"
-
 /**
  * A toast action the root runs itself, so it outlives the page that raised it: a reconnect, or
  * a dashboard's Undo (the user may have left the board inside the toast's 6 s).

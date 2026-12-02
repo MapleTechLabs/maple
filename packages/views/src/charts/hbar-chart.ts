@@ -65,4 +65,3 @@ export const hbarValueLabel = (value: number, unit?: string): string => fmtValue
 
 export const HBAR_ROW_GAP = ROW_GAP
 export const HBAR_MORE_ROW_H = MORE_ROW_H
-export const HBAR_PCT_FLOOR = PCT_FLOOR

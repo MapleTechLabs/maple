@@ -4,7 +4,6 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import type { Tone } from "@maple/ui/lib/tone"
-import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { LinkButton } from "@maple/views/kit/Button"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
@@ -124,5 +123,3 @@ export const ZoneErrorBanner = <M>(h: Html.H<M>, zoneError: string) =>
 			zoneError,
 			"). The strips stop at its last sync; the gap is missing data, not quiet traffic.",
 		)
-
-export type ThemeReady = Readonly<{ theme: ThemeColors; timeZone: string }>

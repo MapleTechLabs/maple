@@ -26,9 +26,9 @@ import {
 	MAKI_ZONE_SPARKS,
 	MAKI_ZONES,
 } from "../../../../lab/cloudflare-fixture"
-import { type Answer, FAILURE, orgId } from "../aws-list/fixture-data"
+import { type Answer, FAILURE } from "../aws-list/fixture-data"
 
-export { type Answer, FAILURE, orgId }
+export { type Answer, FAILURE }
 
 export type CloudflareSearch = typeof InfraCloudflareSearch.Type
 

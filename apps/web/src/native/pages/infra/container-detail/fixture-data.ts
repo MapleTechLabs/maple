@@ -4,7 +4,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, String as Str } from "effect"
 import type { InfraContainerSearch } from "../../../../route/search"
 
-export { NOW, orgId, WINDOW } from "../hosts-list/fixture-data"
+export { NOW, WINDOW } from "../hosts-list/fixture-data"
 
 export type ContainerSummary = ContainerDetailSummaryResponse["data"]
 export type ContainerDetailSearch = typeof InfraContainerSearch.Type

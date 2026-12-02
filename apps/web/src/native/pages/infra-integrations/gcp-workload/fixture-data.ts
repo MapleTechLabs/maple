@@ -15,9 +15,9 @@ import { gcpWorkloadSearch } from "../../../model/infra-integrations/gcp/tabs"
 import type { InfraGcpResourceSearch } from "../../../../route/search"
 import { FLEET } from "../../../../lab/gcp-infra-fixture"
 import { labStatementSpans, RANGE, WORKLOADS } from "../../../../lab/gcp-workload-fixture"
-import { type Answer, FAILURE, orgId } from "../cloudflare-list/fixture-data"
+import { type Answer, FAILURE } from "../cloudflare-list/fixture-data"
 
-export { type Answer, FAILURE, orgId }
+export { type Answer, FAILURE }
 
 export type WorkloadSearch = typeof InfraGcpResourceSearch.Type
 

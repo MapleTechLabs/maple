@@ -50,7 +50,7 @@ import { vstackClass } from "../../ui/stack.helpers"
 import { type LogAttributeKey, LogPattern, type LogPatterns, type LogsSearchPage } from "../log-source"
 import { ReadLogAttributeKeys, ReadLogPatterns, ReadLogSourceFeatures, SearchLogs } from "../queries"
 import { FETCH_THRESHOLD, MAX_RETAINED_LOGS } from "./derive"
-import { asksForPatterns, attributeKeysArgs, ExplorerInput, listArgs, patternsArgs } from "./input"
+import { asksForPatterns, attributeKeysArgs, ExplorerInput, listArgs } from "./input"
 import { patternSearchTerm } from "./log-patterns"
 import { LogsQuery, modeOf } from "./query"
 import { PatternsList } from "./LogsPatterns"
@@ -471,7 +471,7 @@ export const LogsStreamArea = Html.component({
 		patterns: {
 			query: ReadLogPatterns,
 			args: ({ props, queries }) =>
-				mainReadOf(props, queries.features) === "patterns" ? patternsArgs(props) : undefined,
+				mainReadOf(props, queries.features) === "patterns" ? listArgs(props) : undefined,
 			onChange: (result) =>
 				AsyncResult.isSuccess(result)
 					? LogsStreamAreaMessage.SettledMainRead({ isEmpty: result.value.patterns.length === 0 })
@@ -531,7 +531,7 @@ export const LogsStreamArea = Html.component({
 		},
 		ClickedRetry: ($) => {
 			if (mainReadOf($.props, $.queries.features) === "list") return $.reset("list")
-			const args = patternsArgs($.props)
+			const args = listArgs($.props)
 			return args === undefined ? $.model : $.run(RetryLogPatterns.make({ args }))
 		},
 		ClickedRetryNextPage: ($) => $.loadMore("list"),

@@ -355,16 +355,6 @@ export const completedInstallation = (
 	}
 }
 
-/** The steps' effects in order, the last state. */
-export const chainSteps = (
-	state: DetailState,
-	steps: ReadonlyArray<(state: DetailState) => DetailStep>,
-): DetailStep =>
-	Arr.reduce(steps, none(state), (done, next) => {
-		const step = next(done.state)
-		return { state: step.state, effects: [...done.effects, ...step.effects] }
-	})
-
 const withDisconnect = (state: DetailState, disconnect: Partial<DetailState["disconnect"]>): DetailState => ({
 	...state,
 	disconnect: { ...state.disconnect, ...disconnect },

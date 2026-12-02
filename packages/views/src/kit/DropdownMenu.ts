@@ -14,8 +14,6 @@ import {
 	dropdownMenuItemStyles,
 	dropdownMenuLabelStyles,
 	dropdownMenuPositionerStyles,
-	dropdownMenuRadioItemIndicatorStyles,
-	dropdownMenuRadioItemStyles,
 	dropdownMenuSeparatorStyles,
 	dropdownMenuShortcutStyles,
 	dropdownMenuSubTriggerIconStyles,
@@ -230,7 +228,7 @@ export const MenuCheckableItem = <M, const C extends View.Children<M>>(
 	return h.div
 		.attrs({
 			"aria-checked": `${options.isChecked}`,
-			class: cn(isCheckbox ? dropdownMenuCheckboxItemStyles : dropdownMenuRadioItemStyles),
+			class: cn(dropdownMenuCheckboxItemStyles),
 			"data-checked": options.isChecked ? "" : undefined,
 			"data-unchecked": options.isChecked ? undefined : "",
 			"data-slot": slot,
@@ -241,7 +239,7 @@ export const MenuCheckableItem = <M, const C extends View.Children<M>>(
 			CheckIndicator(
 				h,
 				`${slot}-indicator`,
-				isCheckbox ? dropdownMenuCheckboxItemIndicatorStyles : dropdownMenuRadioItemIndicatorStyles,
+				dropdownMenuCheckboxItemIndicatorStyles,
 				options.isChecked,
 			),
 			children,

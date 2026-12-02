@@ -4,7 +4,7 @@
  * The add-source dialog's Google Cloud step: a connection whose read-only account queries the org's
  * Cloud Billing export to BigQuery, the export table's id, and the grants that let it.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { GcpCostAddRequest, type GcpCostConnector, type GcpCostStatus } from "@maple/domain/http"
 import { GcpConnectorId } from "@maple/primitives"
@@ -290,7 +290,3 @@ export const gcpStepImpl: Parameters<typeof GcpStepDef.make>[0] = {
 }
 
 export const GcpStepNoDeps = GcpStepDef.make(gcpStepImpl)
-
-export const GcpStep = GcpStepNoDeps.pipe(
-	Component.provide([ReadGcpCostStatus.layer, AddGcpCostSource.layer]),
-)

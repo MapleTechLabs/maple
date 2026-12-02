@@ -5,7 +5,7 @@
  * or replacing the credential of the one that exists. The secret stays in this component's Model
  * and the save's args; no event carries it (`docs/secret-encryption.md`: the API encrypts it).
  */
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import {
 	AnthropicCostKeyRequest,
@@ -247,5 +247,3 @@ export const credentialStepImpl: Parameters<typeof CredentialStepDef.make>[0] = 
 }
 
 export const CredentialStepNoDeps = CredentialStepDef.make(credentialStepImpl)
-
-export const CredentialStep = CredentialStepNoDeps.pipe(Component.provide([SaveCostCredential.layer]))

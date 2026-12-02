@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, Mount, UiSchema } from "@effect/ui"
+import { Command, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -287,7 +287,3 @@ export const InfraCorrelationPanelNoDeps = PanelDef.make({
 			)
 	},
 })
-
-export const InfraCorrelationPanel = InfraCorrelationPanelNoDeps.pipe(
-	Component.provide([ResolveCorrelationWindow.layer, ReadCorrelationSeries.layer]),
-)
