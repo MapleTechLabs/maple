@@ -68,7 +68,7 @@ const Probe = Html.component({
 			h,
 			{ open: body !== null, onOpenChange: (open) => (open ? "open" : "close") },
 			body === null
-				? null
+				? h.text("")
 				: ConnectPanelContent(
 						h,
 						body,

@@ -1,14 +1,15 @@
-import type { PermissionName } from "@maple/domain/policy"
+import type * as Policy from "@maple/domain/policy"
 import type { V2OnboardingChecklist, V2OnboardingChecklistStep } from "@maple/domain/http/v2"
 import { Array as Arr } from "effect"
 
 // The reward pill's fixtures: one checklist per status, read at `NOW_MS`.
 
-export const NOW_MS = Date.parse("2026-10-19T10:00:00.000Z")
+/** 2026-10-19T10:00:00Z. */
+export const NOW_MS = 1_792_404_000_000
 const HOUR = 3_600_000
 
 const step = (
-	id: string,
+	id: V2OnboardingChecklistStep["id"],
 	title: string,
 	completed: boolean,
 	optional = false,
@@ -50,7 +51,7 @@ export const checklistOf = (
 export type ChecklistState = Readonly<{
 	name: string
 	checklist: V2OnboardingChecklist
-	grants: ReadonlyArray<PermissionName>
+	grants: ReadonlyArray<typeof Policy.PermissionName.Type>
 	isSeen: boolean
 	isOpen: boolean
 	isJustClaimed: boolean
@@ -58,9 +59,10 @@ export type ChecklistState = Readonly<{
 	claimError: string | null
 }>
 
+const ADMIN: ReadonlyArray<typeof Policy.PermissionName.Type> = ["billing:manage"]
 const ALL_DONE = [true, true, true, true, false]
 const base = {
-	grants: ["billing:manage"] as ReadonlyArray<PermissionName>,
+	grants: ADMIN,
 	isSeen: true,
 	isOpen: false,
 	isJustClaimed: false,

@@ -98,8 +98,8 @@ describe("connect panel scene", () => {
 						)
 						.expect(Locator.text("Connected · 1 service"))
 						.toExist()
-					expect(s.get(HtmlLocator.label("Ingest endpoint")).props.value).toBe(ingestUrl)
-					expect(s.get(HtmlLocator.label("Public key")).props.value).toBe(
+					expect(s.get(HtmlLocator.label("Ingest endpoint")).props?.value).toBe(ingestUrl)
+					expect(s.get(HtmlLocator.label("Public key")).props?.value).toBe(
 						"maple_pk_01234•••••••cdef",
 					)
 				}),
