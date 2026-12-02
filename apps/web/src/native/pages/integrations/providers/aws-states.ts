@@ -2,7 +2,7 @@
 import type * as Policy from "@maple/domain/policy"
 import { V2AwsConnection, V2AwsIngest, V2AwsIntegration, V2AwsSetup } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES, AwsConnectionId, type AwsMetricNamespace } from "@maple/primitives"
-import { Schema } from "effect"
+import { Array as Arr, Record as Rec, Schema } from "effect"
 import type {
 	AwsMetricsEdit,
 	AwsModuleSave,
@@ -138,7 +138,12 @@ export const MODULES_PENDING = connection(1, "123456789012", {
 })
 
 export const MODULES_INFO = [
-	{ module: "cost", title: "Cost", summary: "Daily spend by service, read from Cost Explorer.", available: true },
+	{
+		module: "cost",
+		title: "Cost",
+		summary: "Daily spend by service, read from Cost Explorer.",
+		available: true,
+	},
 	{ module: "audit", title: "CloudTrail", summary: "Who changed what, from CloudTrail.", available: true },
 	{ module: "security", title: "Security scan", summary: "Findings from Security Hub.", available: true },
 ] as const
@@ -149,7 +154,7 @@ export const awsStatus = (
 ): V2AwsIntegration =>
 	Schema.decodeSync(V2AwsIntegration)({
 		...Schema.encodeSync(V2AwsIntegration)(ABSENT.aws),
-		connections: connections.map((entry) => Schema.encodeSync(V2AwsConnection)(entry)),
+		connections: Arr.map(connections, (entry) => Schema.encodeSync(V2AwsConnection)(entry)),
 		...fields,
 	})
 
@@ -157,7 +162,8 @@ export const SETUP: V2AwsSetup = Schema.decodeSync(V2AwsSetup)({
 	object: "aws_connection.setup",
 	stack_name: "maple-integration",
 	stack_region: "us-east-1",
-	setup_script: "#!/bin/bash\nset -euo pipefail\naws cloudformation deploy --stack-name maple-integration\n",
+	setup_script:
+		"#!/bin/bash\nset -euo pipefail\naws cloudformation deploy --stack-name maple-integration\n",
 	cleanup_script: "",
 	cloudformation_template: '{\n  "Resources": {}\n}\n',
 	terraform: 'resource "aws_iam_role" "maple" {\n  name = "MapleIntegration"\n}\n',
@@ -226,7 +232,9 @@ export type AwsCase = Readonly<{
 
 const ok = <A>(value: A) => ({ ok: value })
 const okIngest = (connections: ReadonlyArray<V2AwsConnection>, ingest = INGEST) =>
-	Object.fromEntries(connections.map((entry) => [entry.id, ok(ingest)]))
+	Rec.fromEntries(
+		Arr.map(connections, (entry): readonly [string, Answer<V2AwsIngest>] => [entry.id, ok(ingest)]),
+	)
 
 const ALL = [RECEIVING, WAITING, UNDELIVERED, REFUSED, SILENT, FAILING, OUTDATED, METRICS_OFF]
 const WITH_MODULES = { modules: MODULES_INFO }
@@ -235,17 +243,29 @@ export const AWS_STATES: ReadonlyArray<readonly [string, AwsCase]> = [
 	["loading", {}],
 	["failed", { status: { failed: FAILURE } }],
 	["empty", { status: ok(ABSENT.aws) }],
-	["unavailable", { status: ok(awsStatus([RECEIVING], { available: false })), ingest: okIngest([RECEIVING]) }],
+	[
+		"unavailable",
+		{ status: ok(awsStatus([RECEIVING], { available: false })), ingest: okIngest([RECEIVING]) },
+	],
 	["pending", { status: ok(awsStatus([PENDING])) }],
 	["pending-refused", { status: ok(awsStatus([PENDING_REFUSED])) }],
 	["receiving", { status: ok(awsStatus([RECEIVING])), ingest: okIngest([RECEIVING]) }],
 	["ingest-loading", { status: ok(awsStatus([RECEIVING])) }],
-	["ingest-failed", { status: ok(awsStatus([RECEIVING])), ingest: { [RECEIVING.id]: { failed: FAILURE } } }],
+	[
+		"ingest-failed",
+		{ status: ok(awsStatus([RECEIVING])), ingest: { [RECEIVING.id]: { failed: FAILURE } } },
+	],
 	["ingest-empty", { status: ok(awsStatus([RECEIVING])), ingest: okIngest([RECEIVING], EMPTY_INGEST) }],
 	["every-condition", { status: ok(awsStatus(ALL)), ingest: okIngest(ALL) }],
 	["refused-first", { status: ok(awsStatus([REFUSED_FIRST])), ingest: okIngest([REFUSED_FIRST]) }],
-	["checking", { status: ok(awsStatus([RECEIVING])), ingest: okIngest([RECEIVING]), checking: [RECEIVING.id] }],
-	["member", { status: ok(awsStatus([MODULES], WITH_MODULES)), ingest: okIngest([MODULES]), grants: MEMBER }],
+	[
+		"checking",
+		{ status: ok(awsStatus([RECEIVING])), ingest: okIngest([RECEIVING]), checking: [RECEIVING.id] },
+	],
+	[
+		"member",
+		{ status: ok(awsStatus([MODULES], WITH_MODULES)), ingest: okIngest([MODULES]), grants: MEMBER },
+	],
 	["modules", { status: ok(awsStatus([MODULES], WITH_MODULES)), ingest: okIngest([MODULES]) }],
 	["modules-pending", { status: ok(awsStatus([MODULES_PENDING], WITH_MODULES)) }],
 	[
@@ -276,7 +296,10 @@ export const AWS_STATES: ReadonlyArray<readonly [string, AwsCase]> = [
 	],
 	[
 		"setup-terraform",
-		{ status: ok(awsStatus([PENDING])), setup: { id: PENDING.id, method: "terraform", answer: ok(SETUP) } },
+		{
+			status: ok(awsStatus([PENDING])),
+			setup: { id: PENDING.id, method: "terraform", answer: ok(SETUP) },
+		},
 	],
 	[
 		"setup-again",

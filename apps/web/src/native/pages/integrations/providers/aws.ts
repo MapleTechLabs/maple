@@ -85,7 +85,9 @@ export const AwsCardDef = Html.component({
 
 type Impl = Parameters<typeof AwsCardDef.make>[0]
 type Queries = Parameters<Parameters<typeof AwsCardDef.view>[0]>[0]["queries"]
-type Step = Parameters<Extract<Impl["update"], { readonly ClickedSetupClose: unknown }>["ClickedSetupClose"]>[0]
+type Step = Parameters<
+	Extract<Impl["update"], { readonly ClickedSetupClose: unknown }>["ClickedSetupClose"]
+>[0]
 
 const statusOf = (queries: Queries) => successOf(keyedOf(queries.status).data) ?? null
 
@@ -108,8 +110,10 @@ const setupOf = ($: Step, id: AwsConnectionId) => ({
 const check = (id: AwsConnectionId, quiet: boolean) =>
 	CheckAwsConnection.make({ id }).pipe(
 		Command.match({
-			onSuccess: ({ connection, nowMs }) => Msg.CompletedCheck({ id, quiet, nowMs, connection, failure: null }),
-			onFailure: ({ failure, nowMs }) => Msg.CompletedCheck({ id, quiet, nowMs, connection: null, failure }),
+			onSuccess: ({ connection, nowMs }) =>
+				Msg.CompletedCheck({ id, quiet, nowMs, connection, failure: null }),
+			onFailure: ({ failure, nowMs }) =>
+				Msg.CompletedCheck({ id, quiet, nowMs, connection: null, failure }),
 		}),
 	)
 
@@ -123,7 +127,10 @@ const startCheck = (start: CheckStart, id: AwsConnectionId, quiet: boolean): Che
 		return { checking: [...checking, { id, quiet }], ids: [...start.ids, id] }
 	return quiet
 		? start
-		: { ...start, checking: Arr.map(checking, (entry) => (entry.id === id ? { id, quiet: false } : entry)) }
+		: {
+				...start,
+				checking: Arr.map(checking, (entry) => (entry.id === id ? { id, quiet: false } : entry)),
+			}
 }
 
 const runChecks = ($: Step, start: CheckStart, quiet: boolean) =>
@@ -152,7 +159,8 @@ const update: Impl["update"] = {
 	ClickedSetupClose: ($) => $.evolve({ setupId: null, setupWaiting: false }),
 	ClickedRetrySetup: ($) => $.run(RereadAwsSetup.make({})),
 	PickedMethod: ($, { method }) => $.evolve({ method }),
-	ClickedCheck: ($, { id }) => runChecks($, startCheck({ checking: $.model.checking, ids: [] }, id, false), false),
+	ClickedCheck: ($, { id }) =>
+		runChecks($, startCheck({ checking: $.model.checking, ids: [] }, id, false), false),
 	// Every connection still waiting for its stack is checked again, without a toast.
 	TickedPending: ($) => {
 		const status = statusOf($.queries)
@@ -176,7 +184,9 @@ const update: Impl["update"] = {
 			clockMs: nowMs,
 		})
 		if (failure !== null)
-			return quiet ? settled : settled.run(toast("error", "Couldn't check the AWS connection", failure.message))
+			return quiet
+				? settled
+				: settled.run(toast("error", "Couldn't check the AWS connection", failure.message))
 		const justVerified =
 			Option.exists(findConnection($.queries, id), (before) => before.verified_at === null) &&
 			connection !== null &&
@@ -209,10 +219,14 @@ const update: Impl["update"] = {
 					),
 				),
 	ClickedDisconnect: ($, { id }) =>
-		$.model.disconnect?.isPending === true ? $ : $.evolve({ disconnect: { id, isOpen: true, isPending: false } }),
+		$.model.disconnect?.isPending === true
+			? $
+			: $.evolve({ disconnect: { id, isOpen: true, isPending: false } }),
 	ClosedDisconnect: ($) => {
 		const disconnect = $.model.disconnect
-		return disconnect === null || disconnect.isPending ? $ : $.evolve({ disconnect: { ...disconnect, isOpen: false } })
+		return disconnect === null || disconnect.isPending
+			? $
+			: $.evolve({ disconnect: { ...disconnect, isOpen: false } })
 	},
 	ConfirmedDisconnect: ($) => {
 		const disconnect = $.model.disconnect
@@ -243,7 +257,10 @@ const update: Impl["update"] = {
 		// The dialog keeps naming the account: open for a retry, or closing on success.
 		const settled = isOwn ? $.evolve({ disconnect: { id, isOpen: true, isPending: false } }) : $
 		if (removed === null) return settled.run(toast("error", disconnectSpec("aws").error, error ?? ""))
-		const stacks = [removed, ...Arr.filter($.model.removed, (stack) => stack.connectionId !== removed.connectionId)]
+		const stacks = [
+			removed,
+			...Arr.filter($.model.removed, (stack) => stack.connectionId !== removed.connectionId),
+		]
 		return settled
 			.evolve({
 				removed: stacks,
@@ -252,7 +269,11 @@ const update: Impl["update"] = {
 			})
 			.run(
 				WriteAwsRemoved.make({ orgId: $.props.orgId, removed: stacks }),
-				toast("success", disconnectSpec("aws").success, "Delete the stack in AWS to remove the role."),
+				toast(
+					"success",
+					disconnectSpec("aws").success,
+					"Delete the stack in AWS to remove the role.",
+				),
 				rereadStatus,
 				TrackIntegration.make({ event: "integration_disconnected", provider: "aws" }),
 			)
@@ -266,7 +287,10 @@ const update: Impl["update"] = {
 		$.evolve({
 			removed: [
 				...$.model.removed,
-				...Arr.filter(removed, (stack) => !Arr.some($.model.removed, (own) => own.connectionId === stack.connectionId)),
+				...Arr.filter(
+					removed,
+					(stack) => !Arr.some($.model.removed, (own) => own.connectionId === stack.connectionId),
+				),
 			],
 		}),
 	ClickedMetrics: ($, { id }) => {
@@ -288,12 +312,15 @@ const update: Impl["update"] = {
 		const isPanelOpen = edit._tag === "Editing" && edit.id === id && edit.isPanelOpen
 		return Option.match(metricStreamOf(selection), {
 			onNone: () =>
-				$.evolve({ metrics: { _tag: "Editing", id, selection, isPanelOpen, error: METRIC_SELECTION_HINT } }),
+				$.evolve({
+					metrics: { _tag: "Editing", id, selection, isPanelOpen, error: METRIC_SELECTION_HINT },
+				}),
 			onSome: (metricStream) =>
 				$.evolve({ metrics: { _tag: "Saving", id, selection, isPanelOpen } }).run(
 					UpdateAwsMetricStream.make({ id, metricStream }).pipe(
 						Command.match({
-							onSuccess: (connection) => Msg.CompletedMetricStream({ id, connection, error: null }),
+							onSuccess: (connection) =>
+								Msg.CompletedMetricStream({ id, connection, error: null }),
 							onFailure: (error) => Msg.CompletedMetricStream({ id, connection: null, error }),
 						}),
 					),
@@ -341,7 +368,12 @@ const update: Impl["update"] = {
 				moduleSave:
 					module === null
 						? { _tag: "Idle" }
-						: { _tag: "Refused", id, module, error: error ?? "Couldn't change what Maple reads." },
+						: {
+								_tag: "Refused",
+								id,
+								module,
+								error: error ?? "Couldn't change what Maple reads.",
+							},
 			})
 		const info = Arr.findFirst(statusOf($.queries)?.modules ?? [], (entry) => entry.module === module)
 		const opened = $.evolve({ moduleSave: { _tag: "Idle" }, ...setupOf($, connection.id) }).run(
@@ -353,11 +385,16 @@ const update: Impl["update"] = {
 				opened.run(
 					connection.modules.includes(changed)
 						? toast("success", `${title} turned on`, "Run the setup again in AWS to grant it.")
-						: toast("success", `${title} turned off`, "Run the setup again in AWS to remove its policy."),
+						: toast(
+								"success",
+								`${title} turned off`,
+								"Run the setup again in AWS to remove its policy.",
+							),
 				),
 		})
 	},
-	ClickedRetry: ($) => $.emit(ProviderCardEvents.ClickedRetryStatus({ name: "aws" })).run(RereadAws.make({})),
+	ClickedRetry: ($) =>
+		$.emit(ProviderCardEvents.ClickedRetryStatus({ name: "aws" })).run(RereadAws.make({})),
 }
 
 const PENDING_MS = 10_000
@@ -378,13 +415,18 @@ export const awsCardImpl: Impl = {
 		const status = statusOf($.queries)
 		const connections = status?.connections ?? []
 		const setupId = $.model.setupId
-		const open = setupId === null ? Option.none() : Arr.findFirst(connections, (entry) => entry.id === setupId)
+		const open =
+			setupId === null ? Option.none() : Arr.findFirst(connections, (entry) => entry.id === setupId)
 		const isPending = Option.exists(open, (entry) => entry.verified_at === null)
 		const verifiedId =
-			$.model.setupWaiting && Option.exists(open, (entry) => entry.verified_at !== null) ? setupId : null
+			$.model.setupWaiting && Option.exists(open, (entry) => entry.verified_at !== null)
+				? setupId
+				: null
 		return [
 			Subscription.make("aws-removed", $.props.orgId, (orgId) =>
-				Stream.fromEffect(readAwsRemoved(orgId)).pipe(Stream.map((removed) => Msg.CompletedReadRemoved({ removed }))),
+				Stream.fromEffect(readAwsRemoved(orgId)).pipe(
+					Stream.map((removed) => Msg.CompletedReadRemoved({ removed })),
+				),
 			),
 			Subscription.make("aws-pending", isPending, (active) =>
 				active ? ticks(PENDING_MS, () => Msg.TickedPending()) : Stream.empty,
@@ -408,5 +450,8 @@ export const awsCardImpl: Impl = {
 
 export const AwsCard = AwsCardDef.make(awsCardImpl)
 
-export const mountAwsCard = <M>(h: Html.H<M>, props: ProviderCardProps, onEvent: (event: ProviderCardEvent) => M) =>
-	AwsCard(h, { key: "aws-card", props, onEmit: onEvent })
+export const mountAwsCard = <M>(
+	h: Html.H<M>,
+	props: ProviderCardProps,
+	onEvent: (event: ProviderCardEvent) => M,
+) => AwsCard(h, { key: "aws-card", props, onEmit: onEvent })

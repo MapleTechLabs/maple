@@ -59,7 +59,10 @@ const stepGlyph = <M>(h: Html.H<M>, state: StepState) =>
 				class: "m-px block size-3.5 shrink-0 rounded-full border border-dashed border-muted-foreground",
 				"aria-hidden": "true",
 			})
-		: Icon(h, STEP_GLYPH[state].icon, { size: 16, className: cn("shrink-0", STEP_GLYPH[state].className) })
+		: Icon(h, STEP_GLYPH[state].icon, {
+				size: 16,
+				className: cn("shrink-0", STEP_GLYPH[state].className),
+			})
 
 export const StepList = <M>(h: Html.H<M>, steps: ReadonlyArray<Step<M>>) =>
 	h.ol.attrs({ class: "flex w-full flex-col gap-2.5", "aria-label": "Connection status" }).children(
@@ -70,15 +73,25 @@ export const StepList = <M>(h: Html.H<M>, steps: ReadonlyArray<Step<M>>) =>
 					h.span.class("mt-0.5").children(stepGlyph(h, step.state)),
 					VStack(h, { gap: "1", shrink: true, grow: true }).children(
 						h.p
-							.class(cn("text-sm", step.state === "todo" ? "text-muted-foreground" : "font-medium"))
-							.children(step.title, h.span.class("sr-only").children(`: ${STEP_LABEL[step.state]}`)),
+							.class(
+								cn(
+									"text-sm",
+									step.state === "todo" ? "text-muted-foreground" : "font-medium",
+								),
+							)
+							.children(
+								step.title,
+								h.span.class("sr-only").children(`: ${STEP_LABEL[step.state]}`),
+							),
 						step.detail.length === 0
 							? null
 							: h.p
 									.attrs({
 										class: cn(
 											"text-xs [overflow-wrap:anywhere]",
-											step.state === "crit" ? "text-severity-error" : "text-muted-foreground",
+											step.state === "crit"
+												? "text-severity-error"
+												: "text-muted-foreground",
 										),
 										role: step.state === "crit" ? "alert" : undefined,
 									})
@@ -95,7 +108,9 @@ const at = <M>(h: Html.H<M>, clock: Clock, value: number | string, prefix: strin
 
 export const roleStep = <M>(h: Html.H<M>, connection: V2AwsConnection, clock: Clock): Step<M> => {
 	const checked =
-		connection.last_checked_at === null ? [] : [" · ", at(h, clock, connection.last_checked_at, "checked")]
+		connection.last_checked_at === null
+			? []
+			: [" · ", at(h, clock, connection.last_checked_at, "checked")]
 	if (connection.verified_at === null)
 		return {
 			title: "Deploy the role",
@@ -112,7 +127,10 @@ export const roleStep = <M>(h: Html.H<M>, connection: V2AwsConnection, clock: Cl
 		return {
 			title: "Role",
 			state: "warn",
-			detail: ["The deployed stack is older than this connection's setup. Deploy it again.", ...checked],
+			detail: [
+				"The deployed stack is older than this connection's setup. Deploy it again.",
+				...checked,
+			],
 		}
 	return { title: "Role", state: "done", detail: [`Maple assumes ${roleName(connection)}`, ...checked] }
 }
@@ -123,7 +141,11 @@ export const streamStep = <M>(connection: V2AwsConnection): Step<M> => {
 		const scope = `${Arr.join(stream.regions, ", ")} · ${countLabel(stream.namespaces.length, "namespace")}`
 		// Asked for is not deployed: the setup script deploys each region's stack with the role.
 		return connection.verified_at === null
-			? { title: "Metric stream", state: "todo", detail: [`${scope}. The setup script deploys it with the role.`] }
+			? {
+					title: "Metric stream",
+					state: "todo",
+					detail: [`${scope}. The setup script deploys it with the role.`],
+				}
 			: { title: "Metric stream", state: "done", detail: [`${scope}. Each region has its own stack.`] }
 	}
 	return {
@@ -143,7 +165,11 @@ export const deliveryStep = <M>(h: Html.H<M>, connection: V2AwsConnection, clock
 			return { title: first, state: "todo", detail: [] }
 		case "waiting":
 			return connection.verified_at === null
-				? { title: first, state: "todo", detail: ["Arrives a few minutes after the stack is deployed."] }
+				? {
+						title: first,
+						state: "todo",
+						detail: ["Arrives a few minutes after the stack is deployed."],
+					}
 				: {
 						title: first,
 						state: "current",
@@ -213,12 +239,14 @@ const ingestRow = <M>(h: Html.H<M>, group: V2AwsIngest["groups"][number], clock:
 			h.span
 				.attrs({ class: cn(NUMERIC_CELL, "w-24 shrink-0"), role: "cell" })
 				.children(formatNumber(group.data_points)),
-			h.span.attrs({ class: "min-w-0 flex-1 [overflow-wrap:anywhere]", role: "cell" }).children(
-				Typography(h, { numeric: true }).children(formatNumber(group.resources)),
-				Typography(h, { tone: "muted" }).children(
-					` · ${Arr.join(group.sample_resources, ", ")}${group.resources > group.sample_resources.length ? ", ..." : ""}`,
+			h.span
+				.attrs({ class: "min-w-0 flex-1 [overflow-wrap:anywhere]", role: "cell" })
+				.children(
+					Typography(h, { numeric: true }).children(formatNumber(group.resources)),
+					Typography(h, { tone: "muted" }).children(
+						` · ${Arr.join(group.sample_resources, ", ")}${group.resources > group.sample_resources.length ? ", ..." : ""}`,
+					),
 				),
-			),
 			Typography(h, { tone: "muted", className: "w-20 shrink-0" })
 				.attr("role", "cell")
 				.children(
@@ -249,7 +277,9 @@ const ingestBody = <M>(
 			.class(SMALL)
 			.children(
 				`${formatNumber(ingest.data_points)} data points from ${countLabel(namespaces, "namespace")} in the last hour`,
-				...(ingest.last_point_at === null ? [] : [" · ", at(h, clock, ingest.last_point_at, "newest")]),
+				...(ingest.last_point_at === null
+					? []
+					: [" · ", at(h, clock, ingest.last_point_at, "newest")]),
 			),
 		DataTable(
 			h,

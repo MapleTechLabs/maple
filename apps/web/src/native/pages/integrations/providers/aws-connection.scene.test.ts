@@ -4,7 +4,8 @@
 // connection's card shows, as the Foldkit card's scene tests had them.
 import { Component } from "@effect/ui"
 import { HtmlLocator } from "@effect/ui/html/testing"
-import { Array as Arr, Effect } from "effect"
+import type { V2AwsConnection } from "@maple/domain/http/v2"
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { TrackIntegration } from "../detail/detail-commands"
@@ -12,7 +13,13 @@ import { FAILURE } from "../detail/piece-states"
 import { ProviderCardEvents } from "../detail/provider-card"
 import { RetryStatuses } from "../hub-messages"
 import { AwsCardMessage as Msg } from "./aws"
-import { DeleteAwsConnection, RereadAws, RereadAwsSetup, UpdateAwsModules, WriteAwsRemoved } from "./aws-model"
+import {
+	DeleteAwsConnection,
+	RereadAws,
+	RereadAwsSetup,
+	UpdateAwsModules,
+	WriteAwsRemoved,
+} from "./aws-model"
 import { argsOf, button, given, run, story, text } from "./aws-scene"
 import { awsStatus, INGEST, MODULES, MODULES_INFO, PENDING, RECEIVING } from "./aws-states"
 
@@ -24,7 +31,10 @@ describe("AWS card: disconnect", () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const s = yield* story({ status: ok(awsStatus([RECEIVING])), ingest: { [RECEIVING.id]: ok(INGEST) } })
+					const s = yield* story({
+						status: ok(awsStatus([RECEIVING])),
+						ingest: { [RECEIVING.id]: ok(INGEST) },
+					})
 					s.send(Msg.ClickedDisconnect({ id: RECEIVING.id }))
 					s.send(Msg.ConfirmedDisconnect()).expectExact(DeleteAwsConnection)
 					s.keepPending(DeleteAwsConnection)
@@ -34,11 +44,19 @@ describe("AWS card: disconnect", () => {
 					expect(s.model.disconnect).toEqual({ id: RECEIVING.id, isOpen: true, isPending: true })
 					s.resolve(DeleteAwsConnection, CLEANUP)
 					expect(s.model.disconnect?.isOpen).toBe(false)
-					const stack = { connectionId: RECEIVING.id, accountId: RECEIVING.account_id, cleanupScript: CLEANUP }
+					const stack = {
+						connectionId: RECEIVING.id,
+						accountId: RECEIVING.account_id,
+						cleanupScript: CLEANUP,
+					}
 					expect(s.model.removed).toEqual([stack])
 					expect(argsOf(s)).toEqual([
 						{ orgId: "org_parity", removed: [stack] },
-						{ type: "success", title: "AWS disconnected", description: "Delete the stack in AWS to remove the role." },
+						{
+							type: "success",
+							title: "AWS disconnected",
+							description: "Delete the stack in AWS to remove the role.",
+						},
 						{ names: ["aws"] },
 						{ event: "integration_disconnected", provider: "aws" },
 					])
@@ -64,7 +82,11 @@ describe("AWS card: disconnect", () => {
 					s.send(Msg.ClickedDisconnect({ id: PENDING.id }))
 					s.send(Msg.ConfirmedDisconnect())
 					s.fail(DeleteAwsConnection, "Not allowed.").expectExact(
-						ShowToast.make({ type: "error", title: "Couldn't disconnect AWS", description: "Not allowed." }),
+						ShowToast.make({
+							type: "error",
+							title: "Couldn't disconnect AWS",
+							description: "Not allowed.",
+						}),
 					)
 					expect(s.model.disconnect).toEqual({ id: PENDING.id, isOpen: true, isPending: false })
 					expect(s.model.removed).toEqual([])
@@ -83,13 +105,14 @@ describe("AWS card: modules", () => {
 					const status = awsStatus([MODULES], { modules: MODULES_INFO })
 					const s = yield* story({ status: ok(status), ingest: { [MODULES.id]: ok(INGEST) } })
 					s.send(Msg.ToggledModule({ id: MODULES.id, module: "security" })).expectExact(
-						UpdateAwsModules.make({ id: MODULES.id, modules: ["cost", "audit", "security"] }),
+						UpdateAwsModules,
 					)
+					expect(argsOf(s)).toEqual([{ id: MODULES.id, modules: ["cost", "audit", "security"] }])
 					// A second switch waits for the first save.
 					s.keepPending(UpdateAwsModules)
 					s.send(Msg.ToggledModule({ id: MODULES.id, module: "cost" }))
 					expect(s.pending).toHaveLength(1)
-					const saved = { ...MODULES, modules: Arr.make("cost", "audit", "security") }
+					const saved: V2AwsConnection = { ...MODULES, modules: ["cost", "audit", "security"] }
 					// The save's answer waits for the status re-read it invalidates: the switch never flips back.
 					s.resolve(UpdateAwsModules, saved)
 					expect(s.model.moduleSave._tag).toBe("Saving")
@@ -119,10 +142,16 @@ describe("AWS card: modules", () => {
 					const status = awsStatus([MODULES], { modules: MODULES_INFO })
 					const s = yield* story({ status: ok(status), ingest: { [MODULES.id]: ok(INGEST) } })
 					s.send(Msg.ToggledModule({ id: MODULES.id, module: "cost" })).expectExact(
-						UpdateAwsModules.make({ id: MODULES.id, modules: ["audit"] }),
+						UpdateAwsModules,
 					)
+					expect(argsOf(s)).toEqual([{ id: MODULES.id, modules: ["audit"] }])
 					s.fail(UpdateAwsModules, "Not allowed.")
-					expect(s.model.moduleSave).toEqual({ _tag: "Refused", id: MODULES.id, module: "cost", error: "Not allowed." })
+					expect(s.model.moduleSave).toEqual({
+						_tag: "Refused",
+						id: MODULES.id,
+						module: "cost",
+						error: "Not allowed.",
+					})
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -138,7 +167,10 @@ describe("AWS card: what it shows", () => {
 					s.expect(button("Finish setup")).toExist()
 					s.expect(button("Reconnect")).toBeAbsent()
 					s.expect(text("Finish setup")).toExist()
-					const t = yield* given({ status: ok(awsStatus([RECEIVING])), ingest: { [RECEIVING.id]: ok(INGEST) } })
+					const t = yield* given({
+						status: ok(awsStatus([RECEIVING])),
+						ingest: { [RECEIVING.id]: ok(INGEST) },
+					})
 					t.expect(button("Reconnect")).toExist()
 					t.expect(text("Receiving metrics")).toExist()
 					t.expect(text("18.4K data points from 2 namespaces in the last hour ·")).toExist()
@@ -173,7 +205,9 @@ describe("AWS card: what it shows", () => {
 					s.click(button("Finish setup"))
 					s.keepPending("setup")
 					s.expect(HtmlLocator.role("button", { name: "Finish setup", expanded: true })).toExist()
-					s.expect(text("Maple checks the connection every 10 seconds while this is open.")).toExist()
+					s.expect(
+						text("Maple checks the connection every 10 seconds while this is open."),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

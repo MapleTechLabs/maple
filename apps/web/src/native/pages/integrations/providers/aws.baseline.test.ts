@@ -5,8 +5,9 @@
 import type { V2AwsIngest, V2AwsSetup } from "@maple/domain/http/v2"
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as FoldkitDialog from "@maple/views/ui/dialog"
+import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Record as Rec } from "effect"
 import { AsyncData } from "foldkit"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { beforeAll, describe, expect, it } from "vitest"
@@ -38,8 +39,8 @@ export const awsFoldkitModelOf = (c: AwsCase): Model => {
 		status?.connections ?? [],
 		(connection) => connection.verified_at !== null && connection.metric_stream !== null,
 	)
-	const ingest = Object.fromEntries(
-		Arr.map(streaming, (connection) => [
+	const ingest = Rec.fromEntries(
+		Arr.map(streaming, (connection): readonly [string, Keyed<V2AwsIngest, LoadFailure>] => [
 			connection.id,
 			{ key: `ingest-${connection.id}`, data: asData<V2AwsIngest>(c.ingest?.[connection.id]) },
 		]),

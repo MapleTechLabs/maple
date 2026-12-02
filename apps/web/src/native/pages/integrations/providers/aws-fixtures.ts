@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** AWS's card on fixture data, for its parity and behaviour tests and the lab. */
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Record as Rec } from "effect"
 import { ShowToast } from "../../../app-requests"
 import { AwsStatus } from "../../../queries/integrations"
 import { TrackIntegration } from "../detail/detail-commands"
@@ -47,7 +47,7 @@ const ingestAnswers = (c: AwsCase, ids: ReadonlyArray<string>) => {
 	const given = c.ingest ?? {}
 	if (!Arr.every(ids, (id) => given[id] !== undefined)) return Effect.never
 	return Effect.succeed(
-		Object.fromEntries(
+		Rec.fromEntries(
 			Arr.map(ids, (id): readonly [string, AwsIngestAnswer] => {
 				const slot = given[id]
 				return [
@@ -89,7 +89,10 @@ export const awsModelOf = (c: AwsCase): AwsCardModel => ({
 	moduleSave: c.moduleSave ?? { _tag: "Idle" },
 	removed: c.removed ?? [],
 	disconnect:
-		c.disconnect === undefined ? null : { id: c.disconnect.id, isOpen: true, isPending: c.disconnect.isPending },
+		c.disconnect === undefined
+			? null
+			: { id: c.disconnect.id, isOpen: true, isPending: c.disconnect.isPending },
 })
 
-export const seededAwsCard = (c: AwsCase) => AwsCardDef.make({ ...awsCardImpl, init: ($) => $.set(awsModelOf(c)) })
+export const seededAwsCard = (c: AwsCase) =>
+	AwsCardDef.make({ ...awsCardImpl, init: ($) => $.set(awsModelOf(c)) })

@@ -42,7 +42,9 @@ describe("AWS card grants", () => {
 					const view = yield* given({ ...CASE, grants: Policy.allPermissions })
 					view.expect(toggle("Security scan")).toHaveAttribute("aria-disabled", false)
 					const s = yield* story(CASE)
-					s.send(Msg.ToggledModule({ id: MODULES.id, module: "security" })).expectExact(UpdateAwsModules)
+					s.send(Msg.ToggledModule({ id: MODULES.id, module: "security" })).expectExact(
+						UpdateAwsModules,
+					)
 					s.fail(UpdateAwsModules, "Not allowed.")
 				}),
 			),

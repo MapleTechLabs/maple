@@ -37,7 +37,12 @@ import {
 import { NAMESPACE_LABEL } from "../../../../page/infra-integrations/aws/integration/view-aws-choose"
 import { METRICS_SPEC, moduleSpec } from "../../../../page/infra-integrations/aws/integration/view-aws"
 import { AppRoute, hrefOf } from "../../../../route/index"
-import { type FeatureControlRow, FeatureList, type FeatureRow, type FeatureSwitchRow } from "../../../kit/FeatureList"
+import {
+	type FeatureControlRow,
+	FeatureList,
+	type FeatureRow,
+	type FeatureSwitchRow,
+} from "../../../kit/FeatureList"
 import { type AwsCardModel, AwsCardMessage as Msg } from "./aws-model"
 
 type Content<M> = View.Content<M>
@@ -84,13 +89,16 @@ const regionList = (h: H, connection: V2AwsConnection, selection: Selection) => 
 			...Arr.map([...REGIONS, ...extra], (region) => {
 				const inputId = `aws-region-${region.code}`
 				return h.li.class("border-b border-border-subtle").children(
-					Label(h, { className: "flex cursor-pointer gap-3 py-2 text-sm font-normal sm:text-sm" }).children(
+					Label(h, {
+						className: "flex cursor-pointer gap-3 py-2 text-sm font-normal sm:text-sm",
+					}).children(
 						...Checkbox(h, {
 							id: `${inputId}-root`,
 							inputId,
 							isChecked: selection.regions.includes(region.code),
 							onToggle: Msg.ToggledRegion({ id: connection.id, region: region.code }),
-							ariaLabel: region.location === "" ? region.code : `${region.code}, ${region.location}`,
+							ariaLabel:
+								region.location === "" ? region.code : `${region.code}, ${region.location}`,
 						}),
 						Typography(h, { mono: true }).children(region.code),
 						h.span.class("ml-auto text-xs text-muted-foreground").children(region.location),
@@ -119,7 +127,9 @@ const serviceGrid = (h: H, connection: V2AwsConnection, selection: Selection) =>
 					)
 					.children(
 						VStack(h, { gap: "0.5", shrink: true }).children(
-							Typography(h, { size: "sm" }).attr("id", `${id}-label`).children(NAMESPACE_LABEL[namespace]),
+							Typography(h, { size: "sm" })
+								.attr("id", `${id}-label`)
+								.children(NAMESPACE_LABEL[namespace]),
 							Typography(h, { size: "xs", tone: "muted", mono: true }).children(namespace),
 						),
 						...SwitchControl(h, {
@@ -169,14 +179,18 @@ const editDataPanel = (h: H, model: AwsCardModel, connection: V2AwsConnection) =
 			),
 			error === null
 				? null
-				: Typography(h, { size: "xs", tone: "destructive", as: "p" }).attr("role", "alert").children(error),
+				: Typography(h, { size: "xs", tone: "destructive", as: "p" })
+						.attr("role", "alert")
+						.children(error),
 			HStack(h, { gap: "2", align: "stretch", wrap: true }).children(
 				Button(
 					h,
 					{
 						size: "sm",
 						type: "submit",
-						isDisabled: Option.isNone(metricStreamOf(selection)) || isSelectionSaved(connection, selection),
+						isDisabled:
+							Option.isNone(metricStreamOf(selection)) ||
+							isSelectionSaved(connection, selection),
 						isLoading: isSaving,
 					},
 					["Save changes"],
@@ -207,7 +221,10 @@ export const ActionButton = (
 		},
 		[label],
 	)
-		.attr("aria-expanded", extra.isExpanded === undefined ? undefined : extra.isExpanded ? "true" : "false")
+		.attr(
+			"aria-expanded",
+			extra.isExpanded === undefined ? undefined : extra.isExpanded ? "true" : "false",
+		)
 		.on("click", message)
 
 /** Opens the connection's setup (the stack's script), or closes it when it is the open one. */
@@ -219,10 +236,15 @@ export const SetupToggle = (
 	variant: ActionVariant = "outline",
 ) => {
 	const isOpen = setupId === connection.id
-	return ActionButton(h, label, isOpen ? Msg.ClickedSetupClose() : Msg.ClickedSetup({ id: connection.id }), {
-		isExpanded: isOpen,
-		variant,
-	})
+	return ActionButton(
+		h,
+		label,
+		isOpen ? Msg.ClickedSetupClose() : Msg.ClickedSetup({ id: connection.id }),
+		{
+			isExpanded: isOpen,
+			variant,
+		},
+	)
 }
 
 /** The metric stream's scope in a few words, or Off. */
@@ -245,7 +267,9 @@ const metricsFeature = (h: H, model: AwsCardModel, connection: V2AwsConnection):
 						ActionButton(
 							h,
 							"Edit data",
-							isEditing ? Msg.ClickedMetricsCancel() : Msg.ClickedMetrics({ id: connection.id }),
+							isEditing
+								? Msg.ClickedMetricsCancel()
+								: Msg.ClickedMetrics({ id: connection.id }),
 							{ isExpanded: isEditing },
 						),
 					],
@@ -257,14 +281,18 @@ const MODULE_COPY = {
 	cost: {
 		signal: "metrics",
 		waiting: "Maple starts reading this account's cost once the stack is deployed.",
-		needsUpdate: "The role does not allow cost reads yet. Update the stack to add read-only billing access.",
+		needsUpdate:
+			"The role does not allow cost reads yet. Update the stack to add read-only billing access.",
 		open: { href: hrefOf(AppRoute.Cost({ search: {} })), label: "Open Cost" },
 	},
 	audit: {
 		signal: "events",
 		waiting: "Maple starts reading CloudTrail once the stack is deployed.",
 		needsUpdate: "The role does not allow CloudTrail reads yet. Update the stack to add them.",
-		open: { href: hrefOf(AppRoute.SecurityAuditLog({ search: { provider: "aws" } })), label: "Open audit log" },
+		open: {
+			href: hrefOf(AppRoute.SecurityAuditLog({ search: { provider: "aws" } })),
+			label: "Open audit log",
+		},
 	},
 	security: {
 		signal: "events",
@@ -275,7 +303,12 @@ const MODULE_COPY = {
 	},
 } as const satisfies Record<
 	AwsOptInModule,
-	Readonly<{ signal: IntegrationFeatureSignal; waiting: string; needsUpdate: string; open: { href: string; label: string } }>
+	Readonly<{
+		signal: IntegrationFeatureSignal
+		waiting: string
+		needsUpdate: string
+		open: { href: string; label: string }
+	}>
 >
 
 const moduleFeature = (
@@ -305,11 +338,18 @@ const moduleFeature = (
 		case "ungranted":
 			// Before the first deploy the role step already asks for the stack.
 			return connection.verified_at === null
-				? { ...base, note: { _tag: "Pending", text: "Waiting for the stack" }, children: next(copy.waiting, null) }
+				? {
+						...base,
+						note: { _tag: "Pending", text: "Waiting for the stack" },
+						children: next(copy.waiting, null),
+					}
 				: {
 						...base,
 						note: { _tag: "Pending", text: "Needs a stack update" },
-						children: next(copy.needsUpdate, SetupToggle(h, model.setupId, connection, "Update the stack")),
+						children: next(
+							copy.needsUpdate,
+							SetupToggle(h, model.setupId, connection, "Update the stack"),
+						),
 					}
 		case "granted":
 			return {
@@ -349,7 +389,9 @@ export const ModuleList = (
 		Option.match(error, {
 			onNone: () => null,
 			onSome: (text) =>
-				Typography(h, { size: "xs", tone: "destructive", as: "p" }).attr("role", "alert").children(text),
+				Typography(h, { size: "xs", tone: "destructive", as: "p" })
+					.attr("role", "alert")
+					.children(text),
 		}),
 	)
 }

@@ -12,7 +12,7 @@ import { AwsConnectionId, AwsMetricNamespace, AwsModule } from "@maple/primitive
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { displayError, isUnexpectedError } from "@maple/web-data/lib/error-messages"
-import { Array as Arr, Clock, Effect, Option, Schema } from "effect"
+import { Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
 import {
 	AwsMetricsEdit,
 	AwsModuleSave,
@@ -158,7 +158,7 @@ export class AwsIngests extends Query.Service<AwsIngests>()("maple/IntegrationsA
 							),
 						{ concurrency: "unbounded" },
 					),
-					(entries) => Object.fromEntries(entries),
+					(entries) => Rec.fromEntries(entries),
 				)
 		}),
 	)
@@ -210,7 +210,11 @@ export class CheckAwsConnection extends Command.Service<CheckAwsConnection>()("i
 
 export class UpdateAwsMetricStream extends Command.Service<UpdateAwsMetricStream>()(
 	"integrations/UpdateAwsMetricStream",
-	{ args: { id: AwsConnectionId, metricStream: AwsMetricStream }, success: V2AwsConnection, error: Schema.String },
+	{
+		args: { id: AwsConnectionId, metricStream: AwsMetricStream },
+		success: V2AwsConnection,
+		error: Schema.String,
+	},
 ) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
@@ -268,7 +272,9 @@ const encodeRemoved = Schema.encodeSync(RemovedJson)
 
 /** The stacks this browser kept for the org. */
 export const readAwsRemoved = (orgId: string) =>
-	Effect.sync(() => Option.getOrElse(Option.flatMap(readLocalStorage(storageKey(orgId)), decodeRemoved), () => []))
+	Effect.sync(() =>
+		Option.getOrElse(Option.flatMap(readLocalStorage(storageKey(orgId)), decodeRemoved), () => []),
+	)
 
 /** Best effort: private mode and blocked site data drop the write. */
 export class WriteAwsRemoved extends Command.Service<WriteAwsRemoved>()("integrations/WriteAwsRemoved", {

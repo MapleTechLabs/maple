@@ -3,7 +3,7 @@
 /** The AWS card's Story and HtmlScene on a case, shared by its behaviour and grants tests. */
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator, Story } from "@effect/ui/testing"
-import { Array as Arr, Effect, type Scope } from "effect"
+import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
 import { awsProps, seededAwsCard } from "./aws-fixtures"
 import type { AwsIngestAnswer } from "./aws-model"
 import type { AwsCase } from "./aws-states"
@@ -18,8 +18,8 @@ export const argsOf = (
 
 /** The case's ingest answers as the card's one ingest query holds them. */
 const ingestsOf = (c: AwsCase): Readonly<Record<string, AwsIngestAnswer>> =>
-	Object.fromEntries(
-		Arr.map(Object.entries(c.ingest ?? {}), ([id, slot]): readonly [string, AwsIngestAnswer] => [
+	Rec.fromEntries(
+		Arr.map(Rec.toEntries(c.ingest ?? {}), ([id, slot]): readonly [string, AwsIngestAnswer] => [
 			id,
 			"ok" in slot ? { _tag: "Read", ingest: slot.ok } : { _tag: "Failed", failure: slot.failed },
 		]),

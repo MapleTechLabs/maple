@@ -15,7 +15,9 @@ const answerSlot = (answers: Answers, id: string, isRefreshing: boolean): Slot =
 	const answer = answers[id]
 	if (answer === undefined) return AsyncData.Loading()
 	if (answer._tag === "Failed") return AsyncData.Failure({ error: answer.failure })
-	return isRefreshing ? AsyncData.Refreshing({ data: answer.ingest }) : AsyncData.Success({ data: answer.ingest })
+	return isRefreshing
+		? AsyncData.Refreshing({ data: answer.ingest })
+		: AsyncData.Success({ data: answer.ingest })
 }
 
 /** The connection's last hour: loading until the read answers, its own failure, or its data. */

@@ -44,7 +44,8 @@ const BRAND = providerBrand("aws")
 
 // The stack's region (`stack_region`, always us-east-1): the console opens where the scripts deploy.
 const CLOUDSHELL_URL = "https://us-east-1.console.aws.amazon.com/cloudshell/home?region=us-east-1"
-const CREATE_STACK_URL = "https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create"
+const CREATE_STACK_URL =
+	"https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/create"
 
 const CONDITION_VARIANT = {
 	setup: "muted",
@@ -72,7 +73,10 @@ const ExternalLink = (h: H, href: string, text: string) =>
 			text,
 			h.span
 				.class("whitespace-nowrap")
-				.children("⁠", Icon(h, "ExternalLinkIcon", { size: 12, className: "ml-1 inline align-[-1px]" })),
+				.children(
+					"⁠",
+					Icon(h, "ExternalLinkIcon", { size: 12, className: "ml-1 inline align-[-1px]" }),
+				),
 		)
 
 /** A generated file to copy, its name in the header; a long one scrolls under its copy button. */
@@ -126,7 +130,12 @@ const roleBody = (
 }
 
 /** The open setup: the stack's files by method, while they load, or why they failed to. */
-const SetupPanel = (h: H, model: AwsCardModel, connection: V2AwsConnection, setup: Keyed<V2AwsSetup, LoadFailure>) => {
+const SetupPanel = (
+	h: H,
+	model: AwsCardModel,
+	connection: V2AwsConnection,
+	setup: Keyed<V2AwsSetup, LoadFailure>,
+) => {
 	const waiting = connection.verified_at === null
 	const body = (data: V2AwsSetup) => roleBody(h, model.method, connection, data)
 	const loading = () => [Skeleton(h, { className: "h-40 w-full rounded-lg" })]
@@ -148,7 +157,11 @@ const SetupPanel = (h: H, model: AwsCardModel, connection: V2AwsConnection, setu
 			onIdle: loading,
 			onLoading: loading,
 			onFailure: (failure) => [
-				ErrorState(h, { failure, title: "Couldn't load the setup", onRetry: Msg.ClickedRetrySetup() }),
+				ErrorState(h, {
+					failure,
+					title: "Couldn't load the setup",
+					onRetry: Msg.ClickedRetrySetup(),
+				}),
 			],
 			onStale: ({ data }) => body(data),
 			onRefreshing: body,
@@ -225,13 +238,17 @@ const RemovedPanels = (h: H, model: AwsCardModel) =>
 	Arr.map(model.removed, (stack) =>
 		VStack(h, { gap: "3", className: "rounded-md border p-4" }).children(
 			HStack(h, { gap: "2", wrap: true }).children(
-				Heading(h, { level: 4, variant: "subsection" }).children(`Delete the stack in ${stack.accountId}`),
-				h.span.class("ml-auto").children(
-					Button(h, { size: "sm", variant: "ghost" }, ["Dismiss"]).on(
-						"click",
-						Msg.DismissedRemoved({ connectionId: stack.connectionId }),
-					),
+				Heading(h, { level: 4, variant: "subsection" }).children(
+					`Delete the stack in ${stack.accountId}`,
 				),
+				h.span
+					.class("ml-auto")
+					.children(
+						Button(h, { size: "sm", variant: "ghost" }, ["Dismiss"]).on(
+							"click",
+							Msg.DismissedRemoved({ connectionId: stack.connectionId }),
+						),
+					),
 			),
 			h.p
 				.class(SMALL)
@@ -246,10 +263,9 @@ const RemovedPanels = (h: H, model: AwsCardModel) =>
 
 const DisconnectDialog = (h: H, model: AwsCardModel, status: V2AwsIntegration) => {
 	const disconnect = model.disconnect
-	const accountId =
-		Arr.findFirst(status.connections, (entry) => entry.id === disconnect?.id).pipe((found) =>
-			found._tag === "Some" ? found.value.account_id : "",
-		)
+	const accountId = Arr.findFirst(status.connections, (entry) => entry.id === disconnect?.id).pipe(
+		(found) => (found._tag === "Some" ? found.value.account_id : ""),
+	)
 	return DisconnectConfirm(h, {
 		provider: "aws",
 		id: "aws-disconnect",
@@ -266,21 +282,21 @@ const byStatus = (h: H, model: AwsCardModel, status: V2AwsIntegration, inputs: A
 		? VStack(h, { gap: "3" }).children(
 				...RemovedPanels(h, model),
 				// A source whose connection was removed: the way back is the connect flow.
-				h.p
-					.class(SMALL)
-					.children(
-						"This AWS account is no longer connected. ",
-						h.a
-							.attrs({
-								href: AWS_FLOW_HREF,
-								class: typographyClass({ tone: "foreground", hoverUnderline: true }),
-							})
-							.children("Reconnect"),
-					),
+				h.p.class(SMALL).children(
+					"This AWS account is no longer connected. ",
+					h.a
+						.attrs({
+							href: AWS_FLOW_HREF,
+							class: typographyClass({ tone: "foreground", hoverUnderline: true }),
+						})
+						.children("Reconnect"),
+				),
 			)
 		: VStack(h, { gap: "3" }).children(
 				...RemovedPanels(h, model),
-				...Arr.map(status.connections, (connection) => ConnectionCard(h, model, status, connection, inputs)),
+				...Arr.map(status.connections, (connection) =>
+					ConnectionCard(h, model, status, connection, inputs),
+				),
 				status.available
 					? h.div.children(
 							LinkButton(h, { size: "sm", variant: "outline", href: AWS_FLOW_HREF }, [

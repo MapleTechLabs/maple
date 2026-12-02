@@ -4,7 +4,8 @@
 import { Component } from "@effect/ui"
 import type { V2AwsConnection } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES } from "@maple/primitives"
-import { Array as Arr, Effect } from "effect"
+import { AwsMetricStream } from "@maple/domain/aws"
+import { Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"
 import { FAILURE } from "../detail/piece-states"
@@ -16,6 +17,7 @@ import { argsOf, run, story } from "./aws-scene"
 import { awsStatus, METRICS_OFF, PENDING, RECEIVING, WAITING } from "./aws-states"
 
 const ok = <A>(value: A) => ({ ok: value })
+const decodeStream = Schema.decodeSync(AwsMetricStream)
 const verified = (connection: V2AwsConnection): V2AwsConnection => ({
 	...connection,
 	verified_at: "2026-11-08T12:00:00.000Z",
@@ -38,7 +40,10 @@ describe("AWS card: Edit data", () => {
 							id,
 							metricStream: {
 								regions: ["eu-central-1"],
-								namespaces: Arr.filter(AWS_METRIC_NAMESPACES, (namespace) => namespace !== "AWS/SQS"),
+								namespaces: Arr.filter(
+									AWS_METRIC_NAMESPACES,
+									(namespace) => namespace !== "AWS/SQS",
+								),
 							},
 						},
 					])
@@ -46,8 +51,15 @@ describe("AWS card: Edit data", () => {
 					// A second submit while saving sends nothing.
 					s.send(Msg.SubmittedMetrics({ id }))
 					expect(s.pending).toHaveLength(1)
-					s.resolve(UpdateAwsMetricStream, { ...METRICS_OFF, metric_stream: { regions: ["eu-central-1"], namespaces: ["AWS/ECS"] } })
-					expect(s.model.metrics).toMatchObject({ _tag: "Editing", isPanelOpen: false, selection: { regions: ["eu-central-1"] } })
+					s.resolve(UpdateAwsMetricStream, {
+						...METRICS_OFF,
+						metric_stream: decodeStream({ regions: ["eu-central-1"], namespaces: ["AWS/ECS"] }),
+					})
+					expect(s.model.metrics).toMatchObject({
+						_tag: "Editing",
+						isPanelOpen: false,
+						selection: { regions: ["eu-central-1"] },
+					})
 					expect(s.model.setupId).toBe(id)
 					s.keepPending("setup")
 					expect(argsOf(s)).toEqual([
@@ -76,7 +88,9 @@ describe("AWS card: Edit data", () => {
 					s.send(Msg.ToggledRegion({ id, region: "us-east-1" }))
 					s.send(Msg.SubmittedMetrics({ id }))
 					expect(s.pending).toHaveLength(0)
-					expect(s.model.metrics).toMatchObject({ error: "Pick at least one region and one service." })
+					expect(s.model.metrics).toMatchObject({
+						error: "Pick at least one region and one service.",
+					})
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -91,7 +105,11 @@ describe("AWS card: Edit data", () => {
 					s.send(Msg.ClickedMetrics({ id }))
 					s.send(Msg.SubmittedMetrics({ id }))
 					s.fail(UpdateAwsMetricStream, "Not allowed.")
-					expect(s.model.metrics).toMatchObject({ _tag: "Editing", isPanelOpen: true, error: "Not allowed." })
+					expect(s.model.metrics).toMatchObject({
+						_tag: "Editing",
+						isPanelOpen: true,
+						error: "Not allowed.",
+					})
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -108,9 +126,17 @@ describe("AWS card: Edit data", () => {
 					s.send(Msg.ClickedMetricsCancel())
 					s.send(Msg.ClickedMetrics({ id: RECEIVING.id }))
 					s.fail(UpdateAwsMetricStream, "Not allowed.").expectExact(
-						ShowToast.make({ type: "error", title: "Couldn't turn on the metric stream", description: "Not allowed." }),
+						ShowToast.make({
+							type: "error",
+							title: "Couldn't turn on the metric stream",
+							description: "Not allowed.",
+						}),
 					)
-					expect(s.model.metrics).toMatchObject({ _tag: "Editing", id: RECEIVING.id, isPanelOpen: true })
+					expect(s.model.metrics).toMatchObject({
+						_tag: "Editing",
+						id: RECEIVING.id,
+						isPanelOpen: true,
+					})
 					expect(s.model.setupId).toBeNull()
 					s.resolve(ShowToast, Component.noop)
 				}),
@@ -133,12 +159,19 @@ describe("AWS card: checks", () => {
 					s.keepPending(CheckAwsConnection)
 					s.send(Msg.TickedPending())
 					expect(s.pending).toHaveLength(1)
-					s.resolve(CheckAwsConnection, { connection: verified(PENDING), nowMs: INTEGRATIONS_NOW + 5000 })
+					s.resolve(CheckAwsConnection, {
+						connection: verified(PENDING),
+						nowMs: INTEGRATIONS_NOW + 5000,
+					})
 					expect(s.model.setupId).toBeNull()
 					expect(s.model.clockMs).toBe(INTEGRATIONS_NOW + 5000)
 					expect(argsOf(s)).toEqual([
 						{ names: ["aws"] },
-						{ type: "success", title: "AWS connected", description: "Maple can read account 123456789012." },
+						{
+							type: "success",
+							title: "AWS connected",
+							description: "Maple can read account 123456789012.",
+						},
 					])
 					s.resolve(RetryStatuses, Component.noop)
 					s.resolve(ShowToast, Component.noop)
@@ -160,7 +193,11 @@ describe("AWS card: checks", () => {
 					s.send(Msg.ClickedCheck({ id: PENDING.id }))
 					expect(s.pending).toHaveLength(1)
 					s.fail(CheckAwsConnection, { failure: FAILURE, nowMs: INTEGRATIONS_NOW }).expectExact(
-						ShowToast.make({ type: "error", title: "Couldn't check the AWS connection", description: FAILURE.message }),
+						ShowToast.make({
+							type: "error",
+							title: "Couldn't check the AWS connection",
+							description: FAILURE.message,
+						}),
 					)
 					s.resolve(ShowToast, Component.noop)
 				}),
@@ -185,6 +222,40 @@ describe("AWS card: checks", () => {
 					expect(s.model.setupId).toBe(PENDING.id)
 					expect(argsOf(s)).toEqual([{ names: ["aws"] }])
 					s.resolve(RetryStatuses, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a status read that finds the open setup verified closes it; Reconnect on a verified one stays open", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ status: ok(awsStatus([PENDING])) })
+					s.send(Msg.ClickedSetup({ id: PENDING.id }))
+					s.keepPending("setup")
+					expect(s.subscriptions).toContain("aws-pending:true")
+					expect(s.subscriptions).toContain("aws-setup-verified:null")
+					s.loaded("status", awsStatus([verified(PENDING)]))
+					// The verified setup asks to close itself; the waiting checks stop.
+					const verifiedKey = `aws-setup-verified:${JSON.stringify(PENDING.id)}`
+					expect(s.subscriptions).toContain(verifiedKey)
+					expect(s.subscriptions).toContain("aws-pending:false")
+					s.subscription(verifiedKey, Msg.SetupVerified({ id: PENDING.id }))
+					expect(s.model.setupId).toBeNull()
+					expect(argsOf(s)).toEqual([
+						{
+							type: "success",
+							title: "AWS connected",
+							description: "Maple can read account 123456789012.",
+						},
+					])
+					s.resolve(ShowToast, Component.noop)
+					s.send(Msg.ClickedSetup({ id: PENDING.id }))
+					s.keepPending("setup")
+					expect(s.model.setupWaiting).toBe(false)
+					expect(s.model.setupId).toBe(PENDING.id)
+					expect(s.subscriptions).toContain("aws-setup-verified:null")
 				}),
 			),
 		).resolves.toBeUndefined()
