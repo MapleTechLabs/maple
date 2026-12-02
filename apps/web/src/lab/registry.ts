@@ -972,6 +972,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/status-page-view",
+		title: "Status page preview",
+		description:
+			"The status page viewer (Effect UI): the page full screen in its sandboxed frame as members read it, one state at a time (?item=public|password|internal|all-clear|outage|maintenance|mobile|auto-light|auto-dark|loading|bad-id|not-found|failed).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/status-page-settings",
 		title: "Status page settings",
 		description:

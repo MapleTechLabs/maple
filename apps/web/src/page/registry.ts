@@ -115,7 +115,7 @@ import * as SourceDetail from "./sources/detail"
 import * as StatusPageBuilder from "./status-pages/builder"
 import * as StatusPageEditor from "./status-pages/editor"
 import * as StatusPagesList from "./status-pages/list"
-import * as StatusPageViewer from "./status-pages/viewer"
+import * as StatusPageViewer from "../native/pages/status-pages/viewer"
 
 /**
  * Every page, registered once. Adding a page: import its module and append `X.page` below;
