@@ -1,6 +1,6 @@
 import { OrgId } from "@maple/domain"
 import { StatusPagePublicId, V2StatusPage, V2StatusPageComponent } from "@maple/domain/http/v2"
-import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr } from "effect"
 import { Command, Subscription, type Update } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
@@ -14,12 +14,6 @@ import {
 	SaveComponent,
 	SaveVisibility,
 } from "../../page/status-pages/editor/command"
-import { FocusBuilderField } from "../../page/status-pages/builder/command"
-import { Message as BuilderMessage } from "../../page/status-pages/builder/message"
-import { Model as BuilderModel } from "../../page/status-pages/builder/model"
-import { subscriptions as builderSubscriptions } from "../../page/status-pages/builder/subscription"
-import { init as builderInit, update as builderUpdate } from "../../page/status-pages/builder/update"
-import { view as builderView } from "../../page/status-pages/builder/view"
 import { Message as EditorMessage } from "../../page/status-pages/editor/message"
 import { AccessAction, Model as EditorModel } from "../../page/status-pages/editor/model"
 import { componentsOf, listedComponentsOf, pageOf } from "../../page/status-pages/editor/reads"
@@ -28,8 +22,6 @@ import { init as editorInit, update as editorUpdate } from "../../page/status-pa
 import { view as editorView } from "../../page/status-pages/editor/view"
 import { componentPayload } from "../../page/status-pages/shared/form"
 import * as Combobox from "@maple/views/ui/combobox"
-import { groupPickerValue } from "../../page/status-pages/shared/group-picker"
-import { monitorKey } from "../../page/status-pages/shared/picker"
 import {
 	component,
 	componentId,
@@ -37,7 +29,7 @@ import {
 	incidentId,
 	statusPage,
 } from "../../page/status-pages/shared/test-pages"
-import { downMonitor, httpMonitor, monitorId } from "../../page/kit/uptime/test-monitors"
+import { downMonitor, httpMonitor } from "../../page/kit/uptime/test-monitors"
 import type { Resources } from "../../platform/resources"
 import { keepLocal } from "../local-commands"
 import { defineShellLab } from "../shell-lab"
@@ -47,12 +39,10 @@ import { labGrants, LabRole, readLabRole } from "../viewer-role"
 // `/lab/status-pages`: the look picker and the form fields (`parts`), a page's editor open on an
 // incident, on Settings > Monitors with grouped components to drag (`monitors-group` with the Group
 // dropdown open), on the Incidents or Maintenance tab with nothing posted (`incidents-empty`,
-// `maintenance-empty`), or the new page builder (`new`, `new-empty`, `new-add`, `new-group`,
-// `new-domain`) and its choice of method (`new-choose`) or agent setup (`new-agent`), as the viewer
-// `?role=` names: an analyst reads the incident and gets no control that posts, edits or deletes one.
+// `maintenance-empty`), as the viewer `?role=` names: an analyst reads the incident and gets no control that posts, edits or deletes one.
 // The editor runs for real with no API: a reorder, a component's Save and an Access save land at
-// once, every other read and write is dropped. The list is `/lab/status-pages-list` and the
-// full-screen preview `/lab/status-page-view` (Effect UI).
+// once, every other read and write is dropped. The list is `/lab/status-pages-list`, the
+// builder `/lab/status-page-new` and the full-screen preview `/lab/status-page-view` (Effect UI).
 
 const context: PageContext = {
 	orgId: Schema.decodeSync(OrgId)(LAB_ORG),
@@ -67,31 +57,20 @@ const PAGES = [
 	"monitors-group",
 	"incidents-empty",
 	"maintenance-empty",
-	"new",
-	"new-empty",
-	"new-add",
-	"new-group",
-	"new-domain",
-	"new-choose",
-	"new-agent",
 ] as const
 const LabPage = Schema.Literals(PAGES)
 type LabPage = typeof LabPage.Type
 /** The look picker and the form fields on their own (the list is `/lab/status-pages-list`). */
 const isPartsPage = (page: LabPage): boolean => page === "parts"
-/** The new page builder, in one of its states. */
-const isBuilderPage = (page: LabPage): boolean => Str.startsWith("new")(page)
 const decodePage = Schema.decodeUnknownOption(LabPage)
 
 const Model = Schema.Struct({
 	page: LabPage,
 	editor: EditorModel,
-	builder: BuilderModel,
 })
 type Model = typeof Model.Type
 const Message = defineMessageUnion({
 	GotEditorMessage: { message: EditorMessage },
-	GotBuilderMessage: { message: BuilderMessage },
 	Ignored: {},
 })
 type Message = typeof Message.Type
@@ -198,74 +177,6 @@ const editorModel = (role: LabRole, page: EditorPage): EditorModel => {
 	)
 }
 
-/** The builder over five monitors, all on the page from the start. */
-const LAB_MONITORS = [
-	httpMonitor(),
-	downMonitor(),
-	httpMonitor({ id: monitorId(3), name: "dashboard" }),
-	httpMonitor({ id: monitorId(4), name: "webhooks" }),
-	httpMonitor({ id: monitorId(5), name: "docs" }),
-]
-
-const groupOf = (message: Combobox.Message) => BuilderMessage.GotGroupPickerMessage({ message })
-
-/** The steps after the monitors read that put the builder in `page`'s state. */
-const builderSteps = (page: LabPage): ReadonlyArray<BuilderMessage> => {
-	switch (page) {
-		case "new-add":
-			return [
-				BuilderMessage.ClickedRemoveRow({ key: monitorKey(monitorId(4)) }),
-				BuilderMessage.ClickedRemoveRow({ key: monitorKey(monitorId(5)) }),
-				BuilderMessage.ClickedAddComponents(),
-			]
-		case "new-group":
-			return [
-				BuilderMessage.ClickedRow({ key: monitorKey(httpMonitor().id) }),
-				groupOf(Combobox.Message.ClickedItem({ value: groupPickerValue.create("Core") })),
-				BuilderMessage.ClickedRow({ key: monitorKey(downMonitor().id) }),
-				groupOf(Combobox.Message.ClickedTriggerOf({ items: [] })),
-				groupOf(Combobox.Message.ChangedInput({ value: "Pay" })),
-			]
-		case "new-domain":
-			return [BuilderMessage.ChangedCustomDomain({ value: "status.acme.com" })]
-		default:
-			return []
-	}
-}
-
-/**
- * The builder over five monitors, all on the page from the start (none with `new-empty`); `new-add`
- * opens Add components, `new-group` the Group dropdown with "Pay" typed, `new-domain` fills the custom domain.
- */
-const builderModel = (
-	role: LabRole,
-	page: LabPage,
-): Update.Return<BuilderModel, BuilderMessage, Resources> => {
-	const search =
-		page === "new-choose"
-			? {}
-			: { setup: page === "new-agent" ? ("agent" as const) : ("manual" as const) }
-	const entered = builderInit({ _tag: "StatusPageNew", search }, context).model
-	return Arr.reduce(
-		[
-			BuilderMessage.ReadClock({ nowMs: LAB_NOW_MS }),
-			BuilderMessage.ComputedOrgKey({ orgKey: LAB_ORG_KEY }),
-			BuilderMessage.CompletedFetchSession({ orgId: LAB_ORG, grants: labGrants(role) }),
-			BuilderMessage.CompletedFetchMonitors({
-				key: entered.monitors.key ?? "",
-				result: Result.succeed(page === "new-empty" ? [] : LAB_MONITORS),
-			}),
-			BuilderMessage.ChangedName({ value: "Acme Status" }),
-			...builderSteps(page),
-		],
-		{ model: entered, commands: [] } as Update.Return<BuilderModel, BuilderMessage, Resources>,
-		(current, message) => {
-			const next = builderUpdate(current.model, message, context)
-			return { model: next.model, commands: [...(current.commands ?? []), ...keepLocal(next.commands)] }
-		},
-	)
-}
-
 const section = (h: HtmlBuilder<Message>, title: string, children: ReadonlyArray<Html>): Html =>
 	h.section(
 		[h.Class("flex flex-col gap-3")],
@@ -353,22 +264,6 @@ const update = (model: Model, message: Message): Return =>
 				),
 			}
 		},
-		GotBuilderMessage: ({ message: child }) => {
-			const next = builderUpdate(model.builder, child, context)
-			return {
-				model: { ...model, builder: next.model },
-				commands: Command.mapMessages(
-					[
-						...keepLocal(next.commands),
-						...Arr.filter(
-							next.commands ?? [],
-							(command) => command.name === FocusBuilderField.name,
-						),
-					],
-					(inner) => Message.GotBuilderMessage({ message: inner }),
-				),
-			}
-		},
 		Ignored: () => ({ model }),
 	})
 
@@ -385,31 +280,16 @@ const editorSubscriptionsLifted = Subscription.lift(editorSubscriptions)<Model, 
 	toParentMessage: (message) => Message.GotEditorMessage({ message }),
 })
 
-/** The builder's own: a grip drags its row. */
-const builderSubscriptionsLifted = Subscription.lift(builderSubscriptions)<Model, Message>({
-	read: (model) =>
-		isBuilderPage(model.page) ? Option.some({ model: model.builder, context }) : Option.none(),
-	toParentMessage: (message) => Message.GotBuilderMessage({ message }),
-})
-
 const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	isBuilderPage(model.page)
+	!isPartsPage(model.page)
 		? h.submodel({
-				slotId: "status-pages-lab-builder",
-				model: model.builder,
-				view: builderView,
+				slotId: "status-pages-lab-editor",
+				model: model.editor,
+				view: editorView,
 				viewInputs: { context },
-				toParentMessage: (message) => Message.GotBuilderMessage({ message }),
+				toParentMessage: (message) => Message.GotEditorMessage({ message }),
 			})
-		: !isPartsPage(model.page)
-			? h.submodel({
-					slotId: "status-pages-lab-editor",
-					model: model.editor,
-					view: editorView,
-					viewInputs: { context },
-					toParentMessage: (message) => Message.GotEditorMessage({ message }),
-				})
-			: partsPage(h)
+		: partsPage(h)
 
 const partsPage = (h: HtmlBuilder<Message>): Html =>
 	h.div(
@@ -472,7 +352,6 @@ export const lab = defineShellLab("Status pages", {
 		role,
 	})),
 	init: (flags: Flags) => {
-		const builder = builderModel(flags.role, flags.page)
 		const editor = editorModel(flags.role, editorPageOf(flags.page))
 		// `editor`: the first incident's sheet open; `monitors-group`: API open, its Group dropdown open.
 		// Their commands run, or the sheet never leaves its starting style and covers the page unseen.
@@ -509,12 +388,8 @@ export const lab = defineShellLab("Status pages", {
 			model: {
 				page: flags.page,
 				editor: opened.model,
-				builder: builder.model,
 			},
 			commands: [
-				...Command.mapMessages(builder.commands ?? [], (message) =>
-					Message.GotBuilderMessage({ message }),
-				),
 				...Command.mapMessages(opened.commands ?? [], (message) =>
 					Message.GotEditorMessage({ message }),
 				),
@@ -522,7 +397,7 @@ export const lab = defineShellLab("Status pages", {
 		}
 	},
 	update,
-	subscriptions: { ...editorSubscriptionsLifted, ...builderSubscriptionsLifted },
+	subscriptions: editorSubscriptionsLifted,
 	view,
 	currentPath: "/lab/status-pages",
 	breadcrumbs: [{ label: "Lab" }, { label: "Status pages" }],

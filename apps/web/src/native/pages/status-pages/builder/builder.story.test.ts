@@ -379,3 +379,20 @@ describe("status page builder: the create", () => {
 		expect(s.model.previewFailure?.message).toBe("newest")
 	})
 })
+
+describe("status page builder: product events", () => {
+	it("a created status page is status_page_created; a failed create is not", () => {
+		const created = named(entered([httpMonitor()]))
+			.send(Msg.ClickedSubmit({ mode: "draft" }))
+			.resolve(CreateBuilderPage, Msg.SucceededCreate({ mode: "draft", page: statusPage() }))
+		expect(pendingNames(created)).toContain("statusPageBuilder/TrackCreated")
+		created.resolve(TrackPageCreated, Component.noop).resolve(Navigate, Component.noop)
+		const failed = named(entered([httpMonitor()]))
+			.send(Msg.ClickedSubmit({ mode: "draft" }))
+			.resolve(
+				CreateBuilderPage,
+				Msg.FailedCreate({ mode: "draft", failure: toLoadFailure(new Error("boom")) }),
+			)
+		expect(pendingNames(failed)).not.toContain("statusPageBuilder/TrackCreated")
+	})
+})
