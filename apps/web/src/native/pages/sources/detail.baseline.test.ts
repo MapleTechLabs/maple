@@ -3,8 +3,9 @@ import { OrgId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
 import { foldkitHtml } from "@maple/views/parity/render"
 import * as FoldkitDialog from "@maple/views/ui/dialog"
-import { Array as Arr, Record as Rec, Result, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { Array as Arr, Effect, Result, Schema } from "effect"
+import { awaitHighlighter } from "@maple/views/lib/highlight"
+import { beforeAll, describe, expect, it } from "vitest"
 import type { PageContext } from "../../../page/contract"
 import { Message as IntegrationMessage } from "../../../page/integrations/message"
 import type { Statuses } from "../../../page/integrations/model"
@@ -28,11 +29,33 @@ const contextOf = (answers: DetailAnswers): PageContext => ({
 const result = <A, E>(answer: Readonly<{ ok: A }> | Readonly<{ failed: E }>) =>
 	"ok" in answer ? Result.succeed(answer.ok) : Result.fail(answer.failed)
 
-const DONE = {
-	cloudflare: IntegrationMessage.CompletedLoadCloudflare,
-	aws: IntegrationMessage.CompletedLoadAws,
-	scrapeTargets: IntegrationMessage.CompletedLoadScrapeTargets,
-} as const
+const keyOf = (model: Model, name: keyof Statuses) => model.connection?.statuses[name].key ?? ""
+
+/** The status answers the states give, each as its own message. */
+const statusAnswers = (model: Model, answers: DetailAnswers): ReadonlyArray<IntegrationMessage> => {
+	const { cloudflare, aws, scrapeTargets } = answers.statuses ?? {}
+	return [
+		...(cloudflare === undefined
+			? []
+			: [
+					IntegrationMessage.CompletedLoadCloudflare({
+						key: keyOf(model, "cloudflare"),
+						result: result(cloudflare),
+					}),
+				]),
+		...(aws === undefined
+			? []
+			: [IntegrationMessage.CompletedLoadAws({ key: keyOf(model, "aws"), result: result(aws) })]),
+		...(scrapeTargets === undefined
+			? []
+			: [
+					IntegrationMessage.CompletedLoadScrapeTargets({
+						key: keyOf(model, "scrapeTargets"),
+						result: result(scrapeTargets),
+					}),
+				]),
+	]
+}
 
 type Step = (model: Model) => ReadonlyArray<Message>
 
@@ -52,17 +75,7 @@ const connectionAnswers =
 						}),
 					),
 					connection(IntegrationMessage.CompletedReadClock({ nowMs: INTEGRATIONS_NOW })),
-					...Arr.flatMap(Rec.keys(DONE), (name) => {
-						const answer = answers.statuses?.[name]
-						if (answer === undefined || model.connection === null) return []
-						const key = model.connection.statuses[name satisfies keyof Statuses].key ?? ""
-						// oxlint-disable-next-line typescript/no-explicit-any -- each slot's answer matches its own message
-						const done: (fields: {
-							key: string
-							result: Result.Result<any, any>
-						}) => IntegrationMessage = DONE[name]
-						return [connection(done({ key, result: result(answer) }))]
-					}),
+					...Arr.map(statusAnswers(model, answers), connection),
 				]
 
 const steps = (answers: DetailAnswers): ReadonlyArray<Step> => {
@@ -121,6 +134,9 @@ export const foldkitDetailModelOf = (answers: DetailAnswers): Model => {
 		deleteDialog: answers.dialog === "delete" ? open("source-delete-dialog") : settled.deleteDialog,
 	}
 }
+
+// Snippets are highlighted once the highlighter has loaded, as in the app.
+beforeAll(() => Effect.runPromise(awaitHighlighter))
 
 describe("source detail baselines", () => {
 	it.each(DETAIL_STATES)("draws %s", async (name, answers) => {
