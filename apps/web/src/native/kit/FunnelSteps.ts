@@ -28,6 +28,7 @@ import {
 	stepEditOf,
 } from "../../page/kit/funnel-steps"
 import { WhereEditor } from "./WhereEditor"
+import { WhereField } from "./WhereField"
 
 // The funnel step builder (Effect UI), as `page/kit/funnel-steps`: an ordered list of steps, each an
 // event name, a page path or (first step only) a session dimension. The owner holds the steps and
@@ -305,27 +306,58 @@ export type StepFilterLineOptions<M> = Readonly<{
 	error: string | undefined
 	onInput: (value: string) => M
 	onEnter: M
+	/** Completes `=` and the conjunctions as the clause is typed (the keys are the customer's own). */
+	completes?: boolean
 }>
+
+const FILTER_INPUT = {
+	placeholder: 'plan = "pro" AND source = "cli"',
+	rows: 1,
+	className: "min-w-0 flex-1",
+	textareaClassName: "min-h-[28px] text-xs",
+	// One line: the control's own minimum is two rows.
+	controlClassName: "min-h-0 resize-none max-sm:min-h-0",
+} as const
+
+const filterInput = <M>(h: Html.H<M>, options: StepFilterLineOptions<M>) => {
+	const ariaLabel = `Step ${options.index + 1} attribute filter`
+	const isInvalid = options.error !== undefined
+	return options.completes === true
+		? WhereField(h, {
+				key: options.id,
+				props: {
+					...FILTER_INPUT,
+					id: options.id,
+					value: options.value,
+					ariaLabel,
+					isInvalid,
+					dataSource: "traces",
+					scope: "product_event_attributes",
+					values: {},
+					lookups: { attr: null, resource: null },
+				},
+				onEmit: (event) =>
+					event._tag === "RequestedExpression"
+						? options.onInput(event.expression)
+						: options.onEnter,
+			})
+		: WhereEditor(h, {
+				...FILTER_INPUT,
+				id: options.id,
+				value: options.value,
+				ariaLabel,
+				isInvalid,
+				onInput: options.onInput,
+				onEnter: options.onEnter,
+			})
+}
 
 /** An event step's property filter under its row (`plan = "pro"`), for `eventStepExtra`. */
 export const StepFilterLine = <M>(h: Html.H<M>, options: StepFilterLineOptions<M>) =>
 	VStack(h, { gap: "0.5", className: "pl-6" }).children(
 		HStack(h, { gap: "1.5" }).children(
 			Eyebrow(h, { className: "shrink-0" }, ["Where"]),
-			WhereEditor(h, {
-				id: options.id,
-				value: options.value,
-				ariaLabel: `Step ${options.index + 1} attribute filter`,
-				placeholder: 'plan = "pro" AND source = "cli"',
-				rows: 1,
-				className: "min-w-0 flex-1",
-				textareaClassName: "min-h-[28px] text-xs",
-				// One line: the control's own minimum is two rows.
-				controlClassName: "min-h-0 resize-none max-sm:min-h-0",
-				isInvalid: options.error !== undefined,
-				onInput: options.onInput,
-				onEnter: options.onEnter,
-			}),
+			filterInput(h, options),
 		),
 		options.error !== undefined &&
 			Typography(h, { size: "2xs", tone: "error", as: "p" }).children(options.error),

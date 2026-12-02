@@ -90,6 +90,7 @@ const steps = (
 						error: parsed.ok ? undefined : parsed.error,
 						onInput: changed,
 						onEnter: changed(filterClause),
+						completes: true,
 					})
 				}
 			: undefined,
