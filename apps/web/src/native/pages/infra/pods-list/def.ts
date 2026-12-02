@@ -13,7 +13,7 @@ import {
 } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { bucketSecondsForRange } from "../../../../page/infra/kit/constants"
+import { bucketSecondsForRange } from "../kit/constants"
 import { InfraKubernetesPodsSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"
 import { TimeSearchPatch } from "../../../kit/TimeRangePicker"

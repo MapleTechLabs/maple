@@ -254,6 +254,9 @@ const px = (value: number) => `${value}px`
 /** A commit's tone on the chart: a flagged deploy's marker draws in it, the rest stay quiet. */
 export type MarkerTone = (sha: string) => "crit" | "warn" | undefined
 
+/** What an overlay draws: both, or only the dashes (each stacked chart) or the labels (a lane above). */
+export type MarkerPart = "all" | "dashes" | "labels"
+
 const DASH_TONE = { crit: "border-severity-error opacity-80", warn: "border-severity-warn opacity-80" }
 const LABEL_TONE = { crit: "border-severity-error-a3", warn: "border-severity-warn-a3" }
 
@@ -281,14 +284,16 @@ type GroupInput = Readonly<{
 	groupIndex: number
 	trigger: Trigger | undefined
 	tone: "crit" | "warn" | undefined
+	part: MarkerPart
 }>
 
 const GroupParts = <M>(h: Html.H<M>, input: GroupInput) => {
-	const { layout, plot, group, tone, trigger, labelGap } = input
+	const { layout, plot, group, tone, trigger, labelGap, part } = input
 	const hasCard = trigger !== undefined
 	const labelTop = plot.y - LABEL_HEIGHT - labelGap
-	const dashTop = layout.labeled ? plot.y - labelGap : plot.y
-	const dashHeight = layout.labeled ? Math.max(plot.height + labelGap, 0) : plot.height
+	const reachesLabel = layout.labeled && part === "all"
+	const dashTop = reachesLabel ? plot.y - labelGap : plot.y
+	const dashHeight = reachesLabel ? Math.max(plot.height + labelGap, 0) : plot.height
 	const badge = group.commits.length - 1
 	const dashes = Arr.map(group.dashXs, (x, index) => {
 		const dash = h.div.key(`${group.key}-dash-${index}`).attrs({
@@ -349,7 +354,7 @@ const GroupParts = <M>(h: Html.H<M>, input: GroupInput) => {
 				)
 				.children(`+${Math.min(badge, 99)}`),
 	)
-	return [...dashes, ...(layout.labeled ? [label] : [])]
+	return [...(part === "labels" ? [] : dashes), ...(layout.labeled && part !== "dashes" ? [label] : [])]
 }
 
 export type MarkersOverlayOptions = Readonly<{
@@ -362,11 +367,14 @@ export type MarkersOverlayOptions = Readonly<{
 	/** The resolved commits: with them, a hovered marker opens its card. */
 	card?: MarkerCardData | undefined
 	toneOf?: MarkerTone | undefined
+	/** Only the dashes or only the labels, for charts stacked on one time axis (labels once, above). */
+	part?: MarkerPart | undefined
 }>
 
 /** Commit markers over a chart; with a `card`, hovering a label (or a dash on a dense chart) opens it. */
 export const MarkersOverlay = <M>(h: Html.H<M>, options: MarkersOverlayOptions) => {
 	const { layout, plot, scope } = options
+	const part = options.part ?? "all"
 	if (layout.groups.length === 0) return null
 	const overlay = (trigger: Trigger | undefined, portal: View.Content<M> | null) =>
 		h.div
@@ -382,17 +390,22 @@ export const MarkersOverlay = <M>(h: Html.H<M>, options: MarkersOverlayOptions) 
 						groupIndex,
 						trigger,
 						tone: groupTone(group, options.toneOf),
+						part,
 					}),
 				),
 				portal,
 			)
 	const card = options.card
 	if (card === undefined) return overlay(undefined, null)
+	// Labels open the card when they are drawn; a dense chart's dashes open it instead.
+	const opens = layout.labeled ? part !== "dashes" : part !== "labels"
 	const groupOf = new Map<string, LabelGroup>(
 		Arr.flatMap(layout.groups, (group, index): ReadonlyArray<readonly [string, LabelGroup]> =>
-			layout.labeled
-				? [[labelTriggerId(scope, index), group]]
-				: Arr.map(group.dashXs, (_, dash) => [dashTriggerId(scope, index, dash), group] as const),
+			!opens
+				? []
+				: layout.labeled
+					? [[labelTriggerId(scope, index), group]]
+					: Arr.map(group.dashXs, (_, dash) => [dashTriggerId(scope, index, dash), group] as const),
 		),
 	)
 	return HoverCard(h, {

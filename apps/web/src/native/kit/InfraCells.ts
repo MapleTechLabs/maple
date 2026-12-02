@@ -10,9 +10,15 @@ import { ListFooter } from "@maple/views/kit/ListFooter"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { pageRangeLabel } from "../../page/infra/kit/offset-pager"
 
-export { pageRangeLabel } from "../../page/infra/kit/offset-pager"
+// Counts use `toLocaleString()` (en-US).
+const count = (value: number) => value.toLocaleString("en-US")
+
+/** "51-100 of 1,234 pods" for the toolbar of a page past the first. */
+export const pageRangeLabel = (offset: number, shown: number, total: number, noun: string): string =>
+	shown === 0
+		? `0 of ${count(total)} ${noun}`
+		: `${count(offset + 1)}-${count(offset + shown)} of ${count(total)} ${noun}`
 
 export type AvgPeakOptions = Readonly<{
 	avg: number
@@ -57,8 +63,6 @@ export const AvgPeakContent = <M>(h: Html.H<M>, options: AvgPeakOptions) =>
 			options.note !== undefined && h.div.children(options.note),
 		),
 	)
-
-const count = (value: number) => value.toLocaleString("en-US")
 
 export type OffsetPagerOptions<M> = Readonly<{
 	offset: number

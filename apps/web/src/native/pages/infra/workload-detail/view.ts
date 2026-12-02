@@ -16,7 +16,7 @@ import { HStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { severityLevel } from "../../../../page/infra/kit/format"
+import { severityLevel } from "../kit/format"
 import type { TimeSearch } from "../../../../page/kit/view-tabs"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
 import {

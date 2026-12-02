@@ -33,7 +33,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/infra",
 		title: "Infrastructure",
 		description:
-			"The infra overview and the Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed.",
+			"The Vercel list, AI Gateway and project pages over fixture rows, no warehouse needed. The overview is `/lab/infra-overview`.",
 		kind: "lab",
 		session: "none",
 	},
@@ -58,6 +58,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Infra Supabase",
 		description:
 			"The Supabase list (Effect UI) inside the real shell over fixture projects: loaded, revoked, panels loading or failing, no logs, quiet, an orphaned project, a custom range, no projects, not connected or configured, metrics loading or failing, loading and failing (`?item=`); `data=worst` gives the projects long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-overview",
+		title: "Infra overview",
+		description:
+			"The `/infra` overview (Effect UI) inside the real shell: a seven-source fleet, loaded, loading, partly loaded, all clear, one source failing or unreadable, every source failing for one reason, nothing reporting, the probe pending or failing, a custom range and the install modal (`?item=`); `data=worst` adds a long host finding.",
 		kind: "lab",
 		session: "none",
 	},
@@ -114,6 +122,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Infra Kubernetes workload",
 		description:
 			"One Kubernetes workload (Effect UI) inside the real shell: a Deployment and a StatefulSet, without a namespace or CPU usage, no data, the summary, pods or series failing, pods loading, a custom range and loading (`?item=`); `data=worst` gives it long names.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/infra-k8s-services",
+		title: "Infra Kubernetes services",
+		description:
+			"The Kubernetes service lens (Effect UI) inside the real shell: a picked service with its verdict, strips, pods and node spread; nothing picked, no linked services, no workload, the service series, pods or CPU failing, no pods, the top of many, one node, the rail failing, a custom range and loading (`?item=`); `data=worst` gives it long names.",
 		kind: "lab",
 		session: "none",
 	},

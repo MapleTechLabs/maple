@@ -35,8 +35,11 @@ import {
 	workloadDetailSummary,
 	workloadInfraTimeseries,
 } from "@maple/web-data/warehouse/infra"
+import { getServiceDetailOverview } from "@maple/web-data/warehouse/custom-charts"
+import { getServiceWorkloads } from "@maple/web-data/warehouse/service-infra"
+import { getServiceOverview } from "@maple/web-data/warehouse/services"
 import { SeriesData } from "../../page/kit/series"
-import { Effect, Schema } from "effect"
+import { Array as Arr, Effect, Order, Schema } from "effect"
 import { InfraTag } from "./infra"
 import { warehouseRead } from "./warehouse"
 
@@ -455,6 +458,116 @@ export class ReadWorkloadSeries extends Query.Service<ReadWorkloadSeries>()("map
 				rows: response.data,
 				unit: response.unit,
 			})),
+		),
+	)
+}
+
+// --- the service lens ---------------------------------------------------------------------------
+
+/** A service's workload as `getServiceWorkloads` reports it; kind "unknown" is unlinked. */
+export const ServiceWorkload = Schema.Struct({
+	serviceName: Schema.String,
+	workloadKind: Schema.Literals(["deployment", "statefulset", "daemonset", "unknown"]),
+	workloadName: Schema.String,
+	namespace: Schema.String,
+	clusterName: Schema.String,
+	podCount: Schema.Number,
+	avgCpuLimitUtilization: Schema.NullOr(Schema.Number),
+	avgMemoryLimitUtilization: Schema.NullOr(Schema.Number),
+})
+export type ServiceWorkload = typeof ServiceWorkload.Type
+export const ServiceWorkloads = Schema.Array(ServiceWorkload)
+
+/**
+ * The window's distinct service names, sorted. The service overview read is `globalNamespace: "top"`:
+ * the pin goes into the payload (and so the key).
+ */
+export class ListLensServiceNames extends Query.Service<ListLensServiceNames>()(
+	"maple/ListLensServiceNames",
+	{
+		args: { ...WindowFields, namespaces: StringList },
+		success: Schema.Array(Schema.String),
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [InfraTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ startTime, endTime, namespaces }) =>
+		warehouseRead(
+			Effect.map(
+				getServiceOverview({
+					data:
+						namespaces === undefined
+							? { startTime, endTime }
+							: { startTime, endTime, namespaces: [...namespaces] },
+				}),
+				(response) =>
+					Arr.sort([...new Set(Arr.map(response.data, (row) => row.serviceName))], Order.String),
+			),
+		),
+	)
+}
+
+/** The workloads behind some services (the rail's names, or the one picked); an empty list sends nothing. */
+export class ListServiceWorkloads extends Query.Service<ListServiceWorkloads>()(
+	"maple/ListServiceWorkloads",
+	{
+		args: { ...WindowFields, services: Schema.Array(Schema.String) },
+		success: ServiceWorkloads,
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [InfraTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ startTime, endTime, services }) =>
+		warehouseRead(
+			Effect.map(
+				getServiceWorkloads({ data: { startTime, endTime, services: [...services] } }),
+				(response) => response.workloads,
+			),
+		),
+	)
+}
+
+/** The fields of a `getServiceDetailOverview` point the lens reads. */
+export const ServicePoint = Schema.Struct({
+	bucket: Schema.String,
+	p99LatencyMs: Schema.Number,
+	throughput: Schema.Number,
+	totalCount: Schema.Number,
+})
+export type ServicePoint = typeof ServicePoint.Type
+
+/** The lens's service series alone: its failure card's Try again refetches only it. */
+export const LensOverviewTag = Query.Tag("infra/lens-overview")
+
+export class RetryLensOverview extends Command.Service<RetryLensOverview>()("infra/RetryLensOverview", {
+	invalidates: () => [LensOverviewTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** The picked service's p99 latency and throughput per bucket. */
+export class ReadLensServiceOverview extends Query.Service<ReadLensServiceOverview>()(
+	"maple/ReadLensServiceOverview",
+	{
+		args: { ...WindowFields, serviceName: Schema.String },
+		success: Schema.Array(ServicePoint),
+		error: LoadFailure,
+		staleTime: "30 seconds",
+		tags: [InfraTag, LensOverviewTag],
+	},
+) {
+	static readonly layer = this.toLayer(({ orgId: _orgId, ...input }) =>
+		warehouseRead(
+			Effect.map(getServiceDetailOverview({ data: input }), (response) =>
+				Arr.map(response.data, (point) => ({
+					bucket: point.bucket,
+					p99LatencyMs: point.p99LatencyMs,
+					throughput: point.throughput,
+					totalCount: point.totalCount,
+				})),
+			),
 		),
 	)
 }
