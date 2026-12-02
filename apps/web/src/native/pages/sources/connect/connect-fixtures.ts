@@ -19,6 +19,12 @@ import { hubFixtureData } from "../../integrations/hub-fixtures"
 import type { StatusAnswers } from "../../integrations/hub-states"
 import { awsLayer } from "../../integrations/providers/aws-fixtures"
 import { prometheusLayer } from "../../integrations/providers/prometheus-fixtures"
+import { planetscaleFlowSpec } from "../../integrations/providers/planetscale-flow"
+import {
+	initPlanetscaleCard,
+	PlanetscaleOrganizations,
+	SetPlanetscaleMetricsToken,
+} from "../../integrations/providers/planetscale-model"
 import { prometheusFlowSpec } from "../../integrations/providers/prometheus-flow"
 import { initPrometheusCard } from "../../integrations/providers/prometheus-model"
 import { vercelLayer } from "../../integrations/providers/vercel-fixtures"
@@ -58,6 +64,8 @@ export const connectFixtureData = (c: ConnectCase) => {
 		vercelLayer(statuses.vercel === undefined ? {} : { status: statuses.vercel }),
 		railwayLayer(statuses.railway === undefined ? {} : { status: statuses.railway }),
 		supabaseLayer(statuses.supabase === undefined ? {} : { status: statuses.supabase }),
+		PlanetscaleOrganizations.toLayer(() => Effect.never),
+		SetPlanetscaleMetricsToken.toLayer(() => Effect.never),
 		ReadSessionGrants.toLayer(() => grantsOf(c)),
 		ListSources.toLayer(() =>
 			c.list === undefined || c.list === "loading" ? Effect.never : Effect.succeed(c.list),
@@ -165,6 +173,14 @@ export const reportedSpecOf = (c: ConnectCase): FlowSpec | null => {
 			),
 			latest: null,
 			hasAddedTarget: c.hasAddedTarget === true,
+		})
+	if (c.integration === "planetscale")
+		return planetscaleFlowSpec({
+			model: initPlanetscaleCard(),
+			status: ok(statuses.planetscale),
+			databases: ok(statuses.planetscaleDatabases),
+			isStarting: false,
+			nowMs: INTEGRATIONS_NOW,
 		})
 	if (c.integration === "cloudflare")
 		return cloudflareFlowSpec({

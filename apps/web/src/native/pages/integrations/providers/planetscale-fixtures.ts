@@ -18,6 +18,7 @@ import {
 	PlanetscaleOrganizations,
 	SavePlanetscaleFeatures,
 	SelectPlanetscaleOrganization,
+	SetPlanetscaleMetricsToken,
 } from "./planetscale-model"
 import { EXPIRED_WATCH_START, type PlanetscaleCase } from "./planetscale-states"
 
@@ -44,6 +45,7 @@ export const planetscaleLayer = (c: PlanetscaleCase) =>
 		PlanetscaleOrganizations.toLayer(() => answer(c.picker?.organizations)),
 		SelectPlanetscaleOrganization.toLayer(() => Effect.never),
 		SavePlanetscaleFeatures.toLayer(() => Effect.never),
+		SetPlanetscaleMetricsToken.toLayer(() => Effect.never),
 		ShowToast.toLayer(() => Effect.void),
 		RetryStatuses.toLayer(() => Effect.void),
 	)

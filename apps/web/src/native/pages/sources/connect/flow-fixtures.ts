@@ -12,7 +12,16 @@ import { prometheusLayer, prometheusProps } from "../../integrations/providers/p
 import { PrometheusCardDef, prometheusCardImpl } from "../../integrations/providers/prometheus"
 import { prometheusFlowSpec } from "../../integrations/providers/prometheus-flow"
 import { initPrometheusCard, type PrometheusCardModel } from "../../integrations/providers/prometheus-model"
-import type { FlowCase, ScrapeSeed } from "./flow-states"
+import type { FlowCase, PlanetscaleSeed, ScrapeSeed } from "./flow-states"
+import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
+import { planetscaleLayer, planetscaleProps } from "../../integrations/providers/planetscale-fixtures"
+import { PlanetscaleCardDef, planetscaleCardImpl } from "../../integrations/providers/planetscale"
+import { flowPickerOf, planetscaleFlowSpec } from "../../integrations/providers/planetscale-flow"
+import {
+	initPlanetscaleCard,
+	type PlanetscaleCardModel,
+} from "../../integrations/providers/planetscale-model"
+import { PS_ORGANIZATIONS } from "../../integrations/providers/planetscale-states"
 
 const idOf = Schema.decodeSync(ScrapeTargetId)
 
@@ -61,14 +70,80 @@ export const scrapeFlowCard = (c: ScrapeCase) => ({
 	}),
 })
 
+type PlanetscaleCase = FlowCase & Readonly<{ integration: "planetscale"; planetscale: PlanetscaleSeed }>
+
+export const isPlanetscaleCase = (c: FlowCase): c is PlanetscaleCase =>
+	c.integration === "planetscale" && c.planetscale !== undefined
+
+const psModelOf = (seed: PlanetscaleSeed): PlanetscaleCardModel => {
+	const card = initPlanetscaleCard()
+	return {
+		...card,
+		metricsMethod: seed.metricsMethod ?? null,
+		tokenId: Field.init(seed.token?.id ?? ""),
+		tokenSecret: Field.init(seed.token?.secret ?? ""),
+		isSavingToken: seed.isSavingToken === true,
+		tokenError: seed.tokenError ?? null,
+		isReplacingToken: seed.isReplacingToken === true,
+		isSelecting: seed.isSelecting === true,
+	}
+}
+
+/** The seed's picks over the picker the status seeded, as a person's clicks would leave it. */
+const psPickedOf = (c: PlanetscaleCase): PlanetscaleCardModel => {
+	const status = okOf(c.statuses.planetscale)
+	const seeded = flowPickerOf(psModelOf(c.planetscale), status)
+	const picked = c.planetscale.selectedOrg !== undefined || c.planetscale.include !== undefined
+	return picked
+		? {
+				...seeded,
+				isPickerSeeded: true,
+				selectedOrg: c.planetscale.selectedOrg ?? seeded.selectedOrg,
+				...(c.planetscale.include !== undefined && {
+					includeBranches: Field.init(c.planetscale.include),
+				}),
+			}
+		: seeded
+}
+
+const okOf = <A>(answer: Readonly<{ ok: A }> | Readonly<{ failed: unknown }> | undefined): A | null =>
+	answer !== undefined && "ok" in answer ? answer.ok : null
+
+export const planetscaleFlowCard = (c: PlanetscaleCase) => {
+	const status = c.statuses.planetscale
+	const databases = c.statuses.planetscaleDatabases
+	return {
+		component: PlanetscaleCardDef.make({ ...planetscaleCardImpl, init: ($) => $.set(psPickedOf(c)) }),
+		props: {
+			...planetscaleProps({ isStarting: c.planetscale.isStarting === true }),
+			flow: flowOf(c),
+		},
+		layer: planetscaleLayer({
+			...(status !== undefined && { status }),
+			...(databases !== undefined && { databases }),
+			...(c.planetscale.organizations === true && {
+				picker: { organizations: { ok: PS_ORGANIZATIONS } },
+			}),
+		}),
+	}
+}
+
 /** The spec the card reports in the case's state. */
 export const flowSpecOf = (c: FlowCase): FlowSpec | null =>
-	isScrapeCase(c)
-		? prometheusFlowSpec({
-				integration: c.integration,
-				model: scrapeModelOf(c.scrape),
-				targets: targetsOf(c),
-				latest: c.scrape.checks?.[0] ?? null,
-				hasAddedTarget: c.hasAddedTarget === true,
+	isPlanetscaleCase(c)
+		? planetscaleFlowSpec({
+				model: psPickedOf(c),
+				status: okOf(c.statuses.planetscale),
+				databases: okOf(c.statuses.planetscaleDatabases),
+				isStarting: c.planetscale.isStarting === true,
+				nowMs: INTEGRATIONS_NOW,
 			})
-		: null
+		: isScrapeCase(c)
+			? prometheusFlowSpec({
+					integration: c.integration,
+					model: scrapeModelOf(c.scrape),
+					targets: targetsOf(c),
+					latest: c.scrape.checks?.[0] ?? null,
+					hasAddedTarget: c.hasAddedTarget === true,
+				})
+			: null

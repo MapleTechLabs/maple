@@ -20,6 +20,7 @@ const OWN_FLOW: ReadonlySet<DataIntegration> = new Set<DataIntegration>([
 	"supabase",
 	"prometheus",
 	"warpstream",
+	"planetscale",
 ])
 
 export const hasOwnFlow = (integration: DataIntegration): boolean => OWN_FLOW.has(integration)

@@ -68,3 +68,7 @@ export const AccountChoiceRow = <M>(h: Html.H<M>) =>
 		wrap: true,
 		padded: true,
 	})
+
+/** A section set off from the content above it by a full-width rule, its children stacked 12px apart. */
+export const RuledSection = <M>(h: Html.H<M>) =>
+	VStack(h, { gap: "3", className: "border-t border-border pt-5" })
