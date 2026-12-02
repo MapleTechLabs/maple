@@ -13,7 +13,6 @@ import { view as cloudView } from "../../../page/security/cloud/view"
 import { view as dependenciesView } from "../../../page/security/dependencies/view"
 import { view as detectionFormView } from "../../../page/security/detection-form/view"
 import { view as devicesView } from "../../../page/security/devices/view"
-import { view as findingView } from "../../../page/security/finding/view"
 import { view as findingsView } from "../../../page/security/findings/view"
 import { view as repoScanView } from "../../../page/security/repo-scan/view"
 import { view as runView } from "../../../page/security/run/view"
@@ -34,8 +33,6 @@ const scenarioDraw = (scenario: (typeof SCENARIOS)[number]): readonly [string, P
 	switch (built._tag) {
 		case "Run":
 			return ["run", drawView(runView, built.step.model, inputs)]
-		case "Finding":
-			return ["finding", drawView(findingView, built.step.model, inputs)]
 		case "Telemetry":
 			return ["telemetry", drawView(telemetryView, built.step.model, inputs)]
 		case "AuditLog":

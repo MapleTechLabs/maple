@@ -8,17 +8,14 @@ import {
 	AuditDetectionInvalidError,
 	AuditTrailPersistenceError,
 	CloudSecurityPersistenceError,
-	SecurityAuditForbiddenError,
 } from "@maple/domain/http"
-import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
+import { SecurityAuditRunId } from "@maple/domain/security-audit"
 import { Result, Schema, Array as Arr, String as Str } from "effect"
 import { AsyncData, type Command } from "foldkit"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { PageContext } from "../../page/contract"
 import * as DependenciesPage from "../../page/security/dependencies/model"
 import * as DependenciesUpdate from "../../page/security/dependencies/update"
-import * as FindingPage from "../../page/security/finding/model"
-import * as FindingUpdate from "../../page/security/finding/update"
 import * as RunPage from "../../page/security/run/model"
 import * as RunUpdate from "../../page/security/run/update"
 import * as AuditLogPage from "../../page/security/audit-log/model"
@@ -33,17 +30,13 @@ import type { Resources } from "../../platform/resources"
 import { AppRoute } from "../../route"
 import type { SecurityDependenciesSearch, SecurityDetectionNewSearch } from "../../route/search"
 import * as Menu from "@maple/views/ui/menu"
-import * as ToggleGroup from "@maple/views/ui/toggle-group"
 import {
 	DEEP_RUN_IDS,
-	DEEP_TARGET_ID,
 	eventsOf,
-	findingsOf,
 	labTargetsOf,
 	RUN_IDS,
 	runDetailOf,
 	runFindingsOf,
-	TARGET_IDS,
 	unitsOf,
 } from "../security-fixture"
 import {
@@ -93,10 +86,6 @@ export const SCENARIOS = [
 	"run-cancelled",
 	"run-deep-incomplete",
 	"run-deep-live",
-	"finding",
-	"finding-triage",
-	"finding-member",
-	"finding-lead",
 	"exposure",
 	"exposure-empty",
 	"audit-log",
@@ -180,7 +169,6 @@ const fold = <M, Msg>(
 		},
 	)
 
-const targetId = (id: string) => Schema.decodeSync(SecurityAuditTargetId)(id)
 const runId = (id: string) => Schema.decodeSync(SecurityAuditRunId)(id)
 
 type RunStep = Step<RunPage.Model, RunPage.Message>
@@ -216,58 +204,6 @@ const run = (id: string, nowMs: number): RunStep => {
 					key: model.findings.key ?? "",
 					result: Result.succeed(runFindingsOf(nowMs, id)),
 				}),
-		],
-	)
-}
-
-type FindingStep = Step<FindingPage.Model, FindingPage.Message>
-const F = FindingPage.Message
-
-const finding = (
-	nowMs: number,
-	options: Readonly<{ member?: boolean; triage?: boolean; lead?: boolean }> = {},
-): FindingStep => {
-	// The lead is one the deep run left to validate; the default is a confirmed critical.
-	const owner = options.lead === true ? DEEP_TARGET_ID : TARGET_IDS.gateway
-	const entered = FindingUpdate.init(
-		AppRoute.SecurityFinding({
-			targetId: targetId(owner),
-			fingerprint: options.lead === true ? "export-retry-c3d2" : "exports-tenant-body-8b9e",
-		}),
-		context,
-	)
-	return fold<FindingPage.Model, FindingPage.Message>(
-		{ model: entered.model, commands: entered.commands ?? [] },
-		(model, message) => FindingUpdate.update(model, message, context),
-		[
-			() => F.ReadClock({ nowMs }),
-			() => F.CompletedReadGrants({ grants: options.member === true ? [] : Policy.allPermissions }),
-			(model) =>
-				F.CompletedFetchFindings({
-					key: model.findings.key ?? "",
-					result:
-						options.member === true
-							? Result.fail(
-									toLoadFailure(
-										new SecurityAuditForbiddenError({ message: "Admins only" }),
-									),
-								)
-							: Result.succeed(findingsOf(nowMs, owner)),
-				}),
-			(model) =>
-				F.CompletedFetchTargets({
-					key: model.targets.key ?? "",
-					result: Result.succeed(labTargetsOf(nowMs)),
-				}),
-			...(options.triage === true
-				? [
-						() =>
-							F.GotTriageMessage({
-								message: ToggleGroup.Message.ClickedItem({ value: "dismissed", index: 1 }),
-							}),
-						() => F.SubmittedTriage(),
-					]
-				: []),
 		],
 	)
 }
@@ -445,7 +381,6 @@ const cloudList = (nowMs: number, overview: CloudPage.Overview, page: CloudPage.
 
 export type Built =
 	| Readonly<{ _tag: "Run"; step: RunStep }>
-	| Readonly<{ _tag: "Finding"; step: FindingStep }>
 	| Readonly<{ _tag: "Telemetry"; step: TelemetryStep }>
 	| Readonly<{ _tag: "AuditLog"; step: AuditLogStep }>
 	| Readonly<{ _tag: "DetectionForm"; step: DetectionFormStep }>
@@ -524,14 +459,6 @@ export const build = (scenario: Scenario, nowMs: number): Built => {
 			return { _tag: "Run", step: run(DEEP_RUN_IDS.incomplete, nowMs) }
 		case "run-deep-live":
 			return { _tag: "Run", step: run(DEEP_RUN_IDS.live, nowMs) }
-		case "finding":
-			return { _tag: "Finding", step: finding(nowMs) }
-		case "finding-triage":
-			return { _tag: "Finding", step: finding(nowMs, { triage: true }) }
-		case "finding-member":
-			return { _tag: "Finding", step: finding(nowMs, { member: true }) }
-		case "finding-lead":
-			return { _tag: "Finding", step: finding(nowMs, { lead: true }) }
 		case "exposure":
 			return { _tag: "Telemetry", step: exposure(nowMs, exposureOf(nowMs)) }
 		case "exposure-empty":

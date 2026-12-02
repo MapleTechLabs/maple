@@ -984,7 +984,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/security",
 		title: "Security Center",
 		description:
-			"Security Center pages still on Foldkit over fixtures: a live, incomplete, failed and cancelled run, a finding and its triage, the admins-only states, and the telemetry tabs (exposure, exposure-empty, runtimes). Pick one with ?state=.",
+			"Security Center pages still on Foldkit over fixtures: a live, incomplete, failed and cancelled run, and the telemetry tabs (exposure, exposure-empty, runtimes). Pick one with ?state=.",
 		kind: "lab",
 		session: "none",
 	},
@@ -993,6 +993,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Security code audit",
 		description:
 			"Security > Code security audit (Effect UI) inside the real shell: Overview, Findings and Runs over the answers their parity baselines are drawn from, Add target and its errors, Spend & models, not enabled, empty and an engineer's refused findings (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/security-finding",
+		title: "Security finding",
+		description:
+			"Security > Code security audit > one finding (Effect UI) inside the real shell: a confirmed critical, its triage refused without a reason, an engineer's refusal and a lead still to validate (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

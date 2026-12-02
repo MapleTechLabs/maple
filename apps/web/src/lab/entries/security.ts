@@ -11,9 +11,6 @@ import * as DetectionFormUpdate from "../../page/security/detection-form/update"
 import { view as detectionFormView } from "../../page/security/detection-form/view"
 import * as DependenciesUpdate from "../../page/security/dependencies/update"
 import { view as dependenciesView } from "../../page/security/dependencies/view"
-import * as FindingPage from "../../page/security/finding/model"
-import * as FindingUpdate from "../../page/security/finding/update"
-import { breadcrumbsOf as findingCrumbs, view as findingView } from "../../page/security/finding/view"
 import { breadcrumbsOf as tabsCrumbs, detectionFormCrumbs } from "../../page/security/kit/layout"
 import * as RunPage from "../../page/security/run/model"
 import * as RunUpdate from "../../page/security/run/update"
@@ -33,7 +30,6 @@ import { defineShellLab } from "../shell-lab"
 const Model = Schema.Struct({
 	scenario: Scenario,
 	run: Schema.NullOr(RunPage.Model),
-	finding: Schema.NullOr(FindingPage.Model),
 	telemetry: Schema.NullOr(TelemetryPage.Model),
 	auditLog: Schema.NullOr(AuditLogPage.Model),
 	detectionForm: Schema.NullOr(DetectionFormPage.Model),
@@ -44,7 +40,6 @@ type Model = typeof Model.Type
 
 const Message = defineMessageUnion({
 	GotRunMessage: { message: RunPage.Message },
-	GotFindingMessage: { message: FindingPage.Message },
 	GotTelemetryMessage: { message: TelemetryPage.Message },
 	GotAuditLogMessage: { message: AuditLogPage.Message },
 	GotDetectionFormMessage: { message: DetectionFormPage.Message },
@@ -72,7 +67,6 @@ const init = (input: typeof Flags.Type) => {
 	const empty: Model = {
 		scenario: input.scenario,
 		run: null,
-		finding: null,
 		telemetry: null,
 		auditLog: null,
 		detectionForm: null,
@@ -85,13 +79,6 @@ const init = (input: typeof Flags.Type) => {
 				model: { ...empty, run: built.step.model },
 				commands: Command.mapMessages(built.step.commands, (message) =>
 					Message.GotRunMessage({ message }),
-				),
-			}
-		case "Finding":
-			return {
-				model: { ...empty, finding: built.step.model },
-				commands: Command.mapMessages(built.step.commands, (message) =>
-					Message.GotFindingMessage({ message }),
 				),
 			}
 		case "Telemetry":
@@ -141,16 +128,6 @@ const update = (model: Model, message: Message) =>
 				model: { ...model, run: next.model },
 				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
 					Message.GotRunMessage({ message: child }),
-				),
-			}
-		},
-		GotFindingMessage: ({ message: inner }) => {
-			if (model.finding === null) return { model }
-			const next = FindingUpdate.update(model.finding, inner, context)
-			return {
-				model: { ...model, finding: next.model },
-				commands: Command.mapMessages(Arr.filter(next.commands ?? [], isLocalCommand), (child) =>
-					Message.GotFindingMessage({ message: child }),
 				),
 			}
 		},
@@ -223,48 +200,39 @@ const view = (model: Model, h: HtmlBuilder<Message>): Html =>
 					viewInputs: { context },
 					toParentMessage: (message) => Message.GotRunMessage({ message }),
 				})
-			: model.finding !== null
+			: model.telemetry !== null
 				? h.submodel({
-						slotId: "security-lab-finding",
-						model: model.finding,
-						view: findingView,
+						slotId: "security-lab-telemetry",
+						model: model.telemetry,
+						view: telemetryView,
 						viewInputs: { context },
-						toParentMessage: (message) => Message.GotFindingMessage({ message }),
+						toParentMessage: (message) => Message.GotTelemetryMessage({ message }),
 					})
-				: model.telemetry !== null
+				: model.dependencies !== null
 					? h.submodel({
-							slotId: "security-lab-telemetry",
-							model: model.telemetry,
-							view: telemetryView,
+							slotId: "security-lab-dependencies",
+							model: model.dependencies,
+							view: dependenciesView,
 							viewInputs: { context },
-							toParentMessage: (message) => Message.GotTelemetryMessage({ message }),
+							toParentMessage: (message) => Message.GotDependenciesMessage({ message }),
 						})
-					: model.dependencies !== null
+					: model.detectionForm !== null
 						? h.submodel({
-								slotId: "security-lab-dependencies",
-								model: model.dependencies,
-								view: dependenciesView,
+								slotId: "security-lab-detection-form",
+								model: model.detectionForm,
+								view: detectionFormView,
 								viewInputs: { context },
-								toParentMessage: (message) => Message.GotDependenciesMessage({ message }),
+								toParentMessage: (message) => Message.GotDetectionFormMessage({ message }),
 							})
-						: model.detectionForm !== null
+						: model.auditLog !== null
 							? h.submodel({
-									slotId: "security-lab-detection-form",
-									model: model.detectionForm,
-									view: detectionFormView,
+									slotId: "security-lab-audit-log",
+									model: model.auditLog,
+									view: auditLogView,
 									viewInputs: { context },
-									toParentMessage: (message) =>
-										Message.GotDetectionFormMessage({ message }),
+									toParentMessage: (message) => Message.GotAuditLogMessage({ message }),
 								})
-							: model.auditLog !== null
-								? h.submodel({
-										slotId: "security-lab-audit-log",
-										model: model.auditLog,
-										view: auditLogView,
-										viewInputs: { context },
-										toParentMessage: (message) => Message.GotAuditLogMessage({ message }),
-									})
-								: h.empty
+							: h.empty
 
 export const lab = defineShellLab("Security Center", {
 	Model,
@@ -280,15 +248,13 @@ export const lab = defineShellLab("Security Center", {
 			? cloudCrumbs(model.cloud)
 			: model.run !== null
 				? runCrumbs(model.run)
-				: model.finding !== null
-					? findingCrumbs(model.finding)
-					: model.telemetry !== null
-						? tabsCrumbs(model.telemetry.tab)
-						: model.dependencies !== null
-							? tabsCrumbs("dependencies")
-							: model.auditLog !== null
-								? tabsCrumbs("auditLog")
-								: model.detectionForm !== null
-									? detectionFormCrumbs()
-									: [],
+				: model.telemetry !== null
+					? tabsCrumbs(model.telemetry.tab)
+					: model.dependencies !== null
+						? tabsCrumbs("dependencies")
+						: model.auditLog !== null
+							? tabsCrumbs("auditLog")
+							: model.detectionForm !== null
+								? detectionFormCrumbs()
+								: [],
 })
