@@ -172,6 +172,11 @@ export type AwsViewInputs = Readonly<{
 	lockReason: string | undefined
 }>
 
+const ingestPanel = (h: H, connection: V2AwsConnection, inputs: AwsViewInputs) => {
+	const panel = IngestPanel(h, connection, inputs.ingestOf(connection), inputs.clock, Msg.ClickedRetry())
+	return panel === null ? [] : [panel]
+}
+
 const ConnectionCard = (
 	h: H,
 	model: AwsCardModel,
@@ -194,7 +199,7 @@ const ConnectionCard = (
 				streamStep(connection),
 				deliveryStep(h, connection, inputs.clock),
 			]),
-			IngestPanel(h, connection, inputs.ingestOf(connection), inputs.clock, Msg.ClickedRetry()),
+			...ingestPanel(h, connection, inputs),
 			ModuleList(h, model, status, connection, inputs.lockReason),
 		],
 		actions: HStack(h, { gap: "2", align: "stretch", wrap: true, className: "pt-1" }).children(

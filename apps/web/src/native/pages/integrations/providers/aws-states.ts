@@ -1,7 +1,7 @@
 /** AWS's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type * as Policy from "@maple/domain/policy"
 import { V2AwsConnection, V2AwsIngest, V2AwsIntegration, V2AwsSetup } from "@maple/domain/http/v2"
-import { AWS_METRIC_NAMESPACES, AwsConnectionId } from "@maple/primitives"
+import { AWS_METRIC_NAMESPACES, AwsConnectionId, type AwsMetricNamespace } from "@maple/primitives"
 import { Schema } from "effect"
 import type {
 	AwsMetricsEdit,
@@ -45,7 +45,14 @@ const connection = (n: number, account: string, fields: Partial<ConnectionEncode
 		...fields,
 	})
 
-const STREAM = { regions: ["us-east-1", "eu-central-1"], namespaces: ["AWS/ECS", "AWS/RDS", "AWS/Lambda"] }
+type Stream = NonNullable<ConnectionEncoded["metric_stream"]>
+
+const stream = (regions: ReadonlyArray<string>, namespaces: ReadonlyArray<AwsMetricNamespace>): Stream => ({
+	regions,
+	namespaces,
+})
+
+const STREAM = stream(["us-east-1", "eu-central-1"], ["AWS/ECS", "AWS/RDS", "AWS/Lambda"])
 
 /** Never deployed: nothing checked yet. */
 export const PENDING = connection(1, "123456789012", {
@@ -77,12 +84,12 @@ export const METRICS_OFF = connection(3, "333344445555", {})
 
 export const WAITING = connection(4, "444455556666", {
 	verified_at: iso(5 * MINUTE),
-	metric_stream: { regions: ["us-east-1"], namespaces: AWS_METRIC_NAMESPACES },
+	metric_stream: stream(["us-east-1"], AWS_METRIC_NAMESPACES),
 	metric_stream_changed_at: iso(5 * MINUTE),
 })
 
 export const UNDELIVERED = connection(5, "555566667777", {
-	metric_stream: { regions: ["us-east-1"], namespaces: ["AWS/EC2"] },
+	metric_stream: stream(["us-east-1"], ["AWS/EC2"]),
 	metric_stream_changed_at: iso(2 * HOUR),
 })
 

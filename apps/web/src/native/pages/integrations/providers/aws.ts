@@ -99,31 +99,35 @@ const toast = (type: "success" | "error", title: string, description = "") =>
 
 const rereadStatus = RetryStatuses.make({ names: ["aws"] })
 
-/** Opens a connection's setup; another connection's script is never shown while this one loads. */
-const openSetup = ($: Step, id: AwsConnectionId) =>
-	$.evolve({
-		setupId: id,
-		setupWaiting: Option.exists(findConnection($.queries, id), (entry) => entry.verified_at === null),
-	})
+/** A connection's setup opened; another connection's script is never shown while this one loads. */
+const setupOf = ($: Step, id: AwsConnectionId) => ({
+	setupId: id,
+	setupWaiting: Option.exists(findConnection($.queries, id), (entry) => entry.verified_at === null),
+})
 
-/** A click during a background check makes that check the user's: its result is toasted. */
-const startCheck = ($: Step, id: AwsConnectionId, quiet: boolean): Step => {
-	const checking = $.model.checking
+const check = (id: AwsConnectionId, quiet: boolean) =>
+	CheckAwsConnection.make({ id }).pipe(
+		Command.match({
+			onSuccess: ({ connection, nowMs }) => Msg.CompletedCheck({ id, quiet, nowMs, connection, failure: null }),
+			onFailure: ({ failure, nowMs }) => Msg.CompletedCheck({ id, quiet, nowMs, connection: null, failure }),
+		}),
+	)
+
+type Checking = AwsCardModel["checking"]
+type CheckStart = Readonly<{ checking: Checking; ids: ReadonlyArray<AwsConnectionId> }>
+
+/** A check started, unless one is out; a click during a background check makes it the user's. */
+const startCheck = (start: CheckStart, id: AwsConnectionId, quiet: boolean): CheckStart => {
+	const { checking } = start
 	if (!Arr.some(checking, (entry) => entry.id === id))
-		return $.evolve({ checking: [...checking, { id, quiet }] }).run(
-			CheckAwsConnection.make({ id }).pipe(
-				Command.match({
-					onSuccess: ({ connection, nowMs }) =>
-						Msg.CompletedCheck({ id, quiet, nowMs, connection, failure: null }),
-					onFailure: ({ failure, nowMs }) =>
-						Msg.CompletedCheck({ id, quiet, nowMs, connection: null, failure }),
-				}),
-			),
-		)
+		return { checking: [...checking, { id, quiet }], ids: [...start.ids, id] }
 	return quiet
-		? $
-		: $.evolve({ checking: Arr.map(checking, (entry) => (entry.id === id ? { id, quiet: false } : entry)) })
+		? start
+		: { ...start, checking: Arr.map(checking, (entry) => (entry.id === id ? { id, quiet: false } : entry)) }
 }
+
+const runChecks = ($: Step, start: CheckStart, quiet: boolean) =>
+	$.evolve({ checking: start.checking }).run(...Arr.map(start.ids, (id) => check(id, quiet)))
 
 type Selection = ReturnType<typeof selectionOf>
 
@@ -144,17 +148,20 @@ const toggled = ($: Step, id: AwsConnectionId, change: (selection: Selection) =>
 }
 
 const update: Impl["update"] = {
-	ClickedSetup: ($, { id }) => openSetup($, id),
+	ClickedSetup: ($, { id }) => $.evolve(setupOf($, id)),
 	ClickedSetupClose: ($) => $.evolve({ setupId: null, setupWaiting: false }),
 	ClickedRetrySetup: ($) => $.run(RereadAwsSetup.make({})),
 	PickedMethod: ($, { method }) => $.evolve({ method }),
-	ClickedCheck: ($, { id }) => startCheck($, id, false),
+	ClickedCheck: ($, { id }) => runChecks($, startCheck({ checking: $.model.checking, ids: [] }, id, false), false),
 	// Every connection still waiting for its stack is checked again, without a toast.
 	TickedPending: ($) => {
 		const status = statusOf($.queries)
-		return Arr.reduce(status === null ? [] : pendingConnections(status), $, (step, connection) =>
-			startCheck(step, connection.id, true),
+		const start = Arr.reduce(
+			status === null ? [] : pendingConnections(status),
+			{ checking: $.model.checking, ids: [] } satisfies CheckStart,
+			(next: CheckStart, connection) => startCheck(next, connection.id, true),
 		)
+		return runChecks($, start, true)
 	},
 	// The clock moves "last delivery" along; the status and every ingest are read again.
 	TickedWatch: ($, { nowMs }) => $.evolve({ clockMs: nowMs }).run(RereadAws.make({})),
@@ -254,7 +261,14 @@ const update: Impl["update"] = {
 		const removed = Arr.filter($.model.removed, (stack) => stack.connectionId !== connectionId)
 		return $.evolve({ removed }).run(WriteAwsRemoved.make({ orgId: $.props.orgId, removed }))
 	},
-	CompletedReadRemoved: ($, { removed }) => $.evolve({ removed }),
+	// The stored stacks join any the card already lists (a disconnect that answered first).
+	CompletedReadRemoved: ($, { removed }) =>
+		$.evolve({
+			removed: [
+				...$.model.removed,
+				...Arr.filter(removed, (stack) => !Arr.some($.model.removed, (own) => own.connectionId === stack.connectionId)),
+			],
+		}),
 	ClickedMetrics: ($, { id }) => {
 		const edit = $.model.metrics
 		const selection = edit._tag === "Editing" && edit.id === id ? edit.selection : null
@@ -299,10 +313,10 @@ const update: Impl["update"] = {
 		if (connection === null)
 			return $.evolve({ metrics: { _tag: "Editing", id, selection, isPanelOpen, error } })
 		// The pick stays, panel closed, until the status read brings the stream back.
-		return openSetup(
-			$.evolve({ metrics: { _tag: "Editing", id, selection, isPanelOpen: false, error: null } }),
-			connection.id,
-		).run(RereadAwsSetup.make({}), rereadStatus, done)
+		return $.evolve({
+			metrics: { _tag: "Editing", id, selection, isPanelOpen: false, error: null },
+			...setupOf($, connection.id),
+		}).run(RereadAwsSetup.make({}), rereadStatus, done)
 	},
 	ToggledModule: ($, { id, module }) => {
 		const found = findConnection($.queries, id)
@@ -330,7 +344,9 @@ const update: Impl["update"] = {
 						: { _tag: "Refused", id, module, error: error ?? "Couldn't change what Maple reads." },
 			})
 		const info = Arr.findFirst(statusOf($.queries)?.modules ?? [], (entry) => entry.module === module)
-		const opened = openSetup($.evolve({ moduleSave: { _tag: "Idle" } }), connection.id).run(RereadAwsSetup.make({}))
+		const opened = $.evolve({ moduleSave: { _tag: "Idle" }, ...setupOf($, connection.id) }).run(
+			RereadAwsSetup.make({}),
+		)
 		return Option.match(info, {
 			onNone: () => opened,
 			onSome: ({ title, module: changed }) =>

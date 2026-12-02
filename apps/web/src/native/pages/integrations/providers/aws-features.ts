@@ -207,7 +207,7 @@ export const ActionButton = (
 		},
 		[label],
 	)
-		.attr("aria-expanded", extra.isExpanded === undefined ? undefined : String(extra.isExpanded))
+		.attr("aria-expanded", extra.isExpanded === undefined ? undefined : extra.isExpanded ? "true" : "false")
 		.on("click", message)
 
 /** Opens the connection's setup (the stack's script), or closes it when it is the open one. */
