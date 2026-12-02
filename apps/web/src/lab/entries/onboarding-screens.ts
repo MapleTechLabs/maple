@@ -3,10 +3,17 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { defineMessageUnion } from "foldkit/message"
 import { nativeLabPage } from "../../native/lab"
 import { unsubscribeFixturePage } from "../../native/pages/onboarding/unsubscribe/fixtures"
+import { ORGS } from "../../native/kit/org-switcher-fixtures"
+import { mcpAuthorizeFixturePage } from "../../native/pages/onboarding/mcp-authorize/fixtures"
+import { Workspace } from "../../native/pages/onboarding/workspace"
 import { defineLabWithFlags } from "../define"
 
 // `/lab/onboarding-screens?item=<screen>`: the onboarding screens the root draws outside the shell,
-// on Effect UI over fake requests. Click through to see each answer.
+// on Effect UI over fake requests. Click through to see each answer; `-clerk` items draw the org
+// switcher (a switch never lands, a create never answers).
+
+const SELF_HOSTED = Workspace.SelfHosted({ orgId: "org_lab" })
+const CLERK = Workspace.Clerk({ memberships: ORGS, activeOrgId: ORGS[0].id, name: ORGS[0].name })
 
 const pages = {
 	"unsubscribe-pending": nativeLabPage("unsubscribe-pending", unsubscribeFixturePage("pending"), {
@@ -28,6 +35,29 @@ const pages = {
 			token: null,
 		},
 	),
+	"mcp-loading": nativeLabPage("mcp-loading", mcpAuthorizeFixturePage("loading", false), {
+		requestId: "mcpreq_lab",
+		workspace: SELF_HOSTED,
+	}),
+	"mcp-ready": nativeLabPage("mcp-ready", mcpAuthorizeFixturePage("pending", false), {
+		requestId: "mcpreq_lab",
+		workspace: SELF_HOSTED,
+	}),
+	"mcp-ready-clerk": nativeLabPage("mcp-ready-clerk", mcpAuthorizeFixturePage("pending", true), {
+		requestId: "mcpreq_lab",
+		workspace: CLERK,
+	}),
+	"mcp-used": nativeLabPage("mcp-used", mcpAuthorizeFixturePage("used", false), {
+		requestId: "mcpreq_lab",
+		workspace: SELF_HOSTED,
+	}),
+	"mcp-invalid": nativeLabPage("mcp-invalid", mcpAuthorizeFixturePage("invalid", false), {
+		requestId: "mcpreq_lab",
+		workspace: SELF_HOSTED,
+	}),
+	"mcp-incomplete": nativeLabPage("mcp-incomplete", mcpAuthorizeFixturePage("loading", false), {
+		workspace: SELF_HOSTED,
+	}),
 }
 
 type Item = keyof typeof pages
