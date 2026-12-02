@@ -6,8 +6,8 @@ import { baselineHtml } from "@maple/views/parity/baseline"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { iosPromptUser } from "../../shell/ios-app-prompt"
-import { init, type ShellClerk } from "../../shell/model"
+import { iosPromptUser } from "../root/shell/state"
+import { initShell as init, type ShellClerk } from "../root/shell/state"
 import { IosAppPrompt } from "./IosAppPrompt"
 
 const clerkFor = (userId: string): ShellClerk => ({

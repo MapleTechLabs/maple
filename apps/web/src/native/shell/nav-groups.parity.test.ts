@@ -5,9 +5,9 @@
 import { effectUiHtml } from "@maple/views/parity/render"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
-import { Menu } from "../../shell/message"
-import { init, type Model } from "../../shell/model"
-import { shellNavGroups, surfacesOf } from "../../shell/view-nav"
+import { Menu } from "./menu"
+import { initShell as init, type ShellState as Model } from "../root/shell/state"
+import { shellNavGroups, surfacesOf } from "../root/shell/state"
 import { NavGroups } from "./NavGroups"
 import { NO_TIP, plainTip } from "./OnCallPill"
 

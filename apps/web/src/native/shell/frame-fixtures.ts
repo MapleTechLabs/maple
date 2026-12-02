@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import { NATIVE_FILTER_RAIL_ATTRIBUTE, NATIVE_RIGHT_RAIL_ATTRIBUTE } from "@maple/views/ui/page-rails"
 import { Menu } from "./menu"
-import { init, type Model, type ShellClerk } from "../../shell/model"
+import { initShell as init, type ShellState as Model, type ShellClerk } from "../root/shell/state"
 import { clerkUser } from "./menus-fixtures"
 
 // The shell frame's states, shared by the frame's parity test (Foldkit baseline and Effect UI port).
