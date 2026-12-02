@@ -18,7 +18,7 @@ export type RowPick<M> = Readonly<{ isSelected: boolean; onClick: M }>
 export const PickableRow = <M>(
 	h: Html.H<M>,
 	options: Readonly<{ key: string; pick?: RowPick<M> | undefined; className?: string | undefined }>,
-	children: ReadonlyArray<View.Content<M>>,
+	children: ReadonlyArray<View.Content<M> | null>,
 ) =>
 	options.pick === undefined
 		? h.div
