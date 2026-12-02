@@ -12,19 +12,17 @@ import { NO_TIP as FOLDKIT_NO_TIP, shellSidebarHeader } from "../../shell/view-s
 import type { ClerkOrganization } from "../../platform/clerk"
 import { OrgSwitcherLayout, OrgSwitcherView } from "../kit/OrgSwitcher"
 import { CreateOrganization, OrgSwitcherMessage, SwitchOrganization } from "../kit/org-switcher-messages"
+import { orgOf } from "../kit/org-switcher-fixtures"
 import { initialOrgSwitcher } from "../kit/org-switcher-view"
 import { clerkUser } from "./menus-fixtures"
 import { NO_TIP } from "./OnCallPill"
 import { SearchRow, ShellSidebarHeader } from "./ShellAccount"
 
 const ACME: ClerkOrganization = {
-	id: "org_acme",
-	name: "Acme Inc",
-	slug: "acme",
+	...orgOf("org_acme", "Acme Inc"),
 	imageUrl: "https://img.clerk.com/acme.png",
-	homeRegion: "us",
 }
-const GLOBEX: ClerkOrganization = { ...ACME, id: "org_globex", name: "Globex", slug: "globex", imageUrl: "" }
+const GLOBEX = orgOf("org_globex", "Globex")
 
 const clerkOf = (organization: ClerkOrganization | null): ShellClerk => ({
 	...clerkUser("jane@acme.com"),
