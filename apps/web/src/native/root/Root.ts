@@ -6,6 +6,7 @@
  * `VITE_MAPLE_NATIVE_ROOT=1` until the switch (`docs/effect-ui-migration.md`, "Z1 plan").
  */
 import { Component, Head, type View } from "@effect/ui"
+import { queryPersistenceLayer } from "../queries/persistence"
 import { BrowserHost, Html } from "@effect/ui/html"
 import * as Toast from "@maple/views/ui/toast.helpers"
 import { OrgId } from "@maple/domain"
@@ -124,7 +125,9 @@ export const startNativeRoot = (container: HTMLElement, entries: ReadonlyArray<N
 		return yield* Effect.never
 	})
 	return Effect.runFork(
-		Effect.scoped(program).pipe(Effect.provide([ResourcesLive, PageChannels.layer, telemetry.layer])),
+		Effect.scoped(program).pipe(
+			Effect.provide([ResourcesLive, PageChannels.layer, telemetry.layer, queryPersistenceLayer]),
+		),
 	)
 }
 

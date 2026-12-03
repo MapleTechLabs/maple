@@ -200,6 +200,7 @@ export class ReadSignalPresence extends Query.Service<ReadSignalPresence>()("map
 	success: SignalPresences,
 	error: LoadFailure,
 	staleTime: "30 seconds",
+	persist: true,
 }) {
 	static readonly layer = this.toLayer(({ orgId }) =>
 		Effect.flatMap(loadSignalPresences(orgId), Effect.fromResult),

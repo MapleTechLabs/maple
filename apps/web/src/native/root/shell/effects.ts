@@ -13,6 +13,7 @@ import { SessionTenant } from "../../../data/session-tenant"
 import { listOnCallSchedules } from "../../model/alerts/shared/oncall-schedules"
 import { SAVE_SHORTCUT_ATTRIBUTE } from "../../model/kit/save-bar"
 import { readQuery } from "../../queries/define"
+import { clearPersistedQueries } from "../../queries/persistence"
 import { ListSources } from "../../queries/sources"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { clearSessionToken } from "../../../platform/auth-api"
@@ -137,7 +138,9 @@ export const openCustomerPortal = Effect.gen(function* () {
 )
 
 /** The guest menu's log out: drop the self-hosted token and reload into `/sign-in`. */
-export const logOut = completed(Effect.andThen(clearSessionToken, leaveFor("/sign-in")))
+export const logOut = completed(
+	Effect.andThen(Effect.andThen(clearPersistedQueries, clearSessionToken), leaveFor("/sign-in")),
+)
 
 /** Moves DOM focus to the element, as Base UI does for the open popup and its items. */
 export const focusElement = (id: string) =>

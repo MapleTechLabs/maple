@@ -1,0 +1,123 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// The saved query answers: the opted-in non-telemetry reads come back after a reload, telemetry and
+// people reads are never written, and sign-out clears what was saved and stops further writes.
+import { Query } from "@effect/ui"
+import { Array as Arr, Effect, Layer, Option, Order, Schema } from "effect"
+import { KeyValueStore } from "effect/persistence"
+import { AsyncResult } from "effect/reactivity"
+import { describe, expect, it } from "vitest"
+import { PRESENT } from "../pages/overview/fixture-data"
+import { ListSlos } from "./alerts-core"
+import { ListSloRows } from "./alerts-hub"
+import { ListOrgMembers } from "./oncall"
+import { GetLogVolume, GetOverviewSeries, ReadOverviewPresence } from "./overview"
+import { clearPersistedQueriesIn, queryPersistenceOver, storedKeyPrefix } from "./persistence"
+import { ReadSessionGrants } from "./session-grants"
+import { ListSources } from "./sources"
+import { ReadSignalPresence } from "./users"
+
+const ORG = { orgId: "org_persist" }
+const WINDOW = { ...ORG, startTime: "2026-12-01 10:00:00", endTime: "2026-12-01 11:00:00", environments: undefined }
+
+/** Every query on a fake fetcher, the persisted ones and the never-persisted ones. */
+const fetchers = Layer.mergeAll(
+	ReadSessionGrants.toLayer(() => Effect.succeed(["dashboards:edit" as const])),
+	ReadOverviewPresence.toLayer(() => Effect.succeed(PRESENT)),
+	ReadSignalPresence.toLayer(() => Effect.succeed(PRESENT)),
+	ListSources.toLayer(() => Effect.succeed([])),
+	ListSloRows.toLayer(() => Effect.succeed([])),
+	ListSlos.toLayer(() => Effect.succeed([])),
+	GetOverviewSeries.toLayer(() => Effect.succeed([])),
+	GetLogVolume.toLayer(() => Effect.succeed([])),
+	ListOrgMembers.toLayer(() => Effect.succeed([])),
+)
+
+const readAll = Effect.all([
+	ReadSessionGrants.get(ORG),
+	ReadOverviewPresence.get(ORG),
+	ReadSignalPresence.get(ORG),
+	ListSources.get(ORG),
+	ListSloRows.get(ORG),
+	ListSlos.get(ORG),
+	GetOverviewSeries.get(WINDOW),
+	GetLogVolume.get({ ...WINDOW, namespaces: undefined }),
+	ListOrgMembers.get(ORG),
+])
+
+/** One app session over `store`: its own cache, the persistence layer restoring on build. */
+const session = <A, E, R>(store: KeyValueStore.KeyValueStore, isOpen: () => boolean, body: Effect.Effect<A, E, R>) =>
+	Effect.scoped(
+		Effect.provide(
+			body,
+			Layer.merge(fetchers, Query.layer()).pipe(
+				Layer.provide(queryPersistenceOver(Layer.succeed(KeyValueStore.KeyValueStore, store), isOpen)),
+			),
+		),
+	)
+
+/** `layerKvs` keys an entry `["maple.query",<query name>,<args key>]`. */
+const decodeKey = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String, Schema.String])),
+)
+
+/** The query names the store holds an entry for. */
+const savedNames = (store: KeyValueStore.KeyValueStore) =>
+	Effect.map(store.keys, (keys) =>
+		Arr.sort(
+			Arr.dedupe(
+				Arr.flatMap(Arr.filter(keys, (key) => key.startsWith(storedKeyPrefix)), (key) =>
+					Option.toArray(Option.map(decodeKey(key), ([, name]) => name)),
+				),
+			),
+			Order.String,
+		),
+	)
+
+const run = <A, E>(body: (store: KeyValueStore.KeyValueStore) => Effect.Effect<A, E>) =>
+	Effect.runPromise(
+		Effect.provide(Effect.flatMap(Effect.service(KeyValueStore.KeyValueStore), body), KeyValueStore.layerMemory),
+	)
+
+describe("saved query answers", () => {
+	it("writes only the opted-in reads: no telemetry, no members", () =>
+		run((store) =>
+			Effect.gen(function* () {
+				yield* session(store, () => true, readAll)
+				expect(yield* savedNames(store)).toEqual([
+					"maple/ListSloRows",
+					"maple/ListSlos",
+					"maple/ListSources",
+					"maple/ReadOverviewPresence",
+					"maple/ReadSessionGrants",
+					"maple/ReadSignalPresence",
+				])
+			}),
+		))
+
+	it("a reload draws the saved answer at once, stale, while it reads again", () =>
+		run((store) =>
+			Effect.gen(function* () {
+				yield* session(store, () => true, readAll)
+				const restored = yield* session(store, () => true, ReadSessionGrants.peek(ORG))
+				expect(AsyncResult.isSuccess(restored) ? restored.value : null).toEqual(["dashboards:edit"])
+				const telemetry = yield* session(store, () => true, GetOverviewSeries.peek(WINDOW))
+				expect(AsyncResult.isInitial(telemetry)).toBe(true)
+			}),
+		))
+
+	it("sign-out clears the saved answers, and the tab writes none after it", () =>
+		run((store) =>
+			Effect.gen(function* () {
+				let isOpen = true
+				yield* session(store, () => isOpen, readAll)
+				yield* store.set("maple.unrelated", "kept")
+				yield* clearPersistedQueriesIn(store)
+				isOpen = false
+				expect(yield* savedNames(store)).toEqual([])
+				expect(yield* store.get("maple.unrelated")).toBe("kept")
+				yield* session(store, () => isOpen, readAll)
+				expect(yield* savedNames(store)).toEqual([])
+			}),
+		))
+})
