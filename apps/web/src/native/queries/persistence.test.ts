@@ -174,4 +174,16 @@ describe("saved query answers", () => {
 				expect(yield* savedNames(store)).toEqual([])
 			}),
 		))
+
+	it("an answer an older session left behind is not restored after a sign-out", () =>
+		run((store) =>
+			Effect.gen(function* () {
+				yield* session(store, () => true, readAll)
+				// A sign-out whose clear the old answers slipped past: only the marker moved.
+				yield* store.set("maple.query.signedOutAt", "1")
+				expect(yield* savedNames(store)).not.toEqual([])
+				const restored = yield* session(store, () => true, ReadOverviewPresence.peek(ORG), 2)
+				expect(AsyncResult.isInitial(restored)).toBe(true)
+			}),
+		))
 })

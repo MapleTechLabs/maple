@@ -66,17 +66,30 @@ export const queryPersistenceOver = (
 	isOpen: () => boolean = () => MutableRef.get(isSaving),
 	version: string = BUILD_ID,
 	startedAt: number = TAB_STARTED_AT,
-) =>
-	QueryPersistence.layerKvs({ prefix: QUERY_STORE_PREFIX, maxAge: MAX_AGE, version }).pipe(
-		Layer.provide(
-			Layer.effect(
-				KeyValueStore.KeyValueStore,
-				Effect.map(Effect.service(KeyValueStore.KeyValueStore), (inner) =>
-					gatedStore(inner, isOpen, startedAt),
-				),
-			).pipe(Layer.provide(store)),
+) => {
+	const gated = Layer.effect(
+		KeyValueStore.KeyValueStore,
+		Effect.map(Effect.service(KeyValueStore.KeyValueStore), (inner) =>
+			gatedStore(inner, isOpen, startedAt),
 		),
-	)
+	).pipe(Layer.provide(store))
+	// The version carries the last sign-out: an answer an older session wrote, even one that slipped
+	// past the clear, is under another version and never restored.
+	return Layer.unwrap(
+		Effect.map(
+			// An unreadable marker restores nothing: no version an entry was saved under matches it.
+			Effect.flatMap(Effect.service(KeyValueStore.KeyValueStore), (inner) =>
+				Effect.orElseSucceed(inner.get(SIGNED_OUT_KEY), () => "unreadable"),
+			),
+			(signedOutAt) =>
+				QueryPersistence.layerKvs({
+					prefix: QUERY_STORE_PREFIX,
+					maxAge: MAX_AGE,
+					version: `${version}:${signedOutAt ?? "0"}`,
+				}),
+		),
+	).pipe(Layer.provide(gated))
+}
 
 /** `localStorage`, when the browser lets the page read it (private modes and previews may not). */
 const localStorageOption = Effect.sync(() => trySync(() => window.localStorage))

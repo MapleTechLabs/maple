@@ -704,13 +704,20 @@
 			}
 		},
 		// Every dashboard sign-out also clears the saved query answers (`signOutClearingSaved`).
+		// Overrides replace rule options, so this repeats the `@pierre/highlights` ban above.
 		{
-			"files": ["apps/web/src/**"],
+			"files": ["apps/web/src/**/*.ts"],
 			"excludeFiles": ["apps/web/src/native/queries/persistence.ts", "**/*.test.ts"],
 			"rules": {
 				"no-restricted-imports": [
 					"error",
 					{
+						"paths": [
+							{
+								"name": "@pierre/highlights",
+								"message": "Use highlightCode from lib/highlight (or cappedCode from ui/logs/log-message): they bound what a view renders."
+							}
+						],
 						"patterns": [
 							{
 								"regex": "platform/clerk$",
