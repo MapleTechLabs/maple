@@ -10,6 +10,7 @@ import { QueryPersistence } from "@effect/ui"
 import { trySync } from "@maple/ui/lib/try-sync"
 import { Clock, Context, Effect, Layer, MutableRef } from "effect"
 import { KeyValueStore } from "effect/persistence"
+import { signOutOfClerk } from "../../platform/clerk"
 
 /** The keys' namespace in `localStorage`. */
 const QUERY_STORE_PREFIX = "maple.query"
@@ -108,3 +109,6 @@ export const clearPersistedQueries: Effect.Effect<void> = Effect.flatMap(localSt
 			)
 		: Effect.sync(() => MutableRef.set(isSaving, false)),
 )
+
+/** Every sign-out goes through here: the saved answers are the user's, so they go before the session does. */
+export const signOutClearingSaved: Effect.Effect<void> = Effect.andThen(clearPersistedQueries, signOutOfClerk)

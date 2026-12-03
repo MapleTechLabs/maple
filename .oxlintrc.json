@@ -315,11 +315,7 @@
 		// (`@maple/browser`, and `@maple/browser-session` and `@maple/sdk-core` bundled into
 		// it, are under a bundle-size budget), so `try`/`catch` is the only error handling they have.
 		{
-			"files": [
-				"packages/browser/**",
-				"packages/browser-session/**",
-				"packages/sdk-core/**"
-			],
+			"files": ["packages/browser/**", "packages/browser-session/**", "packages/sdk-core/**"],
 			"rules": {
 				"maple/no-try-catch": "off"
 			}
@@ -701,6 +697,25 @@
 							{
 								"name": "@maple/backend/services/alerts/AlertsService",
 								"message": "Read handlers go through AlertReadModelsService / AlertDestinationsService. AlertsService pulls in the whole evaluation and dispatch graph."
+							}
+						]
+					}
+				]
+			}
+		},
+		// Every dashboard sign-out also clears the saved query answers (`signOutClearingSaved`).
+		{
+			"files": ["apps/web/src/**"],
+			"excludeFiles": ["apps/web/src/native/queries/persistence.ts", "**/*.test.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"patterns": [
+							{
+								"regex": "platform/clerk$",
+								"importNames": ["signOutOfClerk"],
+								"message": "Sign out with signOutClearingSaved (native/queries/persistence): it clears the saved query answers first."
 							}
 						]
 					}

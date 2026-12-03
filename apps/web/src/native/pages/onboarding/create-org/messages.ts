@@ -6,12 +6,8 @@ import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Schema } from "effect"
 import { createFailureMessage } from "../../../model/onboarding/create-org"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import {
-	acceptUserInvitation,
-	pendingUserInvitations,
-	signOutOfClerk,
-	UserInvitation,
-} from "../../../../platform/clerk"
+import { acceptUserInvitation, pendingUserInvitations, UserInvitation } from "../../../../platform/clerk"
+import { signOutClearingSaved } from "../../../queries/persistence"
 import { createOrganization, openOrganization } from "../../../root/shell/org-switcher"
 
 /**
@@ -144,6 +140,6 @@ export class SignOutOfClerk extends Command.Service<SignOutOfClerk>()("onboardin
 	success: CreateOrgMessage,
 }) {
 	static readonly layer = this.toLayer(() =>
-		signOutOfClerk.pipe(Effect.as(CreateOrgMessage.CompletedLeave())),
+		signOutClearingSaved.pipe(Effect.as(CreateOrgMessage.CompletedLeave())),
 	)
 }
