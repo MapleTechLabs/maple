@@ -1,5 +1,6 @@
+import { EdgeCacheService } from "@maple/cache"
 import {
-	type CommitUpsertInput,
+	CommitUpsertInput,
 	GitCommitSha,
 	IntegrationsNotConnectedError,
 	IntegrationsPersistenceError,
@@ -10,10 +11,26 @@ import {
 	type VcsInstallation,
 	VcsCommitNotFoundError,
 	VcsCommitShaInvalidError,
-	type VcsProviderId,
+	VcsProviderId,
 	type VcsRepo,
+	VcsRepositoryId,
 } from "@maple/domain/http"
-import { Array as Arr, Clock, Context, Effect, Layer, Option, Ref, Result, Schema } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Context,
+	Deferred,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Ref,
+	Result,
+	Schema,
+} from "effect"
+import { AfterResponse, runAfterResponse } from "@maple/backend/platform/after-response"
+import type { VcsProviderClient } from "./VcsProviderClient"
 import { VcsProviderRegistry } from "./VcsProviderRegistry"
 import { VcsRepository } from "./VcsRepository"
 
@@ -25,30 +42,35 @@ import { VcsRepository } from "./VcsRepository"
 // The SHA comes from telemetry (`vcs.ref.head.revision`) and carries no repo
 // association, so resolution is by SHA across the whole org:
 //   1. stored?  → return the DB row (the common, fast path)
-//   2. else     → probe each connected repo via `provider.fetchCommit` until one
-//                 resolves, persist it, and return it
-//   3. else     → not found (cached briefly so repeated hovers don't re-probe)
+//   2. cached?  → a shared edge-cache answer from an earlier probe
+//   3. else     → probe the most active repos via `provider.fetchCommit`, bounded
+//                 by a repo cap and a deadline, and remember the answer
 
-// How long a "not found" result is cached. Short because a backfill may land
-// the commit moments later, but long enough to absorb hover-card bursts.
-const NEGATIVE_TTL_MS = 60_000
+/** Edge-cache bucket for probe answers, keyed `orgId:sha`, shared across isolates. */
+const PROBE_CACHE_BUCKET = "vcs-commit-probe"
+/** A definitive miss (or a found commit waiting to be stored): stored SHAs win anyway. */
+const PROBE_ANSWER_TTL_S = 15 * 60
+/** A miss cut short by the deadline or by provider errors: a retry may still find it. */
+const PROBE_INCONCLUSIVE_TTL_S = 2 * 60
 
-const NEGATIVE_CACHE_MAX = 1000
-const NEGATIVE_CACHE_TARGET = 900
+/** Most repos one probe asks; an unknown SHA used to walk every repo (277 calls). */
+const PROBE_REPO_CAP = 40
+const PROBE_CONCURRENCY = 8
+const PROBE_DEADLINE = Duration.seconds(8)
+/** Repos are probed newest-activity first; older commits than this do not rank a repo. */
+const PROBE_ACTIVITY_WINDOW_MS = 90 * 24 * 60 * 60 * 1000
 
-const evictNegativeCache = (cache: Map<string, number>, now: number): void => {
-	if (cache.size < NEGATIVE_CACHE_MAX) return
-	for (const [key, expiry] of cache) {
-		if (expiry <= now) cache.delete(key)
-	}
-	// Still too big? Drop the oldest entries (Maps iterate in insertion order).
-	if (cache.size > NEGATIVE_CACHE_TARGET) {
-		for (const key of cache.keys()) {
-			if (cache.size <= NEGATIVE_CACHE_TARGET) break
-			cache.delete(key)
-		}
-	}
-}
+const ProbeCacheEntry = Schema.Union([
+	Schema.TaggedStruct("missing", {}),
+	Schema.TaggedStruct("found", {
+		repositoryId: VcsRepositoryId,
+		repoFullName: Schema.String,
+		provider: VcsProviderId,
+		commit: CommitUpsertInput,
+	}),
+])
+type ProbeCacheEntry = typeof ProbeCacheEntry.Type
+const decodeProbeCacheEntry = Schema.decodeUnknownOption(ProbeCacheEntry)
 
 interface VcsCommitDetail {
 	readonly provider: VcsProviderId
@@ -79,9 +101,9 @@ export interface VcsCommitServiceApi {
 	>
 	/**
 	 * Resolve many SHAs at once for list views (the services table renders one
-	 * deploy row per service/environment). Unresolvable SHAs — invalid, unknown,
-	 * or belonging to no connected repo — are simply omitted rather than failing
-	 * the batch, so one bad deploy reference can't blank out the whole table.
+	 * deploy row per service/environment). Stored and cached SHAs come back now;
+	 * the rest are probed after the response, so a later request finds them.
+	 * Unresolved SHAs are omitted rather than failing the batch.
 	 */
 	readonly resolveCommitDetails: (
 		orgId: OrgId,
@@ -113,16 +135,8 @@ export interface VcsCommitRangeDetail {
 /** Rows read per repo for one batch of ranges; a week of busy deploys fits well inside. */
 const RANGE_WINDOW_LIMIT = 1000
 
-/**
- * How many unknown SHAs we probe against providers for one bulk request. Stored
- * SHAs are free (two reads for the whole batch); a probe is an outbound provider
- * call per SHA, and outbound call count — not the cost of any single call — is
- * what drives this worker's latency. A list view that would blow past this is
- * showing deploys we've never ingested, which is a backfill problem, not a
- * hover-card one.
- */
+/** How many unknown SHAs one bulk request probes, after its response. */
 const BULK_PROBE_LIMIT = 8
-/** Concurrency for those probes — matches the bucket-cache fill concurrency. */
 const BULK_PROBE_CONCURRENCY = 4
 
 // Storage / decode errors all carry a `message`; collapse them to the
@@ -151,7 +165,7 @@ const detailFromCommit = (commit: VcsCommit, repoFullName: string): VcsCommitDet
 
 const detailFromInput = (
 	input: CommitUpsertInput,
-	repository: VcsRepo,
+	repository: { readonly provider: VcsProviderId; readonly fullName: string },
 	sha: GitCommitSha,
 ): VcsCommitDetail => ({
 	provider: repository.provider,
@@ -168,36 +182,112 @@ const detailFromInput = (
 	resolved: "fetched",
 })
 
-/** The first repository a commit SHA resolved in, and how many repos were probed to find it. */
+/** One repository a probe may ask, with the provider client of its installation. */
+interface ProbeCandidate {
+	readonly installation: VcsInstallation
+	readonly provider: VcsProviderClient
+	readonly repository: VcsRepo
+}
+
 interface CommitProbeHit {
 	readonly normalized: CommitUpsertInput
 	readonly repository: VcsRepo
-	readonly reposProbed: number
 }
+
+type ProbeResult =
+	| { readonly _tag: "resolved"; readonly hit: CommitProbeHit; readonly reposProbed: number }
+	| {
+			readonly _tag: "missing"
+			readonly outcome: "not_found" | "probe_budget" | "probe_errors"
+			readonly reposProbed: number
+			readonly ttlSeconds: number
+	  }
+
+const notFound = (sha: GitCommitSha) =>
+	new VcsCommitNotFoundError({ message: "No connected repository contains this commit.", sha })
+
 export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommitServiceApi>()(
 	"@maple/backend/services/vcs/VcsCommitService",
 	{
 		make: Effect.gen(function* () {
 			const repo = yield* VcsRepository
 			const registry = yield* VcsProviderRegistry
-			// Remembers SHAs no repo has (orgId:sha → expiry ms) so we don't re-probe on
-			// every hover. Per-isolate and size-capped by evictNegativeCache.
-			const negativeCache = new Map<string, number>()
+			const edgeCache = yield* EdgeCacheService
 
-			const probeInstallations = Effect.fn("VcsCommitService.probeInstallations")(function* (
+			// A cache read that fails or no longer decodes is a miss: the probe answers instead.
+			const readProbeCache = (orgId: OrgId, sha: GitCommitSha) =>
+				edgeCache.rawGet<unknown>(PROBE_CACHE_BUCKET, `${orgId}:${sha}`).pipe(
+					Effect.map(Option.flatMap((value) => decodeProbeCacheEntry(value))),
+					Effect.orElseSucceed(() => Option.none<ProbeCacheEntry>()),
+				)
+
+			const writeProbeCache = (orgId: OrgId, sha: GitCommitSha, result: ProbeResult) =>
+				edgeCache
+					.rawPut(
+						PROBE_CACHE_BUCKET,
+						`${orgId}:${sha}`,
+						result._tag === "resolved"
+							? ({
+									_tag: "found",
+									repositoryId: result.hit.repository.id,
+									repoFullName: result.hit.repository.fullName,
+									provider: result.hit.repository.provider,
+									commit: result.hit.normalized,
+								} satisfies ProbeCacheEntry)
+							: ({ _tag: "missing" } satisfies ProbeCacheEntry),
+						result._tag === "resolved" ? PROBE_ANSWER_TTL_S : result.ttlSeconds,
+					)
+					.pipe(Effect.ignore)
+
+			// Persist best-effort: a write failure must not fail the read.
+			const persistBestEffort = (
 				orgId: OrgId,
 				sha: GitCommitSha,
-				installations: ReadonlyArray<VcsInstallation>,
-			) {
-				// `reposProbed` accumulates across the whole walk and is reported in both outcomes.
-				// Once `hitRef` holds the first repo that resolves, every later item is skipped, so
-				// no `fetchCommit` runs after a hit and the counter stops advancing.
-				const reposProbedRef = yield* Ref.make(0)
-				const hitRef = yield* Ref.make<CommitProbeHit | null>(null)
+				repository: VcsRepo,
+				commit: CommitUpsertInput,
+			) =>
+				asPersistence(repo.upsertCommits(repository, [commit])).pipe(
+					Effect.as(true),
+					Effect.catch((e) =>
+						Effect.logWarning("[VCS] Resolved commit but failed to persist it").pipe(
+							Effect.annotateLogs({
+								orgId,
+								"vcs.commit.sha": sha,
+								"vcs.commit.reason": "persist_failed",
+								error: e.message,
+							}),
+							Effect.as(false),
+						),
+					),
+				)
 
-				yield* Effect.forEach(installations, (installation) =>
+			// A commit found by a probe that ran after an earlier response, stored now.
+			const persistCachedHit = (
+				orgId: OrgId,
+				sha: GitCommitSha,
+				entry: Extract<ProbeCacheEntry, { readonly _tag: "found" }>,
+			) =>
+				asPersistence(repo.getRepositoryById(orgId, entry.repositoryId)).pipe(
+					Effect.flatMap(
+						Option.match({
+							onNone: () => Effect.succeed(false),
+							onSome: (repository) => persistBestEffort(orgId, sha, repository, entry.commit),
+						}),
+					),
+					Effect.orElseSucceed(() => false),
+				)
+
+			// The org's unarchived active repos, most recent stored commit first. None: nothing connected.
+			const loadProbeCandidates = Effect.fn("VcsCommitService.loadProbeCandidates")(function* (
+				orgId: OrgId,
+			) {
+				const allInstallations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
+				const installations = Arr.filter(allInstallations, (installation) =>
+					isInstallationProcessable(installation),
+				)
+				if (installations.length === 0) return Option.none<ReadonlyArray<ProbeCandidate>>()
+				const perInstallation = yield* Effect.forEach(installations, (installation) =>
 					Effect.gen(function* () {
-						if ((yield* Ref.get(hitRef)) !== null) return
 						const provider = yield* registry
 							.resolve(installation.provider)
 							.pipe(
@@ -206,63 +296,97 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 						const repos = yield* asPersistence(
 							repo.listRepositoriesByInstallation(installation.id, "active"),
 						)
-						yield* Effect.forEach(repos, (repository) =>
-							Effect.gen(function* () {
-								if ((yield* Ref.get(hitRef)) !== null) return
-								const reposProbed = yield* Ref.updateAndGet(
-									reposProbedRef,
-									(count) => count + 1,
-								)
-								const outcome = yield* Effect.result(
-									provider.fetchCommit(
-										installation,
-										{
-											externalRepoId: repository.externalRepoId,
-											owner: repository.owner,
-											name: repository.name,
-										},
-										sha,
-									),
-								)
-
-								if (Result.isFailure(outcome)) {
-									// Best-effort: skip repos that error; another may have the commit.
-									return
-								}
-								if (Option.isNone(outcome.success)) return
-
-								yield* Effect.annotateCurrentSpan({
-									"vcs.commit.repos_probed": reposProbed,
-									"vcs.commit.provider": installation.provider,
-									"vcs.commit.outcome": "resolved",
-									"vcs.repository.id": repository.id,
-								})
-								yield* Ref.set(hitRef, {
-									normalized: outcome.success.value,
-									repository,
-									reposProbed,
-								})
-							}),
+						return Arr.map(
+							Arr.filter(repos, (repository) => !repository.isArchived),
+							(repository): ProbeCandidate => ({ installation, provider, repository }),
 						)
 					}),
 				)
+				const now = yield* Clock.currentTimeMillis
+				const activity = yield* asPersistence(
+					repo.latestCommitAtByRepository(orgId, now - PROBE_ACTIVITY_WINDOW_MS),
+				)
+				const latestById = new Map(Arr.map(activity, (row) => [row.repositoryId, row.latestAt ?? 0]))
+				const byActivity = Order.mapInput(
+					Order.flip(Order.Number),
+					(candidate: ProbeCandidate) => latestById.get(candidate.repository.id) ?? 0,
+				)
+				return Option.some(Arr.sort(Arr.flatten(perInstallation), byActivity))
+			})
 
-				const hit = yield* Ref.get(hitRef)
-				if (hit !== null) {
-					return {
-						_tag: "resolved" as const,
-						normalized: hit.normalized,
-						repository: hit.repository,
-						reposProbed: hit.reposProbed,
-					}
-				}
+			// Asks up to PROBE_REPO_CAP repos, PROBE_CONCURRENCY at a time, within PROBE_DEADLINE.
+			// The first hit completes `hit`, which interrupts the walk: no new call starts after it.
+			const probeCandidates = Effect.fn("VcsCommitService.probeCandidates")(function* (
+				sha: GitCommitSha,
+				all: ReadonlyArray<ProbeCandidate>,
+			) {
+				const candidates = Arr.take(all, PROBE_REPO_CAP)
+				const hit = yield* Deferred.make<CommitProbeHit>()
+				const probedRef = yield* Ref.make(0)
+				const failedRef = yield* Ref.make(0)
 
-				const reposProbed = yield* Ref.get(reposProbedRef)
+				const probeOne = (candidate: ProbeCandidate) =>
+					Effect.gen(function* () {
+						if (yield* Deferred.isDone(hit)) return
+						yield* Ref.update(probedRef, (count) => count + 1)
+						const outcome = yield* Effect.result(
+							candidate.provider.fetchCommit(
+								candidate.installation,
+								{
+									externalRepoId: candidate.repository.externalRepoId,
+									owner: candidate.repository.owner,
+									name: candidate.repository.name,
+								},
+								sha,
+							),
+						)
+						// Best-effort: a repo that errors is skipped; another may have the commit.
+						if (Result.isFailure(outcome))
+							return yield* Ref.update(failedRef, (count) => count + 1)
+						if (Option.isSome(outcome.success)) {
+							yield* Deferred.succeed(hit, {
+								normalized: outcome.success.value,
+								repository: candidate.repository,
+							})
+						}
+					})
+
+				const finished = yield* Effect.raceFirst(
+					Effect.forEach(candidates, probeOne, { concurrency: PROBE_CONCURRENCY, discard: true }),
+					Effect.asVoid(Deferred.await(hit)),
+				).pipe(Effect.timeoutOption(PROBE_DEADLINE))
+
+				const reposProbed = yield* Ref.get(probedRef)
+				const failed = yield* Ref.get(failedRef)
+				const missing = (
+					outcome: "not_found" | "probe_budget" | "probe_errors",
+					ttlSeconds: number,
+				): ProbeResult => ({ _tag: "missing", outcome, reposProbed, ttlSeconds })
+
+				const result: ProbeResult = (yield* Deferred.isDone(hit))
+					? { _tag: "resolved", hit: yield* Deferred.await(hit), reposProbed }
+					: Option.isNone(finished)
+						? missing("probe_budget", PROBE_INCONCLUSIVE_TTL_S)
+						: failed > 0
+							? missing("probe_errors", PROBE_INCONCLUSIVE_TTL_S)
+							: // Past the cap a retry asks the same repos again, so that miss keeps the full TTL.
+								missing(
+									all.length > candidates.length ? "probe_budget" : "not_found",
+									PROBE_ANSWER_TTL_S,
+								)
+
 				yield* Effect.annotateCurrentSpan({
-					"vcs.commit.repos_probed": reposProbed,
-					"vcs.commit.outcome": "not_found",
+					"maple.vcs.repos_probed": reposProbed,
+					"maple.vcs.probe_candidates": all.length,
+					"maple.vcs.probe_failures": failed,
+					"maple.vcs.probe_outcome": result._tag === "resolved" ? "resolved" : result.outcome,
+					"maple.vcs.probe_budget": Option.isNone(finished)
+						? "deadline"
+						: all.length > candidates.length
+							? "repo_cap"
+							: "none",
 				})
-				return { _tag: "not_found" as const, reposProbed } as const
+				return result
 			})
 
 			const resolveCommitDetail = Effect.fn("VcsCommitService.resolveCommitDetail")(function* (
@@ -291,6 +415,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 				)
 				yield* Effect.annotateCurrentSpan({ "vcs.commit.sha": sha })
 
+				// Stored commits come first, so a commit stored after a cached miss always wins.
 				const storedOpt = yield* asPersistence(repo.findCommitBySha(orgId, sha))
 				if (Option.isSome(storedOpt)) {
 					const stored = storedOpt.value
@@ -308,29 +433,34 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					return detailFromCommit(stored, repoFullName)
 				}
 
-				const cacheKey = `${orgId}:${sha}`
-				const now = yield* Clock.currentTimeMillis
-				const cachedUntil = negativeCache.get(cacheKey)
-				if (cachedUntil !== undefined && cachedUntil > now) {
+				const cached = yield* readProbeCache(orgId, sha)
+				if (Option.isSome(cached)) {
+					const entry = cached.value
+					if (entry._tag === "missing") {
+						yield* Effect.annotateCurrentSpan({
+							"vcs.commit.outcome": "not_found",
+							"vcs.commit.reason": "negative_cache_hit",
+							"vcs.commit.source": "cache",
+						})
+						return yield* notFound(sha)
+					}
+					yield* persistCachedHit(orgId, sha, entry)
 					yield* Effect.annotateCurrentSpan({
-						"vcs.commit.outcome": "not_found",
-						"vcs.commit.reason": "negative_cache_hit",
+						"vcs.commit.outcome": "resolved",
+						"vcs.commit.reason": "cached_probe_hit",
 						"vcs.commit.source": "cache",
+						"vcs.repository.id": entry.repositoryId,
 					})
-					return yield* new VcsCommitNotFoundError({
-						message: "No connected repository contains this commit.",
+					return detailFromInput(
+						entry.commit,
+						{ provider: entry.provider, fullName: entry.repoFullName },
 						sha,
-					})
+					)
 				}
-				if (cachedUntil !== undefined) negativeCache.delete(cacheKey)
 
 				// Resolve on the fly. Only processable (active) installations count.
-				const allInstallations = yield* asPersistence(repo.listInstallationsByOrg(orgId))
-				const installations = Arr.filter(allInstallations, (installation) =>
-					isInstallationProcessable(installation),
-				)
-				yield* Effect.annotateCurrentSpan({ "vcs.commit.installations_probed": installations.length })
-				if (installations.length === 0) {
+				const candidates = yield* loadProbeCandidates(orgId)
+				if (Option.isNone(candidates)) {
 					yield* Effect.annotateCurrentSpan({
 						"vcs.commit.outcome": "rejected",
 						"vcs.commit.reason": "not_connected",
@@ -340,29 +470,16 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					})
 				}
 
-				const probe = yield* probeInstallations(orgId, sha, installations)
+				const probe = yield* probeCandidates(sha, candidates.value)
 				yield* Effect.annotateCurrentSpan({
 					"vcs.commit.source": "probe",
 					"vcs.commit.repos_probed": probe.reposProbed,
 				})
+				yield* writeProbeCache(orgId, sha, probe)
 
 				if (probe._tag === "resolved") {
-					// Persist best-effort — a write failure must not fail the read.
-					const { normalized, repository } = probe
-					const persisted = yield* asPersistence(repo.upsertCommits(repository, [normalized])).pipe(
-						Effect.as(true),
-						Effect.catch((e) =>
-							Effect.logWarning("[VCS] Resolved commit but failed to persist it").pipe(
-								Effect.annotateLogs({
-									orgId,
-									"vcs.commit.sha": sha,
-									"vcs.commit.reason": "persist_failed",
-									error: e.message,
-								}),
-								Effect.as(false),
-							),
-						),
-					)
+					const { normalized, repository } = probe.hit
+					const persisted = yield* persistBestEffort(orgId, sha, repository, normalized)
 					yield* Effect.annotateCurrentSpan({
 						"vcs.commit.outcome": "resolved",
 						"vcs.commit.reason": persisted ? "resolved_via_probe" : "persist_failed",
@@ -371,17 +488,11 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					return detailFromInput(normalized, repository, sha)
 				}
 
-				// No repo had it — remember that briefly. Trim first to stay bounded.
-				evictNegativeCache(negativeCache, now)
-				negativeCache.set(cacheKey, now + NEGATIVE_TTL_MS)
 				yield* Effect.annotateCurrentSpan({
 					"vcs.commit.outcome": "not_found",
-					"vcs.commit.reason": "not_found",
+					"vcs.commit.reason": probe.outcome,
 				})
-				return yield* new VcsCommitNotFoundError({
-					message: "No connected repository contains this commit.",
-					sha,
-				})
+				return yield* notFound(sha)
 			})
 
 			const resolveCommitDetails = Effect.fn("VcsCommitService.resolveCommitDetails")(function* (
@@ -414,23 +525,74 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					detailFromCommit(commit, repoNameById.get(commit.repositoryId) ?? ""),
 				)
 
-				// 2. Probe the misses, bounded. Each probe reuses the singular path so
-				//    negative caching and persistence behave identically.
+				// 2. Misses an earlier probe already answered, from the shared cache.
 				const storedShas = new Set(Arr.map(stored, (commit) => commit.sha))
-				const missing = Arr.filter(shas, (sha) => !storedShas.has(sha)).slice(0, BULK_PROBE_LIMIT)
-				yield* Effect.annotateCurrentSpan({
-					"vcs.commit.stored_hits": stored.length,
-					"vcs.commit.probed": missing.length,
-				})
-
-				const probed = yield* Effect.forEach(
+				const missing = Arr.take(
+					Arr.filter(shas, (sha) => !storedShas.has(sha)),
+					BULK_PROBE_LIMIT,
+				)
+				const cachedEntries = yield* Effect.forEach(
 					missing,
-					// A miss is the normal case for an unconnected repo — never fail the batch.
-					(sha) => resolveCommitDetail(orgId, sha).pipe(Effect.option),
+					(sha) => Effect.map(readProbeCache(orgId, sha), (entry) => [sha, entry] as const),
 					{ concurrency: BULK_PROBE_CONCURRENCY },
 				)
+				const cachedHits = yield* Effect.forEach(cachedEntries, ([sha, entry]) =>
+					Option.isSome(entry) && entry.value._tag === "found"
+						? Effect.as(
+								persistCachedHit(orgId, sha, entry.value),
+								Option.some(
+									detailFromInput(
+										entry.value.commit,
+										{
+											provider: entry.value.provider,
+											fullName: entry.value.repoFullName,
+										},
+										sha,
+									),
+								),
+							)
+						: Effect.succeed(Option.none<VcsCommitDetail>()),
+				)
+				const unanswered = Arr.filterMap(cachedEntries, ([sha, entry]) =>
+					Option.isNone(entry) ? Result.succeed(sha) : Result.failVoid,
+				)
+				yield* Effect.annotateCurrentSpan({
+					"vcs.commit.stored_hits": stored.length,
+					"vcs.commit.cached": cachedEntries.length - unanswered.length,
+					"vcs.commit.probed": unanswered.length,
+				})
+				const answered = [...details, ...Arr.getSomes(cachedHits)]
+				if (unanswered.length === 0) return answered
 
-				return [...details, ...Arr.getSomes(probed)]
+				// 3. Probe the rest. With a response to defer behind (the API Worker), the probes run
+				//    after it and land in the shared cache. Elsewhere they run inline, as before.
+				const defer = yield* AfterResponse
+				if (defer === undefined) {
+					const probed = yield* Effect.forEach(
+						unanswered,
+						// A miss is the normal case for an unconnected repo: never fail the batch.
+						(sha) => resolveCommitDetail(orgId, sha).pipe(Effect.option),
+						{ concurrency: BULK_PROBE_CONCURRENCY },
+					)
+					return [...answered, ...Arr.getSomes(probed)]
+				}
+				// Repo listing reads Postgres, so it runs now; deferred work may not touch the database.
+				const candidates = yield* loadProbeCandidates(orgId).pipe(
+					Effect.orElseSucceed(() => Option.none<ReadonlyArray<ProbeCandidate>>()),
+				)
+				if (Option.isSome(candidates)) {
+					yield* runAfterResponse(
+						Effect.forEach(
+							unanswered,
+							(sha) =>
+								probeCandidates(sha, candidates.value).pipe(
+									Effect.flatMap((result) => writeProbeCache(orgId, sha, result)),
+								),
+							{ concurrency: BULK_PROBE_CONCURRENCY, discard: true },
+						).pipe(Effect.withSpan("VcsCommitService.probeAfterResponse")),
+					)
+				}
+				return answered
 			})
 
 			const resolveCommitRanges = Effect.fn("VcsCommitService.resolveCommitRanges")(function* (

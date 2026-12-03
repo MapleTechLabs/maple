@@ -7,7 +7,7 @@ import {
 	VcsCommitShaInvalidError,
 } from "@maple/domain/http"
 import { Effect, Layer, Schema, Array as Arr, String as Str, Option, Order } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, type TestDb, testEdgeCache } from "@maple/backend/testing/test-pglite"
 import { GithubAppClient } from "@maple/backend/services/integrations/vcs/vendor/github/GithubAppClient"
 import type { HttpClient } from "effect/http"
 import { GithubProvider } from "@maple/backend/services/integrations/vcs/vendor/github/GithubProvider"
@@ -79,7 +79,7 @@ const commitLayer = (testDb: TestDb, http: Layer.Layer<HttpClient.HttpClient>) =
 	)
 	const registry = Layer.effect(VcsProviderRegistry, VcsProviderRegistry.make).pipe(Layer.provide(provider))
 	const service = Layer.effect(VcsCommitService, VcsCommitService.make).pipe(
-		Layer.provide(Layer.mergeAll(data, registry)),
+		Layer.provide(Layer.mergeAll(data, registry, testEdgeCache(testDb))),
 	)
 	return Layer.mergeAll(service, data)
 }
