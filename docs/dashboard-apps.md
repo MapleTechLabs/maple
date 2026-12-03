@@ -24,8 +24,8 @@ redirects away from the routes it does not serve.
   sending away.
 - `enabledFeatures` turns rollout features on in this dashboard for every org: its pages, sidebar
   and gates. It is client side only. The API still checks each org's own access, so a feature the
-  API gates needs the org to qualify there too (for the security pages, a plan carrying the
-  `security_product` feature).
+  API gates needs the org to qualify there too (for the security pages, the org's `securityPosture`
+  rollout, or a plan carrying the `security_product` feature where the API grants access by plan).
 
 Keep the app's own module to plain data and leaf imports (routes, icons, `effect`): the shell and
 `platform/clerk.ts` import it while they load, so importing them back from it is a cycle.
