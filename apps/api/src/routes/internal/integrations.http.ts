@@ -1108,7 +1108,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							Arr.map(Str.split(",")(query.shas), (sha) => Str.trim(sha)),
 							(sha) => sha.length > 0,
 						).slice(0, VCS_COMMIT_DETAILS_MAX_SHAS)
-						const details = yield* vcsCommits.resolveCommitDetails(tenant.orgId, shas)
+						// Unknown SHAs are probed after the response into the shared cache, for a later request.
+						const details = yield* vcsCommits.resolveCommitDetails(tenant.orgId, shas, {
+							probe: "deferred",
+						})
 						return new VcsCommitDetailsResponse({
 							commits: Arr.map(details, (detail) => new VcsCommitDetailResponse(detail)),
 						})

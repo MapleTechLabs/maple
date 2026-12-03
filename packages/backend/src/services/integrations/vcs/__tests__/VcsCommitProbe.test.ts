@@ -1,5 +1,6 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AfterResponse } from "@maple/backend/platform/after-response"
+import { EdgeCacheService } from "@maple/cache"
 import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs/VcsProviderClient"
 import { VcsCommitService } from "@maple/backend/services/integrations/vcs/VcsCommitService"
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
@@ -212,7 +213,7 @@ describe("VcsCommitService probe", () => {
 					Effect.flatMap((fiber) => Ref.update(deferred, (all) => [...all, fiber])),
 				)
 			const resolveAll = VcsCommitService.use((svc) =>
-				svc.resolveCommitDetails(ORG, [STORED, UNKNOWN]),
+				svc.resolveCommitDetails(ORG, [STORED, UNKNOWN], { probe: "deferred" }),
 			).pipe(
 				Effect.provide(isolate(testDb, fetchCommit)),
 				Effect.provideService(AfterResponse, afterResponse),
@@ -232,6 +233,63 @@ describe("VcsCommitService probe", () => {
 			const fetched = expectSome(Arr.findFirst(second, (detail) => detail.sha === UNKNOWN))
 			assert.strictEqual(fetched.repoFullName, "octo/r02")
 			assert.ok(Option.isSome(yield* repo.findCommitBySha(ORG, decodeGitCommitSha(UNKNOWN))))
+		}).pipe(Effect.provide(storage(testDb)))
+	})
+
+	it.effect("the bulk read probes inline by default, even where a response could be deferred", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const repo = yield* VcsRepository
+			yield* seedRepos(repo, ORG, 3)
+			const calls = yield* Ref.make<ReadonlyArray<string>>([])
+			const fetchCommit = recordingProvider(calls, (name) => Effect.succeed(name === "r02"))
+			const deferredCount = yield* Ref.make(0)
+			const afterResponse = (_work: Effect.Effect<void>) => Ref.update(deferredCount, (n) => n + 1)
+
+			const details = yield* VcsCommitService.use((svc) =>
+				svc.resolveCommitDetails(ORG, [UNKNOWN]),
+			).pipe(
+				Effect.provide(isolate(testDb, fetchCommit)),
+				Effect.provideService(AfterResponse, afterResponse),
+			)
+			const fetched = expectSome(Arr.findFirst(details, (detail) => detail.sha === UNKNOWN))
+			assert.strictEqual(fetched.repoFullName, "octo/r02")
+			assert.strictEqual(yield* Ref.get(deferredCount), 0)
+		}).pipe(Effect.provide(storage(testDb)))
+	})
+
+	it.effect("the bulk read answers every cached miss, beyond the probe cap", () => {
+		const testDb = createTestDb(trackedDbs)
+		const SHAS = Arr.makeBy(12, (index) => Str.repeat(40)(index.toString(16)))
+		return Effect.gen(function* () {
+			const repo = yield* VcsRepository
+			yield* seedRepos(repo, ORG, 1)
+			const r00 = expectSome(yield* repo.resolveRepository(ORG, "github", "1000"))
+			// Answers another isolate's probes left in the shared cache.
+			yield* EdgeCacheService.use((edgeCache) =>
+				Effect.forEach(SHAS, (sha) =>
+					edgeCache.rawPut(
+						"vcs-commit-probe",
+						`${ORG}:${sha}`,
+						{
+							_tag: "found",
+							repositoryId: r00.id,
+							repoFullName: r00.fullName,
+							provider: "github",
+							commit: commitInput(sha, 9000),
+						},
+						60,
+					),
+				),
+			).pipe(Effect.provide(testEdgeCache(testDb)))
+			const calls = yield* Ref.make<ReadonlyArray<string>>([])
+			const fetchCommit = recordingProvider(calls, () => Effect.succeed(false))
+
+			const details = yield* VcsCommitService.use((svc) => svc.resolveCommitDetails(ORG, SHAS)).pipe(
+				Effect.provide(isolate(testDb, fetchCommit)),
+			)
+			assert.strictEqual(details.length, 12)
+			assert.strictEqual((yield* Ref.get(calls)).length, 0)
 		}).pipe(Effect.provide(storage(testDb)))
 	})
 })

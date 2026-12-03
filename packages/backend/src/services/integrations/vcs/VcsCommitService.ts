@@ -102,12 +102,13 @@ export interface VcsCommitServiceApi {
 	/**
 	 * Resolve many SHAs at once for list views (the services table renders one
 	 * deploy row per service/environment). Stored and cached SHAs come back now;
-	 * the rest are probed after the response, so a later request finds them.
-	 * Unresolved SHAs are omitted rather than failing the batch.
+	 * the rest are probed inline, or with `probe: "deferred"` after the response so a
+	 * later request finds them. Unresolved SHAs are omitted rather than failing the batch.
 	 */
 	readonly resolveCommitDetails: (
 		orgId: OrgId,
 		shas: ReadonlyArray<string>,
+		opts?: { readonly probe?: "inline" | "deferred" },
 	) => Effect.Effect<ReadonlyArray<VcsCommitDetail>, IntegrationsPersistenceError>
 	/**
 	 * The commits between two deploys, from stored commits only: both ends must be
@@ -135,9 +136,11 @@ export interface VcsCommitRangeDetail {
 /** Rows read per repo for one batch of ranges; a week of busy deploys fits well inside. */
 const RANGE_WINDOW_LIMIT = 1000
 
-/** How many unknown SHAs one bulk request probes, after its response. */
+/** How many unknown SHAs one bulk request probes. */
 const BULK_PROBE_LIMIT = 8
 const BULK_PROBE_CONCURRENCY = 4
+// A timed-out read is a miss that costs up to 40 provider calls, so wait longer than the 40 ms default.
+const PROBE_CACHE_READ_TIMEOUT_MS = 250
 
 // Storage / decode errors all carry a `message`; collapse them to the
 // persistence error the HTTP layer speaks.
@@ -216,10 +219,16 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 
 			// A cache read that fails or no longer decodes is a miss: the probe answers instead.
 			const readProbeCache = (orgId: OrgId, sha: GitCommitSha) =>
-				edgeCache.rawGet<unknown>(PROBE_CACHE_BUCKET, `${orgId}:${sha}`).pipe(
-					Effect.map(Option.flatMap((value) => decodeProbeCacheEntry(value))),
-					Effect.orElseSucceed(() => Option.none<ProbeCacheEntry>()),
-				)
+				edgeCache
+					.rawGetDetailed<unknown>(PROBE_CACHE_BUCKET, `${orgId}:${sha}`, {
+						readTimeoutMs: PROBE_CACHE_READ_TIMEOUT_MS,
+					})
+					.pipe(
+						Effect.map((read) =>
+							Option.flatMap(read.value, (value) => decodeProbeCacheEntry(value)),
+						),
+						Effect.orElseSucceed(() => Option.none<ProbeCacheEntry>()),
+					)
 
 			const writeProbeCache = (orgId: OrgId, sha: GitCommitSha, result: ProbeResult) =>
 				edgeCache
@@ -498,6 +507,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 			const resolveCommitDetails = Effect.fn("VcsCommitService.resolveCommitDetails")(function* (
 				orgId: OrgId,
 				rawShas: ReadonlyArray<string>,
+				opts?: { readonly probe?: "inline" | "deferred" },
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId, "vcs.commit.requested": rawShas.length })
 
@@ -527,10 +537,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 
 				// 2. Misses an earlier probe already answered, from the shared cache.
 				const storedShas = new Set(Arr.map(stored, (commit) => commit.sha))
-				const missing = Arr.take(
-					Arr.filter(shas, (sha) => !storedShas.has(sha)),
-					BULK_PROBE_LIMIT,
-				)
+				const missing = Arr.filter(shas, (sha) => !storedShas.has(sha))
 				const cachedEntries = yield* Effect.forEach(
 					missing,
 					(sha) => Effect.map(readProbeCache(orgId, sha), (entry) => [sha, entry] as const),
@@ -556,20 +563,21 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 				const unanswered = Arr.filterMap(cachedEntries, ([sha, entry]) =>
 					Option.isNone(entry) ? Result.succeed(sha) : Result.failVoid,
 				)
+				const toProbe = Arr.take(unanswered, BULK_PROBE_LIMIT)
 				yield* Effect.annotateCurrentSpan({
 					"vcs.commit.stored_hits": stored.length,
 					"vcs.commit.cached": cachedEntries.length - unanswered.length,
-					"vcs.commit.probed": unanswered.length,
+					"vcs.commit.probed": toProbe.length,
 				})
 				const answered = [...details, ...Arr.getSomes(cachedHits)]
-				if (unanswered.length === 0) return answered
+				if (toProbe.length === 0) return answered
 
-				// 3. Probe the rest. With a response to defer behind (the API Worker), the probes run
-				//    after it and land in the shared cache. Elsewhere they run inline, as before.
+				// 3. Probe the rest. A deferring caller with a response to wait behind (the
+				//    dashboard route) probes after it into the shared cache; others need the answer now.
 				const defer = yield* AfterResponse
-				if (defer === undefined) {
+				if (opts?.probe !== "deferred" || defer === undefined) {
 					const probed = yield* Effect.forEach(
-						unanswered,
+						toProbe,
 						// A miss is the normal case for an unconnected repo: never fail the batch.
 						(sha) => resolveCommitDetail(orgId, sha).pipe(Effect.option),
 						{ concurrency: BULK_PROBE_CONCURRENCY },
@@ -583,7 +591,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 				if (Option.isSome(candidates)) {
 					yield* runAfterResponse(
 						Effect.forEach(
-							unanswered,
+							toProbe,
 							(sha) =>
 								probeCandidates(sha, candidates.value).pipe(
 									Effect.flatMap((result) => writeProbeCache(orgId, sha, result)),
