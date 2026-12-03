@@ -89,6 +89,7 @@ describe("makeErrorFilter", () => {
 			),
 		).toBe(false)
 		expect(check(errorWith("Can't find variable: firefox", undefined, "ReferenceError"))).toBe(true)
+		expect(check(errorWith("Failed to initialize __firefox__ integration"))).toBe(true)
 	})
 
 	it("keeps them when the default filters are turned off", () => {

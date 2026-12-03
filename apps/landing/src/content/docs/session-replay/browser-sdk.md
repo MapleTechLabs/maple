@@ -248,7 +248,7 @@ MapleBrowser.init({
 })
 ```
 
-Errors thrown by browser extensions or by scripts the browser injects (such as Firefox for iOS), and the harmless `ResizeObserver loop` notices, are dropped by default. Set `errors.defaultFilters: false` to keep them.
+Errors thrown by browser extensions, the harmless `ResizeObserver loop` notices, and the errors Firefox for iOS's injected scripts raise when its `__firefox__` global is missing (`Can't find variable: __firefox__`, `evaluating 'window.__firefox__.…'`) are dropped by default. Other errors from scripts a browser injects are still recorded. Set `errors.defaultFilters: false` to keep them.
 
 ### Failed HTTP requests
 
