@@ -29,6 +29,7 @@ import {
 import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
 import type { NativePageContext } from "../context"
 import type { RootModel } from "./model"
+import { APP } from "@/app"
 
 /**
  * A lab boots the root on one page with fixture data (`nativeShellLab`): signed in to its org, its
@@ -284,6 +285,7 @@ export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 	return model.session._tag === "SignedOut"
 		? base
 		: base.pipe(
+				Option.orElse(() => APP.redirect(model.route)),
 				Option.orElse(() => Option.flatMap(planGateOf(model), (gate) => gate.redirect)),
 				Option.orElse(() => flagRedirectOf(model)),
 				Option.orElse(() => roleRedirectOf(model)),

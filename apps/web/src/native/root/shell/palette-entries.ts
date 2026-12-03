@@ -7,7 +7,8 @@ import { AppRoute, hrefOf } from "../../../route"
 import type { IconName } from "@maple/views/ui/icon.helpers"
 import type { PinnedDashboardRow } from "./dashboards-shape"
 import type { Theme } from "./storage"
-import { type NavAudience, type NavGroup, navGroups } from "./nav"
+import { APP } from "@/app"
+import type { NavAudience, NavGroup } from "./nav"
 
 // The palette's entries.
 
@@ -95,7 +96,7 @@ const navRowsOf = (groups: ReadonlyArray<NavGroup>) =>
 /** What a narrower audience's sidebar calls each of its pages (an analyst's `/alerts` is "Incidents"), plus their account. */
 const titlesFor = (audience: Exclude<NavAudience, "operator">): ReadonlyMap<string, string> =>
 	new Map([
-		...Arr.map(navRowsOf(navGroups(EVERY_FLAG, audience)), (row) => [row.href, row.title] as const),
+		...Arr.map(navRowsOf(APP.nav(EVERY_FLAG, audience)), (row) => [row.href, row.title] as const),
 		["/account", "Account"] as const,
 	])
 
@@ -127,7 +128,7 @@ export const entriesFor = (
 
 /** Every section, its children and their views, deduplicated by title and href. */
 const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
-	const rows = navRowsOf(navGroups(EVERY_FLAG))
+	const rows = navRowsOf(APP.nav(EVERY_FLAG, "operator"))
 	// One row per page, titled by its most specific row ("Traces", not its "Explore" parent);
 	// every title that opens the same page stays searchable as a keyword.
 	const unique = Arr.reverse(Arr.dedupeWith(Arr.reverse(rows), (a, b) => a.href === b.href))

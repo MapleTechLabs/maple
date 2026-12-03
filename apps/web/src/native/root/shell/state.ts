@@ -20,7 +20,8 @@ import {
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../../platform/clerk"
 import { PinnedDashboardRow } from "./dashboards-shape"
-import { type NavAudience, type NavGroup, navGroups, NavSurface } from "./nav"
+import { APP } from "@/app"
+import { type NavAudience, type NavGroup, NavSurface } from "./nav"
 import { OnCallSnapshot } from "./oncall"
 import { Platform } from "./shortcuts"
 import { Menu } from "../../shell/menu"
@@ -235,5 +236,5 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "security:manage")))
-	return navGroups({ security: canReadSecurity }, shellAudience(clerk))
+	return APP.nav({ security: canReadSecurity }, shellAudience(clerk))
 }
