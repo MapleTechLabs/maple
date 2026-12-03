@@ -35,8 +35,7 @@ export type ServiceMapViewOptions<M, R = never> = Readonly<{
 
 // `h.lazy` adapters: the first argument names the layer, so the four never share a cache key.
 const edgesLayer = <M>(h: Html.H<M>, _key: "edges", ...args: LayerArgs) => MapEdgesLayer(h, ...args)
-const particleLayer = <M>(h: Html.H<M>, _key: "particles", ...args: LayerArgs) =>
-	MapParticleLayer(h, ...args)
+const particleLayer = <M>(h: Html.H<M>, _key: "particles", ...args: LayerArgs) => MapParticleLayer(h, ...args)
 const nodesLayer = <M>(
 	h: Html.H<M>,
 	_key: "nodes",
@@ -103,7 +102,17 @@ const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 		toMessage: toCanvas,
 		edges: [h.lazy(edgesLayer, "edges", graph, positions, measured)],
 		nodes: [
-			h.lazy(nodesLayer, "nodes", graph, positions, measured, selectedId, colorMode, toMessage, draggingId),
+			h.lazy(
+				nodesLayer,
+				"nodes",
+				graph,
+				positions,
+				measured,
+				selectedId,
+				colorMode,
+				toMessage,
+				draggingId,
+			),
 		],
 		onPaneClick: toMessage(Message.ClickedPane()),
 		panels: [

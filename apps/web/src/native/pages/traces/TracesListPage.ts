@@ -126,7 +126,7 @@ import {
 	withSpanSearch,
 } from "./list-edits"
 import { TraceView as TraceViewName } from "./trace-route"
-import { ExclusionsHint, LoadedTable, LoadingTable, VirtualRow } from "./traces-table"
+import { ExclusionsHint, LoadedTable, type LoadedTableEvents, LoadingTable, VirtualRow } from "./traces-table"
 import { TraceViewComponent, TraceViewEvents } from "./TraceView"
 
 export const TracesListProps = nativePageProps({ search: TracesSearch })
@@ -655,6 +655,18 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 	)
 }
 
+/** The table's messages, one object for every render so the lazy rows keep matching. */
+const TABLE_MESSAGES: LoadedTableEvents<TracesListMessage> = {
+	onSort: (key) => TracesListMessage.ClickedSort({ key }),
+	onPeekRow: (index) => TracesListMessage.ClickedPeekRow({ index }),
+	onOpenRow: (index) => TracesListMessage.PressedOpenRow({ index }),
+	onRetryNextPage: TracesListMessage.ClickedRetryNextPage(),
+	onShowNoise: TracesListMessage.ClickedShowNoise(),
+	onWindow: ({ rows: virtualRows, totalSize }) =>
+		TracesListMessage.ChangedVirtualWindow({ rows: virtualRows, totalSize }),
+	onPeekClick: (index) => TracesListMessage.ClickedPeekRow({ index }),
+}
+
 const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
 	AsyncResult.matchWithError(queries.list, {
 		// A workspace that never sent traces gets its setup state without waiting on the list.
@@ -694,16 +706,7 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 					hasMore: hasNextPageOf(list),
 					hiddenCount: hiddenCountOf(list),
 				},
-				{
-					onSort: (key) => TracesListMessage.ClickedSort({ key }),
-					onPeekRow: (index) => TracesListMessage.ClickedPeekRow({ index }),
-					onOpenRow: (index) => TracesListMessage.PressedOpenRow({ index }),
-					onRetryNextPage: TracesListMessage.ClickedRetryNextPage(),
-					onShowNoise: TracesListMessage.ClickedShowNoise(),
-					onWindow: ({ rows: virtualRows, totalSize }) =>
-						TracesListMessage.ChangedVirtualWindow({ rows: virtualRows, totalSize }),
-					onPeekClick: (index) => TracesListMessage.ClickedPeekRow({ index }),
-				},
+				TABLE_MESSAGES,
 			)
 		},
 	})

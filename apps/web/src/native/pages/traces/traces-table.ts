@@ -173,7 +173,7 @@ const RootSpanCell = <M>(
 	index: number,
 	timeZone: string,
 	nowMs: number,
-	search: Search,
+	href: string,
 ) => {
 	const epochMs = parseWarehouseDateTime(row.startTime)
 	const stamp = formatTimestampInTimezone(epochMs, { timeZone })
@@ -181,7 +181,7 @@ const RootSpanCell = <M>(
 	return TableCell(h, CELL).children(
 		VStack(h, { shrink: true }).children(
 			// A plain click peeks (`TrackPeekClicks`); modified, middle and right clicks follow the link.
-			RowLink(h, { href: traceHref(search, row), label: `Open trace ${row.traceId}` }).attrs({
+			RowLink(h, { href, label: `Open trace ${row.traceId}` }).attrs({
 				"data-peek-index": String(index),
 				tabindex: "-1",
 			}),
@@ -210,42 +210,48 @@ const RootSpanCell = <M>(
 	)
 }
 
-export type RowState = Readonly<{ search: Search; isFocused: boolean; isActive: boolean; isMobile: boolean }>
-
-/** One trace row; keyed by index so a scrolled-in row is a new node the virtualizer measures. */
+/**
+ * One trace row; keyed by index so a scrolled-in row is a new node the virtualizer measures. Its
+ * arguments are plain values so the table can `h.lazy` it: a scroll step builds only the rows it
+ * brings in, not every row in the window.
+ */
 export const TraceRowView = <M>(
 	h: Html.H<M>,
 	row: TraceRow,
 	index: number,
 	timeZone: string,
 	nowMs: number,
-	state: RowState,
+	search: Search,
+	isFocused: boolean,
+	isActive: boolean,
+	isMobile: boolean,
 	messages: Pick<TableMessages<M>, "onPeekRow" | "onOpenRow">,
-) =>
-	TableRow(
+) => {
+	const href = traceHref(search, row)
+	return TableRow(
 		h,
 		cn(
-			state.isActive && "bg-surface-strong",
+			isActive && "bg-surface-strong",
 			"hover:bg-surface-sunken active:bg-surface-sunken cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
 		),
 	)
 		.key(`row-${index}`)
-		.attrs({ ...rowFocusAttributes(state.isFocused), "data-index": String(index), tabindex: "0" })
+		.attrs({ ...rowFocusAttributes(isFocused), "data-index": String(index), tabindex: "0" })
 		.on(
 			"keydown",
 			({ key }) =>
 				key === "Enter" || key === " "
-					? state.isMobile
+					? isMobile
 						? messages.onOpenRow(index)
 						: messages.onPeekRow(index)
 					: undefined,
 			{ preventDefault: true },
 		)
 		.children(
-			LaneTableCell(h, state.isActive, CELL).children(
-				RowIdLink(h, traceHref(state.search, row)).children(shortId(row.traceId, "trace")),
+			LaneTableCell(h, isActive, CELL).children(
+				RowIdLink(h, href).children(shortId(row.traceId, "trace")),
 			),
-			RootSpanCell(h, row, index, timeZone, nowMs, state.search),
+			RootSpanCell(h, row, index, timeZone, nowMs, href),
 			TableCell(h, cn(CELL, "hidden @min-[680px]/page:table-cell")).children(
 				ServicePills(h, row.services) ?? "",
 			),
@@ -261,6 +267,7 @@ export const TraceRowView = <M>(
 				TraceStatusBadge(h, { hasError: row.hasError, httpStatusCode: row.httpStatusCode }),
 			),
 		)
+}
 
 /** The hidden-noise tally after the footer count, with the way back. */
 const NoiseNote = <M>(h: Html.H<M>, hidden: number, onShow: M) =>
@@ -462,18 +469,16 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 								return row === undefined
 									? []
 									: [
-											TraceRowView(
-												h,
+											h.lazy(
+												TraceRowView,
 												row,
 												item.index,
 												input.timeZone,
 												input.nowMs,
-												{
-													search: input.search,
-													isFocused: input.focusedIndex === item.index,
-													isActive: input.activeIndex === item.index,
-													isMobile: input.isMobile,
-												},
+												input.search,
+												input.focusedIndex === item.index,
+												input.activeIndex === item.index,
+												input.isMobile,
 												messages,
 											),
 										]

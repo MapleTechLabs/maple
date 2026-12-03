@@ -178,14 +178,30 @@ export const peekSearchFor = (
 	peekSpan: row.isRootSpan ? undefined : row.spanId,
 })
 
-/** A trace page link that keeps the list's search. */
-export const traceHrefFrom = (search: Search, traceId: string, t: string | undefined, spanId: string | undefined) => {
+/** The list's query string without the peek, printed once per search: every row's link carries it. */
+const listQueries = new WeakMap<Search, string>()
+
+const listQueryOf = (search: Search): string => {
+	const known = listQueries.get(search)
+	if (known !== undefined) return known
 	const list = hrefOf(AppRoute.Traces({ search: withoutPeek(search) }))
-	const page = hrefOf(AppRoute.Trace({ traceId, search: { t, spanId } }))
-	const listQuery = Option.match(Str.indexOf("?")(list), {
+	const query = Option.match(Str.indexOf("?")(list), {
 		onNone: () => "",
 		onSome: (question) => Str.slice(question + 1)(list),
 	})
+	listQueries.set(search, query)
+	return query
+}
+
+/** A trace page link that keeps the list's search. */
+export const traceHrefFrom = (
+	search: Search,
+	traceId: string,
+	t: string | undefined,
+	spanId: string | undefined,
+) => {
+	const page = hrefOf(AppRoute.Trace({ traceId, search: { t, spanId } }))
+	const listQuery = listQueryOf(search)
 	const [path, pageQuery = ""] = Str.split("?")(page)
 	const query = Arr.join(
 		Arr.filter([listQuery, pageQuery], (part) => part !== ""),
