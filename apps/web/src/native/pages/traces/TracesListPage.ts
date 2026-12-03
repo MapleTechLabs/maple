@@ -679,7 +679,8 @@ const shownNowOf = (queries: Queries): number => {
 	// The rows, not the list: a kept list is a new value while its next page reads as loading.
 	const known = answeredAt.get(list.value.items)
 	if (known !== undefined) return known
-	if (list.waiting) return now
+	// Remember a time only once the window has one: an unresolved window must not pin rows to 0.
+	if (list.waiting || !AsyncResult.isSuccess(queries.window)) return now
 	answeredAt.set(list.value.items, now)
 	return now
 }
