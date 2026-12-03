@@ -11,7 +11,8 @@ import {
 import { OrgId, UserId } from "@maple/primitives"
 import { Array as Arr, Effect, Fiber, Layer, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { ProductId } from "@maple/domain/product"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import {
 	type LinearIssue,
@@ -65,7 +66,13 @@ interface Linear {
 	readonly answer: Ref.Ref<"issue" | "hidden" | "hang">
 }
 
-const makeHarness = (options: { readonly notConnected?: boolean; readonly teamWriteFails?: boolean } = {}) =>
+const makeHarness = (
+	options: {
+		readonly notConnected?: boolean
+		readonly teamWriteFails?: boolean
+		readonly orgProduct?: Layer.Layer<OrgProductService>
+	} = {},
+) =>
 	Effect.gen(function* () {
 		const linear: Linear = {
 			drafts: yield* Ref.make<ReadonlyArray<LinearIssueDraft>>([]),
@@ -136,7 +143,7 @@ const makeHarness = (options: { readonly notConnected?: boolean; readonly teamWr
 						{ id: "team_2", key: "ENG", name: "Engineering" },
 					]),
 			}),
-			Layer.mock(Env)({ MAPLE_APP_BASE_URL: "https://app.maple.test" }),
+			options.orgProduct ?? OrgProductService.fixed(),
 		)
 		const layer = Layer.merge(
 			Layer.effect(SecurityFindingTicketService, SecurityFindingTicketService.make).pipe(
@@ -194,6 +201,32 @@ describe("SecurityFindingTicketService", () => {
 					Arr.map(status.teams, (team) => team.key),
 					["SEC", "ENG"],
 				)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("a product's org issue names the product and links to its app", () =>
+		Effect.gen(function* () {
+			const { linear, layer } = yield* makeHarness({
+				orgProduct: OrgProductService.fixed({
+					productId: Schema.decodeSync(ProductId)("acme"),
+					name: "Acme",
+					baseUrl: "https://app.acme.test",
+					fromName: "Acme",
+				}),
+			})
+			yield* Effect.gen(function* () {
+				const tickets = yield* SecurityFindingTicketService
+				yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				const [draft] = yield* Ref.get(linear.drafts)
+				const description = draft?.description ?? ""
+				assert.include(description, "security finding from Acme.")
+				assert.include(
+					description,
+					"[Open in Acme](https://app.acme.test/security/findings?source=cloud&status=all&q=conn%3Aus-east-1%3Aguardduty%3Af-1)",
+				)
+				assert.notInclude(description, "Maple")
+				assert.strictEqual(draft?.link?.title, "Acme security finding")
 			}).pipe(Effect.provide(layer))
 		}),
 	)

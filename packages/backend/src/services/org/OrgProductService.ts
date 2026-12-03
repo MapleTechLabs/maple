@@ -20,6 +20,7 @@ import { Cache, Duration, Effect, Exit, Layer, Option, Context, String as Str } 
 import { clerkApiFor } from "@maple/auth"
 import { Env } from "@maple/backend/platform/Env"
 import { type AppOriginsConfig, appBaseUrlOf } from "@maple/backend/platform/app-origins"
+import type { EmailBrand } from "@maple/email/brand"
 
 /** A product is set once, at creation, so an answer is reused for a while. */
 const PRODUCT_TTL = Duration.minutes(10)
@@ -69,9 +70,14 @@ export const linksOf = (config: AppOriginsConfig, productId: ProductId): OrgLink
 		}),
 	})
 
-const makeWith = (readMetadata: MetadataReader) =>
+/** What an org's emails are branded as: its product's name and mark. */
+export const emailBrandOf = (links: Pick<OrgLinks, "name" | "emailMarkUrl">): EmailBrand => ({
+	name: links.name,
+	markSrc: links.emailMarkUrl,
+})
+
+const makeWith = (readMetadata: MetadataReader, env: AppOriginsConfig) =>
 	Effect.gen(function* () {
-		const env = yield* Env
 		const products = yield* Cache.makeWith(
 			(orgId: OrgId) =>
 				readMetadata(orgId).pipe(
@@ -130,15 +136,16 @@ export class OrgProductService extends Context.Service<OrgProductService, OrgPro
 							),
 						)
 			}
-			return yield* makeWith(readMetadata)
+			return yield* makeWith(readMetadata, env)
 		}),
 	},
 ) {
 	/** `Env` comes from the app root. */
 	static readonly layer = Layer.effect(this, this.make)
 
-	/** The real service over a given metadata read, for tests. `Env` from the caller. */
-	static readonly withReader = (readMetadata: MetadataReader) => Layer.effect(this, makeWith(readMetadata))
+	/** The real service over a given metadata read and dashboards, for tests. */
+	static readonly withReader = (readMetadata: MetadataReader, config: AppOriginsConfig) =>
+		Layer.effect(this, makeWith(readMetadata, config))
 
 	/** Every org on fixed links, for tests. Maple's on `https://app.maple.test` by default. */
 	static readonly fixed = (links: Partial<OrgLinks> = {}) =>

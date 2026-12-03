@@ -1,9 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
 import { OrgId } from "@maple/primitives"
 import { ProductId, type Products } from "@maple/domain/product"
-import { Duration, Effect, Fiber, Layer, Logger, Option, References, Schema } from "effect"
+import { Duration, Effect, Fiber, Logger, Option, References, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Env } from "@maple/backend/platform/Env"
 import { PRODUCT_READ_TIMEOUT, OrgProductService } from "./OrgProductService"
 
 const org = Schema.decodeSync(OrgId)("org_a")
@@ -22,19 +21,13 @@ const ACME: Products = [
 /** The service over a stubbed Clerk metadata read, counting the reads. */
 const withReader = (read: Effect.Effect<Option.Option<unknown>>, products: Products = ACME) => {
 	const reads = { count: 0 }
-	const layer = OrgProductService.withReader(() =>
-		Effect.suspend(() => {
-			reads.count++
-			return read
-		}),
-	).pipe(
-		Layer.provide(
-			Layer.mock(Env)({
-				MAPLE_AUTH_MODE: "clerk",
-				MAPLE_APP_BASE_URL: "https://app.maple.test/",
-				products,
+	const layer = OrgProductService.withReader(
+		() =>
+			Effect.suspend(() => {
+				reads.count++
+				return read
 			}),
-		),
+		{ MAPLE_APP_BASE_URL: "https://app.maple.test/", products },
 	)
 	return { reads, layer }
 }
