@@ -1,5 +1,11 @@
 # @maple-dev/browser
 
+## 0.17.2
+
+### Patch Changes
+
+- 6794ee4: The default error filters also drop failures of the scripts Firefox for iOS injects into pages (the engine's errors for its missing `__firefox__` global).
+
 ## 0.17.1
 
 ### Patch Changes
