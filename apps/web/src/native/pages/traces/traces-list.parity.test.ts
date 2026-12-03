@@ -31,12 +31,14 @@ type Search = typeof TracesSearch.Type
 
 /** The virtualizer's window over the first `count` rows, as the browser reports it. */
 const windowOver = (count: number) => ({
-	virtualRows: Arr.map(Arr.range(0, Math.max(0, count - 1)), (index) => ({
-		index,
-		start: index * 44,
-		end: (index + 1) * 44,
-	})),
-	totalSize: count * 44,
+	initialWindow:
+		count === 0
+			? []
+			: Arr.map(Arr.range(0, count - 1), (index) => ({
+					index,
+					start: index * 44,
+					end: (index + 1) * 44,
+				})),
 })
 
 const LOADED: TracesListFixture = {}

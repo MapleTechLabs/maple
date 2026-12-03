@@ -26,9 +26,9 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TraceIdBadge } from "@maple/views/kit/TraceBadges"
 import { Typography } from "@maple/views/kit/Typography"
 import { ServiceSpectrumBar } from "@maple/views/kit/traces/ServiceSpectrumBar"
-import { computeServiceShares } from "@maple/views/traces/service-shares"
+import { computeServiceShares, type ServiceShare } from "@maple/views/traces/service-shares"
 import { collectTraceErrors, spanHttpStatus, type TraceErrors } from "@maple/views/traces/trace-errors"
-import { type SpanNodeData, toSpanNode, type TraceData } from "@maple/views/traces/trace-data"
+import { type SpanNodeData, toSpanNodes, type TraceData } from "@maple/views/traces/trace-data"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { docsUrl } from "../../model/kit/docs"
@@ -134,10 +134,21 @@ export type AnatomyInput<M> = Readonly<{
 	onCopyTraceId: M
 }>
 
+const sharesCache = new WeakMap<ReadonlyArray<SpanNodeData>, ReadonlyArray<ServiceShare>>()
+
+/** Each service's share of the trace's wall clock, worked out once per tree. */
+export const serviceSharesOf = (rootSpans: ReadonlyArray<SpanNodeData>): ReadonlyArray<ServiceShare> => {
+	const cached = sharesCache.get(rootSpans)
+	if (cached !== undefined) return cached
+	const shares = computeServiceShares(rootSpans)
+	sharesCache.set(rootSpans, shares)
+	return shares
+}
+
 export const AnatomyStrip = <M>(h: Html.H<M>, input: AnatomyInput<M>) => {
 	const { trace } = input
 	const root = trace.rootSpan
-	const shares = computeServiceShares(trace.data.rootSpans)
+	const shares = serviceSharesOf(trace.data.rootSpans)
 	const resource = root?.resourceAttributes ?? {}
 	const deploymentEnv = resource["deployment.environment.name"] || resource["deployment.environment"]
 	const commitSha = resource["vcs.ref.head.revision"]
@@ -225,8 +236,16 @@ export const AnatomyStrip = <M>(h: Html.H<M>, input: AnatomyInput<M>) => {
 
 // --- findings ------------------------------------------------------------------------------------
 
-export const traceErrors = (rootSpans: ReadonlyArray<SpanNodeData>): TraceErrors =>
-	collectTraceErrors(Arr.map(rootSpans, toSpanNode))
+const errorsCache = new WeakMap<ReadonlyArray<SpanNodeData>, TraceErrors>()
+
+/** The trace's failed spans and their likely origin, worked out once per tree. */
+export const traceErrors = (rootSpans: ReadonlyArray<SpanNodeData>): TraceErrors => {
+	const cached = errorsCache.get(rootSpans)
+	if (cached !== undefined) return cached
+	const errors = collectTraceErrors(toSpanNodes(rootSpans))
+	errorsCache.set(rootSpans, errors)
+	return errors
+}
 
 /** The failure up front: where the trace most likely broke and why, one click from its span. */
 export const ErrorCallout = <M>(

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The traces table: its columns, rows, virtualizer, peek clicks, footer and empty states. */
-import { Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
 import { parseWarehouseDateTime } from "@maple/query-engine/datetime"
 import { formatDuration, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
@@ -47,8 +47,9 @@ import { Virtualizer } from "@tanstack/virtual-core"
 import { Array as Arr, Effect, Queue, Schema, Stream, String as Str } from "effect"
 import { ListRelativeTime } from "../../kit/RelativeTime"
 import { RowIdLink } from "../../kit/RowIdLink"
-import type { TraceRow } from "../../queries/traces"
-import { type Search, type SortKey, traceHrefFrom } from "./list-derive"
+import { TraceRow } from "../../queries/traces"
+import { TracesSearch } from "../../../route/search"
+import { type Search, SortKey, traceHrefFrom } from "./list-derive"
 
 /** One rendered row of the virtual window. */
 export const VirtualRow = Schema.Struct({ index: Schema.Number, start: Schema.Number, end: Schema.Number })
@@ -526,3 +527,112 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 /** The empty state's exclusions hint. */
 export const ExclusionsHint = <M>(h: Html.H<M>, excluded: ReadonlyArray<string>, onClear: M) =>
 	ExcludedEmptyHint(h, { excluded, onClear, className: "mx-auto max-w-lg" })
+
+// --- the table component -------------------------------------------------------------------------
+
+/** Rows from the end of the loaded list that ask for the next page. */
+export const FETCH_THRESHOLD = 20
+
+/** The window reaches within `FETCH_THRESHOLD` rows of the loaded list's end. */
+export const nearsEndOf = (virtualRows: ReadonlyArray<VirtualRow>, count: number): boolean => {
+	const last = virtualRows[virtualRows.length - 1]
+	return last !== undefined && last.index >= count - FETCH_THRESHOLD
+}
+
+export const TracesTableProps = Schema.Struct({
+	rows: Schema.Array(TraceRow),
+	search: TracesSearch,
+	timeZone: Schema.String,
+	nowMs: Schema.Number,
+	focusedIndex: Schema.NullOr(Schema.Number),
+	activeIndex: Schema.NullOr(Schema.Number),
+	isMobile: Schema.Boolean,
+	isWaiting: Schema.Boolean,
+	isFetchingMore: Schema.Boolean,
+	isNextFailed: Schema.Boolean,
+	isCapped: Schema.Boolean,
+	hasMore: Schema.Boolean,
+	hiddenCount: Schema.Number,
+	/** The window drawn before the virtualizer reports one (a seed: tests and lab stills). */
+	initialWindow: Schema.optional(Schema.Array(VirtualRow)),
+})
+export type TracesTableProps = typeof TracesTableProps.Type
+
+export const TracesTableModel = Schema.Struct({
+	/** The virtualizer's window over the loaded rows, as the scroller's mount reports it. */
+	virtualRows: Schema.Array(VirtualRow),
+	totalSize: Schema.Number,
+})
+export type TracesTableModel = typeof TracesTableModel.Type
+
+export const TracesTableMessage = UiSchema.TaggedEnum({
+	ChangedWindow: { rows: Schema.Array(VirtualRow), totalSize: Schema.Number },
+	ClickedSort: { key: SortKey },
+	PickedRow: { index: Schema.Number },
+	OpenedRow: { index: Schema.Number },
+	ClickedRetryNextPage: {},
+	ClickedShowNoise: {},
+})
+export type TracesTableMessage = typeof TracesTableMessage.Type
+
+export const TracesTableEvents = UiSchema.TaggedEnum({
+	ClickedSort: { key: SortKey },
+	/** A row was peeked (a click or Enter on a wide screen). */
+	PickedRow: { index: Schema.Number },
+	/** A row asked for its trace page (Enter below `md`). */
+	OpenedRow: { index: Schema.Number },
+	ClickedRetryNextPage: {},
+	ClickedShowNoise: {},
+	/** The window came within `FETCH_THRESHOLD` rows of the end: the page may load the next one. */
+	NearedEnd: {},
+})
+export type TracesTableEvents = typeof TracesTableEvents.Type
+
+/** One object for every render: the rows' memo (`h.lazy`) compares it. */
+const TABLE_MESSAGES: LoadedTableEvents<TracesTableMessage> = {
+	onSort: (key) => TracesTableMessage.ClickedSort({ key }),
+	onPeekRow: (index) => TracesTableMessage.PickedRow({ index }),
+	onOpenRow: (index) => TracesTableMessage.OpenedRow({ index }),
+	onRetryNextPage: TracesTableMessage.ClickedRetryNextPage(),
+	onShowNoise: TracesTableMessage.ClickedShowNoise(),
+	onWindow: ({ rows, totalSize }) => TracesTableMessage.ChangedWindow({ rows, totalSize }),
+	onPeekClick: (index) => TracesTableMessage.PickedRow({ index }),
+}
+
+const TracesTableDef = Html.component({
+	name: "TracesTable",
+	props: TracesTableProps,
+	model: TracesTableModel,
+	message: TracesTableMessage,
+	events: TracesTableEvents,
+})
+
+/**
+ * The loaded table, holding its virtual window: a scroll re-renders this, not the page, which
+ * hears only `NearedEnd` and the rows' clicks.
+ */
+export const TracesTable = TracesTableDef.make({
+	init: ({ props }) => {
+		const seed = props.initialWindow ?? []
+		return { virtualRows: seed, totalSize: seed[seed.length - 1]?.end ?? 0 }
+	},
+	update: {
+		ChangedWindow: ($, { rows, totalSize }) => {
+			const next = $.evolve({ virtualRows: rows, totalSize })
+			return nearsEndOf(rows, $.props.rows.length) ? next.emit(TracesTableEvents.NearedEnd()) : next
+		},
+		ClickedSort: ($, { key }) => $.emit(TracesTableEvents.ClickedSort({ key })),
+		PickedRow: ($, { index }) => $.emit(TracesTableEvents.PickedRow({ index })),
+		OpenedRow: ($, { index }) => $.emit(TracesTableEvents.OpenedRow({ index })),
+		ClickedRetryNextPage: ($) => $.emit(TracesTableEvents.ClickedRetryNextPage()),
+		ClickedShowNoise: ($) => $.emit(TracesTableEvents.ClickedShowNoise()),
+	},
+	view: (h, model) => {
+		const { initialWindow: _seed, ...props } = h.props
+		return LoadedTable(
+			h,
+			{ ...props, virtualRows: model.virtualRows, totalSize: model.totalSize },
+			TABLE_MESSAGES,
+		)
+	},
+})

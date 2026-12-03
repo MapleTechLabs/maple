@@ -40,7 +40,6 @@ import { PinnedNamespaceNotice } from "@maple/views/kit/filters/PinnedNamespaceN
 import { RangeFilterSection } from "@maple/views/kit/filters/RangeFilterSection"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
-import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
@@ -117,25 +116,18 @@ import {
 	tracesHref,
 	withoutPeek,
 } from "./list-derive"
-import {
-	clearedWhereClause,
-	durationDraftOf,
-	spanSearchTextOf,
-	withClause,
-	withDuration,
-	withSpanSearch,
-} from "./list-edits"
+import { clearedWhereClause, durationDraftOf, withClause, withDuration, withSpanSearch } from "./list-edits"
 import { TraceView as TraceViewName } from "./trace-route"
-import { ExclusionsHint, LoadedTable, type LoadedTableEvents, LoadingTable, VirtualRow } from "./traces-table"
+import { SpanSearchBox, SpanSearchBoxEvents } from "./SpanSearchBox"
+import { ExclusionsHint, LoadingTable, TracesTable, TracesTableEvents, VirtualRow } from "./traces-table"
 import { TraceViewComponent, TraceViewEvents } from "./TraceView"
 
 export const TracesListProps = nativePageProps({ search: TracesSearch })
 export type TracesListProps = typeof TracesListProps.Type
 
 export const DEFAULT_PRESET = "12h"
-/** Rows kept across pages, and rows from the end that ask for the next page. */
+/** Rows kept across pages. */
 export const MAX_RETAINED_TRACES = 2_000
-const FETCH_THRESHOLD = 20
 
 const ADVANCED_ID = "traces-advanced-filter"
 const ADVANCED_TEXTAREA_ID = "traces-advanced-where"
@@ -154,13 +146,8 @@ export const TracesListModel = Schema.Struct({
 	durationDraft: DurationDraft,
 	durationFor: Schema.String,
 	durationVersion: Schema.Number,
-	/** The span name box's text, typed over the root span filter `spanSearchFor` names. */
-	spanSearch: Schema.String,
-	spanSearchFor: Schema.String,
-	spanSearchVersion: Schema.Number,
-	/** The virtualizer's window over the loaded rows, as the scroller's mount reports it. */
-	virtualRows: Schema.Array(VirtualRow),
-	totalSize: Schema.Number,
+	/** The table's window before its virtualizer reports one (a seed: tests and lab stills). */
+	initialWindow: Schema.Array(VirtualRow),
 	/** The keyboard-focused row, by index (the list is append-only per query). */
 	focusedIndex: Schema.NullOr(Schema.Number),
 	isAdvancedOpen: Schema.Boolean,
@@ -202,8 +189,7 @@ export const TracesListMessage = UiSchema.TaggedEnum({
 	CompletedDurationDebounce: { version: Schema.Number },
 	CommittedDurationDraft: {},
 	AppliedDurationRange: { min: Schema.UndefinedOr(Schema.Number), max: Schema.UndefinedOr(Schema.Number) },
-	ChangedSpanSearch: { text: Schema.String },
-	CompletedSpanSearchDebounce: { version: Schema.Number },
+	CommittedSpanSearch: { text: Schema.String },
 	RemovedFilterChip: { id: Schema.String },
 	ClickedClearAllChips: {},
 	ClickedClearWhereClause: {},
@@ -212,7 +198,8 @@ export const TracesListMessage = UiSchema.TaggedEnum({
 	ClickedClearExclusions: {},
 	ClickedClearFilters: {},
 	ClickedWidenRange: {},
-	ChangedVirtualWindow: { rows: Schema.Array(VirtualRow), totalSize: Schema.Number },
+	/** The table's window neared the end of the loaded rows. */
+	NearedListEnd: {},
 	ClickedRetryNextPage: {},
 	ClickedPeekRow: { index: Schema.Number },
 	PressedOpenRow: { index: Schema.Number },
@@ -245,14 +232,6 @@ export const WaitDurationDebounce = Command.make(
 	{ args: { version: Schema.Number } },
 	({ version }) =>
 		Effect.as(Effect.sleep("400 millis"), TracesListMessage.CompletedDurationDebounce({ version })),
-)
-
-/** The span name search's 300 ms pause before the typed text reaches the URL. */
-export const WaitSpanSearchDebounce = Command.make(
-	"traces/WaitSpanSearchDebounce",
-	{ args: { version: Schema.Number } },
-	({ version }) =>
-		Effect.as(Effect.sleep("300 millis"), TracesListMessage.CompletedSpanSearchDebounce({ version })),
 )
 
 const viewHref = memoHref((state) =>
@@ -344,9 +323,18 @@ export type TracesListQueries = Readonly<{
 }>
 type Queries = TracesListQueries
 
-/** The first page then every later one, capped. */
-const rowsOf = (list: ListResult): ReadonlyArray<TraceRow> =>
-	AsyncResult.isSuccess(list) ? Arr.take(list.value.items, MAX_RETAINED_TRACES) : []
+const retained = new WeakMap<ReadonlyArray<TraceRow>, ReadonlyArray<TraceRow>>()
+
+/** The first page then every later one, capped; one array per answer, so the table's props hold. */
+const rowsOf = (list: ListResult): ReadonlyArray<TraceRow> => {
+	if (!AsyncResult.isSuccess(list)) return []
+	const items = list.value.items
+	const cached = retained.get(items)
+	if (cached !== undefined) return cached
+	const rows = Arr.take(items, MAX_RETAINED_TRACES)
+	retained.set(items, rows)
+	return rows
+}
 
 const hiddenCountOf = (list: ListResult): number =>
 	AsyncResult.isSuccess(list) ? Arr.reduce(list.value.pages, 0, (sum, page) => sum + page.hiddenCount) : 0
@@ -535,25 +523,15 @@ const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Que
 
 // --- the header ----------------------------------------------------------------------------------
 
-/** The box shows the draft while the root span filter is the one it was typed over. */
-const spanSearchShown = (model: TracesListModel, search: Search) =>
-	model.spanSearchFor === spanFilterKey(search) ? model.spanSearch : spanSearchTextOf(search)
-
-const spanFilterKey = (search: Search) =>
-	`${Arr.join(search.spanNames ?? [], "\u0000")}|${search.spanNameMatchMode ?? ""}`
-
-/** Root span names containing the text, as Maple Local's traces search; `/` focuses it. */
-const SpanSearchInput = (h: H, text: string) =>
-	SearchInput(h, {
-		id: "traces-span-search",
-		className: "w-full sm:w-56",
-		placeholder: "Search span names…",
-		ariaLabel: "Search span names",
-		value: text,
-		onInput: (value) => TracesListMessage.ChangedSpanSearch({ text: value }),
-		onClear: TracesListMessage.ChangedSpanSearch({ text: "" }),
-		trailing: text === "" ? [Kbd(h).children("/")] : [],
-		shortcutFocus: "search",
+/** The span name search keeps its own typing: a keystroke re-renders the box, not the page. */
+const SpanSearchInput = (h: H, search: Search) =>
+	SpanSearchBox(h, {
+		key: "traces-span-search",
+		props: { search: withoutPeek(search) },
+		onEmit: (event) =>
+			SpanSearchBoxEvents.match(event, {
+				CommittedText: ({ text }) => TracesListMessage.CommittedSpanSearch({ text }),
+			}),
 	})
 
 const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) => {
@@ -561,7 +539,7 @@ const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, que
 	const whereClause = Str.trim(search.whereClause ?? "")
 	const window = AsyncResult.isSuccess(queries.window) ? queries.window.value.window : null
 	return HStack(h, { gap: "2", wrap: true }).children(
-		SpanSearchInput(h, spanSearchShown(model, search)),
+		SpanSearchInput(h, search),
 		SavedViewsNoDeps(h, {
 			key: "traces-saved-views",
 			props: {
@@ -655,17 +633,15 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 	)
 }
 
-/** One object for every render: the rows' memo (`h.lazy`) compares it. */
-const TABLE_EVENTS: LoadedTableEvents<TracesListMessage> = {
-	onSort: (key) => TracesListMessage.ClickedSort({ key }),
-	onPeekRow: (index) => TracesListMessage.ClickedPeekRow({ index }),
-	onOpenRow: (index) => TracesListMessage.PressedOpenRow({ index }),
-	onRetryNextPage: TracesListMessage.ClickedRetryNextPage(),
-	onShowNoise: TracesListMessage.ClickedShowNoise(),
-	onWindow: ({ rows: virtualRows, totalSize }) =>
-		TracesListMessage.ChangedVirtualWindow({ rows: virtualRows, totalSize }),
-	onPeekClick: (index) => TracesListMessage.ClickedPeekRow({ index }),
-}
+const fromTable = (event: TracesTableEvents): TracesListMessage =>
+	TracesTableEvents.match(event, {
+		ClickedSort: ({ key }) => TracesListMessage.ClickedSort({ key }),
+		PickedRow: ({ index }) => TracesListMessage.ClickedPeekRow({ index }),
+		OpenedRow: ({ index }) => TracesListMessage.PressedOpenRow({ index }),
+		ClickedRetryNextPage: () => TracesListMessage.ClickedRetryNextPage(),
+		ClickedShowNoise: () => TracesListMessage.ClickedShowNoise(),
+		NearedEnd: () => TracesListMessage.NearedListEnd(),
+	})
 
 /**
  * The time the shown traces are judged at ("5m ago"): the one their answer was read at. A kept
@@ -705,12 +681,10 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 			if (rows.length === 0) return EmptyTable(h, props, queries)
 			const list = queries.list
 			const isMobile = props.media.isMobile
-			return LoadedTable(
-				h,
-				{
+			return TracesTable(h, {
+				key: "traces-table",
+				props: {
 					rows,
-					virtualRows: model.virtualRows,
-					totalSize: model.totalSize,
 					search: props.search,
 					timeZone: props.context.timeZone,
 					nowMs: shownNowOf(queries),
@@ -723,9 +697,10 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 					isCapped: isCappedOf(list),
 					hasMore: hasNextPageOf(list),
 					hiddenCount: hiddenCountOf(list),
+					initialWindow: model.initialWindow,
 				},
-				TABLE_EVENTS,
-			)
+				onEmit: fromTable,
+			})
 		},
 	})
 
@@ -922,11 +897,7 @@ export const initialTracesListModel = (search: Search): TracesListModel => ({
 	durationDraft: durationDraftOf(search),
 	durationFor: durationKey(search),
 	durationVersion: 0,
-	spanSearch: spanSearchTextOf(search),
-	spanSearchFor: spanFilterKey(search),
-	spanSearchVersion: 0,
-	virtualRows: [],
-	totalSize: 0,
+	initialWindow: [],
 	focusedIndex: null,
 	isAdvancedOpen: false,
 	advancedDraft: "",
@@ -945,21 +916,12 @@ const facetEdit = (search: Search, facet: Facet, edit: (lists: FacetLists) => Fa
 			)
 		: editFacet(search, { include: facet, exclude: excludedOf(facet) }, edit)
 
-/** Within `FETCH_THRESHOLD` of the end, the next page; a failed one waits for its retry. */
-const nearsEnd = (virtualRows: ReadonlyArray<VirtualRow>, list: ListResult): boolean => {
-	const lastIndex = Option.getOrElse(
-		Option.map(Arr.last(virtualRows), (row) => row.index),
-		() => -1,
-	)
-	return (
-		AsyncResult.isSuccess(list) &&
-		!list.waiting &&
-		list.value.more._tag === "Available" &&
-		hasNextPageOf(list) &&
-		lastIndex >= 0 &&
-		lastIndex >= rowsOf(list).length - FETCH_THRESHOLD
-	)
-}
+/** The table neared the end: the next page, unless one is reading or failed (it waits for its retry). */
+const canLoadMore = (list: ListResult): boolean =>
+	AsyncResult.isSuccess(list) &&
+	!list.waiting &&
+	list.value.more._tag === "Available" &&
+	hasNextPageOf(list)
 
 export const TracesListPageNoDeps = TracesListDef.make({
 	init: ($) =>
@@ -1079,25 +1041,9 @@ export const TracesListPageNoDeps = TracesListDef.make({
 				durationVersion: $.model.durationVersion + 1,
 			}).run(navigate(next, true))
 		},
-		ChangedSpanSearch: ($, { text }) => {
-			const spanSearchVersion = $.model.spanSearchVersion + 1
-			return $.evolve({
-				spanSearch: text,
-				spanSearchFor: spanFilterKey($.props.search),
-				spanSearchVersion,
-			}).run(WaitSpanSearchDebounce.make({ version: spanSearchVersion }))
-		},
-		CompletedSpanSearchDebounce: ($, { version }) => {
-			if (
-				version !== $.model.spanSearchVersion ||
-				$.model.spanSearchFor !== spanFilterKey($.props.search)
-			)
-				return $.model
-			const next = withSpanSearch($.props.search, $.model.spanSearch)
-			// The box's own URL keeps any text typed since.
-			return next === $.props.search
-				? $.model
-				: $.evolve({ spanSearchFor: spanFilterKey(next) }).run(navigate(next, true))
+		CommittedSpanSearch: ($, { text }) => {
+			const next = withSpanSearch($.props.search, text)
+			return next === $.props.search ? $.model : $.run(navigate(next, true))
 		},
 		RemovedFilterChip: ($, { id }) =>
 			$.run(
@@ -1153,10 +1099,7 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					timePreset: WIDEN_TIME_PRESET,
 				}),
 			),
-		ChangedVirtualWindow: ($, { rows, totalSize }) => {
-			const next = $.evolve({ virtualRows: rows, totalSize })
-			return nearsEnd(rows, $.queries.list) ? next.loadMore("list") : next
-		},
+		NearedListEnd: ($) => (canLoadMore($.queries.list) ? $.loadMore("list") : $.model),
 		ClickedRetryNextPage: ($) => $.loadMore("list"),
 		ClickedPeekRow: ($, { index }) => {
 			const row = rowsOf($.queries.list)[index]
