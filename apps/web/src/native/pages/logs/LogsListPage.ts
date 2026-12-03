@@ -235,7 +235,7 @@ export const explorerInputOf = (
 type Features = AsyncResult.AsyncResult<{ readonly hasPatterns: boolean }>
 
 /** Whether the main read is the list: a patterns URL waits for the source to say it mines them. */
-export const isListRead = (query: LogsQuery, features: Features): boolean =>
+const isListRead = (query: LogsQuery, features: Features): boolean =>
 	modeOf(query) !== "patterns" || (AsyncResult.isSuccess(features) && !features.value.hasPatterns)
 
 const LogsListDef = Html.component({

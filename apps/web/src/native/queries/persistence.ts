@@ -12,7 +12,7 @@ import { Context, Effect, Layer, MutableRef } from "effect"
 import { KeyValueStore } from "effect/persistence"
 
 /** The keys' namespace in `localStorage`. */
-export const QUERY_STORE_PREFIX = "maple.query"
+const QUERY_STORE_PREFIX = "maple.query"
 
 /** `layerKvs` keys an entry `["<prefix>",<query>,<args>]` (JSON); every one starts with this. */
 export const storedKeyPrefix = `["${QUERY_STORE_PREFIX}",`
@@ -27,10 +27,7 @@ const BUILD_ID: string = import.meta.env.VITE_COMMIT_SHA ?? "dev"
 const isSaving = MutableRef.make(true)
 
 /** `store` with its writes dropped once the session ended. */
-export const gatedStore = (
-	store: KeyValueStore.KeyValueStore,
-	isOpen: () => boolean,
-): KeyValueStore.KeyValueStore =>
+const gatedStore = (store: KeyValueStore.KeyValueStore, isOpen: () => boolean): KeyValueStore.KeyValueStore =>
 	KeyValueStore.KeyValueStore.of({
 		...store,
 		set: (key, value) => (isOpen() ? store.set(key, value) : Effect.void),
