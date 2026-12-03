@@ -27,13 +27,22 @@ import {
 	ResolveReplayClock,
 } from "./detail/commands"
 import { playerStatus } from "./detail/derive"
-import { cacheRange, RANGE_CACHE_LIMIT, seedEvents, seedShiftMs } from "./detail/loader"
+import { cacheRange, RANGE_CACHE_LIMIT, seedEvents, seedShiftMs, subscribedRange } from "./detail/loader"
 import { ReplayDetailMessage as Message } from "./detail/messages"
 import type { EventRow, Manifest, Model, ReplayDetail } from "./detail/model"
 import { isFigureFullscreen, MountReplayEngine, WatchReplayPlayerKeys } from "./detail/mounts"
 import { ReplayDetailPageNoDeps, replayDetailProbe } from "./detail/ReplayDetailPage"
 import { init, update } from "./detail/update"
 import { replayDetailFixtureProps } from "./fixtures"
+import { prepareParsedRange } from "./recording/replay-prepare"
+
+/** What the range Command answers for these rows at the model's subscribed range. */
+const preparedFor = (
+	model: Model,
+	rows: ReadonlyArray<{ readonly chunk_seq: number; readonly events: ReadonlyArray<unknown> }>,
+) => Effect.runSync(prepareParsedRange(subscribedRange(model), rows))
+
+const EMPTY_RANGE = Effect.runSync(prepareParsedRange({ fromChunkSeq: 0, toChunkSeq: 0 }, []))
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const text = (value: string) => Locator.text(value, { exact: true })
@@ -166,7 +175,10 @@ const seeded = (): Model => {
 	]
 	return pageUpdate(
 		model,
-		Message.CompletedFetchRange({ key: model.loader.range.key ?? "", result: Result.succeed(rows) }),
+		Message.CompletedFetchRange({
+			key: model.loader.range.key ?? "",
+			result: Result.succeed(preparedFor(model, rows)),
+		}),
 	).model
 }
 
@@ -248,11 +260,23 @@ describe("replay detail", () => {
 		const model = loaded()
 		const stale = pageUpdate(
 			model,
-			Message.CompletedFetchRange({ key: "stale", result: Result.succeed([]) }),
+			Message.CompletedFetchRange({ key: "stale", result: Result.succeed(preparedFor(model, [])) }),
 		)
 		expect(stale.model.loader.seedCount).toBe(0)
 		expect(seeded().loader.seedCount).toBe(1)
 		expect(seeded().loader.seedVersion).toBe(1)
+	})
+
+	test("an answer prepared for another range than the active one is not committed", () => {
+		const model = loaded()
+		const other = Effect.runSync(prepareParsedRange({ fromChunkSeq: 40, toChunkSeq: 41 }, []))
+		const answered = pageUpdate(
+			model,
+			Message.CompletedFetchRange({ key: model.loader.range.key ?? "", result: Result.succeed(other) }),
+		)
+		expect(answered.model.loader.seedCount).toBe(0)
+		expect(answered.model.loader.loaded).toEqual(model.loader.loaded)
+		expect(answered.model.loader.fetchedRanges).toEqual(model.loader.fetchedRanges)
 	})
 
 	test("play, pause and a finished replay instruct the engine with fresh nonces", () => {
@@ -357,7 +381,7 @@ describe("replay detail", () => {
 				model,
 				Message.CompletedFetchRange({
 					key: model.loader.range.key ?? "",
-					result: Result.succeed(rows),
+					result: Result.succeed(preparedFor(model, rows)),
 				}),
 			).model
 
@@ -468,7 +492,10 @@ describe("replay detail", () => {
 	const answerWith = (model: Model, rows: ReturnType<typeof chunkRows>) =>
 		pageUpdate(
 			model,
-			Message.CompletedFetchRange({ key: model.loader.range.key ?? "", result: Result.succeed(rows) }),
+			Message.CompletedFetchRange({
+				key: model.loader.range.key ?? "",
+				result: Result.succeed(preparedFor(model, rows)),
+			}),
 		)
 
 	test("the whole recording downloads after the opening window, without waiting for playback", () => {
@@ -657,12 +684,12 @@ describe("replay detail", () => {
 	test("the range cache keeps the newest answers and evicts the oldest", () => {
 		const cache = Arr.reduce(
 			Arr.makeBy(RANGE_CACHE_LIMIT + 3, (i) => `range-${i}`),
-			cacheRange({}, "range-0", []),
-			(acc, key) => cacheRange(acc, key, []),
+			cacheRange({}, "range-0", EMPTY_RANGE),
+			(acc, key) => cacheRange(acc, key, EMPTY_RANGE),
 		)
 		expect(Rec.keys(cache)).toHaveLength(RANGE_CACHE_LIMIT)
 		expect(Rec.keys(cache)[0]).toBe("range-3")
-		expect(Arr.last(Rec.keys(cacheRange(cache, "range-3", [])))).toEqual(Option.some("range-3"))
+		expect(Arr.last(Rec.keys(cacheRange(cache, "range-3", EMPTY_RANGE)))).toEqual(Option.some("range-3"))
 	})
 })
 

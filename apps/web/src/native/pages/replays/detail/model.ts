@@ -4,6 +4,7 @@ import { KeyedSchema } from "@maple/views/data/keyed"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { ReplaySearch } from "../../../../route/search"
 import { RangeMeta, ReplayMeta } from "../recording/replay-meta"
+import { PreparedRange } from "../recording/replay-prepare"
 
 // The replay detail page's Model: the recording loader and player state, folded by `update.ts`.
 
@@ -110,7 +111,7 @@ export const SpansData = AsyncData.Schema(Schema.Array(SpanRow), LoadFailure)
 export const Range = Schema.Struct({ fromChunkSeq: Schema.Number, toChunkSeq: Schema.Number })
 export type Range = typeof Range.Type
 
-/** One range's chunk rows, each chunk's JSON already parsed (a malformed chunk is empty). */
+/** One range's chunk rows, parsed: what fixtures answer, made ready by `prepareParsedRange`. */
 export const RangeRows = Schema.Array(
 	Schema.Struct({ chunk_seq: Schema.Number, events: Schema.Array(Schema.Unknown) }),
 )
@@ -135,9 +136,9 @@ export const Loader = Schema.Struct({
 	seek: Schema.NullOr(Schema.Struct({ targetMs: Schema.Number, isLoading: Schema.Boolean })),
 	playheadMs: Schema.Number,
 	/** The range the events subscription reads. */
-	range: KeyedSchema(RangeRows, LoadFailure),
+	range: KeyedSchema(PreparedRange, LoadFailure),
 	/** Answers already received, by range request key, oldest first, capped. */
-	rangeCache: Schema.Record(Schema.String, RangeRows),
+	rangeCache: Schema.Record(Schema.String, PreparedRange),
 	/** Seeds so far: the engine element is keyed by it, so a new seed mounts a new engine. */
 	seedVersion: Schema.Number,
 	/** Epoch ms of the recording's first loaded event: time zero for every seed, including later ones. */

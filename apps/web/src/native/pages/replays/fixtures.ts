@@ -20,6 +20,7 @@ import {
 	FetchReplayTranscript,
 } from "./detail/commands"
 import { ReplayDetailMessage as DetailMsg } from "./detail/messages"
+import { prepareParsedRange } from "./recording/replay-prepare"
 import type { EventRow, Manifest, RangeRows, ReplayDetail, SpanRow, TraceSummary } from "./detail/model"
 import { RefreshReplays } from "./list-messages"
 
@@ -120,8 +121,17 @@ export const replayDetailData = (fixture: ReplayDetailFixture) =>
 				DetailMsg.CompletedFetchTraceSummaries({ key, result }),
 			),
 		),
-		FetchReplayRange.toLayer(({ key }) =>
-			Effect.map(settled(fixture.range), (result) => DetailMsg.CompletedFetchRange({ key, result })),
+		FetchReplayRange.toLayer(({ key, fromChunkSeq, toChunkSeq }) =>
+			settled(fixture.range).pipe(
+				Effect.flatMap((result) =>
+					Effect.result(
+						Effect.flatMap(Effect.fromResult(result), (rows) =>
+							prepareParsedRange({ fromChunkSeq, toChunkSeq }, rows),
+						),
+					),
+				),
+				Effect.map((result) => DetailMsg.CompletedFetchRange({ key, result })),
+			),
 		),
 		FetchReplayTraceSpans.toLayer(({ traceId }) =>
 			Effect.map(settled(fixture.spans), (result) =>

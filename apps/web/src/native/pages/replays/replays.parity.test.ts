@@ -4,14 +4,16 @@
 import { OrgId } from "@maple/domain"
 import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/parity/render"
-import { Array as Arr, Layer, Result, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { subscribedRange } from "./detail/loader"
 import { ReplayDetailMessage as Msg } from "./detail/messages"
 import type { Model } from "./detail/model"
 import { replayDetailProbe } from "./detail/ReplayDetailPage"
 import { init, update } from "./detail/update"
 import { DETAIL_NOW, MANIFEST, REPLAY_SESSION, SEED_ROWS, SESSION_ID, TRANSCRIPT } from "./fixture-data"
 import { replayDetailFixtureProps } from "./fixtures"
+import { prepareParsedRange } from "./recording/replay-prepare"
 
 const failure: LoadFailure = toLoadFailure(new Error("The warehouse is down"))
 const context = { orgId: Schema.decodeSync(OrgId)("org_parity") }
@@ -67,7 +69,9 @@ export const detailModelOf = ([, detail, stage, local]: DetailState): Model => {
 					loaded,
 					Msg.CompletedFetchRange({
 						key: loaded.loader.range.key ?? "",
-						result: Result.succeed(SEED_ROWS),
+						result: Result.succeed(
+							Effect.runSync(prepareParsedRange(subscribedRange(loaded), SEED_ROWS)),
+						),
 					}),
 				)
 			: loaded

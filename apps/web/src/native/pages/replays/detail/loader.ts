@@ -1,6 +1,6 @@
-import { normalizeEvents } from "../recording/replay-events"
-import { deriveRangeMeta, firstEventMs } from "../recording/replay-meta"
-import { Option, Array as Arr, Record as Rec, Order } from "effect"
+import { firstEventMs, shiftRangeMeta } from "../recording/replay-meta"
+import type { PreparedRange } from "../recording/replay-prepare"
+import { Option, Array as Arr, Record as Rec } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import {
 	chunkAtOffset,
@@ -17,7 +17,7 @@ import {
 	type ReplayRange,
 } from "../recording/replay-range"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import type { Loader, LoadedRange, Manifest, Model, RangeRows } from "./model"
+import type { Loader, LoadedRange, Manifest, Model } from "./model"
 
 // The chunk loader as pure functions of the Model: plan once per session, load ranges one at a
 // time, commit each into `loaded`, and cut the seed when the opening queue drains.
@@ -119,10 +119,10 @@ export const RANGE_CACHE_LIMIT = 12
 export const cacheRange = (
 	cache: Loader["rangeCache"],
 	key: string,
-	rows: RangeRows,
+	prepared: PreparedRange,
 ): Loader["rangeCache"] => {
 	const kept = Arr.filter(Rec.toEntries(cache), ([cached]) => cached !== key)
-	const entries: ReadonlyArray<readonly [string, RangeRows]> = [...kept, [key, rows]]
+	const entries: ReadonlyArray<readonly [string, PreparedRange]> = [...kept, [key, prepared]]
 	return Rec.fromEntries(entries.slice(-RANGE_CACHE_LIMIT))
 }
 
@@ -173,31 +173,26 @@ export const planOnce = (model: Model): Model => {
 	}
 }
 
-/** Commits the active range from its answer and advances the queue; cuts the seed when it drains. */
-export const advance = (model: Model, rows: Option.Option<RangeRows>): Model => {
+/**
+ * Commits the active range from its prepared answer and advances the queue; cuts the seed when it
+ * drains. An answer for another range than the active one is not committed.
+ */
+export const advance = (model: Model, prepared: Option.Option<PreparedRange>): Model => {
 	const { loader } = model
 	const active = loader.queue[0]
 	if (active === undefined) return cutSeed(model)
 	const key = rangeKey(active)
 	if (Arr.some(loader.loaded, (entry) => entry.key === key))
-		return advance({ ...model, loader: { ...loader, queue: loader.queue.slice(1) } }, rows)
-	if (Option.isNone(rows)) return model
+		return advance({ ...model, loader: { ...loader, queue: loader.queue.slice(1) } }, prepared)
+	if (Option.isNone(prepared) || rangeKey(prepared.value.meta) !== key) return model
 	const through = loadedThroughSeq(loader)
-	const inRange = Arr.filter(
-		rows.value,
-		(row) => row.chunk_seq >= active.fromChunkSeq && row.chunk_seq <= active.toChunkSeq,
-	)
-	const own = Arr.sort(
-		inRange,
-		Order.mapInput(Order.Number, (row: (typeof inRange)[number]) => row.chunk_seq),
-	)
-	const events = normalizeEvents(Arr.flatMap(own, (row) => row.events))
+	const { events, meta } = prepared.value
 	const originMs = loader.originMs ?? (events.length > 0 ? firstEventMs(events) : null)
-	const isKnown = Arr.some(loader.rangeMetas, (meta) => meta.fromChunkSeq === active.fromChunkSeq)
+	const isKnown = Arr.some(loader.rangeMetas, (known) => known.fromChunkSeq === active.fromChunkSeq)
 	const rangeMetas =
 		originMs === null || isKnown || events.length === 0
 			? loader.rangeMetas
-			: [...loader.rangeMetas, deriveRangeMeta(active, events, originMs)]
+			: [...loader.rangeMetas, shiftRangeMeta(meta, originMs)]
 	const fetchedRanges = loader.fetchedRanges.includes(active.fromChunkSeq)
 		? loader.fetchedRanges
 		: [...loader.fetchedRanges, active.fromChunkSeq]

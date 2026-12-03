@@ -98,7 +98,7 @@ const eventSpanMs = (event: unknown): number => {
 	return typeof duration === "number" && Number.isFinite(duration) ? Math.max(0, duration) : 0
 }
 
-type MetaState = {
+export type MetaState = {
 	readonly meta: ReplayMeta
 	/** Undefined until the first meaningful event when scanning one range of a longer recording. */
 	readonly prevMeaningfulTs: number | undefined
@@ -180,32 +180,33 @@ const timestampOf = (event: unknown): number | undefined => {
 	return decoded !== undefined && decoded._tag === "Some" ? decoded.value.timestamp : undefined
 }
 
+/** The scan's state before its first event; `scanEvents` folds a stream into it a batch at a time. */
+export const scanFrom = (startTime: number, prevMeaningfulTs: number | undefined): MetaState => ({
+	meta: {
+		recordedWidth: 1280,
+		recordedHeight: 720,
+		startTime,
+		actionMarkers: [],
+		inactiveIntervals: [],
+	},
+	prevMeaningfulTs,
+	firstMeaningfulTs: undefined,
+	lastMsByKind: {},
+	lastHref: undefined,
+	firstHref: undefined,
+})
+
+export const scanEvents = (state: MetaState, events: ReadonlyArray<unknown>): MetaState =>
+	Arr.reduce(events, state, (current, raw) => {
+		const decoded = asRawEvent(raw)
+		return decoded._tag === "Some" ? step(current, raw, decoded.value) : current
+	})
+
 const scan = (
 	events: ReadonlyArray<unknown>,
 	startTime: number,
 	prevMeaningfulTs: number | undefined,
-): MetaState =>
-	Arr.reduce<unknown, MetaState>(
-		events,
-		{
-			meta: {
-				recordedWidth: 1280,
-				recordedHeight: 720,
-				startTime,
-				actionMarkers: [],
-				inactiveIntervals: [],
-			},
-			prevMeaningfulTs,
-			firstMeaningfulTs: undefined,
-			lastMsByKind: {},
-			lastHref: undefined,
-			firstHref: undefined,
-		},
-		(state, raw) => {
-			const decoded = asRawEvent(raw)
-			return decoded._tag === "Some" ? step(state, raw, decoded.value) : state
-		},
-	)
+): MetaState => scanEvents(scanFrom(startTime, prevMeaningfulTs), events)
 
 /** Epoch ms of the stream's first event, or 0 for an empty stream. */
 export const firstEventMs = (events: ReadonlyArray<unknown>): number => timestampOf(events[0]) ?? 0
@@ -231,27 +232,43 @@ export const RangeMeta = Schema.Struct({
 })
 export type RangeMeta = typeof RangeMeta.Type
 
+/** A range's meta from a finished scan begun at `scanFrom(originMs, undefined)`. */
+export const rangeMetaOf = (
+	range: { readonly fromChunkSeq: number; readonly toChunkSeq: number },
+	{ meta, prevMeaningfulTs, firstMeaningfulTs, firstHref, lastHref }: MetaState,
+	originMs: number,
+): RangeMeta => ({
+	fromChunkSeq: range.fromChunkSeq,
+	toChunkSeq: range.toChunkSeq,
+	firstMs: firstMeaningfulTs === undefined ? null : firstMeaningfulTs - originMs,
+	lastMs: prevMeaningfulTs === undefined ? null : prevMeaningfulTs - originMs,
+	firstHref: firstHref ?? null,
+	lastHref: lastHref ?? null,
+	actionMarkers: meta.actionMarkers,
+	inactiveIntervals: meta.inactiveIntervals,
+})
+
 export const deriveRangeMeta = (
 	range: { readonly fromChunkSeq: number; readonly toChunkSeq: number },
 	events: ReadonlyArray<unknown>,
 	originMs: number,
-): RangeMeta => {
-	const { meta, prevMeaningfulTs, firstMeaningfulTs, firstHref, lastHref } = scan(
-		events,
-		originMs,
-		undefined,
-	)
-	return {
-		fromChunkSeq: range.fromChunkSeq,
-		toChunkSeq: range.toChunkSeq,
-		firstMs: firstMeaningfulTs === undefined ? null : firstMeaningfulTs - originMs,
-		lastMs: prevMeaningfulTs === undefined ? null : prevMeaningfulTs - originMs,
-		firstHref: firstHref ?? null,
-		lastHref: lastHref ?? null,
-		actionMarkers: meta.actionMarkers,
-		inactiveIntervals: meta.inactiveIntervals,
-	}
-}
+): RangeMeta => rangeMetaOf(range, scan(events, originMs, undefined), originMs)
+
+/**
+ * A meta scanned with origin 0 (epoch ms), moved to `originMs`. Every field is an offset from the
+ * origin, so this equals scanning with `originMs` as the origin.
+ */
+export const shiftRangeMeta = (meta: RangeMeta, originMs: number): RangeMeta => ({
+	...meta,
+	firstMs: meta.firstMs === null ? null : meta.firstMs - originMs,
+	lastMs: meta.lastMs === null ? null : meta.lastMs - originMs,
+	firstHref: meta.firstHref === null ? null : { ...meta.firstHref, ms: meta.firstHref.ms - originMs },
+	actionMarkers: Arr.map(meta.actionMarkers, (marker) => ({ ...marker, ms: marker.ms - originMs })),
+	inactiveIntervals: Arr.map(meta.inactiveIntervals, (interval) => ({
+		start: interval.start - originMs,
+		end: interval.end - originMs,
+	})),
+})
 
 /**
  * The whole recording's meta from its loaded ranges. A gap between two ranges counts only when
