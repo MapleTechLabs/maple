@@ -114,7 +114,11 @@ describe("Lightbox island", () => {
 
 	it("opens an article's shots as one gallery, on the one that was clicked", async () => {
 		await mount()
-		plate("second").click()
+		// The pressed plate is the morph's origin only once its bitmap can paint; wait for it.
+		const second = plate("second")
+		assert(second instanceof HTMLImageElement)
+		await vi.waitFor(() => expect(second.complete).toBe(true))
+		second.click()
 		await vi.waitFor(() => expect(counter()).toBe("2 / 3"))
 		// The open slide and its neighbours have their bitmaps; the link and the avatar are not slides.
 		expect(shown()).toEqual(["/shots/first.webp", "/shots/second.webp", "/shots/third.webp"])
