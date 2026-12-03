@@ -1,7 +1,11 @@
 import { formatValue, type RangeUnit } from "./range-format"
-import type { RangePreset } from "./range-filter-section"
-import type { RangeBucket } from "./range-histogram"
 import { Array as Arr, Option } from "effect"
+
+/** A preset range a range filter offers. */
+export type RangePreset = Readonly<{ key: string; label: string; value?: string; min?: number; max?: number }>
+
+/** One bar of a range filter's distribution. */
+export type RangeBucket = Readonly<{ from: number; to: number; count: number; unbounded?: boolean }>
 
 // A range filter's histogram buckets and its p50/p95 presets, from the warehouse's counts.
 

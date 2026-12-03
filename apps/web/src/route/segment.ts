@@ -11,13 +11,13 @@ import {
 } from "effect"
 import {
 	literal,
-	ParseError,
+	RouteParseError,
 	schemaSegment,
 	slash,
 	type Biparser,
 	type ParseResult,
 	type TerminalParser,
-} from "foldkit/route"
+} from "./parser"
 
 /** A URL segment, percent-decoded and re-encoded the way TanStack Router treats `$param`. */
 const PercentEncoded = Schema.String.pipe(
@@ -35,7 +35,7 @@ const PercentEncoded = Schema.String.pipe(
 	),
 )
 
-/** A decoded path param. Foldkit's `string` keeps the raw segment (`checkout%20api`). */
+/** A decoded path param (a raw segment would keep `checkout%20api`). */
 export const segment = <K extends string>(name: K): Biparser<Record<K, string>> =>
 	schemaSegment(name, PercentEncoded)
 
@@ -60,9 +60,9 @@ export const restSegments = <K extends string>(name: K): TerminalParser<Record<K
 						Record.singleton(name, Arr.join(Arr.map(segments, decodeURIComponent), "/")),
 						[],
 					],
-					catch: () => new ParseError({ message: `Malformed percent-encoding in ${name}` }),
+					catch: () => new RouteParseError({ message: `Malformed percent-encoding in ${name}` }),
 				})
-			: Effect.fail(new ParseError({ message: `Expected remaining path (${name})` })),
+			: Effect.fail(new RouteParseError({ message: `Expected remaining path (${name})` })),
 	print: (value, state) =>
 		Effect.succeed({
 			...state,
@@ -82,7 +82,7 @@ export const boundedRestSegments = <K extends string>(
 			rest.parse(segments).pipe(
 				Effect.filterOrFail(
 					(result) => result[0][name].length <= maxLength,
-					() => new ParseError({ message: `${name} is longer than ${maxLength} characters` }),
+					() => new RouteParseError({ message: `${name} is longer than ${maxLength} characters` }),
 				),
 			),
 	}

@@ -7,8 +7,8 @@ import { LinkButton } from "@maple/views/kit/Button"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { Icon } from "@maple/views/kit/Icon"
 import { EmptyActions, SignalEmptyState as SharedSignalEmptyState } from "@maple/views/kit/SignalEmptyState"
-import { type DocsPage, docsUrl } from "../../page/kit/docs"
-import { SIGNAL_SETUP } from "../../page/kit/signal-empty-state"
+import { type DocsPage, docsUrl } from "../model/kit/docs"
+import { SIGNAL_SETUP } from "../model/kit/signal-empty-state"
 
 // The shared signal empty state with the dashboard's on-ramp (Effect UI), as
 // `page/kit/signal-empty-state`: the ingestion settings and a setup guide.
@@ -55,3 +55,7 @@ export const SignalEmptyState = <M>(h: Html.H<M>, options: DashboardSignalEmptyS
 		guide: DocsLink(h, docsUrl(options.guideDocs ?? setup.guideDocs)),
 	})
 }
+
+/** A docs page's link (Effect UI), as `page/kit/signal-empty-state`'s `docsLink`. */
+export const PageDocsLink = <M>(h: Html.H<M>, page: DocsPage, label = "Read the docs") =>
+	DocsLink(h, docsUrl(page), label)

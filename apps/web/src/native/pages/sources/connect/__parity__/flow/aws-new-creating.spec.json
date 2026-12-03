@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": null,
+	"chosen": null,
+	"live": "pending",
+	"hint": {
+		"connect": "Building the role stack for this account.",
+		"choose": "Pick at least one region and one service.",
+		"live": "Saved. Safe to leave: Maple keeps checking and shows progress on the source page."
+	}
+}

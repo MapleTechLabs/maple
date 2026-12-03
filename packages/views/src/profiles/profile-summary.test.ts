@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Array as Arr } from "effect"
-import { profileSummary } from "./profile-flamegraph-view"
+import { profileSummary } from "./profile-flamegraph-view.helpers"
 
 const MS = 1_000_000
 const cpu = {

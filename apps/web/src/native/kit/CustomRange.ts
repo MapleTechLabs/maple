@@ -9,7 +9,7 @@ import { Input } from "@maple/views/kit/Input"
 import { calendarChevronStyles, calendarClassNames, calendarStyles } from "@maple/views/ui/calendar.styles"
 import { fieldLabelStyles, fieldStyles } from "@maple/views/ui/field.styles"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import * as Calendar from "foldkit/calendar"
+import * as Calendar from "@maple/views/data/calendar-date"
 import {
 	addToRange,
 	appliedRange,
@@ -17,7 +17,7 @@ import {
 	init as initRange,
 	Model as RangeModel,
 	shownMonth,
-} from "../../page/kit/custom-range"
+} from "../model/kit/custom-range"
 
 // The time range picker's custom tab (Effect UI), as `page/kit/custom-range` and its view: a
 // two-month range calendar (en-US, rdp-* classes) and two time inputs in the zone's wall clock.

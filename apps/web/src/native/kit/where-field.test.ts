@@ -1,16 +1,14 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference, baselineHtml } from "@maple/views/parity/baseline"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import { componentHtml, firstDifference, foldkitHtml, parityDifference } from "@maple/views/parity/render"
+import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ReadWhereKeyValues } from "../queries/where-values"
 import { describe, expect, it } from "vitest"
-import { whereEditor } from "../../page/kit/query-builder/where-editor"
-import { initWhereCaret, isOpenOf, type WhereCaret } from "../../page/kit/where-autocomplete"
-import { suggestionListbox } from "../../page/kit/where-autocomplete-view"
-import { initWhereFields, type WhereFields } from "../../page/kit/where-field"
-import type { WhereFieldSpec } from "../../page/kit/where-field-update"
+import { initWhereCaret, isOpenOf, type WhereCaret } from "../model/kit/where-autocomplete"
+import type { WhereFieldSpec } from "../model/kit/where-field-update"
 import { SuggestionListbox, WhereEditor, WhereEditorFrame } from "./WhereEditor"
 import {
 	autocompleteAt,
@@ -50,9 +48,8 @@ describe("where editor parity", () => {
 		]
 		for (const options of cases) {
 			expect(
-				await parityDifference(
-					(h) => whereEditor(h, { ...BASE, ...options, onInput: () => "input", onEnter: "enter" }),
-					(h) => WhereEditor(h, { ...BASE, ...options, onInput: () => "input", onEnter: "enter" }),
+				await baselineDifference((h) =>
+					WhereEditor(h, { ...BASE, ...options, onInput: () => "input", onEnter: "enter" }),
 				),
 			).toBeNull()
 		}
@@ -69,15 +66,8 @@ describe("where editor parity", () => {
 			{ anchor: LOW_ANCHOR, activeIndex: 0, isPortaled: true },
 		]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						suggestionListbox(h, {
-							...state,
-							suggestions,
-							onApply: () => "apply",
-							keepFocus: h.Key("where-suggestions"),
-						}),
-					(h) => SuggestionListbox(h, { ...state, suggestions, onApply: () => "apply" }),
+				await baselineDifference((h) =>
+					SuggestionListbox(h, { ...state, suggestions, onApply: () => "apply" }),
 				),
 			).toBeNull()
 		}
@@ -104,19 +94,7 @@ const NO_VALUES = { attrValues: AsyncResult.initial(), resourceValues: AsyncResu
 
 describe("where field parity", () => {
 	it("closed: the field as it mounts matches the editor with autocomplete", async () => {
-		const want = await foldkitHtml((h) =>
-			whereEditor(h, {
-				...BASE,
-				value: SPEC.expression,
-				onInput: () => "input",
-				autocomplete: {
-					fields: initWhereFields(),
-					fieldId: "f",
-					spec: SPEC,
-					toMessage: () => "field",
-				},
-			}),
-		)
+		const want = await baselineHtml()
 		const got = await componentHtml(
 			WhereFieldNoDeps,
 			PROPS,
@@ -132,31 +110,22 @@ describe("where field parity", () => {
 			anchor: ANCHOR,
 			activeIndex: 1,
 		}
-		const fields: WhereFields = { carets: { f: caret }, values: {} }
 		const autocomplete = autocompleteAt(PROPS, caret, NO_VALUES)
 		expect(isOpenOf(caret, autocomplete)).toBe(true)
 		expect(
-			await parityDifference(
-				(h) =>
-					whereEditor(h, {
-						...BASE,
-						value: SPEC.expression,
-						onInput: () => "input",
-						autocomplete: { fields, fieldId: "f", spec: SPEC, toMessage: () => "field" },
+			await baselineDifference((h) =>
+				WhereEditorFrame(h, {
+					...PROPS,
+					isOpen: true,
+					onInput: () => "input",
+					onKey: () => undefined,
+					listbox: SuggestionListbox(h, {
+						suggestions: autocomplete.suggestions,
+						activeIndex: 1,
+						anchor: ANCHOR,
+						onApply: () => "apply",
 					}),
-				(h) =>
-					WhereEditorFrame(h, {
-						...PROPS,
-						isOpen: true,
-						onInput: () => "input",
-						onKey: () => undefined,
-						listbox: SuggestionListbox(h, {
-							suggestions: autocomplete.suggestions,
-							activeIndex: 1,
-							anchor: ANCHOR,
-							onApply: () => "apply",
-						}),
-					}),
+				}),
 			),
 		).toBeNull()
 	})
@@ -224,7 +193,7 @@ describe("where field scene", () => {
 			}),
 		))
 
-	it("Escape dismisses the list and its keyup does not reopen it; Enter then does nothing", () =>
+	it("Escape dismisses the list and its keyup does not reopen it; Enter then asks the owner to apply", () =>
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
@@ -248,10 +217,11 @@ describe("where field scene", () => {
 					.keydown(textarea, "Enter")
 					.expectDefaultPrevented()
 					.expectNone()
+					.emitted(WhereFieldEvents.PressedEnterWithoutList())
 			}),
 		))
 
-	it("Enter after blur leaves the text alone", () =>
+	it("Enter after blur leaves the text alone and asks the owner to apply", () =>
 		expectSteps(
 			Effect.gen(function* () {
 				const s = yield* HtmlScene.make(WhereFieldNoDeps, PROPS)
@@ -263,7 +233,7 @@ describe("where field scene", () => {
 					.toBeAbsent()
 					.keydown(textarea, "Enter")
 					.expectNone()
-					.check((current) => expect(current.emitted).toEqual([]))
+					.emitted(WhereFieldEvents.PressedEnterWithoutList())
 			}),
 		))
 

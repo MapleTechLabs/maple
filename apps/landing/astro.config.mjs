@@ -10,7 +10,7 @@ import { installTabsPlugin } from "./src/lib/remark-install-tabs.mjs"
 import { codeTheme } from "./src/lib/code-theme.mjs"
 import mdx from "@astrojs/mdx"
 import { paraglideVitePlugin } from "@inlang/paraglide-js"
-import { foldkitIslands } from "./src/foldkit-island/integration.ts"
+import { effectIslands } from "./src/effect-island/integration.ts"
 import { buildSeo, sitemapEntry, sitemapIncludes } from "./src/lib/build-seo.mjs"
 import sitemap from "@astrojs/sitemap"
 import tailwindcss from "@tailwindcss/vite"
@@ -127,7 +127,7 @@ export default defineConfig({
 	},
 	integrations: [
 		mdx(),
-		foldkitIslands(),
+		effectIslands(),
 		sitemap({
 			i18n: {
 				defaultLocale: "en",

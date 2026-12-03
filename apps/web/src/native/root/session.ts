@@ -1,0 +1,355 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * What the native root derives from its session (pure): the page context, the shell's Clerk inputs,
+ * the onboarding inputs and screen key, the plan and region gates, and the redirects that run before
+ * any page mounts. Ported from the Foldkit root's `update.ts` with the same rules.
+ */
+import { OrgId as OrgIdSchema, type OrgId } from "@maple/domain"
+import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
+import * as Policy from "@maple/domain/policy"
+import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
+import { Option, Schema } from "effect"
+import * as AsyncData from "@maple/views/data/async-data"
+import { rendersShell } from "../model/chrome"
+import { getAiCardGate } from "../model/kit/billing/plan-gating"
+import type { Inputs as OnboardingInputs } from "../model/onboarding/inputs"
+import { customerOf, type Gate, planGate, wrongRegionOf } from "../model/onboarding/plan-gate"
+import { isClerkAuthEnabled } from "../../platform/auth-mode"
+import {
+	AppRoute,
+	flaggedRouteRedirect,
+	hrefOf,
+	isPublicRoute,
+	type Redirect,
+	routeRedirect,
+	scopedRoleRedirect,
+	securityRouteRedirect,
+} from "../../route"
+import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
+import type { NativePageContext } from "../context"
+import type { RootModel } from "./model"
+
+/**
+ * A lab boots the root on one page with fixture data (`nativeShellLab`): signed in to its org, its
+ * viewer as the shell's Clerk input, no gates or redirects. Set once, before the lab mounts; `current`
+ * stays `null` in the app.
+ */
+interface LabMode {
+	current: Readonly<{ clerk: ShellClerk | null }> | null
+}
+
+const labMode: LabMode = { current: null }
+
+export const enterLabMode = (clerk: ShellClerk | null): void => {
+	labMode.current = { clerk }
+}
+
+export const isLabMode = (): boolean => labMode.current !== null
+
+/** Public routes a page renders bare, outside the shell (`/share/$token`). */
+export const isBarePageRoute = AppRoute.isAnyOf(["Share"])
+
+/** The org a bare public page (a share link) is keyed under when nobody is signed in. */
+const PUBLIC_ORG = Schema.decodeOption(OrgIdSchema)("public")
+
+/** The org Clerk has active, as `useOrganization()` reads it. */
+export const clerkOrganizationOf = (model: RootModel) =>
+	Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (snapshot) => snapshot.maybeOrganization)
+
+const pendingTaskOf = (model: RootModel) =>
+	Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (snapshot) => snapshot.maybePendingTask)
+
+/** The signed-in org, if any. */
+export const sessionOrgOf = (model: RootModel): Option.Option<OrgId> =>
+	model.session._tag === "SignedIn" ? model.session.maybeOrgId : Option.none()
+
+/** The session as the onboarding screens read it. */
+export const onboardingInputsOf = (model: RootModel): Option.Option<OnboardingInputs> => {
+	if (model.session._tag === "Resolving") return Option.none()
+	const snapshot = Option.fromNullishOr(model.clerkSnapshot)
+	return Option.some({
+		session: model.session._tag,
+		maybeOrgId: sessionOrgOf(model),
+		maybeOrganization: Option.flatMap(snapshot, (clerk) => clerk.maybeOrganization),
+		memberships: Option.match(snapshot, { onNone: () => [], onSome: (clerk) => clerk.memberships }),
+		maybeUser: Option.flatMap(snapshot, (clerk) => clerk.maybeUser),
+		customer: model.customer,
+		timeZone: model.timeZone,
+		maybePendingTask: Option.flatMap(snapshot, (clerk) => clerk.maybePendingTask),
+	})
+}
+
+/** The Clerk user, orgs and customer the shell reads; `null` self-hosted. */
+export const shellClerkOf = (model: RootModel): ShellClerk | null =>
+	labMode.current !== null
+		? labMode.current.clerk
+		: isClerkAuthEnabled
+			? Option.match(onboardingInputsOf(model), {
+					onNone: () => null,
+					onSome: (inputs) => ({
+						maybeUserId: Option.flatMap(
+							Option.fromNullishOr(model.clerkSnapshot),
+							(s) => s.maybeUserId,
+						),
+						maybeUser: inputs.maybeUser,
+						maybeOrganization: inputs.maybeOrganization,
+						memberships: inputs.memberships,
+						customer: customerOf(model.customer),
+						customerReadAtMs: model.customer.readAtMs ?? 0,
+						maybeGrants: Option.flatMap(
+							Option.fromNullishOr(model.clerkSnapshot),
+							(s) => s.maybeGrants,
+						),
+					}),
+				})
+			: null
+
+/** The Clerk auth pages: `clerkReverseRedirect` settles those before any plan gate. */
+const isClerkAuthPage = AppRoute.isAnyOf(["SignIn", "SignUp", "OrgRequired"])
+
+/** `ClerkReverseRedirects`' plan and region gates, for a signed-in Clerk org off the auth pages. */
+export const planGateOf = (model: RootModel): Option.Option<Gate> =>
+	Option.filter(
+		sessionOrgOf(model),
+		() => isClerkAuthEnabled && !isLabMode() && !isClerkAuthPage(model.route),
+	).pipe(
+		Option.map((orgId) =>
+			planGate({
+				route: model.route,
+				organization: clerkOrganizationOf(model),
+				customer: model.customer,
+				isKnownToRenderApp: model.knownToRenderApp[orgId] ?? false,
+			}),
+		),
+	)
+
+export const isWrongRegion = (model: RootModel): boolean =>
+	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
+
+const flagOf = (model: RootModel, flag: "profiling" | "securityPosture" | "llmEvals") =>
+	!isClerkAuthEnabled ||
+	isLabMode() ||
+	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
+
+/** The viewport flags every page gets, as the shell reads them. */
+export const mediaOf = (model: RootModel) => ({
+	isMobile: model.shell.isMobile,
+	isBelowSm: model.shell.isBelowSm,
+	isBelowLg: model.shell.isFilterCollapsed,
+})
+
+/** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
+export const pageContextOf = (model: RootModel): Option.Option<NativePageContext> => {
+	const base = (orgId: OrgId) => ({
+		orgId,
+		pinnedNamespace: null,
+		timeZone: model.timeZone,
+		infra: null,
+		audience: "operator" as const,
+		hasProfiling: false,
+		hasLlmEvals: false,
+		hasSecurityPosture: false,
+		aiCardGate: null,
+		requiresSession: isClerkAuthEnabled,
+	})
+	if (model.session._tag === "Resolving") return Option.none()
+	if (isBarePageRoute(model.route))
+		return Option.map(
+			Option.orElse(sessionOrgOf(model), () => PUBLIC_ORG),
+			base,
+		)
+	if (model.session._tag === "SignedOut") return Option.none()
+	// The wrong-region screen replaces the page, so it reads nothing this region would refuse.
+	return Option.filter(sessionOrgOf(model), () => rendersShell(model.route) && !isWrongRegion(model)).pipe(
+		Option.map((orgId) => ({
+			...base(orgId),
+			pinnedNamespace: model.shell.pinnedNamespaces[orgId] ?? null,
+			infra: {
+				presence: presenceOf(model.shell),
+				isPresenceFailed: AsyncData.isFailure(model.shell.infraPresence),
+				integrations: model.shell.integrations,
+				remembered: model.shell.rememberedSurfaces[orgId] ?? null,
+			},
+			audience: shellAudience(shellClerkOf(model)),
+			hasProfiling: flagOf(model, "profiling"),
+			hasLlmEvals: flagOf(model, "llmEvals"),
+			hasSecurityPosture: flagOf(model, "securityPosture"),
+			aiCardGate:
+				isClerkAuthEnabled && !isLabMode()
+					? (getAiCardGate(customerOf(model.customer)) ?? null)
+					: null,
+		})),
+	)
+}
+
+/** Clerk's reverse redirects: signed in, leave the auth pages. */
+const clerkReverseRedirect = (route: AppRoute, maybeOrgId: Option.Option<unknown>): Option.Option<Redirect> =>
+	AppRoute.matchOrElse<Option.Option<Redirect>>(
+		route,
+		{
+			SignIn: ({ search }) =>
+				Option.some({ url: validateInternalRedirect(search.redirect_url) ?? "/", isReplace: true }),
+			SignUp: ({ search }) => {
+				const target = validateInternalRedirect(search.redirect_url)
+				return Option.some({
+					url: target === null || target === "/" ? "/quick-start" : target,
+					isReplace: true,
+				})
+			},
+			OrgRequired: ({ search }) =>
+				Option.isSome(maybeOrgId)
+					? Option.some({
+							url: validateInternalRedirect(search.redirect_url) ?? "/",
+							isReplace: true,
+						})
+					: Option.none(),
+		},
+		() => Option.none(),
+	)
+
+const toHome: Redirect = { url: "/", isReplace: true }
+
+/** A pending session's task screen is `/sign-in`, returning to where the user was headed. */
+const pendingTaskRedirect = (route: AppRoute): Option.Option<Redirect> => {
+	if (route._tag === "SignIn" || (isPublicRoute(route) && !isClerkAuthPage(route))) return Option.none()
+	const target = AppRoute.matchOrElse(
+		route,
+		{
+			SignUp: ({ search }) => {
+				const signUpTarget = validateInternalRedirect(search.redirect_url)
+				return signUpTarget === null || signUpTarget === "/" ? "/quick-start" : signUpTarget
+			},
+			OrgRequired: ({ search }) => validateInternalRedirect(search.redirect_url),
+		},
+		() => hrefOf(route),
+	)
+	return Option.some({
+		url: hrefOf(AppRoute.SignIn({ search: { redirect_url: target ?? "/" } })),
+		isReplace: true,
+	})
+}
+
+/** The root `beforeLoad` gate: sign-in when signed out, `/org-required` without an org. */
+const sessionRedirect = (model: RootModel): Option.Option<Redirect> => {
+	const { route, session } = model
+	if (session._tag === "Resolving") return Option.none()
+	if (session._tag === "SignedOut")
+		return isPublicRoute(route)
+			? Option.none()
+			: Option.some({
+					url: hrefOf(AppRoute.SignIn({ search: { redirect_url: hrefOf(route) } })),
+					isReplace: true,
+				})
+	if (isClerkAuthEnabled && Option.isSome(pendingTaskOf(model))) return pendingTaskRedirect(route)
+	if (isPublicRoute(route))
+		return isClerkAuthEnabled
+			? clerkReverseRedirect(route, session.maybeOrgId)
+			: route._tag === "SignUp" || route._tag === "OrgRequired"
+				? Option.some(toHome)
+				: Option.none()
+	if (!isClerkAuthEnabled && route._tag === "SelectPlan") return Option.some(toHome)
+	return Option.isNone(session.maybeOrgId)
+		? Option.some({
+				url: hrefOf(AppRoute.OrgRequired({ search: { redirect_url: hrefOf(route) } })),
+				isReplace: true,
+			})
+		: Option.none()
+}
+
+/** Where the active Clerk org's rollouts send a route; self-hosted has every rollout. */
+const flagRedirectOf = (model: RootModel): Option.Option<Redirect> =>
+	isClerkAuthEnabled
+		? Option.flatMap(clerkOrganizationOf(model), (organization) =>
+				flaggedRouteRedirect(model.route, organization.flags),
+			)
+		: flaggedRouteRedirect(model.route, ENABLED_ORGANIZATION_FEATURE_FLAGS)
+
+/** A page the viewer's role cannot read; waits for Clerk's membership read. */
+const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
+	isClerkAuthEnabled
+		? Option.flatMap(
+				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (snapshot) => snapshot.maybeGrants),
+				(grants) =>
+					Option.orElse(scopedRoleRedirect(model.route, Policy.isScoped(grants)), () =>
+						securityRouteRedirect(model.route, Policy.can(grants, "security:manage")),
+					),
+			)
+		: Option.none()
+
+/** The redirect due for the route and session, if any (the Foldkit root's `followRedirects`). */
+export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
+	if (model.session._tag === "Resolving" || isLabMode()) return Option.none()
+	const base = Option.orElse(routeRedirect(model.route), () => sessionRedirect(model))
+	return model.session._tag === "SignedOut"
+		? base
+		: base.pipe(
+				Option.orElse(() => Option.flatMap(planGateOf(model), (gate) => gate.redirect)),
+				Option.orElse(() => flagRedirectOf(model)),
+				Option.orElse(() => roleRedirectOf(model)),
+			)
+}
+
+/** A flag-, role- or plan-gated route is on its way elsewhere: no page mounts. */
+export const isRouteHeldBack = (model: RootModel): boolean =>
+	!isLabMode() &&
+	(Option.exists(planGateOf(model), (gate) => gate.isSplash || Option.isSome(gate.redirect)) ||
+		Option.isSome(flagRedirectOf(model)) ||
+		Option.isSome(roleRedirectOf(model)))
+
+/**
+ * The route waits only on the plan check's splash (a first visit, until the customer read returns):
+ * no flag or role redirect is due, so the page that mounts after it is this route's.
+ */
+export const isHeldBySplash = (model: RootModel): boolean =>
+	!isLabMode() &&
+	Option.exists(planGateOf(model), (gate) => gate.isSplash && Option.isNone(gate.redirect)) &&
+	Option.isNone(flagRedirectOf(model)) &&
+	Option.isNone(roleRedirectOf(model))
+
+/** Where sign-in lands: a same-origin `redirect_url`, else `/`. */
+export const targetAfterSignIn = (route: AppRoute): string =>
+	AppRoute.matchOrElse(
+		route,
+		{ SignIn: ({ search }) => validateInternalRedirect(search.redirect_url) ?? "/" },
+		() => "/",
+	)
+
+/** The onboarding screen's key for a route it renders in this session (`page/onboarding` `keyOf`). */
+export const onboardingKeyOf = (route: AppRoute, inputs: OnboardingInputs): Option.Option<string> => {
+	const isSignedOut = inputs.session === "SignedOut"
+	const withOrg = (key: string) =>
+		!isSignedOut && Option.isSome(inputs.maybeOrgId) ? Option.some(key) : Option.none()
+	const isWrong =
+		isClerkAuthEnabled &&
+		Option.isSome(wrongRegionOf(inputs.maybeOrganization)) &&
+		Option.isSome(withOrg(""))
+	if (isWrong && !AppRoute.isAnyOf(["Unsubscribe", "SignIn", "SignUp", "OrgRequired"])(route))
+		return Option.some(`WrongRegion:${hrefOf(route)}`)
+	return AppRoute.matchOrElse<Option.Option<string>>(
+		route,
+		{
+			CliLogin: () => withOrg("CliLogin"),
+			McpAuthorize: () => withOrg("McpAuthorize"),
+			QuickStart: () => withOrg("QuickStart"),
+			SelectPlan: () => (isClerkAuthEnabled ? withOrg("SelectPlan") : Option.none()),
+			Unsubscribe: ({ search }) => Option.some(`Unsubscribe:${search.token ?? ""}`),
+			SignIn: () =>
+				!isClerkAuthEnabled
+					? Option.none()
+					: isSignedOut
+						? Option.some("ClerkSignIn")
+						: Option.map(inputs.maybePendingTask, (task) => `SessionTask:${task}`),
+			SignUp: () => (isClerkAuthEnabled && isSignedOut ? Option.some("SignUp") : Option.none()),
+			OrgRequired: () =>
+				isClerkAuthEnabled && !isSignedOut && Option.isNone(inputs.maybeOrgId)
+					? Option.some("OrgRequired")
+					: Option.none(),
+		},
+		() => Option.none(),
+	)
+}
+
+/** The open onboarding screen's key, if this route and session show one. */
+export const openOnboardingKeyOf = (model: RootModel): Option.Option<string> =>
+	Option.flatMap(onboardingInputsOf(model), (inputs) => onboardingKeyOf(model.route, inputs))

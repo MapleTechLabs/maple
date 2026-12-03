@@ -2,7 +2,7 @@ import { Layer } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { BillingCustomerCache } from "../data/billing-customer"
 import { OrgCollections } from "../data/collections/org-collections"
-import { ReadCache } from "../data/read-cache"
+import { CommitLookupMemo } from "../native/model/kit/commit-card"
 import { IntegrationStatuses } from "../data/integration-statuses"
 import { LogSourceLive } from "../data/log-source"
 import { SessionTenant } from "../data/session-tenant"
@@ -21,7 +21,7 @@ export const ResourcesLive = Layer.mergeAll(
 	Layer.mergeAll(TraceSourceLive, LogSourceLive).pipe(Layer.provideMerge(WarehouseLive)),
 	OrgCollections.layer,
 	SessionTenant.layer,
-	ReadCache.layer,
+	CommitLookupMemo.layer,
 	BillingCustomerCache.layer,
 	IntegrationStatuses.layer.pipe(Layer.provide([MapleInternalApiClient.layer, MapleApiV2Client.layer])),
 	SecureRandom.layerWebCrypto,

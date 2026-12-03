@@ -1,0 +1,223 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The status page editor's messages. */
+import { UiSchema } from "@effect/ui"
+import {
+	StatusPageComponentId,
+	StatusPageIncidentId,
+	StatusPageIncidentKind,
+	StatusPageVisibility,
+} from "@maple/domain"
+import {
+	StatusPageConfig,
+	StatusPagePreviewParams,
+	V2StatusPage,
+	V2StatusPageBreakGlassToken,
+	V2StatusPageComponent,
+	V2StatusPageCustomDomain,
+	V2StatusPageIncident,
+	V2StatusPagePublishResult,
+	V2UptimeMonitor,
+} from "@maple/domain/http/v2"
+import {
+	StatusPagePublicSnapshot,
+	StatusPageThemeAppearance,
+	StatusPageThemeFont,
+	StatusPageThemePreset,
+	StatusPageThemeRadius,
+} from "@maple/domain/status-page"
+import { LoadFailure } from "@maple/views/data/load-failure"
+import { Schema } from "effect"
+import {
+	BrandingField,
+	ComponentTextField,
+	IncidentEditField,
+	IncidentTextField,
+	SettingsTextField,
+	ThemeColorField,
+} from "../../../model/status-pages/shared/form"
+import { PreviewScheme, PreviewSelection, PreviewState, PreviewWidth } from "../preview-model"
+import { PickerMessage } from "../shared/picker"
+import { AccessAction } from "./model"
+
+export const UpdateTextField = Schema.Literals(["status", "body", "endedAt"])
+export type UpdateTextField = typeof UpdateTextField.Type
+
+/** A picked or dropped file. */
+export const PickedFile = Schema.declare((input: unknown): input is File => input instanceof globalThis.File)
+
+export const EditorMessage = UiSchema.TaggedEnum({
+	ReadClock: { nowMs: Schema.Number },
+	ComputedOrgKey: { orgKey: Schema.String },
+	/** The address's tab and section, at mount and on each change. */
+	ReadLocation: { tab: Schema.String, section: Schema.String },
+	/** A page, components, custom domain or config read answered. */
+	ChangedPage: {},
+	ChangedComponents: {},
+	ChangedIncidents: {},
+	ChangedDomain: {},
+	ChangedConfig: {},
+	ClickedRetry: {},
+	ClickedRetryCustomDomain: {},
+	PickedPageMenuItem: { value: Schema.String },
+	// Preview and selection
+	ElapsedPreviewDebounce: { generation: Schema.Number },
+	SucceededFetchPreview: {
+		generation: Schema.Number,
+		draft: StatusPagePreviewParams,
+		snapshot: StatusPagePublicSnapshot,
+	},
+	FailedFetchPreview: { generation: Schema.Number },
+	ReceivedPreviewSelection: { kind: PreviewSelection.fields.kind, id: Schema.String },
+	ClickedComponent: { componentId: StatusPageComponentId },
+	ClickedIncident: { incidentId: StatusPageIncidentId },
+	/** Escape, the backdrop or the close button on the side sheet. */
+	RequestedCloseSheet: {},
+	PressedEscape: {},
+	// Components
+	ChangedComponentField: { field: ComponentTextField, value: Schema.String },
+	ToggledComponentUptime: {},
+	SearchedGroup: { query: Schema.String },
+	PickedGroup: { group: Schema.String },
+	ClickedSaveMonitors: {},
+	ClickedDiscardMonitors: {},
+	SucceededSaveComponent: { component: V2StatusPageComponent },
+	FailedSaveComponent: { failure: LoadFailure },
+	ClickedConfirmDiscardComponent: {},
+	RequestedCloseDiscard: {},
+	DroppedComponent: { componentId: StatusPageComponentId, index: Schema.Number },
+	DroppedGroup: { group: Schema.NullOr(Schema.String), index: Schema.Number },
+	PressedMoveGroup: { group: Schema.NullOr(Schema.String), offset: Schema.Number },
+	PressedMoveComponent: { componentId: StatusPageComponentId, offset: Schema.Number },
+	SucceededReorder: {},
+	FailedReorder: { failure: LoadFailure },
+	ClickedDeleteComponent: { componentId: StatusPageComponentId },
+	ClickedConfirmDeleteComponent: {},
+	RequestedCloseDeleteComponent: {},
+	SucceededDeleteComponent: {},
+	FailedDeleteComponent: { failure: LoadFailure },
+	ClickedAddComponent: {},
+	GotAddPickerMessage: { message: PickerMessage },
+	SucceededCreateMonitor: { session: Schema.Number, monitor: V2UptimeMonitor },
+	FailedCreateMonitor: { session: Schema.Number, failure: LoadFailure },
+	ClickedSubmitAdd: {},
+	SucceededAddComponents: { session: Schema.Number, added: Schema.Array(V2StatusPageComponent) },
+	FailedAddComponents: { session: Schema.Number, failure: LoadFailure },
+	// Incidents
+	ClickedNewIncident: { kind: StatusPageIncidentKind },
+	RequestedCloseCompose: {},
+	ChangedIncidentKind: { kind: StatusPageIncidentKind },
+	ChangedIncidentField: { field: IncidentTextField, value: Schema.String },
+	ToggledIncidentComponent: { componentId: StatusPageComponentId },
+	ChangedIncidentAutoComplete: { autoComplete: Schema.Boolean },
+	SubmittedIncidentWrite: {},
+	ClickedIncidentBack: {},
+	/** `isPublished`: Publish (or Schedule) rather than Save as draft. */
+	SubmittedIncident: { isPublished: Schema.Boolean },
+	SucceededCreateIncident: { incident: V2StatusPageIncident },
+	FailedCreateIncident: { failure: LoadFailure },
+	ClickedPostUpdate: { incidentId: StatusPageIncidentId, isResolving: Schema.Boolean },
+	RequestedCloseUpdate: {},
+	ChangedUpdateField: { field: UpdateTextField, value: Schema.String },
+	SubmittedUpdateWrite: {},
+	ClickedUpdateBack: {},
+	SubmittedUpdate: {},
+	SucceededPostUpdate: { incident: V2StatusPageIncident },
+	FailedPostUpdate: { failure: LoadFailure },
+	ClickedPublishIncident: { incidentId: StatusPageIncidentId },
+	SucceededPublishIncident: { incident: V2StatusPageIncident },
+	FailedPublishIncident: { incidentId: StatusPageIncidentId, failure: LoadFailure },
+	ClickedEditIncident: { incidentId: StatusPageIncidentId },
+	RequestedCloseEditIncident: {},
+	ChangedIncidentEditField: { field: IncidentEditField, value: Schema.String },
+	ToggledIncidentEditComponent: { componentId: StatusPageComponentId },
+	ChangedIncidentEditAutoComplete: { autoComplete: Schema.Boolean },
+	SubmittedIncidentEdit: {},
+	SucceededSaveIncident: { incident: V2StatusPageIncident },
+	FailedSaveIncident: { failure: LoadFailure },
+	ClickedDeleteIncident: { incidentId: StatusPageIncidentId },
+	ClickedConfirmDeleteIncident: {},
+	RequestedCloseDeleteIncident: {},
+	SucceededDeleteIncident: { incidentId: StatusPageIncidentId },
+	FailedDeleteIncident: { failure: LoadFailure },
+	// Settings
+	ChangedSetting: { field: SettingsTextField, value: Schema.String },
+	ToggledPoweredBy: {},
+	ClickedPickBrandingImage: { field: BrandingField },
+	DraggedOverBrandingImage: { field: BrandingField },
+	LeftBrandingImage: {},
+	ClickedEditBrandingImage: { field: BrandingField },
+	RequestedCloseBranding: {},
+	ChangedBrandingLink: { value: Schema.String },
+	SubmittedBrandingLink: {},
+	PickedBrandingImage: { field: BrandingField, files: Schema.Array(PickedFile) },
+	/** `dataUrl` is null when the browser could not read the file. */
+	CompletedReadBrandingImage: {
+		field: BrandingField,
+		read: Schema.Number,
+		dataUrl: Schema.NullOr(Schema.String),
+	},
+	ClickedRemoveBrandingImage: { field: BrandingField },
+	PickedThemePreset: { preset: StatusPageThemePreset },
+	PickedThemeAppearance: { appearance: StatusPageThemeAppearance },
+	ChangedThemeColor: { field: ThemeColorField, value: Schema.String },
+	PickedThemeRadius: { radius: StatusPageThemeRadius },
+	PickedThemeFont: { font: StatusPageThemeFont },
+	PickedPreviewScheme: { scheme: PreviewScheme },
+	PickedPreviewWidth: { width: PreviewWidth },
+	PickedPreviewState: { state: PreviewState },
+	ClickedDiscardSettings: {},
+	ClickedSaveSettings: {},
+	SucceededSaveSettings: { page: V2StatusPage },
+	FailedSaveSettings: { failure: LoadFailure },
+	ClickedPublish: {},
+	SucceededPublish: { result: V2StatusPagePublishResult },
+	FailedPublish: { failure: LoadFailure },
+	ClickedRotateToken: {},
+	ClickedRevokeToken: {},
+	ClickedConfirmBreakGlass: {},
+	RequestedCloseBreakGlass: {},
+	SucceededRotateToken: { token: V2StatusPageBreakGlassToken },
+	FailedRotateToken: { failure: LoadFailure },
+	SucceededRevokeToken: { page: V2StatusPage },
+	FailedRevokeToken: { failure: LoadFailure },
+	ClickedDismissToken: {},
+	// Access
+	PickedVisibility: { visibility: StatusPageVisibility },
+	ChangedPassword: { value: Schema.String },
+	ClickedDiscardAccess: {},
+	ClickedSaveAccess: {},
+	/** Basic settings' one bar when its fields and Who can view both have edits. */
+	ClickedDiscardBasic: {},
+	ClickedSaveBasic: {},
+	SucceededAccessChange: { action: AccessAction, page: V2StatusPage },
+	FailedAccessChange: { failure: LoadFailure },
+	// Custom domain
+	ChangedCustomDomain: { value: Schema.String },
+	SubmittedCustomDomain: {},
+	SucceededSetCustomDomain: { domain: V2StatusPageCustomDomain },
+	FailedSetCustomDomain: { failure: LoadFailure },
+	ClickedCheckCustomDomain: {},
+	SucceededCheckCustomDomain: { domain: V2StatusPageCustomDomain },
+	FailedCheckCustomDomain: { failure: LoadFailure },
+	ClickedRemoveCustomDomain: {},
+	ClickedConfirmRemoveCustomDomain: {},
+	RequestedCloseRemoveDomain: {},
+	SucceededRemoveCustomDomain: { domain: V2StatusPageCustomDomain },
+	FailedRemoveCustomDomain: { failure: LoadFailure },
+	// Page
+	ClickedDeletePage: {},
+	ClickedConfirmDeletePage: {},
+	RequestedCloseDeletePage: {},
+	SucceededDeletePage: {},
+	FailedDeletePage: { failure: LoadFailure },
+	// JSON
+	ClickedEditJson: {},
+	ChangedJson: { value: Schema.String },
+	ClickedResetJson: {},
+	ClickedCancelJson: {},
+	ClickedApplyJson: {},
+	SucceededApplyJson: { config: StatusPageConfig },
+	FailedApplyJson: { failure: LoadFailure },
+})
+export type EditorMessage = typeof EditorMessage.Type

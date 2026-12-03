@@ -3,8 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import { triggerId } from "../../ui/overlay/popup-state"
-import type { ColumnOption } from "../../ui/logs/logs-stream-toolbar"
+import { triggerId } from "../../ui/overlay/popup-state.helpers"
 import type { Density } from "../../ui/logs/viewer"
 import { Button } from "../Button"
 import { Badge } from "../Display"
@@ -16,11 +15,12 @@ import { Toggle } from "../Toggle"
 import { Tooltip, TooltipPortal } from "../Tooltip"
 import { Typography } from "../Typography"
 
-// The logs stream's toolbar (Effect UI), as `../../ui/logs/logs-stream-toolbar`: the Columns
+// The logs stream's toolbar (Effect UI): the Columns
 // picker, wrap and density, under one tooltip (`TooltipProvider delay={250}`). The page owns the
 // picker's `open` and hears its requests.
 
-export type { ColumnOption } from "../../ui/logs/logs-stream-toolbar"
+/** A key the Columns picker offers, with how often it occurs. */
+export type ColumnOption = Readonly<{ name: string; count: number }>
 
 const POPOVER_ID = "logs-columns-popover"
 // The popover anchors to its trigger by id, so the tooltip shares the popover's trigger id.
@@ -97,45 +97,43 @@ export const LogsStreamToolbar = <M>(h: Html.H<M>, options: LogsStreamToolbarOpt
 							? options.onRequestOpenColumns
 							: options.onRequestCloseColumns,
 					view: (popover) =>
-						h.div
-							.class("contents")
-							.children(
-								...PopoverWithTrigger(
-									h,
-									popover,
-									tooltip
-										.trigger(
-											popover.trigger(
-												Button(
-													h,
-													{
-														variant: "outline",
-														size: "sm",
-														slot: "tooltip-trigger",
-													},
-													[
-														Icon(h, "ThumbtackIcon", {
-															size: 14,
-															className: "text-muted-foreground",
-														}),
-														"Columns",
-														options.pinnedColumns.length > 0 &&
-															Badge(h, {
-																variant: "secondary",
-																size: "sm",
-																className: "tabular-nums",
-															}).children(String(options.pinnedColumns.length)),
-													],
-												).attr("aria-label", "Pin attributes as columns"),
-											),
-											COLUMNS_TRIGGER,
-										)
-										.attr("data-slot", "tooltip-trigger"),
-									PopoverPortal(h, popover, { className: "w-72" }).children(
-										ColumnsContent(h, options),
-									),
+						h.div.class("contents").children(
+							...PopoverWithTrigger(
+								h,
+								popover,
+								tooltip
+									.trigger(
+										popover.trigger(
+											Button(
+												h,
+												{
+													variant: "outline",
+													size: "sm",
+													slot: "tooltip-trigger",
+												},
+												[
+													Icon(h, "ThumbtackIcon", {
+														size: 14,
+														className: "text-muted-foreground",
+													}),
+													"Columns",
+													options.pinnedColumns.length > 0 &&
+														Badge(h, {
+															variant: "secondary",
+															size: "sm",
+															className: "tabular-nums",
+														}).children(String(options.pinnedColumns.length)),
+												],
+											).attr("aria-label", "Pin attributes as columns"),
+										),
+										COLUMNS_TRIGGER,
+									)
+									.attr("data-slot", "tooltip-trigger"),
+								PopoverPortal(h, popover, { className: "w-72" }).children(
+									ColumnsContent(h, options),
 								),
 							),
+						),
 				}),
 				tooltip
 					.trigger(

@@ -74,15 +74,21 @@ describe("Search Console client", () => {
 		}).pipe(Effect.provide(google.layer))
 	})
 
-	it.effect("fails a quota answer as an API error carrying the status", () => {
-		const google = fakeGoogle(() => VendorFake.json({ error: { code: 429 } }, 429))
+	// `kind` decides whether the alerting worker treats the failure as Google's, not ours.
+	it.effect.each([
+		[429, "rate_limited"],
+		[503, "upstream"],
+	] as const)("fails a %s answer as an API error carrying the status and kind %s", ([status, kind]) => {
+		const google = fakeGoogle(() => VendorFake.json({ error: { code: status } }, status))
 		return Effect.gen(function* () {
-			const error = yield* listSites(yield* HttpClient.HttpClient, "token-1").pipe(Effect.flip)
-			assert.strictEqual(error._tag, "@maple/backend/integrations/SearchConsoleApiError")
-			assert.strictEqual(
-				error._tag === "@maple/backend/integrations/SearchConsoleApiError" && error.status,
-				429,
+			// 5xx answers are retried on a backoff; `elapsing` runs it out on the test clock.
+			const error = yield* Effect.flip(
+				VendorFake.elapsing(listSites(yield* HttpClient.HttpClient, "token-1")),
 			)
+			assert.strictEqual(error._tag, "@maple/backend/integrations/SearchConsoleApiError")
+			if (error._tag !== "@maple/backend/integrations/SearchConsoleApiError") return
+			assert.strictEqual(error.status, status)
+			assert.strictEqual(error.kind, kind)
 		}).pipe(Effect.provide(google.layer))
 	})
 

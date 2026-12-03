@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { INLINE_RENAME_BASE } from "../ui/inline-rename-input"
+import { INLINE_RENAME_BASE } from "../ui/inline-rename-input.helpers"
 import { pageTitleStyles } from "../ui/page-layout.styles"
 
 // `InlineRenameInput` (Effect UI): the input that stands in for a title while it is renamed, an

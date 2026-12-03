@@ -10,7 +10,7 @@ import {
 	type ToolSeriesPoint,
 	type ToolTotals,
 } from "@maple/web-data/lib/tool-analytics"
-import type { ErrorDetail } from "../page/agent-sessions/tool/error-modal-model"
+import type { ErrorDetail } from "../native/pages/agent-sessions/tool/modal-data"
 import {
 	BUCKET_MS,
 	BUCKETS,
@@ -439,9 +439,6 @@ const ERROR_GROUPS = new Map<string, ReadonlyArray<ErrorGroupSpec>>([
 		],
 	],
 ])
-
-/** The tools the lab's detail view can open, and the shape each one shows. */
-export const DETAIL_TOOLS = ["submit_candidate", "query_data", "sandbox_exec", "grep"] as const
 
 /** Which of a group's variants the `index`-th sample is, spread by their counts. */
 function variantIndex(index: number, counts: ReadonlyArray<number>): number {

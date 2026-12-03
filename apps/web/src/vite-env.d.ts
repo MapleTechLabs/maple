@@ -14,6 +14,8 @@ interface ImportMetaEnv {
 	readonly VITE_MAPLE_ENVIRONMENT?: string
 	readonly VITE_MAPLE_INGEST_KEY?: string
 	readonly VITE_MAPLE_LAB?: string
+	/** `1` boots the Effect UI root (`native/root`) instead of the Foldkit one. */
+	readonly VITE_MAPLE_NATIVE_ROOT?: string
 	readonly VITE_MAPLE_REGION?: string
 	readonly VITE_MAPLE_REGION_APP_URLS?: string
 	readonly VITE_MAPLE_REPLAY?: string

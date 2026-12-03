@@ -1,16 +1,14 @@
 import { assert, describe, expect, it, vi } from "vitest"
 import { tokenFallback } from "@maple/ui/lib/colors"
-import start from "../../foldkit-island/client"
-import renderer from "../../foldkit-island/server"
+import { hydrateIsland, serverRendered } from "../../effect-island/testing"
 import { LiveLogsVolumeChart } from "./LiveLogsVolumeChart"
 
-const chartSpec = (element: HTMLElement) => element.querySelector("[data-chart-spec]")?.getAttribute("data-chart-spec")
+const chartSpec = (element: HTMLElement) =>
+	element.querySelector("[data-chart-spec]")?.getAttribute("data-chart-spec")
 
 describe("LiveLogsVolumeChart island", () => {
 	it("serves a static preview, then draws the stub buckets in literal severity colours before the stylesheet applies", async () => {
-		const element = document.body.appendChild(document.createElement("astro-island"))
-		const { html } = await renderer.renderToStaticMarkup(LiveLogsVolumeChart, {})
-		element.innerHTML = html
+		const element = await serverRendered(LiveLogsVolumeChart, {})
 		expect(element.textContent).toContain("14.0K logs")
 		expect(chartSpec(element)).toBeUndefined()
 		// The static preview: one stacked column per stub bucket, in the severity tokens.
@@ -18,7 +16,9 @@ describe("LiveLogsVolumeChart island", () => {
 		expect(columns).toHaveLength(60)
 		expect(columns[0]?.firstElementChild?.getAttribute("style")).toContain("var(--severity-debug)")
 
-		await start(element)(LiveLogsVolumeChart, {})
+		const serverRoot = element.firstElementChild
+		await hydrateIsland(element, LiveLogsVolumeChart, {})
+		expect(element.firstElementChild).toBe(serverRoot)
 		await vi.waitFor(() => expect(chartSpec(element)).toBeDefined())
 		const encoded = chartSpec(element)
 		assert(encoded !== null && encoded !== undefined)
@@ -36,6 +36,6 @@ describe("LiveLogsVolumeChart island", () => {
 		expect(spec).toHaveProperty("buckets.length", 60)
 
 		element.dispatchEvent(new Event("astro:unmount"))
-		await vi.waitFor(() => expect(element.textContent).toBe(""))
+		await vi.waitFor(() => expect(serverRoot?.isConnected).toBe(false))
 	})
 })

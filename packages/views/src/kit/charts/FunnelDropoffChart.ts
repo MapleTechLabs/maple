@@ -17,7 +17,7 @@ import {
 import { fmtSpan, leaverRows, type Step, toSteps } from "../../charts/funnel-dropoff-steps"
 import { type FunnelChartInputs, fmtValue } from "../../charts/funnel-chart"
 import { pickValueField } from "../../charts/series/breakdown-rows"
-import { typographyClass } from "../../ui/typography"
+import { typographyClass } from "../../ui/typography.helpers"
 import { ChartNoData } from "../ChartFrame"
 import { Separator } from "../Display"
 import { Eyebrow } from "../Eyebrow"

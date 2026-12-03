@@ -1,0 +1,394 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Component } from "@effect/ui"
+import { HtmlCommand } from "@effect/ui/html"
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { Locator, Story } from "@effect/ui/testing"
+import { BillingCustomer } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
+import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { describe, expect, it } from "vitest"
+import { RefreshCustomer, ShowToast } from "../../../app-requests"
+import { SETTINGS_NOW } from "../page/fixtures"
+import { BillingTab } from "./BillingTab"
+import {
+	AttachBillingPlan,
+	LinkBillingOrg,
+	RedirectToBilling,
+	RefreshBilling,
+	SaveBillingCap,
+	TrackBillingProduct,
+	UnlinkBillingOrg,
+	WaitCheckoutPoll,
+	WaitCheckoutTimeout,
+} from "./commands"
+import { DetailsDialog, DetailsDialogEvents, SaveBillingDetails } from "./DetailsDialog"
+import { MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
+import * as fx from "./fixture-billing"
+import { BillingTabEvents, BillingTabMessage as Msg, gatedReadsOf } from "./model"
+
+const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
+type Pending = {
+	readonly pending: ReadonlyArray<{ readonly command: { readonly name: string; readonly args: unknown } }>
+}
+const argsOf = (s: Pending) => s.pending[0]?.command.args
+/** The args of the pending run of `command`. */
+const argsFor = (s: Pending, command: { readonly key: string }) =>
+	Option.getOrUndefined(Arr.findFirst(s.pending, (entry) => entry.command.name === command.key))?.command
+		.args
+
+const ADMIN = Policy.grantsOf(["org:admin"])
+const MEMBER = Policy.grantsOf(["org:member"])
+const props = (
+	overrides: Partial<{
+		grants: ReadonlyArray<Policy.Permission>
+		isReturning: boolean
+		isClerk: boolean
+	}> = {},
+) => ({
+	orgId: "org_parity",
+	grants: overrides.grants ?? ADMIN,
+	isKnownMember: true,
+	isClerk: overrides.isClerk ?? true,
+	nowMs: SETTINGS_NOW,
+	timeZone: "UTC",
+	isReturning: overrides.isReturning ?? false,
+})
+
+const BASE_READS = [
+	"customer",
+	"plans",
+	"usage",
+	"daily",
+	"aiUsage",
+	"account",
+	"themeColors",
+	"chartRuntime",
+] as const
+
+type Loads = Readonly<{ account?: ReturnType<typeof fx.standaloneAccount>; customer?: BillingCustomer }>
+
+/** The tab with every read answered for a paying org. */
+const loaded = (overrides: Parameters<typeof props>[0] = {}, loads: Loads = {}) =>
+	Effect.gen(function* () {
+		const s = yield* Story.make(BillingTab, props(overrides))
+		const account = loads.account ?? fx.standaloneAccount()
+		const reads = gatedReadsOf(account, props(overrides))
+		s.loaded("themeColors", {})
+		s.loaded("chartRuntime", {})
+		s.loaded("customer", loads.customer ?? fx.paidCustomer())
+		s.loaded("plans", fx.billingPlans())
+		s.loaded("usage", fx.billingUsage())
+		s.loaded("daily", fx.billingDaily())
+		s.loaded("aiUsage", fx.billingAiUsage())
+		s.loaded("account", account)
+		if (reads.records) {
+			s.loaded("invoices", fx.billingInvoices())
+			s.loaded("profile", fx.billingProfile())
+			s.keepPending("ruleStats")
+		}
+		if (reads.accountUsage) s.loaded("accountUsage", fx.billingAccountUsage())
+		if (reads.orgChoices) s.loaded("orgChoices", fx.billingOrgChoices())
+		return s
+	})
+
+const scene = (overrides: Parameters<typeof props>[0] = {}, account = fx.standaloneAccount()) =>
+	Effect.gen(function* () {
+		const s = yield* HtmlScene.make(BillingTab, props(overrides))
+		s.loaded("themeColors", {})
+		s.loaded("chartRuntime", {})
+		s.loaded("customer", fx.paidCustomer())
+		s.loaded("plans", fx.billingPlans())
+		s.loaded("usage", fx.billingUsage())
+		// No ingest yet, so the spend chart draws its empty state and no chart mounts.
+		s.loaded("daily", fx.billingDaily(0))
+		s.loaded("aiUsage", fx.billingAiUsage())
+		s.loaded("account", account)
+		s.loaded("invoices", [])
+		s.loaded("profile", fx.billingProfile())
+		s.loaded("orgChoices", [])
+		s.expectMount(
+			MountChart({
+				chartId: "billing-spend",
+				ariaLabel: "Cumulative spend this cycle",
+				renderer: "canvas",
+				reportPlot: false,
+			}),
+		)
+		s.expectMount(MirrorTooltipBody({}))
+		return s
+	})
+
+describe("Billing tab", () => {
+	it("a member org never asks for invoices or details; only a payer with members reads their volume", () => {
+		expect(gatedReadsOf(null, props())).toEqual({
+			records: false,
+			accountUsage: false,
+			orgChoices: false,
+		})
+		expect(gatedReadsOf(fx.memberAccount(), props())).toEqual({
+			records: false,
+			accountUsage: false,
+			orgChoices: false,
+		})
+		expect(gatedReadsOf(fx.standaloneAccount(), props())).toEqual({
+			records: true,
+			accountUsage: false,
+			orgChoices: true,
+		})
+		expect(gatedReadsOf(fx.payerAccount(), props()).accountUsage).toBe(true)
+		// Linking needs admin on both sides, and the viewer's other orgs are known only in Clerk mode.
+		expect(gatedReadsOf(fx.standaloneAccount(), props({ grants: MEMBER })).orgChoices).toBe(false)
+		expect(gatedReadsOf(fx.standaloneAccount(), props({ isClerk: false })).orgChoices).toBe(false)
+	})
+
+	it("a cap is saved for the open row, and the save reads the customer and daily spend again", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ClickedEditCap({ featureId: "logs" }))
+				s.resolve(HtmlCommand.Focus, { found: true })
+				s.send(Msg.ChangedCap({ value: "50" }))
+				s.send(Msg.ClickedSaveCap()).expectExact(SaveBillingCap)
+				expect(argsOf(s)).toMatchObject({ featureId: "logs", overageLimit: 50 })
+				s.resolve(SaveBillingCap, Msg.SavedCap({ featureId: "logs", label: "Logs" }))
+				expect(s.model.editingCap).toBeNull()
+				expect(argsFor(s, RefreshBilling)).toEqual({ reads: ["customer", "daily"] })
+				expect(argsFor(s, RefreshCustomer)).toMatchObject({
+					toast: { type: "success", title: "Logs cap saved" },
+				})
+				s.resolve(RefreshBilling, Component.noop)
+				s.resolve(RefreshCustomer, Component.noop)
+			}),
+		))
+
+	it("text that is not a number keeps the cap editor from saving", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ClickedEditCap({ featureId: "traces" }))
+				s.resolve(HtmlCommand.Focus, { found: true })
+				s.send(Msg.ChangedCap({ value: "1e3" }))
+				s.send(Msg.ClickedSaveCap()).expectNone()
+				expect(s.model).toMatchObject({ editingCap: "traces", isSavingCap: false })
+			}),
+		))
+
+	it("a return from Stripe polls the customer until it carries the plan, then settles the marker", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(BillingTab, props({ isReturning: true }))
+				Arr.forEach(BASE_READS, (read) => (read === "customer" ? undefined : s.keepPending(read)))
+				expect(s.model.checkoutReturn).toBe("Confirming")
+				s.keepPending(WaitCheckoutTimeout)
+				s.resolve(WaitCheckoutPoll, Msg.ElapsedPoll())
+				expect(argsFor(s, RefreshBilling)).toEqual({ reads: ["customer"] })
+				expect(Arr.some(s.pending, (entry) => entry.command.name === "billing/WaitPoll")).toBe(true)
+				s.resolve(RefreshBilling, Component.noop)
+				s.keepPending(WaitCheckoutPoll)
+				// A plan-less customer keeps waiting; a paid plan ends the wait.
+				s.loaded("customer", new BillingCustomer({ id: "org_parity", subscriptions: [] }))
+				expect(s.model.checkoutReturn).toBe("Confirming")
+				s.loaded("customer", fx.paidCustomer())
+				s.send(Msg.ConfirmedCheckout()).emitted(
+					BillingTabEvents.SettledCheckout({ isConfirmed: true }),
+				)
+				expect(s.model.checkoutReturn).toBe("Idle")
+				expect(argsFor(s, TrackBillingProduct)).toEqual({
+					event: "plan_checkout_returned",
+					props: { confirmed: true },
+				})
+				s.resolve(TrackBillingProduct, Component.noop)
+				// The timers that land after the plan showed up change nothing.
+				s.resolve(WaitCheckoutTimeout, Msg.ElapsedTimeout())
+				s.resolve(WaitCheckoutPoll, Msg.ElapsedPoll()).expectNone()
+				expect(s.model.checkoutReturn).toBe("Idle")
+			}),
+		))
+
+	it("the wait gives up after the timeout with the notice, and an idle tab never polls", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(BillingTab, props({ isReturning: true }))
+				Arr.forEach(BASE_READS, (read) => s.keepPending(read))
+				s.keepPending(WaitCheckoutPoll)
+				s.resolve(WaitCheckoutTimeout, Msg.ElapsedTimeout()).emitted(
+					BillingTabEvents.SettledCheckout({ isConfirmed: false }),
+				)
+				expect(s.model.checkoutReturn).toBe("TimedOut")
+				s.resolve(TrackBillingProduct, Component.noop)
+				// A poll that lands after the wait gave up reads nothing and waits no more.
+				s.resolve(WaitCheckoutPoll, Msg.ElapsedPoll()).expectNone()
+				const idle = yield* Story.make(BillingTab, props())
+				Arr.forEach(BASE_READS, (read) => idle.keepPending(read))
+				expect(Arr.some(idle.pending, (entry) => entry.command.name === "billing/WaitPoll")).toBe(
+					false,
+				)
+			}),
+		))
+
+	it("a checkout link records plan_checkout_started before the redirect", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ClickedSubscribe({ planId: "startup" })).expectExact(AttachBillingPlan)
+				s.resolve(
+					AttachBillingPlan,
+					Msg.AttachedPlan({ planId: "startup", paymentUrl: "https://checkout.stripe.com/x" }),
+				)
+				// Tracking runs before the redirect unloads the page.
+				const names = Arr.map(s.pending, (entry) => entry.command.name)
+				expect(names.indexOf(TrackBillingProduct.key)).toBeLessThan(
+					names.indexOf(RedirectToBilling.key),
+				)
+				expect(argsFor(s, TrackBillingProduct)).toEqual({
+					event: "plan_checkout_started",
+					props: { plan_id: "startup" },
+				})
+				// The button stays busy through the redirect: a second click is a 409 from Autumn.
+				expect(s.model.attaching).toBe("startup")
+				s.resolve(TrackBillingProduct, Component.noop)
+				s.resolve(RedirectToBilling, Component.noop)
+			}),
+		))
+
+	it("a member admin stops billing through the payer after confirming", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded({}, { account: fx.memberAccount() })
+				s.send(Msg.ClickedUnlink({ orgId: fx.memberAccount().orgId }))
+				expect(s.model.isUnlinkOpen).toBe(true)
+				s.send(Msg.ClickedConfirmUnlink()).expectExact(UnlinkBillingOrg)
+				expect(argsOf(s)).toEqual({ orgId: "org_parity", isSelf: true })
+				s.resolve(UnlinkBillingOrg, Msg.Unlinked({ isSelf: true })).expectExact(RefreshCustomer)
+				expect(argsOf(s)).toMatchObject({ toast: { title: "This org now has its own billing" } })
+				s.resolve(RefreshCustomer, Component.noop)
+				expect(s.model.isUnlinkOpen).toBe(false)
+			}),
+		))
+
+	it("a billing org removes a member it pays for, and that toast never refreshes our customer", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded({}, { account: fx.payerAccount() })
+				s.send(Msg.ClickedUnlink({ orgId: fx.payerAccount().members[1]!.orgId }))
+				s.send(Msg.ClickedConfirmUnlink()).expectExact(UnlinkBillingOrg)
+				expect(argsOf(s)).toEqual({ orgId: "org_eu", isSelf: false })
+				s.resolve(UnlinkBillingOrg, Msg.Unlinked({ isSelf: false })).expectExact(ShowToast)
+				expect(argsOf(s)).toMatchObject({
+					type: "success",
+					title: "Organization removed from billing",
+				})
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a standalone admin picks another org and links billing to it", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ChangedLinkOrg({ value: "org_globex" }))
+				s.send(Msg.ClickedLink())
+				expect(s.model.isLinkOpen).toBe(true)
+				s.send(Msg.ClickedConfirmLink()).expectExact(LinkBillingOrg)
+				expect(argsOf(s)).toEqual({ billingOrgId: "org_globex", orgName: "Globex" })
+				s.resolve(LinkBillingOrg, Msg.LinkedOrg({ orgName: "Globex" })).expectExact(RefreshCustomer)
+				expect(argsOf(s)).toMatchObject({ toast: { title: "Now billed through Globex" } })
+				s.resolve(RefreshCustomer, Component.noop)
+				expect(s.model.isLinkOpen).toBe(false)
+			}),
+		))
+
+	it("a refused link keeps the server's reason; an unexplained one toasts", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.ClickedLink())
+				s.send(Msg.ClickedConfirmLink())
+				s.resolve(
+					LinkBillingOrg,
+					Msg.FailedLink({ rejection: "Not enabled for Acme yet.", error: "x" }),
+				)
+				expect(s.model.linkRejection).toBe("Not enabled for Acme yet.")
+				s.send(Msg.ClickedLink())
+				expect(s.model.linkRejection).toBeNull()
+				s.send(Msg.ClickedConfirmLink())
+				s.resolve(LinkBillingOrg, Msg.FailedLink({ rejection: null, error: "down" })).expectExact(
+					ShowToast,
+				)
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("billing details open on the profile on file and save every address line", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(DetailsDialog, { profile: fx.billingProfile(), open: true })
+				expect(s.model.name).toBe("Acme Inc.")
+				s.send({ _tag: "ChangedField", field: "name", value: "Acme Retail Ltd" })
+				s.send({ _tag: "SubmittedDetails" }).expectExact(SaveBillingDetails)
+				expect(argsOf(s)).toMatchObject({
+					payload: {
+						name: "Acme Retail Ltd",
+						address: {
+							line1: "1 Market Street",
+							line2: null,
+							city: "San Francisco",
+							postalCode: "94105",
+							country: "US",
+						},
+					},
+				})
+				s.resolve(SaveBillingDetails, { _tag: "SavedDetails" }).emitted(DetailsDialogEvents.Closed())
+				expect(argsOf(s)).toMatchObject({ type: "success", title: "Billing details saved" })
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("the AI credits row links to its breakdown page; dropped bytes say they are not billed", async () => {
+		const stats = Schema.decodeSync((await import("@maple/domain/http/v2")).V2IngestRuleStats)({
+			object: "ingest_rule_stats",
+			start_time: "2026-11-01T00:00:00.000Z",
+			end_time: "2026-11-20T00:00:00.000Z",
+			rules: [],
+			signals: [
+				{
+					signal: "logs",
+					matched: 10,
+					dropped: 10,
+					dropped_bytes: 2_500_000_000,
+					redacted_values: 0,
+				},
+				{ signal: "traces", matched: 3, dropped: 0, dropped_bytes: 0, redacted_values: 3 },
+			],
+			hourly: [],
+		})
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* scene()
+					s.loaded("ruleStats", stats)
+					s.expect(Locator.text("2.50 GB dropped by rules, not billed")).toExist()
+					s.expect(Locator.text("0.00 GB dropped by rules, not billed")).toBeAbsent()
+					s.expect(HtmlLocator.role("link", { name: "Details" })).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("Compare plans states the DPA and the audits in progress", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* scene()
+					s.keepPending("ruleStats")
+					s.click(HtmlLocator.role("button", { name: "Compare plans" }))
+					s.expect(
+						Locator.text("DPA available · SOC 2 Type II and ISO 27001 in progress"),
+					).toExist()
+					s.expect(HtmlLocator.role("link", { name: "Request the DPA" })).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+})

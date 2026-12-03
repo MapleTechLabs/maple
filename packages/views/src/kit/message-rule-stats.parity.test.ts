@@ -1,12 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import { detailRailStats } from "../ui/detail-rail"
-import { emptyMessage } from "../ui/empty"
-import { dividedList } from "../ui/rule"
 import { DetailRailStats } from "./DetailRail"
 import { EmptyMessage } from "./Empty"
-import { DividedList } from "./Rule"
+import { DividedList, Strip } from "./Rule"
 
 describe("empty message parity", () => {
 	it("each frame, fill, size and face", async () => {
@@ -25,10 +22,7 @@ describe("empty message parity", () => {
 		] as const
 		for (const options of cases) {
 			expect(
-				await parityDifference(
-					(h) => emptyMessage(h, options, ["No rows in this window"]),
-					(h) => EmptyMessage(h, options).children("No rows in this window"),
-				),
+				await baselineDifference((h) => EmptyMessage(h, options).children("No rows in this window")),
 			).toBeNull()
 		}
 	})
@@ -39,18 +33,36 @@ describe("divided list parity", () => {
 		for (const as of ["ul", "ol", "dl", "div"] as const) {
 			for (const bordered of [undefined, false]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							dividedList(h, { as, bordered, className: "text-xs" }, [
-								h.div([], ["a"]),
-								h.div([], ["b"]),
-							]),
-						(h) =>
-							DividedList(h, { as, bordered, className: "text-xs" }).children(
-								h.div.children("a"),
-								h.div.children("b"),
-							),
+					await baselineDifference((h) =>
+						DividedList(h, { as, bordered, className: "text-xs" }).children(
+							h.div.children("a"),
+							h.div.children("b"),
+						),
 					),
+				).toBeNull()
+			}
+		}
+	})
+})
+
+describe("strip parity", () => {
+	it("every kind, with and without a class", async () => {
+		const kinds = [
+			"head",
+			"header",
+			"bar",
+			"foot",
+			"block",
+			"row",
+			"hoverRow",
+			"skeletonRow",
+			"dashed",
+			"box",
+		] as const
+		for (const kind of kinds) {
+			for (const className of [undefined, "mt-2"]) {
+				expect(
+					await baselineDifference((h) => Strip(h, { kind, className }).children("a")),
 				).toBeNull()
 			}
 		}
@@ -64,11 +76,6 @@ describe("detail rail stats parity", () => {
 			{ label: "Active 24h", value: "1", detail: "25% of group" },
 			{ label: "Hit an error", value: "2", detail: "50% of group", tone: "error" },
 		] as const
-		expect(
-			await parityDifference(
-				(h) => detailRailStats(h, stats),
-				(h) => DetailRailStats(h, stats),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => DetailRailStats(h, stats))).toBeNull()
 	})
 })

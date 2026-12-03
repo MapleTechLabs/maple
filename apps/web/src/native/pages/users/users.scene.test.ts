@@ -11,7 +11,7 @@ import {
 } from "@maple/views/kit/CopyButton"
 import { Effect, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { IDENTIFY_USERS_PROMPT } from "../../../page/kit/onboard-skill"
+import { IDENTIFY_USERS_PROMPT } from "../../model/kit/onboard-skill"
 import type { UserProfile } from "./data"
 import { type UserGroupStats, UserRail } from "./DetailView"
 import { SOLO_DETAIL, SOLO_GROUP, USER_DETAIL, USERS_NOW, USERS_TIME_ZONE } from "./fixture-week"

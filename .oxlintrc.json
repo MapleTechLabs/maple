@@ -53,6 +53,8 @@
 		"maple/no-try-catch": "error",
 		"maple/no-yield-in-loop": "error",
 		"maple/no-date-parse": "error",
+		// Event cancels in a Stream stage run after the dispatch (scripts/oxlint-plugins/event-rules.mjs).
+		"maple/no-late-event-cancel": "error",
 		"typescript/no-explicit-any": "error",
 		"typescript/no-non-null-assertion": "error",
 		"no-alert": "error",
@@ -160,6 +162,7 @@
 				"apps/web/src/page/kit/**",
 				"apps/web/src/native/kit/**",
 				"apps/local-ui/src/page/kit/**",
+				"apps/local-ui/src/native/kit/**",
 				"apps/web/src/lab/**",
 				"**/*.test.ts"
 			],
@@ -213,9 +216,9 @@
 				"apps/landing/src/lib/pricing-offer.ts",
 				"apps/web/src/og/chart-image.ts",
 				"apps/web/src/og/share-preview.ts",
-				"apps/web/src/page/alerts/shared/sql-format.ts",
-				"apps/web/src/page/analytics/labels.ts",
-				"apps/web/src/page/settings/billing/countries.ts",
+				"apps/web/src/native/model/alerts/shared/sql-format.ts",
+				"apps/web/src/native/model/analytics/labels.ts",
+				"apps/web/src/native/pages/settings/billing/countries.ts",
 				"apps/web/src/platform/auth-headers.ts",
 				"apps/web/src/platform/clerk-cookie-guard.ts",
 				"apps/web/src/platform/retry-policy.ts",
@@ -269,18 +272,19 @@
 		{
 			"files": [
 				"apps/web/src/page/infra-integrations/gcp/list-model.ts",
-				"apps/web/src/page/infra-integrations/gcp/connector-state.ts",
-				"apps/web/src/page/infra-integrations/gcp/usage.ts",
-				"apps/web/src/page/infra-integrations/planetscale/setup-steps.ts",
-				"apps/web/src/page/replays/kit/replay-timeline.ts",
-				"apps/web/src/page/settings/kit/audit-log-filters.ts",
-				"apps/web/src/page/settings/kit/keys-table.ts",
+				"apps/web/src/native/model/infra-integrations/gcp/list-model.ts",
+				"apps/web/src/native/model/infra-integrations/gcp/connector-state.ts",
+				"apps/web/src/native/model/infra-integrations/gcp/usage.ts",
+				"apps/web/src/native/model/infra-integrations/planetscale/setup-steps.ts",
+				"apps/web/src/native/pages/settings/audit-log/audit-log-filters.ts",
+				"apps/web/src/native/pages/settings/keys/keys-table.ts",
 				"apps/web/src/lab/alerts-fixture.ts",
 				"apps/web/src/lab/cloudflare-fixture.ts",
 				"apps/web/src/lab/gcp-infra-fixture.ts",
 				"apps/web/src/lab/gcp-workload-fixture.ts",
-				"apps/web/src/page/settings/billing/spend.ts",
+				"apps/web/src/native/pages/settings/billing/spend.ts",
 				"apps/web/src/page/errors/kit/error-signal.ts",
+				"apps/web/src/native/model/errors/kit/error-signal.ts",
 				"apps/cli/src/core/remote-ops.ts",
 				"apps/cli/src/core/update.ts",
 				"apps/cli/src/lib/output.ts",
@@ -311,11 +315,7 @@
 		// (`@maple/browser`, and `@maple/browser-session` and `@maple/sdk-core` bundled into
 		// it, are under a bundle-size budget), so `try`/`catch` is the only error handling they have.
 		{
-			"files": [
-				"packages/browser/**",
-				"packages/browser-session/**",
-				"packages/sdk-core/**"
-			],
+			"files": ["packages/browser/**", "packages/browser-session/**", "packages/sdk-core/**"],
 			"rules": {
 				"maple/no-try-catch": "off"
 			}
@@ -697,6 +697,32 @@
 							{
 								"name": "@maple/backend/services/alerts/AlertsService",
 								"message": "Read handlers go through AlertReadModelsService / AlertDestinationsService. AlertsService pulls in the whole evaluation and dispatch graph."
+							}
+						]
+					}
+				]
+			}
+		},
+		// Every dashboard sign-out also clears the saved query answers (`signOutClearingSaved`).
+		// Overrides replace rule options, so this repeats the `@pierre/highlights` ban above.
+		{
+			"files": ["apps/web/src/**/*.ts"],
+			"excludeFiles": ["apps/web/src/native/queries/persistence.ts", "**/*.test.ts"],
+			"rules": {
+				"no-restricted-imports": [
+					"error",
+					{
+						"paths": [
+							{
+								"name": "@pierre/highlights",
+								"message": "Use highlightCode from lib/highlight (or cappedCode from ui/logs/log-message): they bound what a view renders."
+							}
+						],
+						"patterns": [
+							{
+								"regex": "platform/clerk$",
+								"importNames": ["signOutOfClerk"],
+								"message": "Sign out with signOutClearingSaved (native/queries/persistence): it clears the saved query answers first."
 							}
 						]
 					}

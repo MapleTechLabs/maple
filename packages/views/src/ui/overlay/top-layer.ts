@@ -69,13 +69,17 @@ const LIFTED_STYLE: ReadonlyArray<readonly [string, string]> = [
  * show. Its fixed children still cover the viewport and an absolute positioner is placed from the
  * viewport's corner, so markup and placement match a portal at the end of `<body>`.
  */
-const showInTopLayer = (root: Element, afterShow: () => void): Effect.Effect<void, never, Scope.Scope> =>
+const showInTopLayer = (
+	root: Element,
+	afterShow: () => void,
+	liftedStyle: ReadonlyArray<readonly [string, string]> = LIFTED_STYLE,
+): Effect.Effect<void, never, Scope.Scope> =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
 			if (!canPopover(root)) return undefined
 			const style = root.getAttribute("style")
 			root.setAttribute("popover", "manual")
-			Arr.forEach(LIFTED_STYLE, ([name, value]) => root.style.setProperty(name, value))
+			Arr.forEach(liftedStyle, ([name, value]) => root.style.setProperty(name, value))
 			const show = () => {
 				if (!root.isConnected || isShown(root)) return
 				root.showPopover()
@@ -107,6 +111,35 @@ const showInTopLayer = (root: Element, afterShow: () => void): Effect.Effect<voi
  */
 export const liftToTopLayer = (root: Element): Effect.Effect<void, never, Scope.Scope> =>
 	Effect.andThen(trackOpen(root), showInTopLayer(root, raisePinned))
+
+/** The popover UA box undone for an element that places itself: its own size, place and look stay. */
+const PLACED_STYLE: ReadonlyArray<readonly [string, string]> = [
+	["position", "fixed"],
+	["inset", "auto"],
+	["margin", "0px"],
+	["padding", "0px"],
+]
+
+/**
+ * A fixed element that places itself (a suggestion list under its field), lifted out of a
+ * transformed popup in place; `place` runs after every show and sets its coordinates. Unlike
+ * `liftToTopLayer`, whose root is a 0x0 portal box, the element keeps its own size and look.
+ */
+export const liftPlacedToTopLayer = (
+	root: Element,
+	place: () => void,
+): Effect.Effect<void, never, Scope.Scope> =>
+	Effect.andThen(
+		trackOpen(root),
+		showInTopLayer(
+			root,
+			() => {
+				place()
+				raisePinned()
+			},
+			PLACED_STYLE,
+		),
+	)
 
 /**
  * `region` kept above every overlay while it is mounted: it sits in the top layer itself and is

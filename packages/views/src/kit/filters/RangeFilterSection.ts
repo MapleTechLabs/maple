@@ -8,7 +8,7 @@ import {
 	filterChipPressedBorderStyles,
 	filterChipVariants,
 } from "../../ui/filter-chip.styles"
-import type { RangePreset } from "../../ui/filters/range-filter-section"
+import type { RangePreset } from "../../ui/filters/range-distribution"
 import { formatRange, type RangeUnit, UNIT_SUFFIX, UNIT_WORDS } from "../../ui/filters/range-format"
 import { Button } from "../Button"
 import { Badge } from "../Display"
@@ -20,10 +20,10 @@ import { FilterSectionsMessage, type FilterSectionsModel, sectionOf } from "./Fi
 import { RangeHistogram, type RangeBucket, type RangeHistogramEvent } from "./RangeHistogram"
 
 // A collapsible min/max range filter with presets (Effect UI), as
-// `../../ui/filters/range-filter-section`. The draft text lives in the caller's Model; it commits
+// the Foldkit range filter section. The draft text lives in the caller's Model; it commits
 // on blur, Enter or the caller's debounce.
 
-export type { RangePreset } from "../../ui/filters/range-filter-section"
+export type { RangePreset } from "../../ui/filters/range-distribution"
 
 export type RangeFilterSectionConfig<M> = Readonly<{
 	title: string

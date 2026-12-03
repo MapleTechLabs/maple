@@ -3,11 +3,9 @@
 // Each state's HTML is held to the baseline the Foldkit sign-in view draws (`__parity__/<state>.html`):
 // the Foldkit view writes or matches it, and the Effect UI form must match the same file.
 import { Html } from "@effect/ui/html"
-import { componentHtml, foldkitHtml } from "@maple/views/parity/render"
+import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Redacted } from "effect"
 import { describe, expect, it } from "vitest"
-import * as FoldkitSignIn from "../../../page/sign-in"
-import * as Foldkit from "../../../page/sign-in/sign-in"
 import { SignInFailure, SignInMessage, SignInWithRootPassword, Submission } from "./messages"
 import { SignInModel, SignInPageNoDeps } from "./SignInPage"
 import { SignInForm } from "./view"
@@ -42,25 +40,6 @@ const STATES: ReadonlyArray<State> = [
 
 const REJECTION = "Invalid root password"
 
-const foldkitModel = (state: State): FoldkitSignIn.Model => ({
-	password: state.password,
-	isPasswordFocused: state.isFocused,
-	isPasswordTouched: state.isTouched,
-	submission:
-		state.submission === "idle"
-			? Foldkit.Submission.NotSubmitted()
-			: state.submission === "submitting"
-				? Foldkit.Submission.Submitting()
-				: Foldkit.Submission.Failed({
-						failure:
-							state.submission === "rejected"
-								? Foldkit.SignInFailure.Rejected({ message: REJECTION })
-								: state.submission === "unreachable"
-									? Foldkit.SignInFailure.Unreachable()
-									: Foldkit.SignInFailure.Unexpected(),
-					}),
-})
-
 const nativeModel = (state: State): SignInModel => ({
 	password: Redacted.make(state.password),
 	isPasswordFocused: state.isFocused,
@@ -80,16 +59,6 @@ const nativeModel = (state: State): SignInModel => ({
 					}),
 })
 
-const foldkit = (state: State) =>
-	foldkitHtml<FoldkitSignIn.Message>((h) =>
-		h.submodel({
-			slotId: "sign-in",
-			model: foldkitModel(state),
-			view: FoldkitSignIn.view,
-			toParentMessage: (message) => message,
-		}),
-	)
-
 /** The form's view at the Model its props hold, with no behaviour: one render per state. */
 const SignInProbe = Html.component({
 	name: "SignInProbe",
@@ -105,14 +74,6 @@ const SignInProbe = Html.component({
 const noLogin = SignInWithRootPassword.toLayer(() => Effect.never)
 
 describe("sign-in parity", () => {
-	it("the Foldkit view draws each state's baseline", async () => {
-		await Promise.all(
-			Arr.map(STATES, async (state) =>
-				expect(await foldkit(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
-			),
-		)
-	})
-
 	it("the Effect UI form draws each state's baseline", async () => {
 		await Promise.all(
 			Arr.map(STATES, async (state) =>

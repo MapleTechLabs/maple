@@ -3,14 +3,14 @@
 import { Command, Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { QUERY_BUILDER_DATA_SOURCES, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
-import { liftToTopLayer } from "@maple/views/ui/overlay/top-layer"
+import { liftPlacedToTopLayer } from "@maple/views/ui/overlay/top-layer"
 import { Effect, Option, Predicate, Result, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	getWhereClauseAutocomplete,
 	type WhereClauseAutocompleteResult,
 	type WhereClauseAutocompleteValues,
-} from "../../page/kit/query-builder/where-clause-autocomplete"
+} from "../model/kit/query-builder/where-clause-autocomplete"
 import {
 	AnchorRect,
 	applied,
@@ -23,9 +23,9 @@ import {
 	placeCaret,
 	syncedCaret,
 	WhereCaret,
-} from "../../page/kit/where-autocomplete"
-import { whereKeyHandler } from "../../page/kit/where-autocomplete-view"
-import type { WhereValuesRequest } from "../../page/kit/where-field-command"
+} from "../model/kit/where-autocomplete"
+import { whereKeyHandler } from "../model/kit/where-autocomplete-view"
+import type { WhereValuesRequest } from "../model/kit/where-field-command"
 import { ReadWhereKeyValues } from "../queries/where-values"
 import { SuggestionListbox, WhereEditorFrame, whereKeyMessage } from "./WhereEditor"
 
@@ -100,6 +100,8 @@ export type WhereFieldMessage = typeof WhereFieldMessage.Type
 export const WhereFieldEvents = UiSchema.TaggedEnum({
 	/** Typed, or a suggestion applied: the owner sets the field's text. */
 	RequestedExpression: { expression: Schema.String },
+	/** Enter with no list open: an owner whose clause is one line applies it. */
+	PressedEnterWithoutList: {},
 })
 export type WhereFieldEvents = typeof WhereFieldEvents.Type
 
@@ -120,20 +122,17 @@ export const TrackWhereCaret = Mount.makeStream("TrackWhereCaret", {}, (node: El
 	}),
 )
 
-/**
- * In the top layer, the list keeps its own fixed box: the popover's own margin, padding and inset
- * are undone, and the side `listboxStyle` leaves out is set to `auto` on every move.
- */
-const placeLifted = (node: Element, anchor: AnchorRect | null) =>
-	Effect.sync(() => {
-		if (!(node instanceof HTMLElement) || anchor === null) return
-		const style = listboxStyle(anchor)
-		node.style.setProperty("margin", "0px")
-		node.style.setProperty("padding", "0px")
-		node.style.setProperty("right", "auto")
-		node.style.setProperty("top", style["top"] ?? "auto")
-		node.style.setProperty("bottom", style["bottom"] ?? "auto")
-	})
+/** In the top layer the list's coordinates are set from `listboxStyle`, every side, on every move. */
+const placeLifted = (node: Element, anchor: AnchorRect | null) => {
+	if (!(node instanceof HTMLElement) || anchor === null) return
+	const style = listboxStyle(anchor)
+	node.style.setProperty("left", style["left"] ?? "auto")
+	node.style.setProperty("right", "auto")
+	node.style.setProperty("top", style["top"] ?? "auto")
+	node.style.setProperty("bottom", style["bottom"] ?? "auto")
+	node.style.setProperty("width", style["width"] ?? "auto")
+	node.style.setProperty("max-height", style["max-height"] ?? "none")
+}
 
 /**
  * The open list: the textarea keeps focus while a row is pressed, and the list follows it.
@@ -150,10 +149,12 @@ export const FollowWhereCaret = Mount.makeStream(
 				: Result.failVoid,
 		)
 		if (!isPortaled) return events
-		const placed = Stream.drain(Stream.mapEffect(changes, (next) => placeLifted(node, next.anchor)))
+		const placed = Stream.drain(
+			Stream.mapEffect(changes, (next) => Effect.sync(() => placeLifted(node, next.anchor))),
+		)
 		return Stream.unwrap(
 			Effect.as(
-				Effect.andThen(liftToTopLayer(node), placeLifted(node, anchor)),
+				liftPlacedToTopLayer(node, () => placeLifted(node, anchor)),
 				Stream.merge(events, placed),
 			),
 		)
@@ -285,7 +286,9 @@ export const WhereFieldNoDeps = WhereFieldDef.make({
 			case "ClickedSuggestion":
 				return apply(message.index)
 			case "PressedEnter":
-				return isOpen() ? apply(caret.activeIndex) : caret
+				return isOpen()
+					? apply(caret.activeIndex)
+					: $.emit(WhereFieldEvents.PressedEnterWithoutList())
 			case "PressedTab":
 				// A key accepts the active row: the caret and keys move, the text does not.
 				return isOpen()
@@ -335,3 +338,8 @@ export const WhereFieldNoDeps = WhereFieldDef.make({
 
 /** `WhereFieldNoDeps` with its values query. */
 export const WhereField = WhereFieldNoDeps.pipe(Component.provide([ReadWhereKeyValues.layer]))
+
+/** `WhereFieldNoDeps` for a field whose `lookups` are both `null`: no key's values are ever read. */
+export const WhereFieldWithoutLookups = WhereFieldNoDeps.pipe(
+	Component.provide([ReadWhereKeyValues.toLayer(() => Effect.succeed([]))]),
+)

@@ -9,7 +9,7 @@ import { toggleVariants } from "../ui/toggle.styles"
 // `Toggle` (Effect UI): a two-state pressed button, alone or as a segment, as `../ui/toggle`.
 // Controlled: the owner keeps `isPressed` and flips it on `onClick`.
 
-export { segmentItemHeight } from "../ui/toggle"
+export { segmentItemHeight } from "../ui/toggle.helpers"
 
 export type TogglePrimitiveOptions<M> = Readonly<{
 	isPressed: boolean

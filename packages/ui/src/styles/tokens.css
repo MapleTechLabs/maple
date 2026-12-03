@@ -151,6 +151,8 @@
 	--severity-warn-ink: oklch(0.52 0.12 75);
 	--severity-error-ink: oklch(0.53 0.22 27);
 	--severity-fatal-ink: var(--severity-fatal);
+	/* The urgent priority mark's square, the same in both themes. */
+	--priority-urgent: oklch(0.7 0.18 55);
 	--service-1: oklch(0.58 0.17 250); /* Blue */
 	--service-2: oklch(0.56 0.12 185); /* Teal */
 	--service-3: oklch(0.58 0.15 155); /* Green */

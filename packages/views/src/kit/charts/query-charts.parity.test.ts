@@ -1,23 +1,16 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "../../parity/baseline"
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import * as FoldkitArea from "../../charts/area-chart"
-import * as FoldkitBar from "../../charts/bar-chart"
 import * as Chart from "../../charts/chart"
 import { ChartSpec, ChartTooltip } from "../../charts/chart-spec"
-import { type ExemplarDot, exemplarOverlay } from "../../charts/exemplar-overlay"
-import * as FoldkitFixed from "../../charts/fixed-metric-chart"
-import { fixedMetricLegend, latencySeries } from "../../charts/fixed-metric-legend"
-import * as FoldkitFunnel from "../../charts/funnel-chart"
-import * as FoldkitDropoff from "../../charts/funnel-dropoff-chart"
-import * as FoldkitPaths from "../../charts/paths-chart"
+import { type ExemplarDot } from "../../charts/exemplar-overlay"
+import { latencySeries } from "../../charts/fixed-metric-legend"
 import { layoutPaths, toGraph } from "../../charts/paths-layout"
-import { pathsTooltip } from "../../charts/paths-tooltip"
 import { funnelDropoffSampleData, funnelSampleData, pathsSampleData } from "../../charts/series/sample-data"
-import { effectUiHtml, firstDifference, foldkitHtml } from "../../parity/render"
+import { effectUiHtml, firstDifference } from "../../parity/render"
 import { AreaChart } from "./AreaChart"
 import { BarChart } from "./BarChart"
 import { ExemplarOverlay } from "./ExemplarOverlay"
@@ -32,18 +25,17 @@ type M = Chart.Message
 
 /** The Foldkit view and its port, rendered with the chart's messages as the owner's. */
 const difference = async (
-	foldkit: (h: HtmlBuilder<M>) => FoldkitHtml,
 	effectUi: (h: Html.H<unknown>, onMessage: (message: M) => M) => View.Content<unknown> | null,
 ): Promise<string | null> => {
 	const [want, got] = await Promise.all([
-		foldkitHtml<M>(foldkit),
+		baselineHtml(),
 		effectUiHtml((h) => effectUi(h, (message) => message) ?? h.span),
 	])
 	return firstDifference(want, got)
 }
 
 const fold = (...messages: ReadonlyArray<M>): Chart.Model =>
-	Arr.reduce(messages, Chart.init(), (model, message) => Chart.update(model, message).model)
+	Arr.reduce(messages, Chart.init(), (model, message) => Chart.update(model, message))
 
 const sized = (width: number, height: number, ...messages: ReadonlyArray<M>) =>
 	fold(Chart.Message.ResizedChartContainer({ width, height }), ...messages)
@@ -109,10 +101,7 @@ describe("area chart parity", () => {
 	it("hidden, below and beside legends, stats, a hidden series, each mark option and no rows", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitArea.view(model, inputs, h),
-					(h, onMessage) => AreaChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => AreaChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -142,10 +131,7 @@ describe("bar chart parity", () => {
 	it("plain, stacked with marks and a hidden series, stats beside, the Other fold, and the bar host", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitBar.view(model, inputs, h),
-					(h, onMessage) => BarChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => BarChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -170,12 +156,7 @@ describe("fixed metric chart and legend parity", () => {
 
 	it("the legend strip", async () => {
 		for (const entries of [legendSeries, []]) {
-			expect(
-				await difference(
-					(h) => fixedMetricLegend(h, entries),
-					(h) => FixedMetricLegend(h, entries),
-				),
-			).toBeNull()
+			expect(await difference((h) => FixedMetricLegend(h, entries))).toBeNull()
 		}
 	})
 
@@ -183,35 +164,19 @@ describe("fixed metric chart and legend parity", () => {
 		const inputs = { chartId: "f1", ariaLabel: "Latency", spec } as const
 		for (const model of [Chart.init(), fold(bucketTip)]) {
 			expect(
-				await difference(
-					(h) => FoldkitFixed.view(model, inputs, h),
-					(h, onMessage) => FixedMetricChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => FixedMetricChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 			expect(
-				await difference(
-					(h) =>
-						FoldkitFixed.view(
-							model,
-							{
-								...inputs,
-								className: "h-40",
-								reportPlot: true,
-								legend: fixedMetricLegend(h, legendSeries),
-								overlay: h.span([], ["deploy"]),
-							},
-							h,
-						),
-					(h, onMessage) =>
-						FixedMetricChart(h, {
-							model,
-							onMessage,
-							...inputs,
-							className: "h-40",
-							reportPlot: true,
-							legend: FixedMetricLegend(h, legendSeries),
-							overlay: h.span.children("deploy"),
-						}),
+				await difference((h, onMessage) =>
+					FixedMetricChart(h, {
+						model,
+						onMessage,
+						...inputs,
+						className: "h-40",
+						reportPlot: true,
+						legend: FixedMetricLegend(h, legendSeries),
+						overlay: h.span.children("deploy"),
+					}),
 				),
 			).toBeNull()
 		}
@@ -255,30 +220,19 @@ describe("exemplar overlay parity", () => {
 	it("standing, quiet, pinned to the top, off the plot, and the cursor's bucket", async () => {
 		for (const activeMs of [undefined, 20_000]) {
 			expect(
-				await difference(
-					(h) =>
-						exemplarOverlay(h, {
-							plot,
-							dots,
-							onSelect: () => Chart.Message.LeftChart(),
-							activeMs,
-						}),
-					(h) =>
-						ExemplarOverlay(h, {
-							plot,
-							dots,
-							onSelect: () => Chart.Message.LeftChart(),
-							activeMs,
-						}),
+				await difference((h) =>
+					ExemplarOverlay(h, {
+						plot,
+						dots,
+						onSelect: () => Chart.Message.LeftChart(),
+						activeMs,
+					}),
 				),
 			).toBeNull()
 		}
 		expect(
-			await difference(
-				(h) =>
-					exemplarOverlay(h, { plot: timeOnly, dots, onSelect: () => Chart.Message.LeftChart() }),
-				(h) =>
-					ExemplarOverlay(h, { plot: timeOnly, dots, onSelect: () => Chart.Message.LeftChart() }),
+			await difference((h) =>
+				ExemplarOverlay(h, { plot: timeOnly, dots, onSelect: () => Chart.Message.LeftChart() }),
 			),
 		).toBeNull()
 	})
@@ -309,10 +263,7 @@ describe("funnel chart parity", () => {
 	it("plain, step conversion, single hue, grouped with a hovered group, cut rows and no data", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitFunnel.view(model, inputs, h),
-					(h, onMessage) => FunnelChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => FunnelChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -339,10 +290,7 @@ describe("funnel drop-off chart parity", () => {
 	it("plain, hovered with the card right and left, narrow pills, counts, cut columns, grouped and no data", async () => {
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitDropoff.view(model, inputs, h),
-					(h, onMessage) => FunnelDropoffChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => FunnelDropoffChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -368,10 +316,7 @@ describe("paths chart and tooltip parity", () => {
 		] as const
 		for (const [inputs, model] of cases) {
 			expect(
-				await difference(
-					(h) => FoldkitPaths.view(model, inputs, h),
-					(h, onMessage) => PathsChart(h, { model, onMessage, ...inputs }),
-				),
+				await difference((h, onMessage) => PathsChart(h, { model, onMessage, ...inputs })),
 			).toBeNull()
 		}
 	})
@@ -383,12 +328,7 @@ describe("paths chart and tooltip parity", () => {
 			if (node === undefined) throw new TypeError(`no node ${id}`)
 			for (const reverse of [false, true]) {
 				const inputs = { node, anchor, graph, links, width: 900, height: 360, reverse }
-				expect(
-					await difference(
-						(h) => pathsTooltip(h, inputs),
-						(h) => PathsTooltip(h, inputs),
-					),
-				).toBeNull()
+				expect(await difference((h) => PathsTooltip(h, inputs))).toBeNull()
 			}
 		}
 	})

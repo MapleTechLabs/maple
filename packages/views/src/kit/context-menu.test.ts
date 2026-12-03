@@ -1,14 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import type { View } from "@effect/ui"
 import { type Html as EffectHtml, Html, HtmlCommand } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, Option, type Scope } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import * as FoldkitContextMenu from "../ui/context-menu"
-import * as FoldkitContextMenuView from "../ui/context-menu-view"
 import {
 	ContextMenu,
 	ContextMenuEvents,
@@ -22,23 +19,6 @@ import {
 } from "./ContextMenu"
 import { type ContextMenuEntry, ContextMenuIdleTrigger, ContextMenuView } from "./ContextMenuView"
 import { initPresence, isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
-
-const foldkitEntries = (h: HtmlBuilder<unknown>): ReadonlyArray<FoldkitContextMenuView.Entry> => [
-	{ _tag: "Item", label: "Filter by service", shortcut: "F" },
-	{ _tag: "Item", label: "Copy id", content: [h.b([], ["Copy"]), " id"] },
-	{ _tag: "Item", label: "Pin", isDisabled: true },
-	{ _tag: "Separator" },
-	{
-		_tag: "Submenu",
-		content: [h.span([], ["Open in"])],
-		className: "w-48",
-		entries: [
-			{ _tag: "Item", label: "Logs", shortcut: "L" },
-			{ _tag: "Item", label: "Metrics", isDisabled: true },
-		],
-	},
-	{ _tag: "Item", label: "Hide span", variant: "destructive" },
-]
 
 const effectEntries = (h: EffectHtml.H<unknown>): ReadonlyArray<ContextMenuEntry<unknown>> => [
 	{ _tag: "Item", label: "Filter by service", shortcut: "F" },
@@ -57,10 +37,6 @@ const effectEntries = (h: EffectHtml.H<unknown>): ReadonlyArray<ContextMenuEntry
 	{ _tag: "Item", label: "Hide span", variant: "destructive" },
 ]
 
-/** Foldkit's animation for a phase: the entry frame, the exit, or idle. */
-const transitionOf = (phase: PopupPhase) =>
-	phase === "starting" ? "EnterStart" : phase === "ending" ? "LeaveAnimating" : "Idle"
-
 type State = Readonly<{
 	phase: PopupPhase
 	highlighted: number | null
@@ -75,21 +51,6 @@ const STATES: ReadonlyArray<State> = [
 	{ phase: "open", highlighted: 4, submenu: 4, subHighlighted: 0 },
 	{ phase: "ending", highlighted: null, submenu: null, subHighlighted: null },
 ]
-
-const foldkitModel = (state: State): FoldkitContextMenu.Model => {
-	const base = FoldkitContextMenu.init("cm", { isOpen: isPopupOpen(state.phase), point: { x: 10, y: 20 } })
-	return {
-		...base,
-		highlighted: state.highlighted,
-		submenu: state.submenu,
-		subHighlighted: state.subHighlighted,
-		animation: {
-			...base.animation,
-			isShowing: isPopupOpen(state.phase),
-			transitionState: transitionOf(state.phase),
-		},
-	}
-}
 
 /** A part that adds nothing: the parts carry handlers, refs and mounts, never markup. */
 const inert = <B extends View.PartTarget<string>>(
@@ -132,27 +93,13 @@ describe("context menu parity", () => {
 	it("every entry kind, closed, opening, open, highlighted, with its submenu and leaving", async () => {
 		for (const state of STATES) {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.submodel({
-							slotId: "cm",
-							model: foldkitModel(state),
-							view: FoldkitContextMenuView.view,
-							viewInputs: {
-								entries: foldkitEntries(h),
-								triggerClassName: "block",
-								triggerContent: ["Right-click a span"],
-								className: "w-56",
-							},
-							toParentMessage: (message) => message,
-						}),
-					(h) =>
-						ContextMenuView(h, partsAt(state), {
-							entries: effectEntries(h),
-							triggerClassName: "block",
-							triggerContent: ["Right-click a span"],
-							className: "w-56",
-						}),
+				await baselineDifference((h) =>
+					ContextMenuView(h, partsAt(state), {
+						entries: effectEntries(h),
+						triggerClassName: "block",
+						triggerContent: ["Right-click a span"],
+						className: "w-56",
+					}),
 				),
 			).toBeNull()
 		}
@@ -160,9 +107,8 @@ describe("context menu parity", () => {
 
 	it("the idle trigger", async () => {
 		expect(
-			await parityDifference(
-				(h) => FoldkitContextMenuView.idleTrigger(h, { className: "flex" }, [h.span([], ["Row"])]),
-				(h) => ContextMenuIdleTrigger(h, { className: "flex" }, [h.span.children("Row")]),
+			await baselineDifference((h) =>
+				ContextMenuIdleTrigger(h, { className: "flex" }, [h.span.children("Row")]),
 			),
 		).toBeNull()
 	})

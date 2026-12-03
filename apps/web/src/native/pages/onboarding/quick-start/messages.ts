@@ -1,0 +1,284 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** `/quick-start`'s Model, messages and the requests that answer them (progress, region, the step flow). */
+import { Command, type Query, UiSchema } from "@effect/ui"
+import { ChooseOrganizationRegionRequest } from "@maple/domain/http"
+import { MapleRegion } from "@maple/domain/organization-regions"
+import { Effect, Option, Schema } from "effect"
+import { trackProduct } from "../../../../data/analytics"
+import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../model/onboarding/onboarding-stack"
+import {
+	QuickStartState,
+	readQuickStartState,
+	StepIdSchema,
+	writeQuickStartState,
+} from "../../../model/onboarding/quick-start-state"
+import { MapleInternalApiClient } from "../../../../platform/api-clients"
+import { loadTeam, runTeamOperation } from "../../../model/onboarding/quick-start-team"
+import { LoadFailure, settleTo } from "@maple/views/data/load-failure"
+import { SignalPresences } from "@maple/views/data/signal-presence"
+import { loadSignalPresences } from "../../../model/kit/signal-presence"
+import { loadConnected, sendTestTrace } from "../../../model/onboarding/quick-start-connect"
+import { pendingOAuthPlatform } from "./oauth-return"
+import { LiveFindings, readLiveFindings } from "../../../model/onboarding/quick-start-live"
+import { clerkTry, currentClerkOrganization } from "../../../../platform/clerk"
+import { currentRegion, regionAppUrl } from "../../../../platform/region"
+import type { Resources } from "../../../../platform/resources"
+
+/** A request on the app's `Resources` (API clients, HTTP), captured when its layer is built. */
+const onResources = <Args, A>(run: (args: Args) => Effect.Effect<A, never, Resources | Query.Cache>) =>
+	Effect.map(
+		Effect.context<Resources>(),
+		(context) => (args: Args) => run(args).pipe(Effect.provideContext(context)),
+	)
+
+/** The region step: the picked card, the save in flight, and the API's refusal. */
+export const RegionChoice = Schema.Struct({
+	selected: MapleRegion,
+	isSaving: Schema.Boolean,
+	errorMessage: Schema.NullOr(Schema.String),
+})
+export type RegionChoice = typeof RegionChoice.Type
+
+/**
+ * The saved progress: being read, read before the root knew whether there is a plan (not yet checked
+ * for finished), or entered against a known plan.
+ */
+export const SaveEntry = Schema.Literals(["Reading", "AwaitingPlan", "Entered"])
+export type SaveEntry = typeof SaveEntry.Type
+
+export const Platform = Schema.Literals(STACK_PLATFORM_IDS)
+export const Language = Schema.Literals(STACK_LANGUAGE_IDS)
+
+export const QuickStartMessage = UiSchema.TaggedEnum({
+	LoadedQuickStartState: { state: QuickStartState },
+	/** The root's `hasPlan` arrived: a save that loaded before it is settled now. */
+	SettledPlan: { hasPlan: Schema.Boolean },
+	ToggledLanguage: { language: Language },
+	ToggledPlatform: { platform: Platform },
+	ChangedLanguageQuery: { query: Schema.String },
+	ClickedContinue: { step: StepIdSchema },
+	ClickedBack: { to: StepIdSchema },
+	PickedRegion: { region: MapleRegion },
+	ClickedRegionContinue: {},
+	SucceededChooseRegion: { region: MapleRegion },
+	FailedChooseRegion: { message: Schema.String },
+	CompletedReloadOrganization: {},
+	/** Back from Stripe with the plan already synced, before the plan step showed. */
+	SawPlanUnwaited: {},
+	/** The connect and live steps' poll: presence and the picked providers, read again. */
+	ElapsedConnectPoll: {},
+	LoadedPresence: { result: Schema.Result(SignalPresences, LoadFailure) },
+	LoadedConnected: { connected: Schema.Record(Schema.String, Schema.Boolean) },
+	ClickedSendTestTrace: { apiKey: Schema.String },
+	SucceededSendTestTrace: {},
+	FailedSendTestTrace: { message: Schema.String },
+	PickedSetupTab: { value: Schema.String },
+	PickedPackageTab: { value: Schema.String },
+	/** The live step showed, or a signal arrived while it shows: its findings are read again. */
+	RequestedLiveFindings: {},
+	LoadedLiveFindings: { result: Schema.Result(LiveFindings, LoadFailure) },
+	/** A picked platform's Set up: its connect flow opens in the drawer. */
+	ClickedSetUp: { platform: Platform },
+	/** An OAuth return is waiting in this tab: the drawer opens on its provider to finish it. */
+	FoundOAuthReturn: { platform: Platform },
+	/** The drawer's close (button, Escape, backdrop): the picked providers are read again. */
+	ClosedConnectDrawer: {},
+	/** The flow `instance` was left (its first step's Back, Done): the sheet closes and the flow ends. */
+	ExitedConnectFlow: { instance: Schema.Finite },
+	/** The flow `instance` made a push source: its row reads Connected, its token stays on the flow. */
+	CreatedInConnectFlow: { instance: Schema.Finite },
+	/** The flow `instance` connected its integration: its row reads Connected. */
+	ConnectedInConnectFlow: { instance: Schema.Finite },
+	/** The team step showed: its workspace and invitations are read. */
+	RequestedTeam: {},
+	LoadedTeam: { name: Schema.String, canManage: Schema.Boolean, invitations: Schema.Array(Schema.String) },
+	ChangedTeammateEmail: { value: Schema.String },
+	SubmittedInvite: {},
+	SucceededInvite: { email: Schema.String },
+	FailedInvite: { message: Schema.String },
+	/** A request that answers with nothing to fold (a save, a tracked event, a page leaving). */
+	Completed: {},
+})
+export type QuickStartMessage = typeof QuickStartMessage.Type
+
+/** The saved progress for `key`, or the defaults. */
+export class LoadQuickStartState extends Command.Service<LoadQuickStartState>()(
+	"onboarding/LoadQuickStartState",
+	{ args: { key: Schema.String }, success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(({ key }) =>
+		Effect.map(readQuickStartState(key), (state) => QuickStartMessage.LoadedQuickStartState({ state })),
+	)
+}
+
+export class SaveQuickStartState extends Command.Service<SaveQuickStartState>()(
+	"onboarding/SaveQuickStartState",
+	{ args: { key: Schema.String, state: QuickStartState }, success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(({ key, state }) =>
+		writeQuickStartState(key, state).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** `completeStep(id)`'s funnel event, sent once per Continue. */
+export class TrackStepCompleted extends Command.Service<TrackStepCompleted>()(
+	"onboarding/TrackStepCompleted",
+	{ args: { step: Schema.String }, success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(({ step }) =>
+		trackProduct("onboarding_step_completed", { step }).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** `organizationRegion.choose`: answers with the region stored, which another admin may have set first. */
+export class ChooseRegion extends Command.Service<ChooseRegion>()("onboarding/ChooseRegion", {
+	args: { region: MapleRegion },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		Effect.gen(function* () {
+			const client = yield* MapleInternalApiClient
+			return ({ region }) =>
+				client.organizationRegion
+					.choose({ payload: new ChooseOrganizationRegionRequest({ region }) })
+					.pipe(
+						Effect.map((result) =>
+							QuickStartMessage.SucceededChooseRegion({ region: result.region }),
+						),
+						Effect.catch((error) =>
+							Effect.succeed(QuickStartMessage.FailedChooseRegion({ message: error.message })),
+						),
+					)
+		}),
+	)
+}
+
+/**
+ * Another region continues onboarding on its own dashboard (the request stays pending as the page
+ * leaves); this one reloads the org, and the step closes once Clerk hands back the region.
+ */
+export class FollowChosenRegion extends Command.Service<FollowChosenRegion>()(
+	"onboarding/FollowChosenRegion",
+	{ args: { region: MapleRegion }, success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(({ region }) =>
+		region === currentRegion
+			? currentClerkOrganization.pipe(
+					Effect.flatMap((organization) => clerkTry("", () => organization.reload())),
+					Effect.ignore,
+					Effect.as(QuickStartMessage.CompletedReloadOrganization()),
+				)
+			: Effect.sync(() => window.location.assign(`${regionAppUrl(region)}/quick-start`)).pipe(
+					Effect.as(QuickStartMessage.Completed()),
+				),
+	)
+}
+
+/** What has reached the org so far (traces, logs, metrics, sessions). */
+export class LoadConnectPresence extends Command.Service<LoadConnectPresence>()(
+	"onboarding/LoadConnectPresence",
+	{ args: { orgId: Schema.String }, success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(
+		onResources(({ orgId }) =>
+			Effect.map(loadSignalPresences(orgId), (result) => QuickStartMessage.LoadedPresence({ result })),
+		),
+	)
+}
+
+/**
+ * Each picked platform's `connected`, read fresh: its integration status where it has one, or any
+ * source of its platform. A read that fails is left out.
+ */
+export class LoadConnected extends Command.Service<LoadConnected>()("onboarding/LoadConnected", {
+	args: { orgId: Schema.String, platforms: Schema.Array(Platform) },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		onResources(({ orgId, platforms }) =>
+			Effect.map(loadConnected(orgId, platforms), ({ connected }) =>
+				QuickStartMessage.LoadedConnected({ connected }),
+			),
+		),
+	)
+}
+
+/** One server span posted with the org's key, before any app is wired up. */
+export class SendTestTrace extends Command.Service<SendTestTrace>()("onboarding/SendTestTrace", {
+	args: { apiKey: Schema.String },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		onResources(({ apiKey }) =>
+			Effect.map(sendTestTrace(apiKey), (sent) =>
+				sent._tag === "FailedSendTestTrace"
+					? QuickStartMessage.FailedSendTestTrace({ message: sent.message })
+					: QuickStartMessage.SucceededSendTestTrace(),
+			),
+		),
+	)
+}
+
+/** The live step's findings: the busiest service facts of the org's last 24 hours. */
+export class LoadLiveFindings extends Command.Service<LoadLiveFindings>()("onboarding/LoadLiveFindings", {
+	args: { timeZone: Schema.String },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(
+		onResources(({ timeZone }) =>
+			readLiveFindings(timeZone).pipe(
+				settleTo((result) => QuickStartMessage.LoadedLiveFindings({ result })),
+			),
+		),
+	)
+}
+
+/** The org's name and, for an admin, its pending invitations. */
+export class LoadTeam extends Command.Service<LoadTeam>()("onboarding/LoadTeam", {
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.map(loadTeam, ({ name, canManage, invitations }) =>
+			QuickStartMessage.LoadedTeam({ name, canManage, invitations }),
+		),
+	)
+}
+
+/** An invitation to join the active organization as a member. */
+export class InviteTeammate extends Command.Service<InviteTeammate>()("onboarding/InviteTeammate", {
+	args: { email: Schema.String },
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(({ email }) =>
+		Effect.map(runTeamOperation("invite", email), (result) =>
+			result._tag === "FailedTeamOperation"
+				? QuickStartMessage.FailedInvite({ message: result.message })
+				: QuickStartMessage.SucceededInvite({ email }),
+		),
+	)
+}
+
+/** A sent invitation is the `member_invited` product event; onboarding invites members only. */
+export class TrackMemberInvited extends Command.Service<TrackMemberInvited>()(
+	"onboarding/TrackMemberInvited",
+	{ success: QuickStartMessage },
+) {
+	static readonly layer = this.toLayer(() =>
+		trackProduct("member_invited", { role: "org:member" }).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** A provider's return that landed on `/quick-start` (its popup, or a redirect back). */
+export class PeekOAuthReturn extends Command.Service<PeekOAuthReturn>()("onboarding/PeekOAuthReturn", {
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.map(pendingOAuthPlatform, (maybePlatform) =>
+			Option.match(maybePlatform, {
+				onNone: () => QuickStartMessage.Completed(),
+				onSome: (platform) => QuickStartMessage.FoundOAuthReturn({ platform }),
+			}),
+		),
+	)
+}

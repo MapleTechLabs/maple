@@ -6,17 +6,15 @@ const exclude = [...configDefaults.exclude, "**/.claude/**", "**/.context/**", "
 export default defineConfig({
 	resolve: { tsconfigPaths: true },
 	test: {
-		server: { deps: { inline: ["foldkit", "@foldkit/ui"] } },
 		projects: [
 			{
 				extends: true,
 				test: {
 					name: "node",
-					// Scene and Story run on VNodes: no DOM environment is needed.
+					// Scenes render without a DOM: no DOM environment is needed.
 					environment: "node",
 					include: ["src/**/*.test.ts"],
 					exclude: [...exclude, "src/**/*.browser.test.ts"],
-					setupFiles: ["./vitest-setup.ts"],
 				},
 			},
 			{

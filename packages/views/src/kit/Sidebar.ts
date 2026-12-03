@@ -8,11 +8,11 @@ import { separatorStyles } from "../ui/separator.styles"
 import {
 	isLinkActive,
 	type LinkTarget,
-	type SidebarMenuButtonOptions as FoldkitSidebarMenuButtonOptions,
+	type SidebarMenuButtonBaseOptions,
 	type SidebarState,
 	sidebarMenuButtonRailClass,
 	sidebarMenuSubMarkerOffset,
-} from "../ui/sidebar"
+} from "../ui/sidebar.helpers"
 import {
 	sidebarContainerDefaultStyles,
 	sidebarContainerLeftStyles,
@@ -58,7 +58,7 @@ import { styleText } from "./style-text"
 // The app sidebar (Effect UI): desktop and mobile frames, header, footer, groups and menu parts, as
 // `../ui/sidebar`. Each part returns its root builder; handlers chain with `.on("click", ...)`.
 
-export { isLinkActive, type LinkTarget, type SidebarState } from "../ui/sidebar"
+export { isLinkActive, type LinkTarget, type SidebarState } from "../ui/sidebar.helpers"
 
 /** `<SidebarProvider>`'s wrapper div and its width variables. */
 export const SidebarWrapper = <M>(h: Html.H<M>, className?: string) =>
@@ -77,10 +77,10 @@ export type SidebarDesktopOptions = Readonly<{
 }>
 
 /** `<Sidebar collapsible="icon">` above `md`: the gap that reserves width and the fixed container. */
-export const SidebarDesktop = <M>(
+export const SidebarDesktop = <M, R = never>(
 	h: Html.H<M>,
 	options: SidebarDesktopOptions,
-	children: View.Children<M, never>,
+	children: View.Children<M, R>,
 ) =>
 	h.div
 		.attrs({
@@ -121,10 +121,10 @@ export const SidebarDesktop = <M>(
 const slot = (name: string) => ({ "data-sidebar": name, "data-slot": `sidebar-${name}` })
 
 /** `<Sidebar>` below `md`: a left sheet (`data-mobile`) with the sr-only "Sidebar" header. */
-export const SidebarMobile = <M>(
+export const SidebarMobile = <M, R = never>(
 	h: Html.H<M>,
 	options: Readonly<{ id: string; onDismiss: M }>,
-	children: View.Children<M, never>,
+	children: View.Children<M, R>,
 ) =>
 	LeftSheet(h, {
 		id: options.id,
@@ -146,7 +146,7 @@ export const SidebarMobile = <M>(
  * `<SidebarContent>`: a fading `ScrollArea` around the scrolling nav. The viewport's builder comes
  * back, for its measuring Mount; its fade runs taller than a row so a cut row reads as "more below".
  */
-export const SidebarContent = <M>(h: Html.H<M>, children: View.Children<M, never>) =>
+export const SidebarContent = <M, R = never>(h: Html.H<M>, children: View.Children<M, R>) =>
 	ScrollArea(h, {
 		className: cn(
 			sidebarContentScrollAreaStyles,
@@ -281,18 +281,17 @@ export const SidebarMenuSub = <M>(
 		)
 }
 
-export type SidebarMenuButtonOptions = Omit<FoldkitSidebarMenuButtonOptions<never>, "attributes">
+export type SidebarMenuButtonOptions = SidebarMenuButtonBaseOptions
 
 /** `<SidebarMenuButton>`, as a `<button>`, a router `<a>` (`link`) or a plain anchor (`href`). */
-export const SidebarMenuButton = <M>(h: Html.H<M>, options: SidebarMenuButtonOptions) => {
+const menuButtonAttributes = (options: SidebarMenuButtonOptions, linkActive: boolean) => {
 	const size = options.size ?? "default"
-	const linkActive = options.link !== undefined && isLinkActive(options.link.currentPath, options.link.href)
 	const className = cn(
 		sidebarMenuButtonVariants({ size, variant: "default" }),
 		options.rail === undefined ? undefined : sidebarMenuButtonRailClass[options.rail],
 		options.className,
 	)
-	const attributes = {
+	return {
 		class: linkActive ? `${className} active` : className,
 		"data-active": options.hasActiveChild === true ? "child" : String(options.isActive ?? false),
 		"data-base-ui-tooltip-trigger": options.hasTooltip === true ? "" : undefined,
@@ -300,6 +299,17 @@ export const SidebarMenuButton = <M>(h: Html.H<M>, options: SidebarMenuButtonOpt
 		"data-size": size,
 		"data-slot": options.slot ?? "sidebar-menu-button",
 	}
+}
+
+/** `<SidebarMenuButton>` as a `<button>` only: a menu or popover trigger that needs the element's type. */
+export const SidebarMenuTriggerButton = <M>(
+	h: Html.H<M>,
+	options: Omit<SidebarMenuButtonOptions, "link" | "href">,
+) => h.button.attrs({ type: "button", ...menuButtonAttributes(options, false) })
+
+export const SidebarMenuButton = <M>(h: Html.H<M>, options: SidebarMenuButtonOptions) => {
+	const linkActive = options.link !== undefined && isLinkActive(options.link.currentPath, options.link.href)
+	const attributes = menuButtonAttributes(options, linkActive)
 	if (options.href !== undefined) return h.a.attrs({ href: options.href, ...attributes })
 	if (options.link === undefined) return h.button.attrs({ type: "button", ...attributes })
 	return h.a.attrs({

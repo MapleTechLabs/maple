@@ -6,13 +6,13 @@ import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Duration, Effect, Option, Queue, Schema, Stream } from "effect"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
-import { FindableMatch, Found, foundAfterWindow, foundOf } from "../../lib/findable"
-import { CopyState } from "../../ui/attributes/attributes-panel"
-import { afterCopyStatusHold, type CopyStatus } from "../../ui/copy-button"
-import { buildLogJsonPayload } from "../../ui/logs/log-row-expanded"
+import { FindableMatch, Found, foundAfterWindow, foundOf } from "../../lib/findable.helpers"
+import { CopyState } from "../../ui/attributes/attributes-panel.helpers"
+import { afterCopyStatusHold, type CopyStatus } from "../../ui/copy-button.helpers"
+import { buildLogJsonPayload } from "../../ui/logs/log-row-expanded.helpers"
 import { LogRowView } from "../../ui/logs/log-row-view"
-import { NavigationKey, VirtualRow } from "../../ui/logs/logs-stream-message"
-import { pinnedColumnParts } from "../../ui/logs/logs-stream-view"
+import { NavigationKey, VirtualRow } from "../../ui/logs/stream-layout"
+import { pinnedColumnParts } from "../../ui/logs/stream-layout"
 import { Density } from "../../ui/logs/viewer"
 import { AttributeSource } from "../attributes/AttributesPanelMessage"
 import { Eyebrow } from "../Eyebrow"
@@ -37,7 +37,7 @@ import {
 // card and find in page. The rows come in as props; a change of `rowsKey` (new data) collapses
 // every row, a change of `latestKey` jumps back to the newest rows.
 
-export { pinnedColumnParts } from "../../ui/logs/logs-stream-view"
+export { pinnedColumnParts } from "../../ui/logs/stream-layout"
 
 const ChipRef = Schema.Struct({ index: Schema.Number, key: Schema.String })
 type ChipRef = typeof ChipRef.Type
@@ -65,6 +65,10 @@ export const LogsStreamProps = Schema.Struct({
 	rowsKey: Schema.optional(Schema.String),
 	/** A new value is a "Jump to latest": back to the newest rows, every row collapsed. */
 	latestKey: Schema.optional(Schema.String),
+	/** Lays every row out at this height before the browser measures, so a short stream server-renders whole. */
+	initialRowHeight: Schema.optional(Schema.Number),
+	/** No detail sheet (the landing): opening a row expands it instead, and Details does nothing. */
+	isOpenExpanding: Schema.optional(Schema.Boolean),
 })
 export type LogsStreamProps = typeof LogsStreamProps.Type
 
@@ -419,8 +423,14 @@ const toVirtualizeMessage = VirtualizeEvent.match({
 /** The logs stream: `LogsStream(h, { key, props, onEmit })`. */
 export const LogsStream = LogsStreamDef.make({
 	init: ({ props }) => ({
-		window: [],
-		totalSize: 0,
+		window:
+			props.initialRowHeight === undefined
+				? []
+				: Arr.map(props.rows, (_, index) => ({
+						index,
+						start: index * (props.initialRowHeight ?? 0),
+					})),
+		totalSize: props.rows.length * (props.initialRowHeight ?? 0),
 		focusedIndex: Option.none(),
 		found: Option.none(),
 		expandedRows: [],
@@ -463,7 +473,10 @@ export const LogsStream = LogsStreamDef.make({
 			$.evolve({ found: Option.some(foundOf(match)), focusedIndex: Option.some(match.index) }),
 		EnteredStream: ($) => inspected($, { ...$.model, isHovering: true }),
 		LeftStream: ($) => inspected($, { ...$.model, isHovering: false }),
-		ClickedRow: ($, { index }) => $.emit(LogsStreamEvents.OpenedLog({ index })),
+		ClickedRow: ($, { index }) =>
+			$.props.isOpenExpanding === true
+				? inspected($, { ...$.model, expandedRows: toggled($.model.expandedRows, index, "toggle") })
+				: $.emit(LogsStreamEvents.OpenedLog({ index })),
 		ClickedExpand: ($, { index }) =>
 			inspected($, { ...$.model, expandedRows: toggled($.model.expandedRows, index, "toggle") }),
 		ClickedCopyMessage: ($, { index }) =>
@@ -496,7 +509,13 @@ export const LogsStream = LogsStreamDef.make({
 				case "Previous":
 					return count === 0 ? $.model : moveTo(focused <= 0 ? 0 : focused - 1)
 				case "Open":
-					return focused < 0 ? $.model : $.emit(LogsStreamEvents.OpenedLog({ index: focused }))
+					if (focused < 0) return $.model
+					return $.props.isOpenExpanding === true
+						? inspected($, {
+								...$.model,
+								expandedRows: toggled($.model.expandedRows, focused, "toggle"),
+							})
+						: $.emit(LogsStreamEvents.OpenedLog({ index: focused }))
 				case "Expand":
 				case "Collapse":
 					return focused < 0
@@ -583,7 +602,8 @@ export const LogsStream = LogsStreamDef.make({
 				),
 				{ onNone: () => $.model, onSome: (text) => $.run(CopyText.make({ text })) },
 			),
-		ClickedDetails: ($, { index }) => $.emit(LogsStreamEvents.OpenedLog({ index })),
+		ClickedDetails: ($, { index }) =>
+			$.props.isOpenExpanding === true ? $.model : $.emit(LogsStreamEvents.OpenedLog({ index })),
 		ClickedCopyJson: ($, { index }) =>
 			Option.match(Arr.get($.props.rows, index), {
 				onNone: () => $.model,

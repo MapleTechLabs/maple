@@ -5,7 +5,7 @@ import { Story } from "@effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
 import { CompleteUserReloadSpin, UserDetailMessage } from "./detail-messages"
 import { userDetailFixtureProps, usersListFixtureProps } from "./fixtures"
 import { CompleteUsersReloadSpin, DebounceUsersQuery, RefreshUsers, UsersListMessage } from "./list-messages"
@@ -218,6 +218,17 @@ describe("users directory window and view", () => {
 					s.send(UsersListMessage.ClickedClearNamespacePin()).expectExact(PinNamespace)
 					assert.deepStrictEqual(s.pending[0]?.command.args, { maybeNamespace: Option.none() })
 					s.resolve(PinNamespace, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("asks the shell to close the filter sheet below lg", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* directory({})
+					s.send(UsersListMessage.ClosedRailSheet()).expectExact(CloseRailSheet)
+					s.resolve(CloseRailSheet, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

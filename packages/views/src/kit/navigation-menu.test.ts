@@ -1,13 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import type { View } from "@effect/ui"
 import { type Html as EffectHtml, Html, HtmlCommand } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import * as FoldkitNavigationMenu from "../ui/navigation-menu"
 import {
 	MountNavigationMenu,
 	NavigationMenu,
@@ -19,21 +17,7 @@ import {
 	NavigationMenuView,
 	WaitHoverDelay,
 } from "./NavigationMenu"
-import { isPopupMounted, isPopupOpen, type PopupPhase } from "./presence"
-
-const foldkitItems = (h: HtmlBuilder<unknown>): ReadonlyArray<FoldkitNavigationMenu.NavigationMenuItem> => [
-	{
-		_tag: "Trigger",
-		value: "product",
-		label: "Product",
-		className: "px-4",
-		contentClassName: "w-96",
-		content: [FoldkitNavigationMenu.navigationMenuLink(h, "/traces", ["Traces"], "font-medium")],
-	},
-	{ _tag: "Trigger", value: "docs", label: "Docs", content: [h.div([], ["Guides"])] },
-	{ _tag: "Link", label: "Pricing", href: "#pricing" },
-	{ _tag: "Item", content: [h.a([h.Href("/blog")], ["Blog"])] },
-]
+import { isPopupMounted, type PopupPhase } from "./presence"
 
 const effectItems = (h: EffectHtml.H<unknown>): ReadonlyArray<NavigationMenuItem<unknown>> => [
 	{
@@ -48,10 +32,6 @@ const effectItems = (h: EffectHtml.H<unknown>): ReadonlyArray<NavigationMenuItem
 	{ _tag: "Link", label: "Pricing", href: "#pricing" },
 	{ _tag: "Item", content: [h.a.attr("href", "/blog").children("Blog")] },
 ]
-
-/** Foldkit's animation for a phase: the entry frame, the exit, or idle. */
-const transitionOf = (phase: PopupPhase) =>
-	phase === "starting" ? "EnterStart" : phase === "ending" ? "LeaveAnimating" : "Idle"
 
 type State = Readonly<{ phase: PopupPhase; value: string | null }>
 
@@ -91,33 +71,11 @@ describe("navigation menu parity", () => {
 	it("closed, opening, open on another item, and leaving", async () => {
 		for (const state of STATES) {
 			expect(
-				await parityDifference(
-					(h) => {
-						const base = FoldkitNavigationMenu.init(
-							"nav",
-							state.value === null ? {} : { value: state.value },
-						)
-						return h.submodel({
-							slotId: "nav",
-							model: {
-								...base,
-								isOpen: isPopupOpen(state.phase),
-								animation: {
-									...base.animation,
-									isShowing: isPopupOpen(state.phase),
-									transitionState: transitionOf(state.phase),
-								},
-							},
-							view: FoldkitNavigationMenu.view,
-							viewInputs: { items: foldkitItems(h), className: "max-w-max" },
-							toParentMessage: (message) => message,
-						})
-					},
-					(h) =>
-						NavigationMenuView(h, partsAt(state), {
-							items: effectItems(h),
-							className: "max-w-max",
-						}),
+				await baselineDifference((h) =>
+					NavigationMenuView(h, partsAt(state), {
+						items: effectItems(h),
+						className: "max-w-max",
+					}),
 				),
 			).toBeNull()
 		}

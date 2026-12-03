@@ -1,10 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import type { Html } from "@effect/ui/html"
-import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import * as FoldkitDialog from "../ui/dialog"
-import * as FoldkitDialogView from "../ui/dialog-view"
+import * as DialogState from "../ui/dialog.helpers"
 import { Dialog, type DialogProps } from "./Dialog"
 import {
 	DialogDescription,
@@ -20,35 +18,10 @@ import {
 const ID = "rename"
 
 type Case = Readonly<{
-	kind: FoldkitDialog.Kind
+	kind: DialogState.Kind
 	isOpen: boolean
 	options?: DialogPortalOptions
 }>
-
-/** The Foldkit dialog with a trigger button and a title, description, panel and footer. */
-const foldkitDialog = (h: HtmlBuilder<unknown>, { kind, isOpen, options = {} }: Case): FoldkitHtml =>
-	h.submodel({
-		slotId: "dialog",
-		model: FoldkitDialog.init(ID, kind, { isOpen }),
-		view: FoldkitDialogView.view,
-		toParentMessage: (message) => message,
-		viewInputs: {
-			...options,
-			toView: ({ trigger, portal }) =>
-				h.main([], [h.button([...trigger], ["Rename dashboard"]), portal]),
-			toContent: (close) => [
-				FoldkitDialogView.dialogHeader(h, kind === "command-dialog" ? "dialog" : kind, [
-					FoldkitDialogView.dialogTitle(h, "dialog", ID, "Rename dashboard"),
-					FoldkitDialogView.dialogDescription(h, "dialog", ID, "Shown in the sidebar."),
-				]),
-				FoldkitDialogView.dialogPanel(h, "dialog", ID, [h.p([], ["Body"])]),
-				FoldkitDialogView.dialogFooter(h, "dialog", [
-					FoldkitDialogView.dialogFooterHint(h, "Saved on close"),
-					h.button([...close], ["Cancel"]),
-				]),
-			],
-		},
-	})
 
 const effectUiDialog = (h: Html.H<unknown>, { kind, isOpen, options = {} }: Case) => {
 	const props: DialogProps = { id: ID, kind, open: isOpen }
@@ -74,20 +47,15 @@ const effectUiDialog = (h: Html.H<unknown>, { kind, isOpen, options = {} }: Case
 }
 
 const expectParity = async (c: Case) =>
-	expect(
-		await parityDifference(
-			(h) => foldkitDialog(h, c),
-			(h) => effectUiDialog(h, c),
-		),
-	).toBeNull()
+	expect(await baselineDifference((h) => effectUiDialog(h, c))).toBeNull()
 
 describe("dialog parity", () => {
 	it("each kind closed draws only the trigger", async () => {
-		for (const kind of FoldkitDialog.Kind.literals) await expectParity({ kind, isOpen: false })
+		for (const kind of DialogState.Kind.literals) await expectParity({ kind, isOpen: false })
 	})
 
 	it("each kind open draws the portal, scrim, popup and parts", async () => {
-		for (const kind of FoldkitDialog.Kind.literals) await expectParity({ kind, isOpen: true })
+		for (const kind of DialogState.Kind.literals) await expectParity({ kind, isOpen: true })
 	})
 
 	it("the popup options", async () => {

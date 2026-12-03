@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
-import { INPUT_GROUP_COPY_CLASS, maskKey } from "../ui/copyable-field"
+import { INPUT_GROUP_COPY_CLASS, maskKey } from "../ui/copyable-field.helpers"
 import {
 	copyableFieldInputStyles,
 	copyableFieldLabelStyles,
@@ -16,7 +16,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 // `../ui/copyable-field`. The copy button owns its status; for `masked` the owner keeps whether
 // the value is revealed.
 
-export { maskKey } from "../ui/copyable-field"
+export { maskKey } from "../ui/copyable-field.helpers"
 
 export type CopyableFieldOptions<M> = Readonly<{
 	/** The input's id (Base UI's `useId`); also the copy button's key. */

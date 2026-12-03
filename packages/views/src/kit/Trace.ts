@@ -4,7 +4,6 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { collapsiblePanelStyles } from "../ui/collapsible.styles"
-import type { TraceStatus } from "../ui/trace"
 import {
 	traceCollapsibleContentStyles,
 	traceCollapsibleStyles,
@@ -20,9 +19,9 @@ import { Icon } from "./Icon"
 import { styleText } from "./style-text"
 
 // `Trace` (Effect UI): an agent run's tool calls as a list of lines, each with an icon, a title, a
-// description and an optional collapsible body, as `../ui/trace`. Each part returns its builder.
+// description and an optional collapsible body. Each part returns its builder.
 
-export type { TraceStatus } from "../ui/trace"
+export type TraceStatus = "running" | "error" | "pending"
 
 /** `slot` overrides `data-slot` (`<Trace data-slot="tool-group">`). */
 export const Trace = <M>(h: Html.H<M>, className?: string, slot = "trace") =>

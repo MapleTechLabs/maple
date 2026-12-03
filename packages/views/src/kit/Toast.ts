@@ -3,26 +3,10 @@
 import { Mount } from "@effect/ui"
 import { Effect, Queue, Schema, Stream } from "effect"
 import { pinAboveOverlays } from "../ui/overlay/top-layer"
-import { measure } from "../ui/toast"
+import { measure } from "../ui/toast.helpers"
 
 // The toast stack's DOM work (Effect UI): the portal to `<body>`, kept above overlays, and the
-// measured height, as the Mounts of `../ui/toast`. The stack's state stays in that module's Model.
-
-export {
-	add,
-	close,
-	descriptionId,
-	init,
-	isExpanded,
-	LIMIT,
-	Message as ToastMessage,
-	type AddOptions,
-	type Model as ToastModel,
-	nextToastId,
-	type Toast,
-	type ToastType,
-	titleId,
-} from "../ui/toast"
+// measured height. The stack's state is `../ui/toast.helpers`' Model, run by `ToastStack`.
 
 /**
  * `Toast.Portal`: the region lives at the end of `<body>` while it is mounted, kept above overlays

@@ -123,26 +123,28 @@ describe("SourceMapService.upload", () => {
 			createdAt: 0,
 			lastUsedAt: null,
 		})
-		const state = { raced: false }
-		// The first row write loses the race: the other upload's row lands, then ours hits the
-		// unique index (a real 23505 from Postgres).
+		const state = { raced: false, failedStatements: 0 }
+		// The first row write loses the race: after our read finds nothing, the other upload's
+		// row lands just before our insert, which then meets the unique index.
 		const racing = Layer.effect(
 			Database,
 			Effect.map(Database, (database) => ({
 				...database,
 				execute: <A, E, R>(fn: Parameters<typeof database.execute<A, E, R>>[0]) =>
-					Effect.suspend(() => {
-						if (state.raced) return database.execute(fn)
-						state.raced = true
-						objects.set(winnerKey, mapBytes())
-						return database
-							.execute((db) => db.run(insertWinner))
-							.pipe(
-								Effect.orDie,
-								Effect.andThen(database.execute((db) => db.run(insertWinner))),
-								Effect.andThen(database.execute(fn)),
-							)
-					}),
+					database
+						.execute((db) => {
+							const statements = { count: 0 }
+							// The second statement is the insert (the read found nothing to delete).
+							const run: typeof db.run = (query, params) => {
+								statements.count += 1
+								if (state.raced || statements.count !== 2) return db.run(query, params)
+								state.raced = true
+								objects.set(winnerKey, mapBytes())
+								return db.run(insertWinner).pipe(Effect.andThen(db.run(query, params)))
+							}
+							return fn({ ...db, run })
+						})
+						.pipe(Effect.tapError(() => Effect.sync(() => (state.failedStatements += 1)))),
 			})),
 		).pipe(Layer.provide(createTestDb(createdDbs).layer))
 		const layer = Layer.mergeAll(
@@ -157,6 +159,8 @@ describe("SourceMapService.upload", () => {
 				debugId: DEBUG_ID,
 			})
 			expect(state.raced).toBe(true)
+			// The lost race is an answer, not a failed statement that would read as an error.
+			expect(state.failedStatements).toBe(0)
 			const rows = yield* service.list(ORG, { limit: 10, offset: 0 })
 			expect(Arr.map(rows, (r) => r.id)).toEqual([row.id])
 			expect(objects.has(winnerKey)).toBe(false)

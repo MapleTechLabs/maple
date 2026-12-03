@@ -9,7 +9,7 @@ import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-serv
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 
-/** A warehouse query function's result, its failure a `LoadFailure`; pass it as `cachedRead`'s `load`. */
+/** A warehouse query function's result, its failure a `LoadFailure`; pass it as a query's fetcher. */
 export const warehouseRead = <A, E, R extends WarehouseServices>(
 	query: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, LoadFailure, R> => Effect.mapError(query, toLoadFailure)

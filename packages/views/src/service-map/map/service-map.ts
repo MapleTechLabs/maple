@@ -4,24 +4,10 @@ import {
 	isNsAggregateId,
 	NS_AGGREGATE_PREFIX,
 } from "../graph/service-map-utils"
-import {
-	Duration,
-	Effect,
-	Option,
-	Schema,
-	type Stream,
-	Array as Arr,
-	Record as Rec,
-	String as Str,
-} from "effect"
-import { Command, Dom, type Update } from "foldkit"
-import { defineMessageUnion } from "foldkit/message"
-import { modifyFields } from "foldkit/struct"
-import * as Combobox from "../../ui/combobox"
-import * as Popover from "../../ui/popover"
-import * as Resizable from "../../ui/resizable"
-import * as Select from "../../ui/select"
-import * as Tooltip from "../../ui/tooltip"
+import { Effect, Option, Queue, Schema, Stream, Array as Arr, Record as Rec, String as Str } from "effect"
+import { modifyFields } from "../../data/struct"
+import { defineMessageUnion, defineTaggedUnion } from "../../data/tagged-union"
+import * as Resizable from "../../ui/resizable.helpers"
 import * as Canvas from "../xyflow/canvas"
 import { Point } from "../xyflow/geometry"
 import {
@@ -43,13 +29,13 @@ import {
 	upsert,
 } from "./state"
 import { namespaceBoxRects } from "./namespace-group"
-import * as Toolbar from "./toolbar"
 
 /**
- * `ServiceMapFlowCanvas` as a Submodel: declutter (traffic, focus, collapsed namespaces), ELK layout
+ * `ServiceMapFlowCanvas` as plain state: declutter (traffic, focus, collapsed namespaces), ELK layout
  * in a worker with the synchronous layout as a 2 s fallback, drags and camera per layout signature,
- * selection with the detail split, toolbar and legend. The host reads `focus`, the prefs and
- * `snapshots` back to persist them.
+ * selection with the detail split, toolbar picks and legend. `update` returns the next Model and the
+ * work it asks for as `MapEffect` data, which the owner runs (`kit/service-map/MapCommands`). The
+ * host reads `focus`, the prefs and `snapshots` back to persist them.
  */
 
 export { ColorMode, Focus, Positions, Snapshot } from "./state"
@@ -93,13 +79,13 @@ export const Model = Schema.Struct({
 	),
 	/** Debounces camera writes (`VIEWPORT_PERSIST_DEBOUNCE_MS`). */
 	cameraWrite: Schema.Number,
-	toolbar: Toolbar.Model,
-	legend: Popover.Model,
+	/** The legend's "+N more" popover; its owner keeps `open`. */
+	isLegendOpen: Schema.Boolean,
 	split: Resizable.Model,
 })
 export type Model = typeof Model.Type
 
-export const Message = defineMessageUnion({
+export const Message = /* @__PURE__ */ defineMessageUnion({
 	GotCanvasMessage: { message: Canvas.Message },
 	SucceededElkLayout: { signature: Schema.String, positions: Positions },
 	FailedElkLayout: { signature: Schema.String },
@@ -120,26 +106,59 @@ export const Message = defineMessageUnion({
 	ClickedFocusSelected: {},
 	ElapsedCameraWrite: { version: Schema.Number },
 	PaintedBridge: { signature: Schema.String },
-	GotFocusComboboxMessage: { message: Combobox.Message },
-	GotTrafficSelectMessage: { message: Select.Message },
-	GotColorSelectMessage: { message: Select.Message },
-	GotDepthSelectMessage: { message: Select.Message },
-	GotTooltipMessage: { message: Tooltip.Message },
-	GotLegendMessage: { message: Popover.Message },
+	/** The toolbar's picks. */
+	PickedFocusService: { serviceId: Schema.String },
+	PickedTrafficThreshold: { value: Schema.String },
+	PickedColorMode: { value: Schema.String },
+	PickedFocusDepth: { value: Schema.String },
+	/** The legend's "+N more" popover asks to open or close. */
+	ChangedLegendOpen: { isOpen: Schema.Boolean },
 	GotSplitMessage: { message: Resizable.Message },
 })
 export type Message = typeof Message.Type
 
-type Return = Update.Return<Model, Message>
+/** The work a map step asks for; the owner runs each as a Command that answers with a `Message`. */
+export const MapEffect = defineTaggedUnion({
+	/** ELK in its worker (`layoutServiceMapWithElk`): `SucceededElkLayout` or `FailedElkLayout`. */
+	RunElkLayout: {
+		signature: Schema.String,
+		graph: EffectiveGraphSchema,
+		previous: Schema.Option(Positions),
+	},
+	/** The 2 s after which the synchronous layout is revealed if ELK has not answered. */
+	WaitLayoutGrace: { signature: Schema.String },
+	/** Two frames: the bridge's patch, then the paint that shows it (`PaintedBridge`). */
+	WaitBridgePaint: { signature: Schema.String },
+	/** Coalesces a burst of camera changes into one write (`ElapsedCameraWrite`). */
+	WaitCameraWrite: { version: Schema.Number },
+})
+export type MapEffect = typeof MapEffect.Type
+
+/** A map step: the next Model and the work it asks for. */
+export type MapStep = Readonly<{ model: Model; effects?: ReadonlyArray<MapEffect> }>
+type Return = MapStep
+
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)"
 
 /**
- * `useMediaQuery("(prefers-reduced-motion: reduce)")`, which gates the particle canvas. The model
- * starts reduced, so every host must subscribe to this or the edges never animate.
+ * `useMediaQuery("(prefers-reduced-motion: reduce)")`, which gates the particle canvas: the current
+ * value, then every change. The model starts reduced, so every host must subscribe to this or the
+ * edges never animate.
  */
-export const reducedMotionChanges: Stream.Stream<Message> = Dom.streamFromMediaQuery({
-	query: "(prefers-reduced-motion: reduce)",
-	mapMatches: (reduced) => Message.ChangedReducedMotion({ reduced }),
-})
+export const reducedMotionChanges: Stream.Stream<Message> = Stream.callback<Message>((queue) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const query = window.matchMedia(REDUCED_MOTION_QUERY)
+			const emit = (reduced: boolean) =>
+				Queue.offerUnsafe(queue, Message.ChangedReducedMotion({ reduced }))
+			const onChange = (event: MediaQueryListEvent) => emit(event.matches)
+			emit(query.matches)
+			query.addEventListener("change", onChange)
+			return { query, onChange }
+		}),
+		({ query, onChange }) => Effect.sync(() => query.removeEventListener("change", onChange)),
+	).pipe(Effect.flatMap(() => Effect.never)),
+)
 
 /** Default `fitView()` of the map: padding 0.1 inside the canvas's zoom range. */
 export const MAP_FIT: Canvas.FitRequest = { padding: 0.1, minZoom: 0.05, maxZoom: 2 }
@@ -148,64 +167,6 @@ export class ElkLayoutError extends Schema.TaggedError<ElkLayoutError>()("@maple
 	message: Schema.String,
 	cause: Schema.Defect(),
 }) {}
-
-/** ELK in its worker (`layoutServiceMapWithElk`); the module and elkjs load on first use. */
-export const RunElkLayout = Command.define("RunElkLayout", {
-	args: { signature: Schema.String, graph: EffectiveGraphSchema, previous: Schema.Option(Positions) },
-	messages: [Message.SucceededElkLayout, Message.FailedElkLayout],
-	execute: ({ signature, graph, previous }) =>
-		Effect.tryPromise({
-			try: () =>
-				import("../graph/service-map-elk").then((elk) =>
-					elk.layoutServiceMapWithElk(
-						[...graph.nodes],
-						[...graph.edges],
-						{ ...DEFAULT_LAYOUT_CONFIG },
-						Option.getOrUndefined(
-							Option.map(previous, (positions) => new Map(Rec.toEntries(positions))),
-						),
-					),
-				),
-			catch: (cause) => new ElkLayoutError({ message: "The ELK layout failed", cause }),
-		}).pipe(
-			Effect.map((result) =>
-				Message.SucceededElkLayout({ signature, positions: Rec.fromEntries(result.positions) }),
-			),
-			Effect.orElseSucceed(() => Message.FailedElkLayout({ signature })),
-		),
-})
-
-/** The 2 s after which the synchronous layout is revealed if ELK has not answered. */
-export const WaitLayoutGrace = Command.define("WaitLayoutGrace", {
-	args: { signature: Schema.String },
-	messages: [Message.ElapsedLayoutGrace],
-	execute: ({ signature }) =>
-		Effect.sleep(Duration.seconds(2)).pipe(Effect.as(Message.ElapsedLayoutGrace({ signature }))),
-})
-
-/** Two frames: the bridge's patch, then the paint that shows it. */
-export const WaitBridgePaint = Command.define("WaitServiceMapBridgePaint", {
-	args: { signature: Schema.String },
-	messages: [Message.PaintedBridge],
-	execute: ({ signature }) =>
-		Effect.callback<ReturnType<typeof Message.PaintedBridge>>((resume) => {
-			const handle = { id: 0 }
-			handle.id = requestAnimationFrame(() => {
-				handle.id = requestAnimationFrame(() =>
-					resume(Effect.succeed(Message.PaintedBridge({ signature }))),
-				)
-			})
-			return Effect.sync(() => cancelAnimationFrame(handle.id))
-		}),
-})
-
-/** Coalesces a burst of camera changes into one write (`VIEWPORT_PERSIST_DEBOUNCE_MS`). */
-export const WaitCameraWrite = Command.define("WaitServiceMapCameraWrite", {
-	args: { version: Schema.Number },
-	messages: [Message.ElapsedCameraWrite],
-	execute: ({ version }) =>
-		Effect.sleep(Duration.millis(400)).pipe(Effect.as(Message.ElapsedCameraWrite({ version }))),
-})
 
 type Prefs = Pick<Model, "minTrafficPct" | "focus" | "collapsedNamespaces">
 
@@ -350,17 +311,17 @@ const applyGraph = (model: Model, graph: EffectiveGraph): Return => {
 				bridge: Option.some({ signature: graph.signature, isAwaitingPaint: false }),
 				canvas: { ...next.canvas, pendingFit: Option.none() },
 			})
-		: { model: next, commands: [] }
+		: { model: next, effects: [] }
 	return {
 		model: bridged.model,
-		commands: [
-			...(bridged.commands ?? []),
-			RunElkLayout({
+		effects: [
+			...(bridged.effects ?? []),
+			MapEffect.RunElkLayout({
 				signature: graph.signature,
 				graph,
 				previous: Rec.keys(anchor).length === 0 ? Option.none() : Option.some(anchor),
 			}),
-			WaitLayoutGrace({ signature: graph.signature }),
+			MapEffect.WaitLayoutGrace({ signature: graph.signature }),
 		],
 	}
 }
@@ -428,8 +389,7 @@ export const init = (source: SourceGraph, config: MapConfig): Return => {
 		bridge: Option.none(),
 		heldLayout: Option.none(),
 		cameraWrite: 0,
-		toolbar: Toolbar.init(),
-		legend: Popover.init("service-map-legend", { align: "start", side: "top" }),
+		isLegendOpen: false,
 		split: Resizable.init("service-map-split", "horizontal", [100]),
 	}
 	// A focus target missing from the first graph clears like any later one.
@@ -437,13 +397,13 @@ export const init = (source: SourceGraph, config: MapConfig): Return => {
 		graph.declutter.focusMissing && Option.isSome(prefs.focus) ? redeclutter(model).model : model
 	return {
 		model: withPositions(settled),
-		commands: [
-			RunElkLayout({
+		effects: [
+			MapEffect.RunElkLayout({
 				signature: settled.graph.signature,
 				graph: settled.graph,
 				previous: Option.none(),
 			}),
-			WaitLayoutGrace({ signature: settled.graph.signature }),
+			MapEffect.WaitLayoutGrace({ signature: settled.graph.signature }),
 		],
 	}
 }
@@ -501,7 +461,7 @@ const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 			const waiting = awaitBridgePaint(measured.model)
 			return {
 				model: waiting.model,
-				commands: [...(measured.commands ?? []), ...(waiting.commands ?? [])],
+				effects: [...(measured.effects ?? []), ...(waiting.effects ?? [])],
 			}
 		},
 		ClickedZoomIn: () => passToCanvas(model, message),
@@ -517,7 +477,7 @@ const awaitBridgePaint = (model: Model): Return => {
 	const { signature } = model.bridge.value
 	return {
 		model: { ...model, bridge: Option.some({ signature, isAwaitingPaint: true }) },
-		commands: [WaitBridgePaint({ signature })],
+		effects: [MapEffect.WaitBridgePaint({ signature })],
 	}
 }
 
@@ -532,29 +492,13 @@ const scheduleCameraWrite = (result: Return): Return => {
 	const version = result.model.cameraWrite + 1
 	return {
 		model: { ...result.model, cameraWrite: version },
-		commands: [...(result.commands ?? []), WaitCameraWrite({ version })],
+		effects: [...(result.effects ?? []), MapEffect.WaitCameraWrite({ version })],
 	}
 }
 
 /** A fit moved the camera: React Flow reports that as a move end too. */
 const afterFits = (before: Model, result: Return): Return =>
 	result.model.canvas.fitsApplied === before.canvas.fitsApplied ? result : scheduleCameraWrite(result)
-
-const withSelectMessage = (
-	select: Select.Model,
-	message: Select.Message,
-	write: (next: Select.Model) => Model,
-	wrap: (message: Select.Message) => Message,
-	onValue: (model: Model, value: string) => Return,
-): Return => {
-	const next = Select.update(select, message)
-	const model = write(next.model)
-	const changed = next.outMessage === undefined ? { model } : onValue(model, next.outMessage.value)
-	return {
-		...changed,
-		commands: [...Command.mapMessages(next.commands ?? [], wrap), ...(changed.commands ?? [])],
-	}
-}
 
 const isColorMode = Schema.is(ColorMode)
 
@@ -623,17 +567,7 @@ const step = (model: Model, message: Message): Return =>
 				? { model }
 				: redeclutter({ ...model, collapsedNamespaces: [...model.collapsedNamespaces, namespace] }),
 		// The combobox comes back fresh.
-		ClickedClearFocus: () =>
-			withFocus(
-				{
-					...model,
-					toolbar: {
-						...model.toolbar,
-						focusCombobox: Combobox.init(Toolbar.FOCUS_COMBOBOX_ID, "single"),
-					},
-				},
-				Option.none(),
-			),
+		ClickedClearFocus: () => withFocus(model, Option.none()),
 		ClickedToggleHideRest: () =>
 			withFocus(
 				model,
@@ -662,75 +596,23 @@ const step = (model: Model, message: Message): Return =>
 							})),
 						},
 					},
-		GotFocusComboboxMessage: ({ message: inner }) => {
-			const next = Combobox.update(model.toolbar.focusCombobox, inner)
-			const withCombobox = { ...model, toolbar: { ...model.toolbar, focusCombobox: next.model } }
-			const commands = Command.mapMessages(next.commands ?? [], (m) =>
-				Message.GotFocusComboboxMessage({ message: m }),
-			)
-			const picked =
-				next.outMessage?._tag === "ChangedValue" && next.outMessage.value.length > 0
-					? next.outMessage.value
-					: null
-			if (picked === null) return { model: withCombobox, commands }
-			const focused = withFocus(withCombobox, Option.some({ serviceId: picked, hops: 1, mode: "dim" }))
-			return { ...focused, commands: [...commands, ...(focused.commands ?? [])] }
-		},
-		GotTrafficSelectMessage: ({ message: inner }) =>
-			withSelectMessage(
-				model.toolbar.trafficSelect,
-				inner,
-				(trafficSelect) => ({ ...model, toolbar: { ...model.toolbar, trafficSelect } }),
-				(m) => Message.GotTrafficSelectMessage({ message: m }),
-				(next, value) => redeclutter({ ...next, minTrafficPct: Number(value) }),
+		PickedFocusService: ({ serviceId }) =>
+			serviceId.length === 0
+				? { model }
+				: withFocus(model, Option.some({ serviceId, hops: 1, mode: "dim" })),
+		PickedTrafficThreshold: ({ value }) => redeclutter({ ...model, minTrafficPct: Number(value) }),
+		PickedColorMode: ({ value }) => ({
+			model: isColorMode(value) ? { ...model, colorMode: value } : model,
+		}),
+		PickedFocusDepth: ({ value }) =>
+			withFocus(
+				model,
+				Option.map(model.focus, (focus) => ({ ...focus, hops: Number(value) === 2 ? 2 : 1 })),
 			),
-		GotColorSelectMessage: ({ message: inner }) =>
-			withSelectMessage(
-				model.toolbar.colorSelect,
-				inner,
-				(colorSelect) => ({ ...model, toolbar: { ...model.toolbar, colorSelect } }),
-				(m) => Message.GotColorSelectMessage({ message: m }),
-				(next, value) => ({ model: isColorMode(value) ? { ...next, colorMode: value } : next }),
-			),
-		GotDepthSelectMessage: ({ message: inner }) =>
-			withSelectMessage(
-				model.toolbar.depthSelect,
-				inner,
-				(depthSelect) => ({ ...model, toolbar: { ...model.toolbar, depthSelect } }),
-				(m) => Message.GotDepthSelectMessage({ message: m }),
-				(next, value) =>
-					withFocus(
-						next,
-						Option.map(next.focus, (focus) => ({ ...focus, hops: Number(value) === 2 ? 2 : 1 })),
-					),
-			),
-		GotTooltipMessage: ({ message: inner }) => {
-			const next = Tooltip.update(model.toolbar.tooltip, inner)
-			return {
-				model: { ...model, toolbar: { ...model.toolbar, tooltip: next.model } },
-				commands: Command.mapMessages(next.commands ?? [], (m) =>
-					Message.GotTooltipMessage({ message: m }),
-				),
-			}
-		},
-		GotLegendMessage: ({ message: inner }) => {
-			const next = Popover.update(model.legend, inner)
-			return {
-				model: { ...model, legend: next.model },
-				commands: Command.mapMessages(next.commands ?? [], (m) =>
-					Message.GotLegendMessage({ message: m }),
-				),
-			}
-		},
-		GotSplitMessage: ({ message: inner }) => {
-			const next = Resizable.update(model.split, inner)
-			return {
-				model: { ...model, split: next.model },
-				commands: Command.mapMessages(next.commands ?? [], (m) =>
-					Message.GotSplitMessage({ message: m }),
-				),
-			}
-		},
+		ChangedLegendOpen: ({ isOpen }) => ({ model: { ...model, isLegendOpen: isOpen } }),
+		GotSplitMessage: ({ message: inner }) => ({
+			model: { ...model, split: Resizable.update(model.split, inner).model },
+		}),
 	})
 
 export const update = (model: Model, message: Message): Return => afterFits(model, step(model, message))

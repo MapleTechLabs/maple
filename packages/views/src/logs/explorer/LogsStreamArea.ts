@@ -46,11 +46,11 @@ import {
 	readLogsViewPreferences,
 	saveLogsViewPreferences,
 } from "../../ui/logs/viewer"
-import { vstackClass } from "../../ui/stack"
+import { vstackClass } from "../../ui/stack.helpers"
 import { type LogAttributeKey, LogPattern, type LogPatterns, type LogsSearchPage } from "../log-source"
 import { ReadLogAttributeKeys, ReadLogPatterns, ReadLogSourceFeatures, SearchLogs } from "../queries"
 import { FETCH_THRESHOLD, MAX_RETAINED_LOGS } from "./derive"
-import { asksForPatterns, attributeKeysArgs, ExplorerInput, listArgs, patternsArgs } from "./input"
+import { asksForPatterns, attributeKeysArgs, ExplorerInput, listArgs } from "./input"
 import { patternSearchTerm } from "./log-patterns"
 import { LogsQuery, modeOf } from "./query"
 import { PatternsList } from "./LogsPatterns"
@@ -184,8 +184,19 @@ export type LogsStreamAreaQueries = Readonly<{
 	attributeKeys: AsyncResult.AsyncResult<ReadonlyArray<LogAttributeKey>, LoadFailure>
 }>
 
-const logsOf = (list: LogsStreamAreaQueries["list"]): ReadonlyArray<LogRecord> =>
-	AsyncResult.isSuccess(list) ? Arr.take(list.value.items, MAX_RETAINED_LOGS) : []
+/** One retained slice per answer: the row-view memo below keys on this array's identity. */
+const retainedLogs = new WeakMap<ReadonlyArray<LogRecord>, ReadonlyArray<LogRecord>>()
+const NO_LOGS: ReadonlyArray<LogRecord> = []
+
+const logsOf = (list: LogsStreamAreaQueries["list"]): ReadonlyArray<LogRecord> => {
+	if (!AsyncResult.isSuccess(list)) return NO_LOGS
+	const items = list.value.items
+	const kept = retainedLogs.get(items)
+	if (kept !== undefined) return kept
+	const taken = Arr.take(items, MAX_RETAINED_LOGS)
+	retainedLogs.set(items, taken)
+	return taken
+}
 
 const hasMoreOf = (list: LogsStreamAreaQueries["list"]): boolean =>
 	AsyncResult.isSuccess(list) &&
@@ -471,7 +482,7 @@ export const LogsStreamArea = Html.component({
 		patterns: {
 			query: ReadLogPatterns,
 			args: ({ props, queries }) =>
-				mainReadOf(props, queries.features) === "patterns" ? patternsArgs(props) : undefined,
+				mainReadOf(props, queries.features) === "patterns" ? listArgs(props) : undefined,
 			onChange: (result) =>
 				AsyncResult.isSuccess(result)
 					? LogsStreamAreaMessage.SettledMainRead({ isEmpty: result.value.patterns.length === 0 })
@@ -531,7 +542,7 @@ export const LogsStreamArea = Html.component({
 		},
 		ClickedRetry: ($) => {
 			if (mainReadOf($.props, $.queries.features) === "list") return $.reset("list")
-			const args = patternsArgs($.props)
+			const args = listArgs($.props)
 			return args === undefined ? $.model : $.run(RetryLogPatterns.make({ args }))
 		},
 		ClickedRetryNextPage: ($) => $.loadMore("list"),

@@ -201,4 +201,31 @@ describe("GithubAppClient source access", () => {
 			assert.isTrue(Option.isNone(otherRepo))
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect("reads branches and commits of a SHA-256 repository", () => {
+		const sha = Str.repeat(64)("c")
+		const http = fakeGithubHttp(({ url }) => {
+			if (Str.endsWith("/access_tokens")(url))
+				return jsonResponse({ token: "installation-token", expires_at: "2099-01-01T00:00:00Z" })
+			if (Str.includes("/branches?")(url)) return jsonResponse([{ name: "main", commit: { sha } }])
+			return jsonResponse({
+				sha,
+				html_url: "https://github.com/octo/shop/commit/c",
+				commit: { message: "m", author: null },
+				author: null,
+			})
+		})
+		const layer = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
+			Layer.provide(http),
+			Layer.provide(env),
+		)
+
+		return Effect.gen(function* () {
+			const client = yield* GithubAppClient
+			const { branches } = yield* client.listBranches("42", "octo", "shop")
+			const commit = yield* client.getCommit("42", "octo", "shop", "main")
+			assert.strictEqual(nth(branches, 0).commit.sha, sha)
+			assert.strictEqual(Option.getOrThrow(commit).sha, sha)
+		}).pipe(Effect.provide(layer))
+	})
 })

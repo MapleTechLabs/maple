@@ -32,8 +32,8 @@ import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
-import { ROW_LINK_LIFT } from "@maple/views/ui/table"
-import { typographyClass } from "@maple/views/ui/typography"
+import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import {
 	entryKey,
@@ -43,8 +43,8 @@ import {
 	type PreviewEntry,
 	sparklineValues,
 	toEntries,
-} from "../../../page/metrics/browse/derive"
-import type { MetricRow } from "../../../page/metrics/shared"
+} from "./browse-derive"
+import type { MetricRow } from "./shared"
 import { RelativeTime } from "../../kit/RelativeTime"
 import type { MetricsSummaryRow, SparklinePoint } from "../../queries/metrics"
 
@@ -260,14 +260,22 @@ export type TableOptions<M> = Readonly<{
 	onLoadMore: M
 }>
 
-const MetricTableRow = <M>(h: Html.H<M>, options: TableOptions<M>, metric: MetricRow, isFocused: boolean) => {
+// Built through `h.lazy` on plain values: a focus move redraws two rows, not the up to 1000 on screen.
+const MetricTableRow = <M>(
+	h: Html.H<M>,
+	metric: MetricRow,
+	href: string,
+	isFocused: boolean,
+	nowMs: number,
+	timeZone: string,
+) => {
 	const row = TableRow(h, "hover:bg-surface-sunken active:bg-surface-sunken").attrs(
 		rowFocusAttributes(isFocused),
 	)
 	return (isFocused ? row.ref(MetricsFocusedRow) : row).children(
 		TableCell(h).children(
 			VStack(h, { gap: "0.5", shrink: true }).children(
-				RowLink(h, { href: options.hrefOf(metric), className: "block min-w-0" }).children(
+				RowLink(h, { href, className: "block min-w-0" }).children(
 					TruncatedText(h, {
 						text: metric.metricName,
 						mono: true,
@@ -291,7 +299,7 @@ const MetricTableRow = <M>(h: Html.H<M>, options: TableOptions<M>, metric: Metri
 		),
 		TableCell(h, `${MD_CELL} font-mono text-xs`).children(formatNumber(metric.dataPointCount)),
 		TableCell(h, `${MD_CELL} text-xs text-muted-foreground`).children(
-			RelativeTime(h, { value: metric.lastSeen, nowMs: options.nowMs, timeZone: options.timeZone }),
+			RelativeTime(h, { value: metric.lastSeen, nowMs, timeZone }),
 		),
 	)
 }
@@ -321,7 +329,14 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 						),
 						TableBody(h).children(
 							Arr.map(metrics, (metric, index) =>
-								MetricTableRow(h, options, metric, options.focusedIndex === index),
+								h.lazy(
+									MetricTableRow<M>,
+									metric,
+									options.hrefOf(metric),
+									options.focusedIndex === index,
+									options.nowMs,
+									options.timeZone,
+								),
 							),
 						),
 					),

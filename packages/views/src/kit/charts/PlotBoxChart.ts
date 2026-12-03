@@ -3,16 +3,21 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { Option } from "effect"
-import type { PlotBoxChartInputs } from "../../charts/plot-box-chart"
 import { styleText } from "../style-text"
 import { BucketTooltipBody } from "./BucketTooltip"
+import type { ChartSpec } from "../../charts/chart-spec"
 import type { ChartViewOptions } from "./Chart"
 import { PlotFrame } from "./PlotFrame"
 
-// The plot frame in a fixed-height box with the bucket tooltip as its body (Effect UI), as
-// `../../charts/plot-box-chart`. The card around it is the page's.
+// The plot frame in a fixed-height box with the bucket tooltip as its body (Effect UI).
+// The card around it is the page's.
 
-export type { PlotBoxChartInputs } from "../../charts/plot-box-chart"
+export interface PlotBoxChartInputs {
+	readonly chartId: string
+	readonly spec: ChartSpec
+	readonly ariaLabel: string
+	readonly height: number
+}
 
 export const PlotBoxChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & PlotBoxChartInputs) =>
 	h.div.attrs({ class: "w-full", style: styleText({ height: `${options.height}px` }) }).children(

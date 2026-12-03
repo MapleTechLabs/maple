@@ -7,16 +7,10 @@ import {
 import type { DbIconKey } from "../graph/service-map-db-style"
 import type { ServicePlatform } from "../graph/service-map-types"
 import { ERROR_RATE_TEXT, type ErrorRateLevel, errorRateLevel } from "@maple/ui/lib/error-rate"
-import { formatErrorRate, formatLatency, formatRate } from "@maple/ui/lib/format"
-import { latencyToneClass } from "@maple/ui/lib/latency-tone"
+import { formatRate } from "@maple/ui/lib/format"
 import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { type UtilizationLevel } from "@maple/ui/lib/utilization"
-import { cn } from "@maple/ui/lib/utils"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { icon, type IconName } from "../../ui/icon"
-import { eyebrow } from "../../ui/eyebrow"
-import { pressable } from "../../ui/pressable"
-import { vstack } from "../../ui/stack"
+import type { IconName } from "../../ui/icons.generated"
 
 // Shared pieces of the service map's node cards.
 
@@ -71,17 +65,6 @@ export const FRAMEWORK_ICON = {
 	rack: null,
 } as const satisfies Record<ServiceFramework, IconName | null>
 
-/** The framework's brand mark, when the kit has one; empty otherwise. */
-export const frameworkIcon = <M>(
-	h: HtmlBuilder<M>,
-	identity: ServiceIdentity | undefined,
-	size: number,
-): ReadonlyArray<Html> => {
-	const name =
-		identity === undefined || identity.framework === null ? null : FRAMEWORK_ICON[identity.framework]
-	return name === null ? [] : [icon(h, name, { size, className: "shrink-0 text-foreground-subtle" })]
-}
-
 /** "API · Effect", "Web app · Next.js", or null when nothing was identified. */
 export const identityText = (identity: ServiceIdentity | undefined): string | null => {
 	if (identity === undefined) return null
@@ -133,42 +116,6 @@ export const errorRateClass = (errorRate: number): string => {
 	const level = errorRateLevel(errorRate)
 	return level === "neutral" ? "text-secondary-foreground" : ERROR_RATE_TEXT[level]
 }
-
-/** A bare tooltip trigger button around the trigger content, without a popup. */
-export const tooltipTrigger = <M>(h: HtmlBuilder<M>, children: ReadonlyArray<Html>): Html =>
-	pressable(
-		h,
-		{
-			// No click of its own: the plain arrow, as the bare trigger had.
-			className: "cursor-default",
-			attributes: [
-				h.Attribute("data-base-ui-tooltip-trigger", ""),
-				// TooltipTrigger's `data-slot` overrides Pressable's.
-				h.DataAttribute("slot", "tooltip-trigger"),
-			],
-		},
-		children,
-	)
-
-export const metricCell = <M>(
-	h: HtmlBuilder<M>,
-	label: string,
-	value: string,
-	valueClassName?: string,
-): Html =>
-	vstack(h, { className: "gap-px" }, [
-		eyebrow(h, { variant: "mono", className: "text-4xs" }, [label]),
-		h.span(
-			[h.Class(cn("text-2xs font-medium tabular-nums text-secondary-foreground", valueClassName))],
-			[value],
-		),
-	])
-
-export const avgCell = <M>(h: HtmlBuilder<M>, avgLatencyMs: number): Html =>
-	metricCell(h, "avg", formatLatency(avgLatencyMs), latencyToneClass(avgLatencyMs, "avg"))
-
-export const errCell = <M>(h: HtmlBuilder<M>, errorRate: number): Html =>
-	metricCell(h, "err%", formatErrorRate(errorRate), errorRateClass(errorRate))
 
 export const rateText = (throughput: number, hasSampling: boolean): string =>
 	`${hasSampling ? "~" : ""}${formatRate(throughput)}`

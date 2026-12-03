@@ -182,9 +182,6 @@ export const VERCEL_TRACES_ONLY_PROJECTS: ReadonlyArray<VercelInfraProject> = [
 	infraProject("prj_api", "", 0, 0, 0, 0, 0, 412),
 ]
 
-/** What a failed warehouse read hands `ErrorState`. */
-export const VERCEL_READ_FAILURE = { message: "The warehouse didn't answer in time." }
-
 const wave = (i: number, base: number) =>
 	Math.round(base * (1 + 0.6 * Math.sin((i / BUCKETS) * Math.PI * 2 - 1.2)))
 const bucketAt = (i: number) =>

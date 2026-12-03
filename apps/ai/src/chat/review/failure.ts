@@ -11,7 +11,7 @@ import {
 	ModelProtocolError,
 } from "@yielded/agent/agent-error"
 import { PR_REVIEW_FAILURE_COPY, type PrReviewFailureReason } from "@maple/domain/http"
-import { Cause, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Cause, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { isAiError, type AiError } from "effect/ai/AiError"
 
 /** Whose OpenRouter key the run used: a rejected org key is theirs to fix, a rejected Maple key is ours. */
@@ -97,3 +97,65 @@ export const reviewFailureReason = (
  */
 export const reviewFailureError = (reason: PrReviewFailureReason): string =>
 	`${reason}: ${PR_REVIEW_FAILURE_COPY[reason]}`
+
+const ProviderErrorCode = Schema.Union([Schema.String, Schema.Number])
+
+/** The router's error envelope; `raw` is the upstream provider's own JSON, a string. */
+const RouterErrorBody = Schema.fromJsonString(
+	Schema.Struct({
+		error: Schema.Struct({
+			code: Schema.optionalKey(ProviderErrorCode),
+			metadata: Schema.optionalKey(
+				Schema.Struct({
+					provider_name: Schema.optionalKey(Schema.String),
+					raw: Schema.optionalKey(Schema.String),
+				}),
+			),
+		}),
+	}),
+)
+
+/** OpenAI-style upstream error: only its codes, never `message`, which can quote the input. */
+const UpstreamErrorBody = Schema.fromJsonString(
+	Schema.Struct({
+		error: Schema.Struct({
+			type: Schema.optionalKey(Schema.String),
+			code: Schema.optionalKey(Schema.NullOr(ProviderErrorCode)),
+			param: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		}),
+	}),
+)
+
+const decodeRouterBody = Schema.decodeUnknownOption(RouterErrorBody)
+const decodeUpstreamBody = Schema.decodeUnknownOption(UpstreamErrorBody)
+
+const field = (value: string | number | null | undefined): ReadonlyArray<string> =>
+	value === undefined || value === null ? [] : [Str.slice(0, 200)(String(value))]
+
+/**
+ * Why a provider refused a request, for the log line only: provider name, codes, type and param.
+ * The body itself is never logged, since a refusal can quote the customer's diff.
+ */
+export const providerErrorDetails = (cause: Cause.Cause<unknown>): Record<string, string> => {
+	const bodies = Arr.flatMap(cause.reasons, (reason) =>
+		Cause.isFailReason(reason) && isAiError(reason.error) && "http" in reason.error.reason
+			? Arr.fromNullishOr(reason.error.reason.http?.body)
+			: [],
+	)
+	const router = Option.flatMap(Arr.head(bodies), decodeRouterBody)
+	if (Option.isNone(router)) return {}
+	const { code, metadata } = router.value.error
+	const upstream = Option.getOrUndefined(
+		Option.flatMap(Option.fromNullishOr(metadata?.raw), decodeUpstreamBody),
+	)?.error
+	const entries: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+		["provider.name", field(metadata?.provider_name)],
+		["provider.error.code", field(code)],
+		["provider.upstream.type", field(upstream?.type)],
+		["provider.upstream.code", field(upstream?.code)],
+		["provider.upstream.param", field(upstream?.param)],
+	]
+	return Rec.fromEntries(
+		Arr.flatMap(entries, ([key, value]) => Arr.map(value, (v): [string, string] => [key, v])),
+	)
+}

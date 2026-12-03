@@ -13,7 +13,7 @@ import {
 } from "../ui/input.styles"
 import { type ComboboxViewParts, inputId } from "./Combobox"
 import { ComboboxHiddenInput, ComboboxListPopup, DismissButton } from "./ComboboxView"
-import { IconTree } from "./Icon"
+import { IconTree } from "./IconTree"
 import { isPopupMounted, isPopupOpen } from "./presence"
 
 // Base UI `Autocomplete` (Effect UI), drawn as `../ui/autocomplete` draws it: a `Combobox` in

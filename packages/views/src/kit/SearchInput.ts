@@ -21,6 +21,8 @@ export type SearchInputOptions<M> = Readonly<{
 	className?: string | undefined
 	/** `data-shortcut-focus` on the input: the page shortcut (`/`) that focuses it. */
 	shortcutFocus?: string | undefined
+	/** Focuses the input as it mounts (a filter inside a dialog that just opened). */
+	autoFocus?: boolean | undefined
 	/** Extra trailing addon content before the clear button. */
 	trailing?: ReadonlyArray<View.Content<M>> | undefined
 }>
@@ -36,6 +38,7 @@ export const SearchInput = <M>(h: Html.H<M>, options: SearchInputOptions<M>) => 
 				placeholder: options.placeholder,
 				"aria-label": options.ariaLabel,
 				"data-shortcut-focus": options.shortcutFocus,
+				autofocus: options.autoFocus === true ? "" : undefined,
 			})
 			.value(options.value)
 			.on("input", ({ value }) => options.onInput(value)),

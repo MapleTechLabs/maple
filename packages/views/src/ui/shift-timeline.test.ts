@@ -1,6 +1,6 @@
 import { Option, Array as Arr } from "effect"
 import { describe, expect, test } from "vitest"
-import { barRoomPct, placeBar, timelineDays, zonedDayStart } from "./shift-timeline"
+import { barRoomPct, placeBar, timelineDays, zonedDayStart } from "./shift-timeline.helpers"
 
 const HOUR = 3_600_000
 

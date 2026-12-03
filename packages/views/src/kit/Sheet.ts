@@ -3,7 +3,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { SidePanelSize } from "../ui/sheet"
+import type { SidePanelSize } from "../ui/sheet.helpers"
 import {
 	sheetBackdropStyles,
 	sheetCloseStyles,
@@ -35,7 +35,7 @@ import { styleText } from "./style-text"
 // right `SidePanelSheet` over the Dialog, sized by content. A sheet whose open state is in the URL
 // passes that as `open` and clears it on `onClose`: no step helpers are needed.
 
-export type { SidePanelSize } from "../ui/sheet"
+export type { SidePanelSize } from "../ui/sheet.helpers"
 
 export type SheetOptions<M> = Readonly<{
 	id: string

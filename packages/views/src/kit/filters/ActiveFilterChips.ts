@@ -3,14 +3,26 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { ActiveFilterChip } from "../../ui/filters/active-filter-chips"
 import { Button } from "../Button"
 import { Icon } from "../Icon"
 import { IconButton } from "../IconButton"
+import type { IconName } from "../../ui/icons.generated"
 
-// The filters in effect as removable chips (Effect UI), as `../../ui/filters/active-filter-chips`.
+// The filters in effect as removable chips (Effect UI).
 
-export type { ActiveFilterChip } from "../../ui/filters/active-filter-chips"
+export type ActiveFilterChip<M> = Readonly<{
+	id: string
+	label: string
+	values: ReadonlyArray<string>
+	isNegated?: boolean
+	onRemove: M
+	/** Stored value to display text: a trace id shows its short form. */
+	valueLabel?: ((value: string) => string) | undefined
+	/** The connector in place of is / is not (`contains`, `>`, `is set`); empty shows none. */
+	operator?: string | undefined
+	/** A mark before the label: the value's provider, vendor or kind. */
+	mark?: Readonly<{ icon: IconName; className?: string | undefined }> | undefined
+}>
 
 const MAX_CHIP_VALUES = 3
 

@@ -10,7 +10,7 @@ import { badgeVariants } from "../../ui/badge.styles"
 import { collapsiblePanelStyles } from "../../ui/collapsible.styles"
 import { emptyMessageStyles } from "../../ui/empty.styles"
 import { eyebrowVariants } from "../../ui/eyebrow.styles"
-import { type FilterOption, visibleFilterOptions } from "../../ui/filters/filter-section"
+import { type FilterOption, visibleFilterOptions } from "../../ui/filters/filter-section.helpers"
 import type { IconName } from "../../ui/icons.generated"
 import { Button } from "../Button"
 import { Checkbox, labelId } from "../Checkbox"
@@ -26,7 +26,7 @@ import { FilterSectionsMessage, type FilterSectionsModel, sectionOf } from "./Fi
 // it: searchable when long, tri-state with Only and Exclude when the page excludes values.
 // Alt+click on a label toggles the exclusion through the root's `altClickExclude` (`data-alt-exclude`).
 
-export type { FilterOption } from "../../ui/filters/filter-section"
+export type { FilterOption } from "../../ui/filters/filter-section.helpers"
 
 export type FilterSectionConfig<M> = Readonly<{
 	title: string

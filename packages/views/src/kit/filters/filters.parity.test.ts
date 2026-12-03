@@ -1,24 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../../parity/baseline"
 import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { toLoadFailure } from "../../data/load-failure"
-import { parityDifference } from "../../parity/render"
-import { activeFilterChips } from "../../ui/filters/active-filter-chips"
-import { excludedEmptyHint } from "../../ui/filters/excluded-empty-hint"
-import {
-	filterSidebarBody,
-	filterSidebarDivider,
-	filterSidebarEmpty,
-	filterSidebarError,
-	filterSidebarFrame,
-	filterSidebarGroupLabel,
-	filterSidebarHeader,
-	filterSidebarLoading,
-} from "../../ui/filters/filter-sidebar"
-import type { Model } from "../../ui/filters/filter-sections"
-import { pinnedNamespaceNotice } from "../../ui/filters/pinned-namespace-notice"
-import { type RangeFilterSectionConfig, rangeFilterSection } from "../../ui/filters/range-filter-section"
-import { rangeHistogram } from "../../ui/filters/range-histogram"
+import type { Model } from "../../ui/filters/filter-sections.helpers"
 import { toLogBuckets } from "../../ui/filters/range-distribution"
 import { ActiveFilterChips } from "./ActiveFilterChips"
 import { ExcludedEmptyHint } from "./ExcludedEmptyHint"
@@ -33,7 +18,7 @@ import {
 	FilterSidebarLoading,
 } from "./FilterSidebar"
 import { PinnedNamespaceNotice } from "./PinnedNamespaceNotice"
-import { RangeFilterSection } from "./RangeFilterSection"
+import { RangeFilterSection, type RangeFilterSectionConfig } from "./RangeFilterSection"
 import { RangeHistogram } from "./RangeHistogram"
 
 describe("active filter chips parity", () => {
@@ -64,12 +49,7 @@ describe("active filter chips parity", () => {
 			{ chips, onClearAll: "Clear", className: "mb-0" },
 			{ chips },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => activeFilterChips(h, options) ?? h.div([], []),
-					(h) => ActiveFilterChips(h, options) ?? h.div,
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => ActiveFilterChips(h, options) ?? h.div)).toBeNull()
 		}
 	})
 })
@@ -78,19 +58,13 @@ describe("hints and notices parity", () => {
 	it("the excluded-values hint and the pinned namespace notice", async () => {
 		for (const excluded of [[], ["a"], ["a", "b", "c", "d", "e", "f"]]) {
 			expect(
-				await parityDifference(
-					(h) => excludedEmptyHint(h, { excluded, onClear: "C", className: "x" }) ?? h.div([], []),
+				await baselineDifference(
 					(h) => ExcludedEmptyHint(h, { excluded, onClear: "C", className: "x" }) ?? h.div,
 				),
 			).toBeNull()
 		}
 		for (const onClear of [undefined, "Clear"]) {
-			expect(
-				await parityDifference(
-					(h) => pinnedNamespaceNotice(h, "payments", onClear),
-					(h) => PinnedNamespaceNotice(h, "payments", onClear),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => PinnedNamespaceNotice(h, "payments", onClear))).toBeNull()
 		}
 	})
 })
@@ -100,70 +74,35 @@ describe("filter sidebar parity", () => {
 	it("frame, header, group label, divider and body", async () => {
 		for (const options of [{}, { isWaiting: true, isIdle: true, className: "px-4" }]) {
 			expect(
-				await parityDifference(
-					(h) => filterSidebarFrame(h, options, [h.p([], ["x"])]),
-					(h) => FilterSidebarFrame(h, options).children(h.p.children("x")),
-				),
+				await baselineDifference((h) => FilterSidebarFrame(h, options).children(h.p.children("x"))),
 			).toBeNull()
 		}
 		for (const options of [{}, { title: "Refine", onClear: "Clear" }]) {
-			expect(
-				await parityDifference(
-					(h) => filterSidebarHeader(h, options),
-					(h) => FilterSidebarHeader(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => FilterSidebarHeader(h, options))).toBeNull()
 		}
 		expect(
-			await parityDifference(
-				(h) =>
-					h.div(
-						[],
-						[
-							filterSidebarGroupLabel(h, "Time"),
-							filterSidebarGroupLabel(h, "Kind", [h.span([], ["?"])]),
-							filterSidebarDivider(h),
-						],
-					),
-				(h) =>
-					h.div.children(
-						FilterSidebarGroupLabel(h, "Time"),
-						FilterSidebarGroupLabel(h, "Kind", [h.span.children("?")]),
-						FilterSidebarDivider(h),
-					),
+			await baselineDifference((h) =>
+				h.div.children(
+					FilterSidebarGroupLabel(h, "Time"),
+					FilterSidebarGroupLabel(h, "Kind", [h.span.children("?")]),
+					FilterSidebarDivider(h),
+				),
 			),
 		).toBeNull()
 		expect(
-			await parityDifference(
-				(h) => h.div([], filterSidebarBody(h, "rail", [h.p([], ["a"]), h.p([], ["b"])])),
-				(h) =>
-					h.div.children(...FilterSidebarBody(h, "rail", [h.p.children("a"), h.p.children("b")])),
+			await baselineDifference((h) =>
+				h.div.children(...FilterSidebarBody(h, "rail", [h.p.children("a"), h.p.children("b")])),
 			),
 		).toBeNull()
 	})
 
 	it("loading, empty and both error forms", async () => {
 		for (const count of [undefined, 1, 5]) {
-			expect(
-				await parityDifference(
-					(h) => filterSidebarLoading(h, count),
-					(h) => FilterSidebarLoading(h, count),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => FilterSidebarLoading(h, count))).toBeNull()
 		}
-		expect(
-			await parityDifference(
-				(h) => filterSidebarEmpty(h),
-				(h) => FilterSidebarEmpty(h),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => FilterSidebarEmpty(h))).toBeNull()
 		for (const main of [undefined, failure]) {
-			expect(
-				await parityDifference(
-					(h) => filterSidebarError(h, failure, "Retry", main),
-					(h) => FilterSidebarError(h, failure, "Retry", main),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => FilterSidebarError(h, failure, "Retry", main))).toBeNull()
 		}
 	})
 })
@@ -223,12 +162,7 @@ describe("range filter parity", () => {
 			}),
 			base({ histogram: BUCKETS.slice(0, 1), onHistogram: (event) => event }),
 		]) {
-			expect(
-				await parityDifference(
-					(h) => rangeFilterSection(h, config),
-					(h) => RangeFilterSection(h, config),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => RangeFilterSection(h, config))).toBeNull()
 		}
 	})
 
@@ -250,10 +184,7 @@ describe("range filter parity", () => {
 			{ hoveredIndex: 4, dragStart: 1 },
 		]) {
 			expect(
-				await parityDifference(
-					(h) => rangeHistogram(h, { ...options, ...over }) ?? h.div([], []),
-					(h) => RangeHistogram(h, { ...options, ...over }) ?? h.div,
-				),
+				await baselineDifference((h) => RangeHistogram(h, { ...options, ...over }) ?? h.div),
 			).toBeNull()
 		}
 	})

@@ -150,6 +150,9 @@ describe("mapWarehouseError", () => {
 				"[Error] Cannot determine join keys in JOIN ON expression [Predcates: () Residual filter: ((less(abs(dateDiff('millisecond'_String, __table5.Timestamp, __table2.Timestamp)), 1500_UInt16)))]. (INVALID_JOIN_ON_EXPRESSION) (query_id=01M6C4Q99ZD7YNSK69C0AXQFT7)",
 				"[Error] You cannot use the aggregate function 'median(n)' or its alias inside another aggregate function. (query_id=01M6DRGTQTDNMDG6T67C3CA3KQ)",
 				"[Error] Neither IPv4 nor IPv6 address: '' (query_id=01M6F9GZN546YBS057R6GEXWC3)",
+				// 2026-11-25/27: a non-constant `NOT IN` list, and a rollup state read without -Merge.
+				"HTTP 400: [Error] Function 'notIn' is supported only if second argument is constant or table expression. (UNSUPPORTED_METHOD) (query_id=01M8AE3E8NDKENWEFM3XEV7N4P)",
+				"[Error] Some columns need to be aggregated by using the -Merge suffix. Use 'with Merge suffix. because it corresponds to different aggregate function: quantilesTDigest instead of quantilesMerge'. (query_id=01M8DSF4YTVWDJ9MBVNSTVZW5S)",
 			]
 
 			it.each(tinybirdSuffixed)("reports caller SQL Tinybird refused as invalid SQL: %s", (message) => {

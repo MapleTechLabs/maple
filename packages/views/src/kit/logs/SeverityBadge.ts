@@ -3,15 +3,14 @@
 import type { Html } from "@effect/ui/html"
 import { getSeverityColor, getSeverityInk } from "@maple/ui/lib/severity"
 import { cn } from "@maple/ui/lib/utils"
-import type { SeverityBadgeOptions } from "../../ui/logs/severity-badge"
 import { severityLabel } from "../../ui/logs/log-row-view"
 import { Badge } from "../Display"
 import { styleText } from "../style-text"
 
-// A log severity as a toned badge (Effect UI), as `../../ui/logs/severity-badge`: the severity in
+// A log severity as a toned badge (Effect UI): the severity in
 // its own colour over a 10% wash of it.
 
-export type { SeverityBadgeOptions } from "../../ui/logs/severity-badge"
+export type SeverityBadgeOptions = Readonly<{ severity: string; severityNumber?: number; className?: string }>
 
 export const SeverityBadge = <M>(h: Html.H<M>, options: SeverityBadgeOptions) => {
 	const label = severityLabel(options.severity, options.severityNumber)

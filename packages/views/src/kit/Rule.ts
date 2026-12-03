@@ -2,8 +2,17 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
+import { stripClass, type StripKind } from "../ui/rule.helpers"
 
 // Hairline rules (Effect UI), as `../ui/rule`.
+
+export type { StripKind } from "../ui/rule.helpers"
+
+/** A band inside a panel or list, ruled off from its neighbours, as a `div`. The caller adds the children. */
+export const Strip = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ kind: StripKind; className?: string | undefined }>,
+) => h.div.class(stripClass(options.kind, options.className))
 
 export type DividedListOptions = Readonly<{
 	as: "ul" | "ol" | "dl" | "div"
@@ -34,3 +43,7 @@ export const DividedList = <M>(h: Html.H<M>, options: DividedListOptions) =>
 			options.className,
 		),
 	)
+
+/** A decorative hairline that fills the rest of a row, after a label or a heading (`../ui/rule`'s `fillRule`). */
+export const FillRule = <M>(h: Html.H<M>) =>
+	h.span.attrs({ "aria-hidden": "true", class: "h-px grow bg-border" })

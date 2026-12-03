@@ -5,7 +5,7 @@ import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import { rowSelectedClass } from "../ui/list-row.styles"
-import type { SortDirection, TableSize, TableVariant } from "../ui/table"
+import type { SortDirection, TableSize, TableVariant } from "../ui/table.helpers"
 import {
 	tableBodyStyles,
 	tableCellStyles,
@@ -38,7 +38,7 @@ export {
 	type SortDirection,
 	type TableSize,
 	type TableVariant,
-} from "../ui/table"
+} from "../ui/table.helpers"
 
 export type TableOptions = Readonly<{
 	variant?: TableVariant | undefined
@@ -105,9 +105,22 @@ export const TableHead = <M>(
 	h: Html.H<M>,
 	children: ReadonlyArray<View.Content<M> | string>,
 	className?: string,
+	/** `xs`: a compact head for a dense table (the chat's); `4xs`: a thumbnail's (the widget picker's). */
+	size?: "xs" | "4xs",
+	/** The head of a column pinned to the start while the table scrolls sideways, on the card colour. */
+	isStickyStart?: boolean,
 ) =>
 	h.th
-		.attrs({ class: cn(tableHeadStyles, className), "data-slot": "table-head" })
+		.attrs({
+			class: cn(
+				tableHeadStyles,
+				className,
+				isStickyStart === true && "sticky left-0 z-10 bg-card",
+				size === "xs" && "text-xs",
+				size === "4xs" && "text-4xs",
+			),
+			"data-slot": "table-head",
+		})
 		.children(Arr.flatMap(children, (child) => WithHint(h, child)))
 
 export const TableCell = <M>(h: Html.H<M>, className?: string) =>

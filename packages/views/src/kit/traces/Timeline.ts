@@ -33,7 +33,7 @@ import {
 	virtualRange,
 } from "../../traces/timeline/layout"
 import { Viewport } from "../../traces/timeline/model"
-import { SpanEvents, TraceData, toSpanNode } from "../../traces/trace-data"
+import { SpanEvents, TraceData, toSpanNode, toSpanNodes } from "../../traces/trace-data"
 import {
 	SIDEBAR_WIDTH_DEFAULT,
 	SIDEBAR_WIDTH_MAX,
@@ -162,7 +162,7 @@ const factsOf = (props: TimelineProps): TraceFacts => {
 	const facts: TraceFacts = {
 		services: [...new Set(Arr.map(trace.spans, (span) => span.serviceName))],
 		totalSpanCount: countSpans(trace.rootSpans),
-		hasSkew: summarizeClockSkew(Arr.map(trace.rootSpans, toSpanNode)) !== null,
+		hasSkew: summarizeClockSkew(toSpanNodes(trace.rootSpans)) !== null,
 		...bounds,
 	}
 	byStart.set(props.traceStartTime, facts)
@@ -458,7 +458,7 @@ export const Timeline = TimelineDef.make({
 		const { props } = $
 		const facts = factsOf(props)
 		const expanded = computeDefaultExpandedSpanIds(
-			Arr.map(props.trace.rootSpans, toSpanNode),
+			toSpanNodes(props.trace.rootSpans),
 			props.selectedSpanId === null ? {} : { keepVisibleSpanId: props.selectedSpanId },
 		)
 		const model: TimelineModel = {
@@ -598,7 +598,7 @@ export const Timeline = TimelineDef.make({
 		ClickedCollapseAll: ($) => $.evolve({ expandedSpanIds: [] }),
 		ClickedExpandAll: ($) =>
 			$.evolve({
-				expandedSpanIds: [...collectAllCollapsibleIds(Arr.map($.props.trace.rootSpans, toSpanNode))],
+				expandedSpanIds: [...collectAllCollapsibleIds(toSpanNodes($.props.trace.rootSpans))],
 			}),
 		ClickedFit: ($) => $.evolve({ viewport: fitted($) }),
 		ClickedShortcuts: ($) => $.evolve({ isShowingShortcuts: (isShowing) => !isShowing }),

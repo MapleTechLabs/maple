@@ -2,8 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { decodeLogKey } from "@maple/views/lib/log-key"
 import { defineNativePage, type NativePageSpec } from "../../island"
-import { logRead } from "../../queries/logs"
 import { logArgsOf, LogPage, LogPageProps } from "./LogPage"
+import { preloadQuery } from "../../queries/define"
+import { GetLog } from "../../queries/logs"
 
 /** The island spec, shared with the shell lab, which mounts the page on fixtures under it. */
 export const logPageSpec: NativePageSpec<"Log", LogPageProps> = {
@@ -16,7 +17,7 @@ export const logPageSpec: NativePageSpec<"Log", LogPageProps> = {
 	// A log link warms the one read the page shows.
 	preload: (route, envelope) => {
 		const key = decodeLogKey(route.logId)
-		return key === null ? [] : [logRead.preload(logArgsOf(envelope.context.orgId, key))]
+		return key === null ? [] : [preloadQuery(GetLog, logArgsOf(envelope.context.orgId, key))]
 	},
 }
 

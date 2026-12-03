@@ -4,7 +4,7 @@
 import { Query } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
-import { lookupWhereValues, WhereValuesRequest } from "../../page/kit/where-field-command"
+import { lookupWhereValues, WhereValuesRequest } from "../model/kit/where-field-command"
 import { warehouseRead } from "./warehouse"
 
 /** One key's values: span or resource attributes over a window, or a metric's. */

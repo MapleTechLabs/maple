@@ -41,10 +41,10 @@ import { Typography } from "../../kit/Typography"
 import { styleText } from "../../kit/style-text"
 import { ROW_LINE_CHARS } from "../../lib/display-text"
 import { encodeLogKey } from "../../lib/log-key"
-import { logMessageOf } from "../../ui/logs/log-message"
+import { logMessageOf } from "../../ui/logs/log-message.helpers"
 import { type LogRecord, severityLabel } from "../../ui/logs/log-row-view"
-import { stripClass } from "../../ui/rule"
-import { typographyClass } from "../../ui/typography"
+import { stripClass } from "../../ui/rule.helpers"
+import { typographyClass } from "../../ui/typography.helpers"
 import { buildLogJsonPayload } from "../log-sheet/derive"
 import {
 	contextKey,
@@ -536,17 +536,17 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 	const spans = AsyncResult.isSuccess(state.traceSpans) ? state.traceSpans.value : undefined
 	const spanStart =
 		spans !== undefined && spans.traceStartTime !== null
-			? new Date(spans.traceStartTime).getTime()
+			? timestampMs(spans.traceStartTime)
 			: Number.NaN
 	const hasSpanStart = Number.isFinite(spanStart)
-	const traceStart = hasSpanStart ? spanStart : new Date(logs[0]?.timestamp ?? "").getTime()
+	const traceStart = hasSpanStart ? spanStart : timestampMs(logs[0]?.timestamp ?? "")
 	const spanNames = new Map(
 		spans === undefined ? [] : Arr.map(spans.spanNames, (span) => [span.spanId, span.spanName]),
 	)
 	return BorderedBox(h, { overflow: "hidden" }).children(
 		Arr.map(logs, (log, index) => {
 			const isCurrent = isCurrentLog(log, current)
-			const relativeMs = new Date(log.timestamp).getTime() - traceStart
+			const relativeMs = timestampMs(log.timestamp) - traceStart
 			const previous = index > 0 ? logs[index - 1] : undefined
 			const spanChanged =
 				previous !== undefined && previous.spanId !== log.spanId ? log.spanId : undefined

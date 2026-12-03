@@ -191,7 +191,7 @@ time is excluded; these numbers do not claim GitHub end-to-end latency.
 
 ## Type-aware lint memory
 
-`bun run lint` runs three oxlint passes in a row (`lint:core`, then `lint:foldkit` for
-apps/web and apps/local-ui). One pass over everything peaked at about 16 GB
+`bun run lint` runs its oxlint passes in a row (`lint:core`, then `lint:ui` for
+apps/web, apps/local-ui and packages/views). One pass over everything peaked at about 16 GB
 locally, and on the 16 GB runner the effect-lint job was killed with SIGTERM after about three
 minutes. Split, the largest pass (apps/web) peaks at about 13.5 GB.

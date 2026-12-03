@@ -3,7 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, String as Str } from "effect"
-import { PRESSABLE_BASE } from "../ui/pressable"
+import { PRESSABLE_BASE } from "../ui/pressable.helpers"
 import {
 	BAR_CLASS,
 	BAR_TONE,
@@ -16,7 +16,7 @@ import {
 	type TimelineBarTone,
 	timelineDays,
 	type TimelineRow,
-} from "../ui/shift-timeline"
+} from "../ui/shift-timeline.helpers"
 import { HStack, VStack } from "./Stack"
 import { styleText } from "./style-text"
 import { tooltipTrigger } from "./TooltipTrigger"
@@ -34,7 +34,7 @@ export {
 	timelineDays,
 	type TimelineRow,
 	zonedDayStart,
-} from "../ui/shift-timeline"
+} from "../ui/shift-timeline.helpers"
 
 export type ShiftTimelineOptions<M> = Readonly<{
 	fromMs: number

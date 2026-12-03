@@ -1,8 +1,6 @@
 import { formatBucketLabel } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
-import { Mount, Submodel } from "foldkit"
 import { Message, type Model } from "./chart"
 
 // A sparkline: one small SVG drawn by `MountSparkline` (`spark-svg.ts`), with bklit's hover
@@ -39,7 +37,10 @@ const SparkDataJson = Schema.fromJsonString(SparkData)
 const encodeSparkData = Schema.encodeSync(SparkDataJson)
 const decodeSparkData = Schema.decodeUnknownOption(SparkDataJson)
 
-const SparklineMountMessage = Schema.Union([Message.CompletedMountChart, Message.ChangedChartFocus])
+const SparklineMountMessage = Schema.Union([
+	Message.cases.CompletedMountChart,
+	Message.cases.ChangedChartFocus,
+])
 export type SparklineMountMessage = typeof SparklineMountMessage.Type
 
 /** The hovered point's index, read from the chart Model the sparkline's hover writes. */
@@ -72,12 +73,6 @@ export const hoveredPointLabel = (
 			"tick",
 		)
 	})
-
-/** Draws the element's `data-sparkline` and follows it (a MutationObserver picks up new data). */
-export const MountSparkline = Mount.defineStream("MountSparkline", {
-	messages: [Message.CompletedMountChart, Message.ChangedChartFocus],
-	execute: ({ element }) => sparklineStream(element),
-})
 
 /** The sparkline Mount's body, for either framework's Mount. */
 export const sparklineStream = (element: Element): Stream.Stream<SparklineMountMessage> =>
@@ -116,28 +111,26 @@ export const sparklineStream = (element: Element): Stream.Stream<SparklineMountM
 		).pipe(Effect.flatMap(() => Effect.never)),
 	)
 
+// A row re-rendered over the same values (a hover elsewhere) keeps its text: per values array, by the rest.
+const sparkDataByValues = new WeakMap<ReadonlyArray<number>, Readonly<{ key: string; data: string }>>()
+
 /** What the Mount draws, as the `data-sparkline` attribute's text. */
-export const sparklineData = (inputs: SparklineInputs): string =>
-	encodeSparkData({
+export const sparklineData = (inputs: SparklineInputs): string => {
+	const curve = inputs.curve ?? "linear"
+	const fillStart = inputs.fillOpacity?.[0] ?? 0.3
+	const fillEnd = inputs.fillOpacity?.[1] ?? 0
+	const animatesEntrance = inputs.animatesEntrance ?? true
+	const key = `${inputs.color}|${curve}|${fillStart}|${fillEnd}|${animatesEntrance}`
+	const known = sparkDataByValues.get(inputs.values)
+	if (known?.key === key) return known.data
+	const data = encodeSparkData({
 		values: inputs.values,
 		color: inputs.color,
-		curve: inputs.curve ?? "linear",
-		fillStart: inputs.fillOpacity?.[0] ?? 0.3,
-		fillEnd: inputs.fillOpacity?.[1] ?? 0,
-		animatesEntrance: inputs.animatesEntrance ?? true,
+		curve,
+		fillStart,
+		fillEnd,
+		animatesEntrance,
 	})
-
-export const view = Submodel.defineView<Model, Message, SparklineInputs>((_model, inputs, h) =>
-	inputs.values.length === 0 && inputs.isFramedWhenEmpty !== true
-		? h.div([h.Class(inputs.className ?? "")], [])
-		: h.div(
-				[
-					h.Class(cn("relative select-none", inputs.className)),
-					h.Attribute("role", "img"),
-					h.AriaLabel("Trend"),
-					h.Attribute(SPARKLINE_ATTRIBUTE, sparklineData(inputs)),
-					h.OnMount(MountSparkline()),
-				],
-				[],
-			),
-)
+	sparkDataByValues.set(inputs.values, { key, data })
+	return data
+}

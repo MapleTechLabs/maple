@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
 import { FLOW_ICONS, type FlowIconName } from "../ui/flow-icons"
-import { type IconOptions, IconTree } from "./Icon"
+import { type IconOptions, IconTree } from "./IconTree"
 
 // `FlowIcon` (Effect UI): an icon from the trace flow's own trees (`../ui/flow-icons`), as
 // `../service-map/trace-flow/flow-icon` draws it, so the flow does not pull in every icon.

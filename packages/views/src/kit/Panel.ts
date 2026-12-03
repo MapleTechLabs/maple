@@ -18,12 +18,12 @@ import {
 	panelTitleStyles,
 	panelToneStyles,
 } from "../ui/panel.styles"
-import { typographyClass } from "../ui/typography"
+import { typographyClass } from "../ui/typography.helpers"
 
 // The flat bordered section frame (Effect UI), as `../ui/panel` draws it. `Panel`, `PanelTitle`,
 // `PanelBody` and `PanelChartBody` return their builder: the caller adds the children.
 
-export type { PanelTone } from "../ui/panel"
+export type { PanelTone } from "../ui/panel.helpers"
 
 export type PanelOptions = Readonly<{
 	padded?: boolean | "sm" | undefined
@@ -34,7 +34,23 @@ export type PanelOptions = Readonly<{
 	className?: string | undefined
 	/** A `figure` or `pre`; a `section` by default. */
 	as?: "figure" | "pre" | undefined
+	/** Lifted off the page with the raised shadow. */
+	raised?: boolean | undefined
+	/** Joined to a panel below (`bottom`: square bottom corners, no shadow) or above (`top`: no top edge). */
+	joined?: "top" | "bottom" | undefined
+	/** Edge to edge on the media backdrop, for a figure taken fullscreen. */
+	bleed?: boolean | undefined
+	/** The panel's own type: mono (a chart figure), small (a list row), or small and muted (a raw payload in a `pre`). */
+	text?: "mono" | "xs" | "xs-muted" | undefined
+	/** Inside a link card (`group`): the sunken fill while the card is hovered. */
+	isGroupHovered?: boolean | undefined
+	/** A collapsed card that opens on press: the stronger fill under the pointer. */
+	isHoverRaised?: boolean | undefined
 }>
+
+const TEXT_STYLES = { mono: "font-mono", xs: "text-xs", "xs-muted": "text-xs text-muted-foreground" } as const
+
+const JOINED_STYLES = { top: "rounded-t-none border-t-0", bottom: "rounded-b-none shadow-none" } as const
 
 const element = <M>(h: Html.H<M>, as: PanelOptions["as"]) => {
 	switch (as) {
@@ -60,6 +76,12 @@ export const Panel = <M>(h: Html.H<M>, options: PanelOptions = {}) =>
 					? panelPaddingStyles.md
 					: null,
 			options.className,
+			options.isGroupHovered === true && "group-hover:bg-surface-sunken",
+			options.isHoverRaised === true && "hover:bg-surface-strong active:bg-surface-strong",
+			options.text === undefined ? null : TEXT_STYLES[options.text],
+			options.raised === true && "shadow-raised",
+			options.joined === undefined ? null : JOINED_STYLES[options.joined],
+			options.bleed === true && "rounded-none border-0 bg-media-backdrop",
 		),
 		"data-slot": "panel",
 	})

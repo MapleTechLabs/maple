@@ -1,16 +1,110 @@
-import { defineShellLab } from "../shell-lab"
-import { breadcrumbs, Flags, flags, init, Message, Model, update, view } from "../traces-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Component } from "@effect/ui"
+import { Array as Arr, String as Str } from "effect"
+import { defineNativePage } from "../../native/island"
+import {
+	EMPTY_PAGE,
+	FIXTURE_FAILURE,
+	fixtureRow,
+	type TracesListFixture,
+	tracesListIslandLayers,
+} from "../../native/pages/traces/fixtures"
+import { tracesListPageSpec } from "../../native/pages/traces/list"
+import type { Search } from "../../native/pages/traces/list-derive"
+import {
+	initialTracesListModel,
+	TracesListPageNoDeps,
+	tracesListProbe,
+	type TracesListModel,
+} from "../../native/pages/traces/TracesListPage"
+import { AppRoute } from "../../route"
+import type { LabData } from "../lab-state"
+import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/traces`: the traces list over fixtures (`?q=` starts a span name search).
+// `/lab/traces?item=<state>&data=worst`: the `/traces` page (Effect UI) inside the real shell, over fixtures.
 
-export const lab = defineShellLab("Traces", {
-	Model,
-	Message,
-	Flags,
-	flags,
-	init,
-	update,
-	view,
-	currentPath: "/traces",
-	breadcrumbs,
+const ITEMS = [
+	"loaded",
+	"loading",
+	"empty",
+	"never-received",
+	"failed",
+	"filtered",
+	"peek",
+	"advanced",
+] as const
+type Item = (typeof ITEMS)[number]
+
+const ROWS = Arr.map(Arr.range(1, 60), (i) => fixtureRow(i))
+
+/** A root span name as long as a route can get, and a trace through every service. */
+const WORST_ROWS = Arr.map(ROWS, (row, index) =>
+	index % 3 === 0
+		? {
+				...row,
+				rootName: `GET /api/v2/organizations/${Str.repeat(6)("acme-production-eu-")}/checkout`,
+				services: ["storefront", "checkout", "payments", "inventory", "notifications"],
+			}
+		: row,
+)
+
+type State = Readonly<{ search: Search; fixture: TracesListFixture; model?: Partial<TracesListModel> }>
+
+const stateOf = (item: Item, data: LabData): State => {
+	const rows = data === "worst" ? WORST_ROWS : ROWS
+	const loaded: TracesListFixture = { list: { ok: { rows, scannedCount: rows.length, hiddenCount: 3 } } }
+	switch (item) {
+		case "loaded":
+			return { search: {}, fixture: loaded }
+		case "loading":
+			return { search: {}, fixture: { list: "never", facets: "never", presence: "never" } }
+		case "empty":
+			return { search: { services: ["nowhere"] }, fixture: { list: { ok: EMPTY_PAGE } } }
+		case "never-received":
+			return { search: {}, fixture: { list: "never", presence: "absent" } }
+		case "failed":
+			return {
+				search: {},
+				fixture: { list: { fail: FIXTURE_FAILURE }, facets: { fail: FIXTURE_FAILURE } },
+			}
+		case "filtered":
+			return {
+				search: {
+					services: ["checkout"],
+					hasError: true,
+					minDurationMs: 100,
+					excludedHttpMethods: ["OPTIONS"],
+					whereClause: 'service.name = "checkout" AND has_error = true',
+				},
+				fixture: loaded,
+			}
+		case "peek":
+			return { search: { peek: rows[0]?.traceId ?? "" }, fixture: loaded }
+		case "advanced":
+			return {
+				search: { whereClause: 'service.name = "checkout"' },
+				fixture: loaded,
+				model: { isAdvancedOpen: true, advancedDraft: 'service.name = "checkout" AND ' },
+			}
+	}
+}
+
+export const lab = nativeShellLab("Traces", {
+	path: "/lab/traces",
+	items: ITEMS,
+	route: AppRoute.Traces({ search: {} }),
+	orgId: "org_lab_traces",
+	page: (item, data) => {
+		const state = stateOf(item, data)
+		const component =
+			state.model === undefined
+				? TracesListPageNoDeps
+				: tracesListProbe({ ...initialTracesListModel(state.search), ...state.model })
+		return defineNativePage(
+			"TracesList",
+			component.pipe(Component.provide([...tracesListIslandLayers(state.fixture)])),
+			{ ...tracesListPageSpec, props: (_route, envelope) => ({ search: state.search, ...envelope }) },
+		)
+	},
 })

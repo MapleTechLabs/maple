@@ -8,10 +8,10 @@ import { metricsBrowsePageSpec } from "../../native/pages/metrics"
 import { CATALOG, fixtureSparklines, MANY, metricRow, SUMMARY } from "../../native/pages/metrics/fixture-data"
 import { type MetricsBrowseAnswers, metricsBrowseIslandLayers } from "../../native/pages/metrics/fixtures"
 import { MetricsBrowsePageNoDeps } from "../../native/pages/metrics/MetricsBrowsePage"
-import type { MetricRow } from "../../page/metrics/shared"
+import type { MetricRow } from "../../native/pages/metrics/shared"
 import { AppRoute } from "../../route"
 import type { MetricsSearch } from "../../route/search"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/metrics?item=<state>&data=worst`: the metrics explorer (Effect UI) inside the real shell,

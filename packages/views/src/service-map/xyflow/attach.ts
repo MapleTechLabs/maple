@@ -1,6 +1,5 @@
 import * as XYSystem from "@xyflow/system"
-import { Effect, Option, Queue, Schema, Stream, Array as Arr, String as Str } from "effect"
-import { Mount } from "foldkit"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { Message } from "./canvas"
 import type { HandleBounds, MeasuredNode, Viewport, XY } from "./geometry"
 
@@ -41,7 +40,7 @@ export const readViewport = (renderer: Element): Viewport | undefined => {
 }
 
 /** What the Mount reports; the zoom buttons are view events. */
-type MountMessage = Extract<
+export type MountMessage = Extract<
 	Message,
 	{
 		readonly _tag:
@@ -396,37 +395,23 @@ const observePane = (renderer: HTMLElement, emit: (message: MountMessage) => voi
 	return () => observer.disconnect()
 }
 
+/** What the canvas's imperative half reports: the camera, the pane, measurements and drags. */
+export type FlowCanvasReport = MountMessage
+
 /**
- * The imperative half of `<ReactFlow>` on `.react-flow__renderer`: d3-zoom gestures, pane size and
- * node measurement. Everything it learns returns as canvas Messages; the view renders the camera.
+ * Attaches d3-zoom gestures, pane size and node measurement to `.react-flow__renderer`, reporting
+ * through `emit`; the returned function detaches them. Shared by the Foldkit and Effect UI mounts.
  */
-export const AttachFlowCanvas = Mount.defineStream("AttachFlowCanvas", {
-	args: { minZoom: Schema.Number, maxZoom: Schema.Number, gestures: FlowGestures },
-	messages: [
-		Message.ChangedViewport,
-		Message.ResizedPane,
-		Message.MeasuredNodes,
-		Message.DraggedNode,
-		Message.EndedNodeDrag,
-		Message.EndedViewportMove,
-	],
-	execute: ({ element, minZoom, maxZoom, gestures }) =>
-		Stream.callback<MountMessage>((queue) =>
-			Effect.acquireRelease(
-				Effect.succeed(XYSystem).pipe(
-					Effect.map((system) => {
-						if (!(element instanceof HTMLElement)) return () => {}
-						const emit = (message: MountMessage) => Queue.offerUnsafe(queue, message)
-						const releases = [
-							observePane(element, emit),
-							observeNodes(element, emit),
-							attachPanZoom(system, element, { minZoom, maxZoom, gestures }, emit),
-							attachNodeDrag(element, emit),
-						]
-						return () => Arr.forEach(releases, (release) => release())
-					}),
-				),
-				(release) => Effect.sync(release),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
-})
+export const attachFlowCanvas = (
+	element: HTMLElement,
+	limits: FlowLimits,
+	emit: (message: MountMessage) => void,
+): (() => void) => {
+	const releases = [
+		observePane(element, emit),
+		observeNodes(element, emit),
+		attachPanZoom(XYSystem, element, limits, emit),
+		attachNodeDrag(element, emit),
+	]
+	return () => Arr.forEach(releases, (release) => release())
+}

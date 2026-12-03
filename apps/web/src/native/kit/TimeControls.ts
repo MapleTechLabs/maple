@@ -6,28 +6,28 @@ import { presetLabel } from "@maple/ui/lib/time-preset"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
-import { type PresetValue, searchPreset, type TimeSearch } from "../../page/kit/time-controls"
+import { type PresetValue, searchPreset, type TimeSearch } from "../model/kit/time-controls"
 
 // The header's time cluster (Effect UI), as `page/kit/time-controls`: the picker trigger, the reset
 // for a custom range, and Reload.
 
-export type TimeControlsOptions<M> = Readonly<{
+export type TimeControlsOptions<M, R = never> = Readonly<{
 	search: TimeSearch
 	defaultPreset: PresetValue
 	/** The effective window, shown for an absolute range. */
 	window: Readonly<{ startTime: string; endTime: string }> | null
 	/** The picker (`TimeRangePicker`) with its trigger showing `label`. */
-	trigger: (label: string) => View.Content<M>
+	trigger: (label: string) => View.Content<M, R>
 	onReset: M
 	onReload: M
 	isReloading: boolean
 	/** Replaces the plain Reload button (a refresh control with a cadence). */
-	reloadControls?: View.Content<M> | undefined
+	reloadControls?: View.Content<M, R> | undefined
 	/** Drops Reload while the page's failure card offers Try again, so there is one retry. */
 	isReloadHidden?: boolean | undefined
 }>
 
-export const TimeControls = <M>(h: Html.H<M>, options: TimeControlsOptions<M>) => {
+export const TimeControls = <M, R = never>(h: Html.H<M>, options: TimeControlsOptions<M, R>) => {
 	const preset = searchPreset(options.search, options.defaultPreset)
 	const startTime = options.search.startTime ?? options.window?.startTime
 	const endTime = options.search.endTime ?? options.window?.endTime

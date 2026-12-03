@@ -1,0 +1,122 @@
+// A metric page's pure pieces: the widget it adds, the range a new dashboard opens on, the heatmap's
+// rows and columns, and the exemplar dots (the Foldkit `add-to-dashboard.scene` and
+// `exemplars.scene` tests' helper cases).
+import type { MetricExemplarRow } from "@maple/domain/http"
+import { Array as Arr } from "effect"
+import { describe, expect, test } from "vitest"
+import { explorerTimeRangeOf, widgetOf } from "./add-to-dashboard"
+import { distributionCells, exemplarDots, lineValuesByMs, timeGrid, valueFormat } from "./exemplars"
+import { DISTRIBUTION, EXEMPLARS } from "./fixture-data"
+
+const cpu = { id: "q1", name: "A", dataSource: "metrics" as const, aggregation: "avg", metricName: "cpu" }
+
+const MINUTE_A = "2026-10-01T11:00:00.000Z"
+const MINUTE_B = "2026-10-01T11:01:00.000Z"
+
+const cell = (bucket: string, lowerBound: number | null, upperBound: number | null, count: number) => ({
+	bucket,
+	lowerBound,
+	upperBound,
+	count,
+})
+
+const exemplar = (bucket: string, value: number, traceId: string): MetricExemplarRow => ({
+	bucket,
+	timestamp: bucket,
+	value,
+	traceId,
+	spanId: `${traceId}-span`,
+	serviceName: "checkout-api",
+})
+
+describe("add to dashboard helpers", () => {
+	test("a new dashboard opens on the explorer's window, an absolute one included", () => {
+		expect(explorerTimeRangeOf({ timePreset: "7d" }, "24h")).toEqual({ type: "relative", value: "7d" })
+		expect(explorerTimeRangeOf({}, "24h")).toEqual({ type: "relative", value: "24h" })
+		expect(explorerTimeRangeOf({ timePreset: "bogus" }, "24h")).toEqual({
+			type: "relative",
+			value: "24h",
+		})
+		expect(
+			explorerTimeRangeOf(
+				{ startTime: "2026-10-01T00:00:00.000Z", endTime: "2026-10-02T00:00:00.000Z" },
+				"24h",
+			).type,
+		).toBe("absolute")
+	})
+
+	test("the widget carries the unit inferred from the metric", () => {
+		const latency = { ...cpu, metricName: "http.server.duration" }
+		expect(widgetOf(latency, "", "q").display).toMatchObject({ unit: "duration_ms" })
+	})
+
+	test("the widget takes the metric's declared unit when the aggregation keeps it", () => {
+		const lag = { ...cpu, metricName: "process.runtime.nodejs.eventloop.lag" }
+		expect(widgetOf(lag, "ms", "q").display).toMatchObject({ unit: "duration_ms" })
+		expect(widgetOf({ ...lag, aggregation: "max" }, "By", "q").display).toMatchObject({ unit: "bytes" })
+	})
+
+	test("a percentile is in the metric's declared unit; a count falls back to the inferred unit", () => {
+		const latency = { ...cpu, metricName: "http.server.duration", aggregation: "p95" }
+		expect(widgetOf(latency, "s", "q").display).toMatchObject({ unit: "duration_s" })
+		const lag = { ...cpu, metricName: "process.runtime.nodejs.eventloop.lag", aggregation: "count" }
+		expect(widgetOf(lag, "ms", "q").display).toMatchObject({ unit: "number" })
+	})
+})
+
+describe("heatmap and exemplar helpers", () => {
+	test("heatmap rows are keyed by their exact edges, lowest first, and labelled for reading", () => {
+		const { cells, labels } = distributionCells(DISTRIBUTION.rows, valueFormat("duration_s"))
+		const keys = Arr.dedupe(Arr.map(cells, (c) => c.y))
+		expect(keys).toEqual(["-inf|0.1", "0.1|1", "1|inf"])
+		expect(Arr.map(keys, (key) => labels[key])).toEqual(["≤ 100ms", "≤ 1.00s", "> 1.00s"])
+	})
+
+	test("two layouts sharing an upper edge, or edges that format alike, stay separate rows", () => {
+		const { cells, labels } = distributionCells(
+			[
+				cell(MINUTE_A, 0.01, 0.02, 3),
+				cell(MINUTE_A, 0.015, 0.02, 1),
+				cell(MINUTE_A, 1.001, 1.002, 2),
+				cell(MINUTE_A, 1.002, 1.003, 5),
+			],
+			valueFormat("duration_s"),
+		)
+		expect(cells.length).toBe(4)
+		expect(labels["0.01|0.02"]).toBe("10.0ms – 20.0ms")
+		expect(labels["0.015|0.02"]).toBe("15.0ms – 20.0ms")
+	})
+
+	test("the heatmap gets every minute of the window, so a quiet stretch keeps its width", () => {
+		expect(timeGrid({ startTime: "2026-10-01 11:00:30", endTime: "2026-10-01 11:05:00" }, 60)).toEqual([
+			"2026-10-01T11:00:00.000Z",
+			"2026-10-01T11:01:00.000Z",
+			"2026-10-01T11:02:00.000Z",
+			"2026-10-01T11:03:00.000Z",
+			"2026-10-01T11:04:00.000Z",
+			"2026-10-01T11:05:00.000Z",
+		])
+	})
+
+	test("each dot carries the line's value at its bucket, whichever way the bucket is written", () => {
+		const line = lineValuesByMs([
+			{ bucket: "2026-10-01 11:00:00", A: 0.12 },
+			{ bucket: MINUTE_B, A: 0.25 },
+		])
+		const dots = exemplarDots(EXEMPLARS, valueFormat("duration_s"), "UTC", line)
+		expect(Arr.map(dots, (dot) => [dot.value, dot.baseline])).toEqual([
+			[2.5, 0.12],
+			[0.04, 0.12],
+			[0.3, 0.25],
+		])
+		// A bucket the line has no point for has no baseline, so its dot shows at rest.
+		expect(
+			exemplarDots(
+				[exemplar("2026-10-01T11:05:00.000Z", 1, "t")],
+				valueFormat("duration_s"),
+				"UTC",
+				line,
+			)[0]?.baseline,
+		).toBeUndefined()
+	})
+})

@@ -1,15 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
-import { TONE_FILL } from "@maple/ui/lib/tone"
+import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { ToneBar } from "../ui/tone-bars"
 import { styleText } from "./style-text"
 
-// `ToneBars` (Effect UI): a row of bars scaled to the tallest, each in its own tone, as `../ui/tone-bars`.
+// `ToneBars` (Effect UI): a row of bars scaled to the tallest, each in its own tone.
 
-export type { ToneBar } from "../ui/tone-bars"
+export type ToneBar = Readonly<{ key: string; value: number; tone: Tone; title: string }>
 
 /** Only a zero-height bar disappears; the shortest still shows as a sliver. */
 const MIN_HEIGHT_PERCENT = 12

@@ -15,7 +15,10 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 // 56s on one shard) and failed main with every test passing, so 3.5 makes it twelve.
 // AI was 1.1; its two shards ran 245-250s on runs 45368410048 and 45369187703 (63% of it
 // module imports), so 1.5 makes it three.
+// Web ran at the default 0.6 until the Effect UI migration: on run 46994913009 its four
+// shards of ~210 files took up to 242s (about 1.14s/file), so 0.9 makes it six.
 const SECONDS_PER_FILE = new Map([
+	["@maple/web", 0.9],
 	["@maple/api", 2.3],
 	["@maple/backend", 3.5],
 	["@maple/ai", 1.5],

@@ -3,7 +3,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { countText } from "../ui/list-footer"
+import { countText } from "../ui/list-footer.helpers"
 import {
 	listFooterCenterStyles,
 	listFooterStartStyles,

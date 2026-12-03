@@ -1,13 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
-import type { PersonCardPerson } from "../ui/person-avatar"
-import { encodeTooltipRows, type TriggerOptions } from "../ui/tooltip-host"
+import type { PersonCardPerson } from "../ui/person-avatar.helpers"
+import { encodeTooltipRows, type TriggerOptions } from "../ui/tooltip-host.helpers"
 
 // The app tooltip's trigger attributes (`../ui/tooltip-host`) as a record for `.attrs(...)`:
 // `h.span.attrs(tooltipTrigger("Copy"))`. An `undefined` value draws no attribute.
 
-export type { TooltipRow, TriggerOptions } from "../ui/tooltip-host"
+export type { TooltipRow, TriggerOptions } from "../ui/tooltip-host.helpers"
 
 export type TriggerAttributes = Readonly<Record<string, string | undefined>>
 

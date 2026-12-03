@@ -3,13 +3,13 @@
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../../lib/display-text"
-import { type LogMessage, TRUNCATION_NOTE_CLASS, truncationNoteText } from "../../ui/logs/log-message"
-import { HighlightedCode } from "./HighlightedCode"
+import { type LogMessage, TRUNCATION_NOTE_CLASS, truncationNoteText } from "../../ui/logs/log-message.helpers"
+import { LazyHighlightedCode } from "./HighlightedCode"
 
 // The log detail hero's message (Effect UI), as `../../ui/logs/log-message` draws it: collapsed it
 // builds only the preview lines, expanded it scrolls inside a capped box.
 
-export { type LogMessage, logMessageOf } from "../../ui/logs/log-message"
+export { type LogMessage, logMessageOf } from "../../ui/logs/log-message.helpers"
 
 const JSON_PREVIEW_LINES = 6
 const TEXT_PREVIEW_LINES = 4
@@ -23,7 +23,7 @@ export const CappedCode = <M>(h: Html.H<M>, code: string, className: string) => 
 	const { shown, omitted } = capForDisplay(code)
 	return [
 		omitted !== 0 && TruncationNote(h, shown.length, code.length),
-		h.pre.class(className).children(HighlightedCode(h, shown, "json")),
+		h.pre.class(className).children(LazyHighlightedCode(h, shown, "json")),
 	] as const
 }
 
@@ -44,7 +44,7 @@ export const LogMessageView = <M>(h: Html.H<M>, message: LogMessage, isExpanded:
 						isClamped && "line-clamp-6",
 					),
 				)
-				.children(HighlightedCode(h, shown, "json"))
+				.children(LazyHighlightedCode(h, shown, "json"))
 		: h.p
 				.class(
 					cn(

@@ -10,7 +10,7 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { StatFigure } from "@maple/views/kit/StatFigure"
 import { rowSelectedClass } from "@maple/views/ui/list-row.styles"
 import { Array as Arr } from "effect"
-import { SPARK_COLOR, VALUE_TONE } from "../../page/kit/severity-tokens"
+import { SPARK_COLOR, VALUE_TONE } from "../model/kit/severity-tokens"
 
 // A rail of stat tiles (Effect UI), as `page/kit/stat-rail`: label, value, delta, spark.
 
@@ -160,6 +160,22 @@ export const StatRailItem = <M>(h: Html.H<M>, options: StatRailItemOptions<M>) =
 		.children(body)
 }
 
+/**
+ * `StatRail`'s grid for a page with a filter rail: two or four columns by the page's width. Each
+ * tile rules its own inner edges per column count. Its tiles take `METRIC_TILE`.
+ */
+export const MetricGrid = <M>(h: Html.H<M>, options: Readonly<{ isBusy?: boolean | undefined }> = {}) =>
+	h.div.attrs({
+		"aria-busy": options.isBusy === true ? "true" : undefined,
+		class: cn(
+			"grid grid-cols-2 overflow-hidden rounded-md border bg-card @min-[880px]/page:grid-cols-4",
+			"[&>*]:border-border [&>*:nth-child(odd)]:border-r @min-[880px]/page:[&>*:not(:nth-child(4n))]:border-r",
+			"@max-[879px]/page:[&>*:nth-child(n+3)]:border-t @min-[880px]/page:[&>*:nth-child(n+5)]:border-t",
+		),
+	})
+
+export { METRIC_TILE } from "../model/kit/stat-rail"
+
 export const StatRailItemSkeleton = <M>(h: Html.H<M>, className?: string) =>
 	h.div
 		.class(cn("px-5 py-4", className))
@@ -170,3 +186,9 @@ export const StatRailItemSkeleton = <M>(h: Html.H<M>, className?: string) =>
 				.children(Skeleton(h, { className: "h-7 w-20" }), Skeleton(h, { className: "h-7 w-24" })),
 			Skeleton(h, { className: "mt-3 h-3 w-28" }),
 		)
+
+/** `count` skeleton tiles in a busy rail, as `page/kit/stat-rail`'s `statRailLoading`. */
+export const StatRailLoading = <M>(h: Html.H<M>, count = 4, columns?: StatRailColumns, className?: string) =>
+	StatRail(h, { columns, className, isBusy: true }).children(
+		Array.from({ length: count }, () => StatRailItemSkeleton(h)),
+	)

@@ -12,7 +12,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
-import { formatProfileValue } from "../../profiles/profile-flamegraph-view"
+import { formatProfileValue } from "../../profiles/profile-flamegraph-view.helpers"
 import { FrameScope } from "../../profiles/profile-tree"
 import { AttributeScope } from "../../traces/span-panel/message"
 import { CopyState } from "../../traces/span-panel/model"
@@ -20,8 +20,8 @@ import { getCloudPlatform, outcomeBadgeStyle, type PlatformInfo } from "../../tr
 import { PROFILE_SPAN_CAP, subtreeIsCut, subtreeSpanIds, TAB_VALUES } from "../../traces/span-panel/update"
 import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
 import type { LogEntry, SpanDetail, SpanProfile } from "../../traces/trace-source"
-import { afterCopyStatusHold } from "../../ui/copy-button"
-import type { IconName } from "../../ui/icon"
+import { afterCopyStatusHold } from "../../ui/copy-button.helpers"
+import type { IconName } from "../../ui/icon.helpers"
 import { Badge } from "../Display"
 import { DocsLink } from "../DocsLink"
 import { EmptyMessage } from "../Empty"
@@ -523,12 +523,12 @@ const detailOr = (span: SpanNodeData, found: Option.Option<SpanDetail>): SpanDet
 		events: [],
 	}))
 
-const LogEntryView = (h: H, log: LogEntry, timeZone: string) =>
+const LogEntryView = <M>(h: Html.H<M>, log: LogEntry, timeZone: string, onLog: (key: string) => M) =>
 	Pressable(h, {
 		className:
 			"block w-full p-2 text-left hover:bg-surface-sunken active:bg-surface-sunken cursor-pointer",
 	})
-		.on("click", SpanPanelMessage.ClickedLog({ key: log.key }))
+		.on("click", onLog(log.key))
 		.children(
 			HStack(h, {
 				gap: "2",
@@ -546,12 +546,13 @@ const LogEntryView = (h: H, log: LogEntry, timeZone: string) =>
 			}).children(log.body),
 		)
 
-/** The logs carrying this span's context. A row click asks the page to open that log. */
-const SpanLogs = (
-	h: H,
+/** The logs carrying a span's context; a row click sends `onLog` with the log's key. */
+export const SpanLogsView = <M>(
+	h: Html.H<M>,
 	logs: AsyncResult.AsyncResult<ReadonlyArray<LogEntry>, LoadFailure>,
 	timeZone: string,
 	docsHref: string | undefined,
+	onLog: (key: string) => M,
 ) =>
 	matchRead(logs, {
 		onEmpty: () =>
@@ -575,7 +576,9 @@ const SpanLogs = (
 						"No logs carry this span's trace context. Logs link here when your log bridge runs inside the active span.",
 						docsHref !== undefined && DocsLink(h, docsHref),
 					)
-				: h.div.class("divide-y").children(Arr.map(entries, (log) => LogEntryView(h, log, timeZone))),
+				: h.div
+						.class("divide-y")
+						.children(Arr.map(entries, (log) => LogEntryView(h, log, timeZone, onLog))),
 	})
 
 /** The CPU the span and the spans under it used, as a flame graph and its top functions. */
@@ -727,7 +730,11 @@ export const SpanPanel = SpanPanelDef.make({
 				]
 			if (value === "infrastructure" && props.hasInfrastructureTab)
 				return [h.div.class("p-3").children(h.slots.infrastructure)]
-			return [SpanLogs(h, logs, props.timeZone, props.logsDocsHref)]
+			return [
+				SpanLogsView(h, logs, props.timeZone, props.logsDocsHref, (key) =>
+					SpanPanelMessage.ClickedLog({ key }),
+				),
+			]
 		}
 		return SidePanelFrame(h).children(
 			PanelHeader(h, span, state),

@@ -24,10 +24,10 @@ import {
 	writeSelectedTimeZone,
 } from "../../platform/time-zone"
 import { LONG_RANGE_MAX_SECONDS } from "../../route/session-time-range"
-import { readToday } from "../../page/kit/custom-range"
-import { LONG_RANGE_PRESET_VALUES } from "../../page/kit/time-controls"
-import { isActivePreset, quickSelectOf } from "../../page/kit/time-range-picker"
-import { formatUtcOffset, matchesZoneQuery, readZoneRows, ZoneRow } from "../../page/kit/timezone-zones"
+import { readToday } from "../model/kit/custom-range"
+import { LONG_RANGE_PRESET_VALUES } from "../model/kit/time-controls"
+import { isActivePreset, quickSelectOf } from "../model/kit/time-range-picker"
+import { formatUtcOffset, matchesZoneQuery, readZoneRows, ZoneRow } from "../model/kit/timezone-zones"
 import { CustomRange, CustomRangeEvents, CustomRangeSeed } from "./CustomRange"
 
 // The header's time range popover (Effect UI), as `page/kit/time-range-picker`: the preset rail,

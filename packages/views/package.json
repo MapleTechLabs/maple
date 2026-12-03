@@ -15,7 +15,6 @@
 	},
 	"dependencies": {
 		"@floating-ui/dom": "1.8.0",
-		"@foldkit/ui": "0.171.0",
 		"@maple/chat-platform": "workspace:*",
 		"@maple/domain": "workspace:*",
 		"@maple/query-engine": "workspace:*",
@@ -32,7 +31,6 @@
 		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
 		"elkjs": "^0.12.2",
-		"foldkit": "0.171.0",
 		"uqr": "^0.1.3"
 	},
 	"devDependencies": {

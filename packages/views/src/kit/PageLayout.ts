@@ -8,11 +8,16 @@ import {
 	pageHeaderActionsStyles,
 	pageHeaderStyles,
 	pageHeaderTextStyles,
+	pageLayoutStyles,
 	pageTitleStyles,
 	pageTitleWrapStyles,
 } from "../ui/page-layout.styles"
 
 // A page's header (Effect UI): title, description and header actions, as `../ui/page-layout`.
+
+/** `PageLayout.Root`: the inset's column of top bar, banners and page body. */
+export const PageLayoutRoot = <M>(h: Html.H<M>, className?: string) =>
+	h.div.attrs({ "data-slot": "page-layout", class: cn(pageLayoutStyles, className) })
 
 export type PageTitleOptions = Readonly<{
 	/** The native tooltip when the title truncates. */
@@ -51,18 +56,19 @@ export const PageTitle = <M>(h: Html.H<M>, options: PageTitleOptions = {}) =>
 export const PageDescription = <M>(h: Html.H<M>, className?: string) =>
 	h.p.attrs({ "data-slot": "page-description", class: cn(pageDescriptionStyles, className) })
 
-export type PageHeaderOptions<M> = Readonly<{
+/** `R`: what the title content and the actions need provided. */
+export type PageHeaderOptions<M, R = never> = Readonly<{
 	title?: string | undefined
-	titleContent?: View.Content<M> | undefined
+	titleContent?: View.Content<M, R> | undefined
 	description?: string | undefined
 	className?: string | undefined
 }>
 
 /** `PageLayout.Header`; `null` when it has no content. `children` follow the text block (the actions). */
-export const PageHeader = <M>(
+export const PageHeader = <M, R = never>(
 	h: Html.H<M>,
-	options: PageHeaderOptions<M>,
-	children: ReadonlyArray<View.Content<M>> = [],
+	options: PageHeaderOptions<M, R>,
+	children: ReadonlyArray<View.Content<M, R>> = [],
 ) => {
 	const title = options.title ?? ""
 	const description = options.description ?? ""

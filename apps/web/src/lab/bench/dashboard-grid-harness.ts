@@ -1,23 +1,20 @@
 import { Array as Arr } from "effect"
-/**
- * `window.__dashboardGridBench` for `perf/dashboard-grid.perf.spec.ts`. `react.commits`
- * counts DOM commits under the board (mutation batches), durations stay 0. A content render is one
- * run of the memoised tile view, which marks `TILE_RENDER_MARK`; the board reports its layout writes.
- */
-interface ReactRenderMetrics {
-	commits: number
-	totalActualDurationMs: number
-	actualDurationP95Ms: number
-	maxActualDurationMs: number
-}
 
+/**
+ * `window.__dashboardGridBench` on `/lab/bench/dashboard-grid`. `commits` counts DOM commits under
+ * the board (mutation batches that are more than the lifted tile following the pointer);
+ * `contentRenders` counts the batches that reached a tile's content, which a drag should never do.
+ * Layout writes are counted by the lab's `UpdateBoardLayouts` and read through `layoutWrites`; `mount`
+ * times the board's first mount.
+ */
 interface InteractionMetrics {
 	frames: number
 	frameP95Ms: number
 	droppedFrames: number
 	longTasks: number
 	totalBlockingMs: number
-	react: ReactRenderMetrics
+	commits: number
+	contentRenders: number
 }
 
 interface MountMetrics {
@@ -26,14 +23,16 @@ interface MountMetrics {
 	commits: number
 }
 
+export type LayoutWrites = Readonly<{ count: number; lastSize: number }>
+
 export interface DashboardGridBenchHarness {
 	ready: boolean
+	widgets: number
 	beginInteraction: () => void
 	endInteraction: () => Promise<InteractionMetrics>
-	measureMount: () => Promise<MountMetrics>
-	contentRenders: () => number
-	layoutCommits: () => number
-	lastCommitSize: () => number
+	/** The first mount's timing; resolves once every tile is on the page. */
+	mount: () => Promise<MountMetrics>
+	layoutWrites: () => LayoutWrites
 }
 
 declare global {
@@ -42,29 +41,18 @@ declare global {
 	}
 }
 
-export const TILE_RENDER_MARK = "dashboard-grid-bench:tile-render"
-/** The board's counters, written by the view so the harness reads them without the Model. */
-export const LAYOUT_COMMITS_ATTRIBUTE = "data-layout-commits"
-export const LAST_COMMIT_SIZE_ATTRIBUTE = "data-last-commit-size"
-
 const FRAME_MS = 1000 / 60
 
 const percentile = (values: ReadonlyArray<number>, p: number): number => {
 	if (values.length === 0) return 0
-	const sorted = [...values].sort((a, b) => a - b)
+	const sorted = Arr.sort(values, (a: number, b: number) => (a < b ? -1 : a > b ? 1 : 0))
 	return sorted[Math.min(sorted.length - 1, Math.round((p / 100) * (sorted.length - 1)))] ?? 0
 }
 
 const nextPaint = () =>
 	new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
 
-/** The Mount sits on the element the view writes the counters to. */
-const counter = (root: Element, attribute: string) => Number(root.getAttribute(attribute) ?? 0)
-
-/**
- * The lifted tile and the resize ghost follow the pointer through style patches. A batch of only
- * those does not count.
- */
+/** The lifted tile and the resize ghost follow the pointer through style patches; those do not count. */
 const isPointerFollow = (record: MutationRecord): boolean =>
 	record.type === "attributes" &&
 	record.attributeName === "style" &&
@@ -72,50 +60,55 @@ const isPointerFollow = (record: MutationRecord): boolean =>
 	(record.target.hasAttribute("data-grid-item") ||
 		record.target.matches('[aria-hidden="true"].border-dashed'))
 
+/** A mutation inside a tile's content (its card panel), not its frame or placement. */
+const isContent = (record: MutationRecord): boolean => {
+	const target = record.target instanceof Element ? record.target : record.target.parentElement
+	return target?.closest('[data-grid-item] [data-slot="card-panel"]') != null
+}
+
+type Counts = { commits: number; contentRenders: number }
+
 /** Counts DOM commits (mutation batches) under `root` until the returned stop is called. */
 const watchCommits = (root: Element) => {
-	const commits = { count: 0 }
+	const counts: Counts = { commits: 0, contentRenders: 0 }
 	const observer = new MutationObserver((records) => {
-		if (!Arr.every(records, isPointerFollow)) commits.count++
+		if (!Arr.every(records, isPointerFollow)) counts.commits++
+		if (Arr.some(records, isContent)) counts.contentRenders++
 	})
 	observer.observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
-	return () => {
+	return (): Counts => {
 		observer.disconnect()
-		return commits.count
+		return counts
 	}
 }
 
-const reactMetrics = (commits: number): ReactRenderMetrics => ({
-	commits,
-	totalActualDurationMs: 0,
-	actualDurationP95Ms: 0,
-	maxActualDurationMs: 0,
-})
-
-/** `measureMount`: a remount timed to the second frame after, its layout shift and commits. */
-const measureMount = (root: Element, requestRemount: () => void): Promise<MountMetrics> => {
+/**
+ * The first mount, from the lab's start to every grip on the page, its layout shift and its DOM
+ * commits (until 400 ms after the grips appear).
+ */
+const watchMount = (root: Element, startedAt: number, isReady: () => boolean): Promise<MountMetrics> => {
 	const shift = { value: 0 }
 	const observer = new PerformanceObserver((list) =>
 		Arr.forEach(list.getEntries(), (entry) => {
 			if ("value" in entry && typeof entry.value === "number") shift.value += entry.value
 		}),
 	)
-	observer.observe({ type: "layout-shift", buffered: false })
+	observer.observe({ type: "layout-shift", buffered: true })
 	const stopCommits = watchCommits(root)
-	const startedAt = performance.now()
-	requestRemount()
-	return nextPaint().then(() => {
-		const mountMs = performance.now() - startedAt
-		return new Promise<MountMetrics>((resolve) =>
+	return new Promise<MountMetrics>((resolve) => {
+		const poll = () => {
+			if (!isReady()) return void requestAnimationFrame(poll)
+			const mountMs = performance.now() - startedAt
 			setTimeout(() => {
 				observer.disconnect()
-				resolve({ mountMs, layoutShift: shift.value, commits: stopCommits() })
-			}, 400),
-		)
+				resolve({ mountMs, layoutShift: shift.value, commits: stopCommits().commits })
+			}, 400)
+		}
+		requestAnimationFrame(poll)
 	})
 }
 
-type Interaction = { frames: Array<number>; longTasks: Array<PerformanceEntry>; stop: () => number }
+type Interaction = { frames: Array<number>; longTasks: Array<PerformanceEntry>; stop: () => Counts }
 
 /** Frame and long-task sampling plus DOM commits from `beginInteraction` to `endInteraction`. */
 const startInteraction = (root: Element): Interaction => {
@@ -144,7 +137,7 @@ const startInteraction = (root: Element): Interaction => {
 }
 
 const finish = (interaction: Interaction): InteractionMetrics => {
-	const commits = interaction.stop()
+	const counts = interaction.stop()
 	return {
 		frames: interaction.frames.length,
 		frameP95Ms: percentile(interaction.frames, 95),
@@ -155,7 +148,8 @@ const finish = (interaction: Interaction): InteractionMetrics => {
 			0,
 			(sum, entry) => sum + Math.max(0, entry.duration - 50),
 		),
-		react: reactMetrics(commits),
+		commits: counts.commits,
+		contentRenders: counts.contentRenders,
 	}
 }
 
@@ -165,17 +159,19 @@ interface HarnessState {
 	handle: number
 }
 
-/** Installs the harness on the bench root; `ready` flips once every tile's grip is on the page. */
+/** Installs the harness on `root`; `ready` flips once every tile's grip is on the page. */
 export const installDashboardGridBench = (
 	root: Element,
 	count: number,
-	requestRemount: () => void,
+	options: Readonly<{ startedAt: number; layoutWrites: () => LayoutWrites }>,
 ): (() => void) => {
 	const state: HarnessState = { interaction: null, handle: 0 }
+	const isReady = () => root.querySelectorAll("[data-grid-item] .widget-drag-handle").length >= count
+	const mounted = watchMount(root, options.startedAt, isReady)
 	const harness: DashboardGridBenchHarness = {
 		ready: false,
+		widgets: count,
 		beginInteraction: () => {
-			performance.clearMarks(TILE_RENDER_MARK)
 			state.interaction?.stop()
 			state.interaction = startInteraction(root)
 		},
@@ -185,14 +181,12 @@ export const installDashboardGridBench = (
 				state.interaction = null
 				return finish(interaction)
 			}),
-		measureMount: () => measureMount(root, requestRemount),
-		contentRenders: () => performance.getEntriesByName(TILE_RENDER_MARK).length,
-		layoutCommits: () => counter(root, LAYOUT_COMMITS_ATTRIBUTE),
-		lastCommitSize: () => counter(root, LAST_COMMIT_SIZE_ATTRIBUTE),
+		mount: () => mounted,
+		layoutWrites: options.layoutWrites,
 	}
 	window.__dashboardGridBench = harness
 	const poll = () => {
-		harness.ready = root.querySelectorAll("[data-bench-board] .widget-drag-handle").length >= count
+		harness.ready = isReady()
 		if (!harness.ready) state.handle = requestAnimationFrame(poll)
 	}
 	state.handle = requestAnimationFrame(poll)

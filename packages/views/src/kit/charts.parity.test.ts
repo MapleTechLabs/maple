@@ -1,14 +1,7 @@
+import { baselineDifference, baselineHtml } from "../parity/baseline"
 import { String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { effectUiHtml, firstDifference, foldkitHtml, parityDifference } from "../parity/render"
-import { delta } from "../ui/delta"
-import { marker, markerContent, markerIcon } from "../ui/marker"
-import { metricTypeBadge } from "../ui/metric-type"
-import { miniBars } from "../ui/mini-bars"
-import { qrCode } from "../ui/qr-code"
-import { statFigure } from "../ui/stat-figure"
-import { swatch } from "../ui/swatch"
-import { toneBars } from "../ui/tone-bars"
+import { effectUiHtml, firstDifference } from "../parity/render"
 import { Delta } from "./Delta"
 import { Marker, MarkerContent, MarkerIcon } from "./Marker"
 import { MetricTypeBadge } from "./MetricType"
@@ -28,18 +21,13 @@ describe("mini bars parity", () => {
 			{ values: [3, 0, 5, 0, 7], floor: 6, floorColor: "var(--border)" },
 			{ values: [1, 2, 3, 4, 5, 6, 7, 8], opacityRamp: true, tail: 0.25 },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => miniBars(h, options),
-					(h) => MiniBars(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => MiniBars(h, options))).toBeNull()
 		}
 	})
 
 	it("a labelled sparkline differs only by the SVG title Effect UI cannot draw", async () => {
 		const options = { values: [2, 5, 1], label: "Error rate" }
-		const want = await foldkitHtml((h) => miniBars(h, options))
+		const want = await baselineHtml()
 		const got = await effectUiHtml((h) => MiniBars(h, options))
 		expect(firstDifference(Str.replace("<title>Error rate</title>", "")(want), got)).toBeNull()
 	})
@@ -56,9 +44,8 @@ describe("tone bars parity", () => {
 			[{ key: "z", value: 0, tone: "warn", title: "0s" }],
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => toneBars(h, { bars, label: "Build times", className: "h-10" }),
-					(h) => ToneBars(h, { bars, label: "Build times", className: "h-10" }),
+				await baselineDifference((h) =>
+					ToneBars(h, { bars, label: "Build times", className: "h-10" }),
 				),
 			).toBeNull()
 		}
@@ -77,12 +64,7 @@ describe("delta parity", () => {
 			{ ratio: -0.3, invert: true, format: (m: number) => `${m * 100}pts`, suffix: "" },
 			{ ratio: 0.002, flatThreshold: 0.01 },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => delta(h, options),
-					(h) => Delta(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => Delta(h, options))).toBeNull()
 		}
 	})
 })
@@ -104,12 +86,7 @@ describe("stat figure parity", () => {
 			{ value: "3", caption: "Open" },
 			{ value: "7", label: "Issues" },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => statFigure(h, options),
-					(h) => StatFigure(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => StatFigure(h, options))).toBeNull()
 		}
 	})
 })
@@ -117,12 +94,7 @@ describe("stat figure parity", () => {
 describe("metric type parity", () => {
 	it("known and unknown types", async () => {
 		for (const type of ["sum", "gauge", "histogram", "exponential_histogram", "summary"]) {
-			expect(
-				await parityDifference(
-					(h) => metricTypeBadge(h, type),
-					(h) => MetricTypeBadge(h, type),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => MetricTypeBadge(h, type))).toBeNull()
 		}
 	})
 })
@@ -135,17 +107,11 @@ describe("marker parity", () => {
 			{ variant: "border", className: "mt-2" },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) =>
-						marker(h, options, [
-							markerIcon(h, ["•"]),
-							markerContent(h, ["Deployed"], "font-medium"),
-						]),
-					(h) =>
-						Marker(h, options).children(
-							MarkerIcon(h).children("•"),
-							MarkerContent(h, "font-medium").children("Deployed"),
-						),
+				await baselineDifference((h) =>
+					Marker(h, options).children(
+						MarkerIcon(h).children("•"),
+						MarkerContent(h, "font-medium").children("Deployed"),
+					),
 				),
 			).toBeNull()
 		}
@@ -160,12 +126,7 @@ describe("swatch parity", () => {
 			{ color: "#f00", dashed: true, ariaHidden: true },
 			{ round: true, className: "bg-primary" },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => swatch(h, options),
-					(h) => Swatch(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => Swatch(h, options))).toBeNull()
 		}
 	})
 })
@@ -176,12 +137,7 @@ describe("qr code parity", () => {
 			{ value: "https://maple.dev", label: "Scan to open" },
 			{ value: "otpauth://totp/Maple?secret=ABC", label: "Authenticator", className: "size-40" },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => qrCode(h, options),
-					(h) => QrCode(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => QrCode(h, options))).toBeNull()
 		}
 	})
 })

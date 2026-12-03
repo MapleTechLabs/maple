@@ -43,12 +43,12 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { ToneGlyph } from "@maple/views/kit/ToneGlyph"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
-import { columnClass } from "@maple/views/ui/column"
-import { typographyClass } from "@maple/views/ui/typography"
+import { columnClass } from "@maple/views/ui/column.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Order, String as Str } from "effect"
-import { dayKey, dayLabel } from "../../../page/kit/day-label"
-import { WORKFLOW_LABEL } from "../../../page/kit/issue-workflow"
-import { browserIconFor, osIconFor } from "../../../page/replays/kit/sessions-parts"
+import { dayKey, dayLabel } from "../../model/kit/day-label"
+import { WORKFLOW_LABEL } from "../../model/kit/issue-workflow"
+import { browserIconFor, osIconFor } from "../../kit/SessionMarks"
 import { AppRoute, hrefOf } from "../../../route"
 import { DetailTitle } from "../../kit/DetailHeader"
 import { type LinkTab, LinkTabStrip } from "../../kit/LinkTabStrip"
@@ -810,11 +810,12 @@ const activityBody = <M>(h: Html.H<M>, items: ReadonlyArray<ActivityItem>, clock
 		items,
 		Order.flip(Order.mapInput(Order.Number, (item: ActivityItem) => item.atMs)),
 	)
-	const days = Arr.groupBy(sorted, (item) => dayKey(item.atMs, clock.timeZone))
-	const order = Arr.dedupe(Arr.map(sorted, (item) => dayKey(item.atMs, clock.timeZone)))
+	const keyed = Arr.map(sorted, (item) => ({ item, key: dayKey(item.atMs, clock.timeZone) }))
+	const days = Arr.groupBy(keyed, (entry) => entry.key)
+	const order = Arr.dedupe(Arr.map(keyed, (entry) => entry.key))
 	return VStack(h, { gap: "4" }).children(
 		Arr.map(order, (key) => {
-			const dayItems = days[key] ?? []
+			const dayItems = Arr.map(days[key] ?? [], (entry) => entry.item)
 			const first = dayItems[0]
 			return VStack(h, { as: "section" }).children(
 				Eyebrow(h, { className: "px-2.5 pb-1" }, [

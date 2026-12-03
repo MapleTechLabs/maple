@@ -3,7 +3,7 @@ import { cloudflareDisplay } from "@maple/ui/lib/cloud-platforms/cloudflare-disp
 import { detectCloudflareWorker } from "@maple/domain/cloud-platform"
 import { getDbStyle } from "@maple/views/service-map/graph/service-map-db-style"
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { toneBoxClass } from "@maple/views/ui/tone-box"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 

@@ -1,6 +1,5 @@
 import { afterEach, assert, describe, expect, it, vi } from "vitest"
-import start from "../../foldkit-island/client"
-import renderer from "../../foldkit-island/server"
+import { hydrateIsland, serverRendered } from "../../effect-island/testing"
 import type { SearchDoc, SearchIndexPayload } from "../../lib/docs-search"
 import { MapleBrowser } from "@maple-dev/browser"
 import { DocsSearch } from "./DocsSearch"
@@ -49,11 +48,13 @@ afterEach(() => {
 
 describe("DocsSearch island", () => {
 	it("prefetches the index, opens on ⌘K, browses by group and ranks a query", async () => {
-		const element = document.body.appendChild(document.createElement("astro-island"))
-		element.innerHTML = (await renderer.renderToStaticMarkup(DocsSearch, {})).html
-		expect(element.querySelector("button")?.getAttribute("aria-label")).toBe("Search docs")
+		const element = await serverRendered(DocsSearch, {})
+		const trigger = element.querySelector("button")
+		expect(trigger?.getAttribute("aria-label")).toBe("Search docs")
 
-		await start(element)(DocsSearch, {})
+		await hydrateIsland(element, DocsSearch, {})
+		// Hydrated in place: the server's button is the live one.
+		expect(element.querySelector("button")).toBe(trigger)
 		await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
 		press("k", { metaKey: true })
 		// Browse mode: groups in the sidebar's order, pages in index order.
@@ -97,13 +98,9 @@ describe("DocsSearch island", () => {
 
 	/** Mounts the island and opens it with ⌘K. */
 	const mountOpen = async () => {
-		const element = document.body.appendChild(document.createElement("astro-island"))
+		const element = await serverRendered(DocsSearch, {})
 		mounted.push(element)
-		element.innerHTML = (await renderer.renderToStaticMarkup(DocsSearch, {})).html
-		const serverRoot = element.firstElementChild
-		await start(element)(DocsSearch, {})
-		// The live tree replaces the server markup on a later frame; keys before that go nowhere.
-		await vi.waitFor(() => expect(element.firstElementChild).not.toBe(serverRoot))
+		await hydrateIsland(element, DocsSearch, {})
 		press("k", { metaKey: true })
 		await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull())
 		return element
@@ -156,6 +153,24 @@ describe("DocsSearch island", () => {
 		element.dispatchEvent(new Event("astro:unmount"))
 		await vi.waitFor(() => expect(document.querySelector("[data-base-ui-portal]")).toBeNull())
 		expect(document.body.style.overflow).toBe("")
+	})
+
+	it("draws the index's page and group glyphs from their build-time markup", async () => {
+		const glyph = '<svg data-glyph="page" viewBox="0 0 24 24"></svg>'
+		const group = '<svg data-glyph="group" viewBox="0 0 24 24"></svg>'
+		fetch.mockImplementation(async () =>
+			Response.json({
+				docs: [{ ...index.docs[0], icon: "traces" }, index.docs[1], index.docs[2]],
+				icons: { traces: glyph, "group:Explore": group },
+			}),
+		)
+		await mountOpen()
+		await vi.waitFor(() => expect(options()).toHaveLength(3))
+		const traces = document.querySelector('[role="option"][href="/docs/explore/traces"]')
+		expect(traces?.querySelector('[aria-hidden="true"] > svg[data-glyph="page"]')).not.toBeNull()
+		const labels = [...document.querySelectorAll('[data-slot="command-group-label"]')]
+		const explore = labels.find((label) => label.textContent === "Explore")
+		expect(explore?.querySelector('svg[data-glyph="group"]')).not.toBeNull()
 	})
 
 	it("fetches the index again on the next open after a failed fetch", async () => {

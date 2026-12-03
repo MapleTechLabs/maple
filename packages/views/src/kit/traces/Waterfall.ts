@@ -10,7 +10,7 @@ import {
 	computeDefaultExpandedSpanIds,
 	computeExpandOneLevel,
 } from "../../traces/auto-collapse"
-import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
+import { SpanNodeData, toSpanNodes } from "../../traces/trace-data"
 import { VirtualRow } from "../../traces/waterfall/model"
 import type { RowContext } from "../../traces/waterfall/row"
 import { collectParentIdsByLevel, countSpans, flatTreeOf, type TreeRow } from "../../traces/waterfall/tree"
@@ -33,6 +33,8 @@ export const WaterfallProps = Schema.Struct({
 	totalDurationMs: Schema.Number,
 	traceStartTime: Schema.String,
 	selectedSpanId: Schema.NullOr(Schema.String),
+	/** Lays every shown row out at this height before the browser measures, so a small trace server-renders whole. */
+	initialRowHeight: Schema.optional(Schema.Number),
 })
 export type WaterfallProps = typeof WaterfallProps.Type
 
@@ -82,8 +84,6 @@ const totalSpans = (rootSpans: ReadonlyArray<SpanNodeData>): number => {
 	spanCounts.set(rootSpans, count)
 	return count
 }
-
-const nodesOf = (rootSpans: ReadonlyArray<SpanNodeData>) => Arr.map(rootSpans, toSpanNode)
 
 const ROW_EVENTS: WaterfallRowEvents<WaterfallMessage> = {
 	clickedToggle: (spanId) => WaterfallMessage.ClickedToggle({ spanId }),
@@ -166,17 +166,22 @@ const withExpanded = (next: ReadonlySet<string>) => [...next]
 
 /** The waterfall: `Waterfall(h, { props, onEmit: { SelectedSpan } })`. */
 export const Waterfall = WaterfallDef.make({
-	init: ({ props }) => ({
-		expanded: [
+	init: ({ props }) => {
+		const expanded = [
 			...computeDefaultExpandedSpanIds(
-				nodesOf(props.rootSpans),
+				toSpanNodes(props.rootSpans),
 				props.selectedSpanId === null ? {} : { keepVisibleSpanId: props.selectedSpanId },
 			),
-		],
-		selectedSpanId: props.selectedSpanId,
-		virtualRows: [],
-		totalSize: 0,
-	}),
+		]
+		const height = props.initialRowHeight ?? 0
+		const rows = height === 0 ? [] : flatTreeOf(props.rootSpans, expanded).rows
+		return {
+			expanded,
+			selectedSpanId: props.selectedSpanId,
+			virtualRows: Arr.map(rows, (_, index) => ({ index, start: index * height })),
+			totalSize: rows.length * height,
+		}
+	},
 	update: {
 		ClickedToggle: ($, { spanId }) => {
 			const next = new Set($.model.expanded)
@@ -205,7 +210,7 @@ export const Waterfall = WaterfallDef.make({
 			}),
 		ClickedCollapseAll: ($) => $.evolve({ expanded: [] }),
 		ClickedExpandAll: ($) =>
-			$.evolve({ expanded: withExpanded(collectAllCollapsibleIds(nodesOf($.props.rootSpans))) }),
+			$.evolve({ expanded: withExpanded(collectAllCollapsibleIds(toSpanNodes($.props.rootSpans))) }),
 		ChangedVirtualWindow: ($, { rows, totalSize }) => $.evolve({ virtualRows: rows, totalSize }),
 		// A selection made after mount: union its ancestors into the expanded set.
 		ChangedSelection: ($, { spanId }) => {
@@ -213,7 +218,7 @@ export const Waterfall = WaterfallDef.make({
 			if (spanId === null) return $.evolve({ selectedSpanId: null })
 			const current = new Set($.model.expanded)
 			const missing = Arr.filter(
-				[...collectAncestorIds(nodesOf($.props.rootSpans), spanId)],
+				[...collectAncestorIds(toSpanNodes($.props.rootSpans), spanId)],
 				(id) => !current.has(id),
 			)
 			return $.evolve({

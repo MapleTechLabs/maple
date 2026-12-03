@@ -1,6 +1,6 @@
 import { variants } from "@maple/ui/lib/variants"
 import { cn } from "@maple/ui/lib/utils"
-import { ROW_FOCUSED_CLASS } from "./row-focus"
+import { ROW_FOCUSED_CLASS } from "./row-focus.helpers"
 
 // The 2px left lane a selectable row draws its selection in, reserved on every row and painted
 // only on the selected one so contents never shift as selection moves (the sidebar's idiom).

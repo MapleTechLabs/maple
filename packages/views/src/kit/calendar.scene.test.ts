@@ -2,7 +2,7 @@
 import { HtmlCommand } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Effect, type Scope } from "effect"
-import * as Dates from "foldkit/calendar"
+import * as Dates from "@maple/views/data/calendar-date"
 import { assert, describe, expect, it } from "vitest"
 import { Calendar, CalendarDate, CalendarEvents, type CalendarProps } from "./Calendar"
 

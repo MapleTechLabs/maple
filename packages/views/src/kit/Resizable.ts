@@ -13,7 +13,7 @@ import {
 	Orientation,
 	panelId,
 	resizeDrags,
-} from "../ui/resizable"
+} from "../ui/resizable.helpers"
 import {
 	resizableHandleGripStyles,
 	resizableHandleStyles,
@@ -26,7 +26,7 @@ import { styleText } from "./style-text"
 // `../ui/resizable` draws them. The owner keeps the group's `Model` (`init`) and folds each
 // `Message` with `update`: a drag moves the boundary by the dragged percent, arrows by 5.
 
-export { init, Message, Model, panelId, resize, update } from "../ui/resizable"
+export { init, Message, Model, panelId, resize, update } from "../ui/resizable.helpers"
 
 /** Pointer drags on the group's own handles, reported as `StartedDrag`, `Dragged` and `EndedDrag`. */
 export const TrackResizeDrag = Mount.makeStream(
@@ -44,15 +44,15 @@ export type ResizableConfig<M> = Readonly<{
 }>
 
 /** The group: each panel's content in order (`model.layout` holds the sizes), a handle between each two. */
-export const Resizable = <M>(
+export const Resizable = <M, R = never>(
 	h: Html.H<M>,
 	config: ResizableConfig<M>,
-	panels: ReadonlyArray<ReadonlyArray<View.Content<M> | string>>,
+	panels: ReadonlyArray<ReadonlyArray<View.Content<M, R> | string>>,
 ) => {
 	const { model } = config
 	const isHorizontal = model.orientation === "horizontal"
 	const touchAction = isHorizontal ? "pan-y" : "pan-x"
-	const panel = (content: ReadonlyArray<View.Content<M> | string>, index: number) =>
+	const panel = (content: ReadonlyArray<View.Content<M, R> | string>, index: number) =>
 		h.div
 			.attrs({
 				"data-panel": "true",

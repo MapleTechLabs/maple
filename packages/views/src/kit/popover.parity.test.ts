@@ -1,12 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
-import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference, definedFields } from "../parity/render"
-import * as FoldkitPopover from "../ui/popover"
+import type * as PopoverState from "../ui/popover.helpers"
 import {
 	MountPopover,
 	Popover,
@@ -23,9 +22,9 @@ import {
 
 const ID = "filters"
 
-type PopoverInit = NonNullable<Parameters<typeof FoldkitPopover.init>[1]>
+type PopoverInit = NonNullable<Parameters<typeof PopoverState.init>[1]>
 
-/** Foldkit's init options; the port takes them as props, `isOpen` as its controlled `open`. */
+/** The popover state's init options; the port takes them as props, `isOpen` as its controlled `open`. */
 type Case = Readonly<{ init: PopoverInit; options?: PopoverPortalOptions }>
 
 const propsOf = ({ isOpen, ...rest }: PopoverInit): PopoverProps => ({
@@ -33,23 +32,6 @@ const propsOf = ({ isOpen, ...rest }: PopoverInit): PopoverProps => ({
 	...rest,
 	open: isOpen ?? false,
 })
-
-const foldkitPopover = (h: HtmlBuilder<unknown>, { init, options = {} }: Case): FoldkitHtml =>
-	h.submodel({
-		slotId: "popover",
-		model: FoldkitPopover.init(ID, init),
-		view: FoldkitPopover.view,
-		toParentMessage: (message) => message,
-		viewInputs: {
-			...definedFields(options),
-			toView: ({ trigger, withTrigger }) => h.div([], withTrigger(h.button([...trigger], ["Filters"]))),
-			toContent: (close) => [
-				FoldkitPopover.popoverTitle(h, ID, "Filters"),
-				FoldkitPopover.popoverDescription(h, ID, "Narrow the list."),
-				h.button([...close], ["Done"]),
-			],
-		},
-	})
 
 const effectUiPopover = (h: Html.H<unknown>, { init, options = {} }: Case) =>
 	Popover(h, {
@@ -93,12 +75,7 @@ describe("popover parity", () => {
 			},
 		]
 		for (const c of cases) {
-			expect(
-				await parityDifference(
-					(h) => foldkitPopover(h, c),
-					(h) => effectUiPopover(h, c),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => effectUiPopover(h, c))).toBeNull()
 		}
 	})
 })

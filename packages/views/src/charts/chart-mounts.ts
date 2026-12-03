@@ -1,5 +1,4 @@
 import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
-import { Mount } from "foldkit"
 import { Message } from "./chart"
 import type { ChartBounds } from "@tanstack/charts"
 import type { ChartHost, CreateChartHost, TimeAxis, ValueAxis } from "./chart-host-base"
@@ -15,13 +14,13 @@ export const ChartRenderer = Schema.Literals(["canvas", "svg"])
 export type ChartRenderer = typeof ChartRenderer.Type
 
 export const ChartMountMessage = Schema.Union([
-	Message.CompletedMountChart,
-	Message.FailedMountChart,
-	Message.RenderedPlot,
-	Message.ChangedChartFocus,
-	Message.SelectedChartPoint,
-	Message.ChangedChartTooltip,
-	Message.ToggledLegendSeries,
+	Message.cases.CompletedMountChart,
+	Message.cases.FailedMountChart,
+	Message.cases.RenderedPlot,
+	Message.cases.ChangedChartFocus,
+	Message.cases.SelectedChartPoint,
+	Message.cases.ChangedChartTooltip,
+	Message.cases.ToggledLegendSeries,
 ])
 export type ChartMountMessage = typeof ChartMountMessage.Type
 
@@ -68,35 +67,6 @@ export const loadChartHost = (
 export const registerChartHost = (name: ChartHostName, load: () => Promise<ChartHostModule>): void => {
 	if (!namedHosts.has(name)) namedHosts.set(name, load)
 }
-
-/**
- * The chart on the plot box: measures the box's height, mounts `@tanstack/charts` into
- * `.ts-chart-surface`, keeps the plot anchor
- * on the scene's plot rect, and follows the box's `data-chart-spec` (a MutationObserver picks up
- * each new definition). Focus and tooltip changes become Messages.
- */
-export const MountChart = Mount.defineStream("MountChart", {
-	args: {
-		chartId: Schema.String,
-		ariaLabel: Schema.String,
-		renderer: ChartRenderer,
-		/** Report the plot rect and time axis (`RenderedPlot`) for an overlay. */
-		reportPlot: Schema.Boolean,
-		/** A host registered under this name (`registerChartHost`) instead of the full one. */
-		host: Schema.optional(ChartHostName),
-	},
-	messages: [
-		Message.CompletedMountChart,
-		Message.FailedMountChart,
-		Message.RenderedPlot,
-		Message.ChangedChartFocus,
-		Message.SelectedChartPoint,
-		Message.ChangedChartTooltip,
-		Message.ToggledLegendSeries,
-	],
-	execute: ({ element, chartId, ariaLabel, renderer, reportPlot, host }) =>
-		chartHostStream(element, { chartId, ariaLabel, renderer, reportPlot, host }),
-})
 
 /** What the chart Mount is given: everything but the spec and label, which it reads off the plot box. */
 export interface ChartHostArgs {
@@ -316,38 +286,11 @@ export const chartHostStream = (
 	)
 }
 
-/**
- * `createPortal(renderTooltipBody(...), target.element)`: moves the tooltip body the view renders
- * into the body element the library's tooltip shell created in this chart's surface.
- */
-export const PortalTooltipBody = Mount.define("PortalTooltipBody", {
-	messages: [Message.CompletedPortalTooltipBody],
-	execute: ({ element }) =>
-		Effect.gen(function* () {
-			yield* Effect.acquireRelease(
-				Effect.sync(() =>
-					element.parentElement
-						?.closest(`[${PLOT_BOX_ATTRIBUTE}]`)
-						?.querySelector(".ts-chart-tooltip__body")
-						?.appendChild(element),
-				),
-				() => Effect.sync(() => element.remove()),
-			)
-			return Message.CompletedPortalTooltipBody()
-		}),
-})
-
-/** `useContainerSize(containerRef)`: the container's rounded width, on mount and on every resize. */
-export const MeasureChartContainer = Mount.defineStream("MeasureChartContainer", {
-	messages: [Message.ResizedChartContainer],
-	execute: ({ element }) => measureContainerStream(element),
-})
-
 /** The container-size Mount's body, for either framework's Mount. */
 export const measureContainerStream = (
 	element: Element,
-): Stream.Stream<typeof Message.ResizedChartContainer.Type> =>
-	Stream.callback<typeof Message.ResizedChartContainer.Type>((queue) =>
+): Stream.Stream<typeof Message.cases.ResizedChartContainer.Type> =>
+	Stream.callback<typeof Message.cases.ResizedChartContainer.Type>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
 				const last = { width: -1, height: -1 }

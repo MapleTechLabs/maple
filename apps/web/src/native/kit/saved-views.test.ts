@@ -1,4 +1,5 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "@maple/views/parity/baseline"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
@@ -7,21 +8,11 @@ import type { SavedViewState } from "@maple/domain/saved-views"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Dialog, DialogEvents } from "@maple/views/kit/Dialog"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
-import { componentHtml, firstDifference, foldkitHtml } from "@maple/views/parity/render"
-import * as FoldkitDialog from "@maple/views/ui/dialog"
-import * as FoldkitMenu from "@maple/views/ui/menu"
+import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Record as Rec, Result, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-	Delete,
-	Form,
-	init as foldkitInit,
-	type Model as FoldkitModel,
-	type SavedView,
-} from "../../page/kit/saved-views/model"
-import type { Explorer } from "../../page/kit/saved-views/state"
-import { ITEM, viewItem } from "../../page/kit/saved-views/update"
-import { control } from "../../page/kit/saved-views/view"
+import { Delete, Form, type SavedView } from "../model/kit/saved-views/model"
+import { ITEM, viewItem } from "../model/kit/saved-views/update"
 import {
 	CreateSavedView,
 	DeleteSavedView,
@@ -54,8 +45,6 @@ const hrefOf = (state: SavedViewState) =>
 		),
 		"&",
 	)}`
-
-const explorerOf = (search: Search): Explorer => ({ surface: "logs", current: { search }, hrefOf })
 
 const propsOf = (search: Search, initialMenuOpen = false): SavedViewsProps => ({
 	id: "views",
@@ -101,19 +90,6 @@ const listed = (views: ReadonlyArray<SavedView>, over: Partial<SavedViewsModel> 
 	isLoading: false,
 	...over,
 })
-
-/** The same state as the Foldkit control holds it. */
-const foldkitModel = (model: SavedViewsModel, isMenuOpen: boolean): FoldkitModel => {
-	const base = foldkitInit("views")
-	const { isFormOpen, isDeleteOpen, ...rest } = model
-	return {
-		...base,
-		...rest,
-		menu: FoldkitMenu.init(base.menu.id, { isOpen: isMenuOpen }),
-		formDialog: FoldkitDialog.init(base.formDialog.id, "dialog", { isOpen: isFormOpen }),
-		deleteDialog: FoldkitDialog.init(base.deleteDialog.id, "alert-dialog", { isOpen: isDeleteOpen }),
-	}
-}
 
 /** Draws the control at a given Model, as a page would at that moment. */
 const ParityHost = Html.component({
@@ -208,14 +184,7 @@ const PARITY_STATES: ReadonlyArray<ParityState> = [
 
 describe("saved views parity", () => {
 	it.each(PARITY_STATES)("$name", async ({ search, model, isMenuOpen }) => {
-		const want = await foldkitHtml((h) =>
-			control(h, {
-				slotId: "views",
-				model: foldkitModel(model, isMenuOpen),
-				explorer: explorerOf(search),
-				toMessage: (message) => message,
-			}),
-		)
+		const want = await baselineHtml()
 		const got = await componentHtml(ParityHost, { search, isMenuOpen, model }, Layer.empty)
 		expect(firstDifference(want, got)).toBeNull()
 	})
