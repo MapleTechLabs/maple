@@ -219,7 +219,7 @@ const viewHref = memoHref((state) =>
 )
 
 /** What the explorer pieces read from the page: the URL's query, the window, the org and the pin. */
-const explorerInputOf = (
+export const explorerInputOf = (
 	props: LogsListProps,
 	window: AsyncResult.AsyncResult<{ window: { startTime: string; endTime: string } }>,
 ) => ({
@@ -235,7 +235,7 @@ const explorerInputOf = (
 type Features = AsyncResult.AsyncResult<{ readonly hasPatterns: boolean }>
 
 /** Whether the main read is the list: a patterns URL waits for the source to say it mines them. */
-const isListRead = (query: LogsQuery, features: Features): boolean =>
+export const isListRead = (query: LogsQuery, features: Features): boolean =>
 	modeOf(query) !== "patterns" || (AsyncResult.isSuccess(features) && !features.value.hasPatterns)
 
 const LogsListDef = Html.component({

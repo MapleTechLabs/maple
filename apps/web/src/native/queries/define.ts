@@ -7,6 +7,7 @@
  */
 import type { Query } from "@effect/ui"
 import { Effect, Layer } from "effect"
+import type { Resources } from "../../platform/resources"
 
 /** A query service with the layer that provides its fetcher (`static readonly layer`). */
 export interface QueryWithLayer<Self, Args, A, E, R> {
@@ -21,6 +22,9 @@ export interface NativePreload<R> {
 	readonly args: unknown
 	readonly run: Effect.Effect<void, never, R>
 }
+
+/** A read a page's `preload` returns: it runs on the app's resources and query cache. */
+export type AppPreload = NativePreload<Resources | Query.Cache>
 
 /**
  * The entry for `args` from the cache: fresh, joined while in flight, or fetched and stored;
@@ -45,3 +49,21 @@ export const preloadQuery = <Self, Args, A, E, R>(
 	query: QueryWithLayer<Self, Args, A, E, R>,
 	args: Args,
 ): NativePreload<R | Query.Cache> => ({ query, args, run: Effect.ignore(readQuery(query, args)) })
+
+/** Runs reads together; a failed one is left for the page to show. */
+export const runPreloads = <R>(preloads: ReadonlyArray<NativePreload<R>>): Effect.Effect<void, never, R> =>
+	Effect.forEach(preloads, (preload) => preload.run, { concurrency: "unbounded", discard: true })
+
+/**
+ * A read whose answer gives the page's next args (an entry clock, a resolved window): `next` is the
+ * page's own derivation from that answer, so the reads it warms are the ones the page watches.
+ */
+export const preloadThen = <Self, Args, A, E, R, R2>(
+	query: QueryWithLayer<Self, Args, A, E, R>,
+	args: Args,
+	next: (value: A) => ReadonlyArray<NativePreload<R2>>,
+): NativePreload<R | R2 | Query.Cache> => ({
+	query,
+	args,
+	run: Effect.ignore(Effect.flatMap(readQuery(query, args), (value) => runPreloads(next(value)))),
+})

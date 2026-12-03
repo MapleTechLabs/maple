@@ -56,6 +56,7 @@ import {
 	ReadSetupKeys,
 	ResolveOverviewClock,
 } from "../../queries/overview"
+import { FacetsHint as FacetsHintSchema } from "./data"
 import type { FacetsHint, OverviewFacets, SetupServiceRow } from "./data"
 import {
 	ALL_ENVIRONMENTS,
@@ -69,6 +70,8 @@ import {
 	facetsReady,
 	facetsWindowAt,
 	isSameHint,
+	refinementArgs,
+	seriesSampling,
 	type Search,
 	selectedEnvironment,
 	timePresetOf,
@@ -110,13 +113,7 @@ const OverviewModel = Schema.Struct({
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
 	/** The hint this visit stored last; `null` until it stored one (the entry's is the stored one). */
-	savedHint: Schema.NullOr(
-		Schema.Struct({
-			environment: Schema.NullOr(Schema.String),
-			preset: Schema.String,
-			seen: Schema.Boolean,
-		}),
-	),
+	savedHint: Schema.NullOr(FacetsHintSchema),
 	/** One chart Model per card (hover, tooltip), by card id. */
 	charts: Schema.Record(Schema.String, Chart.Model),
 	...ChartEnvFields,
@@ -248,7 +245,12 @@ const OverviewDef = Html.component({
 			},
 		},
 		snapshot: { query: GetHealthSnapshot, args: scopedArgs },
-		series: { query: GetOverviewSeries, args: scopedArgs },
+		series: {
+			query: GetOverviewSeries,
+			args: scopedArgs,
+			// The hint keeps whether it sampled, so the next visit starts the refinement beside it.
+			onChange: () => OverviewMessage.SettledFacets(),
+		},
 		logs: {
 			query: GetLogVolume,
 			args: (state) => {
@@ -263,13 +265,10 @@ const OverviewDef = Html.component({
 		refinement: {
 			query: GetThroughputRefinement,
 			args: (state) => {
-				const scoped = scopedArgs(state)
-				const isSampling = Option.exists(AsyncData.getData(asData(state.queries.series)), (rows) =>
-					Arr.some(rows, (row) => row.hasSampling),
-				)
-				return scoped === undefined || !isSampling || scoped.environments !== undefined
+				const resolved = resolve(state)
+				return resolved === null
 					? undefined
-					: scoped
+					: refinementArgs(scopedArgs(state), seriesSampling(state.queries.series), resolved.entry.hint)
 			},
 		},
 		incidents: {
@@ -506,8 +505,9 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 		SettledFacets: ($) => {
 			const resolved = resolve($)
 			if (resolved === null || !facetsReady(resolved.facetsState)) return $.model
-			const hint = derivedHint(resolved.facetsState)
 			const stored = $.model.savedHint ?? resolved.entry.hint
+			const hasSampling = Option.getOrElse(seriesSampling($.queries.series), () => stored.hasSampling ?? false)
+			const hint = derivedHint(resolved.facetsState, hasSampling)
 			return isSameHint(hint, stored)
 				? $.model
 				: $.evolve({ savedHint: hint }).run(
