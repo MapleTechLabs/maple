@@ -68,7 +68,7 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
-import { resolveStubCompiled, stubCompiledQuery } from "./alerts-warehouse-test-support"
+import { resolveStubCompiled, stubCompiledQuery, stubWarehouseRows } from "./alerts-warehouse-test-support"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { ChatSessions, type ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -191,18 +191,9 @@ export function makeWarehouseStubByContext(
 ): WarehouseQueryServiceApi {
 	const rowsFor = (options: { readonly context?: string } | undefined) =>
 		rowsByContext[options?.context ?? ""] ?? emptyWarehouseRows
-	const compiledQuery = (<T>(
-		_tenant: unknown,
-		compiled: CompiledQueryInput<T> | CapabilityCompile<T>,
-		options?: { readonly context?: string },
-	) =>
-		(typeof compiled === "function"
-			? Effect.runSync(Effect.orDie(compiled(baselineWarehouseCapabilities())))
-			: compiledQueryOf(compiled)
-		)
-			.decodeRows(rowsFor(options))
-			.pipe(Effect.orDie)) as WarehouseQueryServiceApi["compiledQuery"]
-	return makeWarehouseServiceStub({ compiledQuery })
+	return makeWarehouseServiceStub({
+		...stubWarehouseRows((options) => Effect.succeed(rowsFor(options))),
+	})
 }
 
 export const defaultTestRuntime: AlertRuntimeApi = {

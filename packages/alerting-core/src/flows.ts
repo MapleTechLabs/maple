@@ -191,9 +191,10 @@ export const validateFlowGraph = (graph: AlertFlowGraph): FlowValidation => {
 	}
 	if (ordered < ids.size) {
 		const looped = Arr.flatMap([...indegree.entries()], ([id, degree]) => (degree > 0 ? [id] : []))
+		const first = looped[0]
 		issues.push({
 			code: "cycle",
-			nodeId: looped[0],
+			...(first === undefined ? {} : { nodeId: first }),
 			message: `These nodes are in a loop or after one: ${Arr.join(looped, ", ")}. Flows run top to bottom and cannot loop.`,
 		})
 	}
