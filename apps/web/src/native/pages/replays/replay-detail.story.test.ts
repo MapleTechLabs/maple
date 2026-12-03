@@ -267,6 +267,18 @@ describe("replay detail", () => {
 		expect(seeded().loader.seedVersion).toBe(1)
 	})
 
+	test("an answer prepared for another range than the active one is not committed", () => {
+		const model = loaded()
+		const other = Effect.runSync(prepareParsedRange({ fromChunkSeq: 40, toChunkSeq: 41 }, []))
+		const answered = pageUpdate(
+			model,
+			Message.CompletedFetchRange({ key: model.loader.range.key ?? "", result: Result.succeed(other) }),
+		)
+		expect(answered.model.loader.seedCount).toBe(0)
+		expect(answered.model.loader.loaded).toEqual(model.loader.loaded)
+		expect(answered.model.loader.fetchedRanges).toEqual(model.loader.fetchedRanges)
+	})
+
 	test("play, pause and a finished replay instruct the engine with fresh nonces", () => {
 		const ready = pageUpdate(seeded(), Message.ReadiedEngine({ seedVersion: 1, totalMs: 1000 })).model
 		const playing = pageUpdate(ready, Message.ClickedPlay()).model
