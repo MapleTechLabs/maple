@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { Option } from "effect"
+import { Array as Arr, Option } from "effect"
 import { Message, type Model } from "../../service-map/map/service-map"
 import type { Message as CanvasMessage } from "../../service-map/xyflow/canvas"
 import { Button } from "../Button"
@@ -17,6 +17,7 @@ import { ServiceMapLoading } from "./MapLoading"
 import { ServiceMapBackground, ServiceMapControls, ServiceMapMiniMap } from "./MapPanels"
 import { ServiceMapToolbar } from "./MapToolbar"
 import { miniMapNodes } from "../../service-map/map/layers"
+import type { ColorMode } from "../../service-map/map/state"
 
 // The service map (Effect UI), as `service-map/map/view`: a view function over the Foldkit map's
 // Model, which its owner keeps and folds with `update` (its Commands through `mapCommands`).
@@ -31,6 +32,23 @@ export type ServiceMapViewOptions<M, R = never> = Readonly<{
 	/** A scene (3D, tiles) that replaces the canvas, without presentation controls or legend. */
 	renderScene?: (() => View.Content<M, R>) | undefined
 }>
+
+// `h.lazy` adapters: the first argument names the layer, so the four never share a cache key.
+const edgesLayer = <M>(h: Html.H<M>, _key: "edges", ...args: LayerArgs) => MapEdgesLayer(h, ...args)
+const particleLayer = <M>(h: Html.H<M>, _key: "particles", ...args: LayerArgs) =>
+	MapParticleLayer(h, ...args)
+const nodesLayer = <M>(
+	h: Html.H<M>,
+	_key: "nodes",
+	...args: [...LayerArgs, Model["selectedId"], ColorMode, (message: Message) => M, string | null]
+) => MapNodesLayer(h, ...args)
+const miniMapLayer = <M>(
+	h: Html.H<M>,
+	_key: "minimap",
+	...args: [...LayerArgs, Model["selectedId"], ColorMode]
+) => MapMiniMapRects(h, ...args)
+
+type LayerArgs = [Model["graph"], Model["positions"], Model["canvas"]["measured"]]
 
 /** Declutter hid every node: offer a reset instead of the "no instrumentation" empty state. */
 const hiddenState = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message) => M) =>
@@ -52,6 +70,29 @@ const hiddenState = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message
 			),
 	)
 
+/**
+ * The minimap's nodes, kept while their inputs are the same objects: a pan or zoom changes only the
+ * camera, so it reuses them as `h.lazy` reuses the layers.
+ */
+const miniMapNodesOf = (() => {
+	const last: { args: ReadonlyArray<unknown>; nodes: ReturnType<typeof miniMapNodes> } = {
+		args: [],
+		nodes: [],
+	}
+	return (...args: Parameters<typeof miniMapNodes>) => {
+		if (args.length !== last.args.length || !Arr.every(args, (arg, index) => arg === last.args[index])) {
+			last.args = args
+			last.nodes = miniMapNodes(...args)
+		}
+		return last.nodes
+	}
+})()
+
+/**
+ * The canvas. The node, edge, minimap and particle layers depend on the graph, layout, measurements
+ * and selection, never on the camera, so they are `h.lazy`: a pan step rebuilds only the camera's
+ * transform, background and minimap viewport. Each layer's first argument is its own key.
+ */
 const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message) => M) => {
 	const toCanvas = (message: CanvasMessage) => toMessage(Message.GotCanvasMessage({ message }))
 	const { graph, selectedId, colorMode, positions } = model
@@ -60,17 +101,19 @@ const canvasArea = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 	return FlowCanvas(h, {
 		model: model.canvas,
 		toMessage: toCanvas,
-		edges: [MapEdgesLayer(h, graph, positions, measured)],
-		nodes: [MapNodesLayer(h, graph, positions, measured, selectedId, colorMode, toMessage, draggingId)],
+		edges: [h.lazy(edgesLayer, "edges", graph, positions, measured)],
+		nodes: [
+			h.lazy(nodesLayer, "nodes", graph, positions, measured, selectedId, colorMode, toMessage, draggingId),
+		],
 		onPaneClick: toMessage(Message.ClickedPane()),
 		panels: [
-			model.reducedMotion ? null : MapParticleLayer(h, graph, positions, measured),
+			model.reducedMotion ? null : h.lazy(particleLayer, "particles", graph, positions, measured),
 			ServiceMapControls(h, model.canvas, toCanvas),
 			ServiceMapMiniMap(
 				h,
 				model.canvas,
-				miniMapNodes(graph, positions, measured, selectedId, colorMode),
-				MapMiniMapRects(h, graph, positions, measured, selectedId, colorMode),
+				miniMapNodesOf(graph, positions, measured, selectedId, colorMode),
+				h.lazy(miniMapLayer, "minimap", graph, positions, measured, selectedId, colorMode),
 			),
 			ServiceMapBackground(h, model.canvas),
 		],
