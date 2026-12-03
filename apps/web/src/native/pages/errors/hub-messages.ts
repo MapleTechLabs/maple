@@ -43,7 +43,6 @@ export const HubMessage = UiSchema.TaggedEnum({
 	ClickedRowSelect: { id: Schema.String, isShift: Schema.Boolean },
 	PressedListKey: { key: Schema.String, isShift: Schema.Boolean },
 	ToggledAllRows: {},
-	HoveredRow: { id: Schema.String },
 	ClickedInvestigation: { id: Schema.String },
 	ClickedPickerTrigger: { id: Schema.String, kind: PickerKind },
 	PickedPickerValue: { value: Schema.String },

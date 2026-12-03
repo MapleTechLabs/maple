@@ -128,5 +128,6 @@ export const HostsTable = <M>(h: Html.H<M>, hosts: ReadonlyArray<HostRow>, input
 		columns(h, inputs.sort, inputs.onSort),
 		hosts.length === 0
 			? [DataTableEmpty(h, ["No hosts match these filters"], { onClear: inputs.onClearFilters })]
-			: Arr.map(hosts, (host) => HostLink(h, host, inputs.nowMs, inputs.timeZone)),
+			: // Rows are `h.lazy` on plain values: a search or sort reuses every row it keeps.
+				Arr.map(hosts, (host) => h.lazy(HostLink<M>, host, inputs.nowMs, inputs.timeZone)),
 	)

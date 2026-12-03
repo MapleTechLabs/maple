@@ -7,12 +7,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import type { MetricsSearch } from "../../../route/search"
 import { Navigate } from "../../app-requests"
-import {
-	CompleteMetricsReloadSpin,
-	DebounceMetricsSearch,
-	MetricsBrowseMessage,
-	RefreshMetrics,
-} from "./browse-messages"
+import { CompleteMetricsReloadSpin, MetricsBrowseMessage, RefreshMetrics } from "./browse-messages"
 import { ListMetricsArgs, SparklinesArgs, SummaryArgs } from "../../queries/metrics"
 import { CATALOG, metricRow } from "./fixture-data"
 import { METRICS_NOW, METRICS_WINDOW, metricsBrowseFixtureProps } from "./fixtures"
@@ -178,31 +173,19 @@ describe("metrics explorer navigation", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("typing searches after the debounce, and only the last keystroke commits", () =>
+	it("a paused search goes to the URL, and the route echoing it back starts nothing new", () =>
 		expect(
 			story(
 				Effect.gen(function* () {
 					const s = yield* explorer({})
-					s.send(MetricsBrowseMessage.ChangedSearchInput({ value: "cp" })).keepPending(
-						DebounceMetricsSearch,
-					)
-					s.send(MetricsBrowseMessage.ChangedSearchInput({ value: "cpu " })).keepPending(
-						DebounceMetricsSearch,
-					)
-					s.resolve(
-						DebounceMetricsSearch,
-						MetricsBrowseMessage.CompletedSearchDebounce({ generation: 1 }),
-					)
-					s.resolve(
-						DebounceMetricsSearch,
-						MetricsBrowseMessage.CompletedSearchDebounce({ generation: 2 }),
-					).expectExact(Navigate)
+					s.send(MetricsBrowseMessage.ChangedSearch({ value: "cpu" })).expectExact(Navigate)
 					assert.deepStrictEqual(navigated(s), { url: "/metrics?q=cpu", isReplace: true })
-					// Its own echo keeps what was typed; an outside change replaces it.
 					s.send(MetricsBrowseMessage.ReadRoute({ href: "/metrics?q=cpu", q: "cpu" }))
-					assert.strictEqual(s.model.searchInput, "cpu ")
+					assert.strictEqual(s.model.searchReset, 0)
+					// An outside change (Back) replaces the search box's draft.
 					s.send(MetricsBrowseMessage.ReadRoute({ href: "/metrics?q=mem", q: "mem" }))
-					assert.strictEqual(s.model.searchInput, "mem")
+					assert.strictEqual(s.model.lastSentQuery, "mem")
+					assert.strictEqual(s.model.searchReset, 1)
 				}),
 			),
 		).resolves.toBeUndefined())

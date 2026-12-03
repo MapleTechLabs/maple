@@ -25,6 +25,7 @@ import {
 	ENDPOINT_FILTERS,
 	isServerError,
 	kpiSparks,
+	perBuckets,
 	matchesFilter,
 	reasonPhrase,
 	routeList,
@@ -161,7 +162,7 @@ const kpiStrip = (
 	theme: ThemeColors | null,
 ) => {
 	const kpis = apiKpis(overview.totals, overview.previous, seconds)
-	const sparks = kpiSparks(overview.buckets, inputs.bucketSeconds, inputs.window)
+	const sparks = kpiSparksOf(overview.buckets, inputs.bucketSeconds, inputs.window)
 	const client = kpis.mix?.client ?? null
 	const server = kpis.mix?.server ?? null
 	const tiles: ReadonlyArray<Tile> = [
@@ -429,19 +430,23 @@ const toolbar = (h: H, model: Detail, count: number) =>
 		),
 	})
 
+const kpiSparksOf = perBuckets(kpiSparks)
+
 /** Request rate per bucket by span name on one axis; a bucket an endpoint was quiet in reads 0. */
-const sparksBySpanName = (buckets: ReadonlyArray<ApiBucket>, bucketSeconds: number, window: WindowMs) => {
-	const axis = bucketAxis(buckets, bucketSeconds, window)
-	const bySpanName = Arr.reduce(buckets, new Map<string, ReadonlyArray<ApiBucket>>(), (acc, bucket) =>
-		acc.set(bucket.spanName, [...(acc.get(bucket.spanName) ?? []), bucket]),
-	)
-	return new Map(
-		Arr.map([...bySpanName], ([spanName, rows]) => [
-			spanName,
-			onAxis(axis, rows, (bucket) => bucket.estimatedSpanCount / Math.max(1, bucketSeconds)),
-		]),
-	)
-}
+const sparksBySpanName = perBuckets(
+	(buckets: ReadonlyArray<ApiBucket>, bucketSeconds: number, window: WindowMs) => {
+		const axis = bucketAxis(buckets, bucketSeconds, window)
+		const bySpanName = Arr.reduce(buckets, new Map<string, ReadonlyArray<ApiBucket>>(), (acc, bucket) =>
+			acc.set(bucket.spanName, [...(acc.get(bucket.spanName) ?? []), bucket]),
+		)
+		return new Map(
+			Arr.map([...bySpanName], ([spanName, rows]) => [
+				spanName,
+				onAxis(axis, rows, (bucket) => bucket.estimatedSpanCount / Math.max(1, bucketSeconds)),
+			]),
+		)
+	},
+)
 
 const endpointsTable = (
 	h: H,

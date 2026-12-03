@@ -53,39 +53,62 @@ const Fact = <M>(h: Html.H<M>, label: string, value: string, isError = false) =>
 		Typography(h, { size: "2xs", tone: "muted", truncate: true }).children(label),
 	)
 
+/** What a year of rows draws: the squares (links aside) and the habits under them. */
+const deriveCalendar = (rows: ReadonlyArray<UserActivityDay>, nowMs: number) => {
+	const days = calendarDays(nowMs)
+	const byDay = new Map(Arr.map(rows, (row) => [row.day, row] as const))
+	const levelOf = levelsOf(Arr.map(rows, dayTotal))
+	const cells = Arr.map(days, (day) => {
+		const entry = byDay.get(day)
+		const tooltip = dayTooltip(day, entry)
+		return {
+			day,
+			level: levelOf(entry === undefined ? 0 : dayTotal(entry)),
+			label: dayLine(day, entry),
+			tooltip,
+		}
+	})
+	return { cells, facts: calendarFacts(days, byDay) }
+}
+
+// The header and body read the same year, and a page render keeps its rows: derive once per rows array.
+const derived = new WeakMap<ReadonlyArray<UserActivityDay>, Readonly<{ nowMs: number; value: Derived }>>()
+type Derived = ReturnType<typeof deriveCalendar>
+
+const calendarOf = (rows: ReadonlyArray<UserActivityDay>, nowMs: number): Derived => {
+	const known = derived.get(rows)
+	if (known?.nowMs === nowMs) return known.value
+	const value = deriveCalendar(rows, nowMs)
+	derived.set(rows, { nowMs, value })
+	return value
+}
+
 const CalendarBody = <M>(
 	h: Html.H<M>,
 	rows: ReadonlyArray<UserActivityDay>,
 	options: ActivityCalendarOptions<M>,
 ) => {
-	const days = calendarDays(options.nowMs)
-	const byDay = new Map(Arr.map(rows, (row) => [row.day, row] as const))
-	const levelOf = levelsOf(Arr.map(rows, dayTotal))
-	const facts = calendarFacts(days, byDay)
+	const { cells, facts } = calendarOf(rows, options.nowMs)
 	return VStack(h, { gap: "0" }).children(
 		ContributionCalendar(h, {
 			ariaLabel: "Activity per UTC day over the last year",
 			className: "px-4 pt-4 pb-3",
 			summary: "Days in UTC",
-			days: Arr.map(days, (day) => {
-				const entry = byDay.get(day)
-				const tooltip = dayTooltip(day, entry)
-				return {
-					day,
-					level: levelOf(entry === undefined ? 0 : dayTotal(entry)),
-					label: dayLine(day, entry),
-					tooltip: {
-						content: tooltip.rows.length === 0 ? "No activity" : " ",
-						title: tooltip.title,
-						rows: tooltip.rows,
-						icon: tooltip.hasErrors ? "CircleWarningIcon" : "CalendarIcon",
-						tone: tooltip.hasErrors ? "crit" : "neutral",
-						...(options.dayHref !== undefined &&
-							tooltip.rows.length > 0 && { footer: "Click to see this day" }),
-					},
-					...(options.dayHref !== undefined && { href: options.dayHref(dayRange(day)) }),
-				}
-			}),
+			days: Arr.map(cells, ({ day, level, label, tooltip }) => ({
+				day,
+				level,
+				label,
+				tooltip: {
+					content: tooltip.rows.length === 0 ? "No activity" : " ",
+					title: tooltip.title,
+					rows: tooltip.rows,
+					icon: tooltip.hasErrors ? "CircleWarningIcon" : "CalendarIcon",
+					tone: tooltip.hasErrors ? "crit" : "neutral",
+					...(options.dayHref !== undefined &&
+						tooltip.rows.length > 0 && { footer: "Click to see this day" }),
+				},
+				...(options.dayHref !== undefined && { href: options.dayHref(dayRange(day)) }),
+			})),
 		}),
 		h.div
 			.class(
@@ -111,12 +134,7 @@ const CalendarBody = <M>(
 const headerLine = (calendar: UserCalendar, nowMs: number): string =>
 	calendar === "loading" || "failure" in calendar
 		? "Last year"
-		: totalsLine(
-				calendarFacts(
-					calendarDays(nowMs),
-					new Map(Arr.map(calendar.days, (row) => [row.day, row] as const)),
-				).totals,
-			)
+		: totalsLine(calendarOf(calendar.days, nowMs).facts.totals)
 
 /** The Activity tab's calendar card: the last year, a square per day, and the habits under it. */
 export const ActivityCalendar = <M>(h: Html.H<M>, options: ActivityCalendarOptions<M>) =>

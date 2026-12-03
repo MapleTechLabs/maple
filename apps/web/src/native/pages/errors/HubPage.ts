@@ -295,17 +295,41 @@ const grantsOf = (requiresSession: boolean, grants: Queries["grants"]): Readonly
 const canTriageOf = (props: ErrorsHubProps, queries: Pick<Queries, "grants">) =>
 	Policy.can(grantsOf(props.context.requiresSession, queries.grants), "error_issues:triage")
 
+type SignalInputs = Readonly<{
+	pages: ReadonlyArray<IssuePage>
+	volume: Parameters<typeof signalsOf>[1]["volume"]
+	spark: Parameters<typeof signalsOf>[1]["spark"]
+	investigations: Parameters<typeof signalsOf>[1]["investigations"]
+	search: Search
+}>
+
+const NO_ROWS: ReadonlyArray<never> = []
+
+const sameInputs = (a: SignalInputs, b: SignalInputs) =>
+	a.search === b.search &&
+	a.volume === b.volume &&
+	a.spark === b.spark &&
+	a.investigations === b.investigations &&
+	a.pages.length === b.pages.length &&
+	Arr.every(a.pages, (page, index) => page === b.pages[index])
+
+// The view, the keys and the menus each ask for the signals; a render over the same answers reuses them.
+let lastSignals: Readonly<{ inputs: SignalInputs; signals: ReadonlyArray<ErrorSignal> }> | null = null
+
 /** Issues joined with volume, trend and investigations, sorted. */
-const signalsFrom = (props: ErrorsHubProps, queries: Queries): ReadonlyArray<ErrorSignal> =>
-	signalsOf(
-		issuesOf(loadedPages(queries), props.search),
-		{
-			volume: Option.getOrElse(resultOf(queries.volume), () => []),
-			spark: Option.getOrElse(resultOf(queries.spark), () => []),
-			investigations: Option.getOrElse(resultOf(queries.investigations), () => []),
-		},
-		props.search,
-	)
+const signalsFrom = (props: ErrorsHubProps, queries: Queries): ReadonlyArray<ErrorSignal> => {
+	const inputs: SignalInputs = {
+		pages: loadedPages(queries),
+		volume: Option.getOrElse(resultOf(queries.volume), () => NO_ROWS),
+		spark: Option.getOrElse(resultOf(queries.spark), () => NO_ROWS),
+		investigations: Option.getOrElse(resultOf(queries.investigations), () => NO_ROWS),
+		search: props.search,
+	}
+	if (lastSignals !== null && sameInputs(lastSignals.inputs, inputs)) return lastSignals.signals
+	const signals = signalsOf(issuesOf(inputs.pages, inputs.search), inputs, inputs.search)
+	lastSignals = { inputs, signals }
+	return signals
+}
 
 type ListStatus =
 	| Readonly<{ _tag: "Loading" }>
@@ -610,7 +634,6 @@ export const hubPageImpl: HubImpl = {
 						selectionAnchor: null,
 					})
 		},
-		HoveredRow: ($, { id }) => ($.model.focusedId === id ? $.model : $.evolve({ focusedId: id })),
 		PressedListKey: ($, { key, isShift }) => apply($, pressedListKey($, key, isShift)),
 		ClickedInvestigation: ($, { id }) =>
 			$.run(

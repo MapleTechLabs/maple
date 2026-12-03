@@ -336,7 +336,7 @@ const VolumeLane = (
 	label: string,
 ) =>
 	h.span.class(LANE.volume).children(
-		h.span.class(LANE.spark).children(SignalSpark(h, dense, signal, isSurging, label)),
+		h.span.class(LANE.spark).children(h.lazy(SignalSpark, dense, signal, isSurging, label)),
 		h.span
 			.attrs({
 				class: cn(LANE.count, typographyClass({ size: "xs", numeric: true })),
@@ -376,7 +376,6 @@ export const SignalRow = (h: H, signal: ErrorSignal, state: RowState) => {
 			"data-selected": state.isSelected ? "true" : undefined,
 			href,
 		})
-		.on("pointerenter", HubMessage.HoveredRow({ id: signal.id }))
 		.children(
 			h.span
 				.attrs({

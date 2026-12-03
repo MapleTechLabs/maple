@@ -30,7 +30,9 @@ import {
 	ServicesListMessage as Msg,
 } from "./list-messages"
 import { overviewInput, ServicesListPageNoDeps, type ServicesListModel } from "./ServicesListPage"
-import { tableLinkClick } from "./list-derive"
+import { overlayTriggerId, rowIdOf, tableLinkClick } from "./list-derive"
+import { Tooltip } from "@maple/views/kit/Tooltip"
+import * as TooltipState from "@maple/views/ui/tooltip.helpers"
 
 type Search = typeof ServicesSearch.Type
 
@@ -535,6 +537,51 @@ describe("services list sparkline hover", () => {
 						}),
 					)
 					assert.isNull(s.model.hoveredSparkline)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("moving the hover to another row puts the first row's own value back", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn(
+						[
+							serviceRow("checkout", "production", "", { throughput: 7 }),
+							serviceRow("payments", "production", "", { throughput: 9 }),
+						],
+						{ sparklines: { checkout: series, payments: series }, model: hovered(`thr-${SLOT}`) },
+					)
+					// Rows in order, each cell's shown throughput right after its error-rate digit strip.
+					const shown = (checkout: number, payments: number) =>
+						new RegExp(
+							`checkout.*%${formatThroughput(checkout, "/s")}.*payments.*%${formatThroughput(payments, "/s")}`,
+						)
+					expect(tableText(s)).toMatch(shown(2, 9))
+					s.given(modelWith(hovered("thr-/production/payments--production")))
+					s.keepPending("presence").keepPending("baseline").expectMount(MountServicesTable())
+					expect(tableText(s)).toMatch(shown(7, 2))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("opening a row's tooltip marks that row's trigger open, though nothing else about the row changed", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn([serviceRow("unknown_service:node"), serviceRow("checkout")])
+					const trigger = Locator.attr(
+						"id",
+						overlayTriggerId("unnamed", rowIdOf(serviceRow("unknown_service:node"))),
+					)
+					s.expect(trigger).toHaveAttribute("data-popup-open", false)
+					s.givenChild(Tooltip, "services-unnamed-tooltip", {
+						...TooltipState.init("services-unnamed-tooltip", { side: "bottom" }),
+						isOpen: true,
+						isShowing: true,
+						triggerId: overlayTriggerId("unnamed", rowIdOf(serviceRow("unknown_service:node"))),
+					})
+					s.expect(trigger).toHaveAttribute("data-popup-open", "")
 				}),
 			),
 		).resolves.toBeUndefined())

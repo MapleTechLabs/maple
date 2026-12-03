@@ -111,13 +111,26 @@ export const sparklineStream = (element: Element): Stream.Stream<SparklineMountM
 		).pipe(Effect.flatMap(() => Effect.never)),
 	)
 
+// A row re-rendered over the same values (a hover elsewhere) keeps its text: per values array, by the rest.
+const sparkDataByValues = new WeakMap<ReadonlyArray<number>, Readonly<{ key: string; data: string }>>()
+
 /** What the Mount draws, as the `data-sparkline` attribute's text. */
-export const sparklineData = (inputs: SparklineInputs): string =>
-	encodeSparkData({
+export const sparklineData = (inputs: SparklineInputs): string => {
+	const curve = inputs.curve ?? "linear"
+	const fillStart = inputs.fillOpacity?.[0] ?? 0.3
+	const fillEnd = inputs.fillOpacity?.[1] ?? 0
+	const animatesEntrance = inputs.animatesEntrance ?? true
+	const key = `${inputs.color}|${curve}|${fillStart}|${fillEnd}|${animatesEntrance}`
+	const known = sparkDataByValues.get(inputs.values)
+	if (known?.key === key) return known.data
+	const data = encodeSparkData({
 		values: inputs.values,
 		color: inputs.color,
-		curve: inputs.curve ?? "linear",
-		fillStart: inputs.fillOpacity?.[0] ?? 0.3,
-		fillEnd: inputs.fillOpacity?.[1] ?? 0,
-		animatesEntrance: inputs.animatesEntrance ?? true,
+		curve,
+		fillStart,
+		fillEnd,
+		animatesEntrance,
 	})
+	sparkDataByValues.set(inputs.values, { key, data })
+	return data
+}

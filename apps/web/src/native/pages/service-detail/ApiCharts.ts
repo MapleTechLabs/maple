@@ -3,7 +3,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { parseBucketMs } from "@maple/ui/lib/format"
-import { ChartSpec } from "@maple/views/charts/chart-spec"
+import { ChartSpec, specCache } from "@maple/views/charts/chart-spec"
 import { LATENCY_SERIES } from "@maple/views/charts/fixed-metric-series"
 import { stackedBreakdown } from "@maple/views/charts/stacked-breakdown-chart"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
@@ -14,7 +14,7 @@ import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
 import { Array as Arr, Record as Rec } from "effect"
 import type { ApiBucket } from "./data"
-import { bucketAxis, responseRows, type StatusClass, type WindowMs } from "./derive-api"
+import { bucketAxis, perBuckets, responseRows, type StatusClass, type WindowMs } from "./derive-api"
 
 // The API tab's charts: the responses-by-status stack, the latency lines and the sparklines.
 
@@ -52,6 +52,8 @@ export type ChartContext = Readonly<{ theme: ThemeColors; timeZone: string; nowM
 
 const EMPTY_CHART = Chart.init()
 
+const responseRowsOf = perBuckets(responseRows)
+
 /** The stacked 2xx/4xx/5xx request rate, with an optional overlay (deploy markers) over the plot. */
 export const StatusChart = <M>(
 	h: Html.H<M>,
@@ -72,7 +74,7 @@ export const StatusChart = <M>(
 	}>,
 ) => {
 	const built = stackedBreakdown({
-		rows: responseRows(options.buckets, options.bucketSeconds, options.window),
+		rows: responseRowsOf(options.buckets, options.bucketSeconds, options.window),
 		colors: STATUS_COLORS,
 		// Paint order is bottom up: errors sit on the axis where a small band stays visible.
 		order: STACK_ORDER,
@@ -95,23 +97,32 @@ export const StatusChart = <M>(
 }
 
 /** Latency rows on the window's axis; a bucket without requests has no latency, so it is a gap. */
-const latencyRows = (buckets: ReadonlyArray<ApiBucket>, bucketSeconds: number, window: WindowMs) => {
-	const byTime = new Map(
-		Arr.flatMap(buckets, (bucket) => {
-			const ms = parseBucketMs(bucket.bucket)
-			return ms === null ? [] : [[ms, bucket] as const]
-		}),
-	)
-	return Arr.map(bucketAxis(buckets, bucketSeconds, window), (ms) => {
-		const bucket = byTime.get(ms)
-		return {
-			bucket: new Date(ms).toISOString(),
-			p50LatencyMs: bucket?.p50DurationMs ?? null,
-			p95LatencyMs: bucket?.p95DurationMs ?? null,
-			p99LatencyMs: bucket?.p99DurationMs ?? null,
-		}
-	})
-}
+const latencyRowsOf = perBuckets(
+	(buckets: ReadonlyArray<ApiBucket>, bucketSeconds: number, window: WindowMs) => {
+		const byTime = new Map(
+			Arr.flatMap(buckets, (bucket) => {
+				const ms = parseBucketMs(bucket.bucket)
+				return ms === null ? [] : [[ms, bucket] as const]
+			}),
+		)
+		return Arr.map(bucketAxis(buckets, bucketSeconds, window), (ms) => {
+			const bucket = byTime.get(ms)
+			return {
+				bucket: new Date(ms).toISOString(),
+				p50LatencyMs: bucket?.p50DurationMs ?? null,
+				p95LatencyMs: bucket?.p95DurationMs ?? null,
+				p99LatencyMs: bucket?.p99DurationMs ?? null,
+			}
+		})
+	},
+)
+
+const latencySpec = specCache(
+	(
+		rows: ReturnType<typeof latencyRowsOf>,
+		rest: Omit<Parameters<typeof ChartSpec.FixedMetric>[0], "rows">,
+	) => ChartSpec.FixedMetric({ ...rest, rows }),
+)
 
 /** One endpoint's p50/p95/p99 over the window, on the service page's latency chart. */
 export const LatencyChart = <M>(
@@ -133,9 +144,8 @@ export const LatencyChart = <M>(
 		chartId: options.chartId,
 		ariaLabel: "Latency percentiles",
 		className: options.className,
-		spec: ChartSpec.FixedMetric({
+		spec: latencySpec(latencyRowsOf(options.buckets, options.bucketSeconds, options.window), {
 			chart: "Latency",
-			rows: latencyRows(options.buckets, options.bucketSeconds, options.window),
 			colors: {
 				border: resolveColor(options.context.theme, "--border"),
 				background: resolveColor(options.context.theme, "--background"),
