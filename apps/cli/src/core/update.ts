@@ -51,8 +51,24 @@ const ReleasesResponse = Schema.Array(
 		tag_name: Schema.String,
 		draft: Schema.optionalKey(Schema.Boolean),
 		prerelease: Schema.optionalKey(Schema.Boolean),
+		assets: Schema.optionalKey(
+			Schema.Array(Schema.Struct({ name: Schema.String, state: Schema.optionalKey(Schema.String) })),
+		),
 	}),
 )
+type Release = (typeof ReleasesResponse.Type)[number]
+
+// Each platform uploads its own bundle, so a release can be published without one
+// (a build that never got a runner). Skip it until this platform's bundle and checksum land.
+const hasBundleFor = (release: Release, target: string | null): boolean => {
+	if (target === null || release.assets === undefined) return true
+	const uploaded = Arr.map(
+		Arr.filter(release.assets, (asset) => asset.state === undefined || asset.state === "uploaded"),
+		(asset) => asset.name,
+	)
+	const bundle = `maple-${release.tag_name}-${target}.tar.gz`
+	return Arr.contains(uploaded, bundle) && Arr.contains(uploaded, `${bundle}.sha256`)
+}
 
 /** Drop a leading "v" so release tags ("v0.6.0") compare against MAPLE_VERSION
  *  ("0.6.0", already stripped in version.ts). */
@@ -144,11 +160,18 @@ const fetchReleasesPage = (page: number) =>
 		)
 	})
 
-const findCliRelease = (page: number): Effect.Effect<string, UpdateError, HttpClient.HttpClient> =>
+const findCliRelease = (
+	page: number,
+	target: string | null,
+): Effect.Effect<string, UpdateError, HttpClient.HttpClient> =>
 	Effect.flatMap(fetchReleasesPage(page), (releases) => {
 		const latest = Arr.findFirst(
 			releases,
-			(r) => r.draft !== true && r.prerelease !== true && CLI_RELEASE_TAG.test(r.tag_name),
+			(r) =>
+				r.draft !== true &&
+				r.prerelease !== true &&
+				CLI_RELEASE_TAG.test(r.tag_name) &&
+				hasBundleFor(r, target),
 		)
 		if (Option.isSome(latest)) return Effect.succeed(latest.value.tag_name)
 		if (releases.length < RELEASES_PER_PAGE || page >= MAX_RELEASE_PAGES) {
@@ -156,12 +179,12 @@ const findCliRelease = (page: number): Effect.Effect<string, UpdateError, HttpCl
 				new UpdateError({ message: "could not check for updates: no published release found" }),
 			)
 		}
-		return findCliRelease(page + 1)
+		return findCliRelease(page + 1, target)
 	})
 
 /** Fetch the newest CLI release tag from the GitHub API (keeps the leading "v" for URL building). */
 export const fetchLatestTag = (timeoutMs = 5000): Effect.Effect<string, UpdateError, HttpClient.HttpClient> =>
-	findCliRelease(1).pipe(
+	findCliRelease(1, targetTripleFor(process.platform, process.arch)).pipe(
 		Effect.timeoutOrElse({
 			duration: Duration.millis(timeoutMs),
 			orElse: () =>

@@ -1,6 +1,6 @@
 import { deepStrictEqual, ok, rejects, strictEqual } from "node:assert"
 import { gzipSync } from "node:zlib"
-import { Effect, Result, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
 import { describe, it } from "vitest"
 import { EventingControlStoreError, OutboxEventRejected } from "@maple/local-server/eventing/control-store"
 import { normalizeOtlpLogs } from "@maple/local-server/eventing/otlp"
@@ -9,6 +9,7 @@ import {
 	ProjectionActivationConflict,
 	SourceOccurrenceCollision,
 } from "@maple/local-server/eventing/runtime"
+import { ChdbQueryError } from "@maple/local-server/chdb"
 import { InsertBatcher } from "@maple/local-server/insert-batcher"
 import { __testables } from "@maple/local-server/serve"
 import { run, serveCheckpointWith, serveWith, stubEventing } from "./eventing-test-support"
@@ -427,6 +428,67 @@ describe("Local eventing ingest seam", () => {
 		)
 		strictEqual(result.response.status, 500)
 		strictEqual(markedReady, false)
+	})
+
+	it("names the failed insert on the span without the chDB message", async () => {
+		const spans: Array<Tracer.NativeSpan> = []
+		const tracer = Tracer.make({
+			span(options) {
+				const span = new Tracer.NativeSpan(options)
+				spans.push(span)
+				return span
+			},
+		})
+		const request = new Request("http://127.0.0.1/v1/logs", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				resourceLogs: [{ scopeLogs: [{ logRecords: [{ body: { stringValue: "one" } }] }] }],
+			}),
+		})
+		const result = await serveWith(
+			stubEventing({
+				evaluateOtlp: () =>
+					Effect.succeed({
+						events: [],
+						recoveredEventIds: [],
+						failures: [],
+						typeMismatchFields: [],
+						eventSourceFingerprints: new Map(),
+					}),
+				persistFailures: () => Effect.void,
+			}),
+			__testables
+				.ingest(
+					new InsertBatcher({
+						exec: () => {
+							throw new ChdbQueryError({
+								message: "Code: 241. DB::Exception: Memory limit exceeded near 'secret-row'",
+							})
+						},
+					}),
+					{
+						isRetired: () => false,
+						filterBatch: (_datasource: string, ndjson: string) => ({
+							ndjson,
+							accepted: 1,
+							rejected: 0,
+						}),
+					} as never,
+					"logs",
+					request,
+				)
+				.pipe(Effect.withSpan("POST /v1/logs", { kind: "server" }), Effect.withTracer(tracer)),
+		)
+		strictEqual(result.response.status, 500)
+		const span = Arr.findFirst(spans, (candidate) => candidate.name === "POST /v1/logs")
+		ok(Option.isSome(span))
+		deepStrictEqual(Rec.fromEntries(span.value.attributes), {
+			"maple.ingest.failure_stage": "insert",
+			"maple.ingest.failure_datasource": "logs",
+			"maple.ingest.failure_tag": "@maple/cli/ChdbQueryError",
+			"db.response.status_code": "241",
+		})
 	})
 
 	it("promotes recovered staged IDs only after the retry reaches the warehouse commit point", async () => {
