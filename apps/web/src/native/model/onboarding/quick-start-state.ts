@@ -8,7 +8,9 @@ import {
 	type StackAnswers as StackPicks,
 } from "./onboarding-stack"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
+import type { BrandId } from "@maple/domain/brand"
 import { Effect, Option, Schema, SchemaGetter, Array as Arr, Record as Rec } from "effect"
+import { BRAND } from "../../../platform/brand"
 
 // The quick start wizard's progress in localStorage `maple-onboarding-v6-<orgId>`, with normalisation
 // of older saves (their role and intent steps are gone; the answers still feed the setup checklist).
@@ -16,9 +18,21 @@ import { Effect, Option, Schema, SchemaGetter, Array as Arr, Record as Rec } fro
 // The user sees their data arrive before they are asked to bring in tools and teammates.
 export const STEP_IDS = ["plan", "stack", "connect", "live", "team"] as const
 
-export type StepId = (typeof STEP_IDS)[number]
+/** Safesight's wizard: the plan, then the sources to connect. */
+export const SAFESIGHT_STEP_IDS = ["plan", "sources"] as const
 
-export const StepIdSchema = Schema.Literals(STEP_IDS)
+export const StepIdSchema = Schema.Literals([...STEP_IDS, "sources"])
+
+export type StepId = typeof StepIdSchema.Type
+
+/** The steps a brand's wizard walks through, in order. */
+export const stepsOf = (brand: BrandId): ReadonlyArray<StepId> =>
+	brand === "safesight" ? SAFESIGHT_STEP_IDS : STEP_IDS
+
+/** This build's steps. */
+export const BUILD_STEPS = stepsOf(BRAND.id)
+
+const lastOf = (steps: ReadonlyArray<StepId>): StepId => steps[steps.length - 1] ?? "team"
 
 const IntentSchema = Schema.Literals(ONBOARDING_INTENT_IDS)
 
@@ -176,42 +190,53 @@ export const writeQuickStartState = (key: string, state: QuickStartState): Effec
  * The step on screen: the saved one, else the first incomplete one. An org that already holds a
  * plan skips the plan step, wherever the save left off.
  */
-export const resolveQuickStartStep = (state: QuickStartState, hasPlan: boolean): StepId => {
-	const steps = Arr.filter(STEP_IDS, (step) => !(hasPlan && step === "plan"))
+export const resolveQuickStartStep = (
+	state: QuickStartState,
+	hasPlan: boolean,
+	allSteps: ReadonlyArray<StepId> = BUILD_STEPS,
+): StepId => {
+	const steps = Arr.filter(allSteps, (step) => !(hasPlan && step === "plan"))
 	return Option.getOrElse(
 		Option.orElse(
 			Arr.findFirst(steps, (step) => step === state.activeStep),
 			() => Arr.findFirst(steps, (step) => state.completedSteps[step] !== true),
 		),
-		(): StepId => "team",
+		(): StepId => lastOf(allSteps),
 	)
 }
 
 /** `completeStep(id)`: mark it done and, if it is the current step, move on to the next. */
-export const completeStep = (state: QuickStartState, id: StepId, hasPlan: boolean): QuickStartState => {
-	const index = STEP_IDS.indexOf(id)
-	const next = STEP_IDS[index + 1]
+export const completeStep = (
+	state: QuickStartState,
+	id: StepId,
+	hasPlan: boolean,
+	steps: ReadonlyArray<StepId> = BUILD_STEPS,
+): QuickStartState => {
+	const next = steps[steps.indexOf(id) + 1]
 	return {
 		...state,
 		completedSteps: { ...state.completedSteps, [id]: true },
 		activeStep:
-			resolveQuickStartStep(state, hasPlan) === id && next !== undefined ? next : state.activeStep,
+			resolveQuickStartStep(state, hasPlan, steps) === id && next !== undefined
+				? next
+				: state.activeStep,
 	}
 }
 
 /** Onboarding is over once its last step is done. */
-export const isQuickStartFinished = (state: QuickStartState): boolean =>
-	state.completedSteps[STEP_IDS[STEP_IDS.length - 1] ?? "team"] === true
+export const isQuickStartFinished = (
+	state: QuickStartState,
+	steps: ReadonlyArray<StepId> = BUILD_STEPS,
+): boolean => state.completedSteps[lastOf(steps)] === true
 
 /** A finished save with no plan behind it: back to the plan step, and no longer finished. */
-export const reopenedForPlan = (state: QuickStartState): QuickStartState => ({
+export const reopenedForPlan = (
+	state: QuickStartState,
+	steps: ReadonlyArray<StepId> = BUILD_STEPS,
+): QuickStartState => ({
 	...state,
 	activeStep: "plan",
-	completedSteps: {
-		...state.completedSteps,
-		plan: false,
-		[STEP_IDS[STEP_IDS.length - 1] ?? "team"]: false,
-	},
+	completedSteps: { ...state.completedSteps, plan: false, [lastOf(steps)]: false },
 })
 
 /** New stack picks, and what the setup checklist derives from them (its intents and first snippet). */

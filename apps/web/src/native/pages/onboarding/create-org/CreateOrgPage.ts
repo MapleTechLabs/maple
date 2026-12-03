@@ -5,6 +5,7 @@
  * their email), picks its region, or joins an organization that already invited them. The root draws
  * it outside the shell.
  */
+import type { BrandId } from "@maple/domain/brand"
 import { BRAND } from "../../../../platform/brand"
 import { Component } from "@effect/ui"
 import { Html } from "@effect/ui/html"
@@ -53,14 +54,47 @@ export type CreateOrgProps = typeof CreateOrgProps.Type
 
 type H = Html.H<CreateOrgMessage>
 
-const NAV: ReadonlyArray<readonly [IconName, string]> = [
-	["HouseIcon", "Overview"],
-	["NetworkNodesIcon", "Services"],
-	["PulseIcon", "Traces"],
-	["FileIcon", "Logs"],
-	["ChartLineIcon", "Metrics"],
-	["BellIcon", "Alerts"],
-]
+/** What each product's org opens on: the preview's sidebar, its empty page and the pitch above the form. */
+const WORKSPACE = {
+	maple: {
+		pitch: "Your traces, logs, dashboards and alerts live in one organization.",
+		nav: [
+			["HouseIcon", "Overview"],
+			["NetworkNodesIcon", "Services"],
+			["PulseIcon", "Traces"],
+			["FileIcon", "Logs"],
+			["ChartLineIcon", "Metrics"],
+			["BellIcon", "Alerts"],
+		],
+		emptyIcon: "FrameworkOpenTelemetryIcon",
+		emptyTitle: "Waiting for your first span",
+		emptyBody: "Connect a service and it shows up here.",
+	},
+	safesight: {
+		pitch: "Findings from your code, dependencies and cloud live in one organization.",
+		nav: [
+			["ShieldIcon", "All findings"],
+			["CodeIcon", "Code"],
+			["CubeIcon", "Dependencies"],
+			["CloudNodesIcon", "Cloud"],
+			["ShieldCheckIcon", "Compliance"],
+		],
+		emptyIcon: "GithubIcon",
+		emptyTitle: "No findings yet",
+		emptyBody: "Connect a repository and its first scan starts.",
+	},
+} as const satisfies Record<
+	BrandId,
+	Readonly<{
+		pitch: string
+		nav: ReadonlyArray<readonly [IconName, string]>
+		emptyIcon: IconName
+		emptyTitle: string
+		emptyBody: string
+	}>
+>
+
+const SHOWN = WORKSPACE[BRAND.id]
 
 const PreviewSidebar = (h: H, model: CreateOrgModel, showRegions: boolean) =>
 	VStack(h, {
@@ -83,7 +117,7 @@ const PreviewSidebar = (h: H, model: CreateOrgModel, showRegions: boolean) =>
 			showRegions && RegionFlag(h, model.region, "h-2.5 w-[15px]"),
 		),
 		VStack(h, { gap: "0.5" }).children(
-			Arr.map(NAV, ([iconName, label], index) =>
+			Arr.map(SHOWN.nav, ([iconName, label], index) =>
 				h.div
 					.class(
 						cn(
@@ -116,13 +150,9 @@ const WorkspacePreview = (h: H, model: CreateOrgModel, showRegions: boolean) =>
 							grow: true,
 							className: "rounded-md border border-dashed border-input",
 						}).children(
-							Typography(h, { tone: "muted" }).children(
-								Icon(h, "FrameworkOpenTelemetryIcon", { size: 28 }),
-							),
-							PreviewLabel(h).children("Waiting for your first span"),
-							Typography(h, { size: "xs", tone: "muted" }).children(
-								"Connect a service and it shows up here.",
-							),
+							Typography(h, { tone: "muted" }).children(Icon(h, SHOWN.emptyIcon, { size: 28 })),
+							PreviewLabel(h).children(SHOWN.emptyTitle),
+							Typography(h, { size: "xs", tone: "muted" }).children(SHOWN.emptyBody),
 						),
 					),
 				),
@@ -150,9 +180,7 @@ export const CreateOrgView = (
 								`Welcome to ${BRAND.name}`,
 							),
 							Heading(h, { level: 1, variant: "display" }).children("Give your team a home"),
-							OnboardingLede(h).children(
-								"Your traces, logs, dashboards and alerts live in one organization.",
-							),
+							OnboardingLede(h).children(SHOWN.pitch),
 						),
 						Form(h, model, memberships, showRegions),
 					),

@@ -41,7 +41,7 @@ const InvitedList = (h: H, invited: ReadonlyArray<string>) =>
 		),
 	)
 
-type Tool = Readonly<{ icon: IconName; name: string; line: string; action: string; href: string }>
+export type Tool = Readonly<{ icon: IconName; name: string; line: string; action: string; href: string }>
 
 /** Where Maple shows up besides the dashboard; each opens its own setup page in a new tab. */
 const TOOLS: ReadonlyArray<Tool> = [
@@ -73,7 +73,8 @@ const TOOLS: ReadonlyArray<Tool> = [
 			]),
 ]
 
-const ToolRow = (h: H, tool: Tool) =>
+/** A tool or source row: its mark, what it adds, and a button that opens its setup in a new tab. */
+export const ToolRow = (h: H, tool: Tool) =>
 	HStack(h, { align: "center", wrap: true, as: "li", className: "gap-x-3.5 gap-y-3 px-4 py-4" }).children(
 		HStack(h, {
 			align: "center",

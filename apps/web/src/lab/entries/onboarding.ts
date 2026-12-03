@@ -7,7 +7,12 @@ import {
 	quickStartFixturePage,
 } from "../../native/pages/onboarding/quick-start/fixtures"
 import type { QuickStartProps } from "../../native/pages/onboarding/quick-start/model"
-import { DEFAULT_QUICK_START_STATE, STEP_IDS, type StepId } from "../../page/onboarding/quick-start-state"
+import {
+	DEFAULT_QUICK_START_STATE,
+	SAFESIGHT_STEP_IDS,
+	STEP_IDS,
+	type StepId,
+} from "../../native/model/onboarding/quick-start-state"
 import { labMount, nativeLab } from "../native-lab"
 import { LabAgentState } from "../onboarding-agent-fixture"
 import { fixtureNativeContext } from "../../native/context"
@@ -16,9 +21,10 @@ import { fixtureNativeContext } from "../../native/context"
 // checkout, the region save and invites are simulated and nothing is saved. `?step=stack` opens a
 // later step (`org` is the create-org screen, `region` the region step). `&agent=waiting|progress|
 // completed|expired|unclaimed|control` seeds the connect step's agent run; `&data=arriving` has
-// traces, logs and Cloudflare arrive. Reload the page to start over.
+// traces, logs and Cloudflare arrive. `?step=sources` is Safesight's last step (a Safesight build). Reload
+// the page to start over.
 
-const LAB_STEPS = ["org", "region", ...STEP_IDS] as const
+const LAB_STEPS = ["org", "region", ...STEP_IDS, "sources"] as const
 const Step = Schema.Literals(LAB_STEPS)
 type LabStep = typeof Step.Type
 
@@ -36,12 +42,13 @@ const PROPS: QuickStartProps = {
 
 /** The steps before `step` done, with a sample stack picked past the stack step. */
 const stateAt = (step: StepId) => {
-	const index = STEP_IDS.indexOf(step)
+	const order: ReadonlyArray<StepId> = step === "sources" ? SAFESIGHT_STEP_IDS : STEP_IDS
+	const index = order.indexOf(step)
 	return {
 		...DEFAULT_QUICK_START_STATE,
 		activeStep: step,
 		completedSteps: Rec.fromEntries(
-			Arr.map(Arr.take(STEP_IDS, index), (done): readonly [string, boolean] => [done, true]),
+			Arr.map(Arr.take(order, index), (done): readonly [string, boolean] => [done, true]),
 		),
 		stack:
 			index > STEP_IDS.indexOf("stack")

@@ -14,6 +14,7 @@ import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"
 import type { ConnectData } from "./model"
 import { RegionStep } from "./RegionStep"
+import { SourcesStep } from "./SourcesStep"
 import { MotionStep, type ScreenStep, Shell } from "./Shell"
 import { StackPreview, StackStep } from "./StackStep"
 
@@ -93,5 +94,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 			)
 		case "team":
 			return shell(inputs.teamPreview, inputs.teamStep)
+		case "sources":
+			return shell(null, SourcesStep(h, inputs.hasPlan ? null : "plan"))
 	}
 }

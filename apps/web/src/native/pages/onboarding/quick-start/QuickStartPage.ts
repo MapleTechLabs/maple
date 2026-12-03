@@ -26,6 +26,7 @@ import type { ConnectKeys } from "./ConnectStep"
 import { TeamPreview, TeamStep } from "./TeamStep"
 import { type StackPlatform, toggled } from "../../../model/onboarding/onboarding-stack"
 import {
+	BUILD_STEPS,
 	completeStep,
 	isQuickStartFinished,
 	type QuickStartState,
@@ -106,8 +107,15 @@ const presentCount = (model: QuickStartModel): number =>
 		(presence) => presence.status === "present",
 	).length
 
+/** Where the last step leaves for: the requested page, or Safesight's home, the Security hub. */
 const finishOf = (redirectUrl: string | undefined) =>
-	Navigate.make({ url: redirectUrl ?? "/", isReplace: true })
+	Navigate.make({
+		url:
+			(redirectUrl === undefined || redirectUrl === "/") && BUILD_STEPS.includes("sources")
+				? hrefOf(AppRoute.Security())
+				: (redirectUrl ?? "/"),
+		isReplace: true,
+	})
 
 /** This page's URL without the checkout marker. */
 const clearCheckoutUrlOf = (redirectUrl: string | undefined) =>
