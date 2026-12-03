@@ -30,7 +30,9 @@ import {
 	ServicesListMessage as Msg,
 } from "./list-messages"
 import { overviewInput, ServicesListPageNoDeps, type ServicesListModel } from "./ServicesListPage"
-import { tableLinkClick } from "./list-derive"
+import { overlayTriggerId, rowIdOf, tableLinkClick } from "./list-derive"
+import { Tooltip } from "@maple/views/kit/Tooltip"
+import * as TooltipState from "@maple/views/ui/tooltip.helpers"
 
 type Search = typeof ServicesSearch.Type
 
@@ -559,6 +561,27 @@ describe("services list sparkline hover", () => {
 					s.given(modelWith(hovered("thr-/production/payments--production")))
 					s.keepPending("presence").keepPending("baseline").expectMount(MountServicesTable())
 					expect(tableText(s)).toMatch(shown(7, 2))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("opening a row's tooltip marks that row's trigger open, though nothing else about the row changed", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn([serviceRow("unknown_service:node"), serviceRow("checkout")])
+					const trigger = Locator.attr(
+						"id",
+						overlayTriggerId("unnamed", rowIdOf(serviceRow("unknown_service:node"))),
+					)
+					s.expect(trigger).toHaveAttribute("data-popup-open", false)
+					s.givenChild(Tooltip, "services-unnamed-tooltip", {
+						...TooltipState.init("services-unnamed-tooltip", { side: "bottom" }),
+						isOpen: true,
+						isShowing: true,
+						triggerId: overlayTriggerId("unnamed", rowIdOf(serviceRow("unknown_service:node"))),
+					})
+					s.expect(trigger).toHaveAttribute("data-popup-open", "")
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -265,6 +265,7 @@ type RowEntry = Readonly<{
 	groupPath: string
 	isFocused: boolean
 	hover: string
+	overlay: string
 	node: RowNode
 }>
 
@@ -323,7 +324,14 @@ const memoRows = (
 		return [built.desktop, built.mobile]
 	}
 	const base = baseOf(memo, ctx)
-	const desktop = DesktopTable(h, ctx, memo.forwarding, services, mode, memoRowView(memo, base))
+	const desktop = DesktopTable(
+		h,
+		ctx,
+		memo.forwarding,
+		services,
+		mode,
+		memoRowView(memo, base, openTriggersOf(overlayKey)),
+	)
 	const knownMobile = memo.mobile
 	const mobile =
 		knownMobile !== null &&
@@ -358,17 +366,38 @@ type RowView = (
 	isFocused: boolean,
 ) => RowNode
 
+/** The open overlays' trigger ids, read back from `overlayKeyOf`'s key. */
+const openTriggersOf = (overlayKey: string): ReadonlyArray<string> =>
+	Arr.flatMap(Str.split(overlayKey, "|"), (part) =>
+		Str.startsWith("open:")(part) ? [Str.slice(5)(part)] : [],
+	)
+
+/** The row's own slice of the overlays: which of its triggers are open, so a trigger's open state is redrawn. */
+const rowOverlayOf = (openTriggers: ReadonlyArray<string>, service: ServiceRow): string => {
+	const rowId = rowIdOf(service)
+	const tooltips = Arr.map(["rollout", "sampling", "unnamed"] as const, (kind) =>
+		overlayTriggerId(kind, rowId),
+	)
+	const commitPrefix = `${overlayTriggerId("commit", rowId)}-`
+	return Arr.join(
+		Arr.filter(openTriggers, (id) => tooltips.includes(id) || Str.startsWith(commitPrefix)(id)),
+		",",
+	)
+}
+
 /**
- * `ServiceRowView` through the memo: a row whose service, place, focus and own hover are as last
- * drawn, under the same context, is reused. The baselines map is derived from the context, so it is covered.
+ * `ServiceRowView` through the memo: a row whose service, place, focus, own hover and own open
+ * overlays are as last drawn, under the same context, is reused. The baselines map is derived from
+ * the context, so it is covered.
  */
-const memoRowView = (memo: RowsMemo, base: TableContext): RowView => {
+const memoRowView = (memo: RowsMemo, base: TableContext, openTriggers: ReadonlyArray<string>): RowView => {
 	const previous = memo.rows
 	const next = new Map<string, RowEntry>()
 	memo.rows = next
 	return (h, ctx, overlays, service, subtitle, baselines, groupPath, isFocused) => {
 		const key = rowKeyOf(groupPath, service)
 		const hover = rowHoverOf(ctx, key)
+		const overlay = rowOverlayOf(openTriggers, service)
 		const known = previous.get(key)
 		const node =
 			known !== undefined &&
@@ -377,10 +406,11 @@ const memoRowView = (memo: RowsMemo, base: TableContext): RowView => {
 			known.subtitle === subtitle &&
 			known.groupPath === groupPath &&
 			known.isFocused === isFocused &&
-			known.hover === hover
+			known.hover === hover &&
+			known.overlay === overlay
 				? known.node
 				: ServiceRowView(h, ctx, overlays, service, subtitle, baselines, groupPath, isFocused)
-		next.set(key, { base, service, subtitle, groupPath, isFocused, hover, node })
+		next.set(key, { base, service, subtitle, groupPath, isFocused, hover, overlay, node })
 		return node
 	}
 }
