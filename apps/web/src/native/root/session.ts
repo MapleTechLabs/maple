@@ -278,6 +278,10 @@ const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 			)
 		: Option.none()
 
+/** Where this app sends a signed-in shell route it does not serve; never the sign-in, onboarding or plan pages. */
+const appRedirectOf = (model: RootModel): Option.Option<Redirect> =>
+	model.session._tag === "SignedIn" && rendersShell(model.route) ? APP.redirect(model.route) : Option.none()
+
 /** The redirect due for the route and session, if any (the Foldkit root's `followRedirects`). */
 export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 	if (model.session._tag === "Resolving" || isLabMode()) return Option.none()
@@ -285,17 +289,18 @@ export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 	return model.session._tag === "SignedOut"
 		? base
 		: base.pipe(
-				Option.orElse(() => APP.redirect(model.route)),
+				Option.orElse(() => appRedirectOf(model)),
 				Option.orElse(() => Option.flatMap(planGateOf(model), (gate) => gate.redirect)),
 				Option.orElse(() => flagRedirectOf(model)),
 				Option.orElse(() => roleRedirectOf(model)),
 			)
 }
 
-/** A flag-, role- or plan-gated route is on its way elsewhere: no page mounts. */
+/** A flag-, role-, plan- or app-gated route is on its way elsewhere: no page mounts. */
 export const isRouteHeldBack = (model: RootModel): boolean =>
 	!isLabMode() &&
 	(Option.exists(planGateOf(model), (gate) => gate.isSplash || Option.isSome(gate.redirect)) ||
+		Option.isSome(appRedirectOf(model)) ||
 		Option.isSome(flagRedirectOf(model)) ||
 		Option.isSome(roleRedirectOf(model)))
 
@@ -306,6 +311,7 @@ export const isRouteHeldBack = (model: RootModel): boolean =>
 export const isHeldBySplash = (model: RootModel): boolean =>
 	!isLabMode() &&
 	Option.exists(planGateOf(model), (gate) => gate.isSplash && Option.isNone(gate.redirect)) &&
+	Option.isNone(appRedirectOf(model)) &&
 	Option.isNone(flagRedirectOf(model)) &&
 	Option.isNone(roleRedirectOf(model))
 

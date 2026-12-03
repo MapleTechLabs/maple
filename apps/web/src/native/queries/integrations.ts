@@ -4,7 +4,7 @@
  * The integrations hub's reads as queries keyed by org: one per provider status (the reads the
  * Foldkit hub keeps in `Statuses`), the clock, the billing customer and the `dataSources` flag.
  */
-import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
+import { organizationFlagsOf } from "@/platform/clerk"
 import {
 	BillingCustomer,
 	CloudflareIntegrationStatus,
@@ -270,9 +270,7 @@ export class ReadDataSourcesFlag extends Query.Service<ReadDataSourcesFlag>()("m
 	staleTime: "5 minutes",
 }) {
 	static readonly layer = this.toLayer(() =>
-		Effect.sync(
-			() => organizationFeatureFlagsFrom(window.Clerk?.organization?.publicMetadata).dataSources,
-		),
+		Effect.sync(() => organizationFlagsOf(window.Clerk?.organization?.publicMetadata).dataSources),
 	)
 }
 

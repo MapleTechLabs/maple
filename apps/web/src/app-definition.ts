@@ -13,7 +13,7 @@ export interface DashboardApp {
 	readonly name: string
 	/** The sidebar's groups, which the command palette lists too. */
 	readonly nav: (flags: NavFlags, audience: NavAudience) => ReadonlyArray<NavGroup>
-	/** A signed-in route this app sends elsewhere, checked after the shared redirects. */
+	/** A signed-in shell route this app sends elsewhere, after the shared redirects; never onboarding. */
 	readonly redirect: (route: AppRoute) => Option.Option<Redirect>
 	/** Rollout features on for every org in this app, whatever the org's own flags say. */
 	readonly enabledFeatures: Partial<OrganizationFeatureFlags>

@@ -17,8 +17,13 @@ redirects away from the routes it does not serve.
 
 - `name` ends every tab title.
 - `nav` builds the sidebar; the command palette lists the same pages.
-- `redirect` sends a signed-in route elsewhere, after the shared redirects (sign-in, org, plan).
+- `redirect` sends a signed-in shell route elsewhere, after the shared redirects. It never sees
+  the sign-in, onboarding or plan pages, so it cannot fight the plan gate; no page mounts on a
+  route it is sending away.
 - `enabledFeatures` turns rollout features on for every org.
+
+Keep the app's own module to plain data and leaf imports (routes, icons, `effect`): the shell and
+`platform/clerk.ts` import it while they load, so importing them back from it is a cycle.
 
 The root, shell and palette import `@/app` by that name, so another app's Vite config replaces it:
 
