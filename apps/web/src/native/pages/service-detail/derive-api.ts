@@ -86,6 +86,24 @@ export const bucketAxis = (
 	return Array.from({ length: count }, (_, index) => first + index * step)
 }
 
+/**
+ * `build` kept per buckets array and window: a page re-render (a chart hover) hands the chart the
+ * same rows, so its spec and encoding are reused instead of rebuilt.
+ */
+export const perBuckets = <A>(
+	build: (buckets: ReadonlyArray<ApiBucket>, bucketSeconds: number, window: WindowMs) => A,
+) => {
+	const cache = new WeakMap<ReadonlyArray<ApiBucket>, Readonly<{ key: string; value: A }>>()
+	return (buckets: ReadonlyArray<ApiBucket>, bucketSeconds: number, window: WindowMs): A => {
+		const key = `${bucketSeconds}|${window.startMs}|${window.endMs}`
+		const known = cache.get(buckets)
+		if (known?.key === key) return known.value
+		const value = build(buckets, bucketSeconds, window)
+		cache.set(buckets, { key, value })
+		return value
+	}
+}
+
 /** `value` of each bucket on the axis, summed per slot, 0 where the read had none. */
 export const onAxis = (
 	axis: ReadonlyArray<number>,

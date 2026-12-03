@@ -31,16 +31,48 @@ export const formatLastSeen = (iso: string, timeZone: string, nowMs: number): st
 	if (ms > nowMs) return "now"
 	if (nowMs - ms < WEEK_MS) return formatRelativeShortFrom(ms, nowMs)
 	const sameYear = zonedDateParts(ms, timeZone).year === zonedDateParts(nowMs, timeZone).year
-	return new Date(ms).toLocaleDateString("en-US", {
+	return dateFormat(timeZone, sameYear).format(ms)
+}
+
+// Building a formatter costs far more than using one, and every row past a week prints a date.
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+
+const dateFormat = (timeZone: string, sameYear: boolean): Intl.DateTimeFormat => {
+	const id = `${sameYear ? "short" : "year"}\u0000${timeZone}`
+	const known = dateFormats.get(id)
+	if (known !== undefined) return known
+	const format = new Intl.DateTimeFormat("en-US", {
 		timeZone,
 		month: "short",
 		day: "numeric",
 		year: sameYear ? undefined : "numeric",
 	})
+	dateFormats.set(id, format)
+	return format
 }
+
+// Signals are kept across renders (`signalsFrom`), so each row's trend is densified once per window.
+const sparks = new WeakMap<
+	ErrorSignal,
+	Readonly<{ window: SparkWindow; spark: ReturnType<typeof buildSpark> }>
+>()
 
 /** The dense trend, whether it surges, and the spark's accessible name. */
 export const sparkOf = (signal: ErrorSignal, window: SparkWindow) => {
+	const known = sparks.get(signal)
+	if (
+		known !== undefined &&
+		known.window.startMs === window.startMs &&
+		known.window.endMs === window.endMs &&
+		known.window.bucketMs === window.bucketMs
+	)
+		return known.spark
+	const spark = buildSpark(signal, window)
+	sparks.set(signal, { window, spark })
+	return spark
+}
+
+const buildSpark = (signal: ErrorSignal, window: SparkWindow) => {
 	const dense = densifySpark(signal.spark, window)
 	const surge = surgeRatio(dense)
 	const isSurging = surge !== null && surge >= SURGE_THRESHOLD

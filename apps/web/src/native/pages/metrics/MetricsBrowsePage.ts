@@ -9,12 +9,12 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { type PresenceState, presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
-import { SearchInput } from "@maple/views/kit/SearchInput"
+import { DebouncedSearchInput } from "@maple/views/kit/DebouncedSearchInput"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { HStack } from "@maple/views/kit/Stack"
 import { METRIC_TYPE_COLORS } from "@maple/views/ui/metric-type.helpers"
-import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
+import { Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { browseViewsExplorer } from "./saved-views"
@@ -55,7 +55,6 @@ import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
 	type BrowseView,
 	CompleteMetricsReloadSpin,
-	DebounceMetricsSearch,
 	MetricsBrowseMessage,
 	RefreshMetrics,
 } from "./browse-messages"
@@ -93,9 +92,8 @@ const TYPE_ENTRIES: ReadonlyArray<SelectEntry> = Arr.map(TYPE_ITEMS, (item) => (
 }))
 
 const MetricsBrowseModel = Schema.Struct({
-	/** The toolbar search: what is typed, and the debounce run that may still commit it. */
-	searchInput: Schema.String,
-	searchGeneration: Schema.Number,
+	/** The search box's key: bumped when an outside change (Back, a saved view) replaces its draft. */
+	searchReset: Schema.Number,
 	/** The trimmed query this input last committed, to tell its own echo from an outside change. */
 	lastSentQuery: Schema.String,
 	/** The URL's search as last read: a new one starts the grid and table over. */
@@ -313,6 +311,20 @@ const loadFailed = (h: H, failure: LoadFailure) =>
 	})
 
 /** The metric's page under this page's own time params, with its type. */
+// Each table row prints its link on every render; one map per search object.
+const metricHrefs = new WeakMap<Search, Map<string, string>>()
+
+const cachedMetricHref = (search: Search, metricName: string, metricType: string): string => {
+	const hrefs = metricHrefs.get(search) ?? new Map<string, string>()
+	metricHrefs.set(search, hrefs)
+	const key = `${metricName}\u0000${metricType}`
+	const known = hrefs.get(key)
+	if (known !== undefined) return known
+	const href = metricHref(search, metricName, metricType)
+	hrefs.set(key, href)
+	return href
+}
+
 const metricHref = (search: Search, metricName: string, metricType: string) =>
 	hrefOf(
 		AppRoute.Metric({
@@ -375,7 +387,8 @@ const TableArea = (h: H, state: BodyState) =>
 						focusedIndex: state.model.focusedIndex,
 						nowMs: state.nowMs,
 						timeZone: state.timeZone,
-						hrefOf: (metric) => metricHref(state.search, metric.metricName, metric.metricType),
+						hrefOf: (metric) =>
+							cachedMetricHref(state.search, metric.metricName, metric.metricType),
 						onLoadMore: MetricsBrowseMessage.ClickedLoadMoreTable(),
 					}),
 	})
@@ -386,15 +399,18 @@ const tableRows = (search: Search, model: Model, queries: Queries): ReadonlyArra
 		? Arr.take(queries.table.value, model.tableLimit)
 		: []
 
+// The box keeps each keystroke to itself: the page (and its up to 1000 table rows) re-renders per search.
 const toolbarSearch = (h: H, model: Model) =>
-	SearchInput(h, {
-		id: "metrics-search",
-		size: "sm",
-		className: "w-full max-w-sm",
-		placeholder: "Search metrics…",
-		value: model.searchInput,
-		onInput: (value) => MetricsBrowseMessage.ChangedSearchInput({ value }),
-		onClear: MetricsBrowseMessage.ClickedClearSearch(),
+	DebouncedSearchInput(h, {
+		key: `metrics-search-${model.searchReset}`,
+		props: {
+			id: "metrics-search",
+			value: model.lastSentQuery,
+			size: "sm",
+			className: "w-full max-w-sm",
+			placeholder: "Search metrics…",
+		},
+		onEmit: { ChangedSearch: ({ value }) => MetricsBrowseMessage.ChangedSearch({ value }) },
 	})
 
 const TypeSelect = (h: H, search: Search, queries: Queries) =>
@@ -453,8 +469,7 @@ const navigateTo = (search: Search, isReplace = true) => Navigate.make({ url: se
 export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 	init: ($) =>
 		$.set({
-			searchInput: $.props.search.q ?? "",
-			searchGeneration: 0,
+			searchReset: 0,
 			lastSentQuery: $.props.search.q ?? "",
 			routeHref: searchHref($.props.search),
 			visiblePages: 1,
@@ -464,25 +479,10 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 			isReloading: false,
 		}),
 	update: {
-		ChangedSearchInput: ($, { value }) => {
-			const searchGeneration = $.model.searchGeneration + 1
-			return $.evolve({ searchInput: value, searchGeneration }).run(
-				DebounceMetricsSearch.make({ generation: searchGeneration }),
-			)
-		},
-		ClickedClearSearch: ($) => {
-			const searchGeneration = $.model.searchGeneration + 1
-			return $.evolve({ searchInput: "", searchGeneration }).run(
-				DebounceMetricsSearch.make({ generation: searchGeneration }),
-			)
-		},
-		CompletedSearchDebounce: ($, { generation }) => {
-			if (generation !== $.model.searchGeneration) return $.model
-			const trimmed = Str.trim($.model.searchInput)
-			return $.evolve({ lastSentQuery: trimmed }).run(
-				navigateTo({ ...$.props.search, q: trimmed === "" ? undefined : trimmed }),
-			)
-		},
+		ChangedSearch: ($, { value }) =>
+			$.evolve({ lastSentQuery: value }).run(
+				navigateTo({ ...$.props.search, q: value === "" ? undefined : value }),
+			),
 		// A new query, type, view or window starts the grid and table over; the search box resyncs
 		// on an outside change, never on its own echo.
 		ReadRoute: ($, { href, q }) => {
@@ -495,7 +495,7 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 			}
 			return q === $.model.lastSentQuery
 				? $.evolve(reset)
-				: $.evolve({ ...reset, searchInput: q, lastSentQuery: q })
+				: $.evolve({ ...reset, lastSentQuery: q, searchReset: $.model.searchReset + 1 })
 		},
 		PickedType: ($, { value }) =>
 			$.run(navigateTo({ ...$.props.search, type: toQueryBuilderMetricType(value) ?? undefined })),
@@ -560,11 +560,9 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 		// A picked view replaces the search box's draft, and a debounce still pending from the old
 		// draft must not put it back over the view's query.
 		OpenedSavedView: ($, { url, q }) =>
-			$.evolve({
-				searchInput: q,
-				lastSentQuery: q,
-				searchGeneration: $.model.searchGeneration + 1,
-			}).run(Navigate.make({ url, isReplace: false })),
+			$.evolve({ lastSentQuery: q, searchReset: $.model.searchReset + 1 }).run(
+				Navigate.make({ url, isReplace: false }),
+			),
 		RequestedToast: ($, { type, title, description }) =>
 			$.run(ShowToast.make({ type, title, description })),
 		// The Foldkit page dropped a range wider than allowed without a toast.

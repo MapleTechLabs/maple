@@ -539,6 +539,30 @@ describe("services list sparkline hover", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("moving the hover to another row puts the first row's own value back", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn(
+						[
+							serviceRow("checkout", "production", "", { throughput: 7 }),
+							serviceRow("payments", "production", "", { throughput: 9 }),
+						],
+						{ sparklines: { checkout: series, payments: series }, model: hovered(`thr-${SLOT}`) },
+					)
+					// Rows in order, each cell's shown throughput right after its error-rate digit strip.
+					const shown = (checkout: number, payments: number) =>
+						new RegExp(
+							`checkout.*%${formatThroughput(checkout, "/s")}.*payments.*%${formatThroughput(payments, "/s")}`,
+						)
+					expect(tableText(s)).toMatch(shown(2, 9))
+					s.given(modelWith(hovered("thr-/production/payments--production")))
+					s.keepPending("presence").keepPending("baseline").expectMount(MountServicesTable())
+					expect(tableText(s)).toMatch(shown(7, 2))
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a service's only row shows the hovered point's throughput, error rate and time", () =>
 		expect(
 			run(

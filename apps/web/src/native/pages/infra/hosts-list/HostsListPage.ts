@@ -138,9 +138,49 @@ const trailingOf = (hosts: ReadonlyArray<HostRow>, filtered: ReadonlyArray<HostR
 			? countLabel(hosts.length, hosts.length, "host")
 			: `${formatNumber(filtered.length)} of ${formatNumber(hosts.length)} hosts`
 
+type Shown = Readonly<{
+	hosts: ReadonlyArray<HostRow>
+	scope: HostScope | undefined
+	q: string
+	referenceTime: string
+	sort: SortState
+	filtered: ReadonlyArray<HostRow>
+	sorted: ReadonlyArray<HostRow>
+}>
+
+// A render that keeps the rows, search, scope and sort (a reload's busy state) skips the filter and sort.
+let lastShown: Shown | null = null
+
+const shownOf = (state: ListState, hosts: ReadonlyArray<HostRow>): Shown => {
+	const scope = state.search.scope
+	const q = state.search.q ?? ""
+	const known = lastShown
+	if (
+		known !== null &&
+		known.hosts === hosts &&
+		known.scope === scope &&
+		known.q === q &&
+		known.referenceTime === state.referenceTime &&
+		known.sort === state.model.sort
+	)
+		return known
+	const filtered = filterHosts(hosts, scope, q, state.referenceTime)
+	const sorted = sortRowsBy(filtered, state.model.sort, HOST_SORT_ACCESSORS)
+	lastShown = {
+		hosts,
+		scope,
+		q,
+		referenceTime: state.referenceTime,
+		sort: state.model.sort,
+		filtered,
+		sorted,
+	}
+	return lastShown
+}
+
 const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiting: boolean) => {
 	const scope = state.search.scope
-	const filtered = filterHosts(hosts, scope, state.search.q ?? "", state.referenceTime)
+	const { filtered, sorted } = shownOf(state, hosts)
 	return h.div
 		.attrs({
 			class: cn("space-y-4", refreshingClass(isWaiting)),
@@ -172,7 +212,7 @@ const HostList = (h: H, state: ListState, hosts: ReadonlyArray<HostRow>, isWaiti
 						onClear: HostsListMessage.ClickedClearSearch(),
 						clearLabel: "Clear",
 					})
-				: HostsTable(h, sortRowsBy(filtered, state.model.sort, HOST_SORT_ACCESSORS), {
+				: HostsTable(h, sorted, {
 						nowMs: state.nowMs,
 						timeZone: state.timeZone,
 						isWaiting,

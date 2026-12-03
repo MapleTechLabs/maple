@@ -2,7 +2,7 @@ import { CLOUDFLARE_BREAKDOWN_OTHER_KEY } from "@maple/domain/cloud-platform"
 import { BREAKDOWN_OTHER_LABEL } from "../lib/cloudflare-constants"
 import { OTHER_COLOR } from "@maple/ui/lib/colors"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
-import type { ChartSpec } from "./chart-spec"
+import { type ChartSpec, specCache } from "./chart-spec"
 import { type LongRow, transformRows } from "./infra-metric-series"
 import { resolveColor, type ThemeColors } from "./theme-colors"
 import { Array as Arr, Order, Record as Rec, String as Str } from "effect"
@@ -73,7 +73,7 @@ export type StackedBreakdown = Readonly<{
 	isEmpty: boolean
 }>
 
-export const stackedBreakdown = (options: StackedBreakdownOptions): StackedBreakdown => {
+const buildBreakdown = (options: StackedBreakdownOptions): StackedBreakdown => {
 	const bounded = options.order.length > 0 ? options.rows : foldTail(options.rows)
 	const transformed = transformRows(bounded)
 	const rank = new Map(Arr.map(options.order, (name, index) => [name, index]))
@@ -124,4 +124,15 @@ export const stackedBreakdown = (options: StackedBreakdownOptions): StackedBreak
 			...(options.marginTop === undefined ? undefined : { marginTop: options.marginTop }),
 		},
 	}
+}
+
+const cachedBreakdown = specCache(
+	(rows: StackedBreakdownOptions["rows"], rest: Omit<StackedBreakdownOptions, "rows">) =>
+		buildBreakdown({ ...rest, rows }),
+)
+
+/** The chart over `options`; a re-render over the same rows array (a hover) gets the same spec back. */
+export const stackedBreakdown = (options: StackedBreakdownOptions): StackedBreakdown => {
+	const { rows, ...rest } = options
+	return cachedBreakdown(rows, rest)
 }

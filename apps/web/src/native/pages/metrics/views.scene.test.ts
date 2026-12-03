@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Views control on `/metrics`, as the Foldkit `metrics/saved-views.scene.test.ts` drove it.
 import { Component, type View } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlScene } from "@effect/ui/html/testing"
 import { Scene } from "@effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
@@ -11,7 +11,7 @@ import { savedView } from "../../model/kit/saved-views/test-views"
 import type { MetricsSearch } from "../../../route/search"
 import { Navigate, ShowToast } from "../../app-requests"
 import { SavedViewsEvents, SavedViewsNoDeps, SavedViewsProps } from "../../kit/SavedViews"
-import { DebounceMetricsSearch, MetricsBrowseMessage } from "./browse-messages"
+import { DebouncedSearchInput, DebouncedSearchInputProps } from "@maple/views/kit/DebouncedSearchInput"
 import { METRICS_NOW, METRICS_WINDOW, metricsBrowseFixtureProps } from "./fixtures"
 import { MetricsBrowsePageNoDeps } from "./MetricsBrowsePage"
 
@@ -27,8 +27,6 @@ export const P99_BY_ROUTE = savedView("metrics", "0b", "Latency by route", {
 	search: { agg: "max", groupBy: "http.route", timePreset: "6h" },
 	metricName: DURATION,
 })
-
-const SEARCH = HtmlLocator.placeholder("Search metrics…")
 
 /** `/metrics` on `search`, its window in and its other reads left out. */
 const browsing = (search: typeof MetricsSearch.Type) =>
@@ -50,6 +48,15 @@ const browsing = (search: typeof MetricsSearch.Type) =>
 export const viewsPropsOf = (s: { readonly view: View.Node<unknown, unknown> }): SavedViewsProps => {
 	const child = Scene.children(s.view, SavedViewsNoDeps)[0]
 	return Schema.decodeUnknownSync(SavedViewsProps)(child?.props)
+}
+
+/** The search box the page draws: its key and the search it starts from. */
+const searchBoxOf = (s: { readonly view: View.Node<unknown, unknown> }) => {
+	const child = Scene.children(s.view, DebouncedSearchInput)[0]
+	return {
+		key: child?.key,
+		value: Schema.decodeUnknownSync(DebouncedSearchInputProps)(child?.props).value,
+	}
 }
 
 /** What the control would save, and whether `view` is the page's: its URL is the page's. */
@@ -137,7 +144,7 @@ describe("metrics saved views on /metrics", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("opening a view drops the search box's unsent draft, even when the view's query is the current one", () =>
+	it("opening a view starts a new search box on the view's query, even when it is the current one", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
@@ -145,16 +152,13 @@ describe("metrics saved views on /metrics", () => {
 						search: { q: "http", type: "histogram" },
 					})
 					const s = yield* browsing({ q: "http" })
-					s.type(SEARCH, "grpc").keepPending(DebounceMetricsSearch)
+					const before = searchBoxOf(s)
 					s.childEmit(SavedViewsNoDeps, opened(viewsPropsOf(s), HTTP_HISTOGRAMS))
-					s.expect(SEARCH).toHaveValue("http")
+					const after = searchBoxOf(s)
+					// A new key is a new box: an unsent draft and its pending report go with the old one.
+					expect(after.key).not.toBe(before.key)
+					expect(after.value).toBe("http")
 					s.resolve(Navigate, Component.noop)
-					// The debounce "grpc" started fires after the view opened: it must not replace the view's query.
-					s.resolve(
-						DebounceMetricsSearch,
-						MetricsBrowseMessage.CompletedSearchDebounce({ generation: 1 }),
-					)
-					expect(navigations(s)).toEqual([])
 				}),
 			),
 		).resolves.toBeUndefined())

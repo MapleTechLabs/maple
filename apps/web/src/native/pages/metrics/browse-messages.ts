@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/metrics`' messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "@effect/ui"
-import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
+import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { ToastType } from "@maple/views/ui/toast.helpers"
 import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
@@ -12,9 +12,8 @@ export const BrowseView = Schema.Literals(["grid", "table"])
 export type BrowseView = typeof BrowseView.Type
 
 export const MetricsBrowseMessage = UiSchema.TaggedEnum({
-	ChangedSearchInput: { value: Schema.String },
-	CompletedSearchDebounce: { generation: Schema.Number },
-	ClickedClearSearch: {},
+	/** The search box's draft, trimmed, once typing paused. */
+	ChangedSearch: { value: Schema.String },
 	/** The URL's search now: a new query or window starts the grid and table over. */
 	ReadRoute: { href: Schema.String, q: Schema.String },
 	PickedType: { value: Schema.String },
@@ -39,17 +38,6 @@ export const MetricsBrowseMessage = UiSchema.TaggedEnum({
 	RequestedToast: { type: ToastType, title: Schema.String, description: Schema.String },
 })
 export type MetricsBrowseMessage = typeof MetricsBrowseMessage.Type
-
-/** The toolbar search's debounce. */
-export const DebounceMetricsSearch = Command.make(
-	"metrics/DebounceSearch",
-	{ args: { generation: Schema.Number } },
-	({ generation }) =>
-		Effect.as(
-			Effect.sleep(SEARCH_DEBOUNCE),
-			MetricsBrowseMessage.CompletedSearchDebounce({ generation }),
-		),
-)
 
 /** How long Reload shows its spinner. */
 export const CompleteMetricsReloadSpin = Command.make(

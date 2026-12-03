@@ -260,14 +260,22 @@ export type TableOptions<M> = Readonly<{
 	onLoadMore: M
 }>
 
-const MetricTableRow = <M>(h: Html.H<M>, options: TableOptions<M>, metric: MetricRow, isFocused: boolean) => {
+// Built through `h.lazy` on plain values: a focus move redraws two rows, not the up to 1000 on screen.
+const MetricTableRow = <M>(
+	h: Html.H<M>,
+	metric: MetricRow,
+	href: string,
+	isFocused: boolean,
+	nowMs: number,
+	timeZone: string,
+) => {
 	const row = TableRow(h, "hover:bg-surface-sunken active:bg-surface-sunken").attrs(
 		rowFocusAttributes(isFocused),
 	)
 	return (isFocused ? row.ref(MetricsFocusedRow) : row).children(
 		TableCell(h).children(
 			VStack(h, { gap: "0.5", shrink: true }).children(
-				RowLink(h, { href: options.hrefOf(metric), className: "block min-w-0" }).children(
+				RowLink(h, { href, className: "block min-w-0" }).children(
 					TruncatedText(h, {
 						text: metric.metricName,
 						mono: true,
@@ -291,7 +299,7 @@ const MetricTableRow = <M>(h: Html.H<M>, options: TableOptions<M>, metric: Metri
 		),
 		TableCell(h, `${MD_CELL} font-mono text-xs`).children(formatNumber(metric.dataPointCount)),
 		TableCell(h, `${MD_CELL} text-xs text-muted-foreground`).children(
-			RelativeTime(h, { value: metric.lastSeen, nowMs: options.nowMs, timeZone: options.timeZone }),
+			RelativeTime(h, { value: metric.lastSeen, nowMs, timeZone }),
 		),
 	)
 }
@@ -321,7 +329,14 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 						),
 						TableBody(h).children(
 							Arr.map(metrics, (metric, index) =>
-								MetricTableRow(h, options, metric, options.focusedIndex === index),
+								h.lazy(
+									MetricTableRow<M>,
+									metric,
+									options.hrefOf(metric),
+									options.focusedIndex === index,
+									options.nowMs,
+									options.timeZone,
+								),
 							),
 						),
 					),

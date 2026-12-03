@@ -201,11 +201,11 @@ const rowsByDay = (
 	events: ReadonlyArray<AuditTrailEntry>,
 	expanded: ReadonlyArray<string>,
 	clock: Clock,
-): ReadonlyArray<View.Content<Msg>> =>
-	Arr.flatMap(events, (event, index) => {
-		const day = dayKey(event.occurredAt, clock.timeZone)
-		const previous = events[index - 1]
-		const isNewDay = previous === undefined || dayKey(previous.occurredAt, clock.timeZone) !== day
+): ReadonlyArray<View.Content<Msg>> => {
+	const days = Arr.map(events, (event) => dayKey(event.occurredAt, clock.timeZone))
+	return Arr.flatMap(events, (event, index) => {
+		const day = days[index] ?? ""
+		const isNewDay = index === 0 || days[index - 1] !== day
 		return [
 			...(isNewDay
 				? [
@@ -217,6 +217,7 @@ const rowsByDay = (
 			...eventRows(h, event, Arr.contains(expanded, event.id), clock),
 		]
 	})
+}
 
 export const EventsTable = (
 	h: H,

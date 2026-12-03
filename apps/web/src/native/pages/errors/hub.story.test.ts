@@ -180,7 +180,7 @@ describe("errors hub", () => {
 					.keepPending("spark")
 				s.send(HubMessage.ClickedLoadMore({ cursor: "cursor_2" })).keepPending("pages")
 				s.send(HubMessage.ToggledRow({ id: FIRST ?? "" })).send(
-					HubMessage.HoveredRow({ id: FIRST ?? "" }),
+					HubMessage.PressedListKey({ key: "j", isShift: false }),
 				)
 				expect(s.model.cursors).toEqual(["cursor_2"])
 				s.props(hubFixtureProps(HUB_ORG, { service: "payment-svc" }))
@@ -286,17 +286,6 @@ describe("errors hub", () => {
 		expect(html).toContain(">3 comments<")
 		expect(html).toContain(">2 open pull requests<")
 	})
-
-	it("hovering moves the focus mark between rows", () =>
-		run(
-			Effect.gen(function* () {
-				const s = withRows(yield* entered(), [hubIssue(0), hubIssue(1)])
-				s.send(HubMessage.HoveredRow({ id: SECOND ?? "" }))
-				expect(s.model.focusedId).toBe(SECOND)
-				s.send(HubMessage.HoveredRow({ id: FIRST ?? "" }))
-				expect(s.model.focusedId).toBe(FIRST)
-			}),
-		))
 
 	it("the focused row, and only it, carries the focus mark", async () => {
 		const html = await htmlOf(rowsAnswers([hubIssue(0), hubIssue(1)]), {

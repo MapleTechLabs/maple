@@ -46,7 +46,7 @@ import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 import { rowFocusAttributes } from "@maple/views/kit/RowFocus"
 import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
-import { Array as Arr, Effect, Option, Queue, Stream, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Queue, Stream, String as Str, Struct } from "effect"
 import { HEALTH_TONE } from "../../model/kit/service-health-rollup"
 import { isResolvableSha } from "../../model/kit/commit-card"
 import { AppRoute, hrefOf } from "../../../route"
@@ -243,6 +243,44 @@ type RowsMemo = {
 		desktop: DesktopNode
 		mobile: MobileNode
 	}> | null
+	/** The last context up to its hover and focus: rows built under it are still right for it. */
+	base: TableContext | null
+	/** Desktop rows by key, each with what it was drawn from; a sparkline hover redraws one row. */
+	rows: ReadonlyMap<string, RowEntry>
+	mobile: Readonly<{
+		base: TableContext
+		focusedIndex: number | null
+		services: ReadonlyArray<ServiceRow>
+		mode: "namespace" | "environment"
+		overlayKey: string
+		node: MobileNode
+	}> | null
+}
+
+type RowNode = ReturnType<typeof ServiceRowView>
+type RowEntry = Readonly<{
+	base: TableContext
+	service: ServiceRow
+	subtitle: string
+	groupPath: string
+	isFocused: boolean
+	hover: string
+	node: RowNode
+}>
+
+/** What a row reads from the context besides its own hover: every field but the hover and focus. */
+const baseOf = (memo: RowsMemo, ctx: TableContext): TableContext => {
+	const base = memo.base
+	if (
+		base !== null &&
+		Arr.every(
+			Struct.keys(ctx),
+			(key) => key === "hoveredSparkline" || key === "focusedIndex" || base[key] === ctx[key],
+		)
+	)
+		return base
+	memo.base = ctx
+	return ctx
 }
 const rowsMemos = new Map<string, RowsMemo>()
 
@@ -257,6 +295,9 @@ const rowsMemoOf = (h: H): RowsMemo => {
 			commit: (rowId, sha, builder) => memo.current.commit(rowId, sha, builder),
 		},
 		built: null,
+		base: null,
+		rows: new Map(),
+		mobile: null,
 	}
 	rowsMemos.set(id, memo)
 	return memo
@@ -281,10 +322,67 @@ const memoRows = (
 	) {
 		return [built.desktop, built.mobile]
 	}
-	const desktop = DesktopTable(h, ctx, memo.forwarding, services, mode)
-	const mobile = MobileList(h, ctx, memo.forwarding, services, mode)
+	const base = baseOf(memo, ctx)
+	const desktop = DesktopTable(h, ctx, memo.forwarding, services, mode, memoRowView(memo, base))
+	const knownMobile = memo.mobile
+	const mobile =
+		knownMobile !== null &&
+		knownMobile.base === base &&
+		knownMobile.focusedIndex === ctx.focusedIndex &&
+		knownMobile.services === services &&
+		knownMobile.mode === mode &&
+		knownMobile.overlayKey === overlayKey
+			? knownMobile.node
+			: MobileList(h, ctx, memo.forwarding, services, mode)
+	memo.mobile = { base, focusedIndex: ctx.focusedIndex, services, mode, overlayKey, node: mobile }
 	memo.built = { ctx, services, mode, overlayKey, desktop, mobile }
 	return [desktop, mobile]
+}
+
+/** The row's own slice of the hover: which of its two sparklines is hovered, and at which point. */
+const rowHoverOf = (ctx: TableContext, rowKey: string): string => {
+	const hovered = ctx.hoveredSparkline
+	return hovered !== null && (hovered.slotId === `err-${rowKey}` || hovered.slotId === `thr-${rowKey}`)
+		? `${hovered.slotId}@${hovered.index}`
+		: ""
+}
+
+type RowView = (
+	h: H,
+	ctx: TableContext,
+	overlays: Overlays,
+	service: ServiceRow,
+	subtitle: string,
+	baselines: ReturnType<typeof baselineMapOf> | undefined,
+	groupPath: string,
+	isFocused: boolean,
+) => RowNode
+
+/**
+ * `ServiceRowView` through the memo: a row whose service, place, focus and own hover are as last
+ * drawn, under the same context, is reused. The baselines map is derived from the context, so it is covered.
+ */
+const memoRowView = (memo: RowsMemo, base: TableContext): RowView => {
+	const previous = memo.rows
+	const next = new Map<string, RowEntry>()
+	memo.rows = next
+	return (h, ctx, overlays, service, subtitle, baselines, groupPath, isFocused) => {
+		const key = rowKeyOf(groupPath, service)
+		const hover = rowHoverOf(ctx, key)
+		const known = previous.get(key)
+		const node =
+			known !== undefined &&
+			known.base === base &&
+			known.service === service &&
+			known.subtitle === subtitle &&
+			known.groupPath === groupPath &&
+			known.isFocused === isFocused &&
+			known.hover === hover
+				? known.node
+				: ServiceRowView(h, ctx, overlays, service, subtitle, baselines, groupPath, isFocused)
+		next.set(key, { base, service, subtitle, groupPath, isFocused, hover, node })
+		return node
+	}
 }
 
 const overlayKeyOf = (parts: ReadonlyArray<Readonly<{ isOpen: boolean; triggerId: string }>>): string =>
@@ -612,6 +710,9 @@ const DeployCell = (h: H, ctx: TableContext, service: ServiceRow, overlays: Over
 	)
 }
 
+const rowKeyOf = (groupPath: string, service: ServiceRow): string =>
+	`${groupPath}/${service.serviceName}-${service.serviceNamespace}-${service.environment}`
+
 const ServiceRowView = (
 	h: H,
 	ctx: TableContext,
@@ -632,7 +733,7 @@ const ServiceRowView = (
 		baselines?.get(baselineKey(service.serviceName, service.serviceNamespace, service.environment)),
 	)
 	// Rows are keyed inside their namespace and environment groups, so a regrouped row remounts.
-	const rowKey = `${groupPath}/${service.serviceName}-${service.serviceNamespace}-${service.environment}`
+	const rowKey = rowKeyOf(groupPath, service)
 	const open = Msg.ClickedServiceRow({ serviceName: service.serviceName, environment: service.environment })
 	const throughputText = formatThroughput(service.throughput, "/s")
 	// A hovered point replaces a cell's value (and shows its time) only where the series is the row's own.
@@ -826,6 +927,7 @@ const DesktopTable = (
 	overlays: Overlays,
 	services: ReadonlyArray<ServiceRow>,
 	mode: "namespace" | "environment",
+	rowView: RowView = ServiceRowView,
 ) => {
 	const baselines = ctx.baselines === undefined ? undefined : baselineMapOf(ctx.baselines)
 	const subtitleFor = (service: ServiceRow) => (mode === "namespace" ? "" : service.serviceNamespace)
@@ -863,7 +965,7 @@ const DesktopTable = (
 							mode === "namespace" ? "pl-4" : undefined,
 						),
 						...Arr.map(rows, (service) =>
-							ServiceRowView(
+							rowView(
 								h,
 								ctx,
 								overlays,

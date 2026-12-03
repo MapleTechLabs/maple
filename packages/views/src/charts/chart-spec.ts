@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Schema } from "effect"
+import { Array as Arr, Record as Rec, Schema } from "effect"
 import { UiSchema } from "@effect/ui"
 import { ChartEventMarker, MarkerColors } from "./event-marker-spec"
 
@@ -483,10 +483,39 @@ const encodeUncached = Schema.encodeSync(ChartSpecJson)
 const encodedCache = new WeakMap<ChartSpec, string>()
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
+/** An array this long is a spec's rows: keyed by identity, never put into a cache key. */
+const ROWS_LENGTH = 16
+/** Encodings per rows array, by the JSON of the spec's other fields; a few variants each. */
+const encodedByRows = new WeakMap<ReadonlyArray<unknown>, Map<string, string>>()
+const VARIANTS_PER_ROWS = 8
+
+/**
+ * A spec rebuilt each render over the same rows (a page re-rendered for a hover) encodes the
+ * same: its rows array is the key, so only its small other fields are read. Rows are never edited in place.
+ */
+const encodeByRows = (spec: ChartSpec): string => {
+	const fields: Readonly<Record<string, unknown>> = spec
+	const large = Arr.flatMap(Rec.toEntries(fields), ([field, value]) =>
+		Arr.isArray(value) && value.length >= ROWS_LENGTH ? [{ field, rows: value }] : [],
+	)
+	const only = large.length === 1 ? large[0] : undefined
+	if (only === undefined) return encodeUncached(spec)
+	const { field, rows } = only
+	const key = encodeJson({ ...spec, [field]: null })
+	const variants = encodedByRows.get(rows) ?? new Map<string, string>()
+	const known = variants.get(key)
+	if (known !== undefined) return known
+	const encoded = encodeUncached(spec)
+	if (variants.size >= VARIANTS_PER_ROWS) variants.clear()
+	variants.set(key, encoded)
+	encodedByRows.set(rows, variants)
+	return encoded
+}
+
 export const encodeChartSpec = (spec: ChartSpec): string => {
 	const cached = encodedCache.get(spec)
 	if (cached !== undefined) return cached
-	const encoded = encodeUncached(spec)
+	const encoded = encodeByRows(spec)
 	encodedCache.set(spec, encoded)
 	return encoded
 }
@@ -495,7 +524,7 @@ export const encodeChartSpec = (spec: ChartSpec): string => {
  * A spec builder that keeps the last spec per rows array, with the JSON of its other fields: a chart
  * re-rendered over the same rows (a hover) gets the same spec back, and so the same encoding.
  */
-export const specCache = <Rows extends ReadonlyArray<unknown>, Rest extends object, S extends ChartSpec>(
+export const specCache = <Rows extends ReadonlyArray<unknown>, Rest extends object, S extends object>(
 	build: (data: Rows, rest: Rest) => S,
 ): ((data: Rows, rest: Rest) => S) => {
 	const cache = new WeakMap<Rows, Readonly<{ rest: string; spec: S }>>()

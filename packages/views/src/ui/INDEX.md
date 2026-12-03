@@ -46,6 +46,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/kit/CopyButton.ts` `CopyIndicator`, `CopyButtonView`, `CopyButtonProps`, `CopyButtonModel`, `CopyButtonMessage`, `CopyButtonEvents`, `WriteClipboard`, `WaitCopyStatus`, `CopyButton`: The copy button (Effect UI), drawn as `../ui/copy-button` draws it.
 - `packages/views/src/kit/CopyableField.ts` `CopyableField`: `CopyableField` (Effect UI): a read-only value with a copy button, optionally masked, as `../ui/copyable-field`.
 - `packages/views/src/kit/Crossfade.ts` `Crossfade`: `Crossfade` (Effect UI): a few states stacked in one grid cell, the shown one faded in and the rest out, as `../ui/crossfade` draws it.
+- `packages/views/src/kit/DebouncedSearchInput.ts` `DebouncedSearchInputProps`, `DebouncedSearchInputMessage`, `DebouncedSearchInputEvents`, `WaitSearchDebounce`, `DebouncedSearchInput`: `DebouncedSearchInput` (Effect UI): a `SearchInput` that owns what is typed and reports it, trimmed, once typing pauses.
 - `packages/views/src/kit/Delta.ts` `Delta`: `Delta` (Effect UI): the change against a previous window, an arrow and a percent, as `../ui/delta`.
 - `packages/views/src/kit/DetailRail.ts` `DetailRailGroup`, `DetailRailRow`, `DetailRailStats`, `DetailRailField`, `DetailRailMetaRow`: The detail page's right rail (Effect UI).
 - `packages/views/src/kit/Dialog.ts` `DialogProps`, `DialogMessage`, `DialogEvents`, `MountDialog`, `Dialog`: Base UI `Dialog` / `AlertDialog` (Effect UI), as `../ui/dialog`.

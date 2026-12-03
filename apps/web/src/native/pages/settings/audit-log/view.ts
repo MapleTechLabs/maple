@@ -289,10 +289,10 @@ const WithDayHeadings = (
 	const { nowMs, timeZone } = ctx.props
 	const clock = { nowMs, timeZone }
 	const atMs = (entry: V2AuditLogEntry) => DateTime.toEpochMillis(DateTime.makeUnsafe(entry.occurred_at))
+	const days = Arr.map(entries, (entry) => dayKey(atMs(entry), timeZone))
 	return Arr.flatMap(entries, (entry, index): ReadonlyArray<Content> => {
-		const day = dayKey(atMs(entry), timeZone)
-		const previous = index === 0 ? undefined : entries[index - 1]
-		const isNewDay = previous === undefined || dayKey(atMs(previous), timeZone) !== day
+		const day = days[index] ?? ""
+		const isNewDay = index === 0 || days[index - 1] !== day
 		return [
 			...(isNewDay
 				? [

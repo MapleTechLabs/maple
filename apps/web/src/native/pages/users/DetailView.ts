@@ -810,11 +810,12 @@ const activityBody = <M>(h: Html.H<M>, items: ReadonlyArray<ActivityItem>, clock
 		items,
 		Order.flip(Order.mapInput(Order.Number, (item: ActivityItem) => item.atMs)),
 	)
-	const days = Arr.groupBy(sorted, (item) => dayKey(item.atMs, clock.timeZone))
-	const order = Arr.dedupe(Arr.map(sorted, (item) => dayKey(item.atMs, clock.timeZone)))
+	const keyed = Arr.map(sorted, (item) => ({ item, key: dayKey(item.atMs, clock.timeZone) }))
+	const days = Arr.groupBy(keyed, (entry) => entry.key)
+	const order = Arr.dedupe(Arr.map(keyed, (entry) => entry.key))
 	return VStack(h, { gap: "4" }).children(
 		Arr.map(order, (key) => {
-			const dayItems = days[key] ?? []
+			const dayItems = Arr.map(days[key] ?? [], (entry) => entry.item)
 			const first = dayItems[0]
 			return VStack(h, { as: "section" }).children(
 				Eyebrow(h, { className: "px-2.5 pb-1" }, [

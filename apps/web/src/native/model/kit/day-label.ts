@@ -5,18 +5,32 @@ import { Array as Arr, Option } from "effect"
 /** The page's resolved clock: now, and the zone days are counted in. */
 export type DayClock = Readonly<{ nowMs: number; timeZone: string }>
 
-const timeFormat = (timeZone: string, options: Intl.DateTimeFormatOptions) =>
-	new Intl.DateTimeFormat("en-GB", { timeZone, ...options })
+type FormatName = "key" | "number" | "label"
+
+const FORMAT_OPTIONS = {
+	key: { year: "numeric", month: "2-digit", day: "2-digit" },
+	number: { year: "numeric", month: "numeric", day: "numeric" },
+	label: { weekday: "short", day: "numeric", month: "short" },
+} satisfies Record<FormatName, Intl.DateTimeFormatOptions>
+
+// A formatter costs far more to build than to use, and lists call these once or twice per row.
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+const timeFormat = (timeZone: string, name: FormatName): Intl.DateTimeFormat => {
+	const id = `${name}\u0000${timeZone}`
+	const known = formatters.get(id)
+	if (known !== undefined) return known
+	const format = new Intl.DateTimeFormat("en-GB", { timeZone, ...FORMAT_OPTIONS[name] })
+	formatters.set(id, format)
+	return format
+}
 
 /** The local calendar day of `atMs` as a sortable key: two instants share it when they share a day. */
-export const dayKey = (atMs: number, timeZone: string): string =>
-	timeFormat(timeZone, { year: "numeric", month: "2-digit", day: "2-digit" }).format(atMs)
+export const dayKey = (atMs: number, timeZone: string): string => timeFormat(timeZone, "key").format(atMs)
 
 /** The local calendar day as a day count, so "yesterday" is one less even across a DST change. */
 const dayNumber = (atMs: number, timeZone: string): number => {
-	const parts = timeFormat(timeZone, { year: "numeric", month: "numeric", day: "numeric" }).formatToParts(
-		atMs,
-	)
+	const parts = timeFormat(timeZone, "number").formatToParts(atMs)
 	const part = (type: Intl.DateTimeFormatPartTypes): number =>
 		Number(
 			Option.getOrElse(
@@ -36,5 +50,5 @@ export const dayLabel = (atMs: number, clock: DayClock): string => {
 	const today = dayNumber(clock.nowMs, clock.timeZone)
 	if (day === today) return "Today"
 	if (day === today - 1) return "Yesterday"
-	return timeFormat(clock.timeZone, { weekday: "short", day: "numeric", month: "short" }).format(atMs)
+	return timeFormat(clock.timeZone, "label").format(atMs)
 }
