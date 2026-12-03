@@ -90,7 +90,7 @@ const followMarkdown = (step: ChatStep): ChatStep => {
 		commands:
 			missing.length === 0
 				? step.commands
-				: [...step.commands, ParseChatMarkdown.make({ texts: missing })],
+				: [...step.commands, ParseChatMarkdown.make({ texts: missing, known: Rec.keys(highlights) })],
 	}
 }
 

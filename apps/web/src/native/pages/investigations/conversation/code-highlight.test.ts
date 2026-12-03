@@ -1,4 +1,4 @@
-import { Effect, Array as Arr, Record as Rec } from "effect"
+import { Effect, Array as Arr, Order, Record as Rec } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { parseMarkdownTexts } from "../../../model/kit/markdown"
@@ -29,18 +29,34 @@ describe("highlight", () => {
 describe("highlightDocuments", () => {
 	beforeAll(() => Effect.runPromise(awaitHighlighter))
 
-	it("colours each code fence of the parsed documents once, and leaves chart fences out", async () => {
+	it("colours each code fence of the parsed documents once, nested ones too, and leaves chart fences out", async () => {
 		const parsed = await Effect.runPromise(
 			parseMarkdownTexts([
-				"```sql\nSELECT 1\n```\n\n```chart\n{}\n```",
-				"- item\n\n  ```sql\n  SELECT 1\n  ```",
+				"```sql\nSELECT 1\n```\n\n```chart\n{}\n```\n\n```sql\nSELECT 1\n```",
+				"- item\n\n  ```py\n  print(1)\n  ```",
 				"plain",
 			]),
 		)
 		const colours = await Effect.runPromise(
 			highlightDocuments(Arr.map(parsed, (entry) => entry.document)),
 		)
-		expect(Rec.keys(colours)).toEqual([highlightKey("sql", "SELECT 1")])
+		expect(Arr.sort(Rec.keys(colours), Order.String)).toEqual(
+			Arr.sort([highlightKey("sql", "SELECT 1"), highlightKey("py", "print(1)")], Order.String),
+		)
 		expect(colours[highlightKey("sql", "SELECT 1")]).toEqual(highlight("sql", "SELECT 1"))
+		expect(colours[highlightKey("py", "print(1)")]).toEqual(highlight("py", "print(1)"))
+	})
+
+	it("skips fences the model already holds colours for", async () => {
+		const parsed = await Effect.runPromise(
+			parseMarkdownTexts(["```sql\nSELECT 1\n```\n\nmore prose\n\n```py\nprint(1)\n```"]),
+		)
+		const colours = await Effect.runPromise(
+			highlightDocuments(
+				Arr.map(parsed, (entry) => entry.document),
+				new Set([highlightKey("sql", "SELECT 1")]),
+			),
+		)
+		expect(Rec.keys(colours)).toEqual([highlightKey("py", "print(1)")])
 	})
 })

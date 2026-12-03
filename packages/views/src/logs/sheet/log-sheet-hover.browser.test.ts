@@ -118,5 +118,10 @@ describe("log sheet hover over a large body", () => {
 			)}`,
 		)
 		expect(mutations).toEqual([])
+		// A rebuilt `code` element mutates its parent, which the observer does not watch.
+		expect(Array.from(document.querySelectorAll("pre code"))).toEqual(codes)
+		Arr.forEach(Array.from(document.querySelectorAll("pre code")), (code, i) =>
+			expect(code).toBe(codes[i]),
+		)
 	})
 })

@@ -41,6 +41,14 @@ describe("chat composer", () => {
 			}),
 		))
 
+	it("while a turn runs Enter keeps the draft and hands nothing up", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(ChatComposer, props({ status: "streaming", canStop: true }))
+				s.type(input, "And the DB?").keydown(input, "Enter").expect(input).toHaveValue("And the DB?")
+			}),
+		))
+
 	it("while a turn runs the button stops it", () =>
 		expectSteps(
 			Effect.gen(function* () {

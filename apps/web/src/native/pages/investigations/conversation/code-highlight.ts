@@ -43,16 +43,21 @@ export const highlight = (language: string, code: string): HighlightedCode => ({
 /**
  * Every fence of the parsed documents, coloured one at a time with a background yield between, so
  * a long thread does not block a frame. None until the highlighter loaded: plain tokens are not kept.
+ * Fences whose key is in `known` are already coloured in the model and are skipped.
  */
 export const highlightDocuments = (
 	documents: ReadonlyArray<Markdown.MarkdownDocument | null>,
+	known: ReadonlySet<string> = new Set(),
 ): Effect.Effect<Record<string, HighlightedCode>> =>
 	Effect.suspend(() =>
 		isHighlighterReady()
 			? Effect.forEach(
 					Arr.dedupeWith(
-						Arr.flatMap(documents, (document) =>
-							document === null ? [] : highlightedFences(document.blocks),
+						Arr.filter(
+							Arr.flatMap(documents, (document) =>
+								document === null ? [] : highlightedFences(document.blocks),
+							),
+							(fence) => !known.has(highlightKey(fence.language, fence.code)),
 						),
 						(
 							a: { readonly language: string; readonly code: string },

@@ -44,8 +44,9 @@ export const ChatComposer = Html.component({
 	init: () => ({ draft: "" }),
 	update: {
 		ChangedDraft: ($, { text }) => $.evolve({ draft: text }),
+		// A running turn refuses the send, so the draft stays until it can go.
 		Submitted: ($) =>
-			$.props.canSend
+			$.props.canSend && ($.props.status === "ready" || $.props.status === "error")
 				? $.evolve({ draft: "" }).emit(ChatComposerEvents.Submitted({ text: $.model.draft }))
 				: $.model,
 		ClickedStop: ($) => $.emit(ChatComposerEvents.Stopped()),

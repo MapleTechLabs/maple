@@ -4,8 +4,8 @@
 import { Command } from "@effect/ui"
 import { ChatApplyRequest } from "@maple/domain/http"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
-import { awaitHighlighter } from "@maple/views/lib/highlight"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
+import { awaitHighlighter, isHighlighterReady } from "@maple/views/lib/highlight"
+import { Array as Arr, Effect, Schedule, Schema, String as Str } from "effect"
 import { parseMarkdownTexts } from "../../../model/kit/markdown"
 import { saveFile } from "../../../model/kit/save-file"
 import { MapleAiClient, MapleSyncHttpClient } from "../../../../platform/api-clients"
@@ -97,17 +97,29 @@ export class AbortChatTurn extends Command.Service<AbortChatTurn>()("chat/AbortT
 	)
 }
 
-/** Also waits for the highlighter and colours the parsed fences here, off the update. */
+/** A failed highlighter chunk load is tried again twice, so one network blip does not leave fences plain. */
+const loadHighlighter = awaitHighlighter.pipe(
+	Effect.repeat({ until: () => isHighlighterReady(), times: 2, schedule: Schedule.spaced("1 second") }),
+)
+
+/**
+ * Also waits for the highlighter and colours the parsed fences here, off the update. `known` are
+ * the fences the model already holds colours for, which are not tokenized again.
+ */
 export const ParseChatMarkdown = Command.make(
 	"ParseChatMarkdown",
-	{ args: { texts: Schema.Array(Schema.String) } },
-	({ texts }) =>
-		Effect.zipWith(parseMarkdownTexts(texts), awaitHighlighter, (parsed) => parsed, {
+	{ args: { texts: Schema.Array(Schema.String), known: Schema.Array(Schema.String) } },
+	({ texts, known }) =>
+		Effect.zipWith(parseMarkdownTexts(texts), loadHighlighter, (parsed) => parsed, {
 			concurrent: true,
 		}).pipe(
 			Effect.flatMap((parsed) =>
-				Effect.map(highlightDocuments(Arr.map(parsed, (entry) => entry.document)), (highlights) =>
-					ChatMessage.CompletedParseMarkdown({ parsed, highlights }),
+				Effect.map(
+					highlightDocuments(
+						Arr.map(parsed, (entry) => entry.document),
+						new Set(known),
+					),
+					(highlights) => ChatMessage.CompletedParseMarkdown({ parsed, highlights }),
 				),
 			),
 		),
