@@ -11,6 +11,7 @@ import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testin
 import { RepoScanSink } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { SandboxSpawnError, SandboxTimeoutError } from "@maple/backend/services/sandbox/contract"
 import { REPO_SANDBOX_IMPLEMENTATION } from "@maple/backend/services/sandbox/repo-mount"
 import {
@@ -158,7 +159,8 @@ const harness = (): Harness => ({
 	trivy: () => Effect.succeed(trivyOutput),
 })
 
-const layerFor = (h: Harness, enabled = true) => {
+/** `enabled`: the rollout flag; `paying`: the org holds a plan carrying the security product. */
+const layerFor = (h: Harness, enabled = true, paying = false) => {
 	const unused = () => Effect.die("not used by the scanner")
 	const sandbox: RepoSandboxServiceApi = {
 		grep: unused,
@@ -184,8 +186,12 @@ const layerFor = (h: Harness, enabled = true) => {
 					resolveRef: () => Effect.succeedSome(Schema.decodeSync(GitCommitSha)(h.head)),
 				}),
 		}),
-		OrganizationFeatureFlagsService.fixed(
-			enabled ? ENABLED_ORGANIZATION_FEATURE_FLAGS : DISABLED_ORGANIZATION_FEATURE_FLAGS,
+		SecurityProductAccess.withPlans(() => paying).pipe(
+			Layer.provide(
+				OrganizationFeatureFlagsService.fixed(
+					enabled ? ENABLED_ORGANIZATION_FEATURE_FLAGS : DISABLED_ORGANIZATION_FEATURE_FLAGS,
+				),
+			),
 		),
 		Layer.succeed(VcsSyncQueue, {
 			send: (job, options) =>
@@ -337,6 +343,16 @@ describe("RepoScanner", () => {
 			yield* scanner.scan(installation, repository, "push")
 			assert.strictEqual(h.calls[5]?.script, GITLEAKS_SCRIPT)
 		}).pipe(Effect.provide(layerFor(h)))
+	})
+
+	it.effect("scans for an org outside the rollout that pays for the security product", () => {
+		const h = harness()
+		return Effect.gen(function* () {
+			const scanner = yield* RepoScanner
+			const outcome = yield* scanner.scan(installation, repository, "push")
+			assert.strictEqual(outcome._tag, "Scanned")
+			assert.isAbove(h.calls.length, 0)
+		}).pipe(Effect.provide(layerFor(h, false, true)))
 	})
 
 	it.effect("does nothing for an org outside the rollout", () => {
