@@ -132,6 +132,13 @@ describe("appUrlsEnv", () => {
 		)
 	})
 
+	it("passes a configured product list through as a plain value, and omits it when unset", () => {
+		const products =
+			'[{"id":"acme","name":"Acme","appUrl":"https://app.acme.test","emailFromName":"Acme","planIds":[]}]'
+		expect(run(appUrlsEnv({}), { MAPLE_PRODUCTS: products }).MAPLE_PRODUCTS).toBe(products)
+		expect(run(appUrlsEnv({}), {})).not.toHaveProperty("MAPLE_PRODUCTS")
+	})
+
 	it("derives the API origin from the deploy's API host, so email links reach the right region", () => {
 		const env = { MAPLE_API_BASE_URL: "https://api.example.test" }
 		// A deploy's own API host wins over the provider, like MAPLE_ENVIRONMENT.
