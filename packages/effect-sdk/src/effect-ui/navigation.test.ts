@@ -18,7 +18,8 @@ const setup = () => {
 			links: [],
 			startTime: nowNanos(),
 			kind: "internal",
-			root: false,
+			// What Effect UI passes for every Command and query span.
+			root: true,
 			sampled: true,
 		})
 	return { buffer, navigations, start }

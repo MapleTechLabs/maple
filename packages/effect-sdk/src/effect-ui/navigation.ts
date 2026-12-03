@@ -168,14 +168,16 @@ export const makeNavigations = () => {
 		}
 	}
 
-	/** Parents a root span that starts while a navigation is open under it. */
+	/**
+	 * Parents a span with no parent that starts while a navigation is open under it. Effect UI starts
+	 * every Command and query span with `root: true` (to drop the mount's stale span), so `root` is not checked.
+	 */
 	const wrap = (tracer: Tracer.Tracer): Tracer.Tracer => {
 		inner = tracer
 		return Tracer.make({
 			span: (options: SpanOptions): Tracer.Span => {
 				const navigation = current
-				if (navigation === undefined || Option.isSome(options.parent) || options.root === true)
-					return tracer.span(options)
+				if (navigation === undefined || Option.isSome(options.parent)) return tracer.span(options)
 				navigation.pending += 1
 				clearTimeout(navigation.quietTimer)
 				const parent = spanOf(navigation, tracer)
