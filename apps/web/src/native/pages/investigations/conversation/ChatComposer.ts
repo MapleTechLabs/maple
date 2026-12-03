@@ -1,8 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
+import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { draftOf, keepDraft } from "./chat-drafts"
 import { ChatStatus } from "./ui-message"
 import { Composer } from "./view-composer"
 
@@ -33,6 +34,17 @@ export const ChatComposerEvents = UiSchema.TaggedEnum({
 
 const Msg = ChatComposerMessage
 
+/** Keeps the composer's draft for its next mount; an empty draft is forgotten. */
+export const KeepChatDraft = Command.make(
+	"KeepChatDraft",
+	{ args: { textareaId: Schema.String, text: Schema.String } },
+	({ textareaId, text }) =>
+		Effect.sync(() => {
+			keepDraft(textareaId, text)
+			return Component.noop
+		}),
+)
+
 /** `ChatComposer(h, { key, props, onEmit: { Submitted, Stopped } })`. */
 export const ChatComposer = Html.component({
 	name: "ChatComposer",
@@ -41,13 +53,16 @@ export const ChatComposer = Html.component({
 	message: ChatComposerMessage,
 	events: ChatComposerEvents,
 }).make({
-	init: () => ({ draft: "" }),
+	init: ($) => ({ draft: draftOf($.props.textareaId) }),
 	update: {
-		ChangedDraft: ($, { text }) => $.evolve({ draft: text }),
+		ChangedDraft: ($, { text }) =>
+			$.evolve({ draft: text }).run(KeepChatDraft.make({ textareaId: $.props.textareaId, text })),
 		// A running turn refuses the send, so the draft stays until it can go.
 		Submitted: ($) =>
 			$.props.canSend && ($.props.status === "ready" || $.props.status === "error")
-				? $.evolve({ draft: "" }).emit(ChatComposerEvents.Submitted({ text: $.model.draft }))
+				? $.evolve({ draft: "" })
+						.run(KeepChatDraft.make({ textareaId: $.props.textareaId, text: "" }))
+						.emit(ChatComposerEvents.Submitted({ text: $.model.draft }))
 				: $.model,
 		ClickedStop: ($) => $.emit(ChatComposerEvents.Stopped()),
 	},
