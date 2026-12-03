@@ -7,6 +7,8 @@ import { workerTelemetryConfig } from "@maple/infra/worker-telemetry"
 import { McpOAuthProtocolError } from "@maple/backend/services/auth/McpOAuthService"
 import { TransitionConflictError } from "@maple/backend/platform/transition-row"
 import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
+import { DpopProofRejected } from "@maple/backend/services/auth/device/dpop-proof"
+import { DeviceTokenRejected } from "@maple/backend/services/auth/DeviceCredentialsService"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { HttpEffect } from "alchemy/Http"
 import {
@@ -187,7 +189,13 @@ const renderedServerErrorApp: Effect.Effect<HttpEffect> = Effect.succeed(
 
 /** A handler whose inner span fails with `error`, which the route answers as a 4xx. */
 const answeredAs4xx = (
-	error: McpOAuthProtocolError | TransitionConflictError | PromqlBadQueryError | PromqlExecutionError,
+	error:
+		| McpOAuthProtocolError
+		| TransitionConflictError
+		| PromqlBadQueryError
+		| PromqlExecutionError
+		| DpopProofRejected
+		| DeviceTokenRejected,
 ): Effect.Effect<HttpEffect> =>
 	Effect.succeed(
 		Effect.fail(error).pipe(
@@ -600,6 +608,8 @@ describe("the api Worker through alchemy's bridge", () => {
 				}),
 				new PromqlBadQueryError({ message: "empty query" }),
 				new PromqlExecutionError({ message: "too many series" }),
+				new DpopProofRejected({ reason: "replay", message: "The proof jti was already used." }),
+				new DeviceTokenRejected({ reason: "expired", message: "Device token expired" }),
 			],
 			(error) =>
 				Effect.gen(function* () {
