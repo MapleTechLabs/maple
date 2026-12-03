@@ -146,6 +146,10 @@ export const listenToNavigations = (listener: (pathname: string) => void): void 
 export const navigated = (): void => navigationListener.current(window.location.pathname)
 
 /** `history.pushState` / `replaceState`, then the root reads the new URL. */
+/** A full page load: another origin (the Safesight app, or the primary's sign-in) is not a route. */
+export const loadExternal = (url: string): RootEffect =>
+	completed(Effect.sync(() => window.location.assign(url)))
+
 export const navigateUrl = (url: string, isReplace: boolean): RootEffect =>
 	Effect.sync(() => {
 		const before = window.location.pathname

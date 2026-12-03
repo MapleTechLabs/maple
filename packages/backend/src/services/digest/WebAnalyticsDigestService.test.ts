@@ -8,6 +8,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import { Env } from "@maple/backend/platform/Env"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
@@ -119,6 +120,7 @@ const makeHarness = (directory?: ReadonlyMap<string, DirectoryMember>) => {
 		Layer.provide(
 			Layer.mergeAll(
 				emailStub,
+				OrgBrandService.layer,
 				warehouse,
 				Layer.succeed(EdgeCacheService, makeEdgeCacheService(makeMemoryBackend())),
 				makeDirectory(directory),

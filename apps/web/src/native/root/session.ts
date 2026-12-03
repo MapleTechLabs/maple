@@ -8,7 +8,6 @@
 import { OrgId as OrgIdSchema, type OrgId } from "@maple/domain"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import * as Policy from "@maple/domain/policy"
-import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
 import { Option, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { rendersShell } from "../model/chrome"
@@ -17,6 +16,7 @@ import type { Inputs as OnboardingInputs } from "../model/onboarding/inputs"
 import { customerOf, type Gate, planGate, wrongRegionOf } from "../model/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { effectiveFlags, isSafesight } from "../../platform/brand"
+import { signInTarget, thisSatelliteAuthUrl } from "../../platform/clerk-satellite"
 import {
 	AppRoute,
 	brandRouteRedirect,
@@ -191,9 +191,9 @@ const clerkReverseRedirect = (route: AppRoute, maybeOrgId: Option.Option<unknown
 		route,
 		{
 			SignIn: ({ search }) =>
-				Option.some({ url: validateInternalRedirect(search.redirect_url) ?? "/", isReplace: true }),
+				Option.some({ url: signInTarget(search.redirect_url) ?? "/", isReplace: true }),
 			SignUp: ({ search }) => {
-				const target = validateInternalRedirect(search.redirect_url)
+				const target = signInTarget(search.redirect_url)
 				return Option.some({
 					url: target === null || target === "/" ? "/quick-start" : target,
 					isReplace: true,
@@ -202,7 +202,7 @@ const clerkReverseRedirect = (route: AppRoute, maybeOrgId: Option.Option<unknown
 			OrgRequired: ({ search }) =>
 				Option.isSome(maybeOrgId)
 					? Option.some({
-							url: validateInternalRedirect(search.redirect_url) ?? "/",
+							url: signInTarget(search.redirect_url) ?? "/",
 							isReplace: true,
 						})
 					: Option.none(),
@@ -219,10 +219,10 @@ const pendingTaskRedirect = (route: AppRoute): Option.Option<Redirect> => {
 		route,
 		{
 			SignUp: ({ search }) => {
-				const signUpTarget = validateInternalRedirect(search.redirect_url)
+				const signUpTarget = signInTarget(search.redirect_url)
 				return signUpTarget === null || signUpTarget === "/" ? "/quick-start" : signUpTarget
 			},
-			OrgRequired: ({ search }) => validateInternalRedirect(search.redirect_url),
+			OrgRequired: ({ search }) => signInTarget(search.redirect_url),
 		},
 		() => hrefOf(route),
 	)
@@ -294,12 +294,23 @@ const brandRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 		Option.getOrElse(redirectOf({ ...model, route: AppRoute.Security() }), () => toSecurity),
 	)
 
+/** A satellite (Safesight on prd) signs in and up on the primary, then comes back here. */
+const satelliteAuthRedirect = (route: AppRoute): Option.Option<Redirect> =>
+	AppRoute.matchOrElse(
+		route,
+		{
+			SignIn: ({ search }) => thisSatelliteAuthUrl("sign-in", search.redirect_url),
+			SignUp: ({ search }) => thisSatelliteAuthUrl("sign-up", search.redirect_url),
+		},
+		() => Option.none<string>(),
+	).pipe(Option.map((url): Redirect => ({ url, isReplace: true })))
+
 /** The redirect due for the route and session, if any (the Foldkit root's `followRedirects`). */
 export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 	if (model.session._tag === "Resolving" || isLabMode()) return Option.none()
 	const base = Option.orElse(routeRedirect(model.route), () => sessionRedirect(model))
 	return model.session._tag === "SignedOut"
-		? base
+		? Option.orElse(satelliteAuthRedirect(model.route), () => base)
 		: base.pipe(
 				Option.orElse(() => Option.flatMap(planGateOf(model), (gate) => gate.redirect)),
 				Option.orElse(() => brandRedirectOf(model)),
@@ -316,11 +327,11 @@ export const isRouteHeldBack = (model: RootModel): boolean =>
 		Option.isSome(flagRedirectOf(model)) ||
 		Option.isSome(roleRedirectOf(model)))
 
-/** Where sign-in lands: a same-origin `redirect_url`, else `/`. */
+/** Where sign-in lands: a same-origin `redirect_url` (or the Safesight app's), else `/`. */
 export const targetAfterSignIn = (route: AppRoute): string =>
 	AppRoute.matchOrElse(
 		route,
-		{ SignIn: ({ search }) => validateInternalRedirect(search.redirect_url) ?? "/" },
+		{ SignIn: ({ search }) => signInTarget(search.redirect_url) ?? "/" },
 		() => "/",
 	)
 
@@ -343,13 +354,20 @@ export const onboardingKeyOf = (route: AppRoute, inputs: OnboardingInputs): Opti
 			QuickStart: () => withOrg("QuickStart"),
 			SelectPlan: () => (isClerkAuthEnabled ? withOrg("SelectPlan") : Option.none()),
 			Unsubscribe: ({ search }) => Option.some(`Unsubscribe:${search.token ?? ""}`),
-			SignIn: () =>
-				!isClerkAuthEnabled
+			// A satellite never mounts the card: the root sends it to the primary's sign-in.
+			SignIn: ({ search }) =>
+				!isClerkAuthEnabled ||
+				(isSignedOut && Option.isSome(thisSatelliteAuthUrl("sign-in", search.redirect_url)))
 					? Option.none()
 					: isSignedOut
 						? Option.some("ClerkSignIn")
 						: Option.map(inputs.maybePendingTask, (task) => `SessionTask:${task}`),
-			SignUp: () => (isClerkAuthEnabled && isSignedOut ? Option.some("SignUp") : Option.none()),
+			SignUp: ({ search }) =>
+				isClerkAuthEnabled &&
+				isSignedOut &&
+				Option.isNone(thisSatelliteAuthUrl("sign-up", search.redirect_url))
+					? Option.some("SignUp")
+					: Option.none(),
 			OrgRequired: () =>
 				isClerkAuthEnabled && !isSignedOut && Option.isNone(inputs.maybeOrgId)
 					? Option.some("OrgRequired")

@@ -5,6 +5,7 @@ import { OAuthAuthStates, type OAuthAuthStateRow } from "@maple/db/tables"
 import { Clock, Effect } from "effect"
 import type { DatabaseApi, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { OAuthStatePrefix } from "@maple/backend/platform/app-origins"
 
 /**
  * The signed-in Maple user and org finishing a connect flow, taken from the request's session.
@@ -26,7 +27,11 @@ export interface ConsumeOAuthStateParams {
 /** How long a minted state redeems: one trip through the provider's consent screen. */
 export const OAUTH_STATE_TTL_MS = 10 * 60_000
 
-export const newOAuthState = Effect.sync(() => randomBytes(24).toString("base64url"))
+/** A fresh state, prefixed when the flow started in the Safesight app (`OAuthStatePrefix`). */
+export const newOAuthState = Effect.gen(function* () {
+	const prefix = yield* OAuthStatePrefix
+	return `${prefix}${randomBytes(24).toString("base64url")}`
+})
 
 export interface SaveOAuthStateParams {
 	readonly state: string

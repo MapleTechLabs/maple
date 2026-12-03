@@ -49,6 +49,11 @@ export interface EnvConfig {
 	readonly MAPLE_INGEST_PUBLIC_URL: string
 	readonly MAPLE_APP_BASE_URL: string
 	/**
+	 * The Safesight app's base URL (`https://app.safesight.dev`), where a Safesight org's links go
+	 * (`OrgBrandService`). Unset (dev, EU): they use {@link MAPLE_APP_BASE_URL}.
+	 */
+	readonly MAPLE_SAFESIGHT_APP_BASE_URL: Option.Option<string>
+	/**
 	 * This worker's own canonical public origin, e.g. `https://api.maple.dev`.
 	 * Anything the API publishes about itself — the MCP `server.json` remote URL,
 	 * the discovery index — must be built from this, never from the request's
@@ -219,6 +224,7 @@ const envConfig = Config.all({
 	MAPLE_SHARE_TOKEN_HMAC_KEY: optionalRedacted("MAPLE_SHARE_TOKEN_HMAC_KEY"),
 	MAPLE_INGEST_PUBLIC_URL: stringWithDefault("MAPLE_INGEST_PUBLIC_URL", "http://127.0.0.1:3474"),
 	MAPLE_APP_BASE_URL: stringWithDefault("MAPLE_APP_BASE_URL", "http://127.0.0.1:3471"),
+	MAPLE_SAFESIGHT_APP_BASE_URL: optionalString("MAPLE_SAFESIGHT_APP_BASE_URL"),
 	MAPLE_API_BASE_URL: stringWithDefault("MAPLE_API_BASE_URL", "http://127.0.0.1:3472"),
 	MAPLE_STATUS_DOMAINS_ZONE_ID: optionalString("MAPLE_STATUS_DOMAINS_ZONE_ID"),
 	MAPLE_STATUS_DOMAINS_CNAME_TARGET: optionalString("MAPLE_STATUS_DOMAINS_CNAME_TARGET"),

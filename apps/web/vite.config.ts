@@ -1,14 +1,14 @@
 import path from "node:path"
 import tailwindcss from "@tailwindcss/vite"
 import { Schema, Record as Rec, String as Str } from "effect"
-import { defineConfig, loadEnv, type Plugin } from "vite"
+import { type ConfigEnv, defineConfig, loadEnv, type Plugin, type UserConfig } from "vite"
 import { siblingUrl } from "../../packages/infra/src/dev-urls.ts"
 import { clerkJsUrl } from "../../packages/domain/src/clerk-js-url.ts"
 import { versionManifest } from "./vite-plugin-version-manifest.ts"
-import { brandHtml } from "./vite-plugin-brand.ts"
-import { brandIdOf } from "../../packages/domain/src/brand.ts"
+import { brandHtml, brandOfConfig } from "./vite-plugin-brand.ts"
+import { BRAND_IDS } from "../../packages/domain/src/brand.ts"
 import { mapleSourceMaps } from "../../packages/alchemy-maple/src/Vite.ts"
-import { WEB_SOURCE_MAPS_DIR } from "./source-maps-dir.ts"
+import { webSourceMapsDir } from "./source-maps-dir.ts"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.String))
 
@@ -30,6 +30,8 @@ const overrideKeys = [
 	"VITE_CLERK_PUBLISHABLE_KEY",
 	"VITE_CLERK_SIGN_IN_URL",
 	"VITE_CLERK_SIGN_UP_URL",
+	"VITE_CLERK_SATELLITE_DOMAIN",
+	"VITE_SAFESIGHT_APP_URL",
 	"VITE_MAPLE_INGEST_KEY",
 	"VITE_COMMIT_SHA",
 	"VITE_MAPLE_ENVIRONMENT",
@@ -126,6 +128,7 @@ export default defineConfig(({ mode }) => {
 	process.env.VITE_MAPLE_COOKIE_DOMAIN ||= env.PUBLIC_MAPLE_COOKIE_DOMAIN?.trim() || ""
 
 	const clerkKey = process.env.VITE_CLERK_PUBLISHABLE_KEY?.trim()
+	const brandFallback = process.env.VITE_BRAND ?? env.VITE_BRAND
 
 	// `.env*` files outrank process.env for VITE_* keys; `define` makes process.env win.
 	const define: Record<string, string> = {}
@@ -143,10 +146,16 @@ export default defineConfig(({ mode }) => {
 			// `/version.json`, which open tabs poll to offer a reload after a deploy (shell/version.ts).
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),
 			earlyBoot(),
-			brandHtml(brandIdOf(process.env.VITE_BRAND ?? env.VITE_BRAND)),
+			brandHtml(brandFallback),
 			// Hidden maps with debug ids, moved out of the served client into `.maple/` for the
-			// deploy to upload (`alchemy.run.ts`). Build only.
-			mapleSourceMaps({ mapsDir: path.resolve(import.meta.dirname, "..", "..", WEB_SOURCE_MAPS_DIR) }),
+			// deploy to upload (`alchemy.run.ts`), one directory per brand. Build only.
+			...BRAND_IDS.map((id) => ({
+				...mapleSourceMaps({
+					mapsDir: path.resolve(import.meta.dirname, "..", "..", webSourceMapsDir(id)),
+				}),
+				apply: (config: UserConfig, { command: run }: ConfigEnv) =>
+					run === "build" && brandOfConfig(config, brandFallback) === id,
+			})),
 			...(Str.toLowerCase(process.env.VITE_MAPLE_AUTH_MODE?.trim()) === "clerk" && clerkKey
 				? [clerkEarlyLoad(clerkKey)]
 				: []),

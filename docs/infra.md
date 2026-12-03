@@ -446,6 +446,16 @@ What each kind of Worker keeps beside the module:
 vite build and its dev server, and the deployed entry is `src/worker-entry.ts`. Its props bind
 the api Worker as `API`, handed over as `ApiWorker`. It carries no `WorkerTelemetry`.
 
+The same module also exports **SafesightWeb** (logical id `safesight-app`, Worker
+`maple-safesight-web`): the same code built with `VITE_BRAND=safesight`, on `domains.safesightWeb`
+(`app.safesight.dev` on US prd, `app-pr-<n>.safesight.dev` on previews; none on EU or dev yet),
+proxying `/_api` to the same api. Each brand's build writes its own output (`vite-plugin-brand.ts`
+moves Safesight's to `apps/web/.maple/dist-safesight`), since both build in one deploy. On prd it
+is a Clerk satellite of the Maple app (`apps/web/src/platform/clerk-satellite.ts`); previews use
+the development instance, so a Safesight preview signs in on its own host. Its source maps are not
+uploaded yet. An org with Clerk public metadata `brand: "safesight"` gets links to it
+(`OrgBrandService`, `MAPLE_SAFESIGHT_APP_BASE_URL`).
+
 Alchemy evaluates a Worker module in three places (the deploy process, `alchemy dev`, and
 the deployed isolate). Two rules keep it honest about which one it is in:
 

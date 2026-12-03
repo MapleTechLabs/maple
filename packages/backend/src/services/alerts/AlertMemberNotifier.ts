@@ -2,6 +2,8 @@
  * Drains `alert_member_notifications`, the pages escalation steps queued for people: email, or a
  * direct message through the linked chat workspace. The standard lane runs it after the destination drain.
  */
+import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import {
 	alertDeliveryRetryDelayMs,
 	canRetryAlertDelivery,
@@ -244,6 +246,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 			const email = yield* EmailService
 			const chat = yield* ChatAlertPoster
 			const mobilePush = yield* MobilePushService
+			const orgBrand = yield* OrgBrandService
 			const dbExecute = makeDbExecute(database, "AlertMemberNotifier", makePersistenceError)
 
 			const claimable = (
@@ -364,15 +367,23 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					}
 					// A deployment that cannot send email never will: fail now instead of retrying.
 					if (!email.isConfigured) return failure(FailureMessages.emailNotConfigured, false)
-					const content = yield* buildAlertEmailContent(input.context, input.linkUrl)
+					const { brand, fromName } = yield* orgBrand.links(row.orgId)
+					const content = yield* buildAlertEmailContent(input.context, input.linkUrl, brand)
 					// An admin did not sign up for this page, so the subject says why it reached them.
 					const subject = lastResort
 						? `${LAST_RESORT_SUBJECT_PREFIX}${content.subject}`
 						: content.subject
-					return yield* email.send(member.value.email, subject, content.html).pipe(
-						Effect.as<Attempt>({ status: "sent" }),
-						Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, true)),
-					)
+					return yield* email
+						.send(
+							member.value.email,
+							subject,
+							content.html,
+							fromName === undefined ? undefined : { fromName },
+						)
+						.pipe(
+							Effect.as<Attempt>({ status: "sent" }),
+							Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, true)),
+						)
 				}).pipe(Effect.orElseSucceed(() => failure(FailureMessages.emailFailed, false)))
 
 			const chatFailure = (error: AlertDeliveryFailure): Attempt => {
@@ -567,9 +578,15 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 					return "skipped" as const
 				}
 				const payload = decodePayload(row.payloadJson)
-				const input = Option.map(payload, (value) =>
-					cardInput(row, value, env.MAPLE_APP_BASE_URL, claimedAt),
-				)
+				// Queued with Maple's links; a Safesight org's page opens in Safesight.
+				const { baseUrl: orgBaseUrl } = yield* orgBrand.links(row.orgId)
+				const input = Option.map(payload, (value) => {
+					const card = cardInput(row, value, orgBaseUrl, claimedAt)
+					return {
+						...card,
+						linkUrl: rebaseAppUrl(card.linkUrl, env.MAPLE_APP_BASE_URL, orgBaseUrl),
+					}
+				})
 				const attempt: Attempt =
 					Option.isNone(payload) || Option.isNone(input)
 						? failure(FailureMessages.unreadable, false)
@@ -716,6 +733,7 @@ export class AlertMemberNotifier extends Context.Service<AlertMemberNotifier, Al
 				EmailService.layer,
 				ChatAlertPoster.layer,
 				MobilePushService.layer,
+				OrgBrandService.layer,
 			),
 		),
 	)

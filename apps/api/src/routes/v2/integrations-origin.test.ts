@@ -1,6 +1,12 @@
 import type { HttpServerRequest } from "effect/http"
 import { assert, describe, it } from "@effect/vitest"
-import { isTrustedCallbackOrigin, resolveRequestOrigin } from "./integrations.http"
+import { Option } from "effect"
+import {
+	type CallbackOriginConfig,
+	dashboardStatePrefix,
+	isTrustedCallbackOrigin,
+	resolveRequestOrigin,
+} from "./integrations.http"
 
 /**
  * `resolveRequestOrigin` is a pure header/url function, so it is tested with a
@@ -84,19 +90,22 @@ describe("resolveRequestOrigin (untrusted — reflects client-controlled headers
  * persisted and replayed as `redirect_uri`, so only the deploy's configured
  * origins (plus its own preview hosts, or local hosts in development) pass.
  */
-const production = {
+const production: CallbackOriginConfig = {
 	MAPLE_APP_BASE_URL: "https://app.maple.dev",
 	MAPLE_API_BASE_URL: "https://api.maple.dev",
+	MAPLE_SAFESIGHT_APP_BASE_URL: Option.some("https://app.safesight.dev"),
 	MAPLE_ENVIRONMENT: "production",
 }
-const preview = {
+const preview: CallbackOriginConfig = {
 	MAPLE_APP_BASE_URL: "https://app-pr-12.maple.dev",
 	MAPLE_API_BASE_URL: "https://api-pr-12.maple.dev",
+	MAPLE_SAFESIGHT_APP_BASE_URL: Option.none(),
 	MAPLE_ENVIRONMENT: "pr-12",
 }
-const development = {
+const development: CallbackOriginConfig = {
 	MAPLE_APP_BASE_URL: "https://web.localhost",
 	MAPLE_API_BASE_URL: "https://api.localhost",
+	MAPLE_SAFESIGHT_APP_BASE_URL: Option.none(),
 	MAPLE_ENVIRONMENT: "development",
 }
 
@@ -110,6 +119,14 @@ describe("isTrustedCallbackOrigin", () => {
 		] as const) {
 			assert.isTrue(isTrustedCallbackOrigin(origin, config), origin)
 		}
+	})
+
+	it("accepts the Safesight app on prd and a preview's own Safesight host", () => {
+		assert.isTrue(isTrustedCallbackOrigin("https://app.safesight.dev", production))
+		assert.isTrue(isTrustedCallbackOrigin("https://app-pr-12.safesight.dev", preview))
+		assert.isFalse(isTrustedCallbackOrigin("https://app-pr-13.safesight.dev", preview))
+		assert.isFalse(isTrustedCallbackOrigin("https://app-pr-12.safesight.dev", production))
+		assert.isFalse(isTrustedCallbackOrigin("https://app.safesight.dev", development))
 	})
 
 	it("accepts a preview's own hosts only on that preview deploy", () => {
@@ -145,8 +162,27 @@ describe("isTrustedCallbackOrigin", () => {
 			["http://api.maple.dev", production],
 			["https://evil.localhost", production],
 			["https://api.maple.dev", development],
+			["https://app.safesight.dev.evil.com", production],
+			["https://evil.safesight.dev", production],
+			["http://app.safesight.dev", production],
+			["https://app.safesight.dev:8443", production],
 		] as const) {
 			assert.isFalse(isTrustedCallbackOrigin(origin, config), origin)
+		}
+	})
+})
+
+describe("dashboardStatePrefix", () => {
+	it("marks a connect flow started from the Safesight app, and only that", () => {
+		assert.strictEqual(dashboardStatePrefix("https://app.safesight.dev", production), "ss.")
+		assert.strictEqual(dashboardStatePrefix("https://app-pr-12.safesight.dev", preview), "ss.")
+		for (const origin of [
+			undefined,
+			"https://app.maple.dev",
+			"https://app.safesight.dev.evil.com",
+			"null",
+		]) {
+			assert.strictEqual(dashboardStatePrefix(origin, production), "", String(origin))
 		}
 	})
 })

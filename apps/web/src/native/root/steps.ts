@@ -6,6 +6,7 @@
  * is the settle, navigation, toasts and page reports of the root.
  */
 import { Array as Arr, Effect, Option, Schema, String as Str, Struct } from "effect"
+import { httpOriginOf } from "@maple/domain/http-origin"
 import { addToast, updateToasts, type ToastStep } from "@maple/views/kit/ToastStack"
 import * as Toast from "@maple/views/ui/toast.helpers"
 import { fromString as urlFromString } from "@/route/url"
@@ -18,6 +19,7 @@ import { completeRangeOf, isWithin, SessionTimeRange, withSessionRange } from ".
 import { NO_RAILS } from "../outbox"
 import {
 	loadCustomer,
+	loadExternal,
 	navigateUrl,
 	publishToPage,
 	readTimeRange,
@@ -178,12 +180,18 @@ const sessionRangeUrl = (model: RootModel, url: string): Option.Option<string> =
 export const linkTargetOf = (model: RootModel, url: string): string =>
 	Option.getOrElse(sessionRangeUrl(model, url), () => url)
 
+const isOtherOrigin = (url: string): boolean =>
+	typeof location !== "undefined" &&
+	Option.exists(httpOriginOf(url), (origin) => origin !== location.origin)
+
 export const navigateTo = (
 	model: RootModel,
 	url: string,
 	isReplace: boolean,
 	_entries: ReadonlyArray<NativePageEntry>,
 ): Step => {
+	// Another origin is only ever a validated target: the Safesight app, or the primary's sign-in.
+	if (isOtherOrigin(url)) return stay(model, [run("LoadExternal", loadExternal(url))])
 	const target = Option.getOrElse(sessionRangeUrl(model, url), () => url)
 	return stay(model, [run(isReplace ? "ReplaceUrl" : "NavigateInternal", navigateUrl(target, isReplace))])
 }

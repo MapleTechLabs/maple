@@ -8,6 +8,7 @@
 import { FRAGMENTS, PAGE } from "./generated/alert-notification"
 import { escapeHtml } from "@maple/strings"
 import { fill, preheaderPadding, truncate } from "./template"
+import { brandValues, EMAIL_BRANDS, type EmailBrandId } from "./brand"
 import { Array as Arr } from "effect"
 
 /**
@@ -30,8 +31,10 @@ export interface AlertNotificationProps {
 	window: string
 	/** Hex accent color for the event/severity, e.g. "#e01e5a". */
 	accentColor: string
-	/** Deep link to the alert in Maple. */
+	/** Deep link to the alert in the org's dashboard. */
 	linkUrl: string
+	/** The product the org uses; Maple when absent. */
+	brand?: EmailBrandId
 }
 
 const FG = "#e8dfd3"
@@ -76,6 +79,8 @@ export function renderAlertNotification(props: AlertNotificationProps): string {
 			ruleName: truncate(ruleName, 80),
 			observedSummary,
 			linkUrl,
+			...brandValues(props.brand),
+			alertsSignature: EMAIL_BRANDS[props.brand ?? "maple"].alertsSignature,
 		},
 		{ preheaderPad: escapeHtml(preheaderPadding(previewText)), detailRows },
 	)

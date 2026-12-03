@@ -43,6 +43,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { fromNameOf, OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { EdgeCacheService } from "@maple/cache"
 
@@ -301,6 +302,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 		const edgeCache = yield* EdgeCacheService
 		const random = yield* SecureRandom.SecureRandom
 		const memberships = yield* OrgMembershipService
+		const orgBrand = yield* OrgBrandService
 		const linkConfig = {
 			secret: Redacted.value(env.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
 			appBaseUrl: env.MAPLE_APP_BASE_URL,
@@ -477,6 +479,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			yield* Effect.annotateCurrentSpan("maple.digest.namespaces", Arr.join(scope.namespaces, ","))
 
 			const nowMs = yield* Clock.currentTimeMillis
+			const links = yield* orgBrand.links(orgId)
 
 			// Every window is day-aligned to UTC midnight. `bucket_seconds: 86_400`
 			// snaps `toStartOfInterval` to UTC midnight, so a rolling now-7d window
@@ -827,9 +830,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				breakdown,
 				topErrors: errorsData,
 				ingestion: { ...curUsage, approximate: isScoped },
-				baseUrl: env.MAPLE_APP_BASE_URL,
-				dashboardUrl: env.MAPLE_APP_BASE_URL,
-				unsubscribeUrl: `${env.MAPLE_APP_BASE_URL}/account?tab=email-preferences`,
+				brand: links.brand,
+				baseUrl: links.baseUrl,
+				dashboardUrl: links.baseUrl,
+				// The tick sets the real link per subscriber, on the org's app.
+				unsubscribeUrl: `${links.baseUrl}/account?tab=email-preferences`,
 			}
 
 			yield* Effect.annotateCurrentSpan("maple.digest.total_requests", totalRequests)
@@ -1121,6 +1126,8 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 						}
 						return {
 							subject: deriveDigestStatus(props).subject,
+							fromName: fromNameOf(props.brand ?? "maple"),
+							appBaseUrl: props.baseUrl,
 							render: (unsubscribeUrl: string) =>
 								renderDigestHtml({ ...props, unsubscribeUrl }),
 						}
@@ -1160,6 +1167,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				EmailService.layer,
 				SecureRandom.layerWebCrypto,
 				OrgMembershipService.layer,
+				OrgBrandService.layer,
 			),
 		),
 	)

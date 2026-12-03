@@ -1,3 +1,4 @@
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "vitest"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
@@ -160,6 +161,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 				Layer.mergeAll(
 					findingsService,
 					trackingLayer,
+					OrgBrandService.fixed("maple"),
 					Layer.mock(LinearIssueService)(
 						linearFiles
 							? {

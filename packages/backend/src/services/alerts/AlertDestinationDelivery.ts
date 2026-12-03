@@ -17,6 +17,9 @@ import { HttpClient } from "effect/http"
 import type { EnvApi } from "@maple/backend/platform/Env"
 import { secretKeyringFromEnv, type SecretKeyring } from "@maple/backend/platform/SecretBox"
 import type { EmailServiceApi } from "@maple/backend/platform/EmailService"
+import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
+import type { OrgId } from "@maple/domain/http"
+import type { OrgBrandServiceApi } from "@maple/backend/services/org/OrgBrandService"
 import type { ChatAlertPosterApi } from "./ChatAlertPoster"
 import { buildAlertRuleUrl, type DispatchContext as DeliveryDispatchContext } from "./AlertDeliveryDispatch"
 import { dispatchDelivery as dispatchDeliveryImpl } from "./delivery/dispatch"
@@ -59,14 +62,15 @@ export const isAlertDeliveryFailure = (error: unknown): error is AlertDeliveryFa
 	Schema.is(AlertDeliveryRejectedError)(error)
 
 /** An email destination's send; a provider failure becomes the delivery error the queue retries. */
-export const emailDeliverySender = (email: EmailServiceApi) => (to: string, subject: string, html: string) =>
-	email
-		.send(to, subject, html)
-		.pipe(
-			Effect.mapError(
-				(error) => new AlertDeliveryError({ message: error.message, destinationType: "email" }),
-			),
-		)
+export const emailDeliverySender =
+	(email: EmailServiceApi, fromName?: string) => (to: string, subject: string, html: string) =>
+		email
+			.send(to, subject, html, fromName === undefined ? undefined : { fromName })
+			.pipe(
+				Effect.mapError(
+					(error) => new AlertDeliveryError({ message: error.message, destinationType: "email" }),
+				),
+			)
 
 export const makeAlertDestinationDelivery = (options: {
 	readonly keyring: SecretKeyring
@@ -76,7 +80,16 @@ export const makeAlertDestinationDelivery = (options: {
 	readonly email: EmailServiceApi
 	readonly postChatAlert: ChatAlertPosterApi["post"]
 	readonly linear: LinearDeliveryPort
+	/** Moves an org's links onto its product's dashboard and names its emails after it. */
+	readonly orgBrand: OrgBrandServiceApi
 }) => {
+	/** The org's product and dashboard base; links are composed on Maple's and moved here. */
+	const orgLinks = (orgId: OrgId) =>
+		Effect.map(options.orgBrand.links(orgId), (links) => ({
+			...links,
+			rebase: (url: string) => rebaseAppUrl(url, options.appBaseUrl, links.baseUrl),
+		}))
+
 	const hydrateDestination = Effect.fn("AlertDestinationDelivery.hydrateDestination")(function* (
 		row: DeliverableDestination,
 	) {
@@ -112,27 +125,39 @@ export const makeAlertDestinationDelivery = (options: {
 				? `${options.appBaseUrl}/services/${encodeURIComponent(serviceLinkName)}`
 				: `${options.appBaseUrl}/alerts`
 
-	const composeRuleUrl = (context: Pick<AlertDispatchContext, "ruleId" | "eventType">): string =>
-		buildAlertRuleUrl(options.appBaseUrl, context)
-
-	const sendEmail = emailDeliverySender(options.email)
+	const composeRuleUrl = (
+		context: Pick<AlertDispatchContext, "ruleId" | "eventType">,
+		baseUrl: string = options.appBaseUrl,
+	): string => buildAlertRuleUrl(baseUrl, context)
 
 	const dispatchDelivery = (
 		context: AlertDispatchContext,
 		payloadJson: string,
 		withinLease?: WithinLease,
 	): Effect.Effect<DispatchResult, AlertDeliveryFailure> =>
-		dispatchDeliveryImpl(
-			context,
-			payloadJson,
-			options.runtime.deliveryTimeoutMs(),
-			context.linkUrl,
-			context.isRuleDeleted === true ? context.linkUrl : composeRuleUrl(context),
-			{ sendEmail, postChatAlert: options.postChatAlert, linear: options.linear },
-			withinLease,
-		).pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
+		Effect.flatMap(orgLinks(context.destination.orgId), (links) => {
+			const linkUrl = links.rebase(context.linkUrl)
+			return dispatchDeliveryImpl(
+				context,
+				payloadJson,
+				options.runtime.deliveryTimeoutMs(),
+				linkUrl,
+				context.isRuleDeleted === true ? linkUrl : composeRuleUrl(context, links.baseUrl),
+				{
+					sendEmail: emailDeliverySender(options.email, links.fromName),
+					brand: links.brand,
+					postChatAlert: options.postChatAlert,
+					linear: options.linear,
+				},
+				withinLease,
+			).pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
+		})
 
-	const buildPayloadValue = (context: AlertDeliveryPayloadContext, tenantId: string) =>
+	const buildPayloadValue = (
+		context: AlertDeliveryPayloadContext,
+		tenantId: string,
+		links: { readonly baseUrl: string; readonly rebase: (url: string) => string },
+	) =>
 		Result.gen(function* () {
 			const event = yield* projectAlertLifecycleEvent({
 				tenantId,
@@ -189,8 +214,8 @@ export const makeAlertDestinationDelivery = (options: {
 								...(context.chartUrl ? { url: context.chartUrl } : undefined),
 							}
 						: null,
-				linkUrl: context.linkUrl,
-				chatUrl: composeRuleUrl(context),
+				linkUrl: links.rebase(context.linkUrl),
+				chatUrl: composeRuleUrl(context, links.baseUrl),
 				sentAt: new Date(context.sentAtMs).toISOString(),
 			} satisfies {
 				readonly event: Result.Result.Success<ReturnType<typeof projectAlertLifecycleEvent>>
@@ -212,8 +237,10 @@ export const makeAlertDestinationDelivery = (options: {
 			}
 		})
 
-	const buildPayload = (context: AlertDeliveryPayloadContext, tenantId: string) =>
-		Effect.suspend(() => Effect.fromResult(buildPayloadValue(context, tenantId))).pipe(
+	const buildPayload = (context: AlertDeliveryPayloadContext, tenantId: OrgId) =>
+		Effect.flatMap(orgLinks(tenantId), (links) =>
+			Effect.fromResult(buildPayloadValue(context, tenantId, links)),
+		).pipe(
 			Effect.mapError(
 				(cause) =>
 					new AlertDeliveryError({

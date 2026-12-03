@@ -135,6 +135,7 @@ describe("resolveMapleDomains", () => {
 		// `chat` especially: a chat platform's app stores the webhook URL, so it must never move.
 		expect(resolveMapleDomains({ stage: stage("prd"), region: "us" })).toEqual({
 			web: "app.maple.dev",
+			safesightWeb: "app.safesight.dev",
 			api: "api.maple.dev",
 			ingest: "ingest.maple.dev",
 			sync: "sync.maple.dev",
@@ -150,6 +151,16 @@ describe("resolveMapleDomains", () => {
 		expect(resolveMapleDomains({ stage: stage("pr-12"), region: "eu" })).toEqual({})
 	})
 
+	it("gives Safesight a host on US prd and each PR preview, and none on EU or dev", () => {
+		expect(resolveMapleDomains({ stage: stage("pr-12"), region: "us" }).safesightWeb).toBe(
+			"app-pr-12.safesight.dev",
+		)
+		expect(resolveMapleDomains({ stage: stage("prd"), region: "eu" }).safesightWeb).toBeUndefined()
+		expect(
+			resolveMapleDomains({ stage: stage("dev_makisuo"), region: "us" }).safesightWeb,
+		).toBeUndefined()
+	})
+
 	it("gives a PR preview no chat hostname", () => {
 		expect(resolveMapleDomains({ stage: stage("pr-12"), region: "us" }).chat).toBeUndefined()
 	})
@@ -161,6 +172,11 @@ describe("resolveMapleDomains", () => {
 		})
 		expect(resolveRegionAppUrls(stage("pr-12"))).toEqual({})
 		expect(resolveRegionAppUrls(stage("david"))).toEqual({})
+	})
+
+	it("lists only Safesight's own US dashboard for the Safesight build", () => {
+		expect(resolveRegionAppUrls(stage("prd"), "safesight")).toEqual({ us: "https://app.safesight.dev" })
+		expect(resolveRegionAppUrls(stage("pr-12"), "safesight")).toEqual({})
 	})
 })
 

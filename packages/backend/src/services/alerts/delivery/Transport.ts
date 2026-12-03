@@ -17,6 +17,7 @@
  * of any kind, which is why the four unverified providers were expensive to
  * cover before and are cheap now.
  */
+import type { BrandId } from "@maple/domain/brand"
 import type { ChatBlock } from "@maple/chat-platform"
 import type {
 	AlertDeliveryFailure,
@@ -208,6 +209,8 @@ export type WithinLease = <A, R>(
 ) => Effect.Effect<A, AlertDeliveryFailure, R>
 
 export interface EffectTransportDeps {
+	/** The org's product, for what an email is signed as; Maple when absent. */
+	readonly brand?: BrandId
 	readonly sendEmail: (
 		to: string,
 		subject: string,

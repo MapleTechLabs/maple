@@ -11,7 +11,7 @@ import {
 import { OrgId, UserId } from "@maple/primitives"
 import { Array as Arr, Effect, Fiber, Layer, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Env } from "@maple/backend/platform/Env"
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import {
 	type LinearIssue,
@@ -65,7 +65,13 @@ interface Linear {
 	readonly answer: Ref.Ref<"issue" | "hidden" | "hang">
 }
 
-const makeHarness = (options: { readonly notConnected?: boolean; readonly teamWriteFails?: boolean } = {}) =>
+const makeHarness = (
+	options: {
+		readonly notConnected?: boolean
+		readonly teamWriteFails?: boolean
+		readonly brand?: "maple" | "safesight"
+	} = {},
+) =>
 	Effect.gen(function* () {
 		const linear: Linear = {
 			drafts: yield* Ref.make<ReadonlyArray<LinearIssueDraft>>([]),
@@ -136,7 +142,7 @@ const makeHarness = (options: { readonly notConnected?: boolean; readonly teamWr
 						{ id: "team_2", key: "ENG", name: "Engineering" },
 					]),
 			}),
-			Layer.mock(Env)({ MAPLE_APP_BASE_URL: "https://app.maple.test" }),
+			OrgBrandService.fixed(options.brand ?? "maple"),
 		)
 		const layer = Layer.merge(
 			Layer.effect(SecurityFindingTicketService, SecurityFindingTicketService.make).pipe(
@@ -194,6 +200,24 @@ describe("SecurityFindingTicketService", () => {
 					Arr.map(status.teams, (team) => team.key),
 					["SEC", "ENG"],
 				)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("a Safesight org's issue names Safesight and links to the Safesight app", () =>
+		Effect.gen(function* () {
+			const { linear, layer } = yield* makeHarness({ brand: "safesight" })
+			yield* Effect.gen(function* () {
+				const tickets = yield* SecurityFindingTicketService
+				yield* tickets.createLinearIssue(tenant, { ...ref, teamId: "team_1" })
+				const [draft] = yield* Ref.get(linear.drafts)
+				const description = draft?.description ?? ""
+				assert.include(description, "security finding from Safesight.")
+				assert.include(
+					description,
+					"[Open in Safesight](https://app.safesight.test/security/findings?source=cloud&status=all&q=conn%3Aus-east-1%3Aguardduty%3Af-1)",
+				)
+				assert.notInclude(description, "maple")
 			}).pipe(Effect.provide(layer))
 		}),
 	)

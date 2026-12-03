@@ -1,3 +1,4 @@
+import type { EmailBrandId } from "./brand"
 import { Array as Arr } from "effect"
 /**
  * Markup-free core of the weekly digest: prop types, formatters, and the
@@ -141,6 +142,8 @@ export interface WeeklyDigestProps {
 	baseUrl: string
 	dashboardUrl: string
 	unsubscribeUrl: string
+	/** The product the org uses; Maple when absent. */
+	brand?: EmailBrandId
 }
 
 export function fmtNum(num: number): string {

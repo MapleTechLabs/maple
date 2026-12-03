@@ -6,6 +6,7 @@ import {
 } from "@maple/domain/http"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Env } from "@maple/backend/platform/Env"
+import { callbackDashboardBaseUrl } from "@maple/backend/platform/app-origins"
 import { GOOGLE_CALLBACK_PATH } from "@maple/backend/services/auth/GoogleOAuthService"
 import { PLANETSCALE_CALLBACK_PATH } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { SUPABASE_CALLBACK_PATH } from "@maple/backend/services/auth/SupabaseOAuthService"
@@ -327,17 +328,16 @@ export const forwardToDashboard = (location: string) =>
 export const IntegrationsCallbackRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
 		const env = yield* Env
-		const dashboardTargetOrigin = resolveDashboardTargetOrigin(env.MAPLE_APP_BASE_URL)
-		const appBaseUrl = Str.replace(/\/$/, "")(env.MAPLE_APP_BASE_URL)
 
 		const add = (route: CallbackRoute) => {
-			const errorPage = (message: string) =>
+			// The dashboard the flow started in, by the state's marker; always one of this deploy's own.
+			const errorPage = (message: string, appBaseUrl: string) =>
 				htmlResponse(
 					renderCallbackPage({
 						status: "error",
 						message,
 						returnTo: route.provider === "github" ? "/sources/new?integration=github" : null,
-						targetOrigin: dashboardTargetOrigin,
+						targetOrigin: resolveDashboardTargetOrigin(appBaseUrl),
 						messageType: route.messageType,
 						label: route.label,
 					}),
@@ -357,18 +357,22 @@ export const IntegrationsCallbackRouter = HttpRouter.use((router) =>
 			})(
 				function* (req: HttpServerRequest.HttpServerRequest) {
 					const urlOption = Option.liftThrowable(() => new URL(req.url, "http://localhost"))()
-					if (Option.isNone(urlOption)) return errorPage("Malformed callback URL")
+					if (Option.isNone(urlOption)) {
+						return errorPage("Malformed callback URL", callbackDashboardBaseUrl(env, null))
+					}
 					const url = urlOption.value
+					const appBaseUrl = callbackDashboardBaseUrl(env, url.searchParams.get("state"))
 					const oauthError = url.searchParams.get("error")
 					if (oauthError) {
 						return errorPage(
 							url.searchParams.get("error_description") ||
 								oauthError ||
 								`${route.label} returned an error`,
+							appBaseUrl,
 						)
 					}
 					const refused = route.precheck(url.searchParams)
-					if (refused !== null) return errorPage(refused)
+					if (refused !== null) return errorPage(refused, appBaseUrl)
 					const search = new URLSearchParams({ integration: route.provider }).toString()
 					const hash = encodeOAuthReturnHash({
 						flow: route.flow,

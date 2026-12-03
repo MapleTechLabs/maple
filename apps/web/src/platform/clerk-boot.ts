@@ -3,6 +3,8 @@ import { labEnabled, labPathOf } from "../lab/boot"
 import { clerkAppearance, clerkLocalization } from "./clerk-appearance"
 import { isClerkAuthEnabled } from "./auth-mode"
 import { purgeForeignClerkCookies } from "./clerk-cookie-guard"
+import { ACCOUNT_BRAND, clerkDomainOptions } from "./clerk-satellite"
+import { BRAND } from "./brand"
 import type { ClerkGlobal } from "./clerk"
 import { clerkJsUrl } from "@maple/domain/clerk-js-url"
 
@@ -20,6 +22,8 @@ interface LoadedClerk {
 const publishableKey = Str.trim(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ?? "")
 const signInUrl = Str.trim(import.meta.env.VITE_CLERK_SIGN_IN_URL ?? "") || "/sign-in"
 const signUpUrl = Str.trim(import.meta.env.VITE_CLERK_SIGN_UP_URL ?? "") || "/sign-up"
+/** Set on the prd Safesight build, a satellite of the Maple app (`clerk-satellite.ts`). */
+const satelliteDomain = Str.trim(import.meta.env.VITE_CLERK_SATELLITE_DOMAIN ?? "")
 
 const injectClerkJs = Effect.callback<void, ClerkLoadError>((resume) => {
 	const script = document.createElement("script")
@@ -29,6 +33,8 @@ const injectClerkJs = Effect.callback<void, ClerkLoadError>((resume) => {
 	script.crossOrigin = "anonymous"
 	script.setAttribute("data-clerk-js-script", "true")
 	script.setAttribute("data-clerk-publishable-key", publishableKey)
+	// The constructor reads the satellite's domain off the tag; `load` cannot set it.
+	if (satelliteDomain !== "") script.setAttribute("data-clerk-domain", satelliteDomain)
 	script.addEventListener("load", () => resume(Effect.void))
 	script.addEventListener("error", (cause) =>
 		resume(Effect.fail(new ClerkLoadError({ message: "Couldn't load Clerk", cause }))),
@@ -66,6 +72,13 @@ const loadClerkJs: Effect.Effect<LoadedClerk, ClerkLoadError> = Effect.gen(funct
 				// `<ClerkProvider appearance localization>`: every Clerk surface inherits these.
 				appearance: clerkAppearance,
 				localization: clerkLocalization,
+				...clerkDomainOptions({
+					publishableKey,
+					currentOrigin: location.origin,
+					satelliteDomain,
+					signInUrl,
+					safesightAppUrl: import.meta.env.VITE_SAFESIGHT_APP_URL ?? "",
+				}),
 			}),
 		catch: (cause) => new ClerkLoadError({ message: "Clerk failed to load", cause }),
 	})
@@ -86,6 +99,8 @@ const boot = Ref.makeUnsafe(Option.none<Boot>())
  * downloaded and evaluated, so Clerk's script and Frontend API call overlap that work.
  */
 export const startClerkBoot = (): void => {
+	// The sign-in Safesight sends people to wears its colours too (the tokens key off `data-brand`).
+	if (ACCOUNT_BRAND.id !== BRAND.id) document.documentElement.dataset.brand = ACCOUNT_BRAND.id
 	if (!isClerkAuthEnabled || (labEnabled && labPathOf(location.pathname) !== undefined)) return
 	const startedAtMs = Math.round(performance.now())
 	Effect.runSync(Ref.set(boot, Option.some({ fiber: Effect.runFork(loadClerkJs), startedAtMs })))

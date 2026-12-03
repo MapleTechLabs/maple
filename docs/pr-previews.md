@@ -8,6 +8,7 @@ when the label comes off or the PR closes (`.github/workflows/deploy-pr-preview.
 | Piece                                                   | Where                                                  | Notes                                                                               |
 | :------------------------------------------------------ | :----------------------------------------------------- | :---------------------------------------------------------------------------------- |
 | web, api, ai, alerting, chat-bot, electric-sync Workers | `app-pr-<n>`, `api-pr-<n>`, `sync-pr-<n>` `.maple.dev` | Clerk development instance                                                          |
+| Safesight web Worker (both labels)                      | `app-pr-<n>.safesight.dev`                             | Same build as Safesight; signs in on its own host (no Clerk satellite in dev)       |
 | Postgres                                                | Neon branch `pr-<n>` of `NEON_PROJECT_ID`              | Migrated by the deploy (`declarePreviewDb` in `alchemy.run.ts`), deleted on destroy |
 | Hyperdrive                                              | `maple-db-pr-<n>`, shared by every Worker              | One of the account's 25 configs                                                     |
 | Warehouse                                               | Tinybird branch `pr_<n>`                               | Empty; created by `preview-tinybird-branch.yml` (`docs/tinybird-pr-branches.md`)    |

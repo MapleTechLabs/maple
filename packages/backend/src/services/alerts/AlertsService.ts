@@ -1,3 +1,4 @@
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import {
 	alertDeliveryRetryDelayMs,
 	canRetryAlertDelivery,
@@ -810,6 +811,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				email,
 				postChatAlert: chatAlertPoster.post,
 				linear: yield* LinearIssueTracker,
+				orgBrand: yield* OrgBrandService,
 			})
 			const {
 				hydrateDestination,
@@ -7567,6 +7569,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			Layer.mergeAll(
 				InvestigationStarter.layer,
 				AlertMemberNotifier.layer,
+				OrgBrandService.layer,
 				OrgMembersService.layer,
 				ChatAlertPoster.layer,
 				LinearIssueTracker.layer,

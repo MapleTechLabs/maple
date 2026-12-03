@@ -1,4 +1,4 @@
-import { BRAND } from "./brand"
+import { ACCOUNT_BRAND as BRAND } from "./clerk-satellite"
 // Clerk's prebuilt `dark` theme, inlined. It stays a base theme: Clerk resolves each layer on its
 // own, so our legacy keys below (colorText, colorInputBackground) still beat its canonical ones.
 const clerkDarkBaseTheme = {

@@ -10,6 +10,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import { Env } from "@maple/backend/platform/Env"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
@@ -192,6 +193,7 @@ const makeHarness = (
 	failing?: ReadonlySet<string>,
 	directory?: ReadonlyMap<string, DirectoryMember>,
 	clerk?: { down: boolean; listings: number },
+	brands: Layer.Layer<OrgBrandService> = OrgBrandService.layer,
 ) => {
 	const sends: string[] = []
 	const messages: Array<{ to: string; html: string; headers: Readonly<Record<string, string>> }> = []
@@ -210,6 +212,7 @@ const makeHarness = (
 		Layer.provide(
 			Layer.mergeAll(
 				emailStub,
+				brands,
 				makeWarehouseStub(fixture, seen, failing),
 				Layer.succeed(EdgeCacheService, edgeCache),
 				SecureRandom.layerWebCrypto,
@@ -505,6 +508,31 @@ describe("DigestService.runDigestTick", () => {
 })
 
 describe("DigestService.unsubscribeByToken", () => {
+	it.effect(
+		"a Safesight org's unsubscribe page opens on the Safesight app, like the rest of its email",
+		() => {
+			const { messages, layer } = makeHarness(
+				defaultFixture,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				OrgBrandService.fixed("safesight"),
+			)
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(TICK_MS)
+				yield* seedSub({ email: "a@example.com" })
+				const digest = yield* DigestService
+				yield* digest.runDigestTick()
+				const html =
+					Option.getOrUndefined(Arr.findFirst(messages, (m) => m.to === "a@example.com"))?.html ??
+					""
+				assert.include(html, "https://app.safesight.test/unsubscribe?token=")
+				assert.notInclude(html, "/account?tab=email-preferences")
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
 	it.effect("each recipient gets their own link, and it opts them out without a session", () => {
 		const { messages, layer } = makeHarness()
 		return Effect.gen(function* () {

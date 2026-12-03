@@ -14,10 +14,11 @@ import { Layer, ManagedRuntime } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { handleRequest } from "./handler"
 import { OgRenderer } from "./og/render"
+import { SERVICE_NAMES } from "./platform/service-identity"
 import type { WebWorkerEnv } from "./worker-env"
 
 const telemetry = MapleCloudflareSDK.make({
-	serviceName: "maple-web-worker",
+	serviceName: SERVICE_NAMES.worker,
 	serviceNamespace: "core",
 	repositoryUrl: "https://github.com/MapleTechLabs/maple",
 })

@@ -56,6 +56,7 @@ const weeklyDigest: Template = {
 		ingestionDelta: one(C.ingestionDelta),
 		newBadge: one(C.newBadge),
 		scopeChip: one(C.scopeChip),
+		poweredBy: C.poweredBy,
 		scopeLine: one(C.scopeLine),
 		serviceRequestsDelta: one(C.serviceDelta),
 		serviceRow: one(C.serviceRow),
@@ -89,6 +90,7 @@ const webAnalyticsDigest: Template = {
 		compactRow: one(C.compactRow),
 		deltaPill: one(C.deltaPill),
 		highlightBanner: one(C.statusBanner),
+		poweredBy: C.poweredBy,
 		quietLine: one(C.quietLine),
 		rankRow: one(C.rankRow),
 		rankTable: one(C.rankTable),
@@ -102,7 +104,7 @@ const alertNotification: Template = {
 	output: "alert-notification.ts",
 	page: (h) =>
 		C.shell(h, [
-			C.header(h, "Maple Alerts", ["Alert notification"]),
+			C.header(h, "[[brandName]] Alerts", ["Alert notification"]),
 			C.divider(h, "[[accentColor]]"),
 			C.section(h, "px-5 pt-5", [
 				h.div
@@ -132,9 +134,9 @@ const alertNotification: Template = {
 					h.table.class("w-full border-collapse").children(h.tbody(rowsSlot(h, "detailRows"))),
 				]),
 			]),
-			C.section(h, "px-6 pb-2 pt-6", [C.cta(h, "[[linkUrl]]", "Open in Maple →")]),
+			C.section(h, "px-6 pb-2 pt-6", [C.cta(h, "[[linkUrl]]", "Open in [[brandName]] →")]),
 			C.footer(h, [
-				"🍁 Maple Alerts · You are receiving this because this address is an alert destination for your organization.",
+				"[[alertsSignature]] · You are receiving this because this address is an alert destination for your organization.",
 			]),
 		]),
 	fragments: { detailRow: one(C.detailRow) },

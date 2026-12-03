@@ -5,6 +5,8 @@ interface ImportMetaEnv {
 	/** `safesight` builds the Safesight product; anything else is Maple. */
 	readonly VITE_BRAND?: string
 	readonly VITE_CLERK_PUBLISHABLE_KEY?: string
+	/** Set on a Clerk satellite build (Safesight on prd): the satellite's domain. */
+	readonly VITE_CLERK_SATELLITE_DOMAIN?: string
 	readonly VITE_CLERK_SIGN_IN_URL?: string
 	readonly VITE_CLERK_SIGN_UP_URL?: string
 	readonly VITE_COMMIT_SHA?: string
@@ -25,6 +27,8 @@ interface ImportMetaEnv {
 	readonly VITE_MAPLE_REPLAY?: string
 	readonly VITE_MAPLE_SELF_INGEST_URL?: string
 	readonly VITE_MCP_URL?: string
+	/** On the Maple build: the Safesight app's URL, which sign-in may send people back to. */
+	readonly VITE_SAFESIGHT_APP_URL?: string
 	readonly VITE_STATUS_PAGE_BASE_URL?: string
 }
 

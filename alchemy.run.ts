@@ -66,7 +66,7 @@ import { createMapleIngest } from "./apps/ingest/alchemy.run.ts"
 import { createMapleScraper } from "./apps/scraper/alchemy.run.ts"
 import Landing from "./apps/landing/src/worker.ts"
 import LocalUi from "./apps/local-ui/src/worker.ts"
-import Web from "./apps/web/src/worker.ts"
+import Web, { SafesightWeb } from "./apps/web/src/worker.ts"
 import { WEB_SERVICE_NAME } from "./apps/web/src/platform/service-identity.ts"
 import { WEB_SOURCE_MAPS_DIR } from "./apps/web/source-maps-dir.ts"
 import { Array as Arr } from "effect"
@@ -450,6 +450,13 @@ export default Alchemy.Stack(
 				after: web.hash,
 			})
 
+		// The same dashboard as Safesight (`app.safesight.dev`), on stages that have its host: US prd
+		// and PR previews. Same API binding; its source maps are not uploaded yet.
+		const safesightWeb =
+			!isDevServer && domains.safesightWeb !== undefined
+				? yield* Effect.provideService(SafesightWeb, ApiWorker, api)
+				: undefined
+
 		// StaticSites run their production build even on `alchemy dev`, so dev uses
 		// `DEV_PROCESS_APPS` instead. Shared across instances: deployed by `us` alone.
 		const sharedApps = !isDevServer && profile.deploys.sharedApps
@@ -485,6 +492,7 @@ export default Alchemy.Stack(
 			ingestUrl: urls.ingest,
 			electricSyncUrl: urls.electricSync,
 			webUrl: domains.web ? `https://${domains.web}` : "",
+			safesightWebUrl: domains.safesightWeb ? `https://${domains.safesightWeb}` : "",
 			landingUrl: domains.landing ? `https://${domains.landing}` : "",
 			localUiUrl: domains.local ? `https://${domains.local}` : "",
 		}
@@ -493,6 +501,7 @@ export default Alchemy.Stack(
 		yield* Effect.sync(() =>
 			appendStepOutputs([
 				`web_url=${summary.webUrl}`,
+				`safesight_web_url=${summary.safesightWebUrl}`,
 				`api_url=${summary.apiUrl}`,
 				`sync_url=${summary.electricSyncUrl}`,
 				`ingest_url=${ingest && domains.ingest ? `https://${domains.ingest}` : ""}`,
@@ -510,6 +519,7 @@ export default Alchemy.Stack(
 			apiWorker: api.workerName,
 			electricSyncWorker: electricSync.workerName,
 			webWorker: web?.workerName,
+			safesightWebWorker: safesightWeb?.workerName,
 			landingWorker: landing?.workerName,
 			localUiWorker: localUi?.workerName,
 			alertingWorker: alerting.workerName,

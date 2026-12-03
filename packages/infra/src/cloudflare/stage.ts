@@ -10,6 +10,7 @@ import {
 	REGION_INFRA,
 	regionSuffix,
 } from "../region.ts"
+import type { BrandId } from "@maple/domain/brand"
 import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
 
 /** An alchemy stage string that names no deployable Maple stage or instance. */
@@ -37,6 +38,11 @@ const DEV_STAGE_RE = /^[a-z0-9][a-z0-9_-]*$/
 
 export interface MapleDomains {
 	web?: string
+	/**
+	 * The same dashboard built as Safesight (`VITE_BRAND=safesight`), a Clerk satellite of `web`.
+	 * US prd and PR previews only; the EU instance has none yet.
+	 */
+	safesightWeb?: string
 	landing?: string
 	api?: string
 	ingest?: string
@@ -66,6 +72,7 @@ export const resolveWorkerPlacement = (
 /** The US prd hostnames, also the default wherever a stage has no hostname of its own. */
 export const PRD_DOMAINS = {
 	web: "app.maple.dev",
+	safesightWeb: "app.safesight.dev",
 	api: "api.maple.dev",
 	ingest: "ingest.maple.dev",
 	sync: "sync.maple.dev",
@@ -213,6 +220,7 @@ export function resolveMapleDomains({ stage, region }: MapleDeployment): MapleDo
 			// ingest and electric get names too, so the build knows them before their ALBs exist.
 			return {
 				web: `app-pr-${stage.prNumber}.maple.dev`,
+				safesightWeb: `app-pr-${stage.prNumber}.safesight.dev`,
 				api: `api-pr-${stage.prNumber}.maple.dev`,
 				ingest: `ingest-pr-${stage.prNumber}.maple.dev`,
 				sync: `sync-pr-${stage.prNumber}.maple.dev`,
@@ -225,11 +233,21 @@ export function resolveMapleDomains({ stage, region }: MapleDeployment): MapleDo
 	}
 }
 
-/** Every regional instance's dashboard URL (prd only), for cross-region org redirects. */
-export function resolveRegionAppUrls(stage: MapleStage): Partial<Record<MapleRegion, string>> {
+/**
+ * Every regional instance's dashboard URL (prd only), for cross-region org redirects. Safesight
+ * lists only the regions that host it (US), so its region picker offers no other.
+ */
+export function resolveRegionAppUrls(
+	stage: MapleStage,
+	brand: BrandId = "maple",
+): Partial<Record<MapleRegion, string>> {
 	if (stage.kind !== "prd") return {}
 	return Rec.fromEntries(
-		Arr.map(MAPLE_REGIONS, (region) => [region, `https://${resolveMapleDomains({ stage, region }).web}`]),
+		Arr.flatMap(MAPLE_REGIONS, (region) => {
+			const domains = resolveMapleDomains({ stage, region })
+			const host = brand === "safesight" ? domains.safesightWeb : domains.web
+			return host === undefined ? [] : [[region, `https://${host}`] as const]
+		}),
 	)
 }
 

@@ -50,6 +50,10 @@ export interface DigestChannel {
 export interface DigestEmail<E> {
 	readonly subject: string
 	readonly render: (unsubscribeUrl: string) => Effect.Effect<string, E>
+	/** The sender name for the org's product (Safesight); none keeps the default. */
+	readonly fromName?: string | undefined
+	/** The org's app (Safesight's for a Safesight org), where its unsubscribe page opens; none keeps the deploy's. */
+	readonly appBaseUrl?: string | undefined
 }
 
 export interface WeeklyDigestTickInput<EP, ER, R> {
@@ -97,9 +101,18 @@ export const runWeeklyDigestTick = <EP, ER, R>(input: WeeklyDigestTickInput<EP, 
 
 		const sendTo = (sub: DigestSubscriptionRow, message: DigestEmail<ER>) =>
 			Effect.gen(function* () {
-				const links = unsubscribeLinks(input.linkConfig, channel.kind, sub.id)
+				const links = unsubscribeLinks(
+					message.appBaseUrl === undefined
+						? input.linkConfig
+						: { ...input.linkConfig, appBaseUrl: message.appBaseUrl },
+					channel.kind,
+					sub.id,
+				)
 				const html = yield* message.render(links.pageUrl)
-				yield* input.email.send(sub.email, message.subject, html, { headers: links.headers })
+				yield* input.email.send(sub.email, message.subject, html, {
+					headers: links.headers,
+					...(message.fromName === undefined ? undefined : { fromName: message.fromName }),
+				})
 			}).pipe(
 				Effect.tap(() =>
 					Clock.currentTimeMillis.pipe(

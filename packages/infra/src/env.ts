@@ -155,6 +155,10 @@ export const appUrlsEnv = (domains: MapleDomains = {}): Config.Config<WorkerEnv>
 			? derived("MAPLE_INGEST_PUBLIC_URL", `https://${domains.ingest}`)
 			: plainWithDefault("MAPLE_INGEST_PUBLIC_URL", prdOrigin("ingest")),
 		plainWithDefault("MAPLE_APP_BASE_URL", `https://${domains.web ?? PRD_DOMAINS.web}`),
+		// Where a Safesight org's links go. Absent (dev, EU), they use MAPLE_APP_BASE_URL.
+		domains.safesightWeb
+			? derived("MAPLE_SAFESIGHT_APP_BASE_URL", `https://${domains.safesightWeb}`)
+			: optionalPlain("MAPLE_SAFESIGHT_APP_BASE_URL"),
 		// Canonical API origin for self-published URLs (MCP `server.json`, email one-click
 		// unsubscribe), never forwarded headers.
 		domains.api

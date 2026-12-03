@@ -30,6 +30,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { fromNameOf, OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import {
 	isMissingAiCrawlerRequests,
 	isMissingProductEvents,
@@ -104,6 +105,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 			const warehouse = yield* WarehouseQueryService
 			const edgeCache = yield* EdgeCacheService
 			const memberships = yield* OrgMembershipService
+			const orgBrand = yield* OrgBrandService
 			const linkConfig = {
 				secret: Redacted.value(env.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
 				appBaseUrl: env.MAPLE_APP_BASE_URL,
@@ -373,7 +375,8 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 					startTime: current.startTime,
 					endTime: current.endTime,
 				})
-				const analyticsUrl = `${env.MAPLE_APP_BASE_URL}/analytics?${weekRange.toString()}`
+				const links = yield* orgBrand.links(orgId)
+				const analyticsUrl = `${links.baseUrl}/analytics?${weekRange.toString()}`
 
 				const props: WebAnalyticsDigestProps = {
 					orgName: yield* resolveOrgName(env, orgId),
@@ -400,10 +403,12 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 						},
 						crawlers: crawlerStats,
 					},
-					baseUrl: env.MAPLE_APP_BASE_URL,
+					brand: links.brand,
+					baseUrl: links.baseUrl,
 					analyticsUrl,
 					aiUrl: `${analyticsUrl}&tab=ai`,
-					unsubscribeUrl: `${env.MAPLE_APP_BASE_URL}/account?tab=email-preferences`,
+					// The tick sets the real link per subscriber, on the org's app.
+					unsubscribeUrl: `${links.baseUrl}/account?tab=email-preferences`,
 				}
 
 				yield* Effect.annotateCurrentSpan({
@@ -487,6 +492,8 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 							hasWebAnalyticsContent(props)
 								? {
 										subject: deriveWebAnalyticsHeadline(props).subject,
+										fromName: fromNameOf(props.brand ?? "maple"),
+										appBaseUrl: props.baseUrl,
 										render: (unsubscribeUrl: string) =>
 											render({ ...props, unsubscribeUrl }),
 									}
@@ -509,7 +516,12 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide(
-			Layer.mergeAll(WarehouseQueryService.layer, EmailService.layer, OrgMembershipService.layer),
+			Layer.mergeAll(
+				WarehouseQueryService.layer,
+				EmailService.layer,
+				OrgMembershipService.layer,
+				OrgBrandService.layer,
+			),
 		),
 	)
 }

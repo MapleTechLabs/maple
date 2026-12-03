@@ -8,7 +8,7 @@
  */
 import { Component } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
+import { signInTarget } from "../../platform/clerk-satellite"
 import { Option, String as Str } from "effect"
 import { hasLapsedPlan, hasSelectedPlan } from "../model/kit/billing/plan-gating"
 import type { Inputs } from "../model/onboarding/inputs"
@@ -68,8 +68,9 @@ const workspaceOf = (inputs: Inputs) =>
 			})
 		: Workspace.SelfHosted({ orgId: Option.getOrElse(inputs.maybeOrgId, () => "") })
 
+/** A same-origin `redirect_url`, or on the Maple build the Safesight app sign-in returns to. */
 const redirectOf = (search: Readonly<{ redirect_url?: string | undefined }>) =>
-	validateInternalRedirect(search.redirect_url ?? null)
+	signInTarget(search.redirect_url ?? null)
 
 /** The screen for `key` on `route`, or `null` when the key names none. */
 export const OnboardingScreen = (

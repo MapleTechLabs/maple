@@ -69,7 +69,8 @@ export function renderUnit(unit: Unit): Promise<string> {
 	})
 }
 
-const MARK_SRC = "https://maple.dev/brand/logo/maple-mark-amber-256.png"
+/** The brand's hosted mark, filled per email (`src/brand.ts`). */
+const MARK_SRC = "[[markSrc]]"
 
 /** Doctype and head around a page body, as react-email used to emit them. */
 export function documentShell(body: string): string {

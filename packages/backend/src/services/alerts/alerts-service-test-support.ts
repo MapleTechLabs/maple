@@ -1,3 +1,4 @@
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import * as Policy from "@maple/domain/policy"
 // Shared fixtures for the AlertsService suites, split across files so CI can shard them.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
@@ -327,6 +328,7 @@ export const makeLayer = (
 	)
 	const emailLive = Layer.succeed(EmailService, emailStub ?? stubEmailService())
 	const orgMembersLive = Layer.succeed(OrgMembersService, stubOrgMembersService(members))
+	const orgBrandLive = OrgBrandService.layer.pipe(Layer.provide(envLive))
 	const orgChSettingsLive = OrgClickHouseSettingsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)
@@ -342,6 +344,7 @@ export const makeLayer = (
 				linearIssuesLive,
 				emailLive,
 				orgMembersLive,
+				orgBrandLive,
 			),
 		),
 	)
@@ -355,7 +358,9 @@ export const makeLayer = (
 	const memberNotifierLive = Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
 		Layer.provide(chatAlertPoster),
 		Layer.provide(mobilePushLive),
-		Layer.provide(Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive)),
+		Layer.provide(
+			Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive, orgBrandLive),
+		),
 	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
@@ -392,6 +397,7 @@ export const makeLayer = (
 				Layer.effect(CostBudgetSource, CostBudgetSource.make).pipe(
 					Layer.provide(Layer.mergeAll(databaseLive, warehouseLive, queryEngineLive)),
 				),
+				orgBrandLive,
 			),
 		),
 		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),

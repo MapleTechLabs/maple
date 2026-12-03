@@ -9,6 +9,7 @@
 import { FRAGMENTS, PAGE } from "./generated/weekly-digest"
 import { escapeHtml } from "@maple/strings"
 import { fill, preheaderPadding, truncate } from "./template"
+import { brandValues, poweredByLine } from "./brand"
 import { C, deltaPalette, deltaParts, rowBorder, trendColor } from "./delta-render"
 import {
 	deriveDigestStatus,
@@ -374,9 +375,11 @@ export function renderWeeklyDigest(props: WeeklyDigestProps): string {
 			dashboardUrl: props.dashboardUrl,
 			baseUrl: props.baseUrl,
 			unsubscribeUrl: props.unsubscribeUrl,
+			...brandValues(props.brand),
 		},
 		{
 			preheaderPad: escapeHtml(preheaderPadding(previewText)),
+			poweredBy: poweredByLine(FRAGMENTS.poweredBy, props.baseUrl, props.brand),
 			scopeLine: scopeLabel === null ? "" : fill(FRAGMENTS.scopeLine, { text: scopeLabel }),
 			statusBanner,
 			sparklineSection,

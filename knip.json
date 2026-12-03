@@ -19,6 +19,10 @@
 			// everystate: scripts/tla-check.ts runs its bin by path.
 			"ignoreDependencies": ["pg", "everystate"]
 		},
+		"apps/safesight-landing": {
+			// Loaded by Base.astro as an inline <script src>, which knip does not follow.
+			"ignore": ["public/theme-init.js"]
+		},
 		"apps/landing": {
 			// scripts/figures/*.mjs generate blog figures and covers, run by hand with node.
 			// iso/ is a vendored drawing kit; only part of its API is used.

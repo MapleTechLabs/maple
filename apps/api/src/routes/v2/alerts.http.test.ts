@@ -1,3 +1,4 @@
+import { OrgBrandService } from "@maple/backend/services/org/OrgBrandService"
 import * as Policy from "@maple/domain/policy"
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
 import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
@@ -175,6 +176,7 @@ const makeHarness = (
 	const testDb = createTestDb(createdDbs)
 	const configLive = testConfig()
 	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
+	const orgBrandLive = OrgBrandService.layer.pipe(Layer.provide(envLive))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseService)
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
@@ -226,6 +228,7 @@ const makeHarness = (
 				linearOAuthLive,
 				linearIssuesLive,
 				emailLive,
+				orgBrandLive,
 				orgMembersLive,
 			),
 		),
@@ -262,6 +265,7 @@ const makeHarness = (
 				linearOAuthLive,
 				linearIssuesLive,
 				emailLive,
+				orgBrandLive,
 				orgMembersLive,
 				orgChSettingsLive,
 				investigationsLive,
@@ -272,7 +276,14 @@ const makeHarness = (
 					Layer.provide(ChatAlertPoster.layer),
 					Layer.provide(mobilePushLive),
 					Layer.provide(
-						Layer.mergeAll(envLive, testDb.layer, runtimeLive, emailLive, orgMembersLive),
+						Layer.mergeAll(
+							envLive,
+							testDb.layer,
+							runtimeLive,
+							emailLive,
+							orgMembersLive,
+							orgBrandLive,
+						),
 					),
 				),
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),

@@ -1,7 +1,7 @@
 import { MapleEffectUi } from "@maple-dev/effect-sdk/effect-ui"
 import { ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/domain/anticipated-errors"
 import { selfIngestUrl } from "./ingest-url"
-import { WEB_SERVICE_NAME } from "./service-identity"
+import { SERVICE_NAMES } from "./service-identity"
 import { Layer, Option } from "effect"
 import { fromString } from "@/route/url"
 import { urlToAppRoute } from "../route"
@@ -20,7 +20,7 @@ const routeName = (pathname: string): string =>
  * `maple.web.app` names the frontend that sent it.
  */
 const sharedConfig = {
-	serviceName: WEB_SERVICE_NAME,
+	serviceName: SERVICE_NAMES.browser,
 	endpoint: selfIngestUrl,
 	ingestKey: import.meta.env.VITE_MAPLE_INGEST_KEY,
 	// The stage's name (`production`, `pr-<n>`, `development`); a preview build's MODE is `production` too.

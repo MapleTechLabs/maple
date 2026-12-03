@@ -132,6 +132,19 @@ describe("appUrlsEnv", () => {
 		)
 	})
 
+	it("derives the Safesight app URL where the deploy has one, and leaves it unset elsewhere", () => {
+		const env = { MAPLE_SAFESIGHT_APP_BASE_URL: "https://app.safesight.example" }
+		// The deploy's own host wins over the provider, like the API origin.
+		expect(
+			run(appUrlsEnv({ safesightWeb: "app-pr-12.safesight.dev" }), env).MAPLE_SAFESIGHT_APP_BASE_URL,
+		).toBe("https://app-pr-12.safesight.dev")
+		expect(run(appUrlsEnv({}), env).MAPLE_SAFESIGHT_APP_BASE_URL).toBe("https://app.safesight.example")
+		// A dev stage or the EU instance: Safesight orgs link to the deploy's Maple app.
+		expect(run(appUrlsEnv({ web: "app.eu.maple.dev" }), {})).not.toHaveProperty(
+			"MAPLE_SAFESIGHT_APP_BASE_URL",
+		)
+	})
+
 	it("derives the API origin from the deploy's API host, so email links reach the right region", () => {
 		const env = { MAPLE_API_BASE_URL: "https://api.example.test" }
 		// A deploy's own API host wins over the provider, like MAPLE_ENVIRONMENT.

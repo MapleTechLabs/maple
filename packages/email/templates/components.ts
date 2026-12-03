@@ -114,7 +114,7 @@ export const shell = (h: H, children: ReadonlyArray<Child>): ReadonlyArray<Child
 ]
 
 /**
- * The Maple tree mark beside the title. A hosted PNG rather than inline SVG:
+ * The brand's mark beside the title. A hosted PNG rather than inline SVG:
  * Gmail and Outlook strip `<svg>`. The style is react-email's `<Img>` reset.
  */
 export const header = (h: H, title: string, subtitle: ReadonlyArray<Child>) =>
@@ -123,7 +123,7 @@ export const header = (h: H, title: string, subtitle: ReadonlyArray<Child>) =>
 			h.tr(
 				h.td.class("w-[36px] pr-3 align-middle").children(
 					h.img.attrs({
-						alt: "Maple",
+						alt: "[[brandName]]",
 						height: "32",
 						src: MARK_SRC,
 						style: "display:block;outline:none;border:none;text-decoration:none",
@@ -163,15 +163,21 @@ export const footer = (h: H, children: ReadonlyArray<Child>) =>
 			.children(children),
 	])
 
-/** "Powered by Maple · <reason> Unsubscribe", the digests' footer copy. */
+/** "Powered by Maple · ", the digests' footer lead-in; left out for a Safesight org. */
+export const poweredBy = (h: H): ReadonlyArray<Child> => [
+	"Powered by ",
+	h.a
+		.class("text-maple-fg-muted no-underline")
+		.attrs({ href: "[[baseUrl]]", target: "_blank" })
+		.children("Maple"),
+	" · ",
+]
+
+/** "[Powered by Maple · ]<reason> Unsubscribe", the digests' footer copy. */
 export const digestFooter = (h: H, reason: string) =>
 	footer(h, [
-		"Powered by ",
-		h.a
-			.class("text-maple-fg-muted no-underline")
-			.attrs({ href: "[[baseUrl]]", target: "_blank" })
-			.children("Maple"),
-		` · ${reason} `,
+		"[[#poweredBy]]",
+		`${reason} `,
 		h.a
 			.class("text-maple-fg-muted underline")
 			.attrs({ href: "[[unsubscribeUrl]]", target: "_blank" })

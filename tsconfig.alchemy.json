@@ -70,6 +70,8 @@
 		"alchemy.run.ts",
 		"apps/*/alchemy.run.ts",
 		"apps/status/src/og-fonts.d.ts",
+		// The web Worker's entry reads the build's VITE_* values through import.meta.env.
+		"apps/web/src/vite-env.d.ts",
 		"test/alchemy/**/*.ts"
 	]
 }

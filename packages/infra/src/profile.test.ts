@@ -65,6 +65,7 @@ describe("deployedDomains", () => {
 		const all = resolveMapleDomains(pr)
 		expect(deployedDomains(all, web)).toEqual({
 			web: all.web,
+			safesightWeb: all.safesightWeb,
 			api: all.api,
 			sync: all.sync,
 			status: all.status,

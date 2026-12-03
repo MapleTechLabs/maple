@@ -22,6 +22,10 @@
  * overwrite with conflicting values — ClerkJS re-syncs it for the active
  * instance on its next write). Host-only cookies (`__session`,
  * `__clerk_db_jwt`) never leak across environments and are left alone.
+ *
+ * Nothing here is tied to `maple.dev`: the domains are the current host's parents, so the
+ * Safesight app (`app.safesight.dev`, a satellite of the same production instance, hence the
+ * same suffix) keeps its own cookies and drops a preview's on `safesight.dev` the same way.
  */
 
 import { computeClerkCookieSuffix } from "@maple/domain/clerk-js-url"

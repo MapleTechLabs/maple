@@ -5,7 +5,8 @@ import type { Html } from "@effect/ui/html"
 import { FieldLabel, type FieldIds, type FieldState } from "@maple/views/kit/Field"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
-import { BRAND, brandMark } from "../../platform/brand"
+import { brandMark } from "../../platform/brand"
+import { ACCOUNT_BRAND as BRAND } from "../../platform/clerk-satellite"
 
 // `AccountLayout` (Effect UI): `layout/account-layout`'s frame for the signed-out screens, with the
 // intro and field label its forms share.
@@ -17,7 +18,7 @@ const wordmark = <M>(h: Html.H<M>, className: string, size: number) =>
 	h.a
 		.class(className)
 		.attrs({ href: WEBSITE_URL, "aria-label": `${BRAND.name} home` })
-		.children(Icon(h, brandMark().icon, { size }).attr("aria-hidden", "true"), h.span(BRAND.name))
+		.children(Icon(h, brandMark(BRAND).icon, { size }).attr("aria-hidden", "true"), h.span(BRAND.name))
 
 /** The account layout: artwork left, form right. */
 export const AccountLayout = <M>(h: Html.H<M>, children: ReadonlyArray<View.Content<M>>) =>
