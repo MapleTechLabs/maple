@@ -11,6 +11,7 @@ import * as Policy from "@maple/domain/policy"
 import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
 import { Option, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
+import { fromString as urlFromString } from "@/route/url"
 import { rendersShell } from "../model/chrome"
 import { getAiCardGate } from "../model/kit/billing/plan-gating"
 import type { Inputs as OnboardingInputs } from "../model/onboarding/inputs"
@@ -25,6 +26,7 @@ import {
 	routeRedirect,
 	scopedRoleRedirect,
 	securityRouteRedirect,
+	urlToAppRoute,
 } from "../../route"
 import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
 import type { NativePageContext } from "../context"
@@ -278,9 +280,25 @@ const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 			)
 		: Option.none()
 
-/** Where this app sends a signed-in shell route it does not serve; never the sign-in, onboarding or plan pages. */
+/** A redirect's target as a route; the URLs the app builds are same-origin paths. */
+const routeOfUrl = (url: string): Option.Option<AppRoute> =>
+	Option.map(urlFromString(new URL(url, "https://dashboard.invalid").href), urlToAppRoute)
+
+/**
+ * Where this app sends a signed-in shell route it does not serve; never the sign-in, onboarding or
+ * plan pages, and never to a page the viewer's role or rollouts would send straight back (a loop).
+ */
 const appRedirectOf = (model: RootModel): Option.Option<Redirect> =>
-	model.session._tag === "SignedIn" && rendersShell(model.route) ? APP.redirect(model.route) : Option.none()
+	model.session._tag === "SignedIn" && rendersShell(model.route)
+		? Option.filter(APP.redirect(model.route), ({ url }) =>
+				Option.match(routeOfUrl(url), {
+					onNone: () => true,
+					onSome: (route) =>
+						Option.isNone(roleRedirectOf({ ...model, route })) &&
+						Option.isNone(flagRedirectOf({ ...model, route })),
+				}),
+			)
+		: Option.none()
 
 /** The redirect due for the route and session, if any (the Foldkit root's `followRedirects`). */
 export const redirectOf = (model: RootModel): Option.Option<Redirect> => {

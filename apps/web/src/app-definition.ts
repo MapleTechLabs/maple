@@ -11,10 +11,16 @@ import type { AppRoute, Redirect } from "./route"
 export interface DashboardApp {
 	/** Ends every tab title ("Traces · Maple"). */
 	readonly name: string
-	/** The sidebar's groups, which the command palette lists too. */
+	/**
+	 * The sidebar's groups. The palette lists the operator's rows, titled per audience, so every page
+	 * a narrower audience sees must also be in the operator's groups.
+	 */
 	readonly nav: (flags: NavFlags, audience: NavAudience) => ReadonlyArray<NavGroup>
 	/** A signed-in shell route this app sends elsewhere, after the shared redirects; never onboarding. */
 	readonly redirect: (route: AppRoute) => Option.Option<Redirect>
-	/** Rollout features on for every org in this app, whatever the org's own flags say. */
+	/**
+	 * Rollout features this dashboard shows for every org, whatever the org's own flags say. Client
+	 * side only: the API still checks each org's own access (its flags, or a plan carrying the feature).
+	 */
 	readonly enabledFeatures: Partial<OrganizationFeatureFlags>
 }

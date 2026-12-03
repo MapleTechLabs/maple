@@ -16,11 +16,16 @@ redirects away from the routes it does not serve.
 `@/app` (`src/app.ts`) is a `DashboardApp` (`src/app-definition.ts`):
 
 - `name` ends every tab title.
-- `nav` builds the sidebar; the command palette lists the same pages.
+- `nav` builds the sidebar; the command palette lists the operator's rows, titled per audience, so
+  the operator's groups must hold every page a narrower audience sees.
 - `redirect` sends a signed-in shell route elsewhere, after the shared redirects. It never sees
-  the sign-in, onboarding or plan pages, so it cannot fight the plan gate; no page mounts on a
-  route it is sending away.
-- `enabledFeatures` turns rollout features on for every org.
+  the sign-in, onboarding or plan pages, so it cannot fight the plan gate, and it is dropped when the
+  viewer's role or rollouts would send the target straight back. No page mounts on a route it is
+  sending away.
+- `enabledFeatures` turns rollout features on in this dashboard for every org: its pages, sidebar
+  and gates. It is client side only. The API still checks each org's own access, so a feature the
+  API gates needs the org to qualify there too (for the security pages, a plan carrying the
+  `security_product` feature).
 
 Keep the app's own module to plain data and leaf imports (routes, icons, `effect`): the shell and
 `platform/clerk.ts` import it while they load, so importing them back from it is a cycle.
