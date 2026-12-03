@@ -32,7 +32,18 @@ const SIGNED_OUT_KEY = "maple.query.signedOutAt"
 /** When this tab's app started; a sign-out after it closes this tab's writes too. */
 const TAB_STARTED_AT = Date.now()
 
-/** `store` with its writes dropped once the session ended, here or in another tab. */
+/** Whether the session is still open for a tab started at `startedAt`, by the shared sign-out marker. */
+const isOpenIn = (store: KeyValueStore.KeyValueStore, isOpen: () => boolean, startedAt: number) =>
+	Effect.map(
+		store.get(SIGNED_OUT_KEY),
+		(signedOutAt) => isOpen() && (signedOutAt === undefined || Number(signedOutAt) < startedAt),
+	)
+
+/**
+ * `store` with its writes dropped once the session ended, here or in another tab. Storage has no
+ * lock across tabs, so a write checks again after it: a sign-out that landed in between (marker
+ * first, then the clear) is seen, and the write is taken back.
+ */
 const gatedStore = (
 	store: KeyValueStore.KeyValueStore,
 	isOpen: () => boolean,
@@ -41,11 +52,11 @@ const gatedStore = (
 	KeyValueStore.KeyValueStore.of({
 		...store,
 		set: (key, value) =>
-			Effect.flatMap(store.get(SIGNED_OUT_KEY), (signedOutAt) =>
-				isOpen() && (signedOutAt === undefined || Number(signedOutAt) < startedAt)
-					? store.set(key, value)
-					: Effect.void,
-			),
+			Effect.gen(function* () {
+				if (!(yield* isOpenIn(store, isOpen, startedAt))) return
+				yield* store.set(key, value)
+				if (!(yield* isOpenIn(store, isOpen, startedAt))) yield* store.remove(key)
+			}),
 	})
 
 /** Persistence over a store: the layer the root mounts on, and the tests run over memory. */
