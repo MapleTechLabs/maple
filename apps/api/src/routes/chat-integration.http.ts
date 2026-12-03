@@ -2,6 +2,7 @@ import { HttpRouter, HttpServerRequest } from "effect/http"
 import { ChatConnectorId, encodeOAuthReturnHash, type OAuthReturnFlow } from "@maple/domain/http"
 import { Effect, Option, Schema, String as Str } from "effect"
 import { Env } from "@maple/backend/platform/Env"
+import { callbackDashboardBaseUrl } from "@maple/backend/platform/app-origins"
 import { forwardToDashboard } from "./integrations-callback.http"
 
 /**
@@ -27,11 +28,14 @@ const cardId = (connector: string): string => `chat-${connector}`
 export const ChatCallbackRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
 		const env = yield* Env
-		const appBaseUrl = Str.replace(/\/$/, "")(env.MAPLE_APP_BASE_URL)
-
-		/** Where the browser lands: the integrations page, with the outcome or the return to finish. */
-		const toDashboard = (search: Record<string, string>, hash = "") =>
-			forwardToDashboard(`${appBaseUrl}/integrations?${new URLSearchParams(search).toString()}${hash}`)
+		/**
+		 * Where the browser lands: the integrations page of the dashboard that started the flow (by
+		 * the state's product marker), with the outcome or the return to finish.
+		 */
+		const toDashboard = (state: string | null, search: Record<string, string>, hash = "") =>
+			forwardToDashboard(
+				`${callbackDashboardBaseUrl(env, state)}/integrations?${new URLSearchParams(search).toString()}${hash}`,
+			)
 
 		// Server-kind like `IntegrationsCallbackRouter`: the auto server span is suppressed for these
 		// paths (ApiObservabilityLive), so this span is the callback's only trace root.
@@ -44,17 +48,22 @@ export const ChatCallbackRouter = HttpRouter.use((router) =>
 				const routeParams = yield* HttpRouter.params
 				const connector = decodeConnectorParam(routeParams.connector)
 				const url = Option.liftThrowable(() => new URL(req.url, "http://localhost"))()
+				const state = Option.match(url, {
+					onNone: () => null,
+					onSome: (parsed) => parsed.searchParams.get("state"),
+				})
 				// A closed reason code, never a message: the dashboard renders it inside a signed-in page.
 				if (Option.isNone(connector))
-					return toDashboard({ [outcome]: "error", chat_reason: "unknown" })
+					return toDashboard(state, { [outcome]: "error", chat_reason: "unknown" })
 				if (Option.isNone(url)) {
-					return toDashboard({
+					return toDashboard(state, {
 						integration: cardId(connector.value),
 						[outcome]: "error",
 						chat_reason: "failed",
 					})
 				}
 				return toDashboard(
+					state,
 					{ integration: cardId(connector.value) },
 					encodeOAuthReturnHash({
 						flow,

@@ -1,6 +1,13 @@
 import type { HttpServerRequest } from "effect/http"
 import { assert, describe, it } from "@effect/vitest"
-import { isTrustedCallbackOrigin, resolveRequestOrigin } from "./integrations.http"
+import { ProductId } from "@maple/domain/product"
+import { Schema } from "effect"
+import {
+	type CallbackOriginConfig,
+	dashboardStatePrefix,
+	isTrustedCallbackOrigin,
+	resolveRequestOrigin,
+} from "./integrations.http"
 
 /**
  * `resolveRequestOrigin` is a pure header/url function, so it is tested with a
@@ -84,20 +91,33 @@ describe("resolveRequestOrigin (untrusted — reflects client-controlled headers
  * persisted and replayed as `redirect_uri`, so only the deploy's configured
  * origins (plus its own preview hosts, or local hosts in development) pass.
  */
-const production = {
+const acme = Schema.decodeSync(ProductId)("acme")
+const ACME = [
+	{
+		id: acme,
+		name: "Acme",
+		appUrl: "https://app.acme.test",
+		emailFromName: "Acme",
+		planIds: ["acme_team"],
+	},
+]
+const production: CallbackOriginConfig = {
 	MAPLE_APP_BASE_URL: "https://app.maple.dev",
 	MAPLE_API_BASE_URL: "https://api.maple.dev",
 	MAPLE_ENVIRONMENT: "production",
+	products: ACME,
 }
-const preview = {
+const preview: CallbackOriginConfig = {
 	MAPLE_APP_BASE_URL: "https://app-pr-12.maple.dev",
 	MAPLE_API_BASE_URL: "https://api-pr-12.maple.dev",
 	MAPLE_ENVIRONMENT: "pr-12",
+	products: [],
 }
-const development = {
+const development: CallbackOriginConfig = {
 	MAPLE_APP_BASE_URL: "https://web.localhost",
 	MAPLE_API_BASE_URL: "https://api.localhost",
 	MAPLE_ENVIRONMENT: "development",
+	products: [],
 }
 
 describe("isTrustedCallbackOrigin", () => {
@@ -110,6 +130,12 @@ describe("isTrustedCallbackOrigin", () => {
 		] as const) {
 			assert.isTrue(isTrustedCallbackOrigin(origin, config), origin)
 		}
+	})
+
+	it("accepts a configured product's app origin, and only where it is configured", () => {
+		assert.isTrue(isTrustedCallbackOrigin("https://app.acme.test", production))
+		assert.isFalse(isTrustedCallbackOrigin("https://app.acme.test", preview))
+		assert.isFalse(isTrustedCallbackOrigin("https://app.acme.test", development))
 	})
 
 	it("accepts a preview's own hosts only on that preview deploy", () => {
@@ -145,8 +171,21 @@ describe("isTrustedCallbackOrigin", () => {
 			["http://api.maple.dev", production],
 			["https://evil.localhost", production],
 			["https://api.maple.dev", development],
+			["https://app.acme.test.evil.com", production],
+			["https://evil.acme.test", production],
+			["http://app.acme.test", production],
+			["https://app.acme.test:8443", production],
 		] as const) {
 			assert.isFalse(isTrustedCallbackOrigin(origin, config), origin)
+		}
+	})
+})
+
+describe("dashboardStatePrefix", () => {
+	it("marks a connect flow started from a product's app, and only that", () => {
+		assert.strictEqual(dashboardStatePrefix("https://app.acme.test", production), `${acme}.`)
+		for (const origin of [undefined, "https://app.maple.dev", "https://app.acme.test.evil.com", "null"]) {
+			assert.strictEqual(dashboardStatePrefix(origin, production), "", String(origin))
 		}
 	})
 })

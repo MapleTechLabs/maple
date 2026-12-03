@@ -30,6 +30,14 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import { Env } from "@maple/backend/platform/Env"
+import {
+	type AppOriginsConfig,
+	isProductAppOrigin,
+	OAuthStatePrefix,
+	oauthStatePrefixOf,
+	productOfRequestOrigin,
+} from "@maple/backend/platform/app-origins"
+import type { Products } from "@maple/domain/product"
 import { EdgeCacheService } from "@maple/cache"
 import {
 	PLANETSCALE_CALLBACK_PATH,
@@ -75,6 +83,8 @@ export interface CallbackOriginConfig {
 	readonly MAPLE_API_BASE_URL: string
 	/** `production`, `pr-<n>` or `development`. */
 	readonly MAPLE_ENVIRONMENT: string
+	/** Products besides Maple; each one's app origin is trusted like Maple's. */
+	readonly products: Products
 }
 
 /**
@@ -83,6 +93,7 @@ export interface CallbackOriginConfig {
  * only an explicit allow list passes:
  *
  *   - the configured app and API origins (scheme, host and port all match);
+ *   - each configured product's app origin (`MAPLE_PRODUCTS`), exactly;
  *   - on a PR preview (`pr-<n>`), that PR's own `app-pr-<n>` / `api-pr-<n>.maple.dev`;
  *   - in development with a local app origin, local hosts (`*.localhost`, loopback).
  */
@@ -95,6 +106,7 @@ export const isTrustedCallbackOrigin = (origin: string, config: CallbackOriginCo
 		Option.toArray(parseUrl(url)),
 	)
 	if (Arr.some(configured, (url) => url.origin === candidate.origin)) return true
+	if (isProductAppOrigin(candidate.origin, config)) return true
 	const pr = /^pr-(\d+)$/.exec(config.MAPLE_ENVIRONMENT)
 	if (pr !== null) {
 		return [`https://app-pr-${pr[1]}.maple.dev`, `https://api-pr-${pr[1]}.maple.dev`].includes(
@@ -108,6 +120,24 @@ export const isTrustedCallbackOrigin = (origin: string, config: CallbackOriginCo
 		isLocalHostname(Str.toLowerCase(candidate.hostname))
 	)
 }
+
+/**
+ * The OAuth state prefix for a connect flow whose request came from `origin` (the browser's
+ * `Origin` header, carried through the app's API proxy). Only a product's exact app origin marks
+ * it; the marker just picks which of the deploy's own dashboards the callback returns to.
+ */
+export const dashboardStatePrefix = (origin: string | undefined, config: AppOriginsConfig): string =>
+	oauthStatePrefixOf(productOfRequestOrigin(origin, config))
+
+/** Runs a connect flow's start so the state it mints says which dashboard started it. */
+export const startedFromDashboard =
+	(config: AppOriginsConfig) =>
+	<A, E, R>(start: Effect.Effect<A, E, R>) =>
+		Effect.gen(function* () {
+			const request = yield* HttpServerRequest.HttpServerRequest
+			const prefix = dashboardStatePrefix(request.headers.origin, config)
+			return yield* Effect.provideService(start, OAuthStatePrefix, prefix)
+		})
 
 const toPlanetScaleStatus = (status: PlanetScaleIntegrationStatus): V2PlanetScaleIntegration => ({
 	object: "planetscale_integration",
@@ -274,7 +304,7 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 										? undefined
 										: { returnTo: payload.return_to }),
 								})
-								.pipe(tapHttpErrors("PlanetScale connect failed"))
+								.pipe(startedFromDashboard(env), tapHttpErrors("PlanetScale connect failed"))
 							yield* recordHttpAudit("planetscale_integration.connect_started")
 							return {
 								object: "planetscale_integration.connect" as const,
