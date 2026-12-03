@@ -11,6 +11,7 @@ import { saveFile } from "../../../model/kit/save-file"
 import { MapleAiClient, MapleSyncHttpClient } from "../../../../platform/api-clients"
 import { abortTurn, loadHistory, postMessage } from "./chat-api"
 import { ChatMessage } from "./chat-model"
+import { highlightDocuments } from "./code-highlight"
 import { historyMessageToUIMessage } from "./fold"
 
 export class LoadChatHistory extends Command.Service<LoadChatHistory>()("chat/LoadHistory", {
@@ -96,16 +97,19 @@ export class AbortChatTurn extends Command.Service<AbortChatTurn>()("chat/AbortT
 	)
 }
 
-/** Also waits for the highlighter, so the parsed fences are coloured when the answer lands. */
+/** Also waits for the highlighter and colours the parsed fences here, off the update. */
 export const ParseChatMarkdown = Command.make(
 	"ParseChatMarkdown",
 	{ args: { texts: Schema.Array(Schema.String) } },
 	({ texts }) =>
-		Effect.zipWith(
-			parseMarkdownTexts(texts),
-			awaitHighlighter,
-			(parsed) => ChatMessage.CompletedParseMarkdown({ parsed }),
-			{ concurrent: true },
+		Effect.zipWith(parseMarkdownTexts(texts), awaitHighlighter, (parsed) => parsed, {
+			concurrent: true,
+		}).pipe(
+			Effect.flatMap((parsed) =>
+				Effect.map(highlightDocuments(Arr.map(parsed, (entry) => entry.document)), (highlights) =>
+					ChatMessage.CompletedParseMarkdown({ parsed, highlights }),
+				),
+			),
 		),
 )
 

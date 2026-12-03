@@ -6,9 +6,8 @@ import { Mount } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { prettyJson } from "@maple/views/lib/display-text"
-import { highlightCode } from "@maple/views/lib/highlight"
 import { CopyButtonView } from "@maple/views/kit/CopyButton"
-import { highlightPieces } from "@maple/views/kit/logs/HighlightedCode"
+import { highlightedChildren } from "@maple/views/kit/logs/HighlightedCode"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
@@ -126,49 +125,47 @@ export type ClampedBodyOptions = Readonly<{
 	proseClassName?: string | undefined
 }>
 
-/** A clamped body whose expansion, measured overflow and markdown parse the host keeps under `textKey`. */
-export const ClampedBody = (h: H, host: BodyHost, options: ClampedBodyOptions) => {
-	const { text, textKey } = options
-	const isExpanded = disclosed(host.openRows, textKey, false)
-	const rendering = options.rendering ?? "text"
-	const clampLines = options.clampLines ?? 12
-	const shown = isExpanded ? text : previewOf(text)
-	const isCut = shown.length < text.length
-	const effective = rendering !== "text" && shown.length > RENDER_LIMIT_CHARS ? "text" : rendering
-	const isKnownClamped = isCut || (effective !== "md" && exceedsLines(shown, clampLines))
-	const isClamped = isKnownClamped || host.clampedBodies.includes(textKey)
-	const proseClassName =
-		options.proseClassName ??
-		typographyClass({ size: "sm", tone: "foreground", className: "leading-relaxed" })
+/** What a clamped body draws, flat, so `h.lazy` can tell an unchanged body by its arguments. */
+const ClampedBodyView = (
+	h: H,
+	textKey: string,
+	shown: string,
+	effective: ClampedRendering,
+	isExpanded: boolean,
+	isKnownClamped: boolean,
+	isClamped: boolean,
+	clampLines: ClampLines,
+	isMono: boolean,
+	toneClass: string | undefined,
+	proseClassName: string,
+	document: Markdown.MarkdownDocument | null,
+	copiedCode: string | null,
+) => {
 	const body =
 		effective === "md"
 			? [
-					MessageResponse(h, host.markdown(shown), shown, proseClassName, {
+					MessageResponse(h, document, shown, proseClassName, {
 						onCopy: (code) => Msg.ClickedCodeAction({ action: "copy", code, language: "" }),
 						onDownload: (code, language) =>
 							Msg.ClickedCodeAction({ action: "download", code, language }),
-						copiedCode: host.codeCopy.code,
+						copiedCode,
 					}),
 				]
 			: effective === "json"
-				? Arr.map(highlightPieces(highlightCode(shown, "json")), (piece) =>
-						piece.attributes === undefined
-							? piece.text
-							: h.span.attrs(piece.attributes).children(piece.text),
-					)
+				? highlightedChildren(h, shown, "json")
 				: [shown]
 	const frame = h.div.class(
 		cn(
 			effective !== "md" && "whitespace-pre-wrap",
 			"break-words",
-			options.isMono === true
+			isMono
 				? "font-mono text-muted-foreground text-xs leading-relaxed"
 				: cn(
 						"max-w-[70rem] text-foreground text-sm leading-relaxed",
 						// Message prose reads in the sans face; JSON stays mono like other code.
 						effective === "json" ? "font-mono" : "font-prose",
 					),
-			options.toneClass,
+			toneClass,
 			!isExpanded && CLAMP_CLASSES[clampLines],
 		),
 	)
@@ -186,6 +183,37 @@ export const ClampedBody = (h: H, host: BodyHost, options: ClampedBodyOptions) =
 				.attr("aria-expanded", isExpanded ? "true" : "false")
 				.on("click", Msg.ToggledRow({ key: textKey }))
 				.children(isExpanded ? "Show less" : "Show full"),
+	)
+}
+
+/**
+ * A clamped body whose expansion, measured overflow and markdown parse the host keeps under `textKey`.
+ * Built again only when what it shows changes: the page's other messages reuse the last node.
+ */
+export const ClampedBody = (h: H, host: BodyHost, options: ClampedBodyOptions) => {
+	const { text, textKey } = options
+	const isExpanded = disclosed(host.openRows, textKey, false)
+	const rendering = options.rendering ?? "text"
+	const clampLines = options.clampLines ?? 12
+	const shown = isExpanded ? text : previewOf(text)
+	const isCut = shown.length < text.length
+	const effective = rendering !== "text" && shown.length > RENDER_LIMIT_CHARS ? "text" : rendering
+	const isKnownClamped = isCut || (effective !== "md" && exceedsLines(shown, clampLines))
+	return h.lazy(
+		ClampedBodyView,
+		textKey,
+		shown,
+		effective,
+		isExpanded,
+		isKnownClamped,
+		isKnownClamped || host.clampedBodies.includes(textKey),
+		clampLines,
+		options.isMono === true,
+		options.toneClass,
+		options.proseClassName ??
+			typographyClass({ size: "sm", tone: "foreground", className: "leading-relaxed" }),
+		effective === "md" ? host.markdown(shown) : null,
+		effective === "md" ? host.codeCopy.code : null,
 	)
 }
 

@@ -1,7 +1,8 @@
-import { Effect, Array as Arr } from "effect"
+import { Effect, Array as Arr, Record as Rec } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
-import { highlight } from "./code-highlight"
+import { parseMarkdownTexts } from "../../../model/kit/markdown"
+import { highlight, highlightDocuments, highlightKey } from "./code-highlight"
 
 const slots = (language: string, code: string) =>
 	Arr.map(highlight(language, code).lines, (line) => Arr.map(line, (token) => [token.slot, token.content]))
@@ -22,5 +23,24 @@ describe("highlight", () => {
 			[],
 			[["foreground", "return"]],
 		])
+	})
+})
+
+describe("highlightDocuments", () => {
+	beforeAll(() => Effect.runPromise(awaitHighlighter))
+
+	it("colours each code fence of the parsed documents once, and leaves chart fences out", async () => {
+		const parsed = await Effect.runPromise(
+			parseMarkdownTexts([
+				"```sql\nSELECT 1\n```\n\n```chart\n{}\n```",
+				"- item\n\n  ```sql\n  SELECT 1\n  ```",
+				"plain",
+			]),
+		)
+		const colours = await Effect.runPromise(
+			highlightDocuments(Arr.map(parsed, (entry) => entry.document)),
+		)
+		expect(Rec.keys(colours)).toEqual([highlightKey("sql", "SELECT 1")])
+		expect(colours[highlightKey("sql", "SELECT 1")]).toEqual(highlight("sql", "SELECT 1"))
 	})
 })

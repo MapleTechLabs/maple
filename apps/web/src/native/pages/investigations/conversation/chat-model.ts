@@ -45,7 +45,6 @@ export const ChatModel = Schema.Struct({
 	sendGeneration: Schema.Number,
 	/** The last folded event's seq; a reconnected tail never folds an event twice. */
 	lastSeq: Schema.Number,
-	draft: Schema.String,
 	/** Expanded tool rows and groups, by id. */
 	openPanels: Schema.Array(Schema.String),
 	resolvedApprovals: Schema.Record(Schema.String, Schema.Literals(["applied", "denied"])),
@@ -83,9 +82,8 @@ export const ChatMessage = UiSchema.TaggedEnum({
 	SucceededLoadHistory: { generation: Schema.Number, history: History },
 	FailedLoadHistory: { generation: Schema.Number, error: Schema.String },
 	ClickedRetryHistory: {},
-	ChangedDraft: { text: Schema.String },
-	/** The form's submit (the button, or Enter in the textarea). */
-	SubmittedComposer: {},
+	/** The composer's submit (the button, or Enter in the textarea), with what it held. */
+	SubmittedComposer: { text: Schema.String },
 	ClickedSuggestion: { text: Schema.String },
 	ClickedRetrySend: { text: Schema.String },
 	ClickedContinue: {},
@@ -105,7 +103,11 @@ export const ChatMessage = UiSchema.TaggedEnum({
 	ReceivedChatEvents: { generation: Schema.Number, events: Schema.Array(ChatEvent), nowMs: Schema.Number },
 	FailedChatStream: { generation: Schema.Number, message: Schema.String },
 	ToggledPanel: { id: Schema.String },
-	CompletedParseMarkdown: { parsed: Schema.Array(ParsedMarkdown) },
+	/** The parses and their fences' tokens (`highlightKey`), coloured by the parse Command. */
+	CompletedParseMarkdown: {
+		parsed: Schema.Array(ParsedMarkdown),
+		highlights: Schema.Record(Schema.String, HighlightedCode),
+	},
 	ClickedCopyCode: { code: Schema.String },
 	ClickedDownloadCode: { code: Schema.String, language: Schema.String },
 	RequestedOpenTask: { toolCallId: Schema.String },

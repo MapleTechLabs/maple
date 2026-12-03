@@ -7,7 +7,6 @@
 import type { Command, Component } from "@effect/ui"
 import { chartFences } from "@maple/domain/chat-chart-spec"
 import * as Chart from "@maple/views/charts/chart"
-import { isHighlighterReady } from "@maple/views/lib/highlight"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import {
 	type AbortChatTurn,
@@ -17,7 +16,7 @@ import {
 	type PostChatMessage,
 } from "./chat-commands"
 import { type ChatMessage, type ChatModel, type ReadOnly } from "./chat-model"
-import { highlight, highlightedFences, highlightKey } from "./code-highlight"
+import { highlightedFences, highlightKey } from "./code-highlight"
 import { transcriptMarkdown } from "./rich-text"
 import { initMinimap } from "./turn-minimap"
 
@@ -57,35 +56,10 @@ const parsedPrefix = (cache: ChatModel["markdown"], text: string): MarkdownEntry
 		(best, pair) => (best === undefined || pair[0].length > best[0].length ? pair : best),
 	)?.[1]
 
-/** Each fence not coloured yet, coloured. */
-const withHighlights = (
-	model: ChatModel,
-	fences: ReadonlyArray<{ readonly language: string; readonly code: string }>,
-): ChatModel => {
-	// Plain tokens are not cached, so a parse after the highlighter loads colours these fences.
-	const missing = Arr.filter(
-		fences,
-		(fence) => !(highlightKey(fence.language, fence.code) in model.highlights),
-	)
-	return missing.length === 0 || !isHighlighterReady()
-		? model
-		: {
-				...model,
-				highlights: {
-					...model.highlights,
-					...Rec.fromEntries(
-						Arr.map(missing, (fence) => [
-							highlightKey(fence.language, fence.code),
-							highlight(fence.language, fence.code),
-						]),
-					),
-				},
-			}
-}
-
 /**
  * The cache keeps only the bodies on screen (a body still parsing shows its previous version's
- * parse), parses each missing one unless an earlier version is in flight, and colours its fences.
+ * parse) and parses each missing one unless an earlier version is in flight; the parse colours its
+ * fences, and fences no longer on screen drop their tokens.
  */
 const followMarkdown = (step: ChatStep): ChatStep => {
 	const model = step.model
@@ -110,13 +84,9 @@ const followMarkdown = (step: ChatStep): ChatStep => {
 	)
 	const keys = new Set(Arr.map(fences, (fence) => highlightKey(fence.language, fence.code)))
 	const highlights = Rec.fromEntries(Arr.filter(Rec.toEntries(model.highlights), ([key]) => keys.has(key)))
-	const coloured = withHighlights(
-		{ ...model, markdown, highlights, markdownPending: [...model.markdownPending, ...missing] },
-		fences,
-	)
 	return {
 		...step,
-		model: coloured,
+		model: { ...model, markdown, highlights, markdownPending: [...model.markdownPending, ...missing] },
 		commands:
 			missing.length === 0
 				? step.commands
@@ -145,7 +115,6 @@ export const chatInitModel = (sessionId: string, readOnly: ReadOnly = null): Cha
 	generation: 1,
 	sendGeneration: 0,
 	lastSeq: 0,
-	draft: "",
 	openPanels: [],
 	resolvedApprovals: {},
 	decidingApprovals: [],

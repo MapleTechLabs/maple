@@ -179,8 +179,11 @@ export const investigationUpdate: Update = {
 	ClosedReportSheet: ($) => $.evolve({ isReportSheetOpen: false }),
 }
 
-/** A running pass's elapsed time counts up once a second. */
-const clock = Stream.tick(Duration.seconds(1)).pipe(
+/**
+ * A running pass's page clock: relative times and the stall notice. The elapsed figures count each
+ * second in their own `ElapsedClock`, so this tick redraws the page only every ten seconds.
+ */
+const clock = Stream.tick(Duration.seconds(10)).pipe(
 	Stream.drop(1),
 	Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, (nowMs) => Msg.TickedClock({ nowMs }))),
 )

@@ -5,11 +5,12 @@ import { countLabel, EMPTY_VALUE } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { TONE_FILL, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
-import { reportHeadline, splitDuration } from "@maple/web-data/investigations/display"
+import { reportHeadline } from "@maple/web-data/investigations/display"
 import { type IssueSeverity, normalizeRepoFullName } from "@maple/domain/http"
 import { ConfidenceMeter } from "../../../kit/InvestigationMarks"
 import { SEVERITY_LABEL } from "../../../model/kit/issue-severity"
 import { elapsedBetween } from "./derive"
+import { ElapsedClock } from "./ElapsedClock"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { hstackClass, vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, String as Str } from "effect"
@@ -332,7 +333,12 @@ const investigating = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: n
 		],
 		[
 			stat(h, "Elapsed", [
-				bigStat(h, Number.isFinite(start) ? splitDuration(Math.max(0, nowMs - start)) : null),
+				Number.isFinite(start)
+					? ElapsedClock(h, {
+							key: "verdict-elapsed",
+							props: { sinceMs: start, nowMs, variant: "stat" },
+						})
+					: bigStat(h, null),
 			]),
 			stat(h, "Confidence", [muted(h, "Pending")], true),
 		],

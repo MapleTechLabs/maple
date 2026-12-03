@@ -4,7 +4,6 @@ import type { V2Investigation } from "@maple/domain/http/v2"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import type { ActionKind } from "@maple/web-data/investigations/action-target"
-import { splitDuration } from "@maple/web-data/investigations/display"
 import {
 	ACTION_WIDTH,
 	type ActionNodeData,
@@ -32,6 +31,7 @@ import type { IconName } from "@maple/views/kit/Icon"
 import { Mount, UiSchema } from "@effect/ui"
 import { Schema } from "effect"
 import { clickStream, NODE_LINK_ATTRIBUTE, nodeLinkClick } from "../clicks"
+import { ElapsedClock } from "./ElapsedClock"
 import { CONTROL_GUTTER, fitScale, graphOf, HEADING_GUTTER } from "./graph"
 import { hstackClass } from "@maple/views/ui/stack.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
@@ -582,8 +582,7 @@ const PROVENANCE_HINT = "what produced this investigation, and what it produced"
 
 /** A running pass counts up against the page clock. */
 const caption = <M>(h: H<M>, graph: ProvenanceGraph, nowMs: number) => {
-	const running =
-		graph.runningSince === null ? null : splitDuration(Math.max(0, nowMs - graph.runningSince))
+	const running = graph.runningSince
 	return HStack(h, { gap: "2.5" }).children(
 		Eyebrow(h, {}, ["Provenance"]),
 		Typography(h, { size: "xs", tone: "muted", truncate: true, className: "min-w-0 flex-1" }).children(
@@ -605,9 +604,10 @@ const caption = <M>(h: H<M>, graph: ProvenanceGraph, nowMs: number) => {
 						running === null
 							? []
 							: [
-									Typography(h, { tone: "foreground" }).children(
-										` · ${running.value}${running.unit}`,
-									),
+									ElapsedClock(h, {
+										key: "provenance-elapsed",
+										props: { sinceMs: running, nowMs, variant: "inline" },
+									}),
 								],
 					),
 				]
