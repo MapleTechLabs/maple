@@ -43,7 +43,7 @@ const Page = Html.component({
 	view: (h) => h.div("page"),
 })
 
-const setup = () => {
+const setup = (slowPhases: false | { readonly View: number } = false) => {
 	vi.stubGlobal("window", { location: { pathname: "/boards/b_1" } })
 	const bodies: Array<OtlpBody> = []
 	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -59,7 +59,7 @@ const setup = () => {
 		replay: { enabled: false },
 		emitSessionMeta: false,
 		captureGlobalErrors: false,
-		slowPhases: false,
+		slowPhases,
 		routeName: (pathname) => (Str.startsWith("/boards")(pathname) ? "Board" : "Services"),
 	})
 	const spans = () =>
@@ -113,6 +113,27 @@ describe("MapleEffectUi.make navigations", () => {
 			expect(durationNanos(navigate)).toBeGreaterThan(0n)
 			expect(endsAfterChildren(exported, pageload)).toBe(true)
 			expect(endsAfterChildren(exported, navigate)).toBe(true)
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+	)
+
+	// Slow-phase spans are also started `root: true`, so they join the open navigation too.
+	it.live("parents slow view spans under the page load, which still ends after its quiet period", () =>
+		Effect.gen(function* () {
+			const { maple, spans } = setup({ View: 0 })
+			yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			yield* quiet
+			yield* Effect.promise(() => maple.flush())
+
+			const exported = spans()
+			const pageload = byName(exported, "pageload Board")
+			const children = Arr.map(childrenOf(exported, pageload), (span) => span.name)
+			expect(children).toContain("effect_ui.view")
+			expect(children).toContain("LoadBoard")
+			expect(endsAfterChildren(exported, pageload)).toBe(true)
+			// Ended by its quiet timer, far short of the 30s cap.
+			expect(durationNanos(pageload)).toBeLessThan(2_000_000_000n)
 			yield* Effect.promise(() => maple.dispose())
 		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
 	)
