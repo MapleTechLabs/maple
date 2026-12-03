@@ -2222,13 +2222,20 @@ export class GithubAppClient extends Context.Service<GithubAppClient>()(
 					},
 					"Create pull request review",
 				)
+				// 422 is GitHub declining this review (a line outside the diff): an answer, so none.
+				if (statusOf(response) === 422) {
+					yield* Effect.annotateCurrentSpan("vcs.pull_request.review_refused", true)
+					return Option.none<typeof GithubApiReviewSchema.Type>()
+				}
 				if (!isOk(response))
 					return yield* failure(response, "Create pull request review", "repository")
 				const json = yield* parseJson(response, "Create pull request review")
 				return yield* decodeReview(json).pipe(
-					Effect.mapError(
-						(cause) => new GithubAppError({ message: "Unexpected review payload", cause }),
-					),
+					Effect.mapBoth({
+						onSuccess: Option.some,
+						onFailure: (cause) =>
+							new GithubAppError({ message: "Unexpected review payload", cause }),
+					}),
 				)
 			})
 

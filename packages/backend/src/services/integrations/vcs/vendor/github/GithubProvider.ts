@@ -1967,12 +1967,16 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 				if (reviews.truncated || reviews.items.length >= MAX_REVIEWS_BEFORE_APPROVAL) {
 					return "too_many_reviews" as const
 				}
-				yield* client.createPullRequestReview(id, repo.owner, repo.name, publication.number, {
-					commitId: publication.headSha,
-					body: approval.body,
-					comments: [],
-					event: "APPROVE",
-				})
+				const approved = yield* client.createPullRequestReview(
+					id,
+					repo.owner,
+					repo.name,
+					publication.number,
+					{ commitId: publication.headSha, body: approval.body, comments: [], event: "APPROVE" },
+				)
+				if (Option.isNone(approved)) {
+					return yield* new GithubAppError({ message: "GitHub refused the approval", status: 422 })
+				}
 				return "approved" as const
 			})
 
@@ -2097,30 +2101,21 @@ export class GithubProvider extends Context.Service<GithubProvider, VcsProviderC
 									`${publication.reviewBody ?? ""}\n\n${dropped.length} ${dropped.length === 1 ? "finding sits" : "findings sit"} outside this diff and ${dropped.length === 1 ? "is" : "are"} only in the summary comment.`,
 								)
 					// Anything the check could not see (a head that moved since) still falls back whole.
-					const review = yield* client
-						.createPullRequestReview(
-							installation.externalInstallationId,
-							repo.owner,
-							repo.name,
-							publication.number,
-							{
-								commitId: publication.headSha,
-								body,
-								comments,
-							},
-						)
-						.pipe(
-							Effect.asSome,
-							Effect.catchTag("@maple/backend/vcs/GithubAppError", (error) =>
-								error.status === 422
-									? Effect.annotateCurrentSpan(
-											"vcs.pull_request.review_comments_rejected",
-											true,
-										).pipe(Effect.as(Option.none()))
-									: Effect.fail(error),
-							),
-						)
-					if (Option.isNone(review)) return { ...published, reviewUrl: null }
+					const review = yield* client.createPullRequestReview(
+						installation.externalInstallationId,
+						repo.owner,
+						repo.name,
+						publication.number,
+						{
+							commitId: publication.headSha,
+							body,
+							comments,
+						},
+					)
+					if (Option.isNone(review)) {
+						yield* Effect.annotateCurrentSpan("vcs.pull_request.review_comments_rejected", true)
+						return { ...published, reviewUrl: null }
+					}
 					yield* Effect.annotateCurrentSpan("vcs.pull_request.review_id", review.value.id)
 					// GitHub lists a review's comments in the order they were submitted; pair them back
 					// to their keys by position, checking the path so a mismatch pairs nothing.

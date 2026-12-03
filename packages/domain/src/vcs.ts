@@ -27,17 +27,15 @@ export const VcsBranchId = Schema.String.check(Schema.isUUID()).pipe(
 export type VcsBranchId = typeof VcsBranchId.Type
 
 /**
- * A full 40-char git commit SHA. Case-insensitive on input and normalized to
+ * A full git commit SHA: 40 hex (SHA-1) or 64 hex (a SHA-256 repository, which GitHub
+ * serves). Case-insensitive on input and normalized to
  * lowercase during decode, so the same commit is identified regardless of the
  * case a provider — or an OTel `vcs.ref.head.revision` attribute — emits it in.
  * Strict — unlike the permissive telemetry `CommitSha` brand (which must not
  * throw on arbitrary OTel data) — so the SHA-shape regex lives in exactly this
  * one declarative type, validated at the webhook/REST boundary and on persistence.
- *
- * (40 hex = git's SHA-1 object format; git's experimental SHA-256 object format
- * — 64 hex — is a known, currently-unused limitation across every git host.)
  */
-const GitCommitShaBrand = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)).pipe(
+const GitCommitShaBrand = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)).pipe(
 	Schema.brand("@maple/GitCommitSha"),
 )
 export const GitCommitSha = Schema.String.pipe(
