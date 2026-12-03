@@ -3,7 +3,7 @@
 import { Command, type Component, Mount, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Duration, Effect, Option, Schema, Stream } from "effect"
+import { Array as Arr, Duration, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
 import { iconButtonTooltipStyles } from "../ui/icon-button.styles"
 import { anchoredPopup } from "../ui/overlay/anchored"
 import { fitPositionerToPopup } from "../ui/overlay/auto-resize"
@@ -160,6 +160,72 @@ export const MountTooltip = Mount.makeStream(
 	},
 )
 
+/** Marks an element as a delegated trigger of the tooltip whose `targets` part holds it. */
+export const TOOLTIP_TARGET_ATTRIBUTE = "data-base-ui-tooltip-trigger"
+
+/**
+ * The `targets` part's listeners: pointer and focus moves on the `[data-base-ui-tooltip-trigger]`
+ * elements inside it, reported by the target's `id`, as a trigger part reports its own.
+ */
+export const MountTooltipTargets = Mount.makeStream(
+	"MountTooltipTargets",
+	{},
+	(element: HTMLElement): Stream.Stream<TooltipMessage> =>
+		Stream.callback<TooltipMessage>((queue) =>
+			Effect.acquireRelease(
+				Effect.sync(() => {
+					const scope = element
+					const targetOf = (node: EventTarget | null): Element | null => {
+						const target =
+							node instanceof Element ? node.closest(`[${TOOLTIP_TARGET_ATTRIBUTE}]`) : null
+						return target !== null && target.id !== "" && scope.contains(target) ? target : null
+					}
+					// A move between two nodes of one target is no enter or leave.
+					const crossed = (event: Event, related: EventTarget | null): Element | null => {
+						const target = targetOf(event.target)
+						return target === null || target === targetOf(related) ? null : target
+					}
+					const offer = (message: TooltipMessage) => Queue.offerUnsafe(queue, message)
+					const listeners = {
+						pointerover: (event: Event) => {
+							const target =
+								event instanceof PointerEvent ? crossed(event, event.relatedTarget) : null
+							if (target !== null)
+								offer(TooltipMessage.EnteredTrigger({ triggerId: target.id }))
+						},
+						pointerout: (event: Event) => {
+							if (event instanceof PointerEvent && crossed(event, event.relatedTarget) !== null)
+								offer(TooltipMessage.LeftTrigger())
+						},
+						pointerdown: (event: Event) => {
+							if (targetOf(event.target) !== null) offer(TooltipMessage.PressedTrigger())
+						},
+						focusin: (event: Event) => {
+							const target =
+								event instanceof FocusEvent ? crossed(event, event.relatedTarget) : null
+							if (target !== null)
+								offer(TooltipMessage.FocusedTrigger({ triggerId: target.id }))
+						},
+						focusout: (event: Event) => {
+							if (event instanceof FocusEvent && crossed(event, event.relatedTarget) !== null)
+								offer(TooltipMessage.BlurredTrigger())
+						},
+					}
+					Arr.forEach(Rec.toEntries(listeners), ([type, listener]) =>
+						scope.addEventListener(type, listener),
+					)
+					return { scope, listeners }
+				}),
+				({ scope, listeners }) =>
+					Effect.sync(() =>
+						Arr.forEach(Rec.toEntries(listeners), ([type, listener]) =>
+							scope.removeEventListener(type, listener),
+						),
+					),
+			).pipe(Effect.flatMap(() => Effect.never)),
+		),
+)
+
 const toMessage = (event: TooltipMountEvent): TooltipMessage => {
 	switch (event._tag) {
 		case "PressedEscape":
@@ -191,7 +257,7 @@ const closed = (model: TooltipModel): TooltipModel => ({ ...cancelled(model), is
 /**
  * `Tooltip(h, { key, props: { id }, view: (tooltip) => [tooltip.trigger(h.button).children(label),
  * TooltipPortal(h, tooltip)?.children(content)] })`; `tooltip.trigger(builder, triggerId)` for each of
- * several triggers.
+ * several triggers, or `tooltip.targets(h.div)` around many `data-base-ui-tooltip-trigger` elements.
  */
 export const Tooltip = TooltipDef.make({
 	init: ($) => {
@@ -275,6 +341,11 @@ export const Tooltip = TooltipDef.make({
 						{ preventDefault: true },
 					),
 			),
+			/**
+			 * A container whose `[data-base-ui-tooltip-trigger]` descendants are triggers, by their `id`.
+			 * They carry no handlers of the tooltip's, so `h.lazy` can keep them while it opens and closes.
+			 */
+			targets: p.part(["div", "span"], (b) => b.onMount(MountTooltipTargets({}))),
 			/** The portal root, which its Mount lifts to the top layer and places against the trigger. */
 			portal: p.part("div", (b) =>
 				b.attrs({ "data-base-ui-portal": "", id: portalId(id) }).onMount(

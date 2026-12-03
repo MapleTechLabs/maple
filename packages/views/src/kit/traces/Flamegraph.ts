@@ -17,7 +17,7 @@ import {
 	minimapBars,
 	spanAtMinimapPercent,
 } from "../../traces/flamegraph-layout"
-import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
+import { SpanNodeData, toSpanNodes } from "../../traces/trace-data"
 import { XmarkIcon } from "../../ui/control-icons"
 import { stripClass } from "../../ui/rule.helpers"
 import { Button } from "../Button"
@@ -28,7 +28,7 @@ import { ServiceLabel } from "../ServiceLabel"
 import { HStack } from "../Stack"
 import { StatusDot } from "../StatusDot"
 import { styleText } from "../style-text"
-import { Tooltip, type TooltipParts, TooltipPortal } from "../Tooltip"
+import { TOOLTIP_TARGET_ATTRIBUTE, Tooltip, TooltipPortal } from "../Tooltip"
 import { Typography } from "../Typography"
 import { SpanTooltipContent } from "./SpanTooltip"
 
@@ -74,7 +74,7 @@ export const flamegraphInputOf = (props: FlamegraphProps): FlamegraphInput => {
 	const cached = inputs.get(props.rootSpans)
 	if (cached !== undefined) return cached
 	const input = {
-		rootSpans: Arr.map(props.rootSpans, toSpanNode),
+		rootSpans: toSpanNodes(props.rootSpans),
 		totalDurationMs: props.totalDurationMs,
 		traceStartTime: props.traceStartTime,
 		services: props.services,
@@ -274,13 +274,13 @@ const Minimap = (h: H, input: FlamegraphInput, focused: SpanNode) => {
 		)
 }
 
-const barClass = (bar: FlamegraphBar, focusedId: string | null, selectedId: string | null): string =>
+const barClass = (bar: FlamegraphBar, isFocused: boolean, isSelected: boolean): string =>
 	cn(
 		"absolute flex items-center overflow-hidden px-2 text-left font-mono text-2xs font-medium cursor-pointer transition-[filter,box-shadow] duration-100",
 		"hover:brightness-125 active:brightness-125 hover:z-10 active:z-10",
 		bar.span.statusCode === "Error" && "bg-destructive-solid text-on-fill",
-		focusedId === bar.span.spanId && "ring-2 ring-foreground ring-offset-1 ring-offset-background",
-		selectedId === bar.span.spanId && "ring-2 ring-primary ring-offset-1 ring-offset-background z-20",
+		isFocused && "ring-2 ring-foreground ring-offset-1 ring-offset-background",
+		isSelected && "ring-2 ring-primary ring-offset-1 ring-offset-background z-20",
 	)
 
 const barStyle = (bar: FlamegraphBar): Readonly<Record<string, string>> => {
@@ -295,20 +295,18 @@ const barStyle = (bar: FlamegraphBar): Readonly<Record<string, string>> => {
 	return bar.span.statusCode === "Error" ? geometry : { ...geometry, ...colorStyle(bar.span) }
 }
 
-const Bar = (
-	h: H,
-	tooltip: TooltipParts,
-	flamegraphId: string,
-	bar: FlamegraphBar,
-	focusedId: string | null,
-	selectedId: string | null,
-) =>
-	tooltip
-		.trigger(h.button.key(bar.span.spanId), barTriggerId(flamegraphId, bar.span.spanId))
+/** One bar, a delegated trigger of the flamegraph's tooltip; `h.lazy` skips it while it is unchanged. */
+const Bar = (h: H, bar: FlamegraphBar, flamegraphId: string, isFocused: boolean, isSelected: boolean) =>
+	h.button
+		.key(bar.span.spanId)
 		.attrs({
 			type: "button",
+			id: barTriggerId(flamegraphId, bar.span.spanId),
+			[TOOLTIP_TARGET_ATTRIBUTE]: "",
+			// Owned here: an empty `data-tooltip` keeps the delegated host (`tooltip-host.ts`) off it.
+			"data-tooltip": "",
 			"data-flame-bar": bar.span.spanId,
-			class: barClass(bar, focusedId, selectedId),
+			class: barClass(bar, isFocused, isSelected),
 			style: styleText(barStyle(bar)),
 			// A bar too narrow for its label still names its span.
 			"aria-label": bar.widthPercent > 3 ? undefined : bar.span.spanName,
@@ -345,9 +343,57 @@ const Footer = (h: H, services: ReadonlyArray<string>) =>
 		),
 	)
 
+/** The bars and their one tooltip; a hover re-runs this view, where each bar is an `h.lazy` hit. */
+const Lanes = (
+	h: H,
+	input: FlamegraphInput,
+	props: FlamegraphProps,
+	model: FlamegraphModel,
+	layout: FlamegraphLayout,
+) =>
+	Tooltip(h, {
+		key: `${props.id}-tooltip`,
+		props: { id: `${props.id}-tooltip`, side: "top" },
+		view: (tooltip) => {
+			const span = tooltip.isMounted ? spanOfTrigger(props.id, layout, tooltip.triggerId) : undefined
+			return tooltip
+				.targets(
+					h.div.attrs({
+						class: "relative px-3 pt-2",
+						style: styleText({ height: px(layout.totalLanes * (ROW_HEIGHT + ROW_GAP) + 8) }),
+					}),
+				)
+				.children(
+					Arr.map(TICKS, (pct) =>
+						h.div.attrs({
+							class: "absolute top-0 bottom-0 border-l border-dashed border-foreground/[0.06] pointer-events-none",
+							style: styleText({ left: `${pct}%` }),
+						}),
+					),
+					Arr.map(layout.bars, (bar) =>
+						h.lazy(
+							Bar,
+							bar,
+							props.id,
+							model.focusedSpanId === bar.span.spanId,
+							props.selectedSpanId === bar.span.spanId,
+						),
+					),
+					TooltipPortal(h, tooltip, { className: "max-w-sm" })?.children(
+						span === undefined
+							? []
+							: SpanTooltipContent(h, span, {
+									totalDurationMs: input.totalDurationMs,
+									traceStartTime: input.traceStartTime,
+								}),
+					),
+				)
+		},
+	})
+
 const Body = (
 	h: H,
-	tooltip: TooltipParts,
+	input: FlamegraphInput,
 	props: FlamegraphProps,
 	model: FlamegraphModel,
 	focused: Option.Option<SpanNode>,
@@ -376,59 +422,38 @@ const Body = (
 						.children(formatDuration((spanMs * pct) / 100)),
 				),
 			),
-			h.div
-				.attrs({
-					class: "relative px-3 pt-2",
-					style: styleText({ height: px(layout.totalLanes * (ROW_HEIGHT + ROW_GAP) + 8) }),
-				})
-				.children(
-					Arr.map(TICKS, (pct) =>
-						h.div.attrs({
-							class: "absolute top-0 bottom-0 border-l border-dashed border-foreground/[0.06] pointer-events-none",
-							style: styleText({ left: `${pct}%` }),
-						}),
-					),
-					Arr.map(layout.bars, (bar) =>
-						Bar(h, tooltip, props.id, bar, model.focusedSpanId, props.selectedSpanId),
-					),
-				),
+			Lanes(h, input, props, model, layout),
 		)
 }
 
-/** Header, minimap while zoomed, the bars with their tooltips, the legend. */
+const spansByTrigger = new WeakMap<FlamegraphLayout, Map<string, SpanNode>>()
+
+/** The span a bar's trigger id names, among the bars laid out now. */
+const spanOfTrigger = (flamegraphId: string, layout: FlamegraphLayout, id: string): SpanNode | undefined => {
+	const cached = spansByTrigger.get(layout)
+	const bySpanId =
+		cached ??
+		new Map(Arr.map(layout.bars, (bar) => [barTriggerId(flamegraphId, bar.span.spanId), bar.span]))
+	if (cached === undefined) spansByTrigger.set(layout, bySpanId)
+	return bySpanId.get(id)
+}
+
+/** Header, minimap while zoomed, the bars with their tooltip, the legend. */
 const FlamegraphView = (h: H, props: FlamegraphProps, model: FlamegraphModel) => {
 	if (props.rootSpans.length === 0)
 		return EmptyMessage(h, { className: "border p-8 text-sm" }).children("No spans found for this trace")
 	const input = flamegraphInputOf(props)
 	const focused = focusedSpan(model, input)
 	const layout = flamegraphBars(input, Option.getOrUndefined(focused))
-	const bySpanId = new Map(
-		Arr.map(layout.bars, (bar) => [barTriggerId(props.id, bar.span.spanId), bar.span]),
-	)
-	return Tooltip(h, {
-		key: `${props.id}-tooltip`,
-		props: { id: `${props.id}-tooltip`, side: "top" },
-		view: (tooltip) => {
-			const span = bySpanId.get(tooltip.triggerId)
-			return h.div
-				.class("border")
-				.onMount(MountFlamegraph({}))
-				.children(
-					Header(h, focused),
-					Option.match(focused, { onNone: () => [], onSome: (span) => [Minimap(h, input, span)] }),
-					Body(h, tooltip, props, model, focused, layout),
-					Footer(h, input.services),
-					TooltipPortal(h, tooltip, { className: "max-w-sm" })?.children(
-						span === undefined
-							? []
-							: SpanTooltipContent(h, span, {
-									totalDurationMs: input.totalDurationMs,
-									traceStartTime: input.traceStartTime,
-								}),
-					),
-				)
-		},
-	})
+	return h.div
+		.class("border")
+		.onMount(MountFlamegraph({}))
+		.children(
+			Header(h, focused),
+			Option.match(focused, { onNone: () => [], onSome: (span) => [Minimap(h, input, span)] }),
+			Body(h, input, props, model, focused, layout),
+			Footer(h, input.services),
+		)
 }
 
 const FlamegraphDef = Html.component({

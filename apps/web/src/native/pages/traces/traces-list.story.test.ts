@@ -22,12 +22,7 @@ import {
 	tracesListFixtureProps,
 } from "./fixtures"
 import type { Search } from "./list-derive"
-import {
-	CompleteReloadSpin,
-	TracesListMessage,
-	TracesListPageNoDeps,
-	WaitSpanSearchDebounce,
-} from "./TracesListPage"
+import { CompleteReloadSpin, TracesListMessage, TracesListPageNoDeps } from "./TracesListPage"
 import { DESKTOP_MEDIA } from "../../context"
 
 const story = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -144,7 +139,7 @@ describe("traces list", () => {
 			}),
 		))
 
-	it("the window nearing the end of a full page asks for the next one, once", () =>
+	it("the table nearing the end of a full page asks for the next one, once", () =>
 		story(
 			Effect.gen(function* () {
 				const s = yield* entered({})
@@ -154,16 +149,11 @@ describe("traces list", () => {
 					hiddenCount: 0,
 				}
 				listed(s, [full])
-				const near = Arr.map(Arr.range(80, 99), (index) => ({
-					index,
-					start: index * 44,
-					end: (index + 1) * 44,
-				}))
-				s.send(TracesListMessage.ChangedVirtualWindow({ rows: near, totalSize: 4400 }))
+				s.send(TracesListMessage.NearedListEnd())
 				assert.deepStrictEqual(s.loadingMore, ["list"])
 				s.loadedMore("list", { rows: [fixtureRow(101)], scannedCount: 1, hiddenCount: 0 })
 				// The second page came back short: the list ends there.
-				s.send(TracesListMessage.ChangedVirtualWindow({ rows: near, totalSize: 4400 }))
+				s.send(TracesListMessage.NearedListEnd())
 				assert.deepStrictEqual(s.loadingMore, [])
 			}),
 		))
@@ -173,12 +163,7 @@ describe("traces list", () => {
 			Effect.gen(function* () {
 				const s = yield* entered({})
 				listed(s)
-				const all = Arr.map(Arr.range(0, 7), (index) => ({
-					index,
-					start: index * 44,
-					end: (index + 1) * 44,
-				}))
-				s.send(TracesListMessage.ChangedVirtualWindow({ rows: all, totalSize: 352 })).expectNone()
+				s.send(TracesListMessage.NearedListEnd()).expectNone()
 				assert.deepStrictEqual(s.loadingMore, [])
 			}),
 		))
@@ -217,72 +202,27 @@ describe("traces list", () => {
 })
 
 describe("traces list: the span name search", () => {
-	it("typed text reaches the URL as a contains match on the root span name after the pause, in place", () =>
+	it("the box's committed text reaches the URL as a contains match on the root span name, in place", () =>
 		story(
 			Effect.gen(function* () {
-				const s = yield* entered({ whereClause: 'service.name = "a"' })
-				s.send(TracesListMessage.ChangedSpanSearch({ text: "checkout" }))
-				s.resolve(
-					WaitSpanSearchDebounce,
-					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
-				).expectHas(Navigate)
+				const s = yield* entered({ whereClause: 'service.name = "a"', hasError: true })
+				s.send(TracesListMessage.CommittedSpanSearch({ text: "checkout" })).expectHas(Navigate)
 				const { params, isReplace } = navigated(s)
 				assert.deepStrictEqual(listParam(params, "spanNames"), ["checkout"])
 				assert.strictEqual(params.get("spanNameMatchMode"), "contains")
-				// The clause no longer says what the list shows.
+				// The other filters stay; the clause no longer says what the list shows.
+				assert.strictEqual(params.get("hasError"), "true")
 				assert.isNull(params.get("whereClause"))
 				assert.isTrue(isReplace)
 			}),
 		))
 
-	it("a pause from an earlier keystroke sends nothing; the last one sends the last text", () =>
+	it("committed text the URL already holds sends nothing", () =>
 		story(
 			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(TracesListMessage.ChangedSpanSearch({ text: "che" })).keepPending(
-					WaitSpanSearchDebounce,
-				)
-				s.send(TracesListMessage.ChangedSpanSearch({ text: "check" }))
-				s.resolve(
-					WaitSpanSearchDebounce,
-					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
-				)
+				const s = yield* entered({ spanNames: ["check"], spanNameMatchMode: "contains" })
+				s.send(TracesListMessage.CommittedSpanSearch({ text: " check " })).expectNone()
 				assert.isFalse(Arr.some(s.pending, (run) => run.command.name === Navigate.key))
-				s.resolve(
-					WaitSpanSearchDebounce,
-					TracesListMessage.CompletedSpanSearchDebounce({ version: 2 }),
-				)
-				assert.deepStrictEqual(listParam(navigated(s).params, "spanNames"), ["check"])
-			}),
-		))
-
-	it("a rail pick inside the pause cancels the typed text instead of being undone by it", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(TracesListMessage.ChangedSpanSearch({ text: "check" }))
-				s.props((props) => ({ ...props, search: { spanNames: ["GET /cart"] } }))
-				s.resolve(
-					WaitSpanSearchDebounce,
-					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
-				)
-				assert.isFalse(Arr.some(s.pending, (run) => run.command.name === Navigate.key))
-			}),
-		))
-
-	it("a pause pending across another filter applies over it", () =>
-		story(
-			Effect.gen(function* () {
-				const s = yield* entered({})
-				s.send(TracesListMessage.ChangedSpanSearch({ text: "check" }))
-				s.props((props) => ({ ...props, search: { hasError: true } }))
-				s.resolve(
-					WaitSpanSearchDebounce,
-					TracesListMessage.CompletedSpanSearchDebounce({ version: 1 }),
-				)
-				const { params } = navigated(s)
-				assert.strictEqual(params.get("hasError"), "true")
-				assert.deepStrictEqual(listParam(params, "spanNames"), ["check"])
 			}),
 		))
 

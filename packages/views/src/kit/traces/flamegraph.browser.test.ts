@@ -90,12 +90,28 @@ describe("flamegraph in the browser", () => {
 
 	test("hovering a bar shows its span's tooltip", async () => {
 		await start()
-		bar("b")?.dispatchEvent(new PointerEvent("pointerenter"))
+		bar("b")?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }))
 		await vi.waitFor(() =>
 			expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain(
 				"Start offset",
 			),
 		)
 		expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain("+30.0ms")
+	})
+
+	test("the tooltip follows the pointer to another bar and closes when it leaves the bars", async () => {
+		await start()
+		bar("b")?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }))
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain("+30.0ms"),
+		)
+		bar("a")?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: bar("b") }))
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain("span a"),
+		)
+		bar("a")?.dispatchEvent(
+			new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
+		)
+		await vi.waitFor(() => expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull())
 	})
 })

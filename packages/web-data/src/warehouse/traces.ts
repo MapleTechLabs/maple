@@ -525,6 +525,19 @@ export function getSpanHierarchy({ data }: { data: GetSpanHierarchyInput }) {
 	return getSpanHierarchyEffect({ data })
 }
 
+/** The earliest span's `startTime` as written, each start parsed once. */
+export const earliestStartTime = (spans: ReadonlyArray<Pick<Span, "startTime">>): string | undefined =>
+	Arr.reduce(
+		spans,
+		{ startTime: undefined, epochMs: Number.POSITIVE_INFINITY },
+		(earliest: { startTime: string | undefined; epochMs: number }, span) => {
+			const epochMs = new Date(span.startTime).getTime()
+			return earliest.startTime === undefined || epochMs < earliest.epochMs
+				? { startTime: span.startTime, epochMs }
+				: earliest
+		},
+	).startTime
+
 const getSpanHierarchyEffect = Effect.fn("QueryEngine.getSpanHierarchy")(function* ({
 	data,
 }: {
@@ -550,14 +563,14 @@ const getSpanHierarchyEffect = Effect.fn("QueryEngine.getSpanHierarchy")(functio
 		}),
 	)
 
+	// A 5k-span trace is a long build: yield between phases so the scheduler can slice it.
+	yield* Effect.yieldNow
 	const spans = dedupeBySpanId(Arr.map(result.data, (raw) => transformSpan(raw as SpanHierarchyRow)))
+	yield* Effect.yieldNow
 	const rootSpans = buildSpanTree(spans)
+	yield* Effect.yieldNow
 	const totalDurationMs = traceWallClockMs(spans)
-	const traceStartTime = !Arr.isReadonlyArrayNonEmpty(spans)
-		? undefined
-		: Arr.reduce(spans, Arr.headNonEmpty(spans), (earliest, candidate) =>
-				new Date(candidate.startTime) < new Date(earliest.startTime) ? candidate : earliest,
-			).startTime
+	const traceStartTime = earliestStartTime(spans)
 
 	return {
 		traceId: input.traceId,

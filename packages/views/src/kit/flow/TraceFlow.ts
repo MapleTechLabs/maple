@@ -26,7 +26,7 @@ import {
 } from "../../service-map/xyflow/geometry"
 import { Message as CanvasMessage } from "../../service-map/xyflow/canvas"
 import { isRectVisible } from "../../service-map/xyflow/viewport"
-import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
+import { SpanNodeData, toSpanNodes } from "../../traces/trace-data"
 import { Button } from "../Button"
 import { FlowIcon } from "../FlowIcon"
 import { HStack, VStack } from "../Stack"
@@ -84,7 +84,7 @@ export const flowGraphOf = (props: TraceFlowProps): FlowGraph => {
 	const cached = graphs.get(props.rootSpans)
 	if (cached !== undefined) return cached
 	const graph = buildFlowGraph({
-		rootSpans: Arr.map(props.rootSpans, toSpanNode),
+		rootSpans: toSpanNodes(props.rootSpans),
 		totalDurationMs: props.totalDurationMs,
 		services: props.services,
 	})

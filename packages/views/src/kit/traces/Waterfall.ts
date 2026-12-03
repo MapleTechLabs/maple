@@ -10,7 +10,7 @@ import {
 	computeDefaultExpandedSpanIds,
 	computeExpandOneLevel,
 } from "../../traces/auto-collapse"
-import { SpanNodeData, toSpanNode } from "../../traces/trace-data"
+import { SpanNodeData, toSpanNodes } from "../../traces/trace-data"
 import { VirtualRow } from "../../traces/waterfall/model"
 import type { RowContext } from "../../traces/waterfall/row"
 import { collectParentIdsByLevel, countSpans, flatTreeOf, type TreeRow } from "../../traces/waterfall/tree"
@@ -84,8 +84,6 @@ const totalSpans = (rootSpans: ReadonlyArray<SpanNodeData>): number => {
 	spanCounts.set(rootSpans, count)
 	return count
 }
-
-const nodesOf = (rootSpans: ReadonlyArray<SpanNodeData>) => Arr.map(rootSpans, toSpanNode)
 
 const ROW_EVENTS: WaterfallRowEvents<WaterfallMessage> = {
 	clickedToggle: (spanId) => WaterfallMessage.ClickedToggle({ spanId }),
@@ -171,7 +169,7 @@ export const Waterfall = WaterfallDef.make({
 	init: ({ props }) => {
 		const expanded = [
 			...computeDefaultExpandedSpanIds(
-				nodesOf(props.rootSpans),
+				toSpanNodes(props.rootSpans),
 				props.selectedSpanId === null ? {} : { keepVisibleSpanId: props.selectedSpanId },
 			),
 		]
@@ -212,7 +210,7 @@ export const Waterfall = WaterfallDef.make({
 			}),
 		ClickedCollapseAll: ($) => $.evolve({ expanded: [] }),
 		ClickedExpandAll: ($) =>
-			$.evolve({ expanded: withExpanded(collectAllCollapsibleIds(nodesOf($.props.rootSpans))) }),
+			$.evolve({ expanded: withExpanded(collectAllCollapsibleIds(toSpanNodes($.props.rootSpans))) }),
 		ChangedVirtualWindow: ($, { rows, totalSize }) => $.evolve({ virtualRows: rows, totalSize }),
 		// A selection made after mount: union its ancestors into the expanded set.
 		ChangedSelection: ($, { spanId }) => {
@@ -220,7 +218,7 @@ export const Waterfall = WaterfallDef.make({
 			if (spanId === null) return $.evolve({ selectedSpanId: null })
 			const current = new Set($.model.expanded)
 			const missing = Arr.filter(
-				[...collectAncestorIds(nodesOf($.props.rootSpans), spanId)],
+				[...collectAncestorIds(toSpanNodes($.props.rootSpans), spanId)],
 				(id) => !current.has(id),
 			)
 			return $.evolve({

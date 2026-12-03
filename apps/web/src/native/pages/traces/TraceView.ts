@@ -296,6 +296,17 @@ const selectedSpanOf = (props: TraceViewProps, trace: LoadedTrace): SpanNodeData
 		? undefined
 		: findSpanById(trace.data.rootSpans, props.spanId)
 
+const servicesCache = new WeakMap<TraceData["spans"], ReadonlyArray<string>>()
+
+/** The trace's services in first-seen order, listed once per trace. */
+const servicesOf = (spans: TraceData["spans"]): ReadonlyArray<string> => {
+	const cached = servicesCache.get(spans)
+	if (cached !== undefined) return cached
+	const services = [...new Set(Arr.map(spans, (span) => span.serviceName))]
+	servicesCache.set(spans, services)
+	return services
+}
+
 const TAB_VALUES: ReadonlyArray<string> = ["waterfall", "timeline", "flow"]
 
 const TAB_ICON = new Map<string, IconName>([
@@ -355,7 +366,7 @@ const TabPanel = (
 			props: {
 				rootSpans: trace.data.rootSpans,
 				totalDurationMs: trace.data.totalDurationMs,
-				services: [...new Set(Arr.map(trace.data.spans, (span) => span.serviceName))],
+				services: servicesOf(trace.data.spans),
 				selectedSpanId,
 			},
 			onEmit: (event) => TraceFlowEvents.match(event, { SelectedSpan: ({ spanId }) => picked(spanId) }),
@@ -488,17 +499,18 @@ const MobileSplit = (
 
 const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries, trace: LoadedTrace) => {
 	const selected = selectedSpanOf(props, trace)
+	const errors = traceErrors(trace.data.rootSpans)
 	return VStack(h, { grow: true, className: "gap-y-3 min-h-0" })
 		.onMount(MeasureSplit().pipe(Mount.map((width) => TraceViewMessage.MeasuredSplitWidth({ width }))))
 		.children(
 			AnatomyStrip(h, {
 				trace,
-				hasError: traceErrors(trace.data.rootSpans).spans.length > 0,
+				hasError: errors.spans.length > 0,
 				timeZone: props.timeZone,
 				nowMs: valueOf(queries.clock) ?? 0,
 				onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
 			}),
-			ErrorCallout(h, traceErrors(trace.data.rootSpans), selected?.spanId, picked),
+			ErrorCallout(h, errors, selected?.spanId, picked),
 			ProductEvents(h, valueOf(queries.productEvents) ?? [], picked),
 			props.isMobile
 				? MobileSplit(h, model, props, queries, trace, selected)
@@ -643,6 +655,7 @@ const PeekLoaded = (
 	isWaiting: boolean,
 ) => {
 	const selected = selectedSpanOf(props, trace)
+	const errors = traceErrors(trace.data.rootSpans)
 	return [
 		h.div
 			.attrs({
@@ -679,12 +692,12 @@ const PeekLoaded = (
 				VStack(h, { gap: "3", grow: true, className: "min-h-0 px-4 pb-4" }).children(
 					AnatomyStrip(h, {
 						trace,
-						hasError: traceErrors(trace.data.rootSpans).spans.length > 0,
+						hasError: errors.spans.length > 0,
 						timeZone: props.timeZone,
 						nowMs: valueOf(queries.clock) ?? 0,
 						onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
 					}),
-					ErrorCallout(h, traceErrors(trace.data.rootSpans), selected?.spanId, picked),
+					ErrorCallout(h, errors, selected?.spanId, picked),
 					SplitView(
 						h,
 						model,

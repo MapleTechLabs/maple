@@ -148,13 +148,21 @@ export const matchesSearch = (node: Pick<ProfileNode, "id" | "name" | "file">, q
 	return holdsNeedle(Str.toLowerCase(node.name)) || holdsNeedle(Str.toLowerCase(node.file))
 }
 
+// The last answer per tree: a render that keeps the query (a selection, a zoom) skips the walk.
+const matched = new WeakMap<ProfileNode, { readonly needle: string; readonly value: number }>()
+
 /** The value under frames matching `query`, counting a matching frame's subtree once. */
 export const matchedValue = (root: ProfileNode, query: string): number => {
+	const needle = Str.toLowerCase(Str.trim(query))
+	const cached = matched.get(root)
+	if (cached !== undefined && cached.needle === needle) return cached.value
 	const walk = (node: ProfileNode): number =>
-		matchesSearch(node, query)
+		matchesSearch(node, needle)
 			? node.total
 			: Arr.reduce(node.children, 0, (sum, child) => sum + walk(child))
-	return walk(root)
+	const value = walk(root)
+	matched.set(root, { needle, value })
+	return value
 }
 
 // Built once: `frameModule` runs for every frame of every stack.
