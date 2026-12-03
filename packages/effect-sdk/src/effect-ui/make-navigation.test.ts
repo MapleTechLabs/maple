@@ -81,6 +81,10 @@ const endsAfterChildren = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedS
 		childrenOf(spans, parent),
 		(child) => BigInt(parent.endTimeUnixNano) >= BigInt(child.endTimeUnixNano),
 	)
+const lastChildEnd = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedSpan) =>
+	Arr.reduce(childrenOf(spans, parent), 0n, (latest, child) =>
+		BigInt(child.endTimeUnixNano) > latest ? BigInt(child.endTimeUnixNano) : latest,
+	)
 
 /** Past the navigation's 150ms quiet period, on the real clock its timers use. */
 const quiet = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 200)))
@@ -109,7 +113,8 @@ describe("MapleEffectUi.make navigations", () => {
 			const navigate = byName(exported, "navigate Services")
 			expect(Arr.map(childrenOf(exported, pageload), (span) => span.name)).toEqual(["LoadBoard"])
 			expect(Arr.map(childrenOf(exported, navigate), (span) => span.name)).toEqual(["LoadBoard"])
-			expect(durationNanos(pageload)).toBeGreaterThan(0n)
+			// The page load starts at the document's start (the worker's, in Node), so pin its end instead.
+			expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
 			expect(durationNanos(navigate)).toBeGreaterThan(0n)
 			expect(endsAfterChildren(exported, pageload)).toBe(true)
 			expect(endsAfterChildren(exported, navigate)).toBe(true)
@@ -131,9 +136,8 @@ describe("MapleEffectUi.make navigations", () => {
 			const children = Arr.map(childrenOf(exported, pageload), (span) => span.name)
 			expect(children).toContain("effect_ui.view")
 			expect(children).toContain("LoadBoard")
-			expect(endsAfterChildren(exported, pageload)).toBe(true)
-			// Ended by its quiet timer, far short of the 30s cap.
-			expect(durationNanos(pageload)).toBeLessThan(2_000_000_000n)
+			// The quiet timer ends it at its last child's end; the 30s cap would end it later, at "now".
+			expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
 			yield* Effect.promise(() => maple.dispose())
 		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
 	)
