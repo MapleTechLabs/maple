@@ -7,7 +7,7 @@ import { formatDuration } from "@maple/ui/lib/format"
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Array as Arr, Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
 import { findSpanById } from "../../service-map/trace-flow/flow-graph"
 import {
 	type FlamegraphBar,
@@ -435,7 +435,7 @@ const spanOfTrigger = (flamegraphId: string, layout: FlamegraphLayout, id: strin
 	const bySpanId = cached ?? new Map(Arr.map(layout.bars, (bar) => [bar.span.spanId, bar.span]))
 	if (cached === undefined) spansById.set(layout, bySpanId)
 	const prefix = barTriggerId(flamegraphId, "")
-	return id.startsWith(prefix) ? bySpanId.get(id.slice(prefix.length)) : undefined
+	return Str.startsWith(prefix)(id) ? bySpanId.get(Str.slice(prefix.length)(id)) : undefined
 }
 
 /** Header, minimap while zoomed, the bars with their tooltip, the legend. */
