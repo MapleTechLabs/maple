@@ -15,8 +15,9 @@ import * as Canvas from "../../service-map/xyflow/canvas"
 import { ServiceMapView } from "./ServiceMapView"
 
 // A pan step in Chromium on the real browser host: the camera moves and every layer the map draws
-// through `h.lazy` (nodes, edges, minimap, particles) is called with the same arguments as before,
-// so the step rebuilds the camera only, not the map's thousands of elements.
+// through `h.lazy` (nodes, edges, minimap) is called with the same arguments as before, so the step
+// rebuilds the camera only, not the map's thousands of elements. The map starts with reduced motion,
+// so the particle layer is not drawn here.
 
 const CSS = `#frame { height: 600px; width: 1000px; display: flex; flex-direction: column; }`
 

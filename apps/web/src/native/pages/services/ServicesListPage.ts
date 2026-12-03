@@ -288,6 +288,12 @@ const nowOf = (queries: Pick<QueryState, "window">) =>
 const answeredAt = new WeakMap<ReadonlyArray<ServiceRow>, number>()
 const shownNowOf = (queries: Pick<QueryState, "window" | "overview">): number => {
 	const overview = queries.overview
+	// A failed reload keeps its last answer on screen, so it keeps that answer's time too.
+	if (AsyncResult.isFailure(overview))
+		return Option.match(overview.previousSuccess, {
+			onNone: () => nowOf(queries),
+			onSome: (previous) => answeredAt.get(previous.value) ?? nowOf(queries),
+		})
 	if (!AsyncResult.isSuccess(overview)) return nowOf(queries)
 	const known = answeredAt.get(overview.value)
 	if (known !== undefined) return known
