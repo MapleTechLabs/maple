@@ -262,6 +262,20 @@ export const TraceRowView = <M>(
 			),
 		)
 
+/** `TraceRowView` with flat arguments, for `h.lazy` to compare. */
+const LazyTraceRow = <M>(
+	h: Html.H<M>,
+	row: TraceRow,
+	index: number,
+	timeZone: string,
+	nowMs: number,
+	search: Search,
+	isFocused: boolean,
+	isActive: boolean,
+	isMobile: boolean,
+	messages: Pick<TableMessages<M>, "onPeekRow" | "onOpenRow">,
+) => TraceRowView(h, row, index, timeZone, nowMs, { search, isFocused, isActive, isMobile }, messages)
+
 /** The hidden-noise tally after the footer count, with the way back. */
 const NoiseNote = <M>(h: Html.H<M>, hidden: number, onShow: M) =>
 	h.span.children(
@@ -462,18 +476,18 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 								return row === undefined
 									? []
 									: [
-											TraceRowView(
-												h,
+											// Built again only when the row or what it reads changes, so a
+											// re-render (a reload's busy state) reuses the window's rows.
+											h.lazy(
+												LazyTraceRow<M>,
 												row,
 												item.index,
 												input.timeZone,
 												input.nowMs,
-												{
-													search: input.search,
-													isFocused: input.focusedIndex === item.index,
-													isActive: input.activeIndex === item.index,
-													isMobile: input.isMobile,
-												},
+												input.search,
+												input.focusedIndex === item.index,
+												input.activeIndex === item.index,
+												input.isMobile,
 												messages,
 											),
 										]

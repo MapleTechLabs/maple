@@ -21,7 +21,7 @@ import {
 import { editFacet, excludedValue, onlyValue, toggledValue } from "@maple/views/ui/filters/facet-lists"
 import { type AlertIncidentRowSchema, rowsToAlertIncidentDocuments } from "@maple/web-data/collections/alerts"
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Array as Arr, Option, Order, Schema, Stream } from "effect"
+import { Array as Arr, Option, Order, Schema, Stream, Struct } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { emptyOnFailure } from "../../../data/enrichment"
@@ -59,7 +59,7 @@ import {
 import type { ServicesFacetsResponse } from "../../../data/services-facets-probe"
 import { ReadSignalPresence } from "../../queries/users"
 import { asData } from "../overview/derive"
-import type { ServiceRow, ServicesFacets } from "./list-data"
+import type { CommitSummary, ServiceRow, ServicesFacets } from "./list-data"
 import {
 	commitsKey,
 	displayedServices,
@@ -280,13 +280,65 @@ const incidentsData = (
 const nowOf = (queries: Pick<QueryState, "window">) =>
 	AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 
+/**
+ * The time the shown overview is judged at: the one its answer was read at. A kept answer (a reload
+ * or a new range still loading) keeps its own, so its rows are not redrawn against a window they
+ * were not read for; the new answer brings the new time.
+ */
+const answeredAt = new WeakMap<ReadonlyArray<ServiceRow>, number>()
+const shownNowOf = (queries: Pick<QueryState, "window" | "overview">): number => {
+	const overview = queries.overview
+	// A failed reload keeps its last answer on screen, so it keeps that answer's time too.
+	if (AsyncResult.isFailure(overview))
+		return Option.match(overview.previousSuccess, {
+			onNone: () => nowOf(queries),
+			onSome: (previous) => answeredAt.get(previous.value) ?? nowOf(queries),
+		})
+	if (!AsyncResult.isSuccess(overview)) return nowOf(queries)
+	const known = answeredAt.get(overview.value)
+	if (known !== undefined) return known
+	if (overview.waiting) return nowOf(queries)
+	const now = nowOf(queries)
+	answeredAt.set(overview.value, now)
+	return now
+}
+
+/** Whether two results of a read hold the same answer, or are both without one in the same state. */
+const isSameRead = <A, E>(a: AsyncResult.AsyncResult<A, E>, b: AsyncResult.AsyncResult<A, E>): boolean =>
+	AsyncResult.isSuccess(a) && AsyncResult.isSuccess(b) ? a.value === b.value : a._tag === b._tag
+
 /** The health summary, once the overview, incidents and anomalies have all settled (a failed enrichment reads as none). */
-const summaryOf = (queries: QueryState): HealthSummary | undefined => {
+const summaryOf = (() => {
+	// Kept while its inputs are, so a re-render (a reload's busy state) hands the table the same summary.
+	let last: Readonly<{
+		reads: Pick<QueryState, "overview" | "incidents" | "anomalies">
+		nowMs: number
+		summary: HealthSummary | undefined
+	}> | null = null
+	return (queries: QueryState): HealthSummary | undefined => {
+		const nowMs = shownNowOf(queries)
+		const previous = last
+		if (
+			previous !== null &&
+			previous.nowMs === nowMs &&
+			isSameRead(previous.reads.overview, queries.overview) &&
+			isSameRead(previous.reads.incidents, queries.incidents) &&
+			isSameRead(previous.reads.anomalies, queries.anomalies)
+		) {
+			return previous.summary
+		}
+		const summary = computeSummary(queries)
+		last = { reads: queries, nowMs, summary }
+		return summary
+	}
+})()
+
+const computeSummary = (queries: QueryState): HealthSummary | undefined => {
 	const overview = AsyncData.getData(asData(queries.overview))
 	const incidents = AsyncData.getData(emptyOnFailure(incidentsData(queries.incidents)))
 	const anomalies = AsyncData.getData(emptyOnFailure(asData(queries.anomalies)))
 	return Option.isSome(overview) && Option.isSome(incidents) && Option.isSome(anomalies)
-		? healthSummary(overview.value, incidents.value, anomalies.value, nowOf(queries))
+		? healthSummary(overview.value, incidents.value, anomalies.value, shownNowOf(queries))
 		: undefined
 }
 
@@ -324,8 +376,35 @@ const focusableServices = (props: ServicesListProps, queries: QueryState): Reado
 }
 
 /** The resolved commits by sha; empty until the lookup lands, and when it fails. */
+const NO_COMMIT_SUMMARIES: Readonly<Record<string, CommitSummary>> = {}
+
 const commitSummariesOf = (queries: Pick<Queries, "commitSummaries">) =>
-	AsyncResult.isSuccess(queries.commitSummaries) ? queries.commitSummaries.value : {}
+	AsyncResult.isSuccess(queries.commitSummaries) ? queries.commitSummaries.value : NO_COMMIT_SUMMARIES
+
+/** One set per overview answer, so the table's context can stay the same object across renders. */
+const singleRowSets = new WeakMap<ReadonlyArray<ServiceRow>, ReadonlySet<string>>()
+const singleRowServicesOf = (rows: ReadonlyArray<ServiceRow>): ReadonlySet<string> => {
+	const known = singleRowSets.get(rows)
+	if (known !== undefined) return known
+	const set = singleRowServices(rows)
+	singleRowSets.set(rows, set)
+	return set
+}
+
+/**
+ * The table's context, kept as the same object while every field is: the table's rows are built
+ * with `h.lazy` on it, so a re-render that only flips the reload's busy state reuses them.
+ */
+const stableContext = (() => {
+	let last: TableContext | null = null
+	return (next: TableContext): TableContext => {
+		const previous = last
+		if (previous !== null && Arr.every(Struct.keys(next), (key) => previous[key] === next[key]))
+			return previous
+		last = next
+		return next
+	}
+})()
 
 const EXCLUDED_OF = {
 	environments: "excludedEnvironments",
@@ -407,23 +486,23 @@ const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Querie
 				displayedServices(rows, summary, props.search).length === 0 ||
 				(theme !== null && !AsyncResult.isInitial(queries.chartRuntime))
 			if (!isPaintReady) return LoadingState(h)
-			const ctx: TableContext = {
+			const ctx = stableContext({
 				search: props.search,
 				orgId: props.context.orgId,
-				nowMs: nowOf(queries),
+				nowMs: shownNowOf(queries),
 				timeZone: props.context.timeZone,
 				summary,
 				theme,
 				isChartReady: AsyncResult.isSuccess(queries.chartRuntime),
 				isNamespacePinned: props.context.pinnedNamespace !== null,
-				singleRowServices: singleRowServices(rows),
+				singleRowServices: singleRowServicesOf(rows),
 				sparklines,
 				baselines: Option.getOrUndefined(AsyncData.getData(asData(queries.baseline))),
 				commitSummaries: commitSummariesOf(queries),
 				focusedIndex: model.focusedIndex,
 				hoveredSparkline: model.hoveredSparkline,
 				presence: presenceOf(asData(queries.presence), "traces"),
-			}
+			})
 			return ServicesTable(h, ctx, rows, AsyncData.isRefreshing(blocking))
 		},
 	})

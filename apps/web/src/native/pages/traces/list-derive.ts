@@ -178,8 +178,32 @@ export const peekSearchFor = (
 	peekSpan: row.isRootSpan ? undefined : row.spanId,
 })
 
+// Every row prints a link per render; one map per search object keeps a re-render from printing them again.
+const traceHrefs = new WeakMap<Search, Map<string, string>>()
+
 /** A trace page link that keeps the list's search. */
-export const traceHrefFrom = (search: Search, traceId: string, t: string | undefined, spanId: string | undefined) => {
+export const traceHrefFrom = (
+	search: Search,
+	traceId: string,
+	t: string | undefined,
+	spanId: string | undefined,
+): string => {
+	const hrefs = traceHrefs.get(search) ?? new Map<string, string>()
+	traceHrefs.set(search, hrefs)
+	const key = `${traceId}\u0000${t ?? ""}\u0000${spanId ?? ""}`
+	const known = hrefs.get(key)
+	if (known !== undefined) return known
+	const href = printTraceHref(search, traceId, t, spanId)
+	hrefs.set(key, href)
+	return href
+}
+
+const printTraceHref = (
+	search: Search,
+	traceId: string,
+	t: string | undefined,
+	spanId: string | undefined,
+) => {
 	const list = hrefOf(AppRoute.Traces({ search: withoutPeek(search) }))
 	const page = hrefOf(AppRoute.Trace({ traceId, search: { t, spanId } }))
 	const listQuery = Option.match(Str.indexOf("?")(list), {

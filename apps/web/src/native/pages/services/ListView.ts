@@ -221,6 +221,78 @@ type OverlayNode = Exclude<View.Children<Msg>[number], string | false | null | u
 
 export type OverlayClock = Readonly<{ orgId: string; nowMs: number; timeZone: string }>
 
+type DesktopNode = ReturnType<typeof DesktopTable>
+type MobileNode = ReturnType<typeof MobileList>
+
+/**
+ * One page instance's rows, kept between renders (keyed by its id: `h` is new each render; a remount
+ * reads a new `search`, so it never matches the old rows). The rows are built inside the
+ * overlays' views, where `h.lazy` keeps nothing, so this holds them: a re-render whose inputs are
+ * all the same (a reload's busy state) reuses both nodes. They call the overlays through
+ * `forwarding`, which reaches the render under way's; a trigger draws only from its overlay's open
+ * state and anchor, which `overlayKey` holds.
+ */
+type RowsMemo = {
+	current: Overlays
+	readonly forwarding: Overlays
+	built: Readonly<{
+		ctx: TableContext
+		services: ReadonlyArray<ServiceRow>
+		mode: "namespace" | "environment"
+		overlayKey: string
+		desktop: DesktopNode
+		mobile: MobileNode
+	}> | null
+}
+const rowsMemos = new Map<string, RowsMemo>()
+
+const rowsMemoOf = (h: H): RowsMemo => {
+	const id = h.id("services-rows")
+	const known = rowsMemos.get(id)
+	if (known !== undefined) return known
+	const memo: RowsMemo = {
+		current: { tooltip: (_kind, _rowId, builder) => builder, commit: (_rowId, _sha, builder) => builder },
+		forwarding: {
+			tooltip: (kind, rowId, builder) => memo.current.tooltip(kind, rowId, builder),
+			commit: (rowId, sha, builder) => memo.current.commit(rowId, sha, builder),
+		},
+		built: null,
+	}
+	rowsMemos.set(id, memo)
+	return memo
+}
+
+/** The desktop table and the mobile list, built again only when what they show changes. */
+const memoRows = (
+	h: H,
+	ctx: TableContext,
+	services: ReadonlyArray<ServiceRow>,
+	mode: "namespace" | "environment",
+	overlayKey: string,
+): readonly [DesktopNode, MobileNode] => {
+	const memo = rowsMemoOf(h)
+	const built = memo.built
+	if (
+		built !== null &&
+		built.ctx === ctx &&
+		built.services === services &&
+		built.mode === mode &&
+		built.overlayKey === overlayKey
+	) {
+		return [built.desktop, built.mobile]
+	}
+	const desktop = DesktopTable(h, ctx, memo.forwarding, services, mode)
+	const mobile = MobileList(h, ctx, memo.forwarding, services, mode)
+	memo.built = { ctx, services, mode, overlayKey, desktop, mobile }
+	return [desktop, mobile]
+}
+
+const overlayKeyOf = (parts: ReadonlyArray<Readonly<{ isOpen: boolean; triggerId: string }>>): string =>
+	Arr.join(
+		Arr.map(parts, (part) => `${part.isOpen ? "open" : "closed"}:${part.triggerId}`),
+		"|",
+	)
+
 /**
  * Wraps the table in its overlays: three tooltips and the commit hover card, each serving every
  * row's triggers; their portals go after the table, as the Foldkit page placed them.
@@ -229,7 +301,7 @@ const WithOverlays = (
 	h: H,
 	clock: OverlayClock,
 	services: ReadonlyArray<ServiceRow>,
-	inner: (overlays: Overlays) => View.Children<Msg>,
+	inner: (overlayKey: string) => View.Children<Msg>,
 	wrap: (children: View.Children<Msg>) => OverlayNode,
 ) => {
 	const entries = entriesOf(services)
@@ -314,7 +386,12 @@ const WithOverlays = (
 										commit: (rowId, sha, builder) =>
 											card.trigger(builder, overlayTriggerId("commit", rowId, sha)),
 									}
-									return wrap([...inner(overlays), ...p3, portal])
+									rowsMemoOf(h).current = overlays
+									return wrap([
+										...inner(overlayKeyOf([rollout, sampling, unnamed, card])),
+										...p3,
+										portal,
+									])
 								},
 							}),
 						p2,
@@ -346,8 +423,22 @@ export type TableContext = Readonly<{
 	presence: PresenceState
 }>
 
+// Each row prints its link in the table and the mobile list on every render; one map per search object.
+const serviceHrefs = new WeakMap<Search, Map<string, string>>()
+
 /** The row's environment plus the list's window. */
-export const serviceHref = (search: Search, serviceName: string, environment: string): string =>
+export const serviceHref = (search: Search, serviceName: string, environment: string): string => {
+	const hrefs = serviceHrefs.get(search) ?? new Map<string, string>()
+	serviceHrefs.set(search, hrefs)
+	const key = `${serviceName}\u0000${environment}`
+	const known = hrefs.get(key)
+	if (known !== undefined) return known
+	const href = printServiceHref(search, serviceName, environment)
+	hrefs.set(key, href)
+	return href
+}
+
+const printServiceHref = (search: Search, serviceName: string, environment: string): string =>
 	hrefOf(
 		AppRoute.Service({
 			serviceName,
@@ -953,6 +1044,28 @@ export const LoadingState = (h: H) =>
 			),
 	)
 
+/** The shown rows, kept as one array while the overview, the health summary and the search are. */
+const displayedOf = (() => {
+	let last: Readonly<{
+		overview: ReadonlyArray<ServiceRow>
+		summary: HealthSummary | undefined
+		search: Search
+		services: ReadonlyArray<ServiceRow>
+	}> | null = null
+	return (overview: ReadonlyArray<ServiceRow>, ctx: TableContext): ReadonlyArray<ServiceRow> => {
+		if (
+			last !== null &&
+			last.overview === overview &&
+			last.summary === ctx.summary &&
+			last.search === ctx.search
+		)
+			return last.services
+		const services = displayedServices(overview, ctx.summary, ctx.search)
+		last = { overview, summary: ctx.summary, search: ctx.search, services }
+		return services
+	}
+})()
+
 /** The loaded table: grouping control, desktop table, mobile list and the footer tally. */
 export const ServicesTable = (
 	h: H,
@@ -960,7 +1073,7 @@ export const ServicesTable = (
 	overview: ReadonlyArray<ServiceRow>,
 	isWaiting: boolean,
 ) => {
-	const services = displayedServices(overview, ctx.summary, ctx.search)
+	const services = displayedOf(overview, ctx)
 	const hasNamespaces = Arr.some(services, (service) => service.serviceNamespace !== "")
 	const mode = resolveGroupBy(ctx.search.groupBy, services, ctx.isNamespacePinned)
 	const unhealthy = Arr.filter(services, (s) => healthOf(ctx.summary, s) === "unhealthy").length
@@ -970,7 +1083,7 @@ export const ServicesTable = (
 		h,
 		{ orgId: ctx.orgId, nowMs: ctx.nowMs, timeZone: ctx.timeZone },
 		services,
-		(overlays) => [
+		(overlayKey) => [
 			hasNamespaces
 				? HStack(h, { align: "center", justify: "end" }).children(
 						SegmentedSelect<"namespace" | "environment", Msg>(h, {
@@ -986,8 +1099,8 @@ export const ServicesTable = (
 						}),
 					)
 				: null,
-			DesktopTable(h, ctx, overlays, services, mode),
-			MobileList(h, ctx, overlays, services, mode),
+			// A re-render that leaves the rows' inputs alone (a reload's busy state) reuses every row.
+			...memoRows(h, ctx, services, mode, overlayKey),
 			HStack(h, {
 				align: "center",
 				justify: "between",
