@@ -25,6 +25,7 @@ export class ListSources extends Query.Service<ListSources>()("maple/ListSources
 	error: LoadFailure,
 	staleTime: "30 seconds",
 	tags: [SourcesListTag],
+	persist: true,
 }) {
 	static readonly layer = this.toLayer(sourcesListRead)
 }

@@ -10,7 +10,7 @@ import { AvatarFallback } from "@maple/views/kit/Display"
 import { Field, FieldLabel } from "@maple/views/kit/Field"
 import { warmAvatarTone } from "@maple/views/ui/avatar-tone"
 import { Effect, Option, Schema, String as Str } from "effect"
-import { signOutOfClerk } from "../../../../platform/clerk"
+import { signOutClearingSaved } from "../../../queries/persistence"
 import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { DangerRow, DangerZone } from "../../../kit/DangerZone"
 import { checkImageFile, clickFileInput, ImageDropzone, TypeToConfirmField } from "../../../kit/ImageDropzone"
@@ -131,7 +131,7 @@ export class DeleteAccount extends Command.Service<DeleteAccount>()("account/Del
 }) {
 	static readonly layer = this.toLayer(() =>
 		withUserReverified("Couldn't delete account", (user) => user.delete()).pipe(
-			Effect.tap(() => signOutOfClerk),
+			Effect.tap(() => signOutClearingSaved),
 			settledWith(
 				() => Msg.Deleted(),
 				(error) => Msg.FailedDelete({ error }),

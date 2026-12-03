@@ -297,6 +297,16 @@ export const isRouteHeldBack = (model: RootModel): boolean =>
 		Option.isSome(flagRedirectOf(model)) ||
 		Option.isSome(roleRedirectOf(model)))
 
+/**
+ * The route waits only on the plan check's splash (a first visit, until the customer read returns):
+ * no flag or role redirect is due, so the page that mounts after it is this route's.
+ */
+export const isHeldBySplash = (model: RootModel): boolean =>
+	!isLabMode() &&
+	Option.exists(planGateOf(model), (gate) => gate.isSplash && Option.isNone(gate.redirect)) &&
+	Option.isNone(flagRedirectOf(model)) &&
+	Option.isNone(roleRedirectOf(model))
+
 /** Where sign-in lands: a same-origin `redirect_url`, else `/`. */
 export const targetAfterSignIn = (route: AppRoute): string =>
 	AppRoute.matchOrElse(

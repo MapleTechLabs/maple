@@ -6,6 +6,8 @@ export const FacetsHint = Schema.Struct({
 	environment: Schema.NullOr(Schema.String),
 	preset: Schema.String,
 	seen: Schema.Boolean,
+	/** The series sampled last visit: the refinement read starts beside it, not after it. */
+	hasSampling: Schema.optionalKey(Schema.Boolean),
 })
 export type FacetsHint = typeof FacetsHint.Type
 

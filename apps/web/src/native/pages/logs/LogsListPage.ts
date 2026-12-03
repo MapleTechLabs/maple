@@ -219,7 +219,7 @@ const viewHref = memoHref((state) =>
 )
 
 /** What the explorer pieces read from the page: the URL's query, the window, the org and the pin. */
-const explorerInputOf = (
+export const explorerInputOf = (
 	props: LogsListProps,
 	window: AsyncResult.AsyncResult<{ window: { startTime: string; endTime: string } }>,
 ) => ({

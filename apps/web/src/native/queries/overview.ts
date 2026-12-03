@@ -323,6 +323,7 @@ export class ReadOverviewPresence extends Query.Service<ReadOverviewPresence>()(
 		error: LoadFailure,
 		staleTime: "30 seconds",
 		tags: [OverviewReadTags.Presence],
+		persist: true,
 	},
 ) {
 	static readonly layer = this.toLayer(({ orgId }) =>

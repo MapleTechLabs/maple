@@ -15,12 +15,13 @@ import { IntegrationStatuses } from "../../data/integration-statuses"
 import { errorMessageOf, mutateDashboard } from "../model/dashboards/kit/store"
 import { saveSelectedPlanKnown } from "../model/onboarding/plan-gate"
 import { clearSessionToken, MapleAuthApi, readSessionToken, saveSessionToken } from "../../platform/auth-api"
-import { loadClerk, signOutOfClerk } from "../../platform/clerk"
+import { loadClerk } from "../../platform/clerk"
 import type { Resources } from "../../platform/resources"
 import type { SessionIdentity } from "../../platform/session-identity"
 import { readSessionTimeRange, writeSessionTimeRange } from "../../platform/session-time-range"
 import type { SessionTimeRange } from "../../route/session-time-range"
 import type { IslandEvent } from "../outbox"
+import { signOutClearingSaved } from "../queries/persistence"
 import { RootMessage } from "./model"
 import { PageChannels } from "./pages"
 
@@ -67,7 +68,8 @@ export const waitForAuthSettle: RootEffect = Effect.as(
 	RootMessage.ElapsedAuthSettle(),
 )
 
-export const signOut: RootEffect = completed(signOutOfClerk)
+/** The saved query answers are the user's: they go before the session does. */
+export const signOut: RootEffect = completed(signOutClearingSaved)
 
 export const identify = (identity: SessionIdentity | null): RootEffect => completed(identifySession(identity))
 

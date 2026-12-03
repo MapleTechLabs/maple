@@ -70,11 +70,13 @@ const statusFetcher = <A, E>(read: (refresh: boolean) => Effect.Effect<A, E, Res
 	})
 
 const STATUS = { args: { orgId: Schema.String }, error: LoadFailure, staleTime: "1 minute" } as const
+/** A connection status: saved across reloads (`queries/persistence.ts`), so the page draws it at once. */
+const PERSISTED_STATUS = { ...STATUS, persist: true } as const
 
 export class CloudflareStatus extends Query.Service<CloudflareStatus>()(
 	"maple/IntegrationsCloudflareStatus",
 	{
-		...STATUS,
+		...PERSISTED_STATUS,
 		success: CloudflareIntegrationStatus,
 		tags: [IntegrationStatusTag],
 	},
@@ -83,7 +85,7 @@ export class CloudflareStatus extends Query.Service<CloudflareStatus>()(
 }
 
 export class RailwayStatus extends Query.Service<RailwayStatus>()("maple/IntegrationsRailwayStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: RailwayIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
@@ -91,7 +93,7 @@ export class RailwayStatus extends Query.Service<RailwayStatus>()("maple/Integra
 }
 
 export class VercelStatus extends Query.Service<VercelStatus>()("maple/IntegrationsVercelStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: VercelIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
@@ -100,7 +102,7 @@ export class VercelStatus extends Query.Service<VercelStatus>()("maple/Integrati
 
 export class PlanetscaleStatus extends Query.Service<PlanetscaleStatus>()(
 	"maple/IntegrationsPlanetscaleStatus",
-	{ ...STATUS, success: V2PlanetScaleIntegration, tags: [IntegrationStatusTag] },
+	{ ...PERSISTED_STATUS, success: V2PlanetScaleIntegration, tags: [IntegrationStatusTag] },
 ) {
 	static readonly layer = this.toLayer(statusFetcher(PLANETSCALE_STATUS_READ.read))
 }
@@ -118,7 +120,7 @@ export class PlanetscaleDatabases extends Query.Service<PlanetscaleDatabases>()(
 }
 
 export class GcpStatus extends Query.Service<GcpStatus>()("maple/IntegrationsGcpStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: V2GcpIntegration,
 	tags: [IntegrationStatusTag],
 }) {
@@ -126,7 +128,7 @@ export class GcpStatus extends Query.Service<GcpStatus>()("maple/IntegrationsGcp
 }
 
 export class AwsStatus extends Query.Service<AwsStatus>()("maple/IntegrationsAwsStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: V2AwsIntegration,
 	tags: [IntegrationStatusTag],
 }) {
@@ -134,7 +136,7 @@ export class AwsStatus extends Query.Service<AwsStatus>()("maple/IntegrationsAws
 }
 
 export class SupabaseStatus extends Query.Service<SupabaseStatus>()("maple/IntegrationsSupabaseStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: SupabaseIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
@@ -142,7 +144,7 @@ export class SupabaseStatus extends Query.Service<SupabaseStatus>()("maple/Integ
 }
 
 export class LinearStatus extends Query.Service<LinearStatus>()("maple/IntegrationsLinearStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: LinearIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
@@ -150,7 +152,7 @@ export class LinearStatus extends Query.Service<LinearStatus>()("maple/Integrati
 }
 
 export class GithubStatus extends Query.Service<GithubStatus>()("maple/IntegrationsGithubStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: GithubIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {
@@ -159,13 +161,13 @@ export class GithubStatus extends Query.Service<GithubStatus>()("maple/Integrati
 
 export class SearchConsoleStatus extends Query.Service<SearchConsoleStatus>()(
 	"maple/IntegrationsSearchConsoleStatus",
-	{ ...STATUS, success: SearchConsoleIntegrationStatus, tags: [IntegrationStatusTag] },
+	{ ...PERSISTED_STATUS, success: SearchConsoleIntegrationStatus, tags: [IntegrationStatusTag] },
 ) {
 	static readonly layer = this.toLayer(statusFetcher(SEARCH_CONSOLE_STATUS_READ.read))
 }
 
 export class FleetStatus extends Query.Service<FleetStatus>()("maple/IntegrationsFleetStatus", {
-	...STATUS,
+	...PERSISTED_STATUS,
 	success: FleetIntegrationStatus,
 	tags: [IntegrationStatusTag],
 }) {

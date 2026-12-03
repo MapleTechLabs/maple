@@ -50,8 +50,8 @@ const isTab =
 	(props: HubProps): boolean =>
 		tabs.includes(props.tab)
 
-const byOrg = (props: HubProps) => ({ orgId: props.context.orgId })
-const onTab = (...tabs: ReadonlyArray<AlertsTab>) => {
+export const byOrg = (props: HubProps) => ({ orgId: props.context.orgId })
+export const onTab = (...tabs: ReadonlyArray<AlertsTab>) => {
 	const matches = isTab(...tabs)
 	return ({ props }: { readonly props: HubProps }) => (matches(props) ? byOrg(props) : undefined)
 }

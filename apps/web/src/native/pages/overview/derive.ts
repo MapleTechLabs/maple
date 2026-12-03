@@ -101,15 +101,40 @@ export const selectedEnvironment = (state: FacetsState): string =>
 export const environmentItems = (state: FacetsState): ReadonlyArray<SelectEntry> =>
 	environmentEntries(ALL_ENVIRONMENTS, environmentsOf(state))
 
-/** The hint the page stores once facets are ready. */
-export const derivedHint = (state: FacetsState): FacetsHint => ({
+/** The hint the page stores once facets are ready, with whether the series sampled. */
+export const derivedHint = (state: FacetsState, hasSampling: boolean): FacetsHint => ({
 	environment: derivedDefaultEnvironment(state),
 	preset: defaultPreset(state),
 	seen: true,
+	hasSampling,
 })
 
 export const isSameHint = (a: FacetsHint, b: FacetsHint) =>
-	a.environment === b.environment && a.preset === b.preset && a.seen === b.seen
+	a.environment === b.environment &&
+	a.preset === b.preset &&
+	a.seen === b.seen &&
+	(a.hasSampling ?? false) === (b.hasSampling ?? false)
+
+/** Whether the answered series sampled; `None` until it answered. */
+export const seriesSampling = (
+	series: AsyncResult.AsyncResult<ReadonlyArray<{ readonly hasSampling: boolean }>, LoadFailure>,
+): Option.Option<boolean> =>
+	Option.map(AsyncData.getData(asData(series)), (rows) => Arr.some(rows, (row) => row.hasSampling))
+
+/**
+ * The refinement's args: the scoped window over every environment, while sampling is on. Before the
+ * series answers, the stored hint says whether it will be.
+ */
+export const refinementArgs = <A extends { readonly environments: ReadonlyArray<string> | undefined }>(
+	scoped: A | undefined,
+	sampling: Option.Option<boolean>,
+	hint: FacetsHint,
+): A | undefined =>
+	scoped === undefined ||
+	scoped.environments !== undefined ||
+	!Option.getOrElse(sampling, () => hint.hasSampling === true)
+		? undefined
+		: scoped
 
 const FACETS_RANGE_MS = 24 * 60 * 60 * 1000
 

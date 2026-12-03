@@ -75,6 +75,7 @@ export class ListSloRows extends Query.Service<ListSloRows>()("maple/ListSloRows
 	error: LoadFailure,
 	staleTime: "1 minute",
 	tags: [SlosTag],
+	persist: true,
 }) {
 	static readonly layer = this.toLayer(() => listSloRows)
 }

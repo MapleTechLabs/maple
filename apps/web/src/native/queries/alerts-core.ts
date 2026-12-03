@@ -153,6 +153,7 @@ export class ListSlos extends Query.Service<ListSlos>()("maple/ListSlos", {
 	error: LoadFailure,
 	staleTime: "1 minute",
 	tags: [SlosTag],
+	persist: true,
 }) {
 	static readonly layer = this.toLayer(() => listSlos.pipe(Effect.mapError(toLoadFailure)))
 }

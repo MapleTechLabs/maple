@@ -5,10 +5,10 @@
  * `PRELOAD_DELAY_MS` (touched: at once) runs its route's page preload. The reads land in the app's one
  * query cache, so the page that opens joins or reuses them; an unwatched one goes after its idle TTL.
  */
-import { Effect, Option, Result, Schema, Stream, Struct } from "effect"
+import { Option, Result, Schema, Stream, Struct } from "effect"
 import type { Query } from "@effect/ui"
 import type { Resources } from "../../platform/resources"
-import type { NativePreload } from "../queries/define"
+import { type NativePreload, runPreloads as runAll } from "../queries/define"
 
 /** TanStack's `defaultPreloadDelay`. */
 export const PRELOAD_DELAY_MS = 50
@@ -41,7 +41,7 @@ export const elapsed = (model: PreloadState, href: string, version: number): Opt
 
 /** Runs a route's preloads together; a failed one is left for the page to show. */
 export const runPreloads = (preloads: ReadonlyArray<NativePreload<Resources | Query.Cache>>) =>
-	Effect.forEach(preloads, (preload) => preload.run, { concurrency: "unbounded", discard: true })
+	runAll(preloads)
 
 export type LinkIntent =
 	| { readonly _tag: "Intended"; readonly href: string; readonly isImmediate: boolean }
