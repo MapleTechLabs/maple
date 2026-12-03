@@ -161,7 +161,7 @@ export const MountTooltip = Mount.makeStream(
 )
 
 /** Marks an element as a delegated trigger of the tooltip whose `targets` part holds it. */
-export const TOOLTIP_TARGET_ATTRIBUTE = "data-base-ui-tooltip-trigger"
+const TOOLTIP_TARGET_ATTRIBUTE = "data-base-ui-tooltip-trigger"
 
 /**
  * The `targets` part's listeners: pointer and focus moves on the `[data-base-ui-tooltip-trigger]`

@@ -28,7 +28,7 @@ import { ServiceLabel } from "../ServiceLabel"
 import { HStack } from "../Stack"
 import { StatusDot } from "../StatusDot"
 import { styleText } from "../style-text"
-import { TOOLTIP_TARGET_ATTRIBUTE, Tooltip, TooltipPortal } from "../Tooltip"
+import { Tooltip, TooltipPortal } from "../Tooltip"
 import { Typography } from "../Typography"
 import { SpanTooltipContent } from "./SpanTooltip"
 
@@ -302,7 +302,8 @@ const Bar = (h: H, bar: FlamegraphBar, flamegraphId: string, isFocused: boolean,
 		.attrs({
 			type: "button",
 			id: barTriggerId(flamegraphId, bar.span.spanId),
-			[TOOLTIP_TARGET_ATTRIBUTE]: "",
+			// A target of the tooltip's `targets` part, which reads its `id`.
+			"data-base-ui-tooltip-trigger": "",
 			// Owned here: an empty `data-tooltip` keeps the delegated host (`tooltip-host.ts`) off it.
 			"data-tooltip": "",
 			"data-flame-bar": bar.span.spanId,
