@@ -186,7 +186,8 @@ describe("VcsCommitService.resolveCommitDetail", () => {
 				const svc = yield* VcsCommitService
 				const repo = yield* VcsRepository
 				const orgId = asOrgId("org_test")
-				// Two repos — the first 404s, the second resolves; the probe must continue.
+				// One repo 404s and one resolves: a 404 never ends the probe. Repos are asked
+				// concurrently and the first hit stops the rest, so the call count is not fixed.
 				yield* seed(repo, orgId, [
 					{ externalRepoId: "6", name: "other" },
 					{ externalRepoId: "7", name: "repo" },
@@ -198,7 +199,6 @@ describe("VcsCommitService.resolveCommitDetail", () => {
 				assert.strictEqual(detail.repoFullName, "octo/repo")
 				assert.strictEqual(detail.authorLogin, "octocat")
 				assert.strictEqual(Str.split("\n")(detail.message)[0], "Fix the thing")
-				assert.ok(calls.commitGets >= 2, "should have probed both repos")
 
 				// It was persisted: now stored, no further provider calls.
 				const before = calls.commitGets

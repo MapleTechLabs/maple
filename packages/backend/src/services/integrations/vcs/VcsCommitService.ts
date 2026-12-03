@@ -270,7 +270,8 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					),
 				)
 
-			// A commit found by a probe that ran after an earlier response, stored now.
+			// A commit found by a probe that ran after an earlier response, stored now. False when its
+			// repository is gone (purged since): that answer no longer holds. A failed lookup keeps it.
 			const persistCachedHit = (
 				orgId: OrgId,
 				sha: GitCommitSha,
@@ -280,10 +281,29 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					Effect.flatMap(
 						Option.match({
 							onNone: () => Effect.succeed(false),
-							onSome: (repository) => persistBestEffort(orgId, sha, repository, entry.commit),
+							onSome: (repository) =>
+								Effect.as(persistBestEffort(orgId, sha, repository, entry.commit), true),
 						}),
 					),
-					Effect.orElseSucceed(() => false),
+					Effect.orElseSucceed(() => true),
+				)
+
+			// The shared cache's answer for `sha`, with a hit stored now; none when unknown or stale.
+			const readCachedAnswer = (orgId: OrgId, sha: GitCommitSha) =>
+				readProbeCache(orgId, sha).pipe(
+					Effect.flatMap(
+						Option.match({
+							onNone: () => Effect.succeedNone,
+							onSome: (entry) =>
+								entry._tag === "missing"
+									? Effect.succeedSome(entry)
+									: Effect.map(persistCachedHit(orgId, sha, entry), (live) =>
+											live
+												? Option.some<ProbeCacheEntry>(entry)
+												: Option.none<ProbeCacheEntry>(),
+										),
+						}),
+					),
 				)
 
 			// The org's unarchived active repos, most recent stored commit first. None: nothing connected.
@@ -442,7 +462,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					return detailFromCommit(stored, repoFullName)
 				}
 
-				const cached = yield* readProbeCache(orgId, sha)
+				const cached = yield* readCachedAnswer(orgId, sha)
 				if (Option.isSome(cached)) {
 					const entry = cached.value
 					if (entry._tag === "missing") {
@@ -453,7 +473,6 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 						})
 						return yield* notFound(sha)
 					}
-					yield* persistCachedHit(orgId, sha, entry)
 					yield* Effect.annotateCurrentSpan({
 						"vcs.commit.outcome": "resolved",
 						"vcs.commit.reason": "cached_probe_hit",
@@ -540,25 +559,19 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 				const missing = Arr.filter(shas, (sha) => !storedShas.has(sha))
 				const cachedEntries = yield* Effect.forEach(
 					missing,
-					(sha) => Effect.map(readProbeCache(orgId, sha), (entry) => [sha, entry] as const),
+					(sha) => Effect.map(readCachedAnswer(orgId, sha), (entry) => [sha, entry] as const),
 					{ concurrency: BULK_PROBE_CONCURRENCY },
 				)
-				const cachedHits = yield* Effect.forEach(cachedEntries, ([sha, entry]) =>
+				const cachedHits = Arr.filterMap(cachedEntries, ([sha, entry]) =>
 					Option.isSome(entry) && entry.value._tag === "found"
-						? Effect.as(
-								persistCachedHit(orgId, sha, entry.value),
-								Option.some(
-									detailFromInput(
-										entry.value.commit,
-										{
-											provider: entry.value.provider,
-											fullName: entry.value.repoFullName,
-										},
-										sha,
-									),
+						? Result.succeed(
+								detailFromInput(
+									entry.value.commit,
+									{ provider: entry.value.provider, fullName: entry.value.repoFullName },
+									sha,
 								),
 							)
-						: Effect.succeed(Option.none<VcsCommitDetail>()),
+						: Result.failVoid,
 				)
 				const unanswered = Arr.filterMap(cachedEntries, ([sha, entry]) =>
 					Option.isNone(entry) ? Result.succeed(sha) : Result.failVoid,
@@ -569,7 +582,7 @@ export class VcsCommitService extends Context.Service<VcsCommitService, VcsCommi
 					"vcs.commit.cached": cachedEntries.length - unanswered.length,
 					"vcs.commit.probed": toProbe.length,
 				})
-				const answered = [...details, ...Arr.getSomes(cachedHits)]
+				const answered = [...details, ...cachedHits]
 				if (toProbe.length === 0) return answered
 
 				// 3. Probe the rest. A deferring caller with a response to wait behind (the

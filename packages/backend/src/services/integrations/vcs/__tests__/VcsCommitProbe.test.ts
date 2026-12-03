@@ -7,7 +7,7 @@ import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/Vc
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { cleanupTestDbs, createTestDb, type TestDb, testEdgeCache } from "@maple/backend/testing/test-pglite"
 import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
-import { type OrgId, VcsCommitNotFoundError } from "@maple/domain/http"
+import { type OrgId, VcsCommitNotFoundError, type VcsRepositoryId } from "@maple/domain/http"
 import { Array as Arr, Deferred, Effect, Fiber, Layer, Option, Ref, Schema, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { decodeGitCommitSha } from "./fixtures"
@@ -93,6 +93,29 @@ const recordingProvider = (
 }
 
 const isNotFound = Schema.is(VcsCommitNotFoundError)
+
+// Leaves "found in `repository`" answers in the shared cache, as another isolate's probes would.
+const seedFoundAnswers = (
+	testDb: TestDb,
+	repository: { readonly id: VcsRepositoryId; readonly fullName: string },
+	shas: ReadonlyArray<string>,
+) =>
+	EdgeCacheService.use((edgeCache) =>
+		Effect.forEach(shas, (sha) =>
+			edgeCache.rawPut(
+				"vcs-commit-probe",
+				`${ORG}:${sha}`,
+				{
+					_tag: "found",
+					repositoryId: repository.id,
+					repoFullName: repository.fullName,
+					provider: "github",
+					commit: commitInput(sha, 9000),
+				},
+				60,
+			),
+		),
+	).pipe(Effect.provide(testEdgeCache(testDb)))
 
 describe("VcsCommitService probe", () => {
 	it.effect("an unknown SHA asks at most 40 repos, and the miss is shared with another isolate", () => {
@@ -265,23 +288,7 @@ describe("VcsCommitService probe", () => {
 			const repo = yield* VcsRepository
 			yield* seedRepos(repo, ORG, 1)
 			const r00 = expectSome(yield* repo.resolveRepository(ORG, "github", "1000"))
-			// Answers another isolate's probes left in the shared cache.
-			yield* EdgeCacheService.use((edgeCache) =>
-				Effect.forEach(SHAS, (sha) =>
-					edgeCache.rawPut(
-						"vcs-commit-probe",
-						`${ORG}:${sha}`,
-						{
-							_tag: "found",
-							repositoryId: r00.id,
-							repoFullName: r00.fullName,
-							provider: "github",
-							commit: commitInput(sha, 9000),
-						},
-						60,
-					),
-				),
-			).pipe(Effect.provide(testEdgeCache(testDb)))
+			yield* seedFoundAnswers(testDb, r00, SHAS)
 			const calls = yield* Ref.make<ReadonlyArray<string>>([])
 			const fetchCommit = recordingProvider(calls, () => Effect.succeed(false))
 
@@ -290,6 +297,31 @@ describe("VcsCommitService probe", () => {
 			)
 			assert.strictEqual(details.length, 12)
 			assert.strictEqual((yield* Ref.get(calls)).length, 0)
+		}).pipe(Effect.provide(storage(testDb)))
+	})
+
+	it.effect("a cached answer from a purged repository is not returned", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const repo = yield* VcsRepository
+			yield* seedRepos(repo, ORG, 2)
+			const r00 = expectSome(yield* repo.resolveRepository(ORG, "github", "1000"))
+			yield* seedFoundAnswers(testDb, r00, [UNKNOWN])
+			yield* repo.purgeRepository(ORG, r00.id)
+			const fetchCommit = recordingProvider(yield* Ref.make<ReadonlyArray<string>>([]), () =>
+				Effect.succeed(false),
+			)
+			const service = isolate(testDb, fetchCommit)
+
+			const details = yield* VcsCommitService.use((svc) =>
+				svc.resolveCommitDetails(ORG, [UNKNOWN]),
+			).pipe(Effect.provide(service))
+			assert.deepStrictEqual(details, [])
+			const single = yield* VcsCommitService.use((svc) => svc.resolveCommitDetail(ORG, UNKNOWN)).pipe(
+				Effect.provide(service),
+				Effect.exit,
+			)
+			assert.ok(isNotFound(findError(single)))
 		}).pipe(Effect.provide(storage(testDb)))
 	})
 })
