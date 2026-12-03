@@ -91,7 +91,9 @@ const mapColumn = <M, R>(h: Html.H<M>, options: ServiceMapViewOptions<M, R>) => 
 			showPresentationControls: scene === undefined,
 			toMessage,
 		}),
-		FillRegion(h, {}).children(scene === undefined ? canvasArea(h, model, toMessage) : scene()),
+		// Built again only when the map's Model or the mapping changes: a host re-render (a reload's
+		// busy flag) reuses every node and edge.
+		FillRegion(h, {}).children(scene === undefined ? h.lazy(canvasArea, model, toMessage) : scene()),
 		scene === undefined
 			? ServiceMapLegend(h, {
 					colorMode: model.colorMode,
