@@ -68,7 +68,8 @@ const ogImage = new URL("/og-image.png", Astro.site).href
 					<Mark class="size-4 text-brand-safesight" />
 					<a href={MAPLE_URL} class="hover:text-foreground">Built by the team behind Maple</a>
 				</div>
-				<nav class="flex gap-5 sm:ml-auto" aria-label="Legal">
+				<nav class="flex gap-5 sm:ml-auto" aria-label="Footer">
+					<a href={`${MAPLE_URL}/docs`} class="hover:text-foreground sm:hidden">Docs</a>
 					<a href={`${MAPLE_URL}/privacy`} class="hover:text-foreground">Privacy</a>
 					<a href={`${MAPLE_URL}/terms`} class="hover:text-foreground">Terms</a>
 				</nav>

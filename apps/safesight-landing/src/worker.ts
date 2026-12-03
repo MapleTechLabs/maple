@@ -26,6 +26,8 @@ const props = Effect.gen(function* () {
 		cwd: new URL("..", import.meta.url).pathname,
 		outdir: "dist",
 		main: new URL("./worker-entry.ts", import.meta.url).href,
+		// Assets answer before the Worker otherwise, so no page would get the security headers.
+		assets: { runWorkerFirst: true },
 		memo: siteBuildMemo(),
 		compatibility: { date: WORKER_COMPATIBILITY_DATE },
 		observability: assetWorkerObservability(destinations),
