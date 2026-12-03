@@ -13,7 +13,7 @@ import type { AgentCompletion, AgentDefinition } from "./agents"
 import type { AutonomousOutcome, PhaseKind } from "./autonomous-outcome"
 import { CLOSE_OUT_MAX_DURATION } from "./budgets"
 import { withToolTranscript } from "./close-out"
-import { providerErrorBody, reviewFailureReason } from "./review/failure"
+import { providerErrorDetails, reviewFailureReason } from "./review/failure"
 import type { ChatRunOutcome } from "./run"
 
 /** A phase with less than this much of the pass's clock left is not started. */
@@ -73,12 +73,12 @@ export const runAutonomousPhases = <E, R>(input: AutonomousPhasesInput<E, R>): E
 				(cause) => !Cause.hasInterruptsOnly(cause),
 				(cause) => {
 					// A provider's 400 reads "Provider returned error"; its reason is only in the body.
-					const body = providerErrorBody(cause)
+					const details = providerErrorDetails(cause)
 					return Effect.logWarning("Autonomous pass failed; closing it out").pipe(
 						Effect.annotateLogs({
 							...input.logAnnotations,
 							cause: summarizeCause(cause),
-							...(body === undefined ? undefined : { "provider.response.body": body }),
+							...details,
 						}),
 						Effect.as({
 							result: { submitted: false, compactions: 0 },

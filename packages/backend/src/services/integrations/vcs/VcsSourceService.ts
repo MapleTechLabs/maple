@@ -165,12 +165,17 @@ const asUpstream = <A, E extends { readonly message: string; readonly status?: n
 
 /**
  * A clone credential refused because the installation cannot see the repository: GitHub answers
- * 422 for a repository dropped from the installation's selection, 404/410 once it is gone.
+ * 422 naming the installation for a repository dropped from its selection, 404/410 once it is gone.
+ * Other 422s (validation, abuse limits) stay upstream errors.
  */
-const isRepositoryOutOfReach = (error: { readonly _tag: string; readonly status?: number }) =>
+const isRepositoryOutOfReach = (error: {
+	readonly _tag: string
+	readonly status?: number
+	readonly message: string
+}) =>
 	error._tag === "@maple/http/errors/VcsRepoUnavailableError" ||
 	error._tag === "@maple/http/errors/VcsInstallationGoneError" ||
-	error.status === 422
+	(error.status === 422 && Str.includes("not accessible to the parent installation")(error.message))
 
 const repositoryOutOfReach = (repository: VcsRepositoryRef) =>
 	new VcsSourceRepositoryNotFoundError({

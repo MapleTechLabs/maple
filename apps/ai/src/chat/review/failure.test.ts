@@ -12,7 +12,7 @@ import {
 	RateLimitError,
 } from "effect/ai/AiError"
 import { assert, describe, it } from "vitest"
-import { providerErrorBody, reviewFailureError, reviewFailureReason } from "./failure"
+import { providerErrorDetails, reviewFailureError, reviewFailureReason } from "./failure"
 
 const MAPLE_KEY = { ownKey: false }
 const ORG_KEY = { ownKey: true }
@@ -108,14 +108,35 @@ describe("reviewFailureError", () => {
 	})
 })
 
-describe("providerErrorBody", () => {
-	it("hands back the provider's body for a refused request, and nothing for other failures", () => {
-		const body = '{"error":{"message":"Provider returned error","metadata":{"raw":"bad item"}}}'
+describe("providerErrorDetails", () => {
+	it("keeps the provider's codes and never the messages, which can quote the input", () => {
+		const raw = JSON.stringify({
+			error: {
+				message: "Invalid content: SECRET_DIFF_LINE",
+				type: "invalid_request_error",
+				param: "messages[3].content",
+				code: null,
+			},
+		})
+		const body = JSON.stringify({
+			error: {
+				message: "Provider returned error",
+				code: 400,
+				metadata: { provider_name: "OpenAI", raw },
+			},
+		})
 		const refused = provider(
 			new InvalidRequestError({ description: "Provider returned error", http: { body } }),
 		)
-		assert.equal(providerErrorBody(refused), body)
-		assert.isUndefined(providerErrorBody(policy("duration")))
-		assert.isUndefined(providerErrorBody(noCredits))
+		const details = providerErrorDetails(refused)
+		assert.deepStrictEqual(details, {
+			"provider.name": "OpenAI",
+			"provider.error.code": "400",
+			"provider.upstream.type": "invalid_request_error",
+			"provider.upstream.param": "messages[3].content",
+		})
+		assert.notInclude(JSON.stringify(details), "SECRET_DIFF_LINE")
+		assert.deepStrictEqual(providerErrorDetails(policy("duration")), {})
+		assert.deepStrictEqual(providerErrorDetails(noCredits), {})
 	})
 })
