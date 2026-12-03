@@ -1206,6 +1206,23 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				return yield* Effect.forEach(rows, (row) => decodeOne("vcs_commits", row, rowToCommit))
 			})
 
+			// Each repository's newest stored commit after `sinceMs`: the activity order a SHA probe walks.
+			const latestCommitAtByRepository = Effect.fn("VcsRepository.latestCommitAtByRepository")(
+				function* (orgId: OrgId, sinceMs: number) {
+					return yield* dbRead("vcs_commits")((db) =>
+						db.run(
+							PG.from(VcsCommits)
+								.select(($) => ({
+									repositoryId: $.repositoryId,
+									latestAt: PG.max($.committedAt),
+								}))
+								.where(($) => [$.orgId.eq(orgId), $.committedAt.gt(sinceMs)])
+								.groupBy("repositoryId"),
+						),
+					)
+				},
+			)
+
 			// A repo's commits in (afterMs, untilMs], newest first. A repo stores only its
 			// tracked branch, so this is what shipped between two deploys of it.
 			const listCommitsInWindow = Effect.fn("VcsRepository.listCommitsInWindow")(function* (
@@ -1653,6 +1670,7 @@ export class VcsRepository extends Context.Service<VcsRepository>()(
 				upsertCommits,
 				findCommitBySha,
 				findCommitsByShas,
+				latestCommitAtByRepository,
 				listCommitsInWindow,
 				upsertBranches,
 				getOrCreateBranch,
