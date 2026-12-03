@@ -13,6 +13,7 @@ import {
 	Layer,
 	Metric,
 	Option,
+	Predicate,
 	Result,
 	Schema,
 	type Scope,
@@ -501,6 +502,27 @@ const projectionFailure =
 
 const localIngestRules = makeLocalIngestRulesSource(localIngestRulesPath())
 
+// A 500 body never reaches telemetry (it can quote rows), so the span names where ingest
+// stopped instead: the stage, the datasource, the error tag and chDB's numeric code.
+const annotateIngestFailure = (
+	stage: "encode" | "insert" | "internal",
+	cause: unknown,
+	datasource?: string,
+) =>
+	Effect.gen(function* () {
+		yield* Effect.annotateCurrentSpan("maple.ingest.failure_stage", stage)
+		if (datasource !== undefined)
+			yield* Effect.annotateCurrentSpan("maple.ingest.failure_datasource", datasource)
+		if (Predicate.hasProperty(cause, "_tag") && Predicate.isString(cause._tag))
+			yield* Effect.annotateCurrentSpan("maple.ingest.failure_tag", cause._tag)
+		const code = chdbErrorCode(cause)
+		if (Option.isSome(code)) yield* Effect.annotateCurrentSpan("db.response.status_code", code.value)
+	})
+
+/** The numeric code of a chDB exception ("Code: 241. DB::Exception: ..."), never its text. */
+export const chdbErrorCode = (cause: unknown): Option.Option<string> =>
+	Option.fromNullishOr(/\bCode: (\d+)\b/.exec(describeThrown(cause))?.[1])
+
 const ingest = (
 	inserts: Pick<InsertBatcher, "insert">,
 	authority: RetiredDayAuthority,
@@ -566,7 +588,11 @@ const ingest = (
 				Schema.is(OtlpFieldError)(error)
 					? stopIngest(text(`decode ${signal}: ${error.message}`, 400), requestBytes)
 					: stopIngest(text(`encode ${signal}: ${describeThrown(error)}`, 500), requestBytes),
-		})
+		}).pipe(
+			Effect.tapError((stopped) =>
+				stopped.response.status >= 500 ? annotateIngestFailure("encode", undefined) : Effect.void,
+			),
+		)
 		const staged = yield* eventing.persistFailures(evaluation.failures).pipe(
 			Effect.andThen(
 				evaluation.events.length > 0
@@ -594,14 +620,18 @@ const ingest = (
 					.insert(Arr.filter(batches, (batch) => batch.rowCount > 0))
 					.pipe(
 						Effect.catchTag("@maple/cli/LocalInsertError", (error) =>
-							Effect.fail(
-								stopIngest(
-									text(
-										`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
-										500,
+							annotateIngestFailure("insert", error.cause, error.datasource).pipe(
+								Effect.andThen(
+									Effect.fail(
+										stopIngest(
+											text(
+												`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
+												500,
+											),
+											requestBytes,
+											error.accepted,
+										),
 									),
-									requestBytes,
-									error.accepted,
 								),
 							),
 						),
@@ -640,11 +670,13 @@ const ingest = (
 		),
 		// Anything thrown outside a mapped step keeps its old meaning: a 500 with a real message.
 		Effect.catchDefect((defect) =>
-			Effect.succeed({
-				response: text(`ingest ${signal}: ${describeThrown(defect)}`, 500),
-				accepted: 0,
-				requestBytes: 0,
-			}),
+			annotateIngestFailure("internal", defect).pipe(
+				Effect.as({
+					response: text(`ingest ${signal}: ${describeThrown(defect)}`, 500),
+					accepted: 0,
+					requestBytes: 0,
+				}),
+			),
 		),
 	)
 
@@ -697,11 +729,18 @@ const ingestProfiles = (
 		})
 		const accepted = yield* Effect.uninterruptible(inserts.insert(batches)).pipe(
 			Effect.catchTag("@maple/cli/LocalInsertError", (error) =>
-				Effect.fail(
-					stopIngest(
-						text(`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`, 500),
-						requestBytes,
-						error.accepted,
+				annotateIngestFailure("insert", error.cause, error.datasource).pipe(
+					Effect.andThen(
+						Effect.fail(
+							stopIngest(
+								text(
+									`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
+									500,
+								),
+								requestBytes,
+								error.accepted,
+							),
+						),
 					),
 				),
 			),
