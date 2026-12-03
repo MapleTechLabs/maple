@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { Duration, Effect, Fiber, Layer, Schema, Array as Arr } from "effect"
-import { TestClock } from "effect/testing"
+import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import * as VendorFake from "@maple/backend/testing/vendor-fake"
 import { listSites, querySearchAnalytics, type SearchAnalyticsQuery } from "./client"
@@ -82,13 +81,10 @@ describe("Search Console client", () => {
 	] as const)("fails a %s answer as an API error carrying the status and kind %s", ([status, kind]) => {
 		const google = fakeGoogle(() => VendorFake.json({ error: { code: status } }, status))
 		return Effect.gen(function* () {
-			// 5xx answers are retried on a backoff; the test clock runs it out.
-			const fiber = yield* listSites(yield* HttpClient.HttpClient, "token-1").pipe(
-				Effect.flip,
-				Effect.forkChild,
+			// 5xx answers are retried on a backoff; `elapsing` runs it out on the test clock.
+			const error = yield* Effect.flip(
+				VendorFake.elapsing(listSites(yield* HttpClient.HttpClient, "token-1")),
 			)
-			yield* TestClock.adjust(Duration.minutes(10))
-			const error = yield* Fiber.join(fiber)
 			assert.strictEqual(error._tag, "@maple/backend/integrations/SearchConsoleApiError")
 			if (error._tag !== "@maple/backend/integrations/SearchConsoleApiError") return
 			assert.strictEqual(error.status, status)
