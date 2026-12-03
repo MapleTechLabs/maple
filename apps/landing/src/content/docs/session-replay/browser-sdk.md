@@ -248,7 +248,7 @@ MapleBrowser.init({
 })
 ```
 
-Errors thrown by browser extensions and the harmless `ResizeObserver loop` notices are dropped by default. Set `errors.defaultFilters: false` to keep them.
+Errors thrown by browser extensions or by scripts the browser injects (such as Firefox for iOS), and the harmless `ResizeObserver loop` notices, are dropped by default. Set `errors.defaultFilters: false` to keep them.
 
 ### Failed HTTP requests
 

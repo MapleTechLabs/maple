@@ -63,10 +63,14 @@ export const FetchWidget = Command.define("FetchDashboardWidget", {
 	messages: [Message.CompletedFetchWidget],
 	execute: ({ key, endpoint, params }) =>
 		fetchWidgetData(endpoint, params).pipe(
-			Effect.mapError(toWidgetFailure),
-			Effect.tapError((failure) => Effect.annotateCurrentSpan(WIDGET_FAILURE_KIND, failure.kind)),
+			Effect.tapError((error) =>
+				Effect.annotateCurrentSpan(WIDGET_FAILURE_KIND, toWidgetFailure(error).kind),
+			),
 			// The command span is Ok (its Message carries the Result); this child records the failure.
+			// It fails with the original error, so telemetry can tell a query the user wrote wrong (4xx)
+			// from a Maple failure; the display copy it maps to has no identity of its own.
 			Effect.withSpan("dashboard.widget.fetch", { attributes: widgetEndpointAttribute(endpoint) }),
+			Effect.mapError(toWidgetFailure),
 			Effect.result,
 			Effect.tap(() => Effect.annotateCurrentSpan(widgetEndpointAttribute(endpoint))),
 			Effect.map((result) => Message.CompletedFetchWidget({ key, result })),

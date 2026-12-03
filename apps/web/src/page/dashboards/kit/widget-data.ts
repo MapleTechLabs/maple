@@ -15,7 +15,10 @@ import {
 } from "@maple/query-engine"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { isRequestTimeout, WarehouseDecodeError } from "@maple/web-data/warehouse/effect-utils"
-import { getWidgetServerFunction } from "@maple/web-data/warehouse/widget-data-sources"
+import {
+	getWidgetServerFunction,
+	type WidgetServerFunction,
+} from "@maple/web-data/warehouse/widget-data-sources"
 import {
 	dataSourceTransform,
 	toWidgetRequest,
@@ -264,7 +267,14 @@ export const isTransientWidgetError = (error: unknown): boolean =>
 	displayError(error).retryable
 
 /** The endpoint's server function, retried twice on a transient failure. */
-export const fetchWidgetData = (endpoint: string, params: Readonly<Record<string, unknown>>) => {
+export const fetchWidgetData = (
+	endpoint: string,
+	params: Readonly<Record<string, unknown>>,
+): Effect.Effect<
+	Effect.Success<ReturnType<WidgetServerFunction>>,
+	Effect.Error<ReturnType<WidgetServerFunction>> | UnknownWidgetEndpointError,
+	Effect.Services<ReturnType<WidgetServerFunction>>
+> => {
 	const serverFn = getWidgetServerFunction(endpoint)
 	return serverFn === undefined
 		? Effect.fail(new UnknownWidgetEndpointError({ message: `Unknown endpoint: ${endpoint}`, endpoint }))

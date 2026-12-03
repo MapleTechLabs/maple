@@ -1,6 +1,6 @@
 import { MapleInternalApi } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { Effect, Exit, Layer, Tracer, Option, Array as Arr } from "effect"
+import { Cause, Effect, Exit, Layer, Tracer, Option, Array as Arr } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import {
@@ -9,6 +9,7 @@ import {
 	WarehouseExecutor,
 } from "@maple/web-data/warehouse/warehouse-services"
 import { describe, expect, test } from "vitest"
+import { UnknownWidgetEndpointError } from "../kit/widget-data"
 import { FetchWidget } from "./command"
 
 /** An unknown endpoint fails before any service is reached; these only satisfy the types. */
@@ -52,6 +53,12 @@ describe("a widget fetch's spans", () => {
 		)
 		expect(fetch?.status._tag === "Ended" && Exit.isFailure(fetch.status.exit)).toBe(true)
 		expect(fetch?.attributes.get("maple.dashboard.widget.failure_kind")).toBe("runtime")
+		// The span keeps the tagged error, so telemetry can tell an expected 4xx from a Maple failure.
+		const spanError =
+			fetch?.status._tag === "Ended" && Exit.isFailure(fetch.status.exit)
+				? Option.getOrUndefined(Cause.findErrorOption(fetch.status.exit.cause))
+				: undefined
+		expect(spanError).toBeInstanceOf(UnknownWidgetEndpointError)
 		const outer = Option.getOrUndefined(
 			Arr.findFirst(spans, (span) => span.name === "FetchDashboardWidget"),
 		)
