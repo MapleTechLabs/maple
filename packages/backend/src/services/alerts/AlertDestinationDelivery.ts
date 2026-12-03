@@ -11,6 +11,7 @@ import {
 	type AlertIncidentId,
 	type AlertRuleId,
 } from "@maple/domain/http"
+import { MAPLE_PRODUCT_ID, type ProductId } from "@maple/domain/product"
 import { projectAlertLifecycleEvent } from "@maple/alerting-core"
 import { Effect, Result, Schema } from "effect"
 import { HttpClient } from "effect/http"
@@ -156,7 +157,12 @@ export const makeAlertDestinationDelivery = (options: {
 	const buildPayloadValue = (
 		context: AlertDeliveryPayloadContext,
 		tenantId: string,
-		links: { readonly baseUrl: string; readonly rebase: (url: string) => string },
+		links: {
+			readonly productId: ProductId
+			readonly name: string
+			readonly baseUrl: string
+			readonly rebase: (url: string) => string
+		},
 	) =>
 		Result.gen(function* () {
 			const event = yield* projectAlertLifecycleEvent({
@@ -217,6 +223,8 @@ export const makeAlertDestinationDelivery = (options: {
 				linkUrl: links.rebase(context.linkUrl),
 				chatUrl: composeRuleUrl(context, links.baseUrl),
 				sentAt: new Date(context.sentAtMs).toISOString(),
+				// A product org's alert names its product, so a card redrawn later (an ack) keeps it.
+				...(links.productId === MAPLE_PRODUCT_ID ? undefined : { product: { name: links.name } }),
 			} satisfies {
 				readonly event: Result.Result.Success<ReturnType<typeof projectAlertLifecycleEvent>>
 				readonly eventType: AlertDeliveryPayloadContext["eventType"]
@@ -234,6 +242,7 @@ export const makeAlertDestinationDelivery = (options: {
 				readonly linkUrl: string
 				readonly chatUrl: string
 				readonly sentAt: string
+				readonly product?: { readonly name: string }
 			}
 		})
 

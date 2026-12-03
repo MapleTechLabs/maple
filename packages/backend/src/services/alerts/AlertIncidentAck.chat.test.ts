@@ -6,7 +6,6 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { AlertIncidentId, AlertRuleId, OrgId } from "@maple/domain/http"
 import { Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { AlertChatCardService } from "./AlertChatCardService"
 import { AlertIncidentAckService, type AlertIncidentActor } from "./AlertIncidentAckService"
 
@@ -28,12 +27,10 @@ const sam: AlertIncidentActor = { userId: null, name: "sam", source: "slack" }
 const createdDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(createdDbs))
 
-const makeLayer = (testDb: TestDb, productName?: string) =>
+const makeLayer = (testDb: TestDb) =>
 	Layer.mergeAll(
 		Layer.effect(AlertIncidentAckService, AlertIncidentAckService.make),
-		Layer.effect(AlertChatCardService, AlertChatCardService.make).pipe(
-			Layer.provide(OrgProductService.fixed(productName === undefined ? {} : { name: productName })),
-		),
+		AlertChatCardService.layer,
 	).pipe(Layer.provide(testDb.layer))
 
 const destination = (id: string, name: string, type: string, enabled: boolean) =>
@@ -180,10 +177,16 @@ describe("redrawing the chat card an ack was clicked on", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
-	it.effect("redraws a product org's acknowledged card under that product's name", () => {
+	it.effect("redraws a product org's card under the product its alert was sent for", () => {
 		const testDb = createTestDb(createdDbs)
 		return Effect.gen(function* () {
 			yield* seed(testDb)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE alert_delivery_events SET payload_json = payload_json || '{"product":{"name":"Acme"}}'::jsonb`,
+				),
+			)
 			yield* (yield* AlertIncidentAckService).acknowledge(ORG, INCIDENT, sam)
 			const card = Option.getOrUndefined(
 				yield* (yield* AlertChatCardService).cardForMessage(ORG, INCIDENT, MESSAGE_TS),
@@ -192,7 +195,7 @@ describe("redrawing the chat card an ack was clicked on", () => {
 			if (card?.kind !== "alert") return
 			assert.strictEqual(card.links[0]?.label, "Open in Acme")
 			assert.strictEqual(card.footer[0], "Acme Alerts")
-		}).pipe(Effect.provide(makeLayer(testDb, "Acme")))
+		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
 	it.effect("finds no card for a message Maple did not post for that incident or org", () => {
