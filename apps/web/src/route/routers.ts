@@ -692,9 +692,8 @@ export const urlToAppRoute = Route.parseUrlWithFallback(
 	AppRoute.NotFound,
 )
 
+// Built once: list rows print an href each, and a spread of every router per call dominated their render.
+const printers = { ...routers, NotFound: ({ path }: { readonly path: string }) => path }
+
 /** The URL a route prints to; `urlToAppRoute` of it gives the route back. */
-export const hrefOf = (route: AppRoute): string =>
-	AppRoute.match<string>(route, {
-		...routers,
-		NotFound: ({ path }) => path,
-	})
+export const hrefOf = (route: AppRoute): string => AppRoute.match<string>(route, printers)
