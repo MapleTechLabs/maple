@@ -77,6 +77,21 @@ describe("makeErrorFilter", () => {
 		expect(check(errorWith("boom", V8_STACK))).toBe(true)
 	})
 
+	it("drops failures of the scripts Firefox for iOS injects", () => {
+		expect(check(errorWith("Can't find variable: __firefox__", undefined, "ReferenceError"))).toBe(false)
+		expect(
+			check(
+				errorWith(
+					"undefined is not an object (evaluating 'window.__firefox__.reader')",
+					undefined,
+					"TypeError",
+				),
+			),
+		).toBe(false)
+		expect(check(errorWith("Can't find variable: firefox", undefined, "ReferenceError"))).toBe(true)
+		expect(check(errorWith("Failed to initialize __firefox__ integration"))).toBe(true)
+	})
+
 	it("keeps them when the default filters are turned off", () => {
 		configureErrorFilters({ defaultFilters: false })
 		expect(check(errorWith("ResizeObserver loop limit exceeded"))).toBe(true)
