@@ -73,8 +73,13 @@ const hiddenState = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message
  * The minimap's nodes, kept while their inputs are the same objects: a pan or zoom changes only the
  * camera, so it reuses them as `h.lazy` reuses the layers.
  */
+interface MiniMapMemo {
+	args: ReadonlyArray<unknown>
+	nodes: ReturnType<typeof miniMapNodes>
+}
+
 const miniMapNodesOf = (() => {
-	const last: { args: ReadonlyArray<unknown>; nodes: ReturnType<typeof miniMapNodes> } = {
+	const last: MiniMapMemo = {
 		args: [],
 		nodes: [],
 	}
