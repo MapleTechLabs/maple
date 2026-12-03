@@ -5,16 +5,8 @@ import { UiSchema } from "@effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { ReplaySearch } from "../../../../route/search"
-import {
-	EventFilter,
-	EventRow,
-	Manifest,
-	RailTab,
-	RangeRows,
-	ReplayDetail,
-	SpanRow,
-	TraceSummary,
-} from "./model"
+import { EventFilter, EventRow, Manifest, RailTab, ReplayDetail, SpanRow, TraceSummary } from "./model"
+import { PreparedRange } from "../recording/replay-prepare"
 
 const result = <A extends Schema.Top>(schema: A) => ({
 	key: Schema.String,
@@ -29,7 +21,7 @@ export const ReplayDetailMessage = UiSchema.TaggedEnum({
 	CompletedFetchManifest: result(Manifest),
 	CompletedFetchTranscript: result(Schema.Array(EventRow)),
 	CompletedFetchTraceSummaries: result(Schema.Array(TraceSummary)),
-	CompletedFetchRange: result(RangeRows),
+	CompletedFetchRange: result(PreparedRange),
 	CompletedFetchSpans: {
 		traceId: Schema.String,
 		result: Schema.Result(Schema.Array(SpanRow), LoadFailure),

@@ -9,6 +9,7 @@ import { getSpanHierarchy } from "@maple/web-data/warehouse/traces"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { Array as Arr, Clock, Effect, Option, Result, Schema } from "effect"
 import { readQuery } from "../../../queries/define"
+import { prepareRange } from "../recording/replay-prepare"
 import { GetReplayDetail, GetReplayManifest, GetReplayTranscript } from "../../../queries/replay-detail"
 import { ReplayDetailMessage as Msg } from "./messages"
 
@@ -121,9 +122,6 @@ export class FetchReplayTraceSummaries extends Command.Service<FetchReplayTraceS
 	)
 }
 
-/** Per-chunk parse: a malformed chunk is skipped, not fatal. */
-const decodeChunk = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Unknown)))
-
 export class FetchReplayRange extends Command.Service<FetchReplayRange>()("replay/FetchRange", {
 	args: {
 		key: Schema.String,
@@ -145,11 +143,12 @@ export class FetchReplayRange extends Command.Service<FetchReplayRange>()("repla
 				readonly toChunkSeq: number
 			}) =>
 				getReplayEvents({ data }).pipe(
-					Effect.map((response) =>
-						Arr.map(response.chunks, (chunk) => ({
-							chunk_seq: chunk.chunk_seq,
-							events: Option.getOrElse(decodeChunk(chunk.events), () => []),
-						})),
+					// Parsed, ordered and scanned here, a chunk per step, so `update` only stores it.
+					Effect.flatMap((response) =>
+						prepareRange(
+							{ fromChunkSeq: data.fromChunkSeq, toChunkSeq: data.toChunkSeq },
+							response.chunks,
+						),
 					),
 					settleTo((result) => Msg.CompletedFetchRange({ key, result })),
 				),
