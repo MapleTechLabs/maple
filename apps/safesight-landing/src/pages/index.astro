@@ -13,7 +13,7 @@ const FEATURES: ReadonlyArray<Feature> = [
 	{
 		icon: "MagnifierCheckIcon",
 		title: "Code audits that check their own work",
-		body: "Each suspected flaw is run in a sandbox before it is reported, so what lands on your list has been reproduced.",
+		body: "A second agent re-checks every suspected flaw and tries to reproduce it in a sandbox, so each finding says how sure it is.",
 	},
 	{
 		icon: "CodeCommitIcon",
@@ -44,14 +44,14 @@ const pulse = iconSvg("SquareActivityChartIcon", 20, "")
 
 <Base
 	title="Safesight: security for engineering teams"
-	description="Security findings from your code, dependencies, cloud and devices, ranked by what actually runs in production."
+	description="Security findings from your code, dependencies, cloud and devices, on one list, worst first."
 >
 	<section class="mx-auto max-w-6xl px-4 pt-16 sm:px-6 sm:pt-24">
 		<h1 class="max-w-3xl text-[40px] leading-[1.05] font-bold tracking-[-0.04em] text-balance sm:text-6xl">
 			Know what to fix first.
 		</h1>
 		<p class="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-			Security findings from your code, dependencies, cloud and devices, ranked by what actually runs in production.
+			Security findings from your code, dependencies, cloud and devices, on one list, worst first.
 		</p>
 		<div class="mt-8 flex flex-wrap gap-3">
 			<a
@@ -111,9 +111,9 @@ const pulse = iconSvg("SquareActivityChartIcon", 20, "")
 				<Fragment set:html={pulse} />
 			</span>
 			<div>
-				<h3 class="text-lg font-semibold tracking-[-0.01em]">Ranked by what runs in production</h3>
+				<h3 class="text-lg font-semibold tracking-[-0.01em]">See what runs in production</h3>
 				<p class="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-					Connect your <a href={MAPLE_URL} class="text-foreground underline underline-offset-2 hover:text-primary">Maple</a> telemetry and each finding is weighed by live traffic. A flaw in a route that serves requests every second comes before one in code nothing calls. Optional, and off until you connect it.
+					Connect your <a href={MAPLE_URL} class="text-foreground underline underline-offset-2 hover:text-primary">Maple</a> telemetry and each finding shows the services it runs in, which runtimes are past end of life, and which endpoints scanners are probing. Telemetry needs a Maple plan alongside Safesight.
 				</p>
 			</div>
 		</div>

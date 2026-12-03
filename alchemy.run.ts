@@ -65,6 +65,7 @@ import AuditArchiveWorker from "./apps/audit-archive/src/worker.ts"
 import { createMapleIngest } from "./apps/ingest/alchemy.run.ts"
 import { createMapleScraper } from "./apps/scraper/alchemy.run.ts"
 import Landing from "./apps/landing/src/worker.ts"
+import SafesightLanding from "./apps/safesight-landing/src/worker.ts"
 import LocalUi from "./apps/local-ui/src/worker.ts"
 import Web, { SafesightWeb } from "./apps/web/src/worker.ts"
 import { WEB_SERVICE_NAME } from "./apps/web/src/platform/service-identity.ts"
@@ -461,6 +462,7 @@ export default Alchemy.Stack(
 		// `DEV_PROCESS_APPS` instead. Shared across instances: deployed by `us` alone.
 		const sharedApps = !isDevServer && profile.deploys.sharedApps
 		const landing = sharedApps ? yield* Landing : undefined
+		const safesightLanding = sharedApps ? yield* SafesightLanding : undefined
 
 		const localUi = sharedApps ? yield* LocalUi : undefined
 
@@ -521,6 +523,7 @@ export default Alchemy.Stack(
 			webWorker: web?.workerName,
 			safesightWebWorker: safesightWeb?.workerName,
 			landingWorker: landing?.workerName,
+			safesightLandingWorker: safesightLanding?.workerName,
 			localUiWorker: localUi?.workerName,
 			alertingWorker: alerting.workerName,
 			orgEraserWorker: orgEraser.workerName,

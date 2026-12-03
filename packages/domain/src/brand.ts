@@ -71,7 +71,7 @@ export const BRANDS = {
 		account: {
 			eyebrow: "Security for engineering teams",
 			headline: ["Know what", "to fix first."],
-			body: ["Code, dependencies, cloud and compliance.", "Ranked by what runs in production."],
+			body: ["Code, dependencies, cloud and compliance.", "Worst first, on one list."],
 			footnote: "Built by the Maple team.",
 			art: null,
 		},
