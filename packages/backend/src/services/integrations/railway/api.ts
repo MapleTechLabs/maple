@@ -75,7 +75,7 @@ const toRailwayError = (error: VendorHttp.VendorHttpError): RailwayApiError => {
 		default:
 			return new RailwayApiError({
 				message: `Railway API error: ${Str.slice(0, 300)(error.detail ?? error.message)}`,
-				kind: "upstream",
+				kind: error.kind === "invalid_response" ? "invalid_response" : "upstream",
 			})
 	}
 }
