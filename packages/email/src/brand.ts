@@ -1,6 +1,6 @@
 /**
  * The product an email speaks for. Every product's org gets the same emails; a product other
- * than Maple puts its own name and mark on them and says it is powered by Maple.
+ * than Maple puts its own name, mark and links on them and does not mention Maple.
  */
 
 export interface EmailBrand {
@@ -21,7 +21,8 @@ const isMaple = (brand: EmailBrand): boolean => brand.name === MAPLE_EMAIL_BRAND
 export const brandValues = (brand: EmailBrand = MAPLE_EMAIL_BRAND, baseUrl = MAPLE_SITE_URL) => ({
 	brandName: brand.name,
 	markSrc: brand.markSrc ?? MAPLE_MARK_SRC,
-	// Maple's digests link "Maple" to the dashboard; another product's link to Maple's site.
-	poweredByUrl: isMaple(brand) ? baseUrl : MAPLE_SITE_URL,
-	alertsSignature: isMaple(brand) ? "🍁 Maple Alerts" : `${brand.name} Alerts · Powered by Maple`,
+	// The digest footer's product link, to its dashboard; only Maple's reads "Powered by Maple".
+	poweredByLead: isMaple(brand) ? "Powered by " : "",
+	poweredByUrl: baseUrl,
+	alertsSignature: isMaple(brand) ? "🍁 Maple Alerts" : `${brand.name} Alerts`,
 })

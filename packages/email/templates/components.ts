@@ -163,14 +163,14 @@ export const footer = (h: H, children: ReadonlyArray<Child>) =>
 			.children(children),
 	])
 
-/** "Powered by Maple · <reason> Unsubscribe", the digests' footer copy, on every product's digests. */
+/** "Powered by Maple · <reason> Unsubscribe" on Maple's digests; another product's name alone on its own. */
 export const digestFooter = (h: H, reason: string) =>
 	footer(h, [
-		"Powered by ",
+		"[[poweredByLead]]",
 		h.a
 			.class("text-maple-fg-muted no-underline")
 			.attrs({ href: "[[poweredByUrl]]", target: "_blank" })
-			.children("Maple"),
+			.children("[[brandName]]"),
 		` · ${reason} `,
 		h.a
 			.class("text-maple-fg-muted underline")
