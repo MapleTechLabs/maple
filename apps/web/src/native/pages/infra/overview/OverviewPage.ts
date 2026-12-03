@@ -71,16 +71,19 @@ type SourceArgsInput = Readonly<{
 	}>
 }>
 
+/** A source's read args, once the org is known to have it; `undefined` until then or without it. */
+export const sourceArgs = (source: SourceId, { props, queries }: SourceArgsInput) => {
+	const window = windowOf(queries.window)
+	const present = presentSources(surfacesOf(probeOf(queries.presence), props.context.infra))
+	return window === null || present === null || !present.includes(source)
+		? undefined
+		: { orgId: props.context.orgId, source, ...window.window }
+}
+
 /** A source's read, asked once the org is known to have it. */
 const sourceRead = (source: SourceId) => ({
 	query: ReadInfraSource,
-	args: ({ props, queries }: SourceArgsInput) => {
-		const window = windowOf(queries.window)
-		const present = presentSources(surfacesOf(probeOf(queries.presence), props.context.infra))
-		return window === null || present === null || !present.includes(source)
-			? undefined
-			: { orgId: props.context.orgId, source, ...window.window }
-	},
+	args: (input: SourceArgsInput) => sourceArgs(source, input),
 })
 
 const OverviewDef = Html.component({
