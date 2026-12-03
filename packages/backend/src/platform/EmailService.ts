@@ -27,10 +27,13 @@ export interface EmailServiceApi {
 
 const EMAIL_TIMEOUT = Duration.seconds(15)
 
-/** `EMAIL_FROM` (`Maple <notifications@…>` or a bare address) under another display name. */
+/**
+ * `EMAIL_FROM` (`Maple <notifications@…>` or a bare address) under another display name, quoted so
+ * a comma or other special character in it stays one name (product names hold no quotes).
+ */
 export const senderWithName = (emailFrom: string, name: string): string => {
 	const address = /<([^>]+)>/.exec(emailFrom)?.[1] ?? emailFrom
-	return `${name} <${Str.trim(address)}>`
+	return `"${name}" <${Str.trim(address)}>`
 }
 
 export class EmailService extends Context.Service<EmailService, EmailServiceApi>()(

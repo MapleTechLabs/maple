@@ -44,6 +44,49 @@ describe("parseProducts", () => {
 			expect(Result.isFailure(parseProducts(raw)), raw).toBe(true)
 		}
 	})
+
+	it("trusts only an https app URL with nothing but a path, plain http only on this machine", () => {
+		for (const appUrl of [
+			"http://app.acme.test",
+			"https://user:pass@app.acme.test",
+			"https://app.acme.test/?next=x",
+			"https://app.acme.test/#x",
+		]) {
+			expect(Result.isFailure(parseProducts(JSON.stringify([{ ...ACME, appUrl }]))), appUrl).toBe(true)
+		}
+		for (const appUrl of [
+			"http://localhost:3481",
+			"http://acme.localhost",
+			"https://app.acme.test/dash",
+		]) {
+			expect(Result.isSuccess(parseProducts(JSON.stringify([{ ...ACME, appUrl }]))), appUrl).toBe(true)
+		}
+	})
+
+	it("refuses two products on one app origin or one plan sold under two", () => {
+		const other = { ...ACME, id: "other", appUrl: "https://app.other.test", planIds: ["other_team"] }
+		expect(
+			Result.isFailure(
+				parseProducts(JSON.stringify([ACME, { ...other, appUrl: "https://app.acme.test/x" }])),
+			),
+		).toBe(true)
+		expect(
+			Result.isFailure(parseProducts(JSON.stringify([ACME, { ...other, planIds: ["acme_team"] }]))),
+		).toBe(true)
+		expect(Result.isSuccess(parseProducts(JSON.stringify([ACME, other])))).toBe(true)
+	})
+
+	it("refuses a name that would break a mail header", () => {
+		for (const name of ['Acme "Inc"', "Acme <x>", "Acme\r\nBcc: x"]) {
+			expect(
+				Result.isFailure(parseProducts(JSON.stringify([{ ...ACME, emailFromName: name }]))),
+				name,
+			).toBe(true)
+		}
+		expect(
+			Result.isSuccess(parseProducts(JSON.stringify([{ ...ACME, emailFromName: "Acme, Inc." }]))),
+		).toBe(true)
+	})
 })
 
 describe("productOfOrigin", () => {

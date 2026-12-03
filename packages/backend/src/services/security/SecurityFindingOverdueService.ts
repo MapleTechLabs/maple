@@ -23,7 +23,7 @@ export interface OverdueTickResult {
 	readonly orgs: number
 	readonly notified: number
 	readonly orgFailures: number
-	/** Orgs with a policy that are out of the `securityPosture` rollout. */
+	/** Orgs with a policy that have neither the `securityPosture` rollout nor a security plan. */
 	readonly orgsDisabled: number
 	/** Destinations that failed a notice; a notice no destination took is retried next run. */
 	readonly failedDeliveries: number

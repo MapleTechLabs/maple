@@ -55,7 +55,7 @@ const linearIssueDescription = (input: Input): string => {
 		...(group === null ? [] : [`- Group: \`${group}\``]),
 		...(context.incidentId === null ? [] : [`- Incident: \`${context.incidentId}\``]),
 		"",
-		`[Open in Maple](${input.linkUrl})`,
+		`[Open in ${input.productName}](${input.linkUrl})`,
 	]
 	return truncate(Arr.join(lines, "\n"), MAX_BODY_CHARS)
 }
@@ -75,7 +75,7 @@ const linearCommentBody = (input: Input, thread: LinearThread | null): string =>
 				: context.ruleSeverities !== undefined
 					? `Severity changed to ${Str.toLowerCase(formatSeverityLabel(context.severity))}`
 					: "Updated"
-	return `**${heading}.** ${summary}\n\n[Open in Maple](${input.linkUrl})`
+	return `**${heading}.** ${summary}\n\n[Open in ${input.productName}](${input.linkUrl})`
 }
 
 const IssueStateSchema = Schema.Struct({

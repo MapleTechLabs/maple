@@ -13,15 +13,18 @@ export type ProductId = typeof ProductId.Type
 
 export const MAPLE_PRODUCT_ID: ProductId = Schema.decodeSync(ProductId)("maple")
 
+/** A display name: no control characters, quotes or angle brackets, as it lands in mail headers. */
+const DisplayName = Schema.String.check(Schema.isMinLength(1), Schema.isPattern(/^[^\p{Cc}"<>\\]+$/u))
+
 /** One configured product besides Maple. */
 export const ProductConfig = Schema.Struct({
 	id: ProductId,
 	/** The name as it reads in a sentence ("Open in <name>"). */
-	name: Schema.String.check(Schema.isMinLength(1)),
+	name: DisplayName,
 	/** The product's dashboard base URL; its origin is how the API recognises the app. */
 	appUrl: Schema.String,
 	/** The display name its emails are sent under; the address stays the deploy's. */
-	emailFromName: Schema.String.check(Schema.isMinLength(1)),
+	emailFromName: DisplayName,
 	/** Billing plan ids sold under this product. */
 	planIds: Schema.Array(Schema.String),
 	/** A hosted PNG for the email header; Maple's mark when absent. */
@@ -41,9 +44,29 @@ const httpOriginOf = (raw: string): Option.Option<string> =>
 		Option.map((url) => url.origin),
 	)
 
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+
+/** An app URL fit to trust: https (http only on this machine), no credentials, query or fragment. */
+const isTrustableAppUrl = (raw: string): boolean =>
+	Option.exists(
+		Option.liftThrowable(() => new URL(Str.trim(raw)))(),
+		(url) =>
+			(url.protocol === "https:" ||
+				(url.protocol === "http:" &&
+					(Arr.contains(LOCAL_HOSTS, url.hostname) || Str.endsWith(".localhost")(url.hostname)))) &&
+			url.username === "" &&
+			url.password === "" &&
+			url.search === "" &&
+			url.hash === "",
+	)
+
+/** Whether any value repeats. */
+const hasRepeats = (values: ReadonlyArray<string>) => Arr.dedupe(values).length !== values.length
+
 /**
  * The `MAPLE_PRODUCTS` setting (JSON array): absent or blank is none, so only Maple. Fails with a
- * message for bad JSON, a product named `maple`, a repeated id or an app URL that is not http(s).
+ * message for bad JSON, a product named `maple`, a repeated id, app origin or plan, or an app URL
+ * that is not https (http only on this machine) or carries credentials, a query or a fragment.
  */
 export const parseProducts = (raw: string | undefined): Result.Result<Products, string> => {
 	const text = Str.trim(raw ?? "")
@@ -55,12 +78,22 @@ export const parseProducts = (raw: string | undefined): Result.Result<Products, 
 			if (Arr.contains(ids, MAPLE_PRODUCT_ID)) {
 				return Result.fail("MAPLE_PRODUCTS must not configure the maple product")
 			}
-			if (Arr.dedupe(ids).length !== ids.length) {
+			if (hasRepeats(ids)) {
 				return Result.fail("MAPLE_PRODUCTS has a repeated product id")
 			}
-			const badUrl = Arr.findFirst(products, (product) => Option.isNone(httpOriginOf(product.appUrl)))
+			const badUrl = Arr.findFirst(products, (product) => !isTrustableAppUrl(product.appUrl))
 			if (Option.isSome(badUrl)) {
-				return Result.fail(`MAPLE_PRODUCTS: ${badUrl.value.id} needs an http(s) appUrl`)
+				return Result.fail(
+					`MAPLE_PRODUCTS: ${badUrl.value.id} needs an https appUrl with no credentials, query or fragment`,
+				)
+			}
+			if (
+				hasRepeats(Arr.flatMap(products, (product) => Option.toArray(httpOriginOf(product.appUrl))))
+			) {
+				return Result.fail("MAPLE_PRODUCTS has two products on the same app origin")
+			}
+			if (hasRepeats(Arr.flatMap(products, (product) => product.planIds))) {
+				return Result.fail("MAPLE_PRODUCTS lists a plan under two products")
 			}
 			return Result.succeed(products)
 		},

@@ -77,6 +77,7 @@ const inputFor = (overrides: Partial<RenderInput<typeof config>> = {}): RenderIn
 	config,
 	context: makeContext(),
 	linkUrl: LINK,
+	productName: "Maple",
 	chatUrl: CHAT,
 	payloadJson: '{"canonical":"payload"}',
 	templated: null,
