@@ -61,7 +61,11 @@ const envLive = Env.layer.pipe(Layer.provide(clerkMode))
 const layer = Layer.merge(
 	Layer.effect(OrganizationService, OrganizationService.make).pipe(
 		Layer.provide(
-			Layer.mergeAll(envLive, Layer.mock(AutumnClient)({}), Layer.mock(OrganizationRegionService)({})),
+			Layer.mergeAll(
+				envLive,
+				Layer.mock(AutumnClient)({}),
+				Layer.mock(OrganizationRegionService)({ region: "us" }),
+			),
 		),
 	),
 	envLive,
