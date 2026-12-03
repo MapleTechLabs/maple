@@ -133,9 +133,9 @@ export interface SecurityFindingsServiceApi {
 		statuses: ReadonlyArray<CloudFindingStatus>,
 	) => Effect.Effect<CloudRead>
 	readonly readDevices: (tenant: TenantContext) => Effect.Effect<DevicesRead>
-	/** The All findings page: every source ranked together, behind the `securityPosture` rollout. */
 	/** Fails unless the org has the security product (`SecurityProductAccess`). */
 	readonly requirePosture: (tenant: TenantContext) => Effect.Effect<void, SecurityPostureDisabledError>
+	/** The All findings page: every source ranked together, for an org with the security product. */
 	readonly list: (
 		tenant: TenantContext,
 		request: SecurityFindingsListRequest,

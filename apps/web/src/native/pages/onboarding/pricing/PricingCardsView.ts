@@ -2,13 +2,16 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Onboarding's pricing cards: skeletons while the catalog loads, its error row, or the plan grid. */
 import type { Html } from "@effect/ui/html"
-import { TRIAL_DURATION_DAYS, TRIAL_PLAN_ID, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
+import { planBrandOf, TRIAL_DURATION_DAYS, TRIAL_PLAN_ID, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
+import type { BrandId } from "@maple/domain/brand"
+import { BRAND } from "../../../../platform/brand"
 import type { CatalogPlan } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Card, CardDescription, CardFooter, CardHeader, CardPanel, CardTitle } from "@maple/views/kit/Card"
 import { Badge, SubtleSeparator } from "@maple/views/kit/Display"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
@@ -21,17 +24,20 @@ import { eyebrowVariants } from "@maple/views/ui/eyebrow.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { getPlanDescription, getPlanFeatures } from "../../../model/kit/billing/plans"
-import { ENTERPRISE_CONTACT_URL } from "../../../model/onboarding/pricing-cards"
+import { ENTERPRISE_CONTACT_URL, offerFor } from "../../../model/onboarding/pricing-cards"
 import {
 	ENTERPRISE_DATA_FEATURES,
 	FEATURE_ICONS,
 	type FeatureRow,
 	getButtonConfig,
 	getFeatureRows,
+	getIncludedLabel,
 	getPlanPrice,
 	getPlanSlug,
 	getScenario,
+	offeredPlans,
 	PLATFORM_FEATURE_ICONS,
+	showsEnterpriseCard,
 } from "../../../model/onboarding/pricing-plans"
 import { ComplianceLine } from "../../../kit/ComplianceLine"
 import { type Offer, PricingMessage, type PricingModel } from "./messages"
@@ -88,9 +94,9 @@ const DataRow = (h: H, feature: FeatureRow, isDetailed: boolean) => {
 	)
 }
 
-const DataIncluded = (h: H, rows: ReadonlyArray<FeatureRow>, isDetailed: boolean) =>
+const DataIncluded = (h: H, label: string, rows: ReadonlyArray<FeatureRow>, isDetailed: boolean) =>
 	h.div.children(
-		Eyebrow(h, { className: "mb-3", as: "div" }, ["Data included"]),
+		Eyebrow(h, { className: "mb-3", as: "div" }, [label]),
 		h.div.class("space-y-2.5").children(Arr.map(rows, (row) => DataRow(h, row, isDetailed))),
 	)
 
@@ -132,13 +138,15 @@ const PlanCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 	const features = getFeatureRows(plan)
 	const config = getButtonConfig(plan)
 	const attachPlanId = isTrialOffer ? TRIAL_PLAN_ID : plan.id
+	// Safesight sells one plan, so its card carries the primary action.
+	const isFeatured = isTrialOffer || (planBrandOf(plan.id) === "safesight" && scenario === "new")
 	const highlight = isTrialOffer ? `${TRIAL_DURATION_DAYS} days free` : isUpgrade ? "Recommended" : null
 	return Card(
 		h,
 		cn(
 			"flex flex-col",
 			isActive && "bg-surface-strong",
-			(isUpgrade || isTrialOffer) && "bg-surface-sunken ring-1 ring-primary-a3",
+			(isUpgrade || isFeatured) && "bg-surface-sunken ring-1 ring-primary-a3",
 		),
 	).children(
 		CardHeader(h).children(
@@ -154,7 +162,7 @@ const PlanCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 			),
 		),
 		CardPanel(h, CARD_PANEL_CLASS).children(
-			features.length > 0 && DataIncluded(h, features, true),
+			features.length > 0 && DataIncluded(h, getIncludedLabel(plan), features, true),
 			SubtleSeparator(h, "horizontal"),
 			PlatformFeatures(h, getPlanSlug(plan)),
 		),
@@ -162,7 +170,7 @@ const PlanCard = (h: H, plan: CatalogPlan, loadingPlanId: string | null, offer: 
 			Button(
 				h,
 				{
-					variant: isTrialOffer ? "default" : config.variant,
+					variant: isFeatured ? "default" : config.variant,
 					isLoading: loadingPlanId === attachPlanId,
 					isDisabled: config.isDisabled,
 					className: CARD_ACTION_CLASS,
@@ -194,7 +202,7 @@ const EnterpriseCard = (h: H) =>
 			),
 		),
 		CardPanel(h, CARD_PANEL_CLASS).children(
-			DataIncluded(h, ENTERPRISE_DATA_FEATURES, false),
+			DataIncluded(h, "Data included", ENTERPRISE_DATA_FEATURES, false),
 			SubtleSeparator(h, "horizontal"),
 			PlatformFeatures(h, "enterprise"),
 		),
@@ -212,26 +220,33 @@ const EnterpriseCard = (h: H) =>
 		),
 	)
 
-/** The plans offered, then Enterprise as a peer card. */
+/** A lone card stays card-width instead of stretching across the page. */
+const gridClass = (totalCards: number): string =>
+	cn(
+		"grid grid-cols-1 gap-4",
+		totalCards === 1 && "mx-auto w-full max-w-md",
+		totalCards === 2 && "sm:grid-cols-2",
+		totalCards >= 3 && "sm:grid-cols-2 lg:grid-cols-3",
+	)
+
+/** The plans offered, then Enterprise as a peer card where the brand sells it. */
 export const PlanCards = (
 	h: H,
 	plans: ReadonlyArray<CatalogPlan>,
 	loadingPlanId: string | null,
 	offer: Offer,
+	brand: BrandId = BRAND.id,
 ) => {
-	const totalCards = plans.length + 1
-	return h.div
-		.class(
-			cn(
-				"grid grid-cols-1 gap-4",
-				totalCards === 2 && "sm:grid-cols-2",
-				totalCards >= 3 && "sm:grid-cols-2 lg:grid-cols-3",
-			),
+	const hasEnterprise = showsEnterpriseCard(brand)
+	// Before the plan is published, or after a rename: say so instead of an empty grid.
+	if (plans.length === 0 && !hasEnterprise)
+		return EmptyMessage(h, { bordered: true, prose: true, className: "mx-auto max-w-md" }).children(
+			"No plan is open for sign-up right now. Reload in a few minutes, or write to support if it stays this way.",
 		)
-		.children(
-			Arr.map(plans, (plan) => PlanCard(h, plan, loadingPlanId, offer)),
-			EnterpriseCard(h),
-		)
+	return h.div.class(gridClass(plans.length + (hasEnterprise ? 1 : 0))).children(
+		Arr.map(plans, (plan) => PlanCard(h, plan, loadingPlanId, offer)),
+		hasEnterprise && EnterpriseCard(h),
+	)
 }
 
 /** Back from Stripe, before Autumn has the plan; the offer is withheld. */
@@ -261,20 +276,19 @@ const CheckoutTimedOut = (h: H) =>
 			".",
 		)
 
-const LoadingGrid = (h: H) =>
-	h.div.class("grid grid-cols-1 gap-4 sm:grid-cols-2").children(LoadingCard(h), LoadingCard(h))
+const LoadingGrid = (h: H) => {
+	const count = showsEnterpriseCard(BRAND.id) ? 2 : 1
+	return h.div.class(gridClass(count)).children(...Array.from({ length: count }, () => LoadingCard(h)))
+}
 
 const PlansGrid = (h: H, plans: ReadonlyArray<CatalogPlan>, model: PricingModel, offer: Offer) =>
-	h.div.class("space-y-6").children(
-		model.checkoutReturn === "TimedOut" && CheckoutTimedOut(h),
-		PlanCards(
-			h,
-			Arr.filter(plans, (plan) => !plan.addOn && !plan.autoEnable),
-			model.loadingPlanId,
-			offer,
-		),
-		ComplianceLine(h),
-	)
+	h.div
+		.class("space-y-6")
+		.children(
+			model.checkoutReturn === "TimedOut" && CheckoutTimedOut(h),
+			PlanCards(h, offeredPlans(plans, BRAND.id), model.loadingPlanId, offer),
+			ComplianceLine(h),
+		)
 
 /** The catalog as read: `null` while it loads, its failure, or its plans. */
 export type Catalog =
@@ -282,8 +296,9 @@ export type Catalog =
 	| Readonly<{ _tag: "Failed"; failure: LoadFailure }>
 	| Readonly<{ _tag: "Loaded"; plans: ReadonlyArray<CatalogPlan> }>
 
-export const PricingCardsView = (h: H, model: PricingModel, catalog: Catalog, offer: Offer) =>
-	model.checkoutReturn === "Confirming"
+export const PricingCardsView = (h: H, model: PricingModel, catalog: Catalog, buildOffer: Offer) => {
+	const offer = offerFor(buildOffer, BRAND.id)
+	return model.checkoutReturn === "Confirming"
 		? CheckoutConfirming(h)
 		: catalog._tag === "Loading"
 			? LoadingGrid(h)
@@ -294,3 +309,4 @@ export const PricingCardsView = (h: H, model: PricingModel, catalog: Catalog, of
 						variant: "row",
 					})
 				: PlansGrid(h, catalog.plans, model, offer)
+}

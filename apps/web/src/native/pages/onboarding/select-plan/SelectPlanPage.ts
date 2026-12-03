@@ -8,6 +8,8 @@
 import { Component, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
+import type { BrandId } from "@maple/domain/brand"
+import { BRAND } from "../../../../platform/brand"
 import { Badge } from "@maple/views/kit/Display"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
@@ -33,9 +35,40 @@ export const SelectPlanProps = Schema.Struct({
 })
 export type SelectPlanProps = typeof SelectPlanProps.Type
 
-const PlanHeading = <M>(h: Html.H<M>, isReactivating: boolean) =>
-	VStack(h, { align: "center", className: "text-center" }).children(
-		!isReactivating &&
+/** The page's pitch: Maple's no-card trial, Safesight's flat plan, or either one's way back. */
+export const headingCopy = (
+	brand: BrandId,
+	isReactivating: boolean,
+): Readonly<{ isTrialBadge: boolean; title: string; body: string }> => {
+	if (brand === "safesight")
+		return isReactivating
+			? {
+					isTrialBadge: false,
+					title: "Pick up where you left off",
+					body: "Your repositories, cloud accounts and findings are still here. Subscribe to start scanning again.",
+				}
+			: {
+					isTrialBadge: false,
+					title: "Choose your plan",
+					body: "One flat price for your team: unlimited repositories and cloud accounts, AI security audits included. Cancel anytime.",
+				}
+	return isReactivating
+		? {
+				isTrialBadge: false,
+				title: "Pick up where you left off",
+				body: "Your data is still here. Choose a plan to start ingesting again. Cancel anytime.",
+			}
+		: {
+				isTrialBadge: true,
+				title: "Start your free trial",
+				body: `Try Maple free for ${TRIAL_DURATION_DAYS} days, no credit card needed. ${TRIAL_SIGNAL_GB} GB each of logs, traces and metrics included.`,
+			}
+}
+
+const PlanHeading = <M>(h: Html.H<M>, isReactivating: boolean) => {
+	const copy = headingCopy(BRAND.id, isReactivating)
+	return VStack(h, { align: "center", className: "text-center" }).children(
+		copy.isTrialBadge &&
 			Badge(h, {
 				variant: "live-outline",
 				pill: true,
@@ -47,19 +80,14 @@ const PlanHeading = <M>(h: Html.H<M>, isReactivating: boolean) =>
 				String(TRIAL_DURATION_DAYS),
 				"-day free trial",
 			),
-		Heading(h, { level: 1, variant: "display", className: "text-balance" }).children(
-			isReactivating ? "Pick up where you left off" : "Start your free trial",
-		),
+		Heading(h, { level: 1, variant: "display", className: "text-balance" }).children(copy.title),
 		h.p
 			.class(
 				"font-display text-muted-foreground mt-4 text-sm md:text-base leading-relaxed max-w-lg mx-auto [text-wrap:balance]",
 			)
-			.children(
-				isReactivating
-					? "Your data is still here. Choose a plan to start ingesting again. Cancel anytime."
-					: `Try Maple free for ${TRIAL_DURATION_DAYS} days, no credit card needed. ${TRIAL_SIGNAL_GB} GB each of logs, traces and metrics included.`,
-			),
+			.children(copy.body),
 	)
+}
 
 /** The backdrop grid and glow, the heading, and `cards` below it. */
 export const SelectPlanView = <M, R = never>(

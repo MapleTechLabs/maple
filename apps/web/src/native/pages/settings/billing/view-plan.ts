@@ -3,7 +3,7 @@
 /** The plan section: the current plan as one row, the picker behind "Compare plans", Enterprise as one line. */
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
-import { isPricingCardFeature, STARTUP_PLAN_ID, TRIAL_PLAN_ID } from "@maple/domain/billing"
+import { isPricingCardFeature, planBrandOf, STARTUP_PLAN_ID, TRIAL_PLAN_ID } from "@maple/domain/billing"
 import type { BillingCustomer, CatalogPlan } from "@maple/domain/http"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"
 import { cn } from "@maple/ui/lib/utils"
@@ -17,6 +17,7 @@ import {
 	DialogTitle,
 } from "@maple/views/kit/DialogView"
 import { Badge } from "@maple/views/kit/Display"
+import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
@@ -28,7 +29,9 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option, String as Str } from "effect"
 import { getActivePlan, getTrialStatus } from "../../../model/kit/billing/plan-gating"
+import { BRAND } from "../../../../platform/brand"
 import { getPlanFeatures, sentenceCasePlanName } from "../../../model/kit/billing/plans"
+import { getPlanSlug } from "../../../model/onboarding/pricing-plans"
 import { formatCount } from "../../../model/kit/billing/usage"
 import { featureUnit, type SpendModel } from "./spend"
 import { ComplianceLine } from "../../../kit/ComplianceLine"
@@ -108,7 +111,11 @@ const PlanRow = (h: H, spend: SpendModel, plans: ReadonlyArray<CatalogPlan>, can
 		)
 	const { price, suffix } = priceLabel(spend)
 	const activeIds = new Set(Arr.map(spend.addOns, (addOn) => addOn.id))
-	const available = Arr.filter(plans, (plan) => plan.addOn === true && !activeIds.has(plan.id))
+	// One catalog holds both products' add-ons; each build lists its own.
+	const available = Arr.filter(
+		plans,
+		(plan) => plan.addOn === true && planBrandOf(plan.id) === BRAND.id && !activeIds.has(plan.id),
+	)
 	const activeCharges = Arr.filter(spend.charges, (charge) => charge.kind === "addOn")
 	return Panel(h, { divided: true }).children(
 		PlanLine(h, {
@@ -262,11 +269,10 @@ const OfferPanel = (
 	options: Readonly<{ isCustom: boolean; trialText: string | null; isOnNoCardTrial: boolean }>,
 ) => {
 	const isActive = !options.isCustom && plan.customerEligibility?.status === "active"
+	// Safesight Team is flat: no per-GB usage and no data retention to describe.
+	const isFlat = planBrandOf(plan.id) === "safesight"
 	const retention = Option.getOrUndefined(
-		Arr.findFirst(
-			getPlanFeatures(Str.toLowerCase(plan.id)),
-			(feature) => feature.label === "Data retention",
-		),
+		Arr.findFirst(getPlanFeatures(getPlanSlug(plan)), (feature) => feature.label === "Data retention"),
 	)
 	return Panel(h, {
 		padded: true,
@@ -288,13 +294,15 @@ const OfferPanel = (
 					Typography(h, { size: "2xs", tone: "muted" }).children(
 						"/",
 						plan.price?.interval ?? "month",
-						" + usage",
+						isFlat ? " flat" : " + usage",
 					),
 				),
 				h.p
 					.class("mt-3 text-2xs leading-relaxed text-muted-foreground")
 					.children(
-						"Everything in Maple. Pay per GB past what's included, and per GB-month stored.",
+						isFlat
+							? "One flat price for your team. AI audits draw on the included credit, then per credit."
+							: "Everything in Maple. Pay per GB past what's included, and per GB-month stored.",
 					),
 			),
 		h.div
@@ -342,9 +350,18 @@ const PlanOffer = (h: H, ctx: BillingCtx, spend: SpendModel | null, customer: Bi
 		return ErrorState(h, { failure, title: "Unable to load pricing plans", variant: "row" })
 	const plans = valueOf(ctx.queries.plans)
 	if (plans === null) return OfferSkeleton(h)
-	const offers = Arr.filter(plans, (plan) => plan.addOn !== true && plan.autoEnable !== true)
-	const addOns = Arr.filter(plans, (plan) => plan.addOn === true)
+	// One catalog holds both products' plans; each build offers its own.
+	const offers = Arr.filter(
+		plans,
+		(plan) => plan.addOn !== true && plan.autoEnable !== true && planBrandOf(plan.id) === BRAND.id,
+	)
+	const addOns = Arr.filter(plans, (plan) => plan.addOn === true && planBrandOf(plan.id) === BRAND.id)
 	const isCustom = spend?.isCustomPlan === true && spend.planName !== null
+	// Before this build's plan is published, or after a rename: say so rather than list nothing.
+	if (offers.length === 0 && !isCustom)
+		return EmptyMessage(h, { bordered: true, prose: true }).children(
+			"No plan is open for sign-up right now. Reload in a few minutes, or write to support if it stays this way.",
+		)
 	return h.div.class("space-y-3").children(
 		isCustom && spend !== null && CustomPlanPlate(h, spend),
 		...Arr.map(offers, (plan) =>
@@ -416,18 +433,23 @@ export const PlanSection = (
 							),
 					]
 				: []),
-			h.p.class(typographyClass({ size: "xs", tone: "muted", className: "px-1" })).children(
-				"Enterprise adds higher volume, custom retention and priority support, from $2,000.",
-				" ",
-				TextLink(h, {
-					href: ENTERPRISE_CALL_URL,
-					tone: "foreground",
-					weight: "medium",
-					className: "inline whitespace-nowrap underline underline-offset-4",
-				})
-					.attrs({ rel: "noopener noreferrer", target: "_blank" })
-					.children("Talk to the founder"),
-			),
+			// Enterprise is a Maple plan; Safesight sells its one flat plan.
+			...(BRAND.id === "maple"
+				? [
+						h.p.class(typographyClass({ size: "xs", tone: "muted", className: "px-1" })).children(
+							"Enterprise adds higher volume, custom retention and priority support, from $2,000.",
+							" ",
+							TextLink(h, {
+								href: ENTERPRISE_CALL_URL,
+								tone: "foreground",
+								weight: "medium",
+								className: "inline whitespace-nowrap underline underline-offset-4",
+							})
+								.attrs({ rel: "noopener noreferrer", target: "_blank" })
+								.children("Talk to the founder"),
+						),
+					]
+				: []),
 			...(options.canManage ? [CompareDialog(h, ctx, options.spend, options.customer)] : []),
 		],
 	)

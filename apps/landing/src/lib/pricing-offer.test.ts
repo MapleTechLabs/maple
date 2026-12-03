@@ -143,6 +143,30 @@ describe("pricing offer", () => {
 		expect(warnings).toEqual([])
 	})
 
+	it("prices Maple even when the catalog lists the Safesight plan first", () => {
+		const withSafesight = {
+			list: [
+				{
+					id: "safesight_team",
+					name: "Safesight Team",
+					add_on: false,
+					items: [
+						{ feature_id: "security_product", included: null, unlimited: false, price: null },
+					],
+				},
+				...recorded.list,
+			],
+		}
+		const warnings: Array<unknown> = []
+		const warn = vi.spyOn(console, "warn").mockImplementation((...args) => {
+			warnings.push(...args)
+		})
+		const offer = resolveOffer(Option.some(Schema.decodeSync(PlansListResponse)(withSafesight)))
+		warn.mockRestore()
+		expect([offer.name, offer.price]).toEqual(["Startup", 49])
+		expect(warnings).toEqual([])
+	})
+
 	it("posts to plans.list with the bearer key and the pinned api version", async () => {
 		const seen: Array<HttpClientRequest.HttpClientRequest> = []
 		const plans = await Effect.runPromise(

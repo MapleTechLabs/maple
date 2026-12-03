@@ -10,6 +10,22 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Array as Arr } from "effect"
 import type { Offer } from "../pricing/messages"
+import { isSafesight } from "../../../../platform/brand"
+
+// Safesight has one plan and no trial, so it skips both of Maple's pitches.
+const planHeadline = (offer: Offer): string =>
+	isSafesight()
+		? "Start Safesight Team"
+		: offer === "Trial"
+			? `Start your ${TRIAL_DURATION_DAYS}-day free trial`
+			: "Pick up where you left off"
+
+const planPitch = (offer: Offer): string =>
+	isSafesight()
+		? "One flat price for your whole team, with AI credit for code audits each month. Cancel anytime."
+		: offer === "Trial"
+			? `No credit card needed. Everything is on, with ${TRIAL_SIGNAL_GB} GB each of logs, traces and metrics. Add a card whenever you're ready to keep going.`
+			: "Your data is still here. Subscribe to start ingesting again. Cancel anytime."
 
 /** Drawn while the customer is still loading. */
 const PricingSkeleton = <M>(h: Html.H<M>) =>
@@ -48,18 +64,10 @@ export const PlanStep = <M, R>(
 			.class("w-full max-w-5xl")
 			.children(
 				VStack(h, { gap: "2.5", align: "center", className: "mb-10 text-center" }).children(
-					Heading(h, { level: 1, variant: "display" }).children(
-						offer === "Trial"
-							? `Start your ${TRIAL_DURATION_DAYS}-day free trial`
-							: "Pick up where you left off",
-					),
+					Heading(h, { level: 1, variant: "display" }).children(planHeadline(offer)),
 					h.p
 						.class("max-w-lg text-title leading-relaxed text-muted-foreground")
-						.children(
-							offer === "Trial"
-								? `No credit card needed. Everything is on, with ${TRIAL_SIGNAL_GB} GB each of logs, traces and metrics. Add a card whenever you're ready to keep going.`
-								: "Your data is still here. Subscribe to start ingesting again. Cancel anytime.",
-						),
+						.children(planPitch(offer)),
 				),
 				isCustomerLoading ? PricingSkeleton(h) : pricing,
 			),

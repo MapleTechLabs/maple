@@ -1,9 +1,16 @@
 import type { CatalogPlan, CatalogPlanItem } from "@maple/domain/http"
-import { isAdvertisedPricingFeature } from "@maple/domain/billing"
+import {
+	AI_CREDITS_FEATURE_ID,
+	isAdvertisedPricingFeature,
+	planBrandOf,
+	SAFESIGHT_TEAM_DEVELOPERS,
+	SAFESIGHT_TEAM_PLAN_ID,
+} from "@maple/domain/billing"
+import type { BrandId } from "@maple/domain/brand"
 import { formatCurrency } from "@maple/domain/format"
 import { formatCount, formatQuoteUnits, quoteUnits } from "../kit/billing/usage"
 import type { IconName } from "@maple/views/ui/icon.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 
 // The data side of `PricingCards`: which plans show, their prices, metered rows and buttons.
@@ -16,6 +23,9 @@ export const FEATURE_ICONS = new Map<string, IconName>([
 	["browser_sessions", "PlayRotateClockwiseIcon"],
 	["product_events", "GlobePointerIcon"],
 	["ai_credits", "SquareSparkleIcon"],
+	["developers", "UsersIcon"],
+	["repositories", "BranchForkIcon"],
+	["cloud_accounts", "CloudNodesIcon"],
 ])
 
 const DATA_FEATURE_LABELS = new Map<string, string>([
@@ -39,10 +49,22 @@ export const PLATFORM_FEATURE_ICONS = new Map<string, IconName>([
 	["bell", "BellIcon"],
 	["code", "CodeIcon"],
 	["shield", "ShieldIcon"],
+	["radar", "RadarIcon"],
+	["laptop", "LaptopIcon"],
+	["key", "KeyIcon"],
+	["check", "ShieldCheckIcon"],
 ])
+
+/** The plans a build sells, as cards: base plans of its own brand. Maple's never reach Safesight. */
+export const offeredPlans = (plans: ReadonlyArray<CatalogPlan>, brand: BrandId): ReadonlyArray<CatalogPlan> =>
+	Arr.filter(plans, (plan) => !plan.addOn && !plan.autoEnable && planBrandOf(plan.id) === brand)
+
+/** Enterprise is a Maple card; Safesight sells its one plan. */
+export const showsEnterpriseCard = (brand: BrandId): boolean => brand === "maple"
 
 export const getPlanSlug = (plan: CatalogPlan): string => {
 	if (plan.autoEnable) return "starter"
+	if (plan.id === SAFESIGHT_TEAM_PLAN_ID) return "safesight"
 	const id = Str.toLowerCase(plan.id)
 	if (id === "starter" || id === "startup") return id
 	const name = Str.toLowerCase(plan.name)
@@ -134,7 +156,45 @@ export const getButtonConfig = (plan: CatalogPlan): ButtonConfig => {
 
 export type FeatureRow = Readonly<{ featureId: string; label: string; value: string; detail: string | null }>
 
+/** The card's "included" heading: Maple plans list data, Safesight's its team and credit. */
+export const getIncludedLabel = (plan: CatalogPlan): string =>
+	planBrandOf(plan.id) === "safesight" ? "Included" : "Data included"
+
+const aiCreditRow = (item: CatalogPlanItem): ReadonlyArray<FeatureRow> =>
+	item.included == null
+		? []
+		: [
+				{
+					featureId: AI_CREDITS_FEATURE_ID,
+					label: "AI credit",
+					value: `${formatCurrency(item.included, "usd")} a month`,
+					detail:
+						item.price?.amount == null
+							? null
+							: `then ${formatCurrency(item.price.amount, "usd")} per credit`,
+				},
+			]
+
+/** Safesight Team's rows: seats and coverage from the plan terms, the AI credit from the catalog. */
+const safesightRows = (plan: CatalogPlan): ReadonlyArray<FeatureRow> => [
+	{
+		featureId: "developers",
+		label: "Developers",
+		value: `Up to ${SAFESIGHT_TEAM_DEVELOPERS}`,
+		detail: null,
+	},
+	{ featureId: "repositories", label: "Repositories", value: "Unlimited", detail: null },
+	{ featureId: "cloud_accounts", label: "Cloud accounts", value: "Unlimited", detail: null },
+	...Option.match(
+		Arr.findFirst(plan.items, (item) => item.featureId === AI_CREDITS_FEATURE_ID),
+		{ onNone: () => [], onSome: aiCreditRow },
+	),
+]
+
 export const getFeatureRows = (plan: CatalogPlan): ReadonlyArray<FeatureRow> =>
+	planBrandOf(plan.id) === "safesight" ? safesightRows(plan) : mapleRows(plan)
+
+const mapleRows = (plan: CatalogPlan): ReadonlyArray<FeatureRow> =>
 	Arr.map(
 		Arr.filter(plan.items, (item) => isAdvertisedPricingFeature(item.featureId)),
 		(item) => {
