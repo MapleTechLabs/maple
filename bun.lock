@@ -161,7 +161,7 @@
     },
     "apps/cli": {
       "name": "@maple/cli",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "bin": {
         "maple": "./src/bin.ts",
       },
@@ -535,7 +535,7 @@
     },
     "lib/oxlint-config": {
       "name": "@maple-dev/oxlint-config",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "devDependencies": {
         "@oxlint/plugins": "1.95.0",
       },
@@ -612,7 +612,7 @@
     },
     "packages/alchemy-maple": {
       "name": "@maple-dev/alchemy",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "dependencies": {
         "@maple-dev/effect-sdk": "workspace:*",
       },
@@ -731,7 +731,7 @@
     },
     "packages/browser": {
       "name": "@maple-dev/browser",
-      "version": "0.17.1",
+      "version": "0.17.2",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
         "rrweb": "^2.2.2",
@@ -864,7 +864,7 @@
     },
     "packages/effect-sdk": {
       "name": "@maple-dev/effect-sdk",
-      "version": "0.17.1",
+      "version": "0.17.2",
       "devDependencies": {
         "@effect/ui": "catalog:effect",
         "@effect/vitest": "catalog:effect",
