@@ -204,7 +204,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/kit/logs/ChipCard.ts` `PlaceChipCard`, `ChipCardView`: The hover card a log's attribute chip opens (Effect UI): the full value and filter actions.
 - `packages/views/src/kit/logs/FindableLayers.ts` `FindableLayers`: Find in page for a virtualized list (Effect UI), as `../../lib/findable`'s `findableLayers`: rows outside the window get `hidden="until-found"` stand-ins before and after it.
 - `packages/views/src/kit/logs/Highlight.ts` `HighlightedText`: The active search marked in a log's text (Effect UI), as `../../ui/logs/highlight`.
-- `packages/views/src/kit/logs/HighlightedCode.ts` `highlightPieces`, `HighlightedCode`: `highlightCode`'s markup as Effect UI nodes.
+- `packages/views/src/kit/logs/HighlightedCode.ts` `highlightedChildren`, `HighlightedCode`, `LazyHighlightedCode`: `highlightCode`'s markup as Effect UI nodes.
 - `packages/views/src/kit/logs/LogMessage.ts` `TruncationNote`, `CappedCode`, `LogMessageView`: The log detail hero's message (Effect UI), as `../../ui/logs/log-message` draws it: collapsed it builds only the preview lines, expanded it scrolls inside a capped box.
 - `packages/views/src/kit/logs/LogRow.ts` `LogRow`: One virtualized log row in the stream (Effect UI), as `../../ui/logs/log-row` draws it, placed at its offset.
 - `packages/views/src/kit/logs/LogRowExpanded.ts` `LogRowExpanded`: An expanded log row (Effect UI), as `../../ui/logs/log-row-expanded`: the full body on a severity-coloured edge, Details and JSON actions, then every attribute in its own panel.

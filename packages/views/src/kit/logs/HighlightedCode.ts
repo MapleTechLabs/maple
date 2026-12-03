@@ -36,7 +36,7 @@ const ATTRIBUTE = /([\w-]+)="([^"]*)"/g
 type Piece = Readonly<{ attributes: Readonly<Record<string, string>> | undefined; text: string }>
 
 /** The highlighter's output as flat pieces: a span's attributes and text, or bare text. */
-export const highlightPieces = (html: string): ReadonlyArray<Piece> =>
+const highlightPieces = (html: string): ReadonlyArray<Piece> =>
 	Arr.map(Arr.fromIterable(Str.matchAll(TOKEN)(html)), (match): Piece => {
 		const bare = match[3]
 		if (bare !== undefined) return { attributes: undefined, text: decode(bare) }
@@ -53,7 +53,7 @@ const piecesByLang = new Map<Lang, (code: string) => ReadonlyArray<Piece>>()
  * `highlightPieces(highlightCode(code, lang))`, kept for the few longest bodies of each language once
  * the highlighter loaded: a rerender of a large body reads it back instead of lexing it again.
  */
-export const highlightedPieces = (code: string, lang: Lang): ReadonlyArray<Piece> => {
+const highlightedPieces = (code: string, lang: Lang): ReadonlyArray<Piece> => {
 	if (!isHighlighterReady()) return highlightPieces(highlightCode(code, lang))
 	const cached = piecesByLang.get(lang)
 	if (cached !== undefined) return cached(code)
