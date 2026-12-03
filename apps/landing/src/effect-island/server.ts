@@ -1,14 +1,26 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { HtmlServer } from "@effect/ui/html"
-import { Effect, Predicate, Schema } from "effect"
+import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from "effect"
 import { isIsland, STATE_ATTRIBUTE } from "./island"
 
-/** Effect UI's render bookkeeping. A static island never hydrates, so it ships without it. */
-const MARKER = /<!--[^>]*-->/g
-
-/** Strips the markers, then any comment delimiter left over, so no `<!--` can survive. */
-const withoutMarkers = (html: string): string => html.replace(MARKER, "").replace(/<!--|-->/g, "")
+/**
+ * Effect UI's render bookkeeping is HTML comments. A static island never hydrates, so it ships
+ * without them: each `<!--` drops what follows up to its `-->` (all of it when unclosed).
+ */
+const withoutMarkers = (html: string): string => {
+	const [head, ...rest] = Str.split("<!--")(html)
+	return Arr.join(
+		[
+			head,
+			...Arr.map(rest, (part) => {
+				const end = Str.indexOf("-->")(part)
+				return Option.isSome(end) ? Str.slice(end.value + 3)(part) : ""
+			}),
+		],
+		"",
+	)
+}
 
 let renders = 0
 
