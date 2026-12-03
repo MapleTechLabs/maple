@@ -148,6 +148,8 @@ const mapColumn = <M, R>(h: Html.H<M>, options: ServiceMapViewOptions<M, R>) => 
 			showPresentationControls: scene === undefined,
 			toMessage,
 		}),
+		// The canvas's node, edge and minimap layers are each built with h.lazy, so a host re-render
+		// (a reload's busy flag) and a pan step reuse them.
 		FillRegion(h, {}).children(scene === undefined ? canvasArea(h, model, toMessage) : scene()),
 		scene === undefined
 			? ServiceMapLegend(h, {
