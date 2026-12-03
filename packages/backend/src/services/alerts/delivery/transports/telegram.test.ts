@@ -144,6 +144,12 @@ describe("telegramTransport.render", () => {
 		assert.isFalse(Str.includes("<b>Pwn")(text))
 	})
 
+	it("escapes a product name in the sign-off, so HTML mode can parse it", () => {
+		const { text } = render(inputFor({ productName: "Ops & Co" })).body
+		assert.include(text, "Ops &amp; Co Alerts")
+		assert.notInclude(text, "Ops & Co")
+	})
+
 	it("previews the chart when there is one, and nothing otherwise", () => {
 		assert.deepStrictEqual(render().body.link_preview_options, { is_disabled: true })
 		const withChart = render(

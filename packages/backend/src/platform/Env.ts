@@ -463,7 +463,7 @@ const makeEnv = Effect.gen(function* () {
 	}
 
 	// A bad product list fails the boot: its orgs' links and origins would silently go to Maple.
-	const products = parseProducts(Option.getOrUndefined(env.MAPLE_PRODUCTS))
+	const products = parseProducts(Option.getOrUndefined(env.MAPLE_PRODUCTS), env.MAPLE_APP_BASE_URL)
 	if (Result.isFailure(products)) {
 		return yield* new EnvValidationError({ message: products.failure })
 	}

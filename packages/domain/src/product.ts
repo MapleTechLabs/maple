@@ -46,8 +46,13 @@ const httpOriginOf = (raw: string): Option.Option<string> =>
 
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 
-/** An app URL fit to trust: https (http only on this machine), no credentials, query or fragment. */
+/**
+ * An app URL fit to trust: https (http only on this machine), no credentials, query or fragment,
+ * not even an empty `?` or `#` (which `URL` reports as no query or fragment).
+ */
 const isTrustableAppUrl = (raw: string): boolean =>
+	!Str.includes("?")(raw) &&
+	!Str.includes("#")(raw) &&
 	Option.exists(
 		Option.liftThrowable(() => new URL(Str.trim(raw)))(),
 		(url) =>
@@ -65,21 +70,30 @@ const hasRepeats = (values: ReadonlyArray<string>) => Arr.dedupe(values).length 
 
 /**
  * The `MAPLE_PRODUCTS` setting (JSON array): absent or blank is none, so only Maple. Fails with a
- * message for bad JSON, a product named `maple`, a repeated id, app origin or plan, or an app URL
- * that is not https (http only on this machine) or carries credentials, a query or a fragment.
+ * message for bad JSON, a product with Maple's id or name, a repeated id, app origin or plan, an app
+ * on Maple's own origin (`mapleAppUrl`), or an app URL that is not https (http only on this machine)
+ * or carries credentials, a query or a fragment. App URLs come back trimmed, as validated.
  */
-export const parseProducts = (raw: string | undefined): Result.Result<Products, string> => {
+export const parseProducts = (
+	raw: string | undefined,
+	mapleAppUrl?: string,
+): Result.Result<Products, string> => {
 	const text = Str.trim(raw ?? "")
 	if (text === "") return Result.succeed([])
 	return Result.flatMap(
 		Result.mapError(decodeProductsJson(text), (issue) => `MAPLE_PRODUCTS is invalid: ${String(issue)}`),
-		(products): Result.Result<Products, string> => {
+		(decoded): Result.Result<Products, string> => {
+			const products = Arr.map(decoded, (product) => ({ ...product, appUrl: Str.trim(product.appUrl) }))
 			const ids = Arr.map(products, (product) => product.id)
 			if (Arr.contains(ids, MAPLE_PRODUCT_ID)) {
 				return Result.fail("MAPLE_PRODUCTS must not configure the maple product")
 			}
 			if (hasRepeats(ids)) {
 				return Result.fail("MAPLE_PRODUCTS has a repeated product id")
+			}
+			// Emails and alerts tell Maple apart from a product by name.
+			if (Arr.some(products, (product) => Str.toLowerCase(Str.trim(product.name)) === "maple")) {
+				return Result.fail("MAPLE_PRODUCTS must not name a product Maple")
 			}
 			const badUrl = Arr.findFirst(products, (product) => !isTrustableAppUrl(product.appUrl))
 			if (Option.isSome(badUrl)) {
@@ -91,6 +105,16 @@ export const parseProducts = (raw: string | undefined): Result.Result<Products, 
 				hasRepeats(Arr.flatMap(products, (product) => Option.toArray(httpOriginOf(product.appUrl))))
 			) {
 				return Result.fail("MAPLE_PRODUCTS has two products on the same app origin")
+			}
+			const mapleOrigin = mapleAppUrl === undefined ? Option.none() : httpOriginOf(mapleAppUrl)
+			if (
+				Arr.some(products, (product) =>
+					Option.exists(mapleOrigin, (origin) =>
+						Option.contains(httpOriginOf(product.appUrl), origin),
+					),
+				)
+			) {
+				return Result.fail("MAPLE_PRODUCTS puts a product on Maple's own app origin")
 			}
 			if (hasRepeats(Arr.flatMap(products, (product) => product.planIds))) {
 				return Result.fail("MAPLE_PRODUCTS lists a plan under two products")

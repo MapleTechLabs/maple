@@ -76,6 +76,29 @@ describe("parseProducts", () => {
 		expect(Result.isSuccess(parseProducts(JSON.stringify([ACME, other])))).toBe(true)
 	})
 
+	it("refuses an empty query or fragment, and returns the app URL it checked", () => {
+		for (const appUrl of ["https://app.acme.test/?", "https://app.acme.test/#"]) {
+			expect(Result.isFailure(parseProducts(JSON.stringify([{ ...ACME, appUrl }]))), appUrl).toBe(true)
+		}
+		const parsed = parseProducts(JSON.stringify([{ ...ACME, appUrl: " https://app.acme.test/ " }]))
+		expect(Result.map(parsed, (list) => list[0]?.appUrl)).toEqual(
+			Result.succeed("https://app.acme.test/"),
+		)
+	})
+
+	it("keeps Maple's name and app origin for Maple", () => {
+		expect(Result.isFailure(parseProducts(JSON.stringify([{ ...ACME, name: " maple " }])))).toBe(true)
+		expect(
+			Result.isFailure(
+				parseProducts(
+					JSON.stringify([{ ...ACME, appUrl: "https://app.maple.test/acme" }]),
+					"https://app.maple.test",
+				),
+			),
+		).toBe(true)
+		expect(Result.isSuccess(parseProducts(JSON.stringify([ACME]), "https://app.maple.test"))).toBe(true)
+	})
+
 	it("refuses a name that would break a mail header", () => {
 		for (const name of ['Acme "Inc"', "Acme <x>", "Acme\r\nBcc: x"]) {
 			expect(

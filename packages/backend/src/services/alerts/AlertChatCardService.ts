@@ -18,6 +18,7 @@ import { AlertDeliveryEvents, AlertIncidents } from "@maple/db/tables"
 import { Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { makePersistenceError } from "./alert-persistence"
 import { renderTitleBody } from "./AlertDeliveryDispatch"
 import { resolveSignalDisplay } from "./alert-signal-display"
@@ -47,6 +48,7 @@ export class AlertChatCardService extends Context.Service<AlertChatCardService, 
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
+			const orgProduct = yield* OrgProductService
 			const dbExecute = makeDbExecute(database, "AlertChatCardService", makePersistenceError)
 
 			const cardForMessage = Effect.fn("AlertChatCardService.cardForMessage")(function* (
@@ -170,6 +172,8 @@ export class AlertChatCardService extends Context.Service<AlertChatCardService, 
 					sentAtMs: row.attemptedAt ?? row.scheduledAt,
 				}
 				yield* Effect.annotateCurrentSpan("maple.alert.card_found", true)
+				// Redrawn under the org's product, as it was first posted.
+				const { name: productName } = yield* orgProduct.links(orgId)
 				return Option.some(
 					buildChatAlertBlocks({
 						context,
@@ -180,6 +184,7 @@ export class AlertChatCardService extends Context.Service<AlertChatCardService, 
 							stored.chatUrl ?? linkUrl.value,
 						),
 						linkUrl: linkUrl.value,
+						productName,
 					}),
 				)
 			})
@@ -188,5 +193,5 @@ export class AlertChatCardService extends Context.Service<AlertChatCardService, 
 		}),
 	},
 ) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(OrgProductService.layer))
 }

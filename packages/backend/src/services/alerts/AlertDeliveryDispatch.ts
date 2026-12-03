@@ -169,7 +169,7 @@ const telegramFooter = (
 	context: Pick<DispatchContext, "sentAtMs" | "incidentId" | "sparkline">,
 	productName: string,
 ): string => {
-	const parts = [alertsSignatureOf(productName)]
+	const parts = [escapeTelegramHtml(alertsSignatureOf(productName))]
 	if (context.sparkline) parts.push(`<code>${escapeTelegramHtml(context.sparkline)}</code>`)
 	if (context.incidentId) parts.push(`Incident <code>${escapeTelegramHtml(context.incidentId)}</code>`)
 	if (context.sentAtMs != null) parts.push(new Date(context.sentAtMs).toISOString())
