@@ -237,6 +237,7 @@ export const WorkloadDetailPageNoDeps = WorkloadDetailDef.make({
 						SummaryArea(h, queries.summary, Msg.ClickedRetrySummary()),
 						ChartArea(h, {
 							metric: model.metric,
+							summary,
 							groupByPod: model.groupByPod,
 							series: queries.series,
 							chart: model.charts[model.metric] ?? Chart.init(),

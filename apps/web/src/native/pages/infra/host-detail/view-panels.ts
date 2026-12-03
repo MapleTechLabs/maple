@@ -20,7 +20,8 @@ import { DetailRailMetaRow } from "@maple/views/kit/DetailRail"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { Typography } from "@maple/views/kit/Typography"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr } from "effect"
+import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
+import { Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { HostSeriesSummary, type SeriesRead } from "../../../kit/InfraCharts"
 import { AttributeSection, ResourceAttributesCard } from "../../../kit/InfraDetailParts"
@@ -80,8 +81,36 @@ const SERIES_LABELS = new Map<HostMetric, string>([
 	["load15", "Load (15m)"],
 ])
 
+/**
+ * What a strip's shares are of: the host's cores, its memory, each mount's size. None when the host
+ * did not send it, so the strip reads percents alone rather than a guessed figure.
+ */
+export const stripAbsolute = (
+	metric: HostMetric,
+	summary: HostSummary | null,
+	totals: Readonly<Record<string, number>> | undefined,
+): ChartAbsolute | undefined => {
+	const any = (total: number | undefined): Record<string, number> | undefined =>
+		total !== undefined && total > 0 ? { [ANY_SERIES]: total } : undefined
+	const of = (unit: ChartAbsolute["unit"], byName: Record<string, number> | undefined) =>
+		byName === undefined || Rec.isEmptyRecord(byName) ? undefined : { unit, totals: byName }
+	switch (metric) {
+		case "cpu":
+			return of("cores", any(summary?.cpuCores))
+		case "memory":
+			return of("bytes", any(summary?.memoryTotalBytes))
+		case "filesystem":
+			return of("bytes", totals)
+		case "network":
+		case "load15":
+			return undefined
+	}
+}
+
 export type MetricsPanelInputs<M> = Readonly<{
 	series: Readonly<Record<HostMetric, SeriesRead>>
+	/** The host's summary, for the strips' totals (cores, memory); null until it loads. */
+	summary: HostSummary | null
 	charts: Readonly<Record<string, Chart.Model>>
 	initChart: Chart.Model
 	theme: ThemeColors | null
@@ -107,6 +136,7 @@ const StripChart = <M>(h: Html.H<M>, inputs: MetricsPanelInputs<M>, metric: Host
 						rows: series.rows,
 						unit: series.unit,
 						seriesLabel: SERIES_LABELS.get(metric),
+						absolute: stripAbsolute(metric, inputs.summary, series.totals),
 						stacked: metric === "cpu" || metric === "memory",
 						showThreshold: metric === "cpu" || metric === "memory",
 						linkedChartId: `host-${metric}`,

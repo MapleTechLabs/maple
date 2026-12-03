@@ -343,6 +343,7 @@ export class ReadHostSeries extends Query.Service<ReadHostSeries>()("maple/ReadH
 			Effect.map(hostInfraTimeseries({ data: input }), (response) => ({
 				rows: response.data,
 				unit: response.unit,
+				...(response.totals === undefined ? undefined : { totals: response.totals }),
 			})),
 		),
 	)

@@ -3302,6 +3302,13 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnsafe(CH.hostFilesystemsQuery({ hostName: "ip-10-0-1-42" }), window),
 	},
 	{
+		// apps/api route `hostInfraTimeseries` filesystem metric: each mount's size beside its percent.
+		module: "infra",
+		name: "hostFilesystemTotalsQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.hostFilesystemTotalsQuery({ hostName: "ip-10-0-1-42" }), window),
+	},
+	{
 		// apps/api route `hostInfraTimeseries` filesystem metric.
 		module: "infra",
 		name: "hostFilesystemTimeseriesQuery",

@@ -207,6 +207,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 						Stats(h, summary),
 						MetricArea(h, {
 							metric: model.metric,
+							summary,
 							series: queries.series,
 							chart: model.charts[model.metric] ?? Chart.init(),
 							theme:

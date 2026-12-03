@@ -26,7 +26,9 @@ import {
 	type GcpFleetService,
 } from "../../../model/infra-integrations/gcp/tabs"
 import type { ContainerScopeCounts } from "../kit/container-scopes"
+import { formatBusyCores, formatBytesUsedOfTotal } from "../kit/format"
 import { HOST_LIST_LIMIT, countHostScopes, hostPeak } from "../kit/host-scopes"
+import { ofSize } from "../../../model/infra-integrations/supabase/health"
 import type { ListHostsResponse } from "@maple/domain/http"
 import { lagTone, utilizationTone } from "../../../model/infra-integrations/planetscale/metrics"
 import { formatLag, formatStoragePercent } from "@maple/views/charts/planetscale-metric-series"
@@ -104,6 +106,10 @@ const worstTone = (findings: ReadonlyArray<Finding>): SourceSummary["headlineTon
 
 const METRIC_NAMES = ["CPU", "memory", "disk"] as const
 
+/** "62%" or "62% (9.9 GB / 16.0 GB)": the figure beside the percent where the host reported one. */
+const withFigure = (percent: number, figure: string | undefined) =>
+	figure === undefined ? formatPercent(percent) : `${formatPercent(percent)} (${figure})`
+
 export function summarizeHosts(hosts: ReadonlyArray<HostRow>, referenceTime: string): SourceSummary {
 	const { total, saturated, elevated, stale } = countHostScopes(hosts, referenceTime)
 	const byPeak = [...hosts].sort((a, b) => hostPeak(b) - hostPeak(a))
@@ -118,7 +124,7 @@ export function summarizeHosts(hosts: ReadonlyArray<HostRow>, referenceTime: str
 			tone: "crit",
 			subject: host.hostName,
 			title: `${host.hostName} at ${formatPercent(values[worst] ?? 0)} ${METRIC_NAMES[worst]}`,
-			detail: `CPU ${formatPercent(host.cpuPct)}, memory ${formatPercent(host.memoryPct)}, disk ${formatPercent(host.diskPct)}`,
+			detail: `CPU ${withFigure(host.cpuPct, formatBusyCores(host.cpuPct, host.cpuCores))}, memory ${withFigure(host.memoryPct, formatBytesUsedOfTotal(host.memoryUsedBytes, host.memoryTotalBytes))}, disk ${withFigure(host.diskPct, formatBytesUsedOfTotal(host.diskUsedBytes, host.diskTotalBytes))}`,
 			target: { kind: "host", hostName: host.hostName },
 		}
 	})
@@ -386,7 +392,7 @@ export function summarizeSupabase(
 				tone: peakOf(row) >= 0.9 ? "crit" : "warn",
 				subject: name,
 				title: `${name} at ${formatPercent(values[worst] ?? 0)} ${METRIC_NAMES[worst]}`,
-				detail: `CPU ${formatPercent(row.cpuMax)}, memory ${formatPercent(row.memoryMax)}, disk ${formatPercent(row.diskUsedMax)} at peak`,
+				detail: `CPU ${formatPercent(row.cpuMax)}, memory ${formatPercent(row.memoryMax)}${ofSize(row.memoryMax, row.memoryTotal)}, disk ${formatPercent(row.diskUsedMax)}${ofSize(row.diskUsedMax, row.diskSize)} at peak`,
 				target: { kind: "supabase", projectRef: row.projectRef },
 			}
 		},

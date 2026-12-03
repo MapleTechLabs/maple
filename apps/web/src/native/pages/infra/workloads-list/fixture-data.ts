@@ -45,6 +45,8 @@ export const workload = (
 	peakCpuLimitPct: peak,
 	peakMemoryLimitPct: 0.3,
 	cpuUsage: 1.2,
+	cpuLimitCores: 2,
+	memoryLimitBytes: 4 * 1024 ** 3,
 	...overrides,
 })
 
