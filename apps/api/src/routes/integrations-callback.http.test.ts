@@ -5,6 +5,7 @@ import { HttpRouter } from "effect/http"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
 import { cleanupTestDbs, createTestDb, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite"
 import { CloudflareOAuthService } from "@maple/backend/services/auth/CloudflareOAuthService"
+import { OAuthStatePrefix } from "@maple/backend/platform/app-origins"
 import { ChatCallbackRouter } from "./chat-integration.http"
 import {
 	CLOUDFLARE_CALLBACK_PATH,
@@ -24,6 +25,15 @@ const testConfig = () =>
 			MAPLE_ROOT_PASSWORD: "test-root-password",
 			MAPLE_DEFAULT_ORG_ID: "default",
 			MAPLE_APP_BASE_URL: "https://app.example.com",
+			MAPLE_PRODUCTS: JSON.stringify([
+				{
+					id: "acme",
+					name: "Acme",
+					appUrl: "https://app.acme.test",
+					emailFromName: "Acme",
+					planIds: [],
+				},
+			]),
 			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 4).toString("base64"),
 			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
 			CLOUDFLARE_OAUTH_CLIENT_ID: "cf-client-id",
@@ -79,6 +89,32 @@ describe("provider callbacks", () => {
 			Effect.flatMap(CloudflareOAuthService, (cf) => cf.getStatus(Schema.decodeSync(OrgId)("org_a"))),
 		)
 		expect(status.connected).toBe(false)
+		await runtime.dispose()
+		await dispose()
+	})
+
+	it("returns a flow started in a product's app to that app", async () => {
+		const { handler, dispose, runtime } = makeHarness()
+		const { state } = await runtime.runPromise(
+			Effect.flatMap(CloudflareOAuthService, (cf) =>
+				cf.startConnect(Schema.decodeSync(OrgId)("org_a"), Schema.decodeSync(UserId)("user_a"), {
+					callbackUrl: `https://api.example.com${CLOUDFLARE_CALLBACK_PATH}`,
+				}),
+			).pipe(Effect.provideService(OAuthStatePrefix, "acme.")),
+		)
+		const response = await handler(get(`${CLOUDFLARE_CALLBACK_PATH}?code=c&state=${state}`))
+		expect(response.status).toBe(302)
+		const location = new URL(response.headers.get("location") ?? "")
+		expect(location.origin + location.pathname).toBe("https://app.acme.test/sources/new")
+		await runtime.dispose()
+		await dispose()
+	})
+
+	it("returns a chat install started in a product's app to that app", async () => {
+		const { handler, dispose, runtime } = makeHarness()
+		const response = await handler(get("/oauth/chat/slack/callback?code=c&state=acme.abc"))
+		const location = new URL(response.headers.get("location") ?? "")
+		expect(location.origin + location.pathname).toBe("https://app.acme.test/integrations")
 		await runtime.dispose()
 		await dispose()
 	})

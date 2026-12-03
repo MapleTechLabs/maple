@@ -1,3 +1,4 @@
+import { type OrgLinks, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 // Shared fixtures for the AlertsService suites, split across files so CI can shard them.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
@@ -203,6 +204,8 @@ export interface TestOverrides extends Partial<AlertRuntimeApi> {
 	readonly memberPagesUnconfigured?: boolean
 	/** Read on every page: while `down`, Apple cannot be reached and the send fails. */
 	readonly memberPagesApple?: { down: boolean }
+	/** Every org's product links; absent, the real service over no products (every org is Maple). */
+	readonly orgLinks?: Partial<OrgLinks>
 }
 
 export const DEFAULT_CLOCK_EPOCH_MS = 1_700_000_000_000
@@ -266,6 +269,7 @@ export const makeLayer = (
 		memberPagesFail,
 		memberPagesUnconfigured,
 		memberPagesApple,
+		orgLinks,
 		...runtimeOverrides
 	} = overrides
 	const noPushes = { sent: 0, failed: 0, unregistered: 0, skipped: 0 }
@@ -327,6 +331,10 @@ export const makeLayer = (
 	)
 	const emailLive = Layer.succeed(EmailService, emailStub ?? stubEmailService())
 	const orgMembersLive = Layer.succeed(OrgMembersService, stubOrgMembersService(members))
+	const orgProductLive =
+		orgLinks === undefined
+			? OrgProductService.layer.pipe(Layer.provide(envLive))
+			: OrgProductService.fixed(orgLinks)
 	const orgChSettingsLive = OrgClickHouseSettingsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)
@@ -342,6 +350,7 @@ export const makeLayer = (
 				linearIssuesLive,
 				emailLive,
 				orgMembersLive,
+				orgProductLive,
 			),
 		),
 	)
@@ -355,7 +364,9 @@ export const makeLayer = (
 	const memberNotifierLive = Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
 		Layer.provide(chatAlertPoster),
 		Layer.provide(mobilePushLive),
-		Layer.provide(Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive)),
+		Layer.provide(
+			Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive, orgProductLive),
+		),
 	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
@@ -392,6 +403,7 @@ export const makeLayer = (
 				Layer.effect(CostBudgetSource, CostBudgetSource.make).pipe(
 					Layer.provide(Layer.mergeAll(databaseLive, warehouseLive, queryEngineLive)),
 				),
+				orgProductLive,
 			),
 		),
 		Layer.provide(chatSessions === undefined ? Layer.empty : Layer.succeed(ChatSessions, chatSessions)),

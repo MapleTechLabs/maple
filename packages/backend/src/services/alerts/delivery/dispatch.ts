@@ -52,7 +52,8 @@ export const dispatchDelivery = (
 	 * wire format.
 	 */
 	const templated = renderTitleBody(context, context.secretConfig.type, linkUrl, chatUrl)
-	const shared = { context, linkUrl, chatUrl, payloadJson, templated }
+	const productName = deps.brand?.name ?? "Maple"
+	const shared = { context, linkUrl, productName, chatUrl, payloadJson, templated }
 	const input = <Config>(config: Config): RenderInput<Config> => ({ config, ...shared })
 	// Per member: members already emailed stay emailed, the rest are reported as not reached.
 	const emailDeps: EffectTransportDeps = {

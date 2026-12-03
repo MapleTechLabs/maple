@@ -15,7 +15,7 @@ const findingsTenant = Effect.tap(CurrentTenant.Context, (tenant) =>
 	),
 )
 
-// The Security hub's All findings page. The service gates on the `securityPosture` rollout.
+// The Security hub's All findings page. The service gates on the `securityPosture` rollout or a security plan.
 export const HttpSecurityFindingsLive = HttpApiBuilder.group(
 	MapleInternalApi,
 	"securityFindings",

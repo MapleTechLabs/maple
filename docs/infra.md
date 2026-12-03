@@ -632,6 +632,18 @@ and bound from the Worker's props (`refMapleDbHyperdrives` and `mapleDbEnv`,
 credentials stay in the dashboard. A config id that no longer exists
 fails the plan.
 
+## Products besides Maple
+
+The same API can serve other products' dashboards, each deployed on its own. `MAPLE_PRODUCTS`
+(a plain value on api, alerting and maple-ai, absent by default) is a JSON array of
+`{ id, name, appUrl, emailFromName, planIds, emailMarkUrl? }` (`@maple/domain/product`); a bad
+list fails the boot. An org created from a product's app (matched by the request's exact
+`Origin`) gets Clerk public metadata `product: <id>`; absent means Maple. That org's links,
+emails, tickets and digests open its product's app (`OrgProductService`), OAuth and chat
+callbacks started there return to it, and catalog plans in `planIds` carry `product`.
+A product only picks links and names: access to the security product stays with
+`SecurityProductAccess` (the rollout flag or a plan with the `security_product` feature).
+
 ## Status page custom domains
 
 Customer domains reach the status Worker through Cloudflare for SaaS on `maple.dev`: the zone's

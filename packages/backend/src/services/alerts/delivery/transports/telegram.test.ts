@@ -77,6 +77,7 @@ const inputFor = (overrides: Partial<RenderInput<typeof config>> = {}): RenderIn
 	config,
 	context: makeContext(),
 	linkUrl: LINK,
+	productName: "Maple",
 	chatUrl: CHAT,
 	payloadJson: '{"canonical":"payload"}',
 	templated: null,
@@ -141,6 +142,12 @@ describe("telegramTransport.render", () => {
 		const { text } = render(input).body
 		assert.include(text, "&lt;b&gt;Pwn&lt;/b&gt; &amp; co")
 		assert.isFalse(Str.includes("<b>Pwn")(text))
+	})
+
+	it("escapes a product name in the sign-off, so HTML mode can parse it", () => {
+		const { text } = render(inputFor({ productName: "Ops & Co" })).body
+		assert.include(text, "Ops &amp; Co Alerts")
+		assert.notInclude(text, "Ops & Co")
 	})
 
 	it("previews the chart when there is one, and nothing otherwise", () => {

@@ -128,6 +128,7 @@
 		"./chat-session": "./src/chat-session.ts",
 		"./organization-feature-flags": "./src/organization-feature-flags.ts",
 		"./organization-regions": "./src/organization-regions.ts",
+		"./product": "./src/product.ts",
 		"./chat-session-stub": "./src/chat-session-stub.ts",
 		"./chat-transcript": "./src/chat-transcript.ts",
 		"./http/v2/dashboard-data": "./src/http/v2/dashboard-data.ts"

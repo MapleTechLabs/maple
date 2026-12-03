@@ -1,6 +1,9 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
+import { HttpServerRequest } from "effect/http"
+import { Env } from "@maple/backend/platform/Env"
+import { productOfRequestOrigin } from "@maple/backend/platform/app-origins"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { OrganizationDeletionService } from "@maple/backend/services/org/OrganizationDeletionService"
 import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
@@ -32,11 +35,15 @@ export const HttpOrganizationCreationLive = HttpApiBuilder.group(
 	(handlers) =>
 		Effect.gen(function* () {
 			const organizationService = yield* OrganizationService
+			const env = yield* Env
 
 			return handlers.handle("create", ({ payload }) =>
 				Effect.gen(function* () {
 					const { userId } = yield* CurrentTenant.CurrentUser
-					return yield* organizationService.create(userId, payload.name, payload.region)
+					// The app it was made from, by the browser's Origin; the client never names it.
+					const request = yield* HttpServerRequest.HttpServerRequest
+					const productId = productOfRequestOrigin(request.headers.origin, env)
+					return yield* organizationService.create(userId, payload.name, payload.region, productId)
 				}),
 			)
 		}),

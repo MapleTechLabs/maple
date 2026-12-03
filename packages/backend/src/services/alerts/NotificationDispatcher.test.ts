@@ -1,3 +1,4 @@
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
@@ -72,6 +73,7 @@ describe("NotificationDispatcher.dispatch", () => {
 			Layer.provide(LinearIssueTracker.layer),
 			Layer.provide(Layer.succeed(EmailService, emailStub)),
 			Layer.provide(FetchHttpClient.layer),
+			Layer.provide(OrgProductService.fixed()),
 			Layer.provideMerge(failingDb),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
@@ -94,6 +96,7 @@ describe("NotificationDispatcher.dispatch", () => {
 			Layer.provide(LinearIssueTracker.layer),
 			Layer.provide(Layer.succeed(EmailService, emailStub)),
 			Layer.provide(FetchHttpClient.layer),
+			Layer.provide(OrgProductService.fixed()),
 			Layer.provideMerge(testDb.layer),
 			Layer.provideMerge(EnvTestLive),
 			Layer.provide(testConfig()),
