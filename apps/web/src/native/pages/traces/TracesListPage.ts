@@ -126,7 +126,7 @@ import {
 	withSpanSearch,
 } from "./list-edits"
 import { TraceView as TraceViewName } from "./trace-route"
-import { ExclusionsHint, LoadedTable, LoadingTable, VirtualRow } from "./traces-table"
+import { ExclusionsHint, LoadedTable, type LoadedTableEvents, LoadingTable, VirtualRow } from "./traces-table"
 import { TraceViewComponent, TraceViewEvents } from "./TraceView"
 
 export const TracesListProps = nativePageProps({ search: TracesSearch })
@@ -655,6 +655,35 @@ const EmptyTable = (h: H, props: TracesListProps, queries: Queries) => {
 	)
 }
 
+/** One object for every render: the rows' memo (`h.lazy`) compares it. */
+const TABLE_EVENTS: LoadedTableEvents<TracesListMessage> = {
+	onSort: (key) => TracesListMessage.ClickedSort({ key }),
+	onPeekRow: (index) => TracesListMessage.ClickedPeekRow({ index }),
+	onOpenRow: (index) => TracesListMessage.PressedOpenRow({ index }),
+	onRetryNextPage: TracesListMessage.ClickedRetryNextPage(),
+	onShowNoise: TracesListMessage.ClickedShowNoise(),
+	onWindow: ({ rows: virtualRows, totalSize }) =>
+		TracesListMessage.ChangedVirtualWindow({ rows: virtualRows, totalSize }),
+	onPeekClick: (index) => TracesListMessage.ClickedPeekRow({ index }),
+}
+
+/**
+ * The time the shown traces are judged at ("5m ago"): the one their answer was read at. A kept
+ * answer (a reload or a new range still loading) keeps its own; the new answer brings the new time.
+ */
+const answeredAt = new WeakMap<object, number>()
+const shownNowOf = (queries: Queries): number => {
+	const now = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
+	const list = queries.list
+	if (!AsyncResult.isSuccess(list)) return now
+	// The rows, not the list: a kept list is a new value while its next page reads as loading.
+	const known = answeredAt.get(list.value.items)
+	if (known !== undefined) return known
+	if (list.waiting) return now
+	answeredAt.set(list.value.items, now)
+	return now
+}
+
 const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
 	AsyncResult.matchWithError(queries.list, {
 		// A workspace that never sent traces gets its setup state without waiting on the list.
@@ -683,7 +712,7 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 					totalSize: model.totalSize,
 					search: props.search,
 					timeZone: props.context.timeZone,
-					nowMs: AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0,
+					nowMs: shownNowOf(queries),
 					focusedIndex: model.focusedIndex,
 					activeIndex: isMobile ? null : (peekPositionOf(props.search, rows)?.index ?? null),
 					isMobile,
@@ -694,16 +723,7 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 					hasMore: hasNextPageOf(list),
 					hiddenCount: hiddenCountOf(list),
 				},
-				{
-					onSort: (key) => TracesListMessage.ClickedSort({ key }),
-					onPeekRow: (index) => TracesListMessage.ClickedPeekRow({ index }),
-					onOpenRow: (index) => TracesListMessage.PressedOpenRow({ index }),
-					onRetryNextPage: TracesListMessage.ClickedRetryNextPage(),
-					onShowNoise: TracesListMessage.ClickedShowNoise(),
-					onWindow: ({ rows: virtualRows, totalSize }) =>
-						TracesListMessage.ChangedVirtualWindow({ rows: virtualRows, totalSize }),
-					onPeekClick: (index) => TracesListMessage.ClickedPeekRow({ index }),
-				},
+				TABLE_EVENTS,
 			)
 		},
 	})

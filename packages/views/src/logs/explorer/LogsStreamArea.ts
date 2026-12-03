@@ -184,8 +184,19 @@ export type LogsStreamAreaQueries = Readonly<{
 	attributeKeys: AsyncResult.AsyncResult<ReadonlyArray<LogAttributeKey>, LoadFailure>
 }>
 
-const logsOf = (list: LogsStreamAreaQueries["list"]): ReadonlyArray<LogRecord> =>
-	AsyncResult.isSuccess(list) ? Arr.take(list.value.items, MAX_RETAINED_LOGS) : []
+/** One retained slice per answer: the row-view memo below keys on this array's identity. */
+const retainedLogs = new WeakMap<ReadonlyArray<LogRecord>, ReadonlyArray<LogRecord>>()
+const NO_LOGS: ReadonlyArray<LogRecord> = []
+
+const logsOf = (list: LogsStreamAreaQueries["list"]): ReadonlyArray<LogRecord> => {
+	if (!AsyncResult.isSuccess(list)) return NO_LOGS
+	const items = list.value.items
+	const kept = retainedLogs.get(items)
+	if (kept !== undefined) return kept
+	const taken = Arr.take(items, MAX_RETAINED_LOGS)
+	retainedLogs.set(items, taken)
+	return taken
+}
 
 const hasMoreOf = (list: LogsStreamAreaQueries["list"]): boolean =>
 	AsyncResult.isSuccess(list) &&

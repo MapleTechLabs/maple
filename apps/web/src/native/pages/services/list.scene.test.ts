@@ -18,7 +18,7 @@ import { Navigate, PinNamespace } from "../../app-requests"
 import { BaselineArgs, GetServicesFacets, GetServicesOverview, OverviewArgs } from "../../queries/services"
 import { servicesListPageSpec } from "./index"
 import type { ServiceRow, ServicesFacets, Sparklines } from "./list-data"
-import { SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
+import { RICH_ROWS, SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
 import { servicesListFixtureProps } from "./list-fixtures"
 import { initFilterSections, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { MountServicesTable } from "./ListView"
@@ -33,6 +33,12 @@ import { overviewInput, ServicesListPageNoDeps, type ServicesListModel } from ".
 import { tableLinkClick } from "./list-derive"
 
 type Search = typeof ServicesSearch.Type
+
+const THREE_HOURS = 3 * 60 * 60_000
+
+/** The services table's text. */
+const tableText = (s: { get: (locator: Locator.Locator) => Locator.Node }): string =>
+	Locator.textOf(s.get(HtmlLocator.role("table", { name: "Services" })))
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -280,6 +286,31 @@ describe("services list table", () => {
 					s.expect(HtmlLocator.role("table", { name: "Services" })).toExist()
 					s.expect(Locator.text("Showing 2 services")).toExist()
 					s.expect(Locator.text("Couldn't load alert status")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("Reload keeps the drawn rows as they were, busy, until the new answer redraws them", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn(RICH_ROWS)
+					s.keepPending("commitSummaries")
+					const shown = tableText(s)
+					s.click(HtmlLocator.role("button", { name: "Reload" }))
+					s.expectExact(RefreshServices, CompleteServicesReloadSpin)
+					s.resolve(RefreshServices, Component.noop)
+					// The window moves three hours on before the new answer is in.
+					s.loaded("window", { window: LATER, nowMs: SERVICES_NOW + THREE_HOURS })
+					// The kept rows stay, busy, read against the time they were answered at.
+					s.expect(Locator.attr("aria-busy", "true")).toExist()
+					assert.strictEqual(tableText(s), shown)
+					// The new answer lands: its deploy ages are read against the new window.
+					s.loaded("overview", Arr.copy(RICH_ROWS))
+					assert.notStrictEqual(tableText(s), shown)
+					s.loaded("sparklines", {}).loaded("facets", facetsResponse(PRODUCTION))
+					s.keepPending("commitSummaries")
+					s.resolve(CompleteServicesReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
 				}),
 			),
 		).resolves.toBeUndefined())
