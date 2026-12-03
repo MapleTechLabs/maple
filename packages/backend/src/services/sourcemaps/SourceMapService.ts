@@ -12,7 +12,6 @@ import { Array as Arr, Clock, Context, Duration, Effect, Layer, Option, Schema, 
 import { SourceMapBucket, type WritableObjectStore } from "@maple/backend/platform/bindings"
 import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
-import { postgresSqlState } from "@maple/backend/platform/postgres-errors"
 import { type SourceMapUpload, sourceMapObjectKey, validateSourceMapUpload } from "./source-map-files"
 import { SOURCE_MAP_TOUCH_INTERVAL, toSourceMapStorageError as toStorageError } from "./SourceMapReader"
 
@@ -62,14 +61,6 @@ export interface SourceMapServiceApi {
 	/** Deletes objects at least a day old that no row points at; one listing page per call. */
 	readonly sweepOrphans: (now: number) => Effect.Effect<number, SourceMapStorageError>
 }
-
-const UNIQUE_VIOLATION = "23505"
-
-/** A concurrent upload of the same identity committed first; the write is retried once. */
-class SourceMapRowConflict extends Schema.TaggedError<SourceMapRowConflict>()(
-	"@maple/backend/sourcemaps/SourceMapRowConflict",
-	{ message: Schema.String },
-) {}
 
 const decodeFileId = Schema.decodeSync(SourceMapFileId)
 
@@ -229,11 +220,6 @@ export class SourceMapService extends Context.Service<SourceMapService, SourceMa
 			const database = yield* Database
 			const bucket = yield* SourceMapBucket
 			const dbExecute = makeDbExecute(database, "SourceMapService", toStorageError)
-			const rowExecute = makeDbExecute(database, "SourceMapService", (error) =>
-				postgresSqlState(error) === UNIQUE_VIOLATION
-					? new SourceMapRowConflict({ message: error.message })
-					: toStorageError(error),
-			)
 
 			const upload = Effect.fn("SourceMapService.upload")(function* (
 				orgId: OrgId,
@@ -257,7 +243,7 @@ export class SourceMapService extends Context.Service<SourceMapService, SourceMa
 					.pipe(Effect.mapError(toStorageError))
 				// A failed row write leaves the object: the error may be a lost commit ack for a row
 				// that did land. A real orphan goes in the hourly orphan sweep a day later.
-				const replaced = yield* rowExecute((db) =>
+				const writeRow = dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
 							const { debugId, serviceName, version, minifiedPath } = valid
@@ -302,19 +288,26 @@ export class SourceMapService extends Context.Service<SourceMapService, SourceMa
 										createdAt: now,
 										lastUsedAt: null,
 									})
+									// A concurrent upload of the same map committed between the read and
+									// the insert: no row comes back, and the write runs again below.
+									.onConflictDoNothing()
 									.returning(),
 							)
 							return { row, previous }
 						}),
 					),
-				).pipe(
-					// A concurrent upload of the same map committed between the read and the insert;
-					// the second attempt reads and replaces its row.
-					Effect.retry({ times: 1, while: Schema.is(SourceMapRowConflict) }),
-					Effect.catchTag("@maple/backend/sourcemaps/SourceMapRowConflict", (error) =>
-						Effect.fail(new SourceMapStorageError({ message: error.message })),
-					),
 				)
+				const first = yield* writeRow
+				// The second attempt reads the winner's row and replaces it.
+				const replaced =
+					first.row !== undefined
+						? first
+						: yield* writeRow.pipe(
+								Effect.map((second) => ({
+									row: second.row,
+									previous: Arr.appendAll(first.previous, second.previous),
+								})),
+							)
 				// The replaced objects are unreferenced now; a failed delete only leaves bytes behind.
 				yield* deleteObjects(bucket, replaced.previous).pipe(
 					Effect.tapError((error) =>
