@@ -1,3 +1,4 @@
+import { Effect } from "effect"
 // Crash-injection child worker for the archive generation lifecycle (Gate 3).
 //
 // This is a committed TEST SEAM, not production code. The parent crash harness
@@ -143,25 +144,29 @@ const buildFaults = (args: Args): ArchiveGenerationFaults => {
 
 const main = async (): Promise<void> => {
 	const args = parseArgs(process.argv.slice(2))
-	const tuning = resolveArchiveTuning({
-		archiveDir: args.archiveDir,
-		scratchRoot: args.scratchRoot,
-		// The harness inserts three rows and one row per shard forces a genuine
-		// pause after shard 1 while later shards do not yet exist.
-		maxShardRows: 1,
-		maxShardBytes: 256 * 1024 * 1024,
-		rowGroupRows: 1,
-	})
+	const tuning = Effect.runSync(
+		resolveArchiveTuning({
+			archiveDir: args.archiveDir,
+			scratchRoot: args.scratchRoot,
+			// The harness inserts three rows and one row per shard forces a genuine
+			// pause after shard 1 while later shards do not yet exist.
+			maxShardRows: 1,
+			maxShardBytes: 256 * 1024 * 1024,
+			rowGroupRows: 1,
+		}),
+	)
 	const faults = buildFaults(args)
 	try {
-		await createArchiveGeneration(
-			args.dataDir,
-			args.archiveDir,
-			args.signal,
-			args.rangeDate,
-			tuning,
-			"current",
-			faults,
+		await Effect.runPromise(
+			createArchiveGeneration(
+				args.dataDir,
+				args.archiveDir,
+				args.signal,
+				args.rangeDate,
+				tuning,
+				"current",
+				faults,
+			),
 		)
 		// If the operation completed despite the seam (e.g. boundary seam fired
 		// but block expired and the throw was swallowed), signal the harness that

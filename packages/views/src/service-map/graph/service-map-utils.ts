@@ -48,7 +48,7 @@ export interface CloudflareNodeMetrics {
 	/** Wall-time duration p99. */
 	latencyP99Ms: number
 	/** CPU time p99. */
-	cpuP99Ms?: number
+	cpuP99Ms?: number | undefined
 }
 
 /**
@@ -65,7 +65,7 @@ export interface PlanetScaleNodeMetrics {
 	branchCount: number
 	/** Branch identities from the inventory (name + production/ready flags). */
 	branches: ReadonlyArray<{ name: string; production: boolean; ready: boolean }>
-	stats?: PlanetScaleDatabaseStat
+	stats?: PlanetScaleDatabaseStat | undefined
 }
 
 export interface ServiceNodeData {
@@ -82,38 +82,38 @@ export interface ServiceNodeData {
 	 * edge rollup's digest on a database node. Undefined on a database node whose
 	 * window predates migration 0022 and therefore has no digest to merge.
 	 */
-	p95LatencyMs?: number
+	p95LatencyMs?: number | undefined
 	/**
 	 * Database nodes only: the window's slowest call. Deliberately a separate field
 	 * from `p95LatencyMs` — sharing one is what let a max render under a "p95"
 	 * label for months. It is the fallback when no digest exists, and the card
 	 * relabels itself to "max" when it shows this instead.
 	 */
-	maxLatencyMs?: number
+	maxLatencyMs?: number | undefined
 	selected: boolean
-	infra?: ServiceNodeInfra
+	infra?: ServiceNodeInfra | undefined
 	/** The platform resource the service runs as ("Cloud Run"); the card then drops its pods cell. */
-	runsOn?: string
-	platform?: ServicePlatform
-	runtime?: string
+	runsOn?: string | undefined
+	platform?: ServicePlatform | undefined
+	runtime?: string | undefined
 	/** What kind of service it is and its framework; absent on database and external nodes. */
-	identity?: ServiceIdentity
-	dbSystem?: string
+	identity?: ServiceIdentity | undefined
+	dbSystem?: string | undefined
 	/** Database identity (db.namespace et al.); "" for the generic per-system node. */
-	dbNamespace?: string
+	dbNamespace?: string | undefined
 	/** Overlaid onto matched instrumented Workers from the direct integration. */
-	cloudflare?: CloudflareNodeMetrics
+	cloudflare?: CloudflareNodeMetrics | undefined
 	/** Overlaid onto DB nodes matched against the org's PlanetScale inventory. */
-	planetscale?: PlanetScaleNodeMetrics
+	planetscale?: PlanetScaleNodeMetrics | undefined
 	/** On the collapsed Hyperdrive node: the org's configs resolved against the PlanetScale inventory. */
-	hyperdrive?: ReadonlyArray<HyperdriveNodeInfo>
-	colorMode?: ServiceMapColorMode
+	hyperdrive?: ReadonlyArray<HyperdriveNodeInfo> | undefined
+	colorMode?: ServiceMapColorMode | undefined
 	/** OTel `service.namespace`, when defined. Drives namespace-cluster layout + dotted boxes. */
-	namespace?: string
+	namespace?: string | undefined
 	/** For `namespaceAggregate` nodes: number of services collapsed into this node. */
-	nsMemberCount?: number
+	nsMemberCount?: number | undefined
 	/** Rendered at reduced opacity (focus mode dims non-neighbors). */
-	dimmed?: boolean
+	dimmed?: boolean | undefined
 	[key: string]: unknown
 }
 

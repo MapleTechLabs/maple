@@ -76,6 +76,39 @@ describe("GithubAppClient request span", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("ends the review span Ok when GitHub declines a review line", () => {
+		const layer = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
+			Layer.provide(
+				fakeGithubHttp(({ url }) =>
+					Str.endsWith("/access_tokens")(url)
+						? jsonResponse({ token: "installation-token", expires_at: "2099-01-01T00:00:00Z" })
+						: jsonResponse(
+								{ message: "Unprocessable Entity", errors: ["Line could not be resolved"] },
+								422,
+							),
+				),
+			),
+			Layer.provide(env),
+		)
+
+		return Effect.gen(function* () {
+			const { spans, tracer } = makeRecordingTracer()
+			const client = yield* GithubAppClient
+			const review = yield* client
+				.createPullRequestReview("42", "octo", "shop", 7, {
+					commitId: Str.repeat(40)("a"),
+					body: "notes",
+					comments: [{ path: "a.ts", line: 999, body: "add a span" }],
+				})
+				.pipe(Effect.withTracer(tracer))
+
+			assert.isTrue(Option.isNone(review))
+			const [span] = spansNamed(spans, "GithubAppClient.createPullRequestReview")
+			assert.isDefined(span)
+			assert.isTrue(span.status._tag === "Ended" && span.status.exit._tag === "Success")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("records the upstream status on a failing call", () => {
 		const layer = Layer.effect(GithubAppClient, GithubAppClient.make).pipe(
 			Layer.provide(stubHttp(() => jsonResponse({ message: "Not Found" }, 404))),

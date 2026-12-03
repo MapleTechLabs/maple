@@ -12,6 +12,7 @@ import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/Anoma
 import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
 import { DigestService } from "@maple/backend/services/digest/DigestService"
 import { FirstDataSweepService } from "@maple/backend/services/org/FirstDataSweepService"
+import { SecurityFindingOverdueService } from "@maple/backend/services/security/SecurityFindingOverdueService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { SessionCheckScoresService } from "@maple/backend/services/ai-evaluations/SessionCheckScoresService"
 import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
@@ -182,6 +183,7 @@ export const layerTick = (
 		DigestService.layer,
 		WebAnalyticsDigestService.layer,
 		FirstDataSweepService.layer,
+		SecurityFindingOverdueService.layer,
 		SessionCheckScoresService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 		ErrorsService.layer.pipe(Layer.provide(stackSymbolicatorIfBound(symbolicator))),
 		FixVerificationTickService.layer,
@@ -611,6 +613,22 @@ const firstDataTick = makeTick(
 			: undefined,
 )
 
+// Daily: the service acts only in its UTC hour of the hourly cron.
+const securityOverdueTick = makeTick(
+	SecurityFindingOverdueService.use((overdue) => overdue.runTick()),
+	"security_overdue",
+	(result) =>
+		result.skipped
+			? undefined
+			: {
+					orgs: result.orgs,
+					notified: result.notified,
+					orgFailures: result.orgFailures,
+					orgsDisabled: result.orgsDisabled,
+					failedDeliveries: result.failedDeliveries,
+				},
+)
+
 const sessionChecksTick = makeTick(
 	SessionCheckScoresService.use((scores) => scores.runTick()),
 	"session_checks",
@@ -781,6 +799,7 @@ const scheduledTicks = {
 	railwayMetrics: railwayMetricsTick,
 	searchConsole: searchConsoleTick,
 	secretReseal: secretResealTick,
+	securityOverdue: securityOverdueTick,
 	serviceMapRollup: serviceMapRollupTick,
 	sessionChecks: sessionChecksTick,
 	statusPages: statusPagesTick,
@@ -835,7 +854,8 @@ const LANE_TICKS = {
 	maintenance_windows: ["maintenanceWindows"],
 	search_console: ["searchConsole"],
 	session_checks: ["sessionChecks"],
-	first_data: ["firstData"],
+	// The security overdue check rides this lane: the hourly cron's other lanes are busier.
+	first_data: ["firstData", "securityOverdue"],
 	cost_sync: ["costSync"],
 	aws_security: ["awsSecurity"],
 	gcp_security: ["gcpSecurity"],

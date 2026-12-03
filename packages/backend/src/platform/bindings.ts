@@ -28,7 +28,7 @@ export class QueueSendError extends Schema.TaggedError<QueueSendError>()(
  */
 export interface QueueProducer {
 	readonly sendBatch: (
-		messages: ReadonlyArray<{ readonly body: unknown; readonly delaySeconds?: number | undefined }>,
+		messages: ReadonlyArray<{ readonly body: unknown; readonly delaySeconds?: number }>,
 	) => Effect.Effect<void, QueueSendError>
 }
 
@@ -40,6 +40,11 @@ export class VcsSyncQueueProducer extends Context.Service<VcsSyncQueueProducer, 
 /** Bulk VCS refreshes (branch and commit backfills, dependency scans), kept off the webhook queue. */
 export class VcsBackfillQueueProducer extends Context.Service<VcsBackfillQueueProducer, QueueProducer>()(
 	"@maple/backend/platform/VcsBackfillQueueProducer",
+) {}
+
+/** Repository secret and misconfiguration scans: minutes each, so one per consumer invocation. */
+export class RepoScanQueueProducer extends Context.Service<RepoScanQueueProducer, QueueProducer>()(
+	"@maple/backend/platform/RepoScanQueueProducer",
 ) {}
 
 /** PlanetScale webhook deliveries, decoupled from the receiving request. */

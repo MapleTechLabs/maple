@@ -11,7 +11,12 @@ import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Effect, Schema, String as Str } from "effect"
 import { Investigations } from "@maple/db/tables"
-import { InvestigationFreeformSubject, InvestigationId, OrgId } from "@maple/domain/http"
+import {
+	InvestigationFreeformSubject,
+	InvestigationId,
+	OrgId,
+	type InvestigationStatus,
+} from "@maple/domain/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
@@ -39,7 +44,11 @@ const ORG = asOrgId("org_investigation_stale_test")
 const NOW = Date.UTC(2026, 8, 20, 12, 0)
 const startedAgo = (ms: number) => NOW - ms
 
-const row = (input: { status?: string; startedMsAgo?: number; heartbeatMsAgo?: number | null }) => ({
+const row = (input: {
+	status?: InvestigationStatus
+	startedMsAgo?: number
+	heartbeatMsAgo?: number | null
+}) => ({
 	status: input.status ?? "investigating",
 	startedAt: startedAgo(input.startedMsAgo ?? STALE_MS + 60_000),
 	progressJson:

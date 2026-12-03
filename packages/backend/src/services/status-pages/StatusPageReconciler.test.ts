@@ -725,7 +725,7 @@ describe("status transitions", () => {
 								),
 							),
 				})
-				const logs: Array<readonly [unknown, unknown]> = []
+				const logs: Array<readonly [unknown, Readonly<Record<string, unknown>>]> = []
 				const recorder = Logger.make(({ fiber, message }) => {
 					logs.push([message, fiber.getRef(References.CurrentLogAnnotations)])
 				})
@@ -748,7 +748,7 @@ describe("status transitions", () => {
 				assert.deepStrictEqual(
 					Arr.map(logs, ([message, annotations]) => [
 						message,
-						Object.assign({}, annotations)["maple.status_page.entry_id"],
+						annotations["maple.status_page.entry_id"],
 					]),
 					[[["Status page overlay import lost every status race"], entryId]],
 				)

@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": "acme",
+	"chosen": null,
+	"live": "healthy",
+	"hint": {
+		"connect": "Authorized. Next, choose data.",
+		"choose": "Save the selection to continue.",
+		"live": "Live. Maple collects branch metrics on its own."
+	}
+}

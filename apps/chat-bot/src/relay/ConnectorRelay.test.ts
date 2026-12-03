@@ -32,19 +32,21 @@ const heavy = (stand?: {
 	readonly settle?: SettleOutcome
 }) => {
 	const settled: Array<unknown> = []
-	const load = async (): Promise<ConnectorRelayRuntime> => {
-		const actual = await import("./run.ts")
-		return {
+	const load: Effect.Effect<ConnectorRelayRuntime> = Effect.map(
+		Effect.promise(() => import("./run.ts")),
+		(actual): ConnectorRelayRuntime => ({
 			runInboundEvent: (host, inbound) =>
-				stand?.event === undefined ? actual.runInboundEvent(host, inbound) : stand.event(host),
+				stand?.event === undefined
+					? actual.runInboundEvent(host, inbound)
+					: Effect.promise(() => stand.event?.(host) ?? Promise.resolve()),
 			settleInboundTurn: (host, stored) => {
 				settled.push(stored)
 				return stand?.settle === undefined
 					? actual.settleInboundTurn(host, stored)
-					: Promise.resolve(stand.settle)
+					: Effect.succeed(stand.settle)
 			},
-		}
-	}
+		}),
+	)
 	return { settled, load }
 }
 
@@ -129,7 +131,7 @@ const objectState = () => {
 }
 
 /** A relay over `state`, with the heavy half `load` stands in for. */
-const relayOn = (state: ReturnType<typeof objectState>, load?: () => Promise<ConnectorRelayRuntime>) =>
+const relayOn = (state: ReturnType<typeof objectState>, load?: Effect.Effect<ConnectorRelayRuntime>) =>
 	new ConnectorRelay(state, {}, state.ledger, load)
 
 /**

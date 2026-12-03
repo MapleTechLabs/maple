@@ -1,0 +1,206 @@
+// @effect-diagnostics experimentalApiUsage:off
+import { UiSchema, type View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { Locator } from "@effect/ui/testing"
+import { Effect, Option, type Scope } from "effect"
+import { describe, expect, it } from "vitest"
+import * as Chart from "../../charts/chart"
+import { ChartTooltip } from "../../charts/chart-spec"
+import { histogramSampleData, pieSampleData } from "../../charts/series/sample-data"
+import { seriesDefinitionsOf } from "../../charts/timeseries"
+import { MeasureChartContainer, MirrorTooltipBody, MountChart } from "./ChartMounts"
+import { HistogramChart } from "./HistogramChart"
+import { PieChart } from "./PieChart"
+import { TimeseriesLegend } from "./TimeseriesLegend"
+
+// Legend toggles and tooltips (Effect UI), with a page that keeps the chart Model and folds the
+// chart's messages with `update`, as a page does. The chart Mount's reports are `mounted` results.
+
+/** Runs a scene in its own scope; its steps throw on a failed check, so a resolved run is a passed one. */
+const expectSteps = <E>(steps: Effect.Effect<void, E, Scope.Scope>) =>
+	expect(Effect.runPromise(Effect.scoped(steps))).resolves.toBeUndefined()
+
+const { role } = HtmlLocator
+
+const PageMessage = UiSchema.TaggedEnum({ GotChart: { message: Chart.Message } })
+const onMessage = (message: Chart.Message) => PageMessage.GotChart({ message })
+type PageMessage = typeof PageMessage.Type
+const page = (
+	name: string,
+	view: (h: Html.H<PageMessage>, model: Chart.Model) => View.Content<PageMessage>,
+) =>
+	Html.component({ name, model: Chart.Model, message: PageMessage }).make({
+		init: () => Chart.init(),
+		update: { GotChart: ($, { message }) => Chart.update($.model, message) },
+		view,
+	})
+
+const plotBox = Locator.attr("data-chart-plot-box")
+const holder = Locator.attr("data-chart-tooltip-holder")
+
+/** The pie the lab draws: the stats table beside the plot once the card is measured wide. */
+const PiePage = page("PiePage", (h, model) =>
+	h.div.children(
+		PieChart(h, {
+			model,
+			onMessage,
+			chartId: "pie",
+			data: pieSampleData,
+			theme: { "--background": "#ffffff" },
+			legend: "right",
+		}),
+	),
+)
+
+const pieMount = MountChart({
+	chartId: "pie",
+	ariaLabel: "Share by category",
+	renderer: "canvas",
+	reportPlot: false,
+})
+const legendRow = (name: string) => role("button", { name: new RegExp(`^${name}`) })
+
+describe("pie legend and tooltip", () => {
+	it("a measured card puts the stats table beside the plot; hover grows a slice, a click pins it until clicked again", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(PiePage, {})
+				s.expectMount(MeasureChartContainer())
+					.expectMount(pieMount)
+					.expectMount(MirrorTooltipBody())
+					.mounted(
+						MeasureChartContainer,
+						Chart.Message.ResizedChartContainer({ width: 670, height: 0 }),
+					)
+					.expectMount(pieMount)
+					.expectMount(MirrorTooltipBody())
+					.expect(Locator.attr("data-chart-legend-row"))
+					.toExist()
+					.expect(legendRow("api-gateway"))
+					.toHaveAttribute("aria-pressed", "false")
+					.fire(legendRow("api-gateway"), "pointerenter")
+					.expect(plotBox)
+					.toHaveAttribute("data-chart-spec", /"activeName":"api-gateway","highlighted":null/)
+					.click(legendRow("api-gateway"))
+					.expect(legendRow("api-gateway"))
+					.toHaveAttribute("aria-pressed", "true")
+					.fire(Locator.attr("aria-label", "Share by category"), "pointerleave")
+					.expect(plotBox)
+					.toHaveAttribute("data-chart-spec", /"activeName":null,"highlighted":"api-gateway"/)
+					.click(legendRow("api-gateway"))
+					.expect(plotBox)
+					.toHaveAttribute("data-chart-spec", /"activeName":null,"highlighted":null/)
+			}),
+		))
+
+	it("the chart's tooltip report draws the slice body in the holder, and its end clears it", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(PiePage, {})
+				s.expectMount(MeasureChartContainer())
+					.expectMount(pieMount)
+					.expectMount(MirrorTooltipBody())
+					.mounted(
+						MountChart,
+						Chart.Message.ChangedChartTooltip({
+							maybeTooltip: Option.some(
+								ChartTooltip.PieSlice({
+									name: "api-gateway",
+									value: 4820,
+									fraction: 0.43,
+									color: "#0a7",
+									collapsedCount: 2,
+								}),
+							),
+						}),
+					)
+					.expect(holder)
+					.toHaveText("api-gateway(2 categories)4.8K·43%")
+					.mounted(MountChart, Chart.Message.ChangedChartTooltip({ maybeTooltip: Option.none() }))
+					.expect(holder)
+					.toHaveText("")
+			}),
+		))
+})
+
+const HistogramPage = page("HistogramPage", (h, model) =>
+	HistogramChart(h, { model, onMessage, chartId: "hist", data: histogramSampleData, theme: {} }),
+)
+
+describe("histogram tooltip", () => {
+	it("a hovered bin's count, under its name", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(HistogramPage, {})
+				s.expectMount(
+					MountChart({
+						chartId: "hist",
+						ariaLabel: "Value distribution",
+						renderer: "canvas",
+						reportPlot: false,
+					}),
+				)
+					.expectMount(MirrorTooltipBody())
+					.mounted(
+						MountChart,
+						Chart.Message.ChangedChartTooltip({
+							maybeTooltip: Option.some(
+								ChartTooltip.CategoricalBin({ name: "150-200", value: 1320 }),
+							),
+						}),
+					)
+					.expect(holder)
+					.toHaveText("150-200Count1.3K")
+			}),
+		))
+})
+
+const data = [
+	{ bucket: "2024-01-01T00:00:00Z", api: 10, web: 2 },
+	{ bucket: "2024-01-01T01:00:00Z", api: 14, web: 3 },
+]
+const LegendPage = page("LegendPage", (h, model) =>
+	h.div.children(
+		TimeseriesLegend(
+			h,
+			model,
+			{
+				series: [
+					{ key: "s1", label: "api", color: "#0a7" },
+					{ key: "s2", label: "web", color: "#a70" },
+				],
+				data,
+				definitions: seriesDefinitionsOf(data).definitions,
+				unit: undefined,
+				rateBasis: "per_bucket",
+				nowMs: Date.UTC(2025, 0, 1),
+				legend: "visible",
+				seriesStats: false,
+			},
+			onMessage,
+		),
+	),
+)
+
+const entry = (name: string) => role("button", { name })
+
+describe("timeseries legend toggles", () => {
+	it("a click hides a series and a second shows it; the last shown series cannot be hidden", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(LegendPage, {})
+				s.expect(entry("web"))
+					.toHaveAttribute("class", /^(?!.*opacity-40)/)
+					.click(entry("web"))
+					.expect(entry("web"))
+					.toHaveAttribute("class", /opacity-40/)
+					.click(entry("api"))
+					.expect(entry("api"))
+					.toHaveAttribute("class", /^(?!.*opacity-40)/)
+					.click(entry("web"))
+					.expect(entry("web"))
+					.toHaveAttribute("class", /^(?!.*opacity-40)/)
+			}),
+		))
+})

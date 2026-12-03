@@ -188,7 +188,6 @@
 				"apps/landing/**",
 				"packages/browser/**",
 				"packages/browser-session/**",
-				"packages/clickhouse-cli/**",
 				"packages/otel-collector-maple-exporter/**",
 				"packages/sdk-core/**",
 				"lib/ai-model-catalog/**",
@@ -221,7 +220,8 @@
 				"packages/effect-sdk/**",
 				"apps/cli/**",
 				"apps/web/src/crash/**",
-				"apps/web/src/page/service-map/three/**"
+				"apps/web/src/page/service-map/three/**",
+				"apps/web/src/native/model/service-map/three/**"
 			],
 			"rules": {
 				"effecttsgo/crypto-random-uuid": "off",
@@ -289,23 +289,25 @@
 				"typescript/no-unsafe-return": "off"
 			}
 		},
-		// Untyped JavaScript, and ops scripts, benches, tools and e2e harnesses that no tsconfig
-		// includes: their imports do not resolve for the type-aware lint, so every value is `any`.
-		// Two files import `.astro` components and one imports the `atmn` CLI, neither loadable here.
+		// Untyped JavaScript; the two TypeScript files no tsconfig includes (autumn.config.ts imports
+		// the uninstalled `atmn` CLI, the startup bench builds HttpApi groups dynamically); and dev
+		// harnesses that still read JSON reports, fixtures or eval results without decoding them.
 		{
 			"files": [
 				"**/*.js",
 				"**/*.mjs",
 				"**/*.cjs",
-				"scripts/**",
-				"**/scripts/**",
-				"apps/landing/tools/**",
-				"apps/cli/bench/**",
-				"apps/web/e2e/**",
-				"packages/browser/e2e/**",
 				"apps/api/autumn.config.ts",
-				"apps/landing/src/lib/customer-logos.ts",
-				"apps/landing/src/pages/docs/search-index.json.ts"
+				"apps/api/scripts/bench-startup-cpu.ts",
+				"apps/api/scripts/cold-path/workerd-probe.ts",
+				"apps/ai/scripts/eval-compare.ts",
+				"apps/ai/scripts/eval-runtime-check.ts",
+				"apps/ai/scripts/generate-mcp-tool-descriptors.ts",
+				"apps/ai/scripts/pr-review-eval.ts",
+				"lib/ai-model-catalog/scripts/generate-openrouter-catalog.ts",
+				"packages/browser/e2e/harness.ts",
+				"packages/browser/e2e/fixture/app.ts",
+				"scripts/generate-ios-openapi.ts"
 			],
 			"rules": {
 				"typescript/no-unsafe-argument": "off",

@@ -1,6 +1,6 @@
 {
 	"name": "@maple-dev/oxlint-config",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Strict oxlint presets for Effect + TypeScript codebases: @effect/tsgo at error, type-aware TS bug rules, anti-slop and test-slop plugins.",
 	"license": "MIT",
 	"files": [
@@ -21,7 +21,8 @@
 		"build": "node scripts/build-anti-slop.mjs",
 		"prepack": "node scripts/build-anti-slop.mjs",
 		"sync:effect": "node scripts/sync-effect-preset.mjs",
-		"smoke": "node scripts/smoke.mjs"
+		"smoke": "node scripts/smoke.mjs",
+		"typecheck": "tsrs --noEmit"
 	},
 	"devDependencies": {
 		"@oxlint/plugins": "1.95.0"

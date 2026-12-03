@@ -113,7 +113,9 @@ describe("StripeClient request construction", () => {
 	})
 
 	it("listSubscriptions GETs every subscription of the customer, cancelled ones included", async () => {
-		const { captured } = await withFetch({ data: [] }, (stripe) => stripe.listSubscriptions(CUS))
+		const { captured } = await withFetch({ body: JSON.stringify({ data: [] }) }, (stripe) =>
+			stripe.listSubscriptions(CUS),
+		)
 		assert.strictEqual(captured?.method, "GET")
 		const url = new URL(captured?.url ?? "")
 		assert.strictEqual(`${url.origin}${url.pathname}`, `${API_URL}/v1/subscriptions`)
@@ -126,7 +128,9 @@ describe("StripeClient request construction", () => {
 	})
 
 	it("listCharges GETs the customer's latest charges", async () => {
-		const { captured } = await withFetch({ data: [] }, (stripe) => stripe.listCharges(CUS))
+		const { captured } = await withFetch({ body: JSON.stringify({ data: [] }) }, (stripe) =>
+			stripe.listCharges(CUS),
+		)
 		assert.strictEqual(captured?.method, "GET")
 		const url = new URL(captured?.url ?? "")
 		assert.strictEqual(`${url.origin}${url.pathname}`, `${API_URL}/v1/charges`)

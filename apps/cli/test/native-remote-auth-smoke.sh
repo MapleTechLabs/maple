@@ -169,7 +169,7 @@ expect_status 200 -X POST "$BASE/local/query" "${HOST_HEADERS[@]}" -b "$ROOT/coo
 expect_status 403 -X POST "$BASE/local/query" -H "Host: maple.smoke.test" -H "Origin: http://evil.example" \
 	-b "$ROOT/cookies" -H 'content-type: application/json' --data "$(query_body "$COUNT_SQL")"
 expect_status 200 "$BASE/" -H "Host: maple.smoke.test" -b "$ROOT/cookies"
-grep -q '<div id="app">' "$ROOT/body" || fail "signed-in / did not serve the dashboard"
+grep -q '<div id="root">' "$ROOT/body" || fail "signed-in / did not serve the dashboard"
 pass "sign-in sets a session that reads data on a platform hostname; other origins stay refused"
 
 # --- The CLI signs its own requests with MAPLE_LOCAL_ACCESS_TOKEN.

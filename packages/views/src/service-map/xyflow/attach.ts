@@ -1,8 +1,6 @@
 import * as XYSystem from "@xyflow/system"
-import { Effect, Option, Queue, Schema, Stream, Array as Arr, String as Str } from "effect"
-import { Mount } from "foldkit"
+import { Option, Schema, Array as Arr, String as Str } from "effect"
 import { Message } from "./canvas"
-import { type DroppedConnection, droppedConnection, FLOW_ID, nodeLookupOf } from "./connect"
 import type { HandleBounds, MeasuredNode, Viewport, XY } from "./geometry"
 
 /** The renderer carries the Model's camera here so d3-zoom can be synced before a gesture. */
@@ -42,7 +40,7 @@ export const readViewport = (renderer: Element): Viewport | undefined => {
 }
 
 /** What the Mount reports; the zoom buttons are view events. */
-type MountMessage = Extract<
+export type MountMessage = Extract<
 	Message,
 	{
 		readonly _tag:
@@ -52,9 +50,6 @@ type MountMessage = Extract<
 			| "DraggedNode"
 			| "EndedNodeDrag"
 			| "EndedViewportMove"
-			| "MovedConnection"
-			| "EndedConnection"
-			| "ConnectedNodes"
 	}
 >
 
@@ -74,16 +69,16 @@ const measureNode = (node: HTMLElement, zoom: number): MeasuredNode | undefined 
 			const position = handle.getAttribute("data-handlepos")
 			if (!isSide(position)) return []
 			const rect = handle.getBoundingClientRect()
-			const handleId = handle.getAttribute("data-handleid")
-			const bounds: HandleBounds = {
-				type: handle.classList.contains("source") ? "source" : "target",
-				position,
-				x: (rect.left - nodeRect.left) / zoom,
-				y: (rect.top - nodeRect.top) / zoom,
-				width: handle.offsetWidth,
-				height: handle.offsetHeight,
-			}
-			return [handleId === null || handleId === "" ? bounds : { ...bounds, id: handleId }]
+			return [
+				{
+					type: handle.classList.contains("source") ? "source" : "target",
+					position,
+					x: (rect.left - nodeRect.left) / zoom,
+					y: (rect.top - nodeRect.top) / zoom,
+					width: handle.offsetWidth,
+					height: handle.offsetHeight,
+				},
+			]
 		},
 	)
 	return { id, width: node.offsetWidth, height: node.offsetHeight, handles }
@@ -96,10 +91,7 @@ const sameMeasurement = (a: MeasuredNode | undefined, b: MeasuredNode): boolean 
 	a.handles.length === b.handles.length &&
 	Arr.every(
 		a.handles,
-		(handle, index) =>
-			handle.x === b.handles[index]?.x &&
-			handle.y === b.handles[index]?.y &&
-			handle.id === b.handles[index]?.id,
+		(handle, index) => handle.x === b.handles[index]?.x && handle.y === b.handles[index]?.y,
 	)
 
 /** Measures nodes as they appear or resize, batching each observer callback into one Message. */
@@ -385,98 +377,6 @@ const attachNodeDrag = (renderer: HTMLElement, emit: (message: MountMessage) => 
 	}
 }
 
-/**
- * `<Handle isConnectable>`: a drag from a `.connectable.source` handle runs `XYHandle` over the
- * nodes as measured now, reports the line while it moves, and on release connects to the handle
- * it snapped to or to the node under the pointer. The parent decides whether the edge is allowed.
- */
-const attachConnect = (
-	system: typeof XYSystem,
-	renderer: HTMLElement,
-	emit: (message: MountMessage) => void,
-) => {
-	// Mouse and touch both start a connection: XYHandle follows either to the drop.
-	const onDown = (event: MouseEvent | TouchEvent) => {
-		if (("button" in event && event.button !== 0) || !(event.target instanceof Element)) return
-		const handle = event.target.closest<HTMLElement>(".react-flow__handle.connectable.source")
-		const nodeId = handle?.getAttribute("data-nodeid")
-		if (handle === null || handle === undefined || nodeId === null || nodeId === undefined) return
-		if (!(renderer instanceof HTMLDivElement)) return
-		event.stopPropagation()
-		const viewportNow = () => readViewport(renderer) ?? { x: 0, y: 0, zoom: 1 }
-		const zoom = viewportNow().zoom
-		const nodes = Arr.flatMap(
-			Array.from(renderer.querySelectorAll<HTMLElement>(".react-flow__node")),
-			(node) => {
-				const measured = measureNode(node, zoom)
-				return measured === undefined ? [] : [{ position: nodeOrigin(node), measured }]
-			},
-		)
-		const lookup = nodeLookupOf(nodes)
-		const handleId = handle.getAttribute("data-handleid")
-		const from = { source: nodeId, sourceHandle: handleId === "" ? null : handleId }
-		const fromHandle = Option.getOrNull(
-			Arr.findFirst(
-				lookup.get(nodeId)?.internals.handleBounds?.source ?? [],
-				(bounds) => (bounds.id ?? null) === from.sourceHandle,
-			),
-		)
-		const snapped = { value: Option.none<DroppedConnection>() }
-		system.XYHandle.onPointerDown(event, {
-			autoPanOnConnect: false,
-			connectionMode: system.ConnectionMode.Strict,
-			connectionRadius: 24,
-			domNode: renderer,
-			handleId: from.sourceHandle,
-			nodeId,
-			isTarget: false,
-			nodeLookup: lookup,
-			lib: "react",
-			flowId: FLOW_ID,
-			panBy: () => Promise.resolve(false),
-			getTransform: () => {
-				const viewport = viewportNow()
-				return [viewport.x, viewport.y, viewport.zoom]
-			},
-			getFromHandle: () => fromHandle,
-			handleDomNode: handle,
-			updateConnection: (state) => {
-				if (!state.inProgress) return
-				emit(
-					Message.MovedConnection({
-						connection: {
-							...from,
-							from: { x: state.from.x, y: state.from.y },
-							// XYHandle hands both ends in flow space already.
-							to: { x: state.to.x, y: state.to.y },
-						},
-					}),
-				)
-			},
-			cancelConnection: () => emit(Message.EndedConnection()),
-			onConnect: (connection) => {
-				snapped.value = Option.some(connection)
-			},
-			onConnectEnd: (endEvent) => {
-				const point = "changedTouches" in endEvent ? endEvent.changedTouches[0] : endEvent
-				const below =
-					point === undefined ? null : document.elementFromPoint(point.clientX, point.clientY)
-				const target = below?.closest(".react-flow__node")?.getAttribute("data-id") ?? null
-				const dropped = droppedConnection(from, Option.getOrNull(snapped.value), target)
-				if (dropped !== null) emit(Message.ConnectedNodes(dropped))
-				// Every release clears the drawn line, whether it connected or not.
-				emit(Message.EndedConnection())
-			},
-		})
-	}
-	renderer.addEventListener("mousedown", onDown, { capture: true })
-	renderer.addEventListener("touchstart", onDown, { capture: true, passive: true })
-	return () => {
-		renderer.removeEventListener("mousedown", onDown, { capture: true })
-		renderer.removeEventListener("touchstart", onDown, { capture: true })
-	}
-}
-
 /** Pane size from the renderer, which fills the `.react-flow` wrapper. */
 const observePane = (renderer: HTMLElement, emit: (message: MountMessage) => void) => {
 	const report = () =>
@@ -495,41 +395,23 @@ const observePane = (renderer: HTMLElement, emit: (message: MountMessage) => voi
 	return () => observer.disconnect()
 }
 
+/** What the canvas's imperative half reports: the camera, the pane, measurements and drags. */
+export type FlowCanvasReport = MountMessage
+
 /**
- * The imperative half of `<ReactFlow>` on `.react-flow__renderer`: d3-zoom gestures, pane size and
- * node measurement. Everything it learns returns as canvas Messages; the view renders the camera.
+ * Attaches d3-zoom gestures, pane size and node measurement to `.react-flow__renderer`, reporting
+ * through `emit`; the returned function detaches them. Shared by the Foldkit and Effect UI mounts.
  */
-export const AttachFlowCanvas = Mount.defineStream("AttachFlowCanvas", {
-	args: { minZoom: Schema.Number, maxZoom: Schema.Number, gestures: FlowGestures },
-	messages: [
-		Message.ChangedViewport,
-		Message.ResizedPane,
-		Message.MeasuredNodes,
-		Message.DraggedNode,
-		Message.EndedNodeDrag,
-		Message.EndedViewportMove,
-		Message.MovedConnection,
-		Message.EndedConnection,
-		Message.ConnectedNodes,
-	],
-	execute: ({ element, minZoom, maxZoom, gestures }) =>
-		Stream.callback<MountMessage>((queue) =>
-			Effect.acquireRelease(
-				Effect.succeed(XYSystem).pipe(
-					Effect.map((system) => {
-						if (!(element instanceof HTMLElement)) return () => {}
-						const emit = (message: MountMessage) => Queue.offerUnsafe(queue, message)
-						const releases = [
-							observePane(element, emit),
-							observeNodes(element, emit),
-							attachPanZoom(system, element, { minZoom, maxZoom, gestures }, emit),
-							attachNodeDrag(element, emit),
-							attachConnect(system, element, emit),
-						]
-						return () => Arr.forEach(releases, (release) => release())
-					}),
-				),
-				(release) => Effect.sync(release),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
-})
+export const attachFlowCanvas = (
+	element: HTMLElement,
+	limits: FlowLimits,
+	emit: (message: MountMessage) => void,
+): (() => void) => {
+	const releases = [
+		observePane(element, emit),
+		observeNodes(element, emit),
+		attachPanZoom(XYSystem, element, limits, emit),
+		attachNodeDrag(element, emit),
+	]
+	return () => Arr.forEach(releases, (release) => release())
+}

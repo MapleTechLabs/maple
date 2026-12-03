@@ -6,7 +6,7 @@ import type {
 } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr } from "effect"
-import type { EvaluatorDetail } from "../page/agent-sessions/evaluator/model"
+import type { EvaluatorDetail } from "../native/queries/agent-evals"
 
 // The Evals lab's fixture: a week of scores from four evaluators, one of them failing a third of
 // the time, and the scores one agent session carries.
@@ -152,7 +152,7 @@ const FAITHFULNESS_SCORES: ReadonlyArray<AiEvaluationScore> = [
 ]
 
 export const FAITHFULNESS_DETAIL: EvaluatorDetail = {
-	summary: EVALUATORS[1],
+	...(EVALUATORS[1] !== undefined && { summary: EVALUATORS[1] }),
 	series: FAITHFULNESS_SERIES,
 	breakdown: FAITHFULNESS_BREAKDOWN,
 	scores: FAITHFULNESS_SCORES,

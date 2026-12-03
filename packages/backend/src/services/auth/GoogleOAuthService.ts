@@ -155,10 +155,20 @@ export class GoogleOAuthService extends Context.Service<GoogleOAuthService, Goog
 				database,
 				env,
 				// Another Google account sees other properties: the old picks would only fail to import.
-				onUpsert: (db, orgId, _currentTime, change) =>
+				// The same account's picks start over: their errors and backoff belong to the old grant.
+				onUpsert: (db, orgId, currentTime, change) =>
 					change.previousExternalUserId === null ||
 					change.previousExternalUserId === change.externalUserId
-						? Effect.void
+						? db.run(
+								PG.update(SearchConsoleSites)
+									.set({
+										lastError: null,
+										nextAttemptAt: null,
+										consecutiveFailures: 0,
+										updatedAt: currentTime,
+									})
+									.where(($) => [$.orgId.eq(orgId)]),
+							)
 						: db.run(PG.deleteFrom(SearchConsoleSites).where(($) => [$.orgId.eq(orgId)])),
 			})
 

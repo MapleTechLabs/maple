@@ -84,10 +84,25 @@ const recordingProductEvents = () => {
 	return { tracked, layer }
 }
 
+/** The audited fields these tests read, as plain data: `record` is generic over the action. */
+type RecordedAudit = Pick<AuditLogRecordInput, "orgId" | "actor" | "source" | "action" | "affectedUserId">
+
 const recordingAudit = () => {
-	const recorded: Array<AuditLogRecordInput> = []
+	const recorded: Array<RecordedAudit> = []
 	const layer = Layer.succeed(AuditLogService, {
-		record: (input) => Effect.sync(() => void recorded.push(input)),
+		record: (input) =>
+			Effect.sync(
+				() =>
+					void recorded.push({
+						orgId: input.orgId,
+						actor: input.actor,
+						source: input.source,
+						action: input.action,
+						...(input.affectedUserId === undefined
+							? undefined
+							: { affectedUserId: input.affectedUserId }),
+					}),
+			),
 		list: () => Effect.succeed([]),
 	})
 	return { recorded, layer }
@@ -110,7 +125,7 @@ const EMPTY_SUMMARY: MembershipRevocationSummary = {
 /** Records the sweeps the route asks for, and can be made to fail on demand. */
 const recordingRevocation = (fail = false) => {
 	const calls: Array<string> = []
-	const run = (label: string) =>
+	const run = (label: string): Effect.Effect<MembershipRevocationSummary, MembershipRevocationError> =>
 		fail
 			? Effect.fail(new MembershipRevocationError({ message: "boom" }))
 			: Effect.sync(() => {
@@ -201,8 +216,8 @@ const recordingAdConversions = () => {
 	return { calls, layer }
 }
 
-const makeRouterLayer = (
-	router: typeof ClerkWebhookRoute | typeof AutumnWebhookRouter,
+const makeRouterLayer = <ROut, E, RIn>(
+	router: Layer.Layer<ROut, E, RIn>,
 	config: Record<string, string>,
 	productEvents: Layer.Layer<ProductEventsService>,
 	revocation: Layer.Layer<MembershipRevocationService> = recordingRevocation().layer,
@@ -242,12 +257,16 @@ const post = (
 	body: BodyInit,
 	headers: Record<string, string>,
 ) =>
-	Effect.promise(() =>
-		handler(
-			new Request(`http://api.localhost${path}`, { method: "POST", body, headers, duplex: "half" }),
-			Context.empty(),
-		),
-	)
+	Effect.promise(() => {
+		// Node needs `duplex` to send a stream body; the Workers `RequestInit` type does not declare it.
+		const init: RequestInit & { readonly duplex: "half" } = {
+			method: "POST",
+			body,
+			headers,
+			duplex: "half",
+		}
+		return handler(new Request(`http://api.localhost${path}`, init), Context.empty())
+	})
 
 /** A body that fails as soon as anything pulls it. */
 const unreadableBody = () =>
@@ -389,7 +408,8 @@ describe("ClerkWebhookRouter", () => {
 				// The new member's cached membership list must not hide the org they just joined.
 				assert.deepStrictEqual(revocation.calls, ["invalidate:user_2abc"])
 				assert.strictEqual(audit.recorded.length, 1)
-				const entry = audit.recorded[0]
+				const [entry] = audit.recorded
+				assert.isDefined(entry)
 				assert.strictEqual(entry.action, "member.added")
 				assert.strictEqual(entry.affectedUserId, "user_2abc")
 				assert.strictEqual(entry.orgId, "org_42")
@@ -1179,7 +1199,7 @@ describe("AutumnWebhookRouter", () => {
 					}),
 					[
 						{
-							orgId: "org_42",
+							orgId: Schema.decodeSync(OrgId)("org_42"),
 							planId: "startup",
 							phase: "scheduled",
 							startedAt: 1_759_248_000_000,

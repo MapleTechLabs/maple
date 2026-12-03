@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { contributionLevel } from "./contribution-calendar"
+import { contributionLevel } from "./contribution-calendar.helpers"
 
 describe("contributionLevel", () => {
 	test("any activity is at least the first level, the busiest day the last", () => {

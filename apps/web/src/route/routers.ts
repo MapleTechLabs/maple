@@ -7,8 +7,8 @@ import {
 } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { pipe, Schema, Record as Rec } from "effect"
-import { Route } from "foldkit"
-import { query, schemaSegment, slash } from "foldkit/route"
+import * as Route from "./parser"
+import { query, schemaSegment, slash } from "./parser"
 import { AppRoute } from "./app-route"
 import * as Search from "./search"
 import {
@@ -39,7 +39,10 @@ const settingsUrl = mapBiparser(
 	({ segment, search: { tab, ...rest } }): { readonly search: typeof Search.SettingsSearch.Type } => ({
 		search: { ...rest, tab: segment, legacyTab: tab },
 	}),
-	({ search: { tab, legacyTab, ...rest } }) => ({ segment: tab, search: { ...rest, tab: legacyTab } }),
+	({ search: { tab, legacyTab, ...rest } }) => ({
+		...(tab !== undefined && { segment: tab }),
+		search: { ...rest, tab: legacyTab },
+	}),
 )
 
 /** One biparser per route tag: parses URLs and prints them back (`hrefOf`). */
@@ -245,6 +248,8 @@ const routers = {
 	),
 	SecurityExposure: pipe(path("security", "exposure"), Route.mapTo(AppRoute.SecurityExposure)),
 	SecurityRuntimes: pipe(path("security", "runtimes"), Route.mapTo(AppRoute.SecurityRuntimes)),
+	SecuritySecrets: pipe(path("security", "secrets"), Route.mapTo(AppRoute.SecuritySecrets)),
+	SecurityIac: pipe(path("security", "iac"), Route.mapTo(AppRoute.SecurityIac)),
 	SecurityDependencies: pipe(
 		path("security", "dependencies"),
 		search(Search.SecurityDependenciesSearch),
@@ -261,6 +266,17 @@ const routers = {
 		Route.mapTo(AppRoute.SecurityCloud),
 	),
 	SecurityDevices: pipe(path("security", "devices"), Route.mapTo(AppRoute.SecurityDevices)),
+	// All findings; before it, the code audit's findings, which `flaggedRouteRedirect` still sends on.
+	SecurityFindings: pipe(
+		path("security", "findings"),
+		search(Search.SecurityAllFindingsSearch),
+		Route.mapTo(AppRoute.SecurityFindings),
+	),
+	SecurityCompliance: pipe(
+		path("security", "compliance"),
+		search(Search.SecurityComplianceSearch),
+		Route.mapTo(AppRoute.SecurityCompliance),
+	),
 	SecurityAuditLog: pipe(
 		path("security", "audit-log"),
 		search(Search.SecurityAuditLogSearch),
@@ -284,11 +300,6 @@ const routers = {
 		Route.mapTo(AppRoute.SecurityFinding),
 	),
 	// The code audit's pages before they moved under `/security/code`; `routeRedirect` sends them on.
-	SecurityLegacyFindings: pipe(
-		path("security", "findings"),
-		search(Search.SecurityFindingsSearch),
-		Route.mapTo(AppRoute.SecurityLegacyFindings),
-	),
 	SecurityLegacyRuns: pipe(
 		path("security", "runs"),
 		search(Search.SecurityRunsSearch),
@@ -697,9 +708,8 @@ export const urlToAppRoute = Route.parseUrlWithFallback(
 	AppRoute.NotFound,
 )
 
+// Built once: list rows print an href each, and a spread of every router per call dominated their render.
+const printers = { ...routers, NotFound: ({ path }: { readonly path: string }) => path }
+
 /** The URL a route prints to; `urlToAppRoute` of it gives the route back. */
-export const hrefOf = (route: AppRoute): string =>
-	AppRoute.match<string>(route, {
-		...routers,
-		NotFound: ({ path }) => path,
-	})
+export const hrefOf = (route: AppRoute): string => AppRoute.match<string>(route, printers)

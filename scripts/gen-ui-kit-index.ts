@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 /**
- * Writes packages/views/src/ui/INDEX.md: every kit module (packages/views/src/ui and each app's page/kit)
- * with its exports and the first line of its doc comment, so an agent reads one file to find the
+ * Writes packages/views/src/ui/INDEX.md: every kit module (the Effect UI kit in packages/views/src/kit
+ * and each app's native/kit, the framework-free helpers in packages/views/src/ui and the apps' model
+ * and page kits) with its exports and the first line of its doc comment, so an agent reads one file to find the
  * component before it builds one. `--check` fails when the file is stale (CI).
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
@@ -9,7 +10,15 @@ import { join, relative } from "node:path"
 
 const root = join(import.meta.dir, "..")
 const indexFile = join(root, "packages/views/src/ui/INDEX.md")
-const KIT_ROOTS = ["packages/views/src/ui", "apps/web/src/page/kit", "apps/local-ui/src/page/kit"]
+const KIT_ROOTS = [
+	"packages/views/src/kit",
+	"apps/web/src/native/kit",
+	"apps/local-ui/src/native/kit",
+	"packages/views/src/ui",
+	"apps/web/src/page/kit",
+	"apps/web/src/native/model/kit",
+	"apps/local-ui/src/page/kit",
+]
 
 // TEA plumbing every stateful component exports; listed once as "stateful", not per name.
 const PLUMBING = new Set(["init", "update", "subscriptions"])
@@ -43,13 +52,17 @@ const firstSentence = (comment: string) => {
 // Modules with no header comment before their first export; `--check` fails on them.
 const missingHeaders: string[] = []
 
-const describe = (file: string, source: string) => {
+/** The preview notice and diagnostics pragma every Effect UI file opens with; not a description. */
+const BOILERPLATE = /^\/\/ (?:Effect UI is a public preview:.*|@effect-diagnostics .*)\n/gm
+
+const describe = (file: string, raw: string) => {
+	const source = raw.replace(BOILERPLATE, "")
 	const beforeExports = source.slice(0, Math.max(source.search(/^export /m), 0))
 	const header = beforeExports.match(/(?:^\/\*\*[\s\S]*?\*\/|(?:^\/\/.*\n)+)/m)?.[0]
 	if (header !== undefined) return firstSentence(header)
 	missingHeaders.push(file)
 	const docOnExport = source.match(
-		/(\/\*\*(?:(?!\*\/)[\s\S])*\*\/)\s*\nexport (?:const|function) [a-z]/,
+		/(\/\*\*(?:(?!\*\/)[\s\S])*\*\/)\s*\nexport (?:const|function) [A-Za-z]/,
 	)?.[1]
 	return docOnExport === undefined ? "" : firstSentence(docOnExport)
 }
@@ -59,8 +72,8 @@ for (const kitRoot of KIT_ROOTS) {
 	lines.push("", `## ${kitRoot}`, "")
 	for (const file of walk(join(root, kitRoot))) {
 		const source = readFileSync(file, "utf8")
-		const exports = [...source.matchAll(/^export (?:const|function) ([a-z][A-Za-z0-9]*)/gm)].map(
-			(m) => m[1],
+		const exports = [...source.matchAll(/^export (?:const|function) ([A-Za-z][A-Za-z0-9]*)/gm)].flatMap(
+			([, name]) => (name === undefined ? [] : [name]),
 		)
 		const stateful = exports.includes("update")
 		const names = exports.filter((name) => !PLUMBING.has(name))

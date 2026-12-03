@@ -1,0 +1,406 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// BOUNDARY: chart tiles render whatever their endpoint answered; rows are untyped query results.
+import { AreaChart } from "@maple/views/kit/charts/AreaChart"
+import { BarChart } from "@maple/views/kit/charts/BarChart"
+import { bucketBarSeries } from "@maple/views/charts/bar-chart"
+import { OTHER_LABEL } from "@maple/views/charts/series/bucket-series"
+import * as Chart from "@maple/views/charts/chart"
+import { type ChartRuntime, isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
+import { FunnelChart } from "@maple/views/kit/charts/FunnelChart"
+import { FunnelDropoffChart } from "@maple/views/kit/charts/FunnelDropoffChart"
+import { HbarChart } from "@maple/views/kit/charts/HbarChart"
+import { HeatmapChart } from "@maple/views/kit/charts/HeatmapChart"
+import { HistogramChart } from "@maple/views/kit/charts/HistogramChart"
+import { PathsChart } from "@maple/views/kit/charts/PathsChart"
+import { PieChart } from "@maple/views/kit/charts/PieChart"
+import { hoistedSeries, type RateBasis } from "@maple/views/charts/timeseries"
+import type { TimeseriesAxisSpec } from "@maple/views/charts/chart-spec"
+import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
+import { validateCssColor } from "@maple/ui/lib/sanitizers"
+import { type ChartSkeletonVariant } from "@maple/views/ui/chart-skeleton.helpers"
+import { type ChartCategory, chartCategoryOf } from "../../../model/dashboards/kit/chart-registry"
+import { chartRuntimeFailedState, widgetEmptyState, widgetFrame } from "./tile-shell"
+import type { TileContext, TileWidget } from "./tiles"
+import { frame } from "./tiles-frame"
+import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
+import { Array as Arr, Predicate, Record as Rec } from "effect"
+import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
+import type { Html } from "@effect/ui/html"
+import { chartFrameClass } from "@maple/views/kit/ChartFrame"
+import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
+
+// Each chart branch hands its chart only the settings it declares.
+// TODO(chart-axes): line/area/bar thresholds, log scale and soft bounds are not drawn yet.
+
+type Widget = TileWidget
+type Rows = ReadonlyArray<Record<string, unknown>>
+type Primitive = Readonly<Record<string, string | number | boolean>>
+
+export type ChartWidgetOptions = Readonly<{
+	defaultChartId: string
+	defaultLegend?: "visible" | "hidden" | "right" | undefined
+	className?: string | undefined
+}>
+
+const CHART_WIDGET: ChartWidgetOptions = { defaultChartId: "query-builder-line", defaultLegend: "hidden" }
+
+export const CHART_WIDGETS = {
+	chart: CHART_WIDGET,
+	pie: { defaultChartId: "query-builder-pie", defaultLegend: "right" },
+	histogram: { defaultChartId: "query-builder-histogram" },
+	heatmap: { defaultChartId: "query-builder-heatmap", className: "h-full w-full" },
+	funnel: { defaultChartId: "query-builder-funnel" },
+	paths: { defaultChartId: "query-builder-paths", className: "h-full w-full" },
+	hbar: { defaultChartId: "query-builder-hbar" },
+} satisfies Readonly<Record<string, ChartWidgetOptions>>
+
+/** Converted rows by source rows, so a chart re-rendered over the same answer gets the same array. */
+const primitiveCache = new WeakMap<Rows, ReadonlyArray<Primitive>>()
+
+const primitiveRows = (rows: Rows): ReadonlyArray<Primitive> => {
+	const cached = primitiveCache.get(rows)
+	if (cached !== undefined) return cached
+	const converted = toPrimitiveRows(rows)
+	primitiveCache.set(rows, converted)
+	return converted
+}
+
+const toPrimitiveRows = (rows: Rows): ReadonlyArray<Primitive> =>
+	Arr.map(rows, (row) =>
+		Rec.fromEntries(
+			Arr.flatMap(
+				Rec.toEntries(row),
+				([key, value]): ReadonlyArray<readonly [string, string | number | boolean]> =>
+					typeof value === "string" || typeof value === "boolean"
+						? [[key, value] as const]
+						: // A null or NaN reading is plotted as 0, the key kept in place.
+							typeof value === "number" || value === null
+							? [
+									[
+										key,
+										typeof value === "number" && Number.isFinite(value) ? value : 0,
+									] as const,
+								]
+							: [],
+			),
+		),
+	)
+
+/**
+ * The funnel's bars are ordered steps of one population, not categories: it reads the product-event
+ * funnel route. A share strips the endpoint, so there any route-fed funnel counts.
+ */
+const isStepFunnel = (dataSource: unknown): boolean => {
+	const endpoint = dataSourceEndpoint(dataSource)
+	return endpoint === null
+		? Predicate.hasProperty(dataSource, "kind") && dataSource.kind === "route"
+		: endpoint === PRODUCT_EVENTS_FUNNEL_ENDPOINT
+}
+
+/** PromQL answers rates per second already; every other source's rates are counts per bucket. */
+export const rateBasisOf = (dataSource: unknown): RateBasis =>
+	Predicate.hasProperty(dataSource, "kind") && dataSource.kind === "promql" ? "per_second" : "per_bucket"
+
+const skeletonOf = (category: ChartCategory, widget: Widget): ChartSkeletonVariant =>
+	category === "funnel" && widget.display.funnel?.variant === "dropoff" ? "funnel-dropoff" : category
+
+/** Charts drawn on the canvas need the theme and the chart runtime; the DOM ones do not. */
+const isCanvas = (category: ChartCategory) =>
+	category === "line" ||
+	category === "area" ||
+	category === "bar" ||
+	category === "pie" ||
+	category === "histogram" ||
+	category === "heatmap"
+
+type Render = Readonly<{
+	category: ChartCategory
+	data: Rows
+	className: string
+	legend: "visible" | "hidden" | "right" | undefined
+}>
+
+/** A validated colour resolved to a literal, else `--destructive`. */
+const thresholdColor = (theme: ThemeColors, color: string | undefined): string => {
+	const fallback = resolveColor(theme, "--destructive")
+	const validated = validateCssColor(color)
+	if (validated === null || validated === undefined) return fallback
+	const resolved = resolveColor(theme, validated, fallback)
+	return /var\(|currentcolor/i.test(resolved) ? fallback : resolved
+}
+
+/** The cartesian block every line, area and bar chart reads. */
+const axisSpecOf = (widget: Widget, theme: ThemeColors): TimeseriesAxisSpec => ({
+	thresholds: Arr.map(widget.display.thresholds ?? [], (threshold) => ({
+		value: threshold.value,
+		color: thresholdColor(theme, threshold.color),
+		label: threshold.label ?? null,
+	})),
+	logScale: widget.display.yAxis?.logScale === true,
+	softMin: widget.display.yAxis?.softMin ?? null,
+	softMax: widget.display.yAxis?.softMax ?? null,
+	fitYAxisToData: widget.display.yAxis?.fitYAxisToData === true,
+})
+
+const chartView = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget, render: Render) => {
+	const display = widget.display
+	const presentation = display.chartPresentation
+	const tooltip = presentation?.tooltip
+	const common = { model: ctx.chart, onMessage: ctx.onChart }
+	const theme = ctx.themeColors
+	const { data, className } = render
+	if (isCanvas(render.category) && ctx.chartRuntime._tag === "Failed")
+		return chartRuntimeFailedState(h, ctx.reloadPage ?? null)
+	if (isCanvas(render.category) && (theme === null || !isChartRuntimeReady(ctx.chartRuntime)))
+		return ChartSkeleton(h, skeletonOf(render.category, widget))
+	switch (render.category) {
+		case "line":
+		case "area": {
+			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, render.category)
+			return AreaChart(h, {
+				...common,
+				chartId: widget.id,
+				data: primitiveRows(data),
+				theme,
+				unit: display.unit,
+				rateBasis: rateBasisOf(widget.dataSource),
+				timeZone: ctx.timeZone,
+				nowMs: ctx.nowMs,
+				className,
+				showTooltip: tooltip !== "hidden",
+				legend: render.legend ?? "hidden",
+				mark: render.category,
+				...(render.category === "area" ? { stacked: display.stacked === true } : undefined),
+				curveType: display.curveType === "monotone" ? "monotone" : "linear",
+				...(presentation?.showPoints === undefined
+					? undefined
+					: { showPoints: presentation.showPoints }),
+				seriesStats: presentation?.seriesStats === true,
+				axis: axisSpecOf(widget, theme),
+			})
+		}
+		case "bar": {
+			if (theme === null || ctx.nowMs === null) return ChartSkeleton(h, "bar")
+			return BarChart(h, {
+				...common,
+				chartId: widget.id,
+				data: primitiveRows(data),
+				theme,
+				unit: display.unit,
+				rateBasis: rateBasisOf(widget.dataSource),
+				timeZone: ctx.timeZone,
+				nowMs: ctx.nowMs,
+				stacked: display.stacked === true,
+				className,
+				showTooltip: tooltip !== "hidden",
+				legend: render.legend ?? "hidden",
+				seriesStats: presentation?.seriesStats === true,
+				axis: axisSpecOf(widget, theme),
+			})
+		}
+		case "pie":
+			return theme === null
+				? ChartSkeleton(h, "pie")
+				: PieChart(h, {
+						...common,
+						chartId: widget.id,
+						data,
+						theme,
+						className,
+						...(render.legend === undefined ? undefined : { legend: render.legend }),
+						...(tooltip === undefined ? undefined : { tooltip }),
+						...(display.unit === undefined ? undefined : { unit: display.unit }),
+						...(display.pie?.donut === undefined ? undefined : { donut: display.pie.donut }),
+						...(display.pie?.innerRadius === undefined
+							? undefined
+							: { innerRadius: display.pie.innerRadius }),
+						...(display.pie?.showLabels === undefined
+							? undefined
+							: { showLabels: display.pie.showLabels }),
+						...(display.pie?.showPercent === undefined
+							? undefined
+							: { showPercent: display.pie.showPercent }),
+					})
+
+		case "histogram":
+			return theme === null
+				? ChartSkeleton(h, "histogram")
+				: HistogramChart(h, {
+						...common,
+						chartId: widget.id,
+						data,
+						theme,
+						className,
+						...(tooltip === undefined ? undefined : { tooltip }),
+						...(display.unit === undefined ? undefined : { unit: display.unit }),
+						...(display.yAxis?.logScale === undefined
+							? undefined
+							: { logScale: display.yAxis.logScale }),
+						...(display.histogram?.bucketCount === undefined
+							? undefined
+							: { bucketCount: display.histogram.bucketCount }),
+						...(display.histogram?.bucketWidth === undefined
+							? undefined
+							: { bucketWidth: display.histogram.bucketWidth }),
+						...(display.histogram?.logScaleY === undefined
+							? undefined
+							: { logScaleY: display.histogram.logScaleY }),
+					})
+
+		case "heatmap":
+			return theme === null
+				? ChartSkeleton(h, "heatmap")
+				: HeatmapChart(h, {
+						...common,
+						chartId: widget.id,
+						data,
+						theme,
+						className,
+						tooltip,
+						unit: display.unit,
+						colorScale: display.heatmap?.colorScale,
+						scaleType: display.heatmap?.scaleType,
+					})
+
+		case "funnel": {
+			const inputs = {
+				data,
+				className,
+				unit: display.unit,
+				showStepPercent: display.funnel?.showStepPercent,
+				isSingleHue: isStepFunnel(widget.dataSource),
+			}
+			return display.funnel?.variant === "dropoff"
+				? FunnelDropoffChart(h, { ...common, ...inputs })
+				: FunnelChart(h, { ...common, ...inputs })
+		}
+		case "paths":
+			return PathsChart(h, { ...common, data, className, direction: display.paths?.direction })
+
+		case "hbar":
+			return HbarChart(h, { ...common, data, className, unit: display.unit })
+	}
+}
+
+export type RegistryChartInputs<M> = Readonly<{
+	slot: string
+	chart: Chart.Model
+	onChart: (message: Chart.Message) => M
+	theme: ThemeColors | null
+	chartRuntime: ChartRuntime
+	nowMs: number | null
+	timeZone: string
+	chartId: string
+	data: Rows
+	className: string
+}>
+
+/**
+ * A registry chart with only `data` and `className` set (the picker and gallery thumbnails): every
+ * other setting at the chart's own default.
+ */
+export const registryChartView = <M>(h: Html.H<M>, inputs: RegistryChartInputs<M>) => {
+	const category = chartCategoryOf(inputs.chartId) ?? "line"
+	const widget: Widget = {
+		id: inputs.slot,
+		visualization: "chart",
+		dataSource: null,
+		display: { chartId: inputs.chartId },
+	}
+	const ctx: TileContext<M> = {
+		h,
+		state: { _tag: "Loading" },
+		isEdit: false,
+		menu: null,
+		isMenuOpen: false,
+		hasGrip: false,
+		configure: null,
+		chart: inputs.chart,
+		themeColors: inputs.theme,
+		chartRuntime: inputs.chartRuntime,
+		nowMs: inputs.nowMs,
+		timeZone: inputs.timeZone,
+		tableSort: { key: null, dir: "desc" },
+		onChart: inputs.onChart,
+		onSort: () => inputs.onChart(Chart.Message.LeftChart()),
+	}
+	return chartView(h, ctx, widget, {
+		category,
+		data: inputs.data,
+		className: inputs.className,
+		legend: undefined,
+	})
+}
+
+/** One chart widget: the frame, the empty state when nothing is chartable, else the chart. */
+export const chartWidgetTile = <M>(
+	h: Html.H<M>,
+	ctx: TileContext<M>,
+	widget: Widget,
+	options: ChartWidgetOptions,
+) => {
+	const chartId = widget.display.chartId ?? options.defaultChartId
+	const category = chartCategoryOf(chartId)
+	const skeleton = ChartSkeleton(h, category === undefined ? "line" : skeletonOf(category, widget))
+	const state = ctx.state
+	const data: Rows | undefined =
+		state._tag === "Ready" && state.data !== null && state.data._tag === "Rows"
+			? state.data.rows
+			: undefined
+	const legend = widget.display.chartPresentation?.legend ?? options.defaultLegend
+	const isTimeseries = category === "line" || category === "area" || category === "bar"
+	const hoists = isTimeseries && legend !== "visible" && legend !== "right"
+	const theme = ctx.themeColors
+	const legendItems =
+		!hoists || data === undefined || data.length === 0 || theme === null
+			? undefined
+			: isServiceChart(chartId)
+				? ctx.nowMs === null
+					? undefined
+					: serviceLegend(chartId, data, theme, ctx.timeZone, ctx.nowMs)
+				: category === "bar"
+					? Arr.map(hoistedSeries(bucketBarSeries(primitiveRows(data)), theme), (item) =>
+							item.label === OTHER_LABEL
+								? { ...item, color: resolveColor(theme, "--muted-foreground") }
+								: item,
+						)
+					: hoistedSeries(data, theme)
+	// A tile that needs the chart runtime says it failed even while its data is still loading.
+	const runtimeFailed =
+		category !== undefined &&
+		(isCanvas(category) || isServiceChart(chartId)) &&
+		ctx.chartRuntime._tag === "Failed"
+	const options_ = frame(ctx, widget, {
+		loadingSkeleton: runtimeFailed ? chartRuntimeFailedState(h, ctx.reloadPage ?? null) : skeleton,
+		legendItems,
+	})
+	return widgetFrame(h, options_, () => {
+		if (category === undefined) return []
+		if (runtimeFailed) return [chartRuntimeFailedState(h, ctx.reloadPage ?? null)]
+		if (data === undefined || data.length === 0) return [widgetEmptyState(h)]
+		if (isServiceChart(chartId))
+			return theme === null || ctx.nowMs === null || !isChartRuntimeReady(ctx.chartRuntime)
+				? [skeleton]
+				: [
+						serviceChart(
+							h,
+							ctx,
+							widget,
+							chartId,
+							data,
+							theme,
+							ctx.nowMs,
+							options.className ?? chartFrameClass("fill"),
+						),
+					]
+		return [
+			chartView(h, ctx, widget, {
+				category,
+				data,
+				className: options.className ?? chartFrameClass("fill"),
+				legend,
+			}),
+		]
+	})
+}

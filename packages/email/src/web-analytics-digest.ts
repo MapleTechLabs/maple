@@ -11,6 +11,7 @@ import { FRAGMENTS, PAGE } from "./generated/web-analytics-digest"
 import { C, deltaPalette, deltaParts, rowBorder, trendColor } from "./delta-render"
 import { escapeHtml } from "@maple/strings"
 import { fill, preheaderPadding, truncate } from "./template"
+import { brandValues } from "./brand"
 import {
 	deriveWebAnalyticsHeadline,
 	emailIcon,
@@ -205,6 +206,7 @@ export function renderWebAnalyticsDigest(props: WebAnalyticsDigestProps): string
 			analyticsUrl: props.analyticsUrl,
 			baseUrl: props.baseUrl,
 			unsubscribeUrl: props.unsubscribeUrl,
+			...brandValues(props.brand, props.baseUrl),
 		},
 		{
 			preheaderPad: escapeHtml(preheaderPadding(previewText)),

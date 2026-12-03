@@ -1,4 +1,5 @@
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
 import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
@@ -7,7 +8,7 @@ import { MobilePushService } from "@maple/backend/services/push/MobilePushServic
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
 import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
 import { ChatAlertPoster } from "@maple/backend/services/alerts/ChatAlertPoster"
-import { afterEach, describe, expect, it } from "@effect/vitest"
+import { afterEach, assert, describe, expect, it } from "@effect/vitest"
 import {
 	Clock,
 	ConfigProvider,
@@ -21,7 +22,7 @@ import {
 	String as Str,
 	Order,
 } from "effect"
-import { FetchHttpClient, HttpRouter } from "effect/http"
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
 	AlertMemberDirectoryUnavailableError,
@@ -70,6 +71,10 @@ import {
 	makeWarehouseServiceStub,
 	OrgMembersServiceStubLayer,
 } from "./v2-test-support"
+import type {
+	CompiledQueryStub,
+	WarehouseServiceStubOverrides,
+} from "@maple/backend/testing/warehouse-test-support"
 import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
@@ -112,24 +117,67 @@ const testConfig = () =>
 	)
 
 /** The v2 alert CRUD endpoints never reach the warehouse; stub it inert. */
-const warehouseStub = makeWarehouseServiceStub({
-	query: () => Effect.die(new Error("unexpected warehouse pipe query")),
-	rawSqlQuery: () => Effect.succeed([]),
-	compiledQuery: (_tenant, compiled) => compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie),
-	compiledQueryFirst: () => Effect.die(new Error("unexpected compiled query")),
-	ingest: () => Effect.void,
-})
+const noRows: CompiledQueryStub = (_tenant, compiled) =>
+	compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie)
+
+/** The empty warehouse, with some methods replaced by a test that observes or fills them. */
+const warehouseStubWith = (overrides: WarehouseServiceStubOverrides = {}) =>
+	makeWarehouseServiceStub({
+		query: () => Effect.die(new Error("unexpected warehouse pipe query")),
+		rawSqlQuery: () => Effect.succeed([]),
+		compiledQuery: noRows,
+		compiledQueryFirst: () => Effect.die(new Error("unexpected compiled query")),
+		ingest: () => Effect.void,
+		...overrides,
+	})
+
+const warehouseStub = warehouseStubWith()
+
+// The wire fields these tests read off list responses, decoded rather than read off untyped JSON.
+const decodeIncidents = Schema.decodeUnknownSync(
+	Schema.Struct({
+		data: Schema.Array(
+			Schema.Struct({
+				id: Schema.String,
+				status: Schema.String,
+				dedupe_key: Schema.String,
+				labels: Schema.optionalKey(Schema.Unknown),
+				acknowledged_at: Schema.optionalKey(Schema.Unknown),
+				escalation: Schema.optionalKey(Schema.Unknown),
+			}),
+		),
+	}),
+)
+const decodeIncidentEvents = Schema.decodeUnknownSync(
+	Schema.Struct({ data: Schema.Array(Schema.Struct({ type: Schema.String, source: Schema.String })) }),
+)
+const OncallShift = Schema.Struct({ user_id: Schema.String, starts_at: Schema.String })
+const decodeOncallSchedules = Schema.decodeUnknownSync(
+	Schema.Struct({
+		schedules: Schema.Array(
+			Schema.Struct({
+				id: Schema.String,
+				on_call_now: Schema.NullOr(OncallShift),
+				next: Schema.NullOr(OncallShift),
+			}),
+		),
+	}),
+)
+const decodeMyShifts = Schema.decodeUnknownSync(
+	Schema.Struct({ my_shifts: Schema.Array(Schema.Struct({ starts_at: Schema.String })) }),
+)
 
 const makeHarness = (
 	warehouseService: WarehouseQueryServiceApi = warehouseStub,
 	linearOAuthService?: LinearOAuthServiceApi,
-	orgMembersService?: OrgMembersServiceApi,
+	orgMembersService?: Partial<OrgMembersServiceApi>,
 	/** The member directory the incident routes name people from; empty when not given. */
 	incidentDirectory?: OrgMembersServiceApi,
 ) => {
 	const testDb = createTestDb(createdDbs)
 	const configLive = testConfig()
 	const envLive = EnvTestLive.pipe(Layer.provide(configLive))
+	const orgProductLive = OrgProductService.layer.pipe(Layer.provide(envLive))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, warehouseService)
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
@@ -159,8 +207,7 @@ const makeHarness = (
 		isConfigured: false,
 		send: () => Effect.void,
 	})
-	const orgMembersLive = Layer.succeed(
-		OrgMembersService,
+	const orgMembersLive = Layer.mock(OrgMembersService)(
 		orgMembersService ?? { resolveMembers: () => Effect.succeed([]) },
 	)
 	// Held by AlertsService only to hand an autonomous investigation turn its `submit_diagnosis`
@@ -182,6 +229,7 @@ const makeHarness = (
 				linearOAuthLive,
 				linearIssuesLive,
 				emailLive,
+				orgProductLive,
 				orgMembersLive,
 			),
 		),
@@ -218,6 +266,7 @@ const makeHarness = (
 				linearOAuthLive,
 				linearIssuesLive,
 				emailLive,
+				orgProductLive,
 				orgMembersLive,
 				orgChSettingsLive,
 				investigationsLive,
@@ -228,7 +277,14 @@ const makeHarness = (
 					Layer.provide(ChatAlertPoster.layer),
 					Layer.provide(mobilePushLive),
 					Layer.provide(
-						Layer.mergeAll(envLive, testDb.layer, runtimeLive, emailLive, orgMembersLive),
+						Layer.mergeAll(
+							envLive,
+							testDb.layer,
+							runtimeLive,
+							emailLive,
+							orgMembersLive,
+							orgProductLive,
+						),
 					),
 				),
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),
@@ -317,9 +373,12 @@ const makeHarness = (
 		Layer.provideMerge(ApiV2RateLimiterAllowAllLayer),
 		Layer.provideMerge(servicesLive),
 	)
-	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(routes, {
-		disableLogger: true,
-	})
+	const { handler, dispose: disposeHandler } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{
+			disableLogger: true,
+		},
+	)
 	const runtime = ManagedRuntime.make(servicesLive)
 	const ORG = Schema.decodeSync(OrgId)("org_alerts_e2e")
 	const USER = Schema.decodeSync(UserId)("user_alerts_e2e")
@@ -331,7 +390,7 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "alerts-test",
-					scopes,
+					...(scopes === undefined ? undefined : { scopes }),
 					...(permissions === undefined
 						? undefined
 						: {
@@ -369,9 +428,9 @@ const makeHarness = (
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 					...headers,
 				},
-				body: body === undefined ? undefined : JSON.stringify(body),
+				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		const text = await response.text()
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
@@ -1052,13 +1111,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("blocks raw SQL preview for non-admin keys without querying the warehouse", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			rawSqlQuery: () => {
-				warehouseCalls += 1
-				return Effect.succeed([{ value: 42 }])
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				rawSqlQuery: () => {
+					warehouseCalls += 1
+					return Effect.succeed([{ value: 42 }])
+				},
+			}),
+		)
 		// Preview needs only `alerts:read`, but replaying a raw_query rule executes
 		// user-authored ClickHouse — the same capability creating one requires. A
 		// read-only key must not get there via preview.
@@ -1103,13 +1163,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("previews a raw SQL rule for a role that runs SQL but cannot manage alerts", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			rawSqlQuery: () => {
-				warehouseCalls += 1
-				return Effect.succeed([{ value: 42 }])
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				rawSqlQuery: () => {
+					warehouseCalls += 1
+					return Effect.succeed([{ value: 42 }])
+				},
+			}),
+		)
 		const key = await harness.bootstrapKey(undefined, ["telemetry:read", "query:sql"])
 		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
 		expect(response.status).toBe(200)
@@ -1122,13 +1183,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("refuses a raw SQL preview to a role that reads telemetry but cannot run SQL", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			rawSqlQuery: () => {
-				warehouseCalls += 1
-				return Effect.succeed([{ value: 42 }])
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				rawSqlQuery: () => {
+					warehouseCalls += 1
+					return Effect.succeed([{ value: 42 }])
+				},
+			}),
+		)
 		const key = await harness.bootstrapKey(undefined, ["telemetry:read", "alerts:manage"])
 		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, rawPreview)
 		expect(response.status).toBe(403)
@@ -1152,13 +1214,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("refuses a preview to a key that cannot read the telemetry the rule queries", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			compiledQuery: (tenant, compiled) => {
-				warehouseCalls += 1
-				return warehouseStub.compiledQuery(tenant, compiled)
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				compiledQuery: (tenant, compiled) => {
+					warehouseCalls += 1
+					return noRows(tenant, compiled)
+				},
+			}),
+		)
 		// The preview returns what the query measured, grouped however the caller chose,
 		// so an alerts-only key would otherwise read traces it was never granted.
 		const key = await harness.bootstrapKey(["alerts:write"])
@@ -1190,13 +1253,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("refuses a logs builder preview to a key that reads only traces", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			compiledQuery: (tenant, compiled) => {
-				warehouseCalls += 1
-				return warehouseStub.compiledQuery(tenant, compiled)
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				compiledQuery: (tenant, compiled) => {
+					warehouseCalls += 1
+					return noRows(tenant, compiled)
+				},
+			}),
+		)
 		const key = await harness.bootstrapKey(["alerts:write", "traces:read"])
 		const response = await harness.request(
 			"POST",
@@ -1211,13 +1275,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("refuses a rule test to a key that cannot read the telemetry the rule queries", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			compiledQuery: (tenant, compiled) => {
-				warehouseCalls += 1
-				return warehouseStub.compiledQuery(tenant, compiled)
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				compiledQuery: (tenant, compiled) => {
+					warehouseCalls += 1
+					return noRows(tenant, compiled)
+				},
+			}),
+		)
 		const key = await harness.bootstrapKey(["alerts:write", "traces:read"])
 		const response = await harness.request("POST", "/v2/alerts/rules/test", key.secret, {
 			rule: logsBuilderPreview.rule,
@@ -1230,13 +1295,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("refuses a rule test, which answers with live data, to a role that cannot read telemetry", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			compiledQuery: (tenant, compiled) => {
-				warehouseCalls += 1
-				return warehouseStub.compiledQuery(tenant, compiled)
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				compiledQuery: (tenant, compiled) => {
+					warehouseCalls += 1
+					return noRows(tenant, compiled)
+				},
+			}),
+		)
 		// Not alerts:manage alone: every permission that acts on alerts implies telemetry:read.
 		const key = await harness.bootstrapKey(["alerts:write", "traces:read"], ["billing:manage"])
 		const response = await harness.request("POST", "/v2/alerts/rules/test", key.secret, {
@@ -1287,13 +1353,14 @@ describe("v2 alerts over HTTP", () => {
 
 	it("refuses a raw SQL preview to a key missing one telemetry family", async () => {
 		let warehouseCalls = 0
-		const harness = makeHarness({
-			...warehouseStub,
-			rawSqlQuery: () => {
-				warehouseCalls += 1
-				return Effect.succeed([])
-			},
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				rawSqlQuery: () => {
+					warehouseCalls += 1
+					return Effect.succeed([])
+				},
+			}),
+		)
 		const key = await harness.bootstrapKey(["alerts:write", "traces:read", "logs:read"])
 		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, {
 			rule: {
@@ -1317,10 +1384,12 @@ describe("v2 alerts over HTTP", () => {
 	})
 
 	it("previews a raw SQL alert for keys that can write alerts and read all telemetry", async () => {
-		const harness = makeHarness({
-			...warehouseStub,
-			rawSqlQuery: () => Effect.succeed([{ bucket: "2026-01-01 00:10:00", value: 42, samples: 20 }]),
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				rawSqlQuery: () =>
+					Effect.succeed([{ bucket: "2026-01-01 00:10:00", value: 42, samples: 20 }]),
+			}),
+		)
 		const key = await harness.bootstrapKey(["alerts:write", "traces:read", "logs:read", "metrics:read"])
 		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, {
 			rule: {
@@ -1354,19 +1423,20 @@ describe("v2 alerts over HTTP", () => {
 
 	it("previews a raw SQL alert too heavy to chart with its one-check timing and series_failure", async () => {
 		// The chart reads the requested 2026 range; the timing probe reads the latest window.
-		const harness = makeHarness({
-			...warehouseStub,
-			rawSqlQuery: (_tenant, sql) =>
-				Str.includes("2026-01-01")(sql)
-					? Effect.fail(
-							new WarehouseQuotaExceededError({
-								message: "Memory limit exceeded",
-								pipeName: "rawSqlQuery",
-								setting: "max_memory_usage",
-							}),
-						)
-					: Effect.succeed([{ value: 1, samples: 1 }]),
-		})
+		const harness = makeHarness(
+			warehouseStubWith({
+				rawSqlQuery: (_tenant, sql) =>
+					Str.includes("2026-01-01")(sql)
+						? Effect.fail(
+								new WarehouseQuotaExceededError({
+									message: "Memory limit exceeded",
+									pipeName: "rawSqlQuery",
+									setting: "max_memory_usage",
+								}),
+							)
+						: Effect.succeed([{ value: 1, samples: 1 }]),
+			}),
+		)
 		const key = await harness.bootstrapKey(["alerts:write", "traces:read", "logs:read", "metrics:read"])
 		const response = await harness.request("POST", "/v2/alerts/rules/preview", key.secret, {
 			rule: {
@@ -1416,8 +1486,7 @@ describe("v2 alerts over HTTP", () => {
 				level: "",
 			}
 		})
-		const pagedWarehouse: WarehouseQueryServiceApi = {
-			...warehouseStub,
+		const pagedWarehouse = warehouseStubWith({
 			compiledQuery: (_tenant, compiled, options) => {
 				if (options?.context !== "listAlertChecks")
 					return compiledQueryOf(compiled).decodeRows([]).pipe(Effect.orDie)
@@ -1434,7 +1503,7 @@ describe("v2 alerts over HTTP", () => {
 				)
 				return compiledQueryOf(compiled).decodeRows(rows.slice(0, limit)).pipe(Effect.orDie)
 			},
-		}
+		})
 		const harness = makeHarness(pagedWarehouse)
 		const key = await harness.bootstrapKey(["alerts:write"])
 		const destination = await harness.request("POST", "/v2/alerts/destinations", key.secret, {
@@ -1487,6 +1556,8 @@ describe("v2 alerts over HTTP", () => {
 			startConnect: unavailable,
 			completeConnect: unavailable,
 			getStatus: unavailable,
+			getFeatures: unavailable,
+			setFeatures: unavailable,
 			withAccessToken: unavailable,
 			listTeams: unavailable,
 			getTeam: () =>
@@ -1512,7 +1583,7 @@ describe("v2 alerts over HTTP", () => {
 	})
 
 	it("preserves a member-directory outage on email destination create", async () => {
-		const orgMembers: OrgMembersServiceApi = {
+		const orgMembers: Partial<OrgMembersServiceApi> = {
 			resolveMembers: () =>
 				Effect.fail(
 					new AlertMemberDirectoryUnavailableError({
@@ -1622,7 +1693,7 @@ describe("v2 alerts over HTTP", () => {
 		)
 		const list = await harness.request("GET", "/v2/alerts/incidents", key.secret)
 		expect(list.status).toBe(200)
-		const labelsByKey = Arr.map(list.body.data, (incident: { dedupe_key: string; labels?: unknown }) => [
+		const labelsByKey = Arr.map(decodeIncidents(list.body).data, (incident) => [
 			incident.dedupe_key,
 			incident.labels,
 		])
@@ -1657,10 +1728,7 @@ describe("v2 alerts over HTTP", () => {
 			) as rules`,
 		)
 		const list = await harness.request("GET", "/v2/alerts/incidents?status=open", key.secret)
-		const open = Arr.findFirst(
-			list.body.data,
-			(incident: { status: string }) => incident.status === "open",
-		)
+		const open = Arr.findFirst(decodeIncidents(list.body).data, (incident) => incident.status === "open")
 		const openId: string = open._tag === "Some" ? open.value.id : ""
 		expect(open._tag === "Some" && open.value.acknowledged_at).toBeNull()
 
@@ -1683,7 +1751,7 @@ describe("v2 alerts over HTTP", () => {
 			"/v2/alerts/incidents?acknowledged=true",
 			key.secret,
 		)
-		expect(Arr.map(acknowledgedOnly.body.data, (incident: { id: string }) => incident.id)).toEqual([
+		expect(Arr.map(decodeIncidents(acknowledgedOnly.body).data, (incident) => incident.id)).toEqual([
 			openId,
 		])
 
@@ -1706,7 +1774,7 @@ describe("v2 alerts over HTTP", () => {
 
 		const events = await harness.request("GET", `/v2/alerts/incidents/${openId}/events`, readOnly.secret)
 		expect(events.status).toBe(200)
-		expect(Arr.map(events.body.data, (event: { type: string }) => event.type)).toEqual([
+		expect(Arr.map(decodeIncidentEvents(events.body).data, (event) => event.type)).toEqual([
 			"acknowledged",
 			"unacknowledged",
 		])
@@ -1720,8 +1788,8 @@ describe("v2 alerts over HTTP", () => {
 
 		const all = await harness.request("GET", "/v2/alerts/incidents", key.secret)
 		const resolved = Arr.findFirst(
-			all.body.data,
-			(incident: { status: string }) => incident.status === "resolved",
+			decodeIncidents(all.body).data,
+			(incident) => incident.status === "resolved",
 		)
 		const resolvedId: string = resolved._tag === "Some" ? resolved.value.id : ""
 		const conflict = await harness.request(
@@ -1846,13 +1914,13 @@ describe("v2 alerts over HTTP", () => {
 		)
 		const list = await harness.request("GET", "/v2/alerts/incidents?status=open", key.secret)
 		expect(list.status).toBe(200)
-		const isEscalating = (incident: { escalation: unknown }) => incident.escalation !== null
-		const without = Arr.filter(list.body.data, (incident) => !isEscalating(incident))
-		const withRuns = Arr.filter(list.body.data, isEscalating)
+		const incidents = decodeIncidents(list.body).data
+		const without = Arr.filter(incidents, (incident) => incident.escalation === null)
+		const withRuns = Arr.filter(incidents, (incident) => incident.escalation !== null)
 		expect(without).toHaveLength(1)
-		expect(without[0].escalation).toBeNull()
 		expect(withRuns).toHaveLength(1)
-		const withRun = withRuns[0]
+		const [withRun] = withRuns
+		assert.isDefined(withRun)
 		const expected = {
 			chain_id: expect.stringMatching(/^esc_/),
 			chain_name: "Checkout on-call",
@@ -2286,9 +2354,7 @@ describe("v2 alerts over HTTP", () => {
 		expect(all.body.data).toHaveLength(3)
 		const paged = await harness.request("GET", "/v2/alerts/incidents?status=open&paged=me", key.secret)
 		expect(paged.status).toBe(200)
-		expect(Arr.map(paged.body.data, (incident: { dedupe_key: string }) => incident.dedupe_key)).toEqual([
-			mine,
-		])
+		expect(Arr.map(decodeIncidents(paged.body).data, (incident) => incident.dedupe_key)).toEqual([mine])
 
 		const malformed = await harness.request("GET", "/v2/alerts/incidents?paged=everyone", key.secret)
 		expect(malformed.status).toBe(400)
@@ -2353,7 +2419,7 @@ describe("v2 alerts over HTTP", () => {
 		expect(fromBrowser.body.acknowledged_via).toBe("web")
 
 		const events = await harness.request("GET", `/v2/alerts/incidents/${openId}/events`, session)
-		expect(Arr.map(events.body.data, (event: { source: string }) => event.source)).toEqual([
+		expect(Arr.map(decodeIncidentEvents(events.body).data, (event) => event.source)).toEqual([
 			"mobile",
 			"web",
 			"web",
@@ -2760,15 +2826,11 @@ describe("v2 alerts over HTTP", () => {
 		// A widget's credential reads the same document under its own scope, and nothing beside it.
 		const fromWidget = await harness.request("GET", "/v2/widget_summary/oncall", widget.secret)
 		expect(fromWidget.status).toBe(200)
-		const held = (body: typeof overview.body) =>
+		const held = (body: unknown) =>
 			Arr.map(
-				body.schedules,
+				decodeOncallSchedules(body).schedules,
 				// Who and since when: an end cut by a window moves with the clock between two reads.
-				(schedule: {
-					id: string
-					on_call_now: { user_id: string; starts_at: string } | null
-					next: { user_id: string; starts_at: string } | null
-				}) => [
+				(schedule) => [
 					schedule.id,
 					schedule.on_call_now?.user_id ?? null,
 					schedule.on_call_now?.starts_at ?? null,
@@ -2777,7 +2839,7 @@ describe("v2 alerts over HTTP", () => {
 				],
 			)
 		expect(held(fromWidget.body)).toEqual(held(covering.body))
-		expect(Arr.map(fromWidget.body.my_shifts, (shift: { starts_at: string }) => shift.starts_at)).toEqual(
+		expect(Arr.map(decodeMyShifts(fromWidget.body).my_shifts, (shift) => shift.starts_at)).toEqual(
 			Arr.map(mine, (shift) => shift.starts_at),
 		)
 		expect((await harness.request("GET", "/v2/alerts/oncall_overview", widget.secret)).status).toBe(403)

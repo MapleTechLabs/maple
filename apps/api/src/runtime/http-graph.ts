@@ -45,7 +45,10 @@ import { HttpAuditTrailLive } from "@/routes/internal/audit-trail.http"
 import { HttpCloudSecurityLive } from "@/routes/internal/cloud-security.http"
 import { HttpSecurityAuditReadsLive } from "@maple/backend/http/security-audit-reads"
 import { HttpDeviceSecurityLive } from "@/routes/internal/device-security.http"
+import { HttpComplianceLive } from "@/routes/internal/compliance.http"
+import { HttpSecurityFindingsLive } from "@/routes/internal/security-findings.http"
 import { HttpDependencyScanLive } from "@/routes/internal/dependency-scan.http"
+import { HttpRepoScanLive } from "@/routes/internal/repo-scan.http"
 import { HttpErrorsLive } from "@/routes/internal/errors.http"
 import { HttpIntegrationsLive } from "@/routes/internal/integrations.http"
 import { IntegrationsCallbackRouter } from "@/routes/integrations-callback.http"
@@ -202,7 +205,10 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpCloudSecurityLive,
 			HttpSecurityAuditReadsLive,
 			HttpDeviceSecurityLive,
+			HttpComplianceLive,
+			HttpSecurityFindingsLive,
 			HttpDependencyScanLive,
+			HttpRepoScanLive,
 			HttpDigestLive,
 			HttpSavedViewsLive,
 			// Provided here, like the Clerk webhook's revocation sweep: it needs the audit log, which

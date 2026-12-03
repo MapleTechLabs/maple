@@ -8,7 +8,7 @@ import { truncate } from "../lib/format"
 import { resolveDashboardTimeRange } from "../lib/resolve-dashboard-time-range"
 import { resolveTimeRange } from "../lib/time"
 import { loadDashboard } from "../lib/dashboard-mutations"
-import { stringifyJson, stringifyJsonPretty } from "../lib/json"
+import { asJson, stringifyJson, stringifyJsonPretty } from "../lib/json"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
 
@@ -16,10 +16,6 @@ const TOOL = "inspect_chart_data"
 
 type Output = typeof InspectChartDataOutput.Type
 type QueryResult = Output["queries"][number]
-
-/** A value as JSON, or absent when it has no JSON form. JSON text drops `undefined` keys first. */
-const asJson = (value: unknown): Option.Option<Schema.Json> =>
-	Schema.decodeOption(Schema.fromJsonString(Schema.Json))(stringifyJson(value) ?? "")
 
 const decodeRows = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Array(Schema.Record(Schema.String, Schema.Json))),

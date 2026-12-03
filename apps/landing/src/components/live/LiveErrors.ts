@@ -1,15 +1,17 @@
-import { bucketTooltipBody } from "@maple/views/charts/bucket-tooltip"
-import * as Chart from "@maple/views/charts/chart"
-import { ChartSpec } from "@maple/views/charts/chart-spec"
-import { plotFrame } from "@maple/views/charts/plot-frame"
-import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/charts/theme-colors"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Mount, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
+import { ChartSpec } from "@maple/views/charts/chart-spec"
+import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
+import * as Chart from "@maple/views/kit/charts/Chart"
+import { ResolveThemeColors, resolveColor, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
+import { styleText } from "@maple/views/kit/style-text"
 import { Option, Schema, Array as Arr } from "effect"
-import { Submodel, type Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { defineMessageUnion } from "foldkit/message"
-import { makeIsland } from "../../foldkit-island/island"
-import { follow, gapMs, noise, plotLayer, RunClock, SCRIPT_MS } from "./live-script"
+import { makeIsland } from "../../effect-island/island"
+import { follow, gapMs, noise, PlotLayer, RunClock, SCRIPT_MS } from "./live-script"
 
 /**
  * One issue taking events: the dashboard's occurrence chart (`Occurrences`, through the
@@ -71,9 +73,9 @@ const eventsAt = (arrived: number) =>
 		}
 	})
 
-// MODEL
+const LiveErrorsProps = Schema.Struct({})
 
-const Model = Schema.Struct({
+const LiveErrorsModel = Schema.Struct({
 	/** Events that have landed since the frame started. */
 	arrived: Schema.Number,
 	/** `arrived` as the newest bar shows it: it eases up to each new event. */
@@ -86,207 +88,174 @@ const Model = Schema.Struct({
 	/** The chart has drawn; until then the plain bars hold the box. */
 	isChartDrawn: Schema.Boolean,
 })
-type Model = typeof Model.Type
+type LiveErrorsModel = typeof LiveErrorsModel.Type
 
-// MESSAGE
-
-const Message = defineMessageUnion({
-	Advanced: { byMs: Schema.Number },
+const LiveErrorsMessage = UiSchema.TaggedEnum({
+	Ticked: { byMs: Schema.Number },
 	ResolvedThemeColors: { colors: ThemeColors },
 	GotChartMessage: { message: Chart.Message },
 })
-type Message = typeof Message.Type
+type LiveErrorsMessage = typeof LiveErrorsMessage.Type
 
-// UPDATE
-
-const update = (model: Model, message: Message): Update.Return<Model, Message> =>
-	Message.match<Update.Return<Model, Message>>(message, {
-		Advanced: ({ byMs }) => {
-			const left = model.untilNextMs - byMs
-			const lands = left <= 0
-			const arrived = lands ? model.arrived + 1 : model.arrived
-			// The burst tails off: each event makes the next a little slower to come.
-			const thinning = 1 + arrived / EVENTS_TO_HALVE_THE_RATE
-			return {
-				model: {
-					...model,
-					arrived,
-					onBar: follow(model.onBar, arrived, byMs),
-					untilNextMs: lands ? left + gapMs(arrived, QUICK_MS, SLOW_MS) * thinning : left,
-				},
-			}
-		},
-		ResolvedThemeColors: ({ colors }) => ({ model: { ...model, themeColors: Option.some(colors) } }),
-		GotChartMessage: ({ message: inner }) => ({
-			model: {
-				...model,
-				chart: Chart.update(model.chart, inner).model,
-				isChartDrawn: model.isChartDrawn || inner._tag === "CompletedMountChart",
-			},
-		}),
-	})
-
-// VIEW
-
-const plot = Submodel.defineView<Chart.Model, Chart.Message, Readonly<{ spec: ChartSpec }>>(
-	(model, inputs, h) =>
-		plotFrame(h, {
-			chartId: "landing-errors",
-			host: "occurrences",
-			spec: inputs.spec,
-			ariaLabel: "Occurrences of the issue per hour over the last 24 hours",
-			className: "h-full",
-			tooltipBody: (portal) =>
-				Option.flatMap(model.tooltip, (tooltip) =>
-					tooltip._tag === "Bucket"
-						? Option.some(bucketTooltipBody(h, tooltip, portal))
-						: Option.none(),
-				),
-		}),
-)
+type H = Html.H<LiveErrorsMessage>
 
 /** The day's hours as plain bars, inset like the chart's plot area: what a reader without JavaScript sees. */
-const preview = (h: HtmlBuilder<Message>, onBar: number): Html => {
+const Preview = (h: H, onBar: number) => {
 	const points = pointsAt(onBar)
 	const max = Math.max(1, ...Arr.map(points, (point) => point.count))
-	return h.div(
-		[
-			h.AriaHidden(true),
-			h.Class("live-plot-preview absolute inset-0 flex items-end gap-1 pt-2 pb-[22px] pl-11 pr-1"),
-		],
-		Arr.map(points, (point) =>
-			h.div([
-				h.Key(point.bucket),
-				h.Class("min-w-0 flex-1 rounded-[2px]"),
-				h.Style({
-					height: `${(point.count / max) * 100}%`,
-					"background-color": `var(${ERROR_TOKEN})`,
-				}),
-			]),
-		),
-	)
+	return h.div
+		.class("live-plot-preview absolute inset-0 flex items-end gap-1 pt-2 pb-[22px] pl-11 pr-1")
+		.attr("aria-hidden", "true")
+		.children(
+			Arr.map(points, (point) =>
+				h.div
+					.class("min-w-0 flex-1 rounded-[2px]")
+					.key(point.bucket)
+					.attr(
+						"style",
+						styleText({
+							height: `${(point.count / max) * 100}%`,
+							"background-color": `var(${ERROR_TOKEN})`,
+						}),
+					),
+			),
+		)
 }
 
-const chartPlot = (h: HtmlBuilder<Message>, model: Model): ReadonlyArray<Html> =>
+const ChartPlot = (h: H, model: LiveErrorsModel) =>
 	Option.match(model.themeColors, {
 		onNone: () => [],
 		onSome: (colors) => [
-			h.submodel({
-				slotId: "landing-errors-plot",
-				model: model.chart,
-				view: plot,
-				viewInputs: {
-					spec: ChartSpec.Occurrences({
-						// A twentieth of an event is under a pixel: most frames hand the chart the same spec.
-						points: pointsAt(Math.round(model.onBar * 20) / 20),
-						color: resolveColor(colors, ERROR_TOKEN),
-						timeZone: "UTC",
-					}),
-				},
-				toParentMessage: (message) => Message.GotChartMessage({ message }),
+			PlotFrame(h, {
+				chartId: "landing-errors",
+				host: "occurrences",
+				spec: ChartSpec.Occurrences({
+					// A twentieth of an event is under a pixel: most frames hand the chart the same spec.
+					points: pointsAt(Math.round(model.onBar * 20) / 20),
+					color: resolveColor(colors, ERROR_TOKEN),
+					timeZone: "UTC",
+				}),
+				ariaLabel: "Occurrences of the issue per hour over the last 24 hours",
+				className: "h-full",
+				onMessage: (message) => LiveErrorsMessage.GotChartMessage({ message }),
+				tooltipBody: BucketTooltipOf(h, model.chart.tooltip),
 			}),
 		],
 	})
 
-const figure = (h: HtmlBuilder<Message>, label: string, value: string): Html =>
-	h.div(
-		[h.Key(label), h.Class("flex flex-col gap-0.5")],
-		[
-			h.span([h.Class("text-fg-muted text-[10px] uppercase tracking-caption")], [label]),
-			h.span([h.Class("text-fg text-base font-medium tabular-nums")], [value]),
-		],
-	)
+const Figure = (h: H, label: string, value: string) =>
+	h.div
+		.class("flex flex-col gap-0.5")
+		.key(label)
+		.children(
+			h.span.class("text-fg-muted text-[10px] uppercase tracking-caption").children(label),
+			h.span.class("text-fg text-base font-medium tabular-nums").children(value),
+		)
 
-const events = (h: HtmlBuilder<Message>, arrived: number): Html =>
-	h.div(
-		[
-			h.Class("border-border overflow-hidden border-t"),
-			h.Style({ height: `${ROWS_SHOWN * ROW_HEIGHT_PX}px` }),
-		],
-		Arr.map(eventsAt(arrived), (event) =>
-			h.div(
-				[
-					h.Key(String(event.n)),
-					h.Class(
+const Events = (h: H, arrived: number) =>
+	h.div
+		.class("border-border overflow-hidden border-t")
+		.attr("style", styleText({ height: `${ROWS_SHOWN * ROW_HEIGHT_PX}px` }))
+		.children(
+			Arr.map(eventsAt(arrived), (event) =>
+				h.div
+					.class(
 						cn(
 							"border-border flex items-center gap-3 border-b px-4 text-xs",
 							event.landed && "live-row-in",
 						),
+					)
+					.key(String(event.n))
+					.attr(
+						"style",
+						styleText({ height: `${ROW_HEIGHT_PX}px`, "--live-row": `${ROW_HEIGHT_PX}px` }),
+					)
+					.children(
+						h.span.class("text-fg-muted tabular-nums").children(event.time),
+						h.span.class("text-fg min-w-0 flex-1 truncate").children(event.service),
+						h.span.class("text-fg-muted shrink-0").children(`trace ${event.trace}`),
 					),
-					h.Style({ height: `${ROW_HEIGHT_PX}px`, "--live-row": `${ROW_HEIGHT_PX}px` }),
-				],
-				[
-					h.span([h.Class("text-fg-muted tabular-nums")], [event.time]),
-					h.span([h.Class("text-fg min-w-0 flex-1 truncate")], [event.service]),
-					h.span([h.Class("text-fg-muted shrink-0")], [`trace ${event.trace}`]),
-				],
 			),
-		),
-	)
+		)
 
-const view = (model: Model, h: HtmlBuilder<Message>): Html =>
-	h.div(
-		[h.Class("live-frame")],
-		[
-			h.div(
-				[h.Class("live-frame__head")],
-				[
-					h.span([], ["errors · issue"]),
-					h.span(
-						[h.Class("live-frame__live")],
-						[h.span([h.Class("live-frame__live-dot")], []), "DEMO"],
-					),
-				],
-			),
-			h.div(
-				[h.Class("px-4 pt-3.5 pb-3"), h.OnMount(RunClock({ everyMs: FRAME_MS, forMs: SCRIPT_MS }))],
-				[
-					h.div(
-						[h.Class("mb-3 flex min-w-0 items-baseline gap-2 text-sm")],
-						[
-							h.span([h.Class("text-fg shrink-0 font-medium")], ["UpstreamError"]),
-							h.span([h.Class("text-fg-muted truncate")], ["payment-svc returned 500"]),
-						],
-					),
-					h.div(
-						[h.Class("mb-3 flex gap-8")],
-						[
-							figure(h, "events", String(EVENTS_AT_START + model.arrived)),
-							figure(h, "issues", "1"),
-							figure(h, "services", String(SERVICES.length)),
-						],
-					),
-					h.div(
-						[
-							h.Class("relative w-full"),
-							h.Style({ height: `${HEIGHT}px` }),
-							h.OnMount(ResolveThemeColors({ tokens: [ERROR_TOKEN] })),
-						],
-						[
-							...(model.isChartDrawn ? [] : [preview(h, model.arrived)]),
-							plotLayer(h, model.isChartDrawn, chartPlot(h, model)),
-						],
-					),
-				],
-			),
-			events(h, model.arrived),
-		],
-	)
-
-export const LiveErrors = makeIsland({
-	name: "live-errors",
-	Props: Schema.Struct({}),
-	Model,
+const LiveErrorsRoot = Html.component({
+	name: "LiveErrors",
+	props: LiveErrorsProps,
+	model: LiveErrorsModel,
+	message: LiveErrorsMessage,
+}).make({
 	init: () => ({
-		model: {
-			arrived: 0,
-			onBar: 0,
-			untilNextMs: 900,
-			chart: Chart.init(),
-			themeColors: Option.none(),
-			isChartDrawn: false,
-		},
+		arrived: 0,
+		onBar: 0,
+		untilNextMs: 900,
+		chart: Chart.init(),
+		themeColors: Option.none(),
+		isChartDrawn: false,
 	}),
-	update,
-	view,
+	update: {
+		Ticked: ($, { byMs }) => {
+			const left = $.model.untilNextMs - byMs
+			const lands = left <= 0
+			const arrived = lands ? $.model.arrived + 1 : $.model.arrived
+			// The burst tails off: each event makes the next a little slower to come.
+			const thinning = 1 + arrived / EVENTS_TO_HALVE_THE_RATE
+			return $.evolve({
+				arrived,
+				onBar: (onBar) => follow(onBar, arrived, byMs),
+				untilNextMs: lands ? left + gapMs(arrived, QUICK_MS, SLOW_MS) * thinning : left,
+			})
+		},
+		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: Option.some(colors) }),
+		GotChartMessage: ($, { message }) =>
+			$.evolve({
+				chart: Chart.update($.model.chart, message),
+				isChartDrawn: (isDrawn) => isDrawn || message._tag === "CompletedMountChart",
+			}),
+	},
+	view: (h, model) =>
+		h.div.class("live-frame").children(
+			h.div
+				.class("live-frame__head")
+				.children(
+					h.span("errors · issue"),
+					h.span.class("live-frame__live").children(h.span.class("live-frame__live-dot"), "DEMO"),
+				),
+			h.div
+				.class("px-4 pt-3.5 pb-3")
+				.onMount(
+					RunClock({ everyMs: FRAME_MS, forMs: SCRIPT_MS }).pipe(
+						Mount.map((byMs) => LiveErrorsMessage.Ticked({ byMs })),
+					),
+				)
+				.children(
+					h.div
+						.class("mb-3 flex min-w-0 items-baseline gap-2 text-sm")
+						.children(
+							h.span.class("text-fg shrink-0 font-medium").children("UpstreamError"),
+							h.span.class("text-fg-muted truncate").children("payment-svc returned 500"),
+						),
+					h.div
+						.class("mb-3 flex gap-8")
+						.children(
+							Figure(h, "events", String(EVENTS_AT_START + model.arrived)),
+							Figure(h, "issues", "1"),
+							Figure(h, "services", String(SERVICES.length)),
+						),
+					h.div
+						.class("relative w-full")
+						.attr("style", styleText({ height: `${HEIGHT}px` }))
+						.onMount(
+							ResolveThemeColors({ tokens: [ERROR_TOKEN] }).pipe(
+								Mount.map(({ colors }) => LiveErrorsMessage.ResolvedThemeColors({ colors })),
+							),
+						)
+						.children(
+							model.isChartDrawn ? null : Preview(h, model.arrived),
+							PlotLayer(h, model.isChartDrawn, ChartPlot(h, model)),
+						),
+				),
+			Events(h, model.arrived),
+		),
 })
+
+export const LiveErrors = makeIsland({ component: LiveErrorsRoot, Props: LiveErrorsProps })

@@ -36,19 +36,33 @@ export const HttpSessionReplaysInternalLive = HttpApiBuilder.group(
 						const rows = yield* replays.facets(
 							tenant,
 							{
-								serviceName: payload.serviceName,
-								browser: payload.browser,
-								country: payload.country,
-								deviceType: payload.deviceType,
-								userId: payload.userId,
-								userSearch: payload.userSearch,
-								groupName: payload.groupName,
-								groupId: payload.groupId,
-								visitorId: payload.visitorId,
-								hasErrors: payload.hasErrors,
-								search: payload.search,
-								pagePath: payload.pagePath,
-								tags: payload.tags,
+								...(payload.serviceName === undefined
+									? undefined
+									: { serviceName: payload.serviceName }),
+								...(payload.browser === undefined ? undefined : { browser: payload.browser }),
+								...(payload.country === undefined ? undefined : { country: payload.country }),
+								...(payload.deviceType === undefined
+									? undefined
+									: { deviceType: payload.deviceType }),
+								...(payload.userId === undefined ? undefined : { userId: payload.userId }),
+								...(payload.userSearch === undefined
+									? undefined
+									: { userSearch: payload.userSearch }),
+								...(payload.groupName === undefined
+									? undefined
+									: { groupName: payload.groupName }),
+								...(payload.groupId === undefined ? undefined : { groupId: payload.groupId }),
+								...(payload.visitorId === undefined
+									? undefined
+									: { visitorId: payload.visitorId }),
+								...(payload.hasErrors === undefined
+									? undefined
+									: { hasErrors: payload.hasErrors }),
+								...(payload.search === undefined ? undefined : { search: payload.search }),
+								...(payload.pagePath === undefined
+									? undefined
+									: { pagePath: payload.pagePath }),
+								...(payload.tags === undefined ? undefined : { tags: payload.tags }),
 							},
 							{ startTime: payload.startTime, endTime: payload.endTime },
 						)
@@ -92,10 +106,12 @@ export const HttpSessionReplaysInternalLive = HttpApiBuilder.group(
 							orgId: tenant.orgId,
 							"maple.trace.count": payload.traceIds.length,
 						})
+						const startTime = optionalUtc(payload.windowStart)
+						const endTime = optionalUtc(payload.windowEnd)
 						const rows = yield* replays.traceSummaries(tenant, {
 							traceIds: payload.traceIds,
-							startTime: optionalUtc(payload.windowStart),
-							endTime: optionalUtc(payload.windowEnd),
+							...(startTime === undefined ? undefined : { startTime }),
+							...(endTime === undefined ? undefined : { endTime }),
 						})
 						return new SessionTraceSummariesResponse({
 							data: Arr.map(rows, (row) => ({

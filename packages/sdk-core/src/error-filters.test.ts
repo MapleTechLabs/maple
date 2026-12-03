@@ -10,7 +10,8 @@ const FIREFOX_STACK = `render@https://app.test/assets/index-abc.js:10:5
 const errorWith = (message: string, stack?: string, name = "Error"): Error => {
 	const error = new Error(message)
 	error.name = name
-	error.stack = stack
+	if (stack === undefined) delete error.stack
+	else error.stack = stack
 	return error
 }
 let shouldCapture: ErrorFilter = makeErrorFilter()
@@ -74,6 +75,21 @@ describe("makeErrorFilter", () => {
 		expect(check(errorWith("boom"), "moz-extension://abc/script.js")).toBe(false)
 		expect(check(errorWith("ResizeObserver loop limit exceeded"))).toBe(false)
 		expect(check(errorWith("boom", V8_STACK))).toBe(true)
+	})
+
+	it("drops failures of the scripts Firefox for iOS injects", () => {
+		expect(check(errorWith("Can't find variable: __firefox__", undefined, "ReferenceError"))).toBe(false)
+		expect(
+			check(
+				errorWith(
+					"undefined is not an object (evaluating 'window.__firefox__.reader')",
+					undefined,
+					"TypeError",
+				),
+			),
+		).toBe(false)
+		expect(check(errorWith("Can't find variable: firefox", undefined, "ReferenceError"))).toBe(true)
+		expect(check(errorWith("Failed to initialize __firefox__ integration"))).toBe(true)
 	})
 
 	it("keeps them when the default filters are turned off", () => {

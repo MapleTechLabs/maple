@@ -9,7 +9,7 @@
  * Only URLs that actually resolve go in here. A dead link in the index is worse
  * than an absent section.
  */
-import type { APIRoute } from "astro"
+import type { APIContext } from "astro"
 import { competitors } from "../lib/competitors"
 import { features } from "../lib/features"
 import { useCases } from "../lib/use-cases"
@@ -26,7 +26,7 @@ import { Array as Arr } from "effect"
 const CONVENTION = (family: string) =>
 	`Append \`.md\` to any ${family} URL, or send \`Accept: text/markdown\`, to receive the raw markdown source.`
 
-export const GET: APIRoute = ({ site }) => {
+export const GET = ({ site }: Pick<APIContext, "site">) => {
 	const url = (path: string) => absolute(site, path)
 	const both = (label: string, path: string) => [
 		`- [${label} (Markdown)](${url(`${path}.md`)})`,

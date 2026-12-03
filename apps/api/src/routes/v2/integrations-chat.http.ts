@@ -21,7 +21,7 @@ import {
 	chatIdentityCallbackPath,
 	ChatWorkspaceService,
 } from "@maple/backend/services/integrations/ChatWorkspaceService"
-import { isTrustedCallbackOrigin, resolveRequestOrigin } from "./integrations.http"
+import { isTrustedCallbackOrigin, resolveRequestOrigin, startedFromDashboard } from "./integrations.http"
 import { requirePerson } from "./require-person"
 
 const toWorkspace = (workspace: ChatWorkspaceSummary): V2ChatWorkspace => ({
@@ -108,11 +108,13 @@ export const HttpV2ChatIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "chat
 								"Chat installs are not available from this host",
 							)
 						}
-						const result = yield* chat.beginInstall(
-							tenant.orgId,
-							tenant.userId,
-							params.connector,
-							`${origin}${chatCallbackPath(params.connector)}`,
+						const result = yield* startedFromDashboard(env)(
+							chat.beginInstall(
+								tenant.orgId,
+								tenant.userId,
+								params.connector,
+								`${origin}${chatCallbackPath(params.connector)}`,
+							),
 						)
 						yield* recordHttpAudit("chat_integration.install_started", {
 							metadata: { connector: params.connector },
@@ -140,11 +142,13 @@ export const HttpV2ChatIntegrationsLive = HttpApiBuilder.group(MapleApiV2, "chat
 								"Chat account links are not available from this host",
 							)
 						}
-						const result = yield* chat.beginLink(
-							tenant.orgId,
-							tenant.userId,
-							params.connector,
-							`${origin}${chatIdentityCallbackPath(params.connector)}`,
+						const result = yield* startedFromDashboard(env)(
+							chat.beginLink(
+								tenant.orgId,
+								tenant.userId,
+								params.connector,
+								`${origin}${chatIdentityCallbackPath(params.connector)}`,
+							),
 						)
 						yield* recordHttpAudit("chat_integration.identity_link_started", {
 							metadata: { connector: params.connector },

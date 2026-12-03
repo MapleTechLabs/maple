@@ -1,0 +1,11 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { settingsNativeLab } from "./settings-native"
+
+// `/lab/settings-native-domains?item=<state>`: the Effect UI /settings page on its Domains tab.
+
+export const lab = settingsNativeLab("domains", "/lab/settings-native-domains", [
+	"domains",
+	"domains-empty",
+	"domains-verify",
+])

@@ -1,3 +1,4 @@
+import { paramKey } from "../helpers"
 import { describe, expect, it } from "@effect/vitest"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { OrgId } from "@maple/domain"
@@ -34,7 +35,7 @@ describe("Vercel dashboard template", () => {
 
 	it.effect("scopes the log widgets to the chosen project without letting its name end the literal", () =>
 		Effect.gen(function* () {
-			for (const { id, sql } of rawSqlOf({ project_name: "it's-mine" })) {
+			for (const { id, sql } of rawSqlOf({ [paramKey("project_name")]: "it's-mine" })) {
 				const prepared = yield* prepare(sql)
 				// AI Gateway spans carry the project id, not its name, so only log widgets narrow.
 				if (Str.includes("FROM logs")(sql)) {

@@ -1,0 +1,66 @@
+/** The code audit run tools' reads: the org's audit store once the audit is enabled, and a run's summary. */
+import { Effect } from "effect"
+import type { SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
+import type { TenantContext } from "@maple/domain/http"
+import type { SecurityAuditRunSummary } from "@maple/domain/mcp-outputs"
+import { aiCreditsUsd } from "@maple/domain/billing"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import {
+	type SecurityAuditOrgStore,
+	type SecurityAuditRunFindingCounts,
+	SecurityAuditStore,
+} from "@maple/backend/services/security-audit/SecurityAuditStore"
+import type { AreaGate } from "@maple/backend/services/security/findings/rows"
+
+const isoOf = (ms: number): string => new Date(ms).toISOString()
+
+/** The org's audit store once the audit is enabled. Its tools ask for `security:manage`. */
+export type AuditAccess =
+	| { readonly _tag: "read"; readonly store: SecurityAuditOrgStore }
+	| Extract<AreaGate, { readonly _tag: "not_enabled" }>
+
+export const auditAccess = (tenant: TenantContext) =>
+	Effect.gen(function* () {
+		const flags = yield* (yield* OrganizationFeatureFlagsService).flags(tenant.orgId)
+		if (!flags.securityAudit) {
+			return {
+				_tag: "not_enabled",
+				message: "The code security audit is not enabled for this organization.",
+			} satisfies AuditAccess
+		}
+		return { _tag: "read", store: (yield* SecurityAuditStore).forOrg(tenant.orgId) } satisfies AuditAccess
+	})
+
+/** A run as the tools show it; `counts` is absent for a caller who may not read findings. */
+export const runSummaryOf = (
+	run: SecurityAuditRunRow,
+	target: Pick<SecurityAuditTargetRow, "repository" | "branch"> | undefined,
+	counts: SecurityAuditRunFindingCounts | undefined,
+): SecurityAuditRunSummary => ({
+	runId: run.id,
+	repository: target?.repository ?? "(deleted target)",
+	branch: target?.branch ?? "",
+	kind: run.kind,
+	status: run.status,
+	sourceRef: run.sourceRef,
+	startedAt: isoOf(run.startedAt),
+	finishedAt: run.finishedAt === null ? null : isoOf(run.finishedAt),
+	durationMinutes: run.finishedAt === null ? null : Math.round((run.finishedAt - run.startedAt) / 60_000),
+	stopReason: run.incompleteReason ?? run.error,
+	agentInvocations: run.invocationsSpent,
+	budget: run.budget,
+	costUsd:
+		run.costUsd === null ? null : Math.round((aiCreditsUsd(run.costUsd) + run.sandboxUsd) * 100) / 100,
+	findings:
+		counts === undefined
+			? null
+			: {
+					critical: counts.critical,
+					high: counts.high,
+					medium: counts.medium,
+					low: counts.low,
+					informational: counts.informational,
+					leads: counts.unverified + counts.needsValidation,
+					rejected: counts.rejected,
+				},
+})

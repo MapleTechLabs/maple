@@ -215,9 +215,9 @@ function hostDiskPctQuery(hosts: HostFilter) {
 }
 
 export interface ListHostsOpts {
-	search?: string
-	limit?: number
-	offset?: number
+	search?: string | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export interface ListHostsOutput {
@@ -589,40 +589,40 @@ const POD_SORT_TIEBREAK: ReadonlyArray<[PodSortKey | "cpuUsagePeak", SortDirecti
 ]
 
 export interface ListPodsOpts {
-	search?: string
-	podNames?: ReadonlyArray<string>
-	namespaces?: ReadonlyArray<string>
-	nodeNames?: ReadonlyArray<string>
-	clusters?: ReadonlyArray<string>
-	deployments?: ReadonlyArray<string>
-	statefulsets?: ReadonlyArray<string>
-	daemonsets?: ReadonlyArray<string>
-	jobs?: ReadonlyArray<string>
-	environments?: ReadonlyArray<string>
-	computeTypes?: ReadonlyArray<string>
-	excludedPodNames?: ReadonlyArray<string>
-	excludedNamespaces?: ReadonlyArray<string>
-	excludedNodeNames?: ReadonlyArray<string>
-	excludedClusters?: ReadonlyArray<string>
-	excludedDeployments?: ReadonlyArray<string>
-	excludedStatefulsets?: ReadonlyArray<string>
-	excludedDaemonsets?: ReadonlyArray<string>
-	excludedJobs?: ReadonlyArray<string>
-	excludedEnvironments?: ReadonlyArray<string>
-	excludedComputeTypes?: ReadonlyArray<string>
+	search?: string | undefined
+	podNames?: ReadonlyArray<string> | undefined
+	namespaces?: ReadonlyArray<string> | undefined
+	nodeNames?: ReadonlyArray<string> | undefined
+	clusters?: ReadonlyArray<string> | undefined
+	deployments?: ReadonlyArray<string> | undefined
+	statefulsets?: ReadonlyArray<string> | undefined
+	daemonsets?: ReadonlyArray<string> | undefined
+	jobs?: ReadonlyArray<string> | undefined
+	environments?: ReadonlyArray<string> | undefined
+	computeTypes?: ReadonlyArray<string> | undefined
+	excludedPodNames?: ReadonlyArray<string> | undefined
+	excludedNamespaces?: ReadonlyArray<string> | undefined
+	excludedNodeNames?: ReadonlyArray<string> | undefined
+	excludedClusters?: ReadonlyArray<string> | undefined
+	excludedDeployments?: ReadonlyArray<string> | undefined
+	excludedStatefulsets?: ReadonlyArray<string> | undefined
+	excludedDaemonsets?: ReadonlyArray<string> | undefined
+	excludedJobs?: ReadonlyArray<string> | undefined
+	excludedEnvironments?: ReadonlyArray<string> | undefined
+	excludedComputeTypes?: ReadonlyArray<string> | undefined
 	// Single-value filters retained for backward compat with the workload detail
 	// page, which still narrows by a single workload owner.
-	workloadKind?: WorkloadKind
-	workloadName?: string
+	workloadKind?: WorkloadKind | undefined
+	workloadName?: string | undefined
 	/** Defaults to `saturation` — see PodSortKey. */
-	sortBy?: PodSortKey
-	sortDir?: SortDirection
+	sortBy?: PodSortKey | undefined
+	sortDir?: SortDirection | undefined
 	/** One-click fleet scope from the summary band. */
-	scope?: PodScope
+	scope?: PodScope | undefined
 	/** Defaults to `live` — see PodLifecycle. */
-	lifecycle?: PodLifecycle
-	limit?: number
-	offset?: number
+	lifecycle?: PodLifecycle | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 /**
@@ -951,7 +951,7 @@ export function listPodsSummaryQuery(opts: ListPodsOpts = {}) {
 
 export interface PodDetailSummaryOpts {
 	podName: string
-	namespace?: string
+	namespace?: string | undefined
 }
 
 export interface PodDetailSummaryOutput {
@@ -1014,11 +1014,11 @@ export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
 // a kubelet that prunes dead containers can reset the total, so this undercounts, never over.
 
 export interface PodRestartsOpts {
-	podNames?: ReadonlyArray<string>
-	namespace?: string
+	podNames?: ReadonlyArray<string> | undefined
+	namespace?: string | undefined
 	workloadKind?: WorkloadKind
 	workloadName?: string
-	limit?: number
+	limit?: number | undefined
 }
 
 export interface PodRestartsOutput {
@@ -1124,12 +1124,12 @@ const NODE_METRIC_NAMES = [
 const NODE_FACET_PROBE_METRIC = "k8s.node.cpu.usage" as const
 
 export interface ListNodesOpts {
-	search?: string
-	nodeNames?: ReadonlyArray<string>
-	clusters?: ReadonlyArray<string>
-	environments?: ReadonlyArray<string>
-	limit?: number
-	offset?: number
+	search?: string | undefined
+	nodeNames?: ReadonlyArray<string> | undefined
+	clusters?: ReadonlyArray<string> | undefined
+	environments?: ReadonlyArray<string> | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 /** Usage, allocatable capacity, usage/allocatable fractions and uptime; 0 when not collected. */
@@ -1318,14 +1318,14 @@ export type WorkloadKind = "deployment" | "statefulset" | "daemonset" | "job"
 
 export interface ListWorkloadsOpts {
 	kind: WorkloadKind
-	search?: string
-	workloadNames?: ReadonlyArray<string>
-	namespaces?: ReadonlyArray<string>
-	clusters?: ReadonlyArray<string>
-	environments?: ReadonlyArray<string>
-	computeTypes?: ReadonlyArray<string>
-	limit?: number
-	offset?: number
+	search?: string | undefined
+	workloadNames?: ReadonlyArray<string> | undefined
+	namespaces?: ReadonlyArray<string> | undefined
+	clusters?: ReadonlyArray<string> | undefined
+	environments?: ReadonlyArray<string> | undefined
+	computeTypes?: ReadonlyArray<string> | undefined
+	limit?: number | undefined
+	offset?: number | undefined
 }
 
 export interface ListWorkloadsOutput {
@@ -1534,7 +1534,7 @@ export function listWorkloadsQuery(opts: ListWorkloadsOpts) {
 export interface WorkloadDetailSummaryOpts {
 	kind: WorkloadKind
 	workloadName: string
-	namespace?: string
+	namespace?: string | undefined
 }
 
 export interface WorkloadDetailSummaryOutput {

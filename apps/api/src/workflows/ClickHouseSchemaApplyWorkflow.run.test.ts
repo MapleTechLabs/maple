@@ -36,9 +36,9 @@ import {
 } from "./ClickHouseSchemaApplyWorkflow.run"
 
 /** The step's Effect as `task` hands it over, with the body context already provided. */
-const stepEffect = <T>(options: Cloudflare.WorkflowTaskOptions<T, any, any>): Effect.Effect<T> =>
+const stepEffect = <T, E>(options: Cloudflare.WorkflowTaskOptions<T, any, any, E>): Effect.Effect<T, E> =>
 	// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
-	options.effect as Effect.Effect<T>
+	options.effect as Effect.Effect<T, E>
 
 /** Runs each durable step's Effect directly — no retries, no persistence. */
 const inlineStep: Cloudflare.WorkflowStep["Service"] = {
@@ -386,12 +386,10 @@ describe("snapshotDiffStatements", () => {
 })
 
 describe("runPlannedStep", () => {
-	const retentionStorageSteps = Effect.promise(() =>
-		expandMigrationToSteps(
-			Option.getOrThrow(Arr.findFirst(migrations, (candidate) => candidate.version === 77)),
-			"maple",
-			async () => "",
-		),
+	const retentionStorageSteps = expandMigrationToSteps(
+		Option.getOrThrow(Arr.findFirst(migrations, (candidate) => candidate.version === 77)),
+		"maple",
+		() => Effect.succeed(""),
 	)
 	/** A cluster that rejects `failing`, and answers the DEFAULT read-back with `defaultNow`. */
 	const cluster = (failing: string, defaultNow: string) => {

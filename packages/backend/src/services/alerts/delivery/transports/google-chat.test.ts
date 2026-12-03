@@ -64,6 +64,7 @@ const render = (overrides: Partial<RenderInput<typeof config>> = {}) =>
 		config,
 		context,
 		linkUrl: "https://web.localhost/alerts/rule_1",
+		productName: "Maple",
 		chatUrl: "https://web.localhost/chat?alert=rule_1",
 		payloadJson: "{}",
 		templated: null,

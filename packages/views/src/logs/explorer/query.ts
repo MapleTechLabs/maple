@@ -14,14 +14,14 @@ const Contains = Schema.optional(Schema.Literal("contains"))
 const attributeFilterLeafFields = {
 	key: Schema.String,
 	value: Schema.String,
-	matchMode: Schema.optional(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
-	negated: Schema.optional(Schema.Boolean),
+	matchMode: Schema.optionalKey(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	negated: Schema.optionalKey(Schema.Boolean),
 }
 
 /** A where clause's attribute predicate, with the other members of an `(a OR b)` group. */
 const AttributeFilterEntry = Schema.Struct({
 	...attributeFilterLeafFields,
-	or: Schema.optional(Schema.Array(Schema.Struct(attributeFilterLeafFields))),
+	or: Schema.optionalKey(Schema.Array(Schema.Struct(attributeFilterLeafFields))),
 })
 
 export const LogsMode = Schema.Literals(["list", "patterns"])
@@ -196,7 +196,7 @@ export interface LogFilterChip {
 	/** Set on advanced-filter attribute chips: the index of the entry the chip removes. */
 	readonly index?: number
 	/** The connector in place of is / is not (advanced-filter attribute chips). */
-	readonly operator?: string
+	readonly operator?: string | undefined
 }
 
 /** The substring mode an include list carries (`env contains "prod"`); it goes when the list changes. */

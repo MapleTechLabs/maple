@@ -11,9 +11,6 @@ import { Schema } from "effect"
 // The error issue lab's Grouping tab: one issue's fingerprints under every rule and source, a
 // pinned one, a long frame list, and the open issues that look like it.
 
-export const GROUPING_STATES = ["populated", "long", "empty", "loading", "error"] as const
-export type GroupingState = (typeof GROUPING_STATES)[number]
-
 const issueId = Schema.decodeSync(ErrorIssueId)
 const iso = Schema.decodeSync(IsoDateTimeString)
 

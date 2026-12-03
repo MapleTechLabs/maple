@@ -11,7 +11,7 @@ import {
 import { parseArchiveGenerationManifest } from "@maple/local-server/archives/manifest"
 import { CHDB_VERSION, MAPLE_VERSION } from "@maple/local-server/version"
 import { SCHEMA_FINGERPRINT } from "@maple/local-server/schema-identity"
-import { Array as Arr, String as Str } from "effect"
+import { Effect, Array as Arr, String as Str } from "effect"
 
 // Pure-logic tests for the round-5 fixes. The end-to-end adversarial coverage
 // (column swap, row reassociation, byte refinement, timezone, recovery) lives
@@ -162,22 +162,26 @@ const manifestWith = (
 
 describe("shard time evidence — UTC nanoseconds, host-timezone-independent (round 5)", () => {
 	it("accepts a valid in-range shard bound", () => {
-		const parsed = parseArchiveGenerationManifest(manifestWith({}), "traces", "2026-06-29")
+		const parsed = Effect.runSync(
+			parseArchiveGenerationManifest(manifestWith({}), "traces", "2026-06-29"),
+		)
 		strictEqual(Arr.getUnsafe(parsed.shards, 0).minEventTimeUnixNano, nano("2026-06-29T12:00:00.000Z"))
 	})
 
 	it("accepts a valid 23:30 UTC late-day bound (the round-4 timezone defect)", () => {
 		// Under any host timezone this must parse, because bounds are epoch nanos.
-		const parsed = parseArchiveGenerationManifest(
-			manifestWith(
-				{},
-				{
-					minEventTimeUnixNano: nano("2026-06-29T23:30:00.000Z"),
-					maxEventTimeUnixNano: nano("2026-06-29T23:30:00.000Z"),
-				},
+		const parsed = Effect.runSync(
+			parseArchiveGenerationManifest(
+				manifestWith(
+					{},
+					{
+						minEventTimeUnixNano: nano("2026-06-29T23:30:00.000Z"),
+						maxEventTimeUnixNano: nano("2026-06-29T23:30:00.000Z"),
+					},
+				),
+				"traces",
+				"2026-06-29",
 			),
-			"traces",
-			"2026-06-29",
 		)
 		strictEqual(Arr.getUnsafe(parsed.shards, 0).maxEventTimeUnixNano, nano("2026-06-29T23:30:00.000Z"))
 	})
@@ -185,16 +189,18 @@ describe("shard time evidence — UTC nanoseconds, host-timezone-independent (ro
 	it("rejects an out-of-range (2027) shard bound", () => {
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					manifestWith(
-						{},
-						{
-							minEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
-							maxEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
-						},
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						manifestWith(
+							{},
+							{
+								minEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
+								maxEventTimeUnixNano: nano("2027-01-01T00:00:00.000Z"),
+							},
+						),
+						"traces",
+						"2026-06-29",
 					),
-					"traces",
-					"2026-06-29",
 				),
 			/outside sealed range/,
 		)
@@ -203,10 +209,12 @@ describe("shard time evidence — UTC nanoseconds, host-timezone-independent (ro
 	it("rejects a shard reaching the exclusive range end (next midnight)", () => {
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					manifestWith({}, { maxEventTimeUnixNano: nano("2026-06-30T00:00:00.000Z") }),
-					"traces",
-					"2026-06-29",
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						manifestWith({}, { maxEventTimeUnixNano: nano("2026-06-30T00:00:00.000Z") }),
+						"traces",
+						"2026-06-29",
+					),
 				),
 			/outside sealed range/,
 		)
@@ -215,7 +223,10 @@ describe("shard time evidence — UTC nanoseconds, host-timezone-independent (ro
 	it("rejects a missing complexDigestAlgorithm (round 5 manifest field)", () => {
 		const m = manifestWith({})
 		delete Arr.getUnsafe(m.shards as Array<Record<string, unknown>>, 0).complexDigestAlgorithm
-		throws(() => parseArchiveGenerationManifest(m, "traces", "2026-06-29"), /complexDigestAlgorithm/)
+		throws(
+			() => Effect.runSync(parseArchiveGenerationManifest(m, "traces", "2026-06-29")),
+			/complexDigestAlgorithm/,
+		)
 	})
 
 	it("rejects an unknown complexDigestAlgorithm fail-closed (round 5)", () => {
@@ -223,10 +234,12 @@ describe("shard time evidence — UTC nanoseconds, host-timezone-independent (ro
 		// silently re-interpreted (a v1 digest, a future v3, or a bogus string).
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					manifestWith({}, { complexDigestAlgorithm: "bogus-digest" }),
-					"traces",
-					"2026-06-29",
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						manifestWith({}, { complexDigestAlgorithm: "bogus-digest" }),
+						"traces",
+						"2026-06-29",
+					),
 				),
 			/invalid archive shard complexDigestAlgorithm: bogus-digest/,
 		)
@@ -235,10 +248,12 @@ describe("shard time evidence — UTC nanoseconds, host-timezone-independent (ro
 	it("rejects a v1 manifest fail-closed (round 5 version bump)", () => {
 		throws(
 			() =>
-				parseArchiveGenerationManifest(
-					{ ...manifestWith({}), formatVersion: 1 },
-					"traces",
-					"2026-06-29",
+				Effect.runSync(
+					parseArchiveGenerationManifest(
+						{ ...manifestWith({}), formatVersion: 1 },
+						"traces",
+						"2026-06-29",
+					),
 				),
 			/unsupported archive manifest formatVersion 1/,
 		)

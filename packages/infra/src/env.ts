@@ -155,6 +155,9 @@ export const appUrlsEnv = (domains: MapleDomains = {}): Config.Config<WorkerEnv>
 			? derived("MAPLE_INGEST_PUBLIC_URL", `https://${domains.ingest}`)
 			: plainWithDefault("MAPLE_INGEST_PUBLIC_URL", prdOrigin("ingest")),
 		plainWithDefault("MAPLE_APP_BASE_URL", `https://${domains.web ?? PRD_DOMAINS.web}`),
+		// Products besides Maple served by this API (JSON, `@maple/domain/product`): configuration,
+		// not a secret. Absent means Maple only; each product deploys its own app.
+		optionalPlain("MAPLE_PRODUCTS"),
 		// Canonical API origin for self-published URLs (MCP `server.json`, email one-click
 		// unsubscribe), never forwarded headers.
 		domains.api

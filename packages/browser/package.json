@@ -1,6 +1,6 @@
 {
 	"name": "@maple-dev/browser",
-	"version": "0.17.1",
+	"version": "0.17.2",
 	"description": "Maple browser SDK — OpenTelemetry tracing and rrweb session replay in one package. Every span and replay event shares a session id for trace↔replay correlation.",
 	"keywords": [
 		"maple",
@@ -41,7 +41,7 @@
 	},
 	"scripts": {
 		"build": "tsdown",
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
 		"test": "vitest run",
 		"test:e2e": "tsdown && vitest run -c vitest.e2e.config.ts",
 		"size": "bun scripts/size.ts"

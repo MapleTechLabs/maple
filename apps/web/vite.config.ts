@@ -1,5 +1,4 @@
 import path from "node:path"
-import { foldkit } from "@foldkit/vite-plugin"
 import tailwindcss from "@tailwindcss/vite"
 import { Schema, Record as Rec, String as Str } from "effect"
 import { defineConfig, loadEnv, type Plugin } from "vite"
@@ -109,7 +108,7 @@ const earlyBoot = (): Plugin => {
 	}
 }
 
-export default defineConfig(({ mode, command }) => {
+export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, envDir, "")
 
 	if (process.env.PORTLESS_URL) {
@@ -138,8 +137,6 @@ export default defineConfig(({ mode, command }) => {
 		define,
 		plugins: [
 			tailwindcss(),
-			// The DevTools MCP relay only exists on the dev server.
-			foldkit(command === "serve" ? {} : { devToolsMcpPort: false }),
 			// `/version.json`, which open tabs poll to offer a reload after a deploy (shell/version.ts).
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),
 			earlyBoot(),

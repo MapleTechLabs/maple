@@ -319,10 +319,3 @@ export const WORKLOADS = {
 		},
 	},
 } satisfies Record<"run" | "sql", LabWorkload>
-
-export const PAGES = ["run", "sql"] as const
-export type LabPage = (typeof PAGES)[number]
-export const PAGE_LABEL = {
-	run: "Cloud Run · checkout-api",
-	sql: "Cloud SQL · orders-db",
-} satisfies Record<LabPage, string>

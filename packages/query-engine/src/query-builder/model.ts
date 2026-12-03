@@ -408,14 +408,14 @@ function parseBucketSeconds(raw: string): number | undefined {
 
 interface AccumulatedAttributeFilterLeaf {
 	key: string
-	value?: string
+	value?: string | undefined
 	mode: "equals" | "exists" | "gt" | "gte" | "lt" | "lte" | "contains"
-	negated?: boolean
+	negated?: boolean | undefined
 }
 
 interface AccumulatedAttributeFilter extends AccumulatedAttributeFilterLeaf {
 	/** The other members of an `(a OR b)` group; see `AttributeFilter.or`. */
-	or?: AccumulatedAttributeFilterLeaf[]
+	or?: AccumulatedAttributeFilterLeaf[] | undefined
 }
 
 interface AttributeFilterAccumulator {
@@ -488,15 +488,15 @@ function applyOrGroup<A extends AttributeFilterAccumulator>(
 type TracesMatchModeField = "serviceName" | "spanName" | "deploymentEnv"
 
 interface TracesFilterAccumulator {
-	serviceName?: string
-	spanName?: string
+	serviceName?: string | undefined
+	spanName?: string | undefined
 	rootSpansOnly?: boolean
 	errorsOnly?: boolean
 	environments?: string[]
 	commitShas?: string[]
 	minDurationMs?: number
 	maxDurationMs?: number
-	matchModes?: Partial<Record<TracesMatchModeField, "contains">>
+	matchModes?: Partial<Record<TracesMatchModeField, "contains">> | undefined
 	excludedServiceNames?: string[]
 	excludedSpanNames?: string[]
 	excludedEnvironments?: string[]
@@ -750,8 +750,8 @@ function applyTracesClause(
 }
 
 interface LogsFilterAccumulator {
-	serviceName?: string
-	severity?: string
+	serviceName?: string | undefined
+	severity?: string | undefined
 	search?: string
 	excludedServiceNames?: string[]
 	excludedSeverities?: string[]
@@ -1056,12 +1056,12 @@ function buildProductEventsSpecFilters(
 interface MetricsFilterAccumulator {
 	metricName: string
 	metricType: QueryBuilderMetricType
-	serviceName?: string
-	environments?: string[]
-	groupByAttributeKey?: string
-	groupByResourceAttributeKey?: string
-	groupByAttributeKeys?: string[]
-	groupByResourceAttributeKeys?: string[]
+	serviceName?: string | undefined
+	environments?: string[] | undefined
+	groupByAttributeKey?: string | undefined
+	groupByResourceAttributeKey?: string | undefined
+	groupByAttributeKeys?: string[] | undefined
+	groupByResourceAttributeKeys?: string[] | undefined
 	attributeFilters: AccumulatedAttributeFilter[]
 	resourceAttributeFilters: AccumulatedAttributeFilter[]
 }
@@ -1803,12 +1803,12 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 			(token !== "attribute" || attributeKeys.length > 0) &&
 			(token !== "resource_attribute" || resourceKeys.length > 0),
 	)
-	const groupBy = groupByTokens.length > 0 ? groupByTokens : undefined
-	if (attributeKeys.length > 0) {
+	const groupBy: ReadonlyArray<string> | undefined = groupByTokens.length > 0 ? groupByTokens : undefined
+	if (Arr.isArrayNonEmpty(attributeKeys)) {
 		metricsFilters.groupByAttributeKey = attributeKeys[0]
 		metricsFilters.groupByAttributeKeys = [...attributeKeys]
 	}
-	if (resourceKeys.length > 0) {
+	if (Arr.isArrayNonEmpty(resourceKeys)) {
 		metricsFilters.groupByResourceAttributeKey = resourceKeys[0]
 		metricsFilters.groupByResourceAttributeKeys = [...resourceKeys]
 	}
@@ -1818,6 +1818,17 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 		resourceAttributeFilters: metricsResourceFilters,
 		...metricsSpecFilters
 	} = metricsFilters
+	// Optional like the spec's own filter fields, so the `QuerySpec` conversion below stays comparable.
+	const specFilters: Omit<MetricsFilterAccumulator, "attributeFilters" | "resourceAttributeFilters"> & {
+		readonly attributeFilters?: ReadonlyArray<AccumulatedAttributeFilter> | undefined
+		readonly resourceAttributeFilters?: ReadonlyArray<AccumulatedAttributeFilter> | undefined
+	} = {
+		...metricsSpecFilters,
+		...(metricsAttributeFilters.length > 0 ? { attributeFilters: metricsAttributeFilters } : undefined),
+		...(metricsResourceFilters.length > 0
+			? { resourceAttributeFilters: metricsResourceFilters }
+			: undefined),
+	}
 
 	return {
 		query: {
@@ -1828,17 +1839,7 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 				? undefined
 				: { spaceAggregation: query.spaceAggregation }),
 			groupBy,
-			filters: {
-				...metricsSpecFilters,
-				...(metricsAttributeFilters.length > 0
-					? { attributeFilters: metricsAttributeFilters }
-					: undefined),
-				...(metricsResourceFilters.length > 0
-					? {
-							resourceAttributeFilters: metricsResourceFilters,
-						}
-					: undefined),
-			},
+			filters: specFilters,
 			bucketSeconds,
 		} as QuerySpec,
 		warnings,
@@ -1873,7 +1874,7 @@ export function buildBreakdownQuerySpec(
 	const spec = timeseriesResult.query
 	if (spec.kind !== "timeseries") return timeseriesResult
 
-	const groupByArray = (spec as { groupBy?: string[] }).groupBy ?? []
+	const groupByArray: ReadonlyArray<string> = spec.groupBy ?? []
 	const breakdownGroupBy = Option.getOrElse(
 		Arr.findFirst(groupByArray, (g) => g !== "none"),
 		() => "",

@@ -25,7 +25,6 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { type AwsApiError, assumeRole } from "../integrations/aws/api"
 import { type AwsOidcSigner, makeAwsOidcSigner } from "../integrations/aws/oidc"
 import { pollFleet } from "../integrations/poll-fleet"
@@ -97,7 +96,6 @@ export class AwsSecurityFindingsService extends Context.Service<
 		const database = yield* Database
 		const env = yield* Env
 		const httpClient = yield* HttpClient.HttpClient
-		const featureFlags = yield* OrganizationFeatureFlagsService
 		const store = yield* CloudSecurityStore
 		const auditTrail = yield* AuditTrailService
 		const dbExecute = makeDbExecute(database, "AwsSecurityFindingsService", toPersistenceError)
@@ -292,6 +290,8 @@ export class AwsSecurityFindingsService extends Context.Service<
 				{ concurrency: READ_CONCURRENCY },
 			)
 			yield* store.pruneClosed(row.orgId, now - CLOSED_FINDING_RETENTION_MS)
+			// Rows stored before the compliance columns existed; a no-op once they are filled.
+			yield* store.backfillCompliance(row.orgId)
 			const reads = Arr.filter(polls, (poll) => poll.read).length
 			const findings = Arr.reduce(polls, 0, (total, poll) => total + poll.findings)
 			const auditEvents = Arr.reduce(polls, 0, (total, poll) => total + poll.auditEvents)
@@ -318,22 +318,13 @@ export class AwsSecurityFindingsService extends Context.Service<
 			)
 			const isOn = (row: AwsConnectionRow, module: AwsModule) =>
 				Arr.contains(row.modules, module) && awsModuleGranted(row.grantedModules, module)
-			// The audit log reads CloudTrail for every org; findings only behind the `cloudSecurity` rollout.
-			const withFeeds = yield* Effect.forEach(
-				Arr.filter(rows, (row) => isOn(row, "audit") || isOn(row, "security")),
-				(row) =>
-					Effect.map(
-						isOn(row, "security")
-							? Effect.map(featureFlags.flags(row.orgId), (flags) => flags.cloudSecurity)
-							: Effect.succeed(false),
-						(findings) => ({
-							row,
-							feeds: Arr.filter(AwsSecurityFeed.literals, (feed) =>
-								feed === "cloudtrail" ? isOn(row, "audit") : findings,
-							),
-						}),
-					),
-			)
+			// CloudTrail feeds the audit log; every other feed is a findings source of the security module.
+			const withFeeds = Arr.map(rows, (row) => ({
+				row,
+				feeds: Arr.filter(AwsSecurityFeed.literals, (feed) =>
+					feed === "cloudtrail" ? isOn(row, "audit") : isOn(row, "security"),
+				),
+			}))
 			const eligible = Arr.filter(withFeeds, (entry) => entry.feeds.length > 0)
 			const deadlineMs = (yield* Clock.currentTimeMillis) + TICK_BUDGET_MS
 			// A random order each tick: when the budget runs out, no connection is always the one left out.
@@ -367,11 +358,6 @@ export class AwsSecurityFindingsService extends Context.Service<
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide([
-			CloudSecurityStore.layer,
-			AuditTrailService.layer,
-			FetchHttpClient.layer,
-			OrganizationFeatureFlagsService.layer,
-		]),
+		Layer.provide([CloudSecurityStore.layer, AuditTrailService.layer, FetchHttpClient.layer]),
 	)
 }

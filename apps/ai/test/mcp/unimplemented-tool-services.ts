@@ -53,9 +53,7 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
-import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
-import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
-import { RuntimeAdvisoryCatalog } from "@maple/backend/services/security/RuntimeAdvisoryCatalog"
+import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
 import { DEFAULT_READ_HORIZON, RetentionService } from "@maple/backend/services/retention/RetentionService"
 import type { McpToolRuntimeRequirements } from "../../src/mcp/tools/runtime-services"
 
@@ -113,9 +111,7 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(QueryEngineService)({}),
 	Layer.mock(PromqlQueryService)({}),
 	SecurityAuditStore.layer,
-	Layer.mock(DependencyScanReader)({}),
-	Layer.mock(RuntimeReleaseCatalog)({}),
-	Layer.mock(RuntimeAdvisoryCatalog)({}),
+	Layer.mock(SecurityFindingsService)({}),
 	WarehouseQueryService.layer,
 )
 

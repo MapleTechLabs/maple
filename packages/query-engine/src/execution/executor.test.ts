@@ -1529,6 +1529,64 @@ describe("makeWarehouseExecutor raw response limits", () => {
 		}),
 	)
 
+	it.effect("ends a bounded read over its budget with an Ok span the caller can page from", () =>
+		Effect.gen(function* () {
+			const { spans, tracer } = makeRecordingTracer()
+			const executor = makeWarehouseExecutor({
+				...makeDeps([]),
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.fail(
+								new WarehouseResponseLimitError({ kind: "bytes", message: "too large" }),
+							),
+						insert: () => Effect.void,
+					}),
+			})
+			const error = yield* Effect.flip(
+				executor
+					.compiledQueryBounded(tenant, compiled, {
+						context: "test",
+						responseLimits: { maxRows: 40, maxBytes: 8_000_000 },
+					})
+					.pipe(Effect.withTracer(tracer)),
+			)
+			assert.instanceOf(error, WarehouseResponseLimitError)
+			const span = Arr.getUnsafe(
+				Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
+				0,
+			)
+			assert.isTrue(span.status._tag === "Ended" && Exit.isSuccess(span.status.exit))
+			assert.strictEqual(span.attributes.get("maple.warehouse.response_limit"), "bytes")
+		}),
+	)
+
+	it.effect("keeps an unbudgeted read that hits the client row ceiling an Error span", () =>
+		Effect.gen(function* () {
+			const { spans, tracer } = makeRecordingTracer()
+			const executor = makeWarehouseExecutor({
+				...makeDeps([]),
+				createClient: () =>
+					Effect.succeed({
+						sql: () =>
+							Effect.fail(
+								new WarehouseResponseLimitError({ kind: "bytes", message: "row too large" }),
+							),
+						insert: () => Effect.void,
+					}),
+			})
+			yield* Effect.flip(
+				executor.compiledQuery(tenant, compiled, { context: "test" }).pipe(Effect.withTracer(tracer)),
+			)
+			const span = Arr.getUnsafe(
+				Arr.filter(spans, (candidate) => candidate.name === "WarehouseQueryService.executeSql"),
+				0,
+			)
+			assert.isTrue(span.status._tag === "Ended" && Exit.isFailure(span.status.exit))
+			assert.isUndefined(span.attributes.get("maple.warehouse.response_limit"))
+		}),
+	)
+
 	it.effect("runs an oversized bounded read exactly once instead of retrying it", () =>
 		Effect.gen(function* () {
 			// The regression this whole change exists for: an over-budget response

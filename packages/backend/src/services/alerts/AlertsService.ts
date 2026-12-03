@@ -10,6 +10,7 @@ import {
 	type RoutingFlow,
 	type SignalEpisode,
 } from "./alert-flow-routing"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	alertDeliveryRetryDelayMs,
 	canRetryAlertDelivery,
@@ -135,6 +136,7 @@ import {
 	Stream,
 	Context,
 	String as Str,
+	Struct,
 } from "effect"
 import { HttpClient } from "effect/http"
 import * as AlertingMetrics from "@maple/backend/observability/AlertingMetrics"
@@ -892,6 +894,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				email,
 				postChatAlert: chatAlertPoster.post,
 				linear: yield* LinearIssueTracker,
+				orgProduct: yield* OrgProductService,
 			})
 			const {
 				hydrateDestination,
@@ -2647,9 +2650,10 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								? tickHasData(bucketMs)
 									? // Groups reported this tick: the empty-result incident resolves.
 										{
-											...applyEvaluationLogic(skipGapsRule, NO_DATA),
+											...Struct.omit(applyEvaluationLogic(skipGapsRule, NO_DATA), [
+												"skipReason",
+											]),
 											status: "healthy",
-											skipReason: undefined,
 										}
 									: applyEvaluationLogic(normalized, NO_DATA)
 								: groupedAlert && !buckets.has(bucketMs)
@@ -3824,6 +3828,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									Effect.map(Option.getOrNull),
 								)
 					const groupKey = incident?.groupKey ?? payloadRule?.groupKey ?? null
+					const signalType = ruleRow?.signalType ?? incident?.signalType ?? payloadRule?.signalType
 					return {
 						ruleName: ruleRow?.name ?? payloadRule?.name ?? "Alert",
 						eventType: row.eventType,
@@ -3832,7 +3837,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						),
 						groupKey,
 						groupLabel: payloadRule?.groupLabel ?? incident?.groupLabel ?? null,
-						signalType: ruleRow?.signalType ?? incident?.signalType ?? payloadRule?.signalType,
+						...(signalType === undefined ? undefined : { signalType }),
 						linkUrl: resolveNotificationLinkUrl(
 							{
 								serviceNames: storedRule?.serviceNames ?? [],
@@ -7328,7 +7333,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 																	quotaSetting: error.setting,
 																}
 															: undefined),
-														...(hasUpstreamStatus(error)
+														...(hasUpstreamStatus(error) &&
+														error.upstreamStatus !== undefined
 															? {
 																	upstreamStatus: error.upstreamStatus,
 																}
@@ -8190,6 +8196,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			Layer.mergeAll(
 				InvestigationStarter.layer,
 				AlertMemberNotifier.layer,
+				OrgProductService.layer,
 				OrgMembersService.layer,
 				OrganizationFeatureFlagsService.layer,
 				ChatAlertPoster.layer,

@@ -13,11 +13,13 @@ import {
 } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviews, VcsRepositories } from "@maple/db/tables"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { CodeReviewTeamService, median } from "./CodeReviewTeamService"
 
 const trackedDbs: TestDb[] = []
@@ -204,12 +206,11 @@ const withService = <A, E>(
 		const testDb = createTestDb(trackedDbs)
 		const reads: Array<{ context: string; sql: string }> = []
 		const warehouse = makeWarehouseServiceStub({
-			compiledQuery: (_tenant, compiled, options) => {
-				const query = compiledQueryOf(compiled)
+			compiledQuery: compiledQueryAnswering((query, options) => {
 				const context = options?.context ?? ""
 				reads.push({ context, sql: query.sql })
-				return query.decodeRows(rows[context] ?? []).pipe(Effect.orDie)
-			},
+				return rows[context] ?? []
+			}),
 		})
 		return yield* Effect.gen(function* () {
 			yield* seed
@@ -308,9 +309,8 @@ describe("CodeReviewTeamService.team", () => {
 	)
 
 	it.effect("judges default-branch runs by each repository's own default branch", () =>
-		withService({}, (_service, reads) =>
+		withService({}, (service, reads) =>
 			Effect.gen(function* () {
-				const service = yield* CodeReviewTeamService
 				yield* service.team(tenant, { ...window, repositoryId: REPO })
 				const sql = Option.match(
 					Arr.findFirst(reads, (read) => read.context === "ciActorStats"),

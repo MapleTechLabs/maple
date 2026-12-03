@@ -41,8 +41,8 @@ export function registerServiceMapTool(server: McpToolRegistrar) {
 
 			const allEdges = yield* serviceMap({
 				timeRange: { startTime: st, endTime: et },
-				service: params.service,
-				environment: params.environment,
+				...(params.service === undefined ? undefined : { service: params.service }),
+				...(params.environment === undefined ? undefined : { environment: params.environment }),
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
 				Effect.mapError(toMcpQueryError("service_dependencies")),

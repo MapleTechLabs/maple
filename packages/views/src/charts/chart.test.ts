@@ -3,7 +3,7 @@ import { init, Message, update } from "./chart"
 
 /** The stored hidden names after a legend click on `key`, with `keys` the series of the data on screen. */
 const afterToggle = (stored: ReadonlyArray<string>, key: string, keys: ReadonlyArray<string>) =>
-	update({ ...init(), hiddenKeys: stored }, Message.ToggledLegendSeries({ key, keys })).model.hiddenKeys
+	update({ ...init(), hiddenKeys: stored }, Message.ToggledLegendSeries({ key, keys })).hiddenKeys
 
 describe("a legend click", () => {
 	test("hides a visible series and shows a hidden one", () => {

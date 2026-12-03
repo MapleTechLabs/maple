@@ -360,7 +360,11 @@ export class PrReviewTelemetryService extends Context.Service<
 					warehouse.compiledQuery(
 						systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
 						CH.compile(
-							CH.serviceDeploymentsQuery({ serviceName, minutePrecision: true, limit: 50 }),
+							CH.serviceDeploymentsQuery({
+								...(serviceName === undefined ? undefined : { serviceName }),
+								minutePrecision: true,
+								limit: 50,
+							}),
 							{ orgId, ...window(DateTime.subtractDuration(since, Duration.hours(1)), now) },
 							{ rowSchema: CH.serviceDeploymentsRowSchema },
 						),

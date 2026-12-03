@@ -1,12 +1,16 @@
 import * as Policy from "@maple/domain/policy"
 import { OrgId, UserId } from "@maple/domain"
-import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
+import {
+	organizationFeatureFlagsFrom,
+	type OrganizationFeatureFlags,
+} from "@maple/domain/organization-feature-flags"
 import {
 	MapleRegion,
 	organizationHomeRegion,
 	organizationRegionOpen,
 	organizationServedIn,
 } from "@maple/domain/organization-regions"
+import { APP } from "@/app"
 import { currentRegion } from "./region"
 import { bootedClerk, type ClerkLoadError } from "./clerk-boot"
 import { Clock, Duration, Effect, Option, Predicate, Queue, Schema, Stream, Array as Arr } from "effect"
@@ -260,11 +264,11 @@ export const ClerkOrganization = Schema.Struct({
 	flags: Schema.Struct({
 		aiAutoTriage: Schema.Boolean,
 		alertFlows: Schema.Boolean,
-		cloudSecurity: Schema.Boolean,
 		dataSources: Schema.Boolean,
 		llmEvals: Schema.Boolean,
 		profiling: Schema.Boolean,
 		securityAudit: Schema.Boolean,
+		securityPosture: Schema.Boolean,
 	}),
 })
 export type ClerkOrganization = typeof ClerkOrganization.Type
@@ -301,6 +305,12 @@ export const ClerkSnapshot = Schema.Struct({
 })
 export type ClerkSnapshot = typeof ClerkSnapshot.Type
 
+/** The org's rollout flags, with the features this app turns on for every org. */
+export const organizationFlagsOf = (publicMetadata: unknown): OrganizationFeatureFlags => ({
+	...organizationFeatureFlagsFrom(publicMetadata),
+	...APP.enabledFeatures,
+})
+
 const toOrganization = (organization: ClerkOrganizationResource, nowMs: number): ClerkOrganization => ({
 	id: OrgId.make(organization.id),
 	name: organization.name,
@@ -313,7 +323,7 @@ const toOrganization = (organization: ClerkOrganizationResource, nowMs: number):
 		organization.createdAt?.getTime(),
 		nowMs,
 	),
-	flags: organizationFeatureFlagsFrom(organization.publicMetadata),
+	flags: organizationFlagsOf(organization.publicMetadata),
 })
 
 const activeMembership = (resources: ClerkResources): Option.Option<ClerkUserMembership> =>

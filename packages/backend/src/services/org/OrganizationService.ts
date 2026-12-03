@@ -1,5 +1,6 @@
 import * as Clerk from "@distilled.cloud/clerk"
 import * as Policy from "@maple/domain/policy"
+import { MAPLE_PRODUCT_ID, type ProductId, organizationCreationMetadata } from "@maple/domain/product"
 import { ownBillingCustomer } from "@maple/backend/services/billing/billing-customer"
 import {
 	ChooseOrganizationRegionResponse,
@@ -207,12 +208,18 @@ const PURGE_ORDER: ReadonlyArray<TableName> = [
 	"SecurityAuditUnits",
 	"SecurityAuditRuns",
 	"SecurityAuditTargets",
+	// Who owns each security finding, its due date and ticket, and the due-date policy.
+	"SecurityFindingTracking",
+	"SecurityFindingPolicies",
 	// The team's hand-built service map world: a recreated org starts from an empty map.
 	"ServiceMapWorldEntities",
 	// Which of the org's dependencies are vulnerable, per repository and commit.
 	"DependencyScans",
 	"DependencyScanMatches",
 	"DependencyFindings",
+	// Which secrets and misconfigurations the org's repositories hold.
+	"RepoScans",
+	"RepoScanFindings",
 	// Same purge, different column: these record an *approval* rather than ownership.
 	"McpOAuthAuthorizations",
 	"CliDeviceAuthorizations",
@@ -315,11 +322,15 @@ export interface OrganizationInfo {
 }
 
 export interface OrganizationServiceApi {
-	/** Creates a Clerk organization owned by `userId`, living in `region` from the start. */
+	/**
+	 * Creates a Clerk organization owned by `userId`, living in `region` from the start, marked
+	 * with `productId` when it was made from another product's app.
+	 */
 	readonly create: (
 		userId: UserId,
 		name: string,
 		region: MapleRegion,
+		productId?: ProductId,
 	) => Effect.Effect<CreateOrganizationResponse, OrganizationProviderError>
 	/** Sets the region of an organization created without one, while it is still onboarding. */
 	readonly chooseRegion: (
@@ -389,8 +400,13 @@ export class OrganizationService extends Context.Service<OrganizationService, Or
 				userId: UserId,
 				name: string,
 				region: MapleRegion,
+				productId: ProductId = MAPLE_PRODUCT_ID,
 			) {
-				yield* Effect.annotateCurrentSpan({ "tenant.userId": userId, "maple.org_region": region })
+				yield* Effect.annotateCurrentSpan({
+					"tenant.userId": userId,
+					"maple.org_region": region,
+					"maple.org_product": productId,
+				})
 				const clerk = clerkClient()
 				if (Option.isNone(clerk)) {
 					return yield* new OrganizationProviderError({
@@ -402,7 +418,7 @@ export class OrganizationService extends Context.Service<OrganizationService, Or
 						Clerk.createOrganization({
 							name,
 							created_by: userId,
-							public_metadata: organizationRegionMetadata(region),
+							public_metadata: organizationCreationMetadata(region, productId),
 						}),
 					)
 					.pipe(Effect.mapError(toProviderError))

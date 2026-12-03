@@ -1,6 +1,5 @@
 import { isRangeKey } from "../lib/time"
-import { Schema, Array as Arr, Record as Rec } from "effect"
-import { defineMessageUnion } from "foldkit/message"
+import { Array as Arr, Record as Rec } from "effect"
 import type { LocalEnv } from "../env"
 import type { TimeFormat } from "./kit/local-time"
 import { type Location, queryOf } from "../route"
@@ -25,26 +24,6 @@ export const rangeOf = (context: PageContext): string => {
 	return isRangeKey(fromUrl) ? fromUrl : context.rememberedRange
 }
 
-/** A page never touches the URL or the root; it asks with one of these. */
-export const PageOutMessage = defineMessageUnion({
-	/** Navigate to a hash, replacing the current history entry or pushing a new one. */
-	RequestedNavigation: { hash: Schema.String, isReplace: Schema.Boolean },
-	/** `goBack(listPath, query)`: history back when in-app history exists, else to the list. */
-	RequestedBack: { fallbackHash: Schema.String },
-	/** `setRange`: remember the pick for pages opened without one, then navigate. */
-	RememberedRange: { range: Schema.String, hash: Schema.String },
-	/** A `SignalEmptyState` is on screen: `useSignalPresence` reads (or reuses) the shared result. */
-	RequestedSignalPresence: {},
-	/**
-	 * Refresh refetched the page in place (`invalidateQueries(["local"])`): the root re-probes the
-	 * server and marks the signal presence stale, so the next empty state reads it again.
-	 */
-	RefetchedInPlace: {},
-	/** The page shell's Filters button below `md`: the root opens the drawer around the page's rail. */
-	RequestedFilterDrawer: {},
-})
-export type PageOutMessage = typeof PageOutMessage.Type
-
 /** A list value repeats its key (`attrs=a&attrs=b`); empty, null or undefined removes it. */
 export type ParamUpdates = Readonly<Record<string, string | ReadonlyArray<string> | null | undefined>>
 
@@ -60,7 +39,3 @@ export const withParams = (location: Location, updates: ParamUpdates): string =>
 	const search = next.toString()
 	return `#${location.path}${search ? `?${search}` : ""}`
 }
-
-/** A filter tweak: the same page with new params, replacing the history entry. */
-export const replaceParams = (location: Location, updates: ParamUpdates): PageOutMessage =>
-	PageOutMessage.RequestedNavigation({ hash: withParams(location, updates), isReplace: true })

@@ -311,28 +311,28 @@ const mapFilterKeys = (
  * The filters the page and the list share; both apply them on `ai_trace_index`,
  * each as a per-trace existence test — see `indexTraces`. One per index
  * column, so each selects exactly the population `aiSessionFacetsQuery`
- * counted for it.
+ * counted for it. Callers forward request fields, so an undefined filter is no filter.
  */
 export interface AiSessionFilterOpts {
-	readonly vendorIds?: readonly string[]
-	readonly serviceNames?: readonly string[]
-	readonly deploymentEnvs?: readonly string[]
-	readonly models?: readonly string[]
-	readonly agentNames?: readonly string[]
-	readonly toolNames?: readonly string[]
+	readonly vendorIds?: readonly string[] | undefined
+	readonly serviceNames?: readonly string[] | undefined
+	readonly deploymentEnvs?: readonly string[] | undefined
+	readonly models?: readonly string[] | undefined
+	readonly agentNames?: readonly string[] | undefined
+	readonly toolNames?: readonly string[] | undefined
 	/**
 	 * A session id or trace id, or the leading characters of one — what a
 	 * reader pastes from a ticket, a log line, or the list row itself. Matched
 	 * as a prefix against both id columns of the index.
 	 */
-	readonly search?: string
+	readonly search?: string | undefined
 }
 
 export interface AiSessionPageOpts extends AiSessionFilterOpts {
 	/** Sessions returned, most recently started first unless `sortBy` says otherwise. */
-	readonly limit?: number
+	readonly limit?: number | undefined
 	/** Sessions skipped before `limit` applies — the list's next page. */
-	readonly offset?: number
+	readonly offset?: number | undefined
 	// Session-level filters — `HAVING` on the ranked session row, over the
 	// measures the index carries per span (migration 0026). A failure here is
 	// a failed AGENT span; the row's `errorSpanCount` counts every span of the
@@ -340,31 +340,31 @@ export interface AiSessionPageOpts extends AiSessionFilterOpts {
 	// badge and not matched by the filter. A duration here is the extent of
 	// the agent spans, which the true extent trails by minutes at most (see
 	// `FAN_OUT_PAD_SECONDS`).
-	readonly hasErrors?: boolean
+	readonly hasErrors?: boolean | undefined
 	/** Drop the `trace:` sessions — traces whose vendor exposes no session key. */
-	readonly excludeTraceSessions?: boolean
-	readonly durationMinMs?: number
-	readonly durationMaxMs?: number
-	readonly costMin?: number
-	readonly costMax?: number
-	readonly tokensMin?: number
-	readonly tokensMax?: number
-	readonly llmCallsMin?: number
-	readonly llmCallsMax?: number
-	readonly toolCallsMin?: number
-	readonly toolCallsMax?: number
+	readonly excludeTraceSessions?: boolean | undefined
+	readonly durationMinMs?: number | undefined
+	readonly durationMaxMs?: number | undefined
+	readonly costMin?: number | undefined
+	readonly costMax?: number | undefined
+	readonly tokensMin?: number | undefined
+	readonly tokensMax?: number | undefined
+	readonly llmCallsMin?: number | undefined
+	readonly llmCallsMax?: number | undefined
+	readonly toolCallsMin?: number | undefined
+	readonly toolCallsMax?: number | undefined
 	/** Only sessions with a latest score of this evaluator and verdict in the window: a session-scope
 	 *  score naming the session, or a score of one of its traces. */
-	readonly evaluation?: AiEvaluationMatch
-	readonly sortBy?: AiSessionSortKey
-	readonly sortDir?: AiSessionSortDir
+	readonly evaluation?: AiEvaluationMatch | undefined
+	readonly sortBy?: AiSessionSortKey | undefined
+	readonly sortDir?: AiSessionSortDir | undefined
 	/**
 	 * The page to read, as `aiSessionRankQuery` ranked it under the same
 	 * filters: the read then covers these sessions alone, over the page's own
 	 * bounds (`fanOutStart`/`fanOutEnd`) and never past the window's `endTime`,
 	 * and neither pages nor filters again. Never empty — see `AiSessionDetailsOpts`.
 	 */
-	readonly sessionIds?: readonly string[]
+	readonly sessionIds?: readonly string[] | undefined
 }
 
 export interface AiSessionPageOutput {
@@ -1419,11 +1419,11 @@ export function aiTraceWindowQuery() {
 }
 
 export interface AiSessionSpansOpts {
-	readonly limit?: number
+	readonly limit?: number | undefined
 	/** `all` when absent. See `AiSessionSpanScope` in `@maple/domain/http`. */
-	readonly scope?: AiSessionSpanScope
+	readonly scope?: AiSessionSpanScope | undefined
 	/** Spans strictly after this `(timestamp, spanId)` position — the previous page's last row. */
-	readonly after?: { readonly timestamp: string; readonly spanId: string }
+	readonly after?: { readonly timestamp: string; readonly spanId: string } | undefined
 }
 
 export interface AiTraceSpansOpts extends AiSessionSpansOpts {
@@ -1431,7 +1431,7 @@ export interface AiTraceSpansOpts extends AiSessionSpansOpts {
 	 * Read these traces rather than the one `traceId` param names. For the
 	 * per-turn read the detail page makes: the turn already knows its traces.
 	 */
-	readonly traceIds?: readonly string[]
+	readonly traceIds?: readonly string[] | undefined
 }
 
 export const aiSessionSpansRowSchema = Schema.Struct({

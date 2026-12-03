@@ -31,7 +31,7 @@ interface ServicesFacetRow {
 	readonly count?: number | string
 }
 
-const timeScope = (output: Output): ToolDoc["scope"] => [
+const timeScope = (output: Output): NonNullable<ToolDoc["scope"]> => [
 	["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 	["Service", output.service],
 ]
@@ -382,7 +382,7 @@ export function registerExploreAttributesTool(server: McpToolRegistrar) {
 			const baseInput = {
 				source: params.source,
 				scope,
-				service: params.service,
+				...(params.service === undefined ? undefined : { service: params.service }),
 				timeRange: { startTime: st, endTime: et },
 				limit: params.limit,
 				...metricField,

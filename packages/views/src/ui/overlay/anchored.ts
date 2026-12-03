@@ -1,6 +1,7 @@
-import { Array, Effect, Option, Queue, Stream } from "effect"
+import { Array, Effect, Option, Queue, type Scope, Stream } from "effect"
 import { anchorPosition, type Placed, type PositionConfig, type Side } from "./position"
 import { lockBodyScroll, manageFocus, markOutside, portalToBody } from "./portal"
+import { openOrder } from "./top-layer"
 
 /**
  * The Mount body every anchored popup shares (popover, hover card, menus, select, combobox):
@@ -30,6 +31,8 @@ export type AnchoredOptions = Readonly<{
 	afterPlace?: (positioner: HTMLElement, popup: HTMLElement, side: Side) => void
 	/** Places the popup itself (Select aligned with its trigger); true skips the anchored coordinates. */
 	placeInstead?: (positioner: HTMLElement, popup: HTMLElement) => boolean
+	/** Lifts the root above the page; `portalToBody` unless a renderer keeps its nodes in place. */
+	lift?: (root: Element) => Effect.Effect<void, never, Scope.Scope>
 }>
 
 const MOUNTED: AnchoredEvent = { _tag: "Mounted" }
@@ -68,7 +71,7 @@ export const outsidePresses = (
 export const anchoredPopup = (root: Element, options: AnchoredOptions): Stream.Stream<AnchoredEvent> =>
 	Stream.unwrap(
 		Effect.gen(function* () {
-			yield* portalToBody(root)
+			yield* (options.lift ?? portalToBody)(root)
 			if (Option.isSome(options.markOutside)) yield* markOutside(root, options.markOutside.value)
 			if (options.lockScroll) yield* lockBodyScroll
 			const positioner = root.querySelector(options.positionerSelector)
@@ -92,7 +95,60 @@ export const anchoredPopup = (root: Element, options: AnchoredOptions): Stream.S
 	)
 
 const isInsidePortal = (target: EventTarget | null): boolean =>
-	typeof Element !== "undefined" && target instanceof Element && target.closest("[data-base-ui-portal]") !== null
+	typeof Element !== "undefined" &&
+	target instanceof Element &&
+	target.closest("[data-base-ui-portal]") !== null
+
+/** Portals a stray Escape can close: every overlay but the toast regions. */
+const DISMISSABLE_PORTAL = '[data-base-ui-portal]:not([data-slot^="toast"])'
+
+/** A portal whose popup is playing its exit: still drawn, but no longer the one Escape is for. */
+const isClosing = (portal: Element): boolean =>
+	portal.matches("[data-ending-style]") || portal.querySelector("[data-ending-style]") !== null
+
+/**
+ * The portal a stray Escape is for: the last one opened that is still open, in open order since a
+ * portal lifted in place keeps its spot in the document; else the last open one in the document.
+ */
+const topmostPortal = (): Element | undefined =>
+	Option.getOrUndefined(
+		Option.orElse(
+			Array.findLast(
+				openOrder(),
+				(element) => element.matches(DISMISSABLE_PORTAL) && !isClosing(element),
+			),
+			() =>
+				Array.findLast(
+					Array.fromIterable(document.querySelectorAll(DISMISSABLE_PORTAL)),
+					(element) => !isClosing(element),
+				),
+		),
+	)
+
+/**
+ * Escape that no control took, pressed in `root` or outside every portal, while `root` is the
+ * topmost portal. An Effect UI view hands a keydown to the nearest element with a keydown handler
+ * even when that handler ignores the key (a checkbox's), so a popup's own keydown handler misses
+ * Escape from inside it; Base UI's dismiss listens on the document, so the popup still closes.
+ */
+export const unclaimedEscapes = (root: Element): Stream.Stream<void> =>
+	Stream.callback<void>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const onKeyDown = (event: KeyboardEvent) => {
+					if (event.key !== "Escape" || event.defaultPrevented) return
+					const inRoot = event.target instanceof Node && root.contains(event.target)
+					if (!inRoot && isInsidePortal(event.target)) return
+					if (topmostPortal() !== root) return
+					event.preventDefault()
+					Queue.offerUnsafe(queue, undefined)
+				}
+				document.addEventListener("keydown", onKeyDown)
+				return onKeyDown
+			}),
+			(onKeyDown) => Effect.sync(() => document.removeEventListener("keydown", onKeyDown)),
+		).pipe(Effect.andThen(Effect.never)),
+	)
 
 /**
  * Escape pressed while focus sits outside every portal (on `<body>` after the focused control
@@ -105,8 +161,7 @@ export const strayEscapes = (root: EventTarget): Stream.Stream<void> =>
 				const onKeyDown = (event: KeyboardEvent) => {
 					if (event.key !== "Escape" || event.defaultPrevented) return
 					if (isInsidePortal(event.target)) return
-					const portals = document.querySelectorAll("[data-base-ui-portal]:not([data-slot^=\"toast\"])")
-					if (portals[portals.length - 1] !== root) return
+					if (topmostPortal() !== root) return
 					event.preventDefault()
 					Queue.offerUnsafe(queue, undefined)
 				}

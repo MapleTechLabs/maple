@@ -287,6 +287,10 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 		}
 		for (const sha of Str.split("..")(c.range)) git(["cat-file", "-e", `${sha}^{commit}`])
 		const [base, head] = Str.split("..")(c.range)
+		if (base === undefined || head === undefined) {
+			console.error(`${c.id} needs an immutable base..head range`)
+			process.exit(2)
+		}
 		if (Str.trim(git(["merge-base", base, head])) !== base) {
 			console.error(`${c.id}: pinned base must be an ancestor of head`)
 			process.exit(2)
@@ -328,29 +332,33 @@ const runEval = async (argv: ReadonlyArray<string>) => {
 	)
 	const jobs = Array.from({ length: repeats }, (_, repeat) =>
 		Arr.flatMap(groups, (range) =>
-			Arr.map(variants, (_, v) => {
-				const variant = variants[(v + repeat) % variants.length]
-				return {
+			// Variant v of this repeat is variants[(v + repeat) % length].
+			Arr.map(
+				[...variants.slice(repeat % variants.length), ...variants.slice(0, repeat % variants.length)],
+				(variant) => ({
 					repeat,
 					range,
 					variant,
 					labels: Arr.filter(cases, (c) => c.range === range),
 					runId: `r${repeat}-g${groups.indexOf(range)}-v${variants.indexOf(variant)}`,
-				}
-			}),
+				}),
+			),
 		),
 	).flat()
 	const runJob = async (
 		{ repeat, range, variant, labels, runId }: (typeof jobs)[number],
 		order: number,
 	) => {
+		const [firstLabel] = labels
+		const promptText = promptTexts[variant.prompt]
+		if (firstLabel === undefined || promptText === undefined) return
 		const promptFile = join(out, `prompt-${variant.prompt}.txt`)
-		writeFileSync(promptFile, promptTexts[variant.prompt])
-		console.log(`\n${runId}: PR #${labels[0].number}`)
+		writeFileSync(promptFile, promptText)
+		console.log(`\n${runId}: PR #${firstLabel.number}`)
 		const dir = await reviewLocally([
 			REPOSITORY,
 			"--number",
-			String(labels[0].number),
+			String(firstLabel.number),
 			"--range",
 			range!,
 			"--repo-dir",
@@ -482,10 +490,10 @@ const score = (argv: ReadonlyArray<string>) => {
 	const rows = Arr.flatMap(results, (run) =>
 		Arr.map(run.cases, (caseId) => {
 			const c = cases.cases.find((c) => c.id === caseId)!
-			const matching = Arr.filter(grades, (g) => g.runId === run.runId && g.caseId === caseId)
+			const [only, ...others] = Arr.filter(grades, (g) => g.runId === run.runId && g.caseId === caseId)
 			const scored =
-				matching.length === 1
-					? scoreGrade(matching[0], run.findings.length, c.expected ?? "present")
+				only !== undefined && others.length === 0
+					? scoreGrade(only, run.findings.length, c.expected ?? "present")
 					: null
 			return {
 				runId: run.runId,

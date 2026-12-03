@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
-import { type GitCommitSha, OrgId } from "@maple/domain/http"
+import { unusedVcsProvider } from "@maple/backend/testing/vcs-provider-test-support"
+import { type GitCommitSha, OrgId, VcsProviderError } from "@maple/domain/http"
 import {
 	Cause,
 	Deferred,
@@ -47,11 +48,17 @@ const repository = {
 	syncStatus: "ready",
 } as const
 
-const makeLayer = (providerCalls: string[], connected: { value: boolean } = { value: true }) => {
-	const provider = {
-		id: "github",
-		reviewerMention: "@maple-review-bot",
-		webhookSignatureHeader: "x-hub-signature-256",
+const OUT_OF_REACH =
+	"There is at least one repository that does not exist or is not accessible to the parent installation."
+
+const makeLayer = (
+	providerCalls: string[],
+	connected: { value: boolean } = { value: true },
+	cloneRefusal?: number,
+	refusalMessage = "refused",
+) => {
+	const provider: VcsProviderClient = {
+		...unusedVcsProvider,
 		searchCode: (_installation, repo, query) =>
 			Effect.sync(() => {
 				providerCalls.push(`search:${repo.owner}/${repo.name}:${query}`)
@@ -76,12 +83,16 @@ const makeLayer = (providerCalls: string[], connected: { value: boolean } = { va
 				return 5 * 1024 * 1024
 			}),
 		fetchCloneCredentials: (_installation, repo) =>
-			Effect.sync(() => {
+			Effect.suspend(() => {
 				providerCalls.push(`clone:${repo.owner}/${repo.name}`)
-				return {
+				if (cloneRefusal !== undefined)
+					return Effect.fail(
+						new VcsProviderError({ message: refusalMessage, status: cloneRefusal }),
+					)
+				return Effect.succeed({
 					remoteUrl: `https://github.test/${repo.owner}/${repo.name}.git`,
 					token: "ghs_scoped",
-				}
+				})
 			}),
 		fetchSourceFile: (_installation, repo, path, ref) =>
 			Effect.sync(() => {
@@ -94,7 +105,7 @@ const makeLayer = (providerCalls: string[], connected: { value: boolean } = { va
 					content: "checkout",
 				})
 			}),
-	} as VcsProviderClient
+	}
 
 	const repoLayer = Layer.succeed(VcsRepository, {
 		listInstallationsByOrg: (orgId: OrgId) => Effect.succeed(orgId === ORG ? [installation] : []),
@@ -192,6 +203,19 @@ describe("VcsSourceService", () => {
 			assert.isTrue(Exit.isFailure(gone))
 		}).pipe(Effect.provide(makeLayer(calls, connected)))
 	})
+
+	it.effect.each([
+		[422, OUT_OF_REACH, "@maple/backend/vcs/VcsSourceRepositoryNotFoundError"],
+		[422, "Validation Failed", "@maple/http/errors/IntegrationsUpstreamError"],
+		[502, "Bad Gateway", "@maple/http/errors/IntegrationsUpstreamError"],
+	] as const)("reads a %s clone credential refusal (%s) as %s", ([status, message, tag]) =>
+		Effect.gen(function* () {
+			const source = yield* VcsSourceService
+			const exit = yield* Effect.exit(source.resolveCheckout(ORG, "octo/shop"))
+			const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
+			assert.strictEqual(Predicate.hasProperty(error, "_tag") ? error._tag : undefined, tag)
+		}).pipe(Effect.provide(makeLayer([], { value: true }, status, message))),
+	)
 
 	it.effect("refuses a SHA the repository does not have, and asks again on the next call", () => {
 		const calls: string[] = []

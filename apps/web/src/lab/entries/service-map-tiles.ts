@@ -1,16 +1,23 @@
-import { Flags, flags, init, Message, Model, update, view } from "../service-map-tiles-lab"
-import { defineShellLab } from "../shell-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { AppRoute } from "../../route"
+import { labShellPage } from "../native-lab"
+import { nativeShellLab } from "../native-shell-lab"
+import { TilesLab } from "../service-map-tiles-lab"
 
-// `/lab/service-map-tiles` inside the real shell.
+// `/lab/service-map-tiles`: the tile map (Effect UI) inside the real shell.
 
-export const lab = defineShellLab("Service map tiles", {
-	Model,
-	Message,
-	Flags,
-	flags,
-	init,
-	update,
-	view,
-	currentPath: "/lab/service-map-tiles",
-	breadcrumbs: [{ label: "Lab", href: "/lab" }, { label: "Service map tiles" }],
+export const lab = nativeShellLab("Service map tiles", {
+	path: "/lab/service-map-tiles",
+	items: ["all"],
+	route: AppRoute.NotFound({ path: "/lab/service-map-tiles" }),
+	orgId: "org_lab_service_map_tiles",
+	stateBar: false,
+	page: () =>
+		labShellPage(
+			"LabServiceMapTiles",
+			TilesLab,
+			{ reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches },
+			[{ label: "Lab", href: "/lab" }, { label: "Service map tiles" }],
+		),
 })

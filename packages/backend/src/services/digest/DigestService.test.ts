@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Array as Arr, Option } from "effect"
+import { ConfigProvider, Effect, Layer, Array as Arr, Option, Schema } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { AuthorizationUnavailableError, OrgId, UserId, WarehouseQueryError } from "@maple/domain/http"
@@ -11,9 +11,10 @@ import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { ProductId } from "@maple/domain/product"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import { compiledQueryReading, makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
@@ -111,7 +112,7 @@ const seriesRow = (bucket: string, count: number, errorRate: number) => ({
  * Anything unlisted answers with no rows. Both windows of a summary or
  * namespace breakdown share one context, so they share one fixture.
  */
-type WarehouseFixture = Readonly<Record<string, ReadonlyArray<unknown>>>
+type WarehouseFixture = Readonly<Record<string, ReadonlyArray<Record<string, unknown>>>>
 
 type SeenQuery = { context: string; sql: string }
 
@@ -129,21 +130,19 @@ const makeWarehouseStub = (
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
-			compiledQuery: (_tenant, input, options) =>
-				Effect.suspend(() => {
-					const compiled = compiledQueryOf(input)
-					const context = options?.context ?? ""
-					seen?.push({ context, sql: compiled.sql })
-					if (failing.has(context)) {
-						return Effect.fail(
-							new WarehouseQueryError({
-								message: `stubbed failure for ${context}`,
-								pipeName: context,
-							}),
-						)
-					}
-					return compiled.decodeRows(fixture[context] ?? []).pipe(Effect.orDie)
-				}),
+			compiledQuery: compiledQueryReading((compiled, options) => {
+				const context = options?.context ?? ""
+				seen?.push({ context, sql: compiled.sql })
+				if (failing.has(context)) {
+					return Effect.fail(
+						new WarehouseQueryError({
+							message: `stubbed failure for ${context}`,
+							pipeName: context,
+						}),
+					)
+				}
+				return Effect.succeed(fixture[context] ?? [])
+			}),
 		}),
 	)
 
@@ -195,15 +194,21 @@ const makeHarness = (
 	failing?: ReadonlySet<string>,
 	directory?: ReadonlyMap<string, DirectoryMember>,
 	clerk?: { down: boolean; listings: number },
+	products: Layer.Layer<OrgProductService, never, Env> = OrgProductService.layer,
 ) => {
 	const sends: string[] = []
-	const messages: Array<{ to: string; html: string; headers: Readonly<Record<string, string>> }> = []
+	const messages: Array<{
+		to: string
+		html: string
+		headers: Readonly<Record<string, string>>
+		fromName: string | undefined
+	}> = []
 	const emailStub = Layer.succeed(EmailService, {
 		isConfigured: true,
 		send: (to, _subject, html, options) =>
 			Effect.sync(() => {
 				sends.push(to)
-				messages.push({ to, html, headers: options?.headers ?? {} })
+				messages.push({ to, html, headers: options?.headers ?? {}, fromName: options?.fromName })
 			}),
 	})
 	const edgeCache = makeEdgeCacheService(makeMemoryBackend())
@@ -213,6 +218,7 @@ const makeHarness = (
 		Layer.provide(
 			Layer.mergeAll(
 				emailStub,
+				products,
 				makeWarehouseStub(fixture, seen, failing),
 				Layer.succeed(EdgeCacheService, edgeCache),
 				SecureRandom.layerWebCrypto,
@@ -508,6 +514,31 @@ describe("DigestService.runDigestTick", () => {
 })
 
 describe("DigestService.unsubscribeByToken", () => {
+	it.effect("a product's org gets its digest from the product, unsubscribing on the product's app", () => {
+		const { messages, layer } = makeHarness(
+			defaultFixture,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			OrgProductService.fixed({
+				productId: Schema.decodeSync(ProductId)("acme"),
+				name: "Acme",
+				baseUrl: "https://app.acme.test",
+				fromName: "Acme",
+			}),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			yield* seedSub({ email: "a@example.com" })
+			yield* (yield* DigestService).runDigestTick()
+			const sent = Option.getOrUndefined(Arr.findFirst(messages, (m) => m.to === "a@example.com"))
+			assert.isDefined(sent)
+			assert.include(sent.html, "https://app.acme.test/unsubscribe?token=")
+			assert.strictEqual(sent.fromName, "Acme")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("each recipient gets their own link, and it opts them out without a session", () => {
 		const { messages, layer } = makeHarness()
 		return Effect.gen(function* () {

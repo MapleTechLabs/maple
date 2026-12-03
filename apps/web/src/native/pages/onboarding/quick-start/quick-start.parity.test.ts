@@ -1,0 +1,219 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+// Each `/quick-start` state's HTML is held to the baseline the Foldkit screen draws inside the onboarding
+// container (`__parity__/<state>.html`): every step (region, plan, stack, connect, live, team) and the
+// variants each one branches on. The account cluster is the container's; here it is the bare label.
+import { Html } from "@effect/ui/html"
+import { componentHtml } from "@maple/views/parity/render"
+import { Array as Arr, Effect, Layer, Schema } from "effect"
+import * as AsyncData from "@maple/views/data/async-data"
+import { describe, expect, it } from "vitest"
+import { QuickStartState, resolveQuickStartStep } from "../../../model/onboarding/quick-start-state"
+import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
+import { ListBillingPlans } from "../../../queries/settings-billing"
+import {
+	AttachOnboardingPlan,
+	Offer,
+	OpenCheckout,
+	RefreshCatalogPlans,
+	TrackCheckout,
+} from "../pricing/messages"
+import { PricingCards } from "../pricing/PricingCards"
+import { LiveData } from "../../../model/onboarding/quick-start-live"
+import { Team } from "../../../model/onboarding/quick-start-team"
+import { AgentModel } from "./agent-messages"
+import { TeamPreview, TeamStep } from "./TeamStep"
+import { AgentPromptView } from "./AgentHandoff"
+import { QuickStartMessage, RegionChoice } from "./messages"
+import { ConnectData, ConnectKeys } from "./model"
+import { PlanStep } from "./PlanStep"
+import { QuickStartScreen } from "./QuickStartView"
+import { ConnectDrawerFrame } from "./ConnectDrawer"
+import {
+	connectFixtureLayer,
+	connectFixtureProps,
+	seededConnectPage,
+} from "../../sources/connect/connect-fixtures"
+import { CONNECT_SOURCES } from "../../sources/connect/connect-states"
+import { ALL_ABSENT } from "../../integrations/hub-states"
+import { PlansData } from "../../../model/onboarding/pricing-cards"
+import STATE_FILE from "./__parity__/states.json"
+
+const ProbeProps = Schema.Struct({
+	state: QuickStartState,
+	needsRegion: Schema.Boolean,
+	hasPlan: Schema.Boolean,
+	region: RegionChoice,
+	languageQuery: Schema.String,
+	orgName: Schema.String,
+	isCustomerLoading: Schema.Boolean,
+	offer: Offer,
+	connect: ConnectData,
+	keys: ConnectKeys,
+	agent: AgentModel,
+	live: LiveData.schema,
+	invited: Schema.Finite,
+	team: Team,
+	/** The connect drawer open on Cloudflare's flow. */
+	isDrawerOpen: Schema.Boolean,
+})
+
+/** The drawer's flow as the Foldkit state opens it: Cloudflare, before it is authorized. */
+const DRAWER_CASE = {
+	integration: "cloudflare",
+	list: CONNECT_SOURCES,
+	statuses: ALL_ABSENT,
+	host: "drawer",
+} as const
+
+const DrawerFlowProbe = seededConnectPage(DRAWER_CASE)
+
+const Probe = Html.component({
+	name: "QuickStartProbe",
+	props: ProbeProps,
+	model: Schema.Struct({}),
+	message: QuickStartMessage,
+}).make({
+	init: () => ({}),
+	update: ($) => $.model,
+	view: (h) => {
+		const { props } = h
+		return QuickStartScreen(h, {
+			state: props.state,
+			step: props.needsRegion ? "region" : resolveQuickStartStep(props.state, props.hasPlan),
+			region: props.region,
+			languageQuery: props.languageQuery,
+			orgName: props.orgName,
+			hasPlan: props.hasPlan,
+			connect: props.connect,
+			keys: props.keys,
+			live: props.live,
+			invited: props.invited,
+			resumable: [],
+			setupLink: "/quick-start",
+			agentPrompt: AgentPromptView(h, {
+				model: props.agent,
+				surface: "connect_step",
+				publicKey: props.keys._tag === "Ready" ? props.keys.publicKey : "",
+				toMessage: () => QuickStartMessage.Completed(),
+				showsProgress: true,
+			}),
+			teamStep: TeamStep(h, props.team, props.orgName),
+			teamPreview: TeamPreview(h),
+			drawer: ConnectDrawerFrame(h, {
+				isOpen: props.isDrawerOpen,
+				onClose: QuickStartMessage.ClosedConnectDrawer(),
+				flow: () =>
+					DrawerFlowProbe(h, {
+						key: "connect-flow-1",
+						props: connectFixtureProps("org_parity", DRAWER_CASE),
+					}),
+			}),
+			account: undefined,
+			planStep: PlanStep(
+				h,
+				props.isCustomerLoading,
+				props.offer,
+				PricingCards(h, {
+					props: {
+						orgId: "org_acme",
+						offer: props.offer,
+						isCheckoutReturn: false,
+						isPlanActive: false,
+						clearCheckoutUrl: "/quick-start",
+					},
+				}),
+			),
+		})
+	},
+})
+
+/**
+ * Each state as the native screen's props and the catalog read its plan cards get, frozen from the
+ * Foldkit screen's Models (`__parity__/states.json`) when that screen was deleted.
+ */
+const StateFile = Schema.Array(
+	Schema.Struct({ name: Schema.String, props: ProbeProps, plans: PlansData.schema }),
+)
+const STATES = Schema.decodeUnknownSync(StateFile)(STATE_FILE)
+type State = (typeof STATES)[number]
+
+/**
+ * The states the native screen is held to: all of them. `connect-drawer-open` draws the native
+ * `/sources/new` flow (`host: "drawer"`) in the sheet; the flow's header and panel sit in one
+ * `display: contents` div (an Effect UI component has one root), the one intended difference.
+ */
+const PORTED = new Set([
+	"connect-drawer-open",
+	"region",
+	"region-saving",
+	"region-refused",
+	"plan-customer-loading",
+	"plan",
+	"plan-subscribe",
+	"stack-empty",
+	"stack-picked",
+	"stack-searching",
+	"connect-keys-pending",
+	"connect",
+	"connect-keys-failed",
+	"connect-languages-only",
+	"connect-agent-waiting",
+	"connect-agent-progress",
+	"connect-agent-completed",
+	"connect-agent-expired",
+	"live-waiting",
+	"live-findings",
+	"team",
+	"team-loading",
+	"team-self-hosted",
+	"team-invited",
+	"team-member",
+])
+
+const native = (state: State) =>
+	componentHtml(
+		Probe,
+		state.props,
+		Layer.mergeAll(
+			// The catalog the state's cards hold, or a read still out.
+			ListBillingPlans.toLayer(() =>
+				AsyncData.match(state.plans, {
+					onIdle: () => Effect.never,
+					onLoading: () => Effect.never,
+					onRefreshing: (response) => Effect.succeed(response.plans),
+					onStale: ({ data }) => Effect.succeed(data.plans),
+					onSuccess: (response) => Effect.succeed(response.plans),
+					onFailure: (failure) => Effect.fail(failure),
+				}),
+			),
+			AttachOnboardingPlan.toLayer(() => Effect.never),
+			RefreshCatalogPlans.toLayer(() => Effect.void),
+			OpenCheckout.toLayer(() => Effect.void),
+			TrackCheckout.toLayer(() => Effect.void),
+			RefreshCustomer.toLayer(() => Effect.void),
+			ShowToast.toLayer(() => Effect.void),
+			Navigate.toLayer(() => Effect.void),
+			connectFixtureLayer(DRAWER_CASE),
+		),
+	)
+
+const DRAWER_STATE = "connect-drawer-open"
+describe("quick start parity", () => {
+	it("the Effect UI screen draws each ported state's baseline", async () => {
+		await Promise.all(
+			Arr.map(
+				Arr.filter(STATES, (state) => PORTED.has(state.name) && state.name !== DRAWER_STATE),
+				async (state) =>
+					expect(await native(state)).toMatchFileSnapshot(`__parity__/${state.name}.html`),
+			),
+		)
+	})
+
+	it("the Effect UI screen draws the open drawer as the Foldkit one did, its flow in one wrapper", async () => {
+		const [state] = Arr.filter(STATES, ({ name }) => name === DRAWER_STATE)
+		if (state === undefined) return expect.unreachable(`no ${DRAWER_STATE} state`)
+		// The Foldkit screen's HTML with the wrapper added, frozen when the Foldkit screen was deleted.
+		await expect(await native(state)).toMatchFileSnapshot(`__parity__/${DRAWER_STATE}-native.html`)
+	})
+})

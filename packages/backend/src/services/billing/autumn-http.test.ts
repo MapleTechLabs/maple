@@ -480,7 +480,8 @@ describe("AutumnClient response handling", () => {
 		// Asserting only "it failed" is what let 402/409/429 collapse into one
 		// opaque 502 unnoticed. Pin the classification itself.
 		const classified = await Effect.runPromise(Effect.flip(classifyAutumn(result)))
-		assert.strictEqual(classified._tag, "@maple/http/errors/BillingPaymentRequiredError")
+		if (classified._tag !== "@maple/http/errors/BillingPaymentRequiredError")
+			assert.fail(`expected a payment-required error, got ${classified._tag}`)
 		assert.strictEqual(classified.code, "card_declined")
 		assert.strictEqual(classified.upstreamStatus, 402)
 		assert.strictEqual(classified.message, "Card declined")

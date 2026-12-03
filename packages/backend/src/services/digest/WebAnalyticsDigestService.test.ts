@@ -9,9 +9,12 @@ import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
-import { compiledQueryOf } from "@maple/query-engine/execution"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
@@ -55,10 +58,9 @@ const summaryRow = {
 const warehouse = Layer.succeed(
 	WarehouseQueryService,
 	makeWarehouseServiceStub({
-		compiledQuery: (_tenant, input, options) =>
-			compiledQueryOf(input)
-				.decodeRows(options?.context === "webAnalyticsDigestSummary" ? [summaryRow] : [])
-				.pipe(Effect.orDie),
+		compiledQuery: compiledQueryAnswering((_compiled, options) =>
+			options?.context === "webAnalyticsDigestSummary" ? [summaryRow] : [],
+		),
 	}),
 )
 
@@ -118,6 +120,7 @@ const makeHarness = (directory?: ReadonlyMap<string, DirectoryMember>) => {
 		Layer.provide(
 			Layer.mergeAll(
 				emailStub,
+				OrgProductService.layer,
 				warehouse,
 				Layer.succeed(EdgeCacheService, makeEdgeCacheService(makeMemoryBackend())),
 				makeDirectory(directory),

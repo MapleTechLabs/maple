@@ -7,6 +7,29 @@ import { LiveActivitiesService } from "@maple/backend/services/push/LiveActiviti
 import { MobileDevicesService, type MobileDevice } from "@maple/backend/services/push/MobileDevicesService"
 import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
 
+/** The keys a registration named; an absent one keeps the device's current choice. */
+const devicePreferences = (preferences: {
+	readonly critical_incidents?: boolean | undefined
+	readonly warning_incidents?: boolean | undefined
+	readonly resolved_incidents?: boolean | undefined
+	readonly new_error_issues?: boolean | undefined
+	readonly anomalies?: boolean | undefined
+}) => ({
+	...(preferences.critical_incidents === undefined
+		? undefined
+		: { criticalIncidents: preferences.critical_incidents }),
+	...(preferences.warning_incidents === undefined
+		? undefined
+		: { warningIncidents: preferences.warning_incidents }),
+	...(preferences.resolved_incidents === undefined
+		? undefined
+		: { resolvedIncidents: preferences.resolved_incidents }),
+	...(preferences.new_error_issues === undefined
+		? undefined
+		: { newErrorIssues: preferences.new_error_issues }),
+	...(preferences.anomalies === undefined ? undefined : { anomalies: preferences.anomalies }),
+})
+
 const toV2 = (device: MobileDevice): V2MobileDevice => ({
 	id: device.id,
 	object: "mobile_device",
@@ -77,13 +100,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 						preferences:
 							payload.preferences === undefined
 								? undefined
-								: {
-										criticalIncidents: payload.preferences.critical_incidents,
-										warningIncidents: payload.preferences.warning_incidents,
-										resolvedIncidents: payload.preferences.resolved_incidents,
-										newErrorIssues: payload.preferences.new_error_issues,
-										anomalies: payload.preferences.anomalies,
-									},
+								: devicePreferences(payload.preferences),
 					})
 					return toV2(device)
 				}),

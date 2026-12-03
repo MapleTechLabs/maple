@@ -1,15 +1,27 @@
+import * as Policy from "@maple/domain/policy"
+import { RoleName } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId, UserId, type TenantContext } from "@maple/domain/http"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import { SourceUsageService } from "@maple/backend/services/org/SourceUsageService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import {
+	compiledQueryAnswering,
+	makeWarehouseServiceStub,
+} from "@maple/backend/testing/warehouse-test-support"
+
+const asRole = Schema.decodeSync(RoleName)
 
 const ORG = Schema.decodeSync(OrgId)("org_source_usage")
 const USER = Schema.decodeSync(UserId)("user_source_usage")
-const tenant: TenantContext = { orgId: ORG, userId: USER, roles: ["org:admin"], authMode: "self_hosted" }
+const tenant: TenantContext = {
+	orgId: ORG,
+	userId: USER,
+	roles: [asRole("org:admin")],
+	permissions: Policy.grantsOf([asRole("org:admin")]),
+	authMode: "self_hosted",
+}
 
 const NOW = Date.UTC(2026, 6, 15, 9, 42, 17)
 
@@ -26,11 +38,10 @@ const makeLayer = (sql: Array<string>) =>
 			Layer.succeed(
 				WarehouseQueryService,
 				makeWarehouseServiceStub({
-					compiledQuery: (_tenant, compiled, options) => {
-						sql.push(compiledQueryOf(compiled).sql)
-						const rows = options?.context === "sourceUsageTotals" ? totalsRows : hourlyRows
-						return compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie)
-					},
+					compiledQuery: compiledQueryAnswering((compiled, options) => {
+						sql.push(compiled.sql)
+						return options?.context === "sourceUsageTotals" ? totalsRows : hourlyRows
+					}),
 				}),
 			),
 		),

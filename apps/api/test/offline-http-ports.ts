@@ -21,6 +21,7 @@ import {
 	SelfHostedLoginRateLimit,
 	ShareLinkRateLimit,
 	sourceMapBucketLayer,
+	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
 } from "@maple/backend/platform/bindings"
@@ -32,6 +33,7 @@ export const offlinePortsWith = (env: Record<string, unknown>) =>
 	Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, queue),
 		Layer.succeed(VcsBackfillQueueProducer, queue),
+		Layer.succeed(RepoScanQueueProducer, queue),
 		Layer.succeed(PlanetScaleWebhookQueueProducer, queue),
 		Layer.succeed(AuditEventsQueueProducer, queue),
 		Layer.succeed(CancellationReviewQueueProducer, queue),

@@ -104,7 +104,11 @@ import {
 	GITHUB_CALLBACK_PATH,
 	LINEAR_CALLBACK_PATH,
 } from "@/routes/integrations-callback.http"
-import { isTrustedCallbackOrigin, resolveRequestOrigin } from "@/routes/v2/integrations.http"
+import {
+	isTrustedCallbackOrigin,
+	resolveRequestOrigin,
+	startedFromDashboard,
+} from "@/routes/v2/integrations.http"
 import { makeOAuthCompleter } from "@/routes/oauth-complete"
 import { Queries } from "@maple/backend/queries/registry"
 import { settleInfraSurfaces } from "./infra-surfaces"
@@ -254,10 +258,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const tenant = yield* CurrentTenant.Context
 						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(LINEAR_CALLBACK_PATH)
-						const result = yield* linear.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-						})
+						const result = yield* startedFromDashboard(env)(
+							linear.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new LinearStartConnectResponse(result)
 					}),
 				)
@@ -292,10 +300,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const tenant = yield* CurrentTenant.Context
 						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(GOOGLE_CALLBACK_PATH)
-						const result = yield* google.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							...(payload.returnTo === undefined ? undefined : { returnTo: payload.returnTo }),
-						})
+						const result = yield* startedFromDashboard(env)(
+							google.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new SearchConsoleStartConnectResponse(result)
 					}),
 				)
@@ -426,14 +438,17 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						// Cloudflare applies these before ranking, which is the whole point: the live
 						// lookup can reach keys the stored per-window top-N folded into "other".
 						const filter = {
-							contains:
-								payload.contains === undefined
-									? undefined
-									: Str.slice(0, 200)(payload.contains),
-							hosts: payload.hosts,
-							countries: payload.countries,
-							methods: payload.methods,
-							cacheStatuses: payload.cacheStatuses,
+							...(payload.contains === undefined
+								? undefined
+								: { contains: Str.slice(0, 200)(payload.contains) }),
+							...(payload.hosts === undefined ? undefined : { hosts: payload.hosts }),
+							...(payload.countries === undefined
+								? undefined
+								: { countries: payload.countries }),
+							...(payload.methods === undefined ? undefined : { methods: payload.methods }),
+							...(payload.cacheStatuses === undefined
+								? undefined
+								: { cacheStatuses: payload.cacheStatuses }),
 						}
 						const filterVariables = topTrafficFilterVariables(filter)
 						const isFiltered = Rec.keys(filterVariables).length > 0
@@ -585,10 +600,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const tenant = yield* CurrentTenant.Context
 						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(CLOUDFLARE_CALLBACK_PATH)
-						const result = yield* cloudflare.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-						})
+						const result = yield* startedFromDashboard(env)(
+							cloudflare.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new CloudflareStartConnectResponse(result)
 					}),
 				)
@@ -719,10 +738,14 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const tenant = yield* CurrentTenant.Context
 						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(SUPABASE_CALLBACK_PATH)
-						const result = yield* supabaseOAuth.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-						})
+						const result = yield* startedFromDashboard(env)(
+							supabaseOAuth.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+							}),
+						)
 						return new SupabaseConnectResponse(result)
 					}),
 				)
@@ -883,11 +906,15 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 						const tenant = yield* CurrentTenant.Context
 						yield* requirePermission(tenant.permissions, "integrations:manage")
 						const callbackUrl = yield* trustedCallbackUrl(GITHUB_CALLBACK_PATH)
-						const result = yield* github.startConnect(tenant.orgId, tenant.userId, {
-							callbackUrl,
-							returnTo: payload.returnTo,
-							mode: payload.mode,
-						})
+						const result = yield* startedFromDashboard(env)(
+							github.startConnect(tenant.orgId, tenant.userId, {
+								callbackUrl,
+								...(payload.returnTo === undefined
+									? undefined
+									: { returnTo: payload.returnTo }),
+								...(payload.mode === undefined ? undefined : { mode: payload.mode }),
+							}),
+						)
 						return new GithubStartConnectResponse(result)
 					}),
 				)
@@ -1081,7 +1108,10 @@ export const HttpIntegrationsLive = HttpApiBuilder.group(MapleInternalApi, "inte
 							Arr.map(Str.split(",")(query.shas), (sha) => Str.trim(sha)),
 							(sha) => sha.length > 0,
 						).slice(0, VCS_COMMIT_DETAILS_MAX_SHAS)
-						const details = yield* vcsCommits.resolveCommitDetails(tenant.orgId, shas)
+						// Unknown SHAs are probed after the response into the shared cache, for a later request.
+						const details = yield* vcsCommits.resolveCommitDetails(tenant.orgId, shas, {
+							probe: "deferred",
+						})
 						return new VcsCommitDetailsResponse({
 							commits: Arr.map(details, (detail) => new VcsCommitDetailResponse(detail)),
 						})

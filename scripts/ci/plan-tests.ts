@@ -2,6 +2,7 @@
 // Vitest stays the authority on discovery and shard assignment; see docs/ci-performance.md.
 import { $ } from "bun"
 import path from "node:path"
+import { arrayField, recordField, stringField, stringRecordField, strings } from "../lib/json-shape"
 
 const ROOT = path.resolve(import.meta.dir, "../..")
 
@@ -14,7 +15,10 @@ const ROOT = path.resolve(import.meta.dir, "../..")
 // 56s on one shard) and failed main with every test passing, so 3.5 makes it twelve.
 // AI was 1.1; its two shards ran 245-250s on runs 45368410048 and 45369187703 (63% of it
 // module imports), so 1.5 makes it three.
+// Web ran at the default 0.6 until the Effect UI migration: on run 46994913009 its four
+// shards of ~210 files took up to 242s (about 1.14s/file), so 0.9 makes it six.
 const SECONDS_PER_FILE = new Map([
+	["@maple/web", 0.9],
 	["@maple/api", 2.3],
 	["@maple/backend", 3.5],
 	["@maple/ai", 1.5],
@@ -67,13 +71,39 @@ interface PackageJson {
 	readonly optionalDependencies?: Readonly<Record<string, string>>
 }
 
-const readJson = async <A>(file: string): Promise<A> => Bun.file(path.join(ROOT, file)).json()
+const DEPENDENCY_FIELDS = [
+	"scripts",
+	"dependencies",
+	"devDependencies",
+	"peerDependencies",
+	"optionalDependencies",
+] as const
+
+const readPackageJson = async (file: string): Promise<PackageJson> => {
+	const json: unknown = await Bun.file(path.join(ROOT, file)).json()
+	const name = stringField(json, "name") ?? ""
+	const fields = Object.fromEntries(
+		DEPENDENCY_FIELDS.flatMap((key) => {
+			const record = stringRecordField(json, key)
+			return record === undefined ? [] : [[key, record] as const]
+		}),
+	)
+	const workspaces = arrayField(json, "workspaces")
+	return workspaces === undefined
+		? { name, ...fields }
+		: { name, workspaces: strings(workspaces), ...fields }
+}
+
+const changedFiles = (raw: string): ReadonlyArray<unknown> => {
+	const parsed: unknown = JSON.parse(raw)
+	return Array.isArray(parsed) ? parsed : []
+}
 
 export const trackedFiles = async (): Promise<ReadonlyArray<string>> =>
 	(await $`git ls-files -z`.cwd(ROOT).text()).split("\0").filter(Boolean)
 
 export const discoverWorkspaces = async (files: ReadonlyArray<string>): Promise<ReadonlyArray<Workspace>> => {
-	const patterns = (await readJson<PackageJson>("package.json")).workspaces ?? []
+	const patterns = (await readPackageJson("package.json")).workspaces ?? []
 	const include = patterns.filter((p) => !p.startsWith("!")).map((p) => new Bun.Glob(p))
 	const exclude = patterns.filter((p) => p.startsWith("!")).map((p) => new Bun.Glob(p.slice(1)))
 	const manifests = files.filter((file) => /^[^/]+\/[^/]+\/package\.json$/.test(file))
@@ -82,7 +112,7 @@ export const discoverWorkspaces = async (files: ReadonlyArray<string>): Promise<
 			.map((file) => file.slice(0, -"/package.json".length))
 			.filter((dir) => include.some((g) => g.match(dir)) && !exclude.some((g) => g.match(dir)))
 			.map(async (directory) => {
-				const pkg = await readJson<PackageJson>(`${directory}/package.json`)
+				const pkg = await readPackageJson(`${directory}/package.json`)
 				return {
 					name: pkg.name,
 					directory,
@@ -147,17 +177,11 @@ export const affectedWorkspaces = (
 
 /** `<pkg>#test` task inputs under the repo root, from turbo.json. */
 export const turboRootInputs = async (): Promise<Array<readonly [string, string]>> => {
-	const turbo = Bun.JSONC.parse(await Bun.file(path.join(ROOT, "turbo.json")).text())
-	const tasks =
-		turbo instanceof Object && "tasks" in turbo && turbo.tasks instanceof Object ? turbo.tasks : {}
-	return Object.entries(tasks).flatMap(([task, config]) => {
+	const turbo: unknown = Bun.JSONC.parse(await Bun.file(path.join(ROOT, "turbo.json")).text())
+	return Object.entries(recordField(turbo, "tasks") ?? {}).flatMap(([task, config]) => {
 		const [workspace, name] = task.split("#")
 		if (workspace === undefined || name !== "test") return []
-		const inputs: ReadonlyArray<unknown> =
-			config instanceof Object && "inputs" in config && Array.isArray(config.inputs)
-				? config.inputs
-				: []
-		return inputs
+		return (arrayField(config, "inputs") ?? [])
 			.map(String)
 			.filter((input) => input.startsWith("$TURBO_ROOT$/"))
 			.map((input) => [workspace, input.slice("$TURBO_ROOT$/".length)] as const)
@@ -233,7 +257,7 @@ if (import.meta.main) {
 	const workspaces = await discoverWorkspaces(files)
 	const raw = process.env.CHANGED_FILES
 	const affected = raw
-		? affectedWorkspaces(workspaces, JSON.parse(raw), await turboRootInputs())
+		? affectedWorkspaces(workspaces, strings(changedFiles(raw)), await turboRootInputs())
 		: undefined
 	const suites = suitesOf(workspaces, files).filter((s) => affected === undefined || affected.has(s.name))
 	console.error(

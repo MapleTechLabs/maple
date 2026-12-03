@@ -156,7 +156,7 @@ export function propertyValuesById(kind: PersonPropertyKind, key: string) {
 
 export interface PersonPropertyKeysOpts {
 	readonly kind: PersonPropertyKind
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export const personPropertyKeyRowSchema = Schema.Struct({
@@ -178,7 +178,7 @@ export function personPropertyKeysQuery(opts: PersonPropertyKeysOpts) {
 export interface PersonPropertyValuesOpts {
 	readonly kind: PersonPropertyKind
 	readonly key: string
-	readonly limit?: number
+	readonly limit?: number | undefined
 }
 
 export const personPropertyValueRowSchema = Schema.Struct({

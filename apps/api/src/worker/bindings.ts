@@ -32,6 +32,7 @@ import {
 	SchemaApplyWorkflow,
 	SelfHostedLoginRateLimit,
 	ShareLinkRateLimit,
+	RepoScanQueueProducer,
 	VcsBackfillQueueProducer,
 	VcsSyncQueueProducer,
 	WorkflowStartError,
@@ -67,6 +68,7 @@ import {
 import {
 	CancellationReviewsQueue,
 	PlanetScaleWebhookQueue,
+	RepoScanQueue,
 	VcsBackfillQueue,
 	VcsSyncQueue,
 } from "../resources/queues"
@@ -81,6 +83,7 @@ export const bindApiClients = Effect.gen(function* () {
 	return {
 		vcsSync: yield* Cloudflare.Queues.WriteQueue(VcsSyncQueue),
 		vcsBackfill: yield* Cloudflare.Queues.WriteQueue(VcsBackfillQueue),
+		repoScans: yield* Cloudflare.Queues.WriteQueue(RepoScanQueue),
 		planetScaleWebhooks: yield* Cloudflare.Queues.WriteQueue(PlanetScaleWebhookQueue),
 		auditEvents: yield* Cloudflare.Queues.WriteQueue(AuditIntakeQueue),
 		cancellationReviews: yield* Cloudflare.Queues.WriteQueue(CancellationReviewsQueue),
@@ -246,6 +249,7 @@ export const apiPorts = (
 	Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, queueProducer(clients.vcsSync)),
 		Layer.succeed(VcsBackfillQueueProducer, queueProducer(clients.vcsBackfill)),
+		Layer.succeed(RepoScanQueueProducer, queueProducer(clients.repoScans)),
 		Layer.succeed(PlanetScaleWebhookQueueProducer, queueProducer(clients.planetScaleWebhooks)),
 		Layer.succeed(AuditEventsQueueProducer, queueProducer(clients.auditEvents)),
 		Layer.succeed(CancellationReviewQueueProducer, queueProducer(clients.cancellationReviews)),

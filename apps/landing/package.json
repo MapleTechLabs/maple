@@ -16,7 +16,8 @@
 		"test": "paraglide-js compile --project ./project.inlang --outdir ./src/paraglide --strategy url baseLocale && vitest run",
 		"build": "bun run sync:cli && bun run sync:shots && astro build",
 		"preview": "astro preview",
-		"astro": "astro"
+		"astro": "astro",
+		"typecheck": "bun run --silent sync:i18n && tsrs --noEmit -p tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json && tsrs --noEmit -p tools/tsconfig.json"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
@@ -40,15 +41,15 @@
 		"@takumi-rs/helpers": "2.22.1",
 		"@takumi-rs/wasm": "2.22.1",
 		"astro": "^7.4.13",
+		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
-		"foldkit": "0.171.0",
 		"tailwindcss": "catalog:tailwind",
 		"tw-animate-css": "catalog:tailwind"
 	},
 	"devDependencies": {
 		"@effect/platform-node": "catalog:effect",
-		"@foldkit/vite-plugin": "0.29.1",
 		"@inlang/paraglide-js": "^3.2.2",
+		"@types/bun": "^1.4.5",
 		"@vitest/browser-playwright": "catalog:",
 		"playwright": "catalog:",
 		"sharp": "0.35.5",

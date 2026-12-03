@@ -23,7 +23,6 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -31,7 +30,6 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import { compiledQueryOf } from "@maple/query-engine/execution"
 import {
 	getError,
 	emptyWarehouseRows,
@@ -50,6 +48,7 @@ import {
 	okFetch,
 	alertServices,
 } from "./alerts-service-test-support"
+import { stubWarehouseRows } from "./alerts-warehouse-test-support"
 
 /** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
 const requestBodyText = (body: RequestInit["body"]): string =>
@@ -662,7 +661,7 @@ describe("AlertsService", () => {
 					type: "email",
 					name: "On-call inbox",
 					enabled: true,
-					memberUserIds: ["user_ops", "user_oncall"],
+					memberUserIds: [asUserId("user_ops"), asUserId("user_oncall")],
 				}),
 			)
 			assert.strictEqual(destination.type, "email")
@@ -706,7 +705,7 @@ describe("AlertsService", () => {
 						type: "email",
 						name: "Bad",
 						enabled: true,
-						memberUserIds: ["user_stranger"],
+						memberUserIds: [asUserId("user_stranger")],
 					}),
 				)
 			}).pipe(
@@ -720,7 +719,7 @@ describe("AlertsService", () => {
 			const failure = getError(exit)
 			assert.instanceOf(failure, AlertRecipientSelectionError)
 			assert.include(failure.message, "not members")
-			assert.deepStrictEqual(failure.unknownUserIds, ["user_stranger"])
+			assert.deepStrictEqual(failure.unknownUserIds, [asUserId("user_stranger")])
 		})
 	})
 
@@ -739,7 +738,7 @@ describe("AlertsService", () => {
 					type: "email",
 					name: "On-call inbox",
 					enabled: true,
-					memberUserIds: ["user_ops"],
+					memberUserIds: [asUserId("user_ops")],
 				}),
 			)
 
@@ -754,7 +753,7 @@ describe("AlertsService", () => {
 			// Supplied member ids → replaced wholesale.
 			const replaced = yield* alerts.updateDestination(orgId, userId, adminGrants, created.id, {
 				type: "email",
-				memberUserIds: ["user_oncall", "user_lead"],
+				memberUserIds: [asUserId("user_oncall"), asUserId("user_lead")],
 			})
 			assert.strictEqual(replaced.summary, "oncall@acme.test +1 more")
 			assert.strictEqual(replaced.channelLabel, "oncall@acme.test")
@@ -1429,15 +1428,7 @@ describe("AlertsService", () => {
 		const alertRows: ReadonlyArray<Record<string, unknown>> = [breachingRow, healthyRow]
 		const stub: WarehouseQueryServiceApi = {
 			...makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }),
-			sqlQuery: () => Effect.succeed(alertRows),
-			compiledQuery: (_tenant, compiled) =>
-				compiledQueryOf(compiled).decodeRows(alertRows).pipe(Effect.orDie),
-			compiledQueryWithCapabilities: (_tenant, compile) =>
-				Effect.runSync(compile(baselineWarehouseCapabilities()))
-					.decodeRows(alertRows)
-					.pipe(Effect.orDie),
-			compiledQueryFirst: (_tenant, compiled) =>
-				compiledQueryOf(compiled).decodeFirstRow(alertRows).pipe(Effect.orDie),
+			...stubWarehouseRows(() => Effect.succeed(alertRows)),
 		}
 
 		return Effect.gen(function* () {

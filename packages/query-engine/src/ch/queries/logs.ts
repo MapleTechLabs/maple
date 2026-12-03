@@ -30,30 +30,32 @@ import {
 import { Array as Arr, String as Str } from "effect"
 
 interface LogsQueryOpts {
-	serviceName?: string
-	severity?: string
+	serviceName?: string | undefined
+	severity?: string | undefined
 	/**
 	 * Multi-value spellings, compiled to `IN (...)`. The scalar fields are the original spelling and
 	 * are still what the dashboard DSL, MCP tools and alert rules emit; the array wins when non-empty.
 	 */
-	serviceNames?: readonly string[]
-	severities?: readonly string[]
-	excludedServiceNames?: readonly string[]
-	excludedSeverities?: readonly string[]
-	excludedEnvironments?: readonly string[]
-	excludedNamespaces?: readonly string[]
-	minSeverity?: number
-	traceId?: string
-	spanId?: string
-	search?: string
-	environments?: readonly string[]
-	namespaces?: readonly string[]
-	attributeFilters?: readonly AttributeFilter[]
-	resourceAttributeFilters?: readonly AttributeFilter[]
-	matchModes?: {
-		deploymentEnv?: "contains"
-		serviceNamespace?: "contains"
-	}
+	serviceNames?: readonly string[] | undefined
+	severities?: readonly string[] | undefined
+	excludedServiceNames?: readonly string[] | undefined
+	excludedSeverities?: readonly string[] | undefined
+	excludedEnvironments?: readonly string[] | undefined
+	excludedNamespaces?: readonly string[] | undefined
+	minSeverity?: number | undefined
+	traceId?: string | undefined
+	spanId?: string | undefined
+	search?: string | undefined
+	environments?: readonly string[] | undefined
+	namespaces?: readonly string[] | undefined
+	attributeFilters?: readonly AttributeFilter[] | undefined
+	resourceAttributeFilters?: readonly AttributeFilter[] | undefined
+	matchModes?:
+		| {
+				deploymentEnv?: "contains" | undefined
+				serviceNamespace?: "contains" | undefined
+		  }
+		| undefined
 	attributeIndexMode?: AttributeIndexMode
 	bodySearchMode?: LogBodySearchMode
 }
@@ -264,7 +266,7 @@ function canUseLogsAggregateInterior(opts: LogsQueryOpts): boolean {
 }
 
 export interface LogsTimeseriesOpts extends LogsQueryOpts {
-	groupBy?: readonly string[]
+	groupBy?: readonly string[] | undefined
 	/**
 	 * Bucket size in seconds, supplied here so the query builder can route to
 	 * `logs_aggregates_hourly` when the bucket is hour-aligned. Optional: when
@@ -275,9 +277,9 @@ export interface LogsTimeseriesOpts extends LogsQueryOpts {
 	 * Opt-in top-N series cap for group-by charts. When set, only the N groups
 	 * with the largest total count (across all buckets) are fetched.
 	 */
-	seriesLimit?: number
+	seriesLimit?: number | undefined
 	/** One bucket per group over the whole range; see `timeseriesBucket`. Alert evaluation sets it. */
-	wholeRange?: boolean
+	wholeRange?: boolean | undefined
 }
 
 export interface LogsTimeseriesOutput {
@@ -425,11 +427,11 @@ function buildLogsGroupNameExpr(
 export interface LogsBreakdownOpts extends LogsQueryOpts {
 	groupBy: "service" | "severity" | "attribute" | "resource_attribute"
 	/** LogAttributes key for groupBy "attribute". */
-	groupByAttributeKey?: string
+	groupByAttributeKey?: string | undefined
 	/** ResourceAttributes key for groupBy "resource_attribute". */
-	groupByResourceAttributeKey?: string
+	groupByResourceAttributeKey?: string | undefined
 	/** Maximum groups to return. Pass `null` when complete membership is required. */
-	limit?: number | null
+	limit?: number | null | undefined
 	/** Force an exact raw-log scan when aggregate retention is not semantically equivalent. */
 	source?: "auto" | "raw"
 }
@@ -589,21 +591,23 @@ export function logsCountQuery(opts: LogsQueryOpts): CHQuery<ColumnDefs, LogsCou
 }
 
 export interface LogsListOpts extends LogsQueryOpts {
-	minSeverity?: number
+	minSeverity?: number | undefined
 	/** A previous row's `exactTimestamp`: only rows past it in `order` (older for desc, newer for asc). */
-	cursor?: string
-	limit?: number
+	cursor?: string | undefined
+	limit?: number | undefined
 	offset?: number
 	/** `asc` reads oldest-first from `startTime` (a log's surrounding context). Cursors follow it. */
-	order?: "asc" | "desc"
-	cursorIdentity?: {
-		/** The boundary row's `exactTimestamp`. */
-		timestamp: string
-		serviceName: string
-		traceId: string
-		spanId: string
-		recordIdentity: string
-	}
+	order?: "asc" | "desc" | undefined
+	cursorIdentity?:
+		| {
+				/** The boundary row's `exactTimestamp`. */
+				timestamp: string
+				serviceName: string
+				traceId: string
+				spanId: string
+				recordIdentity: string
+		  }
+		| undefined
 }
 
 export interface LogsListOutput {

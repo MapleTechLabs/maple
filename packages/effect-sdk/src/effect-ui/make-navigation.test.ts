@@ -1,0 +1,144 @@
+// SAFETY-FILE: JSON in this test is the OTLP body the SDK under test posted, parsed before its fields are asserted.
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Command, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { TestHost } from "@effect/ui/testing"
+import { describe, expect, it } from "@effect/vitest"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { afterEach, vi } from "vitest"
+import { make } from "./make.js"
+
+interface ExportedSpan {
+	readonly name: string
+	readonly spanId: string
+	readonly parentSpanId?: string
+	readonly startTimeUnixNano: string
+	readonly endTimeUnixNano: string
+}
+
+interface OtlpBody {
+	readonly resourceSpans?: ReadonlyArray<{
+		readonly scopeSpans: ReadonlyArray<{ readonly spans: ReadonlyArray<ExportedSpan> }>
+	}>
+}
+
+const PageMessage = UiSchema.TaggedEnum({ ClickedLoad: {}, LoadedBoard: {} })
+
+// Effect UI starts every Command span with `root: true`, as the dashboard's `RunRootWork` does.
+const LoadBoard = Command.make("LoadBoard", { args: {} }, () =>
+	Effect.as(Effect.withSpan(Effect.void, "http.client GET"), PageMessage.LoadedBoard()),
+)
+
+const Page = Html.component({
+	name: "Page",
+	model: Schema.Struct({ loads: Schema.Finite }),
+	message: PageMessage,
+}).make({
+	init: ($) => $.set({ loads: 0 }).run(LoadBoard.make({})),
+	update: {
+		ClickedLoad: ($) => $.run(LoadBoard.make({})),
+		LoadedBoard: ($) => $.evolve({ loads: $.model.loads + 1 }),
+	},
+	view: (h) => h.div("page"),
+})
+
+const setup = (slowPhases: false | { readonly View: number } = false) => {
+	vi.stubGlobal("window", { location: { pathname: "/boards/b_1" } })
+	const bodies: Array<OtlpBody> = []
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+		if (Str.endsWith("/v1/traces")(url) && typeof init?.body === "string")
+			bodies.push(JSON.parse(init.body))
+		return new Response(null, { status: 200 })
+	})
+	const maple = make({
+		serviceName: "effect-ui-test",
+		endpoint: "http://ingest.test",
+		autoFlushInterval: false,
+		replay: { enabled: false },
+		emitSessionMeta: false,
+		captureGlobalErrors: false,
+		slowPhases,
+		routeName: (pathname) => (Str.startsWith("/boards")(pathname) ? "Board" : "Services"),
+	})
+	const spans = () =>
+		Arr.flatMap(bodies, (body) =>
+			Arr.flatMap(body.resourceSpans ?? [], (resource) =>
+				Arr.flatMap(resource.scopeSpans, (scope) => scope.spans),
+			),
+		)
+	return { maple, spans }
+}
+
+const byName = (spans: ReadonlyArray<ExportedSpan>, name: string) =>
+	Option.getOrThrow(Arr.findFirst(spans, (span) => span.name === name))
+const childrenOf = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedSpan) =>
+	Arr.filter(spans, (span) => span.parentSpanId === parent.spanId)
+const durationNanos = (span: ExportedSpan) => BigInt(span.endTimeUnixNano) - BigInt(span.startTimeUnixNano)
+const endsAfterChildren = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedSpan) =>
+	Arr.every(
+		childrenOf(spans, parent),
+		(child) => BigInt(parent.endTimeUnixNano) >= BigInt(child.endTimeUnixNano),
+	)
+const lastChildEnd = (spans: ReadonlyArray<ExportedSpan>, parent: ExportedSpan) =>
+	Arr.reduce(childrenOf(spans, parent), 0n, (latest, child) =>
+		BigInt(child.endTimeUnixNano) > latest ? BigInt(child.endTimeUnixNano) : latest,
+	)
+
+/** Past the navigation's 150ms quiet period, on the real clock its timers use. */
+const quiet = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 200)))
+
+describe("MapleEffectUi.make navigations", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+	})
+
+	// Live: the children must carry real timestamps, as in a browser.
+	it.live("parents root Commands under the page load and each navigation, which end after them", () =>
+		Effect.gen(function* () {
+			const { maple, spans } = setup()
+			const root = yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			yield* quiet
+
+			maple.navigated("/services")
+			root.send(PageMessage.ClickedLoad())
+			yield* TestHost.settle
+			yield* quiet
+			yield* Effect.promise(() => maple.flush())
+
+			const exported = spans()
+			const pageload = byName(exported, "pageload Board")
+			const navigate = byName(exported, "navigate Services")
+			expect(Arr.map(childrenOf(exported, pageload), (span) => span.name)).toEqual(["LoadBoard"])
+			expect(Arr.map(childrenOf(exported, navigate), (span) => span.name)).toEqual(["LoadBoard"])
+			// The page load starts at the document's start (the worker's, in Node), so pin its end instead.
+			expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
+			expect(durationNanos(navigate)).toBeGreaterThan(0n)
+			expect(endsAfterChildren(exported, pageload)).toBe(true)
+			expect(endsAfterChildren(exported, navigate)).toBe(true)
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+	)
+
+	// Slow-phase spans are also started `root: true`, so they join the open navigation too.
+	it.live("parents slow view spans under the page load, which still ends after its quiet period", () =>
+		Effect.gen(function* () {
+			const { maple, spans } = setup({ View: 0 })
+			yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			yield* quiet
+			yield* Effect.promise(() => maple.flush())
+
+			const exported = spans()
+			const pageload = byName(exported, "pageload Board")
+			const children = Arr.map(childrenOf(exported, pageload), (span) => span.name)
+			expect(children).toContain("effect_ui.view")
+			expect(children).toContain("LoadBoard")
+			// The quiet timer ends it at its last child's end; the 30s cap would end it later, at "now".
+			expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+	)
+})

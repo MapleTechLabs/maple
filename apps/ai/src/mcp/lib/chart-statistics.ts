@@ -127,11 +127,13 @@ export function computeTimeseriesStats(points: ReadonlyArray<TimeseriesPoint>): 
 		})
 	}
 
+	const first = points[0]
+	const last = points.at(-1)
 	return {
 		rowCount: points.length,
 		seriesCount: seriesStats.length,
-		firstBucket: points[0]?.bucket,
-		lastBucket: points[points.length - 1]?.bucket,
+		...(first === undefined ? undefined : { firstBucket: first.bucket }),
+		...(last === undefined ? undefined : { lastBucket: last.bucket }),
 		seriesStats,
 	}
 }

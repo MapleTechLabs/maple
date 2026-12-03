@@ -16,7 +16,7 @@ import { execSync } from "node:child_process"
 import { ArchiveProbe, readRows } from "../archive-probe-helpers"
 import { archiveSignal } from "@maple/local-server/archives/signals"
 import { exportSignalShards } from "@maple/local-server/archives/export"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Array as Arr, String as Str } from "effect"
 
 const SCHEMA = `CREATE DATABASE IF NOT EXISTS default;
 CREATE TABLE IF NOT EXISTS default.traces (
@@ -65,18 +65,22 @@ try {
 	mkdirSync(tDir, { recursive: true })
 	const hDir = join(h.outDir, "hist")
 	mkdirSync(hDir, { recursive: true })
-	const tShards = exportSignalShards(db, archiveSignal("traces"), "2026-06-29", tDir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-	})
-	const hShards = exportSignalShards(db, archiveSignal("metrics_histogram"), "2026-06-29", hDir, {
-		writerThreads: 1,
-		rowGroupRows: 10_000,
-		maxShardRows: 500_000,
-		maxShardBytes: 256 * 1024 * 1024,
-	})
+	const tShards = Effect.runSync(
+		exportSignalShards(db, archiveSignal("traces"), "2026-06-29", tDir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+		}),
+	)
+	const hShards = Effect.runSync(
+		exportSignalShards(db, archiveSignal("metrics_histogram"), "2026-06-29", hDir, {
+			writerThreads: 1,
+			rowGroupRows: 10_000,
+			maxShardRows: 500_000,
+			maxShardBytes: 256 * 1024 * 1024,
+		}),
+	)
 
 	const tPaths = Arr.map(tShards, (s) => s.path)
 	const hPaths = Arr.map(hShards, (s) => s.path)

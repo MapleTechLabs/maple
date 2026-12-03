@@ -1,17 +1,17 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import type { Html } from "@effect/ui/html"
 import { parseBucketMs } from "@maple/ui/lib/format"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
-import { AsyncData } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
+import * as AsyncData from "@maple/views/data/async-data"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
-import { MountLinkedZoom } from "@maple/views/charts/linked-cursor"
-import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
-import { isReady, Message, type Model } from "./chart-bench"
-import { CHART_TOKENS, metricsGridOf } from "../../page/kit/service-metrics/grid"
+import { CHART_TOKENS, ServiceMetricsGrid } from "../../native/kit/ServiceMetricsGrid"
 import { commitMarkers } from "../../page/kit/service-metrics/markers"
 import type { CommitData, Release } from "../../page/kit/service-metrics/points"
+import { BenchMessage, type BenchModel, type BenchState, defineChartBench } from "./chart-bench"
 
-// `/lab/bench/service-detail` and
-// `/lab/bench/overview`): the service-detail chart grid over synthetic rows. A drag zooms the rows.
+// `/lab/bench/service-detail`, `/lab/bench/service-detail-markers` and
+// `/lab/bench/overview`: the service-detail chart grid over synthetic rows. A drag zooms the rows.
 
 const BUCKET_COUNT = 145
 const BUCKET_MS = 5 * 60 * 1000
@@ -38,7 +38,7 @@ export const SERVICE_DETAIL_POINTS: ReadonlyArray<FixedMetricRow> = Arr.makeBy(B
 	}
 })
 
-const rowsIn = (zoom: Model["zoom"]): ReadonlyArray<FixedMetricRow> =>
+const rowsIn = (zoom: BenchModel["zoom"]): ReadonlyArray<FixedMetricRow> =>
 	zoom === null
 		? SERVICE_DETAIL_POINTS
 		: Arr.filter(SERVICE_DETAIL_POINTS, (row) => {
@@ -90,63 +90,40 @@ const COMMITS: Readonly<Record<string, CommitData>> = Rec.fromEntries(
 	]),
 )
 
-/** The bench page: `MetricsGrid` with `yAxisWidth={72}` under a padded full-height frame. */
-export const view = (model: Model, h: HtmlBuilder<Message>): Html => {
-	const rows = rowsIn(model.zoom)
-	return viewOf(model, h, rows, [])
-}
-
-/** The bench with deploy markers, a group of three among them; hovering one opens its card. */
-export const viewWithMarkers = (model: Model, h: HtmlBuilder<Message>): Html => {
-	const rows = rowsIn(model.zoom)
-	return viewOf(
-		model,
+const body = (h: Html.H<BenchMessage>, state: BenchState, withMarkers: boolean) => {
+	const rows = rowsIn(state.model.zoom)
+	const markers = withMarkers
+		? commitMarkers(
+				RELEASES,
+				Arr.map(rows, (row) => String(row.bucket)),
+				COMMITS,
+			)
+		: []
+	const { nowMs, timeZone } = state.props
+	const theme = state.model.theme
+	return ServiceMetricsGrid(
 		h,
-		rows,
-		commitMarkers(
-			RELEASES,
-			Arr.map(rows, (row) => String(row.bucket)),
-			COMMITS,
-		),
+		{
+			charts: state.model.charts,
+			rows,
+			markers,
+			markerCard: { commits: COMMITS, clock: { nowMs, timeZone } },
+			onChart: (chartId, message) => BenchMessage.GotChart({ chartId, message }),
+			onLinkedCursor: (message) => BenchMessage.GotLinkedCursor({ message }),
+		},
+		{
+			isLoading: !state.isReady,
+			isWaiting: false,
+			context: theme === null ? null : { theme, timeZone, nowMs },
+		},
+		timeZone,
 	)
 }
 
-const viewOf = (
-	model: Model,
-	h: HtmlBuilder<Message>,
-	rows: ReadonlyArray<FixedMetricRow>,
-	markers: ReturnType<typeof commitMarkers>,
-): Html =>
-	h.div(
-		[
-			h.DataAttribute("testid", "service-detail-chart-bench"),
-			h.Class("min-h-screen bg-background p-6 text-foreground"),
-			h.OnMount(ResolveThemeColors({ tokens: CHART_TOKENS })),
-		],
-		[
-			metricsGridOf(
-				h,
-				{
-					charts: model.charts,
-					rows,
-					markers,
-					markerCard: {
-						model: model.markerCard,
-						toParent: (message) => Message.GotMarkerCardMessage({ message }),
-						commits: COMMITS,
-						clock: { nowMs: model.nowMs, timeZone: model.timeZone },
-					},
-					toChartMessage: (chartId, message) => Message.GotChartMessage({ chartId, message }),
-					linkedCursorMount: MountLinkedZoom({ timeZone: model.timeZone }),
-				},
-				{
-					isLoading: !isReady(model),
-					isWaiting: false,
-					context:
-						model.themeColors === null
-							? null
-							: { theme: model.themeColors, timeZone: model.timeZone, nowMs: model.nowMs },
-				},
-			),
-		],
-	)
+/** The bench page: the service-detail metrics grid under a padded full-height frame. */
+export const serviceDetailBench = (title: string, withMarkers = false) =>
+	defineChartBench(title, {
+		testId: "service-detail-chart-bench",
+		tokens: CHART_TOKENS,
+		body: (h, state) => body(h, state, withMarkers),
+	})

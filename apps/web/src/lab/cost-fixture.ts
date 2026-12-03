@@ -11,8 +11,8 @@ import {
 } from "@maple/domain/http"
 import { CostServiceLinkId } from "@maple/primitives"
 import { Array as Arr, Number as Num, Option, Order, Record as Rec, Schema, String as Str } from "effect"
-import type { CostGroupBy } from "../page/cost/derive"
-import { CredentialProvider, isCredentialProvider } from "../page/cost/providers"
+import type { CostGroupBy } from "../native/pages/cost/shared/derive"
+import { CredentialProvider, isCredentialProvider } from "../native/pages/cost/shared/providers"
 
 // Synthetic cost for `/lab/cost`: invented services, regions and amounts on one made-up account.
 // Nothing here is read by the product.
@@ -618,12 +618,6 @@ const LAB_GITHUB_ORGS = [
 		sourceId: "0190f2b3-0000-7000-8000-00000000c062",
 	},
 ]
-
-/** The organization of a lab installation, as the add's answer names it. */
-export const labGithubLogin = (installationId: string): string =>
-	Arr.findFirst(LAB_GITHUB_ORGS, (org) => org.installationId === installationId).pipe(
-		Option.match({ onNone: () => installationId, onSome: (org) => org.login }),
-	)
 
 /**
 /**

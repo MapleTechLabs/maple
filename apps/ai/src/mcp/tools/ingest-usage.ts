@@ -97,7 +97,9 @@ export function registerIngestUsageTool(server: McpToolRegistrar) {
 				Effect.gen(function* () {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
-						CH.serviceUsageQuery({ serviceName: params.service }),
+						CH.serviceUsageQuery(
+							params.service === undefined ? {} : { serviceName: params.service },
+						),
 						{ orgId: executor.orgId, startTime: st, endTime: et },
 						{ rowSchema: CH.serviceUsageRowSchema },
 					)

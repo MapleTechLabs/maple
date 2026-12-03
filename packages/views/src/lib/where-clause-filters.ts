@@ -17,16 +17,17 @@ import { Array as Arr, String as Str } from "effect"
  */
 export type AttributeMatchMode = "contains" | "exists" | "gt" | "gte" | "lt" | "lte"
 
+// URL search carries these, so a key may be present and undefined.
 export interface AttributeFilterEntryLeaf {
 	key: string
 	value: string
-	matchMode?: AttributeMatchMode
-	negated?: boolean
+	matchMode?: AttributeMatchMode | undefined
+	negated?: boolean | undefined
 }
 
 export interface AttributeFilterEntry extends AttributeFilterEntryLeaf {
 	/** The other members of an `(a OR b)` group; the entry matches when any member does. */
-	or?: readonly AttributeFilterEntryLeaf[]
+	or?: readonly AttributeFilterEntryLeaf[] | undefined
 }
 
 interface AttributeOperator {
@@ -95,6 +96,36 @@ export function toQueryAttributeFilter(entry: AttributeFilterEntry): AttributeFi
 		...(or !== undefined && or.length > 0 ? { or: Arr.map(or, toQueryLeaf) } : undefined),
 	}
 }
+
+/** An entry with its unset keys left out, as a JSON search param holds it (never `undefined`). */
+export interface ExactAttributeFilterLeaf {
+	readonly key: string
+	readonly value: string
+	readonly matchMode?: AttributeMatchMode
+	readonly negated?: boolean
+}
+
+export interface ExactAttributeFilterEntry extends ExactAttributeFilterLeaf {
+	readonly or?: ReadonlyArray<ExactAttributeFilterLeaf>
+}
+
+const toExactLeaf = (entry: AttributeFilterEntryLeaf): ExactAttributeFilterLeaf => ({
+	key: entry.key,
+	value: entry.value,
+	...(entry.matchMode !== undefined && { matchMode: entry.matchMode }),
+	...(entry.negated !== undefined && { negated: entry.negated }),
+})
+
+/** Entries for the URL search: drops the `undefined` keys a parsed clause may carry. */
+export const toExactAttributeFilters = (
+	entries: ReadonlyArray<AttributeFilterEntry> | undefined,
+): ReadonlyArray<ExactAttributeFilterEntry> | undefined =>
+	entries === undefined
+		? undefined
+		: Arr.map(entries, (entry) => ({
+				...toExactLeaf(entry),
+				...(entry.or !== undefined && { or: Arr.map(entry.or, toExactLeaf) }),
+			}))
 
 /** What every signal's parsed clause carries: the two attribute maps. */
 export interface AttributeMaps {

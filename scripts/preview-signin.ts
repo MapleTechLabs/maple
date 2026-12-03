@@ -40,6 +40,6 @@ if (!response.ok) {
 	process.exit(1)
 }
 
-const { ticket } = (await response.json()) as { ticket: string }
+const { ticket } = Schema.decodeUnknownSync(Schema.Struct({ ticket: Schema.String }))(await response.json())
 console.log(`\nSigned-in link for PR #${prNumber} (single use, valid 2 minutes):\n`)
 console.log(`  https://${domains.web}/sign-in?__clerk_ticket=${ticket}\n`)

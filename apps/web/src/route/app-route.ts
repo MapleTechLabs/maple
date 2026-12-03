@@ -1,13 +1,13 @@
 import { AlertRuleId, AnomalyIncidentId, DashboardId, EndUserId, ErrorIssueId } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { Schema } from "effect"
-import { defineRouteUnion } from "foldkit/route"
+import { defineTaggedUnion } from "@maple/views/data/tagged-union"
 import * as Search from "./search"
 
 const WorkloadKind = Search.InfraKubernetesWorkloadParams.fields.kind
 
 /** Every user-facing route (minus `/lab`), with its search. */
-export const AppRoute = defineRouteUnion({
+export const AppRoute = defineTaggedUnion({
 	Home: { search: Search.HomeSearch },
 	Account: { search: Search.AccountSearch },
 	CliLogin: { search: Search.CliLoginSearch },
@@ -65,11 +65,15 @@ export const AppRoute = defineRouteUnion({
 	SecurityCodeRuns: { search: Search.SecurityRunsSearch },
 	SecurityExposure: {},
 	SecurityRuntimes: {},
+	SecuritySecrets: {},
+	SecurityIac: {},
 	SecurityDependencies: { search: Search.SecurityDependenciesSearch },
 	SecurityAuditLog: { search: Search.SecurityAuditLogSearch },
 	SecurityCloud: { search: Search.SecurityCloudSearch },
 	SecurityCloudFinding: { search: Search.SecurityCloudFindingSearch },
 	SecurityDevices: {},
+	SecurityFindings: { search: Search.SecurityAllFindingsSearch },
+	SecurityCompliance: { search: Search.SecurityComplianceSearch },
 	SecurityDetections: {},
 	SecurityDetectionNew: { search: Search.SecurityDetectionNewSearch },
 	SecurityRun: { runId: SecurityAuditRunId },
@@ -77,7 +81,6 @@ export const AppRoute = defineRouteUnion({
 	Dashboard: { dashboardId: DashboardId, search: Search.DashboardSearch },
 	DashboardsTemplates: { search: Search.DashboardsTemplatesSearch },
 	InfraLegacyHost: { hostName: Schema.String },
-	SecurityLegacyFindings: { search: Search.SecurityFindingsSearch },
 	SecurityLegacyRuns: { search: Search.SecurityRunsSearch },
 	SecurityLegacyRun: { runId: SecurityAuditRunId },
 	SecurityLegacyFinding: { targetId: SecurityAuditTargetId, fingerprint: Schema.String },

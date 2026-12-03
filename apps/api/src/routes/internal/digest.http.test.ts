@@ -1,3 +1,4 @@
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
@@ -11,7 +12,7 @@ import {
 import { EdgeCacheService, makeEdgeCacheService, makeMemoryBackend } from "@maple/cache"
 import { ConfigProvider, Context, Effect, Layer, Schema } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { HttpRouter } from "effect/http"
+import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { EmailService } from "@maple/backend/platform/EmailService"
@@ -90,6 +91,7 @@ const makeHarness = (verifiedEmail: string | null) => {
 		// Self-hosted: no directory, so every subscriber receives the digest.
 		Layer.mock(OrgMembershipService)({ directory: "none" }),
 		SecureRandom.layerWebCrypto,
+		OrgProductService.fixed(),
 	)
 	const services = Layer.mergeAll(
 		Layer.effect(DigestService, DigestService.make),
@@ -102,7 +104,10 @@ const makeHarness = (verifiedEmail: string | null) => {
 		Layer.provideMerge(authorizationStub),
 		Layer.provide(services),
 	)
-	const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true })
+	const { handler, dispose } = HttpRouter.toWebHandler(
+		routes.pipe(Layer.provide(HttpServer.layerServices)),
+		{ disableLogger: true },
+	)
 
 	const upsert = async (body: unknown) => {
 		const response = await handler(
@@ -111,7 +116,7 @@ const makeHarness = (verifiedEmail: string | null) => {
 				headers: { authorization: "Bearer test-token", "content-type": "application/json" },
 				body: JSON.stringify(body),
 			}),
-			Context.empty() as never,
+			Context.empty(),
 		)
 		return { status: response.status, body: await response.json() }
 	}

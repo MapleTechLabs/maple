@@ -1,9 +1,6 @@
 import { Array as Arr, Option } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
 import type { PlotGeometry } from "./chart"
 import { cn } from "@maple/ui/lib/utils"
-import { pressable } from "../ui/pressable"
-import { tooltipTrigger } from "../ui/tooltip-host"
 
 // Exemplars over a time chart: one dot per sampled trace, at its time and value. A dot opens its
 // trace; the app tooltip names the value, service and time. Only dots that stand clear of the line
@@ -22,8 +19,8 @@ export interface ExemplarDot {
 }
 
 /** The visible dot, and the larger box that takes the pointer around it. */
-const DOT = 6
-const HIT = 16
+export const EXEMPLAR_DOT = 6
+export const EXEMPLAR_HIT = 16
 /** How far above the line, in px, a dot must sit to show at rest. */
 const STANDOUT_PX = 12
 
@@ -63,67 +60,35 @@ export const dotPosition = (
 	return inside ? Option.some({ left, top }) : Option.none()
 }
 
-/** `ExemplarOverlay`: exemplar dots over a time chart's plot, each a button that opens its trace. */
-export const exemplarOverlay = <M>(
-	h: HtmlBuilder<M>,
-	options: Readonly<{
-		plot: PlotGeometry
-		dots: ReadonlyArray<ExemplarDot>
-		onSelect: (key: string) => M
-		/** The time the chart's cursor is on, which reveals that bucket's quiet dot. */
-		activeMs?: number | undefined
-	}>,
-): Html =>
-	h.div(
-		[h.DataAttribute("exemplar-overlay", ""), h.Class("pointer-events-none absolute inset-0")],
-		Arr.flatMap(options.dots, (dot) =>
-			Option.match(dotPosition(options.plot, dot.atMs, dot.value), {
-				onNone: () => [],
-				onSome: ({ left, top }) => {
-					const active = dot.atMs === options.activeMs
-					const shown = active || standsOut(options.plot, dot, top)
-					return [
-						pressable(
-							h,
-							{
-								onClick: options.onSelect(dot.key),
-								label: `Open the trace behind ${dot.title}`,
-								// Touch has no hover: a dot that is not shown takes no tap, so the line stays tappable.
-								className: cn(
-									"group pointer-events-auto absolute grid place-items-center",
-									!shown && "pointer-coarse:pointer-events-none",
-								),
-								attributes: [
-									h.Key(dot.key),
-									h.DataAttribute("chart-overlay", ""),
-									h.Style({
-										left: `${left - HIT / 2}px`,
-										top: `${top - HIT / 2}px`,
-										width: `${HIT}px`,
-										height: `${HIT}px`,
-									}),
-									...tooltipTrigger(h, "Exemplar", {
-										title: dot.title,
-										rows: dot.rows,
-										footer: "Click to open the trace",
-									}),
-								],
-							},
-							[
-								h.span([
-									h.Class(
-										cn(
-											"block rounded-full ring-2 ring-background transition-[transform,opacity] duration-100 group-hover:scale-150 group-hover:bg-foreground group-hover:opacity-100 group-active:scale-150 group-active:bg-foreground group-active:opacity-100 group-focus-visible:opacity-100",
-											active ? "scale-125 bg-foreground" : "bg-muted-foreground",
-											shown ? "opacity-100" : "opacity-0",
-										),
-									),
-									h.Style({ width: `${DOT}px`, height: `${DOT}px` }),
-								]),
-							],
-						),
-					]
-				},
-			}),
-		),
+/** The pointer box around a dot. Touch has no hover: a dot that is not shown takes no tap. */
+export const exemplarHitClass = (shown: boolean): string =>
+	cn(
+		"group pointer-events-auto absolute grid place-items-center",
+		!shown && "pointer-coarse:pointer-events-none",
+	)
+
+/** The visible dot: lit on the cursor's bucket, hidden at rest when it sits on the line. */
+export const exemplarDotClass = (active: boolean, shown: boolean): string =>
+	cn(
+		"block rounded-full ring-2 ring-background transition-[transform,opacity] duration-100 group-hover:scale-150 group-hover:bg-foreground group-hover:opacity-100 group-active:scale-150 group-active:bg-foreground group-active:opacity-100 group-focus-visible:opacity-100",
+		active ? "scale-125 bg-foreground" : "bg-muted-foreground",
+		shown ? "opacity-100" : "opacity-0",
+	)
+
+/** Each dot on the plot with its place and state; dots off the plot are dropped. */
+export const placedExemplars = (
+	plot: PlotGeometry,
+	dots: ReadonlyArray<ExemplarDot>,
+	activeMs: number | undefined,
+): ReadonlyArray<
+	Readonly<{ dot: ExemplarDot; left: number; top: number; active: boolean; shown: boolean }>
+> =>
+	Arr.flatMap(dots, (dot) =>
+		Option.match(dotPosition(plot, dot.atMs, dot.value), {
+			onNone: () => [],
+			onSome: ({ left, top }) => {
+				const active = dot.atMs === activeMs
+				return [{ dot, left, top, active, shown: active || standsOut(plot, dot, top) }]
+			},
+		}),
 	)

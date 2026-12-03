@@ -1,11 +1,11 @@
 import { Option, Schema, Array as Arr } from "effect"
-import { defineMessageUnion } from "foldkit/message"
-import { modifyFields } from "foldkit/struct"
+import { defineMessageUnion } from "../../data/tagged-union"
+import { modifyFields } from "../../data/struct"
 import { INITIAL_VIEWPORT, MeasuredNode, type PlacedNode, Point, Viewport } from "./geometry"
 import { fitViewport, scaleViewport } from "./viewport"
 
 /**
- * The state `<ReactFlow>` keeps in its store, as a Foldkit Submodel: the camera, the pane size,
+ * The state `<ReactFlow>` keeps in its store, as plain state: the camera, the pane size,
  * each node's measured size and handles, and whether a fit is waiting for measurements.
  * The parent owns the nodes; `update` takes their positions so fits can frame them.
  */

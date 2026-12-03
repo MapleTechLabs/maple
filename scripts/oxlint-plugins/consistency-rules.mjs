@@ -10,13 +10,15 @@
  * All are ratcheted by `ui-kit-baseline.json` so they land with their burndown.
  */
 import { classStrings, splitToken } from "./design-rules.mjs"
+import { chainAfter, classArguments, classChunks, elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
-/** Where kit components come from: the shared kit and each app's page kit. */
-const KIT_SOURCE = /(?:@maple\/views\/ui\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
+/** Where kit components come from: the shared kit, its Effect UI port and each app's page kit. */
+const KIT_SOURCE = /(?:@maple\/views\/(?:ui|kit)\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
 /**
- * Kit components that own their whole look. Wrappers that draw none (`pressable`, `truncatedText`,
- * `hstack`, `typography`) are not checked yet; their className is still layout only.
+ * Kit components that own their whole look, by name with a lowercase first letter (`Badge` is
+ * `badge`). Wrappers that draw none (`Pressable`, `TruncatedText`, `HStack`, `Typography`) are not
+ * checked yet; their className is still layout only.
  */
 const LOOK_OWNERS = new Set([
 	"avatarFallback",
@@ -53,18 +55,8 @@ const isVisualIdentity = (token) => {
 	return TYPE_UTILITY.test(bare) || RADIUS_SHADOW_UTILITY.test(bare) || COLOR_UTILITY.test(bare)
 }
 
-/** String chunks of a class expression: literals, template quasis, `cn(...)` / ternary branches. */
-const classChunks = (node) => {
-	if (node === null || node === undefined) return []
-	if (node.type === "Literal" && typeof node.value === "string") return [node.value]
-	if (node.type === "TemplateLiteral") return node.quasis.map((quasi) => quasi.value.raw)
-	if (node.type === "ConditionalExpression")
-		return [...classChunks(node.consequent), ...classChunks(node.alternate)]
-	if (node.type === "LogicalExpression") return classChunks(node.right)
-	if (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "cn")
-		return node.arguments.flatMap(classChunks)
-	return []
-}
+const lookOwner = (name) =>
+	LOOK_OWNERS.has(name) || LOOK_OWNERS.has(`${name.charAt(0).toLowerCase()}${name.slice(1)}`)
 
 const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 	description: "A kit component's className places it; its look comes from its options.",
@@ -79,7 +71,7 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 				for (const specifier of node.specifiers)
 					if (
 						specifier.type === "ImportSpecifier" &&
-						LOOK_OWNERS.has(specifier.imported.name ?? specifier.local.name)
+						lookOwner(specifier.imported.name ?? specifier.local.name)
 					)
 						kitNames.add(specifier.local.name)
 			},
@@ -99,6 +91,8 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 						? classChunks(argument)
 						: []
 				})
+				// `Badge(h, options).class("…")` restyles the builder the kit returned.
+				chunks.push(...classArguments(chainAfter(node).calls).flatMap(classChunks))
 				for (const chunk of chunks)
 					for (const token of chunk.split(/\s+/).filter(Boolean))
 						if (isVisualIdentity(token)) push(node, { token, component: callee.name })
@@ -107,30 +101,16 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 	},
 })
 
-const builderElement = (node) =>
-	node.callee.type === "MemberExpression" &&
-	node.callee.object.type === "Identifier" &&
-	node.callee.object.name === "h" &&
-	node.callee.property.type === "Identifier"
-		? node.callee.property.name
-		: undefined
+const noVariant = (token) => splitToken(token).variants.length === 0
 
-const classTokensOf = (node) => {
-	const attributes = node.arguments[0]?.type === "ArrayExpression" ? node.arguments[0].elements : []
-	for (const attribute of attributes) {
-		if (attribute?.type !== "CallExpression" || builderElement(attribute) !== "Class") continue
-		return classChunks(attribute.arguments[0])
-			.flatMap((chunk) => chunk.split(/\s+/))
-			.filter(Boolean)
-			.filter((token) => splitToken(token).variants.length === 0)
-	}
-	return []
-}
+const STACKS = new Set(["VStack", "HStack"])
 
-/** `vstack(h, { as, className }, …)`: a stack is a raw element with a className, so it counts too. */
+/**
+ * `VStack(h, { as, className }).class(…)`: a stack is a raw element with a className, so it counts
+ * too.
+ */
 const stackElement = (node) => {
-	if (node.callee.type !== "Identifier" || (node.callee.name !== "vstack" && node.callee.name !== "hstack"))
-		return
+	if (node.callee.type !== "Identifier" || !STACKS.has(node.callee.name)) return
 	const options = node.arguments[1]
 	if (options?.type !== "ObjectExpression") return
 	const value = (key) =>
@@ -143,17 +123,18 @@ const stackElement = (node) => {
 	const as = value("as")
 	return {
 		element: as?.type === "Literal" && typeof as.value === "string" ? as.value : "div",
-		tokens: classChunks(value("className"))
+		tokens: [value("className"), ...classArguments(chainAfter(node).calls)]
+			.flatMap(classChunks)
 			.flatMap((chunk) => chunk.split(/\s+/))
 			.filter(Boolean)
-			.filter((token) => splitToken(token).variants.length === 0),
+			.filter(noVariant),
 	}
 }
 
 /** A raw element whose classes rebuild a kit look → the kit call that draws it. */
 const KIT_LOOKS = [
 	{
-		kit: "`statusDot` (ui/status-dot)",
+		kit: "`StatusDot` (kit/StatusDot)",
 		element: /^(span|div)$/,
 		match: (t) =>
 			t.some((x) => /^rounded-(full|dot)$/.test(x)) &&
@@ -162,7 +143,7 @@ const KIT_LOOKS = [
 			!t.some((x) => /^(absolute|animate-)/.test(x)),
 	},
 	{
-		kit: "`badge` (ui/display)",
+		kit: "`Badge` (kit/Display)",
 		element: /^span$/,
 		match: (t) =>
 			t.some((x) => /^rounded(-|$)/.test(x)) &&
@@ -173,7 +154,7 @@ const KIT_LOOKS = [
 			!t.some((x) => x === "bg-surface-float" || x === "border-dashed"),
 	},
 	{
-		kit: "`actionBar` (ui/action-bar)",
+		kit: "`ActionBar` (kit/ActionBar)",
 		element: /./,
 		match: (t) =>
 			t.includes("sticky") &&
@@ -181,7 +162,7 @@ const KIT_LOOKS = [
 			t.some((x) => x === "border-t" || x === "shadow-popup"),
 	},
 	{
-		kit: "`dividedList` (ui/rule)",
+		kit: "`DividedList` (kit/Rule)",
 		element: /./,
 		match: (t) =>
 			t.includes("divide-y") && t.includes("border") && t.some((x) => x.startsWith("rounded")),
@@ -192,19 +173,24 @@ const noHandrolledKitLook = ratcheted("no-handrolled-kit-look", {
 	description: "A kit look is drawn by the kit call, not rebuilt from classes.",
 	message:
 		"A `{{element}}` element rebuilds {{kit}} from raw classes, so it drifts from the kit (size, tone, edge). Call the kit; if it lacks a variant, add one there.",
-	collect: (_context, push) => ({
-		CallExpression(node) {
-			const stack = stackElement(node)
-			const element = builderElement(node) ?? stack?.element
-			if (element === undefined) return
-			const tokens = stack?.tokens ?? classTokensOf(node)
+	collect: (context, push) => {
+		const check = (node, element, tokens) => {
 			if (tokens.length === 0) return
 			const look = KIT_LOOKS.find(
 				(candidate) => candidate.element.test(element) && candidate.match(tokens),
 			)
 			if (look !== undefined) push(node, { element, kit: look.kit })
-		},
-	}),
+		}
+		return {
+			...elementSites(context, (site) =>
+				check(site.node, site.element, site.chunkTokens().filter(noVariant)),
+			),
+			CallExpression(node) {
+				const stack = stackElement(node)
+				if (stack !== undefined) check(node, stack.element, stack.tokens)
+			},
+		}
+	},
 })
 
 /** Copy that docs/design-rules.md settles. */

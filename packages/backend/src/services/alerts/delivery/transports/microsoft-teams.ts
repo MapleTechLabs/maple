@@ -38,7 +38,7 @@ const textBlock = (text: string, extra?: Record<string, unknown>) => ({
 })
 
 const buildTeamsAdaptiveCard = (input: RenderInput<Config>) => {
-	const { context, templated, linkUrl, chatUrl } = input
+	const { context, templated, linkUrl, chatUrl, productName } = input
 	const group = displayGroup(context)
 	const title = templated?.title ?? `${eventTypeEmoji(context.eventType)} ${formatAlertHeadline(context)}`
 	const lead = templated
@@ -77,7 +77,7 @@ const buildTeamsAdaptiveCard = (input: RenderInput<Config>) => {
 				bleed: true,
 				items: [
 					textBlock(escapeMarkdown(truncate(title, 200)), { size: "Medium", weight: "Bolder" }),
-					textBlock("Maple Alerts", { size: "Small", isSubtle: true, spacing: "None" }),
+					textBlock(`${productName} Alerts`, { size: "Small", isSubtle: true, spacing: "None" }),
 				],
 			},
 			textBlock(lead),
@@ -95,8 +95,8 @@ const buildTeamsAdaptiveCard = (input: RenderInput<Config>) => {
 			...(footer.length > 0 ? [textBlock(footer, { size: "Small", isSubtle: true })] : []),
 		],
 		actions: [
-			{ type: "Action.OpenUrl", title: "Open in Maple", url: linkUrl },
-			{ type: "Action.OpenUrl", title: "Ask Maple AI", url: chatUrl },
+			{ type: "Action.OpenUrl", title: `Open in ${productName}`, url: linkUrl },
+			{ type: "Action.OpenUrl", title: `Ask ${productName} AI`, url: chatUrl },
 		],
 	}
 }

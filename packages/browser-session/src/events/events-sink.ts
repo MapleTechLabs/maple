@@ -17,18 +17,19 @@ import { scrubUrl } from "../platform/url-privacy"
  *
  * `custom` is the host app's own `track(name, props)`: `message` carries the
  * event name and `attrs` the properties. The gateway enforces this same set.
+ * An undefined field means unknown, the same as a missing one: producers pass what the browser gave.
  */
 export interface SessionEvent {
 	type: "navigation" | "click" | "input" | "console" | "network" | "error" | "custom"
-	timestamp?: number
-	url?: string
-	traceId?: string
-	level?: string
-	message?: string
-	targetSelector?: string
-	targetText?: string
+	timestamp?: number | undefined
+	url?: string | undefined
+	traceId?: string | undefined
+	level?: string | undefined
+	message?: string | undefined
+	targetSelector?: string | undefined
+	targetText?: string | undefined
 	net?: { method: string; url: string; status: number; durationMs: number }
-	errorStack?: string
+	errorStack?: string | undefined
 	attrs?: Record<string, string>
 }
 

@@ -43,6 +43,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { EdgeCacheService } from "@maple/cache"
 
@@ -301,6 +302,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 		const edgeCache = yield* EdgeCacheService
 		const random = yield* SecureRandom.SecureRandom
 		const memberships = yield* OrgMembershipService
+		const orgProduct = yield* OrgProductService
 		const linkConfig = {
 			secret: Redacted.value(env.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
 			appBaseUrl: env.MAPLE_APP_BASE_URL,
@@ -477,6 +479,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			yield* Effect.annotateCurrentSpan("maple.digest.namespaces", Arr.join(scope.namespaces, ","))
 
 			const nowMs = yield* Clock.currentTimeMillis
+			const links = yield* orgProduct.links(orgId)
 
 			// Every window is day-aligned to UTC midnight. `bucket_seconds: 86_400`
 			// snaps `toStartOfInterval` to UTC midnight, so a rolling now-7d window
@@ -500,6 +503,10 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			// a filter that matches nothing, not the absence of a filter.
 			const environments = nonEmpty(scope.environments)
 			const namespaces = nonEmpty(scope.namespaces)
+			const scopeFilter = {
+				...(environments === undefined ? undefined : { environments }),
+				...(namespaces === undefined ? undefined : { namespaces }),
+			}
 			const window = (startTime: string, endTime: string) => ({ orgId, startTime, endTime })
 			// A weekly background job over two 7-day windows: the aggregation budget.
 			const run = <T>(compiled: CH.CompiledQueryInput<T>, context: string) =>
@@ -533,8 +540,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 							groupBy,
 							limit,
 							rootOnly: true,
-							environments,
-							namespaces,
+							...scopeFilter,
 						}),
 						window(startTime, endTime),
 					),
@@ -546,7 +552,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					[
 						run(
 							CH.compilePeriodCompare(
-								CH.serviceOverviewQuery({ environments, namespaces }),
+								CH.serviceOverviewQuery(scopeFilter),
 								{ orgId, currentStart, currentEnd, previousStart, previousEnd },
 								CH.serviceOverviewRowSchema,
 							),
@@ -562,8 +568,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 									needsSampling: true,
 									groupBy: [],
 									rootOnly: true,
-									environments,
-									namespaces,
+									...scopeFilter,
 								}),
 								{ ...window(currentStart, currentEnd), bucketSeconds: 86_400 },
 							),
@@ -615,11 +620,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				run(
 					CH.compile(
 						CH.errorsByTypeQuery({
-							services: serviceFilter,
+							...(serviceFilter === undefined ? undefined : { services: serviceFilter }),
 							// `error_events` has no `ServiceNamespace` column, so errors scope
 							// by environment only (plus the service membership above).
-							deploymentEnvs: environments,
-							fingerprintHashes,
+							...(environments === undefined ? undefined : { deploymentEnvs: environments }),
+							...(fingerprintHashes === undefined ? undefined : { fingerprintHashes }),
 							limit,
 						}),
 						window(startTime, endTime),
@@ -633,7 +638,9 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 						? Effect.succeed([])
 						: run(
 								CH.compilePeriodCompare(
-									CH.serviceUsageQuery({ serviceNames: serviceFilter }),
+									CH.serviceUsageQuery(
+										serviceFilter === undefined ? {} : { serviceNames: serviceFilter },
+									),
 									{ orgId, currentStart, currentEnd, previousStart, previousEnd },
 									CH.serviceUsageRowSchema,
 								),
@@ -823,9 +830,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				breakdown,
 				topErrors: errorsData,
 				ingestion: { ...curUsage, approximate: isScoped },
-				baseUrl: env.MAPLE_APP_BASE_URL,
-				dashboardUrl: env.MAPLE_APP_BASE_URL,
-				unsubscribeUrl: `${env.MAPLE_APP_BASE_URL}/account?tab=email-preferences`,
+				brand: emailBrandOf(links),
+				baseUrl: links.baseUrl,
+				dashboardUrl: links.baseUrl,
+				// The tick sets the real link per subscriber, on the org's app.
+				unsubscribeUrl: `${links.baseUrl}/account?tab=email-preferences`,
 			}
 
 			yield* Effect.annotateCurrentSpan("maple.digest.total_requests", totalRequests)
@@ -1115,8 +1124,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 							)
 							return undefined
 						}
+						const links = yield* orgProduct.links(OrgId.make(head.orgId))
 						return {
 							subject: deriveDigestStatus(props).subject,
+							fromName: links.fromName,
+							appBaseUrl: links.baseUrl,
 							render: (unsubscribeUrl: string) =>
 								renderDigestHtml({ ...props, unsubscribeUrl }),
 						}
@@ -1156,6 +1168,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 				EmailService.layer,
 				SecureRandom.layerWebCrypto,
 				OrgMembershipService.layer,
+				OrgProductService.layer,
 			),
 		),
 	)

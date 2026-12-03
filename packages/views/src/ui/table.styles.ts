@@ -1,4 +1,4 @@
-import { ROW_FOCUSED_CLASS } from "./row-focus"
+import { ROW_FOCUSED_CLASS } from "./row-focus.helpers"
 
 export const tableContainerStyles = "relative w-full"
 

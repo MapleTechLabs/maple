@@ -35,17 +35,20 @@ export const constantTimeEqual = (a: string, b: string): boolean =>
 	) === 0
 
 const derive = (password: string, salt: Uint8Array<ArrayBuffer>, iterations: number) =>
-	Effect.promise(async () => {
-		const key = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, [
-			"deriveBits",
-		])
-		const bits = await crypto.subtle.deriveBits(
-			{ name: "PBKDF2", hash: "SHA-256", salt, iterations },
-			key,
-			KEY_BYTES * 8,
-		)
-		return Base64Url.encode(new Uint8Array(bits))
-	})
+	Effect.promise(() =>
+		crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]),
+	).pipe(
+		Effect.flatMap((key) =>
+			Effect.promise(() =>
+				crypto.subtle.deriveBits(
+					{ name: "PBKDF2", hash: "SHA-256", salt, iterations },
+					key,
+					KEY_BYTES * 8,
+				),
+			),
+		),
+		Effect.map((bits) => Base64Url.encode(new Uint8Array(bits))),
+	)
 
 /** `pbkdf2-sha256$<iterations>$<salt>$<key>`, base64url: what `status_pages.password_hash` holds. */
 export const hashStatusPagePassword = (password: string): Effect.Effect<string> =>
@@ -90,21 +93,22 @@ export const verifyStatusPagePassword = (password: string, stored: string): Effe
 
 /** HMAC-SHA256 keyed by the stored hash, which only the API and the edge hold. */
 const accessSignature = (stored: string, pageId: string, expiresAtMs: number) =>
-	Effect.promise(async () => {
-		const key = await crypto.subtle.importKey(
-			"raw",
-			encoder.encode(stored),
-			{ name: "HMAC", hash: "SHA-256" },
-			false,
-			["sign"],
-		)
-		const signature = await crypto.subtle.sign(
-			"HMAC",
-			key,
-			encoder.encode(`maple/status-page/access/v1|${pageId}|${expiresAtMs}`),
-		)
-		return Base64Url.encode(new Uint8Array(signature))
-	})
+	Effect.promise(() =>
+		crypto.subtle.importKey("raw", encoder.encode(stored), { name: "HMAC", hash: "SHA-256" }, false, [
+			"sign",
+		]),
+	).pipe(
+		Effect.flatMap((key) =>
+			Effect.promise(() =>
+				crypto.subtle.sign(
+					"HMAC",
+					key,
+					encoder.encode(`maple/status-page/access/v1|${pageId}|${expiresAtMs}`),
+				),
+			),
+		),
+		Effect.map((signature) => Base64Url.encode(new Uint8Array(signature))),
+	)
 
 /** The access cookie's value: `<expires at, epoch ms>.<signature>`, bound to the page and its password. */
 export const signStatusPageAccess = (
@@ -112,7 +116,9 @@ export const signStatusPageAccess = (
 	pageId: string,
 	expiresAtMs: number,
 ): Effect.Effect<string> =>
-	accessSignature(stored, pageId, expiresAtMs).pipe(Effect.map((signature) => `${expiresAtMs}.${signature}`))
+	accessSignature(stored, pageId, expiresAtMs).pipe(
+		Effect.map((signature) => `${expiresAtMs}.${signature}`),
+	)
 
 /**
  * Whether a cookie value grants access to the page now: signed with its current password hash,

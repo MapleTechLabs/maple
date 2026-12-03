@@ -1,3 +1,4 @@
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	type AlertDeliveryFailure,
 	AlertDestinationDecryptionError,
@@ -429,6 +430,7 @@ export class AlertDestinationsService extends Context.Service<
 			email,
 			postChatAlert: chatAlertPoster.post,
 			linear: yield* LinearIssueTracker,
+			orgProduct: yield* OrgProductService,
 		})
 
 		const dbExecute = makeDbExecute(database, "AlertDestinationsService", makePersistenceError)
@@ -1190,6 +1192,7 @@ export class AlertDestinationsService extends Context.Service<
 				LinearOAuthService.layer,
 				LinearIssueTracker.layer,
 				OrgMembersService.layer,
+				OrgProductService.layer,
 			),
 		),
 	)

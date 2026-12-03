@@ -13,6 +13,7 @@ import {
 	Layer,
 	Metric,
 	Option,
+	Predicate,
 	Result,
 	Schema,
 	type Scope,
@@ -501,6 +502,27 @@ const projectionFailure =
 
 const localIngestRules = makeLocalIngestRulesSource(localIngestRulesPath())
 
+// A 500 body never reaches telemetry (it can quote rows), so the span names where ingest
+// stopped instead: the stage, the datasource, the error tag and chDB's numeric code.
+const annotateIngestFailure = (
+	stage: "encode" | "insert" | "internal",
+	cause: unknown,
+	datasource?: string,
+) =>
+	Effect.gen(function* () {
+		yield* Effect.annotateCurrentSpan("maple.ingest.failure_stage", stage)
+		if (datasource !== undefined)
+			yield* Effect.annotateCurrentSpan("maple.ingest.failure_datasource", datasource)
+		if (Predicate.hasProperty(cause, "_tag") && Predicate.isString(cause._tag))
+			yield* Effect.annotateCurrentSpan("maple.ingest.failure_tag", cause._tag)
+		const code = chdbErrorCode(cause)
+		if (Option.isSome(code)) yield* Effect.annotateCurrentSpan("db.response.status_code", code.value)
+	})
+
+/** The numeric code of a chDB exception ("Code: 241. DB::Exception: ..."), never its text. */
+export const chdbErrorCode = (cause: unknown): Option.Option<string> =>
+	Option.fromNullishOr(/\bCode: (\d+)\b/.exec(describeThrown(cause))?.[1])
+
 const ingest = (
 	inserts: Pick<InsertBatcher, "insert">,
 	authority: RetiredDayAuthority,
@@ -566,7 +588,11 @@ const ingest = (
 				Schema.is(OtlpFieldError)(error)
 					? stopIngest(text(`decode ${signal}: ${error.message}`, 400), requestBytes)
 					: stopIngest(text(`encode ${signal}: ${describeThrown(error)}`, 500), requestBytes),
-		})
+		}).pipe(
+			Effect.tapError((stopped) =>
+				stopped.response.status >= 500 ? annotateIngestFailure("encode", undefined) : Effect.void,
+			),
+		)
 		const staged = yield* eventing.persistFailures(evaluation.failures).pipe(
 			Effect.andThen(
 				evaluation.events.length > 0
@@ -594,14 +620,18 @@ const ingest = (
 					.insert(Arr.filter(batches, (batch) => batch.rowCount > 0))
 					.pipe(
 						Effect.catchTag("@maple/cli/LocalInsertError", (error) =>
-							Effect.fail(
-								stopIngest(
-									text(
-										`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
-										500,
+							annotateIngestFailure("insert", error.cause, error.datasource).pipe(
+								Effect.andThen(
+									Effect.fail(
+										stopIngest(
+											text(
+												`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
+												500,
+											),
+											requestBytes,
+											error.accepted,
+										),
 									),
-									requestBytes,
-									error.accepted,
 								),
 							),
 						),
@@ -640,11 +670,13 @@ const ingest = (
 		),
 		// Anything thrown outside a mapped step keeps its old meaning: a 500 with a real message.
 		Effect.catchDefect((defect) =>
-			Effect.succeed({
-				response: text(`ingest ${signal}: ${describeThrown(defect)}`, 500),
-				accepted: 0,
-				requestBytes: 0,
-			}),
+			annotateIngestFailure("internal", defect).pipe(
+				Effect.as({
+					response: text(`ingest ${signal}: ${describeThrown(defect)}`, 500),
+					accepted: 0,
+					requestBytes: 0,
+				}),
+			),
 		),
 	)
 
@@ -697,11 +729,18 @@ const ingestProfiles = (
 		})
 		const accepted = yield* Effect.uninterruptible(inserts.insert(batches)).pipe(
 			Effect.catchTag("@maple/cli/LocalInsertError", (error) =>
-				Effect.fail(
-					stopIngest(
-						text(`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`, 500),
-						requestBytes,
-						error.accepted,
+				annotateIngestFailure("insert", error.cause, error.datasource).pipe(
+					Effect.andThen(
+						Effect.fail(
+							stopIngest(
+								text(
+									`chDB insert (${error.datasource}): ${describeThrown(error.cause)}`,
+									500,
+								),
+								requestBytes,
+								error.accepted,
+							),
+						),
 					),
 				),
 			),
@@ -1316,13 +1355,15 @@ const handleRetirement = async (
 	const record = decoded.success
 	try {
 		const retired = await gate.exclusive(() =>
-			retireLiveDayInServer({
-				db,
-				authority,
-				archiveDir: record.archiveDir,
-				rangeDate: record.rangeDate,
-				sealingLagHours: record.sealingLagHours,
-			}),
+			Effect.runPromise(
+				retireLiveDayInServer({
+					db,
+					authority,
+					archiveDir: record.archiveDir,
+					rangeDate: record.rangeDate,
+					sealingLagHours: record.sealingLagHours,
+				}),
+			),
 		)
 		return json(retired)
 	} catch (error) {
@@ -1857,7 +1898,11 @@ const makeFetch =
 		}
 		const corsHeaders = corsHeadersForAllowedOrigin(origin)
 		const respond = (response: Response): Response => withCors(response, corsHeaders)
-		if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders })
+		if (req.method === "OPTIONS")
+			return new Response(null, {
+				status: 204,
+				...(corsHeaders === undefined ? undefined : { headers: corsHeaders }),
+			})
 		const denied = accessDenied(
 			context.auth,
 			{ maintenanceToken, consumerToken },
@@ -2051,13 +2096,18 @@ export const startServer = (
 			digest: CURRENT_LOCAL_SCHEMA.digest,
 			fingerprint: SCHEMA_FINGERPRINT,
 		}
-		const recordStoreIdentity = Effect.tryPromise({
-			try: () => ensureStoreMarkerDurable(options.dataDir, schemaIdentity, MAPLE_VERSION),
-			catch: (error) =>
-				new ChdbError({
-					message: `could not durably record local-store identity: ${describeThrown(error)}`,
-				}),
-		})
+		const recordStoreIdentity = ensureStoreMarkerDurable(
+			options.dataDir,
+			schemaIdentity,
+			MAPLE_VERSION,
+		).pipe(
+			Effect.mapError(
+				(error) =>
+					new ChdbError({
+						message: `could not durably record local-store identity: ${error.message}`,
+					}),
+			),
+		)
 		// A fresh store is about to be bootstrapped with the current schema, so its
 		// identity is known now. Recording it before the engine creates any files
 		// means a startup failure below leaves a store the next start recognises,
@@ -2070,8 +2120,10 @@ export const startServer = (
 			{
 				dataDir: options.dataDir,
 				schemaSql: LOCAL_SCHEMA_SQL,
-				configFile: options.configFile,
-				rawTelemetryRetentionDays: retention.effective,
+				...(options.configFile === undefined ? undefined : { configFile: options.configFile }),
+				...(retention.effective === undefined
+					? undefined
+					: { rawTelemetryRetentionDays: retention.effective }),
 			},
 			() => gate.leavesStoreClean(),
 		)
@@ -2130,18 +2182,27 @@ export const startServer = (
 			})
 		}
 		const authority = yield* Effect.try({
-			try: () => {
-				const loaded = new RetiredDayAuthority(options.dataDir)
-				// Checkpoint restore may have resurrected retired rows. Replay before
-				// the listener is bound, so no restored representation is observable.
-				loaded.replay(db)
-				return loaded
-			},
+			try: () => new RetiredDayAuthority(options.dataDir),
 			catch: (error) =>
 				new ChdbError({
 					message: `failed to enforce retired-day authority: ${describeThrown(error)}`,
 				}),
-		})
+		}).pipe(
+			// Checkpoint restore may have resurrected retired rows. Replay before
+			// the listener is bound, so no restored representation is observable.
+			Effect.tap((loaded) =>
+				loaded
+					.replay(db)
+					.pipe(
+						Effect.mapError(
+							(error) =>
+								new ChdbError({
+									message: `failed to enforce retired-day authority: ${error.message}`,
+								}),
+						),
+					),
+			),
+		)
 		// A delete that failed or crashed midway is journaled; finish it before
 		// serving. A failure keeps the journal for the next `maple delete` to resume.
 		yield* resumePendingDelete(db, LOCAL_SCHEMA_MANIFEST, options.dataDir).pipe(

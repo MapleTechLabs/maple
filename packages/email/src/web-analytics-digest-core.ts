@@ -3,6 +3,7 @@
  * and the headline/subject derivation. Kept apart from the renderer so the
  * backend can build subjects and content checks without the compiled markup.
  */
+import type { EmailBrand } from "./brand"
 import { deltaArrow, fmtDeltaAbs, fmtNum, type Delta } from "./weekly-digest-core"
 
 export { computeDelta, fmtNum, type Delta } from "./weekly-digest-core"
@@ -109,6 +110,8 @@ export interface WebAnalyticsDigestProps {
 	analyticsUrl: string
 	aiUrl: string
 	unsubscribeUrl: string
+	/** The product the org uses; Maple when absent. */
+	brand?: EmailBrand | undefined
 }
 
 export function fmtDuration(ms: number): string {

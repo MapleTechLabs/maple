@@ -27,7 +27,9 @@ A kit component that owns its look (`button`, `badge`, `textLink`, `panel`, `eye
 headings, …) is placed by its `className`, never restyled by it: type, colour, radius and shadow
 come from its options, and a look the options lack becomes a new variant in the kit
 (`maple/kit-class-layout-only`). A status dot, chip or divided list rebuilt from raw classes is
-the kit call (`maple/no-handrolled-kit-look`). A class string repeated across 3+ page files is counted in `scripts/ui-class-patterns.json` and may
+the kit call (`maple/no-handrolled-kit-look`). These rules read Effect UI views
+(`h.div.class(…)`, `.attrs({ class })`, `.on("click", …)`) through
+`scripts/oxlint-plugins/markup.mjs` and name the kit component (`Button`, `Typography`, `HStack`). A class string repeated across 3+ page files is counted in `scripts/ui-class-patterns.json` and may
 only shrink (`bun run ui:patterns:check` in CI). The workflow is in `apps/web/CLAUDE.md`.
 
 ## Page layout

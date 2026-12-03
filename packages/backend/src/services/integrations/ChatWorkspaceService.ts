@@ -884,7 +884,9 @@ const make: Effect.Effect<
 		)
 		return yield* transport.destinations(workspace.value.externalWorkspaceId).pipe(
 			Effect.mapError((error) => {
-				switch (error.reason) {
+				// A plain union, so `case undefined` closes the switch: an absent optional key is not narrowed by it.
+				const reason: typeof error.reason | undefined = error.reason
+				switch (reason) {
 					case "auth":
 						return new IntegrationsNotConnectedError({
 							message: `Maple can't read this workspace's channels. Reinstall ${name} from Integrations to grant channel access.`,
@@ -893,9 +895,8 @@ const make: Effect.Effect<
 						return new IntegrationsNotConnectedError({
 							message: `The Maple bot is no longer in this workspace. Reinstall ${name} from Integrations to add it back.`,
 						})
-					case "rejected":
-					case "rate_limited":
-					case undefined:
+					// `rejected`, `rate_limited`, or no reason: the platform failed this read.
+					default:
 						return new IntegrationsUpstreamError({
 							message: error.message,
 							...(error.status === undefined ? undefined : { status: error.status }),

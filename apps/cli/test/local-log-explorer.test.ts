@@ -85,13 +85,21 @@ const run = <T>(compiled: CompiledQueryInput<T>): Promise<ReadonlyArray<T>> =>
 		}),
 	)
 
-const optionsOf = (filters: typeof LogsFilters.Encoded) =>
-	Effect.runPromise(decodeLogsQueryOptions(filters))
+const optionsOf = (filters: typeof LogsFilters.Encoded) => Effect.runPromise(decodeLogsQueryOptions(filters))
 
 const page = async (filters: typeof LogsFilters.Encoded, limit: number, cursor: string | null) => {
 	const options = await optionsOf(filters)
 	const cursorIdentity = cursor === null ? undefined : await Effect.runPromise(decodeLogsCursor(cursor))
-	const rows = await run(CH.compile(CH.logsListQuery({ ...options, limit, cursorIdentity }), params))
+	const rows = await run(
+		CH.compile(
+			CH.logsListQuery({
+				...options,
+				limit,
+				...(cursorIdentity === undefined ? undefined : { cursorIdentity }),
+			}),
+			params,
+		),
+	)
 	return { bodies: Arr.map(rows, (row) => row.body), cursor: nextLogsCursor(rows, limit) }
 }
 
@@ -155,7 +163,10 @@ describeWithChdb("logs explorer reads on chDB", () => {
 		expect(await bodies({ search: "declined" })).toEqual(["payment declined"])
 		expect(await bodies({ traceId: TRACE })).toEqual(["checkout failed"])
 		expect(
-			await bodies({ attributeFilters: [{ key: "job.id", value: "42", mode: "equals" }], severities: ["WARN"] }),
+			await bodies({
+				attributeFilters: [{ key: "job.id", value: "42", mode: "equals" }],
+				severities: ["WARN"],
+			}),
 		).toEqual(["retrying job"])
 	})
 

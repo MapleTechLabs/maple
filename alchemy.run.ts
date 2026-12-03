@@ -383,7 +383,7 @@ export default Alchemy.Stack(
 		// where alchemy would bind it as a secret.
 		if (profile.database === "managed") yield* ManagedMapleDb
 
-		// Yielded before ai, which binds it as `SANDBOX`.
+		// Yielded before ai and api, which bind it as `SANDBOX`.
 		const sandbox = profile.deploys.sandbox ? yield* MapleSandbox : undefined
 		// Yielded before api, which binds it. The Live layer registers the chat Durable
 		// Object class in the bundle's exports.
@@ -392,7 +392,10 @@ export default Alchemy.Stack(
 			sandbox === undefined ? withLive : Effect.provideService(withLive, SandboxWorker, sandbox),
 		)
 		yield* serveWorker("ai", ai)
-		const api = yield* Effect.provideService(MapleApi, AiWorker, ai)
+		// The sandbox too where one deploys: api's VCS sync runs the repository scans in it.
+		const api = yield* Effect.provideService(MapleApi, AiWorker, ai).pipe((withAi) =>
+			sandbox === undefined ? withAi : Effect.provideService(withAi, SandboxWorker, sandbox),
+		)
 		yield* serveWorker("api", api)
 
 		// Sole consumer of the audit queue: writes the write-once copy, then feeds api's

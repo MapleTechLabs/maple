@@ -1,12 +1,14 @@
-import { badge } from "@maple/views/ui/display"
-import { meter } from "@maple/views/ui/meter"
-import { hstack, vstack } from "@maple/views/ui/stack"
-import { table, tableBody, tableCell, tableHead, tableHeader, tableRow } from "@maple/views/ui/table"
-import { typography } from "@maple/views/ui/typography"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Schema } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { makeStaticIsland, type StaticMessage } from "../../foldkit-island/island"
+import { makeStaticIsland } from "../../effect-island/island"
 import { formatMoney } from "./live-cost-data"
+import type { Html } from "@effect/ui/html"
+import { Badge } from "@maple/views/kit/Display"
+import { Meter } from "@maple/views/kit/Meter"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
+import { Typography } from "@maple/views/kit/Typography"
 
 // The Cost page's Budgets list over invented budgets, from the kit's table, meter and badges. The
 // amounts agree with LiveCostExplorer's bill, sixteen days into the month.
@@ -69,19 +71,19 @@ const BUDGETS: ReadonlyArray<Budget> = [
 	},
 ]
 
-type H = HtmlBuilder<StaticMessage>
+type H = Html.H<never>
 
 /** A share of a budget, rounded down: 99.6% must not read as reached. */
 const percentText = (budget: Budget): string => `${Math.floor((budget.spent / budget.amount) * 100)}%`
 
 /** The fill takes the tone of what is reached, so a bar over budget reads at a glance. */
-const spentCell = (h: H, budget: Budget): Html =>
-	vstack(h, { gap: "1.5", shrink: true }, [
-		typography(h, { size: "sm", numeric: true }, [
+const spentCell = (h: H, budget: Budget) =>
+	VStack(h, { gap: "1.5", shrink: true }).children(
+		Typography(h, { size: "sm", numeric: true }).children(
 			`${formatMoney(budget.spent)} of ${formatMoney(budget.amount)}`,
-		]),
-		hstack(h, { gap: "2", align: "center" }, [
-			meter(h, {
+		),
+		HStack(h, { gap: "2", align: "center" }).children(
+			Meter(h, {
 				value: Math.min(budget.spent, budget.amount),
 				max: budget.amount,
 				label: `${budget.name}: ${percentText(budget)} of the budget spent`,
@@ -90,111 +92,96 @@ const spentCell = (h: H, budget: Budget): Html =>
 					: { tone: budget.reached === "critical" ? "crit" : "warn" }),
 				className: "min-w-0 flex-1",
 			}),
-			typography(h, { size: "xs", tone: "muted", numeric: true, className: "w-10 text-right" }, [
-				percentText(budget),
-			]),
-		]),
-	])
-
-/** The period's projected total; over the amount it reads as a warning. */
-const forecast = (h: H, budget: Budget): Html =>
-	typography(
-		h,
-		{ size: "xs", numeric: true, tone: budget.forecast > budget.amount ? "warning" : "muted" },
-		[`${formatMoney(budget.forecast)} by ${budget.forecastBy}`],
-	)
-
-const alerts = (h: H, budget: Budget): Html =>
-	vstack(
-		h,
-		{ gap: "0.5", shrink: true },
-		Arr.map(budget.alerts, (alert) =>
-			typography(h, { size: "xs", tone: "muted", attributes: [h.Key(alert)] }, [alert]),
+			Typography(h, {
+				size: "xs",
+				tone: "muted",
+				numeric: true,
+				className: "w-10 text-right",
+			}).children(percentText(budget)),
 		),
 	)
 
-const stateBadge = (h: H, budget: Budget): Html =>
+/** The period's projected total; over the amount it reads as a warning. */
+const forecast = (h: H, budget: Budget) =>
+	Typography(h, {
+		size: "xs",
+		numeric: true,
+		tone: budget.forecast > budget.amount ? "warning" : "muted",
+	}).children(`${formatMoney(budget.forecast)} by ${budget.forecastBy}`)
+
+const alerts = (h: H, budget: Budget) =>
+	VStack(h, { gap: "0.5", shrink: true }).children(
+		Arr.map(budget.alerts, (alert) =>
+			Typography(h, { size: "xs", tone: "muted" }).key(alert).children(alert),
+		),
+	)
+
+const stateBadge = (h: H, budget: Budget) =>
 	budget.reached === null
-		? badge(h, { variant: "ok" }, ["On track"])
-		: badge(h, { variant: budget.reached === "critical" ? "crit" : "warn" }, [
+		? Badge(h, { variant: "ok" }).children("On track")
+		: Badge(h, { variant: budget.reached === "critical" ? "crit" : "warn" }).children(
 				budget.reached === "critical" ? "Critical" : "Warning",
-			])
+			)
 
 // The frame is a column of the section, never a laptop wide: the forecast and the alerts ride
 // under the name, as they do on the product's page below a laptop's width.
 const ROOMY = "hidden sm:table-cell"
 const ON_PHONE = "sm:hidden"
 
-const budgetRow = (h: H, budget: Budget): Html =>
-	tableRow(
-		h,
-		[
-			tableCell(
-				h,
-				[
-					vstack(h, { gap: "0.5", shrink: true }, [
-						typography(h, { size: "sm", weight: "medium", className: "break-words" }, [
-							budget.name,
-						]),
-						typography(h, { size: "xs", tone: "muted", className: "break-words" }, [
-							budget.scope,
-						]),
-						vstack(h, { gap: "1.5", className: `py-1 ${ON_PHONE}` }, [
-							spentCell(h, budget),
-							hstack(h, {}, [stateBadge(h, budget)]),
-						]),
-						vstack(h, { gap: "0.5", className: "pt-1" }, [
-							forecast(h, budget),
-							alerts(h, budget),
-						]),
-					]),
-				],
-				"whitespace-normal",
-			),
-			tableCell(h, [spentCell(h, budget)], `align-top ${ROOMY}`),
-			tableCell(h, [stateBadge(h, budget)], `align-top ${ROOMY}`),
-		],
-		undefined,
-		[h.Key(budget.name)],
-	)
-
-const view = (_props: Readonly<{}>, h: H): Html =>
-	h.div(
-		[h.Class("live-frame")],
-		[
-			h.div(
-				[h.Class("live-frame__head")],
-				[
-					h.span([], [`/cost/budgets · ${BUDGETS.length} budgets · USD`]),
-					h.span(
-						[h.Class("live-frame__live")],
-						[h.span([h.Class("live-frame__live-dot")], []), "DEMO"],
+const budgetRow = (h: H, budget: Budget) =>
+	TableRow(h)
+		.key(budget.name)
+		.children(
+			TableCell(h, "whitespace-normal").children(
+				VStack(h, { gap: "0.5", shrink: true }).children(
+					Typography(h, { size: "sm", weight: "medium", className: "break-words" }).children(
+						budget.name,
 					),
-				],
+					Typography(h, { size: "xs", tone: "muted", className: "break-words" }).children(
+						budget.scope,
+					),
+					VStack(h, { gap: "1.5", className: `py-1 ${ON_PHONE}` }).children(
+						spentCell(h, budget),
+						HStack(h).children(stateBadge(h, budget)),
+					),
+					VStack(h, { gap: "0.5", className: "pt-1" }).children(
+						forecast(h, budget),
+						alerts(h, budget),
+					),
+				),
 			),
-			h.div(
-				[h.Class("bg-background font-sans text-foreground")],
-				[
-					table(h, { ariaLabel: "Budgets" }, [
-						tableHeader(h, [
-							tableRow(h, [
-								tableHead(h, ["Budget"]),
-								tableHead(h, ["Spent this period"], `w-56 ${ROOMY}`),
-								tableHead(h, ["State"], `w-24 ${ROOMY}`),
-							]),
-						]),
-						tableBody(
-							h,
-							Arr.map(BUDGETS, (budget) => budgetRow(h, budget)),
+			TableCell(h, `align-top ${ROOMY}`).children(spentCell(h, budget)),
+			TableCell(h, `align-top ${ROOMY}`).children(stateBadge(h, budget)),
+		)
+
+const view = (_props: Readonly<{}>, h: H) =>
+	h.div
+		.class("live-frame")
+		.children(
+			h.div
+				.class("live-frame__head")
+				.children(
+					h.span(`/cost/budgets · ${BUDGETS.length} budgets · USD`),
+					h.span.class("live-frame__live").children(h.span.class("live-frame__live-dot"), "DEMO"),
+				),
+			h.div
+				.class("bg-background font-sans text-foreground")
+				.children(
+					Table(h, { ariaLabel: "Budgets" }).children(
+						TableHeader(h).children(
+							TableRow(h).children(
+								TableHead(h, ["Budget"]),
+								TableHead(h, ["Spent this period"], `w-56 ${ROOMY}`),
+								TableHead(h, ["State"], `w-24 ${ROOMY}`),
+							),
 						),
-					]),
-				],
-			),
-		],
-	)
+						TableBody(h).children(Arr.map(BUDGETS, (budget) => budgetRow(h, budget))),
+					),
+				),
+		)
 
 export const LiveCostBudgets = makeStaticIsland({
-	name: "live-cost-budgets",
+	name: "LiveCostBudgets",
 	Props: Schema.Struct({}),
 	view,
 })

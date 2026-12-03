@@ -2,8 +2,7 @@
 // store. `maple start` and the embedded runtime both write it once listening.
 import { Effect, Option, Schema } from "effect"
 import { readFileSync, unlinkSync } from "node:fs"
-import { durableWrite } from "./durable-files"
-import { encodeJsonPretty } from "./json"
+import { durableJson } from "./durable-files"
 import { isProcessAlive } from "./process-liveness"
 import { ignoreFailure } from "./store-claim"
 import { stateFileError } from "./store-errors"
@@ -28,10 +27,7 @@ export const readDiscovery = (path: string): Effect.Effect<Option.Option<ServerD
 	)
 
 export const writeDiscovery = (path: string, discovery: ServerDiscovery) =>
-	Effect.tryPromise({
-		try: () => durableWrite(path, `${encodeJsonPretty(discovery)}\n`),
-		catch: stateFileError(path, "write"),
-	})
+	durableJson(path, discovery).pipe(Effect.mapError(stateFileError(path, "write")))
 
 /** Delete the discovery file when (and only when) it names `pid`. */
 export const removeDiscoveryFor = (path: string, pid: number): Effect.Effect<void> =>

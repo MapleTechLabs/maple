@@ -3,6 +3,7 @@ import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertFlowBacktestService } from "./AlertFlowBacktestService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { ENABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
+import { type OrgLinks, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 // Shared fixtures for the AlertsService suites, split across files so CI can shard them.
 // BOUNDARY-FILE: Test doubles preserve opaque values so the consuming boundary can be exercised.
@@ -54,7 +55,6 @@ import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSou
 import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
-import { baselineWarehouseCapabilities } from "@maple/query-engine"
 import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import { EnvTestLive } from "@maple/backend/testing/env-test-support"
@@ -68,11 +68,7 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import { executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
-import {
-	type CapabilityCompile,
-	type CompiledQueryInput,
-	compiledQueryOf,
-} from "@maple/query-engine/execution"
+import { resolveStubCompiled, stubCompiledQuery } from "./alerts-warehouse-test-support"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { ChatSessions, type ChatSessionsApi } from "@maple/backend/platform/bindings"
 import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
@@ -170,23 +166,10 @@ export function makeWarehouseStub(state: {
 		return succeedRows(emptyWarehouseRows)
 	}
 
-	// Both compiled-query forms decode the stubbed rows; the capability-aware form
-	// compiles against baseline capabilities, as the real executor does without a probe.
-	const resolve = <T>(compiled: CompiledQueryInput<T> | CapabilityCompile<T>) =>
-		typeof compiled === "function"
-			? Effect.runSync(Effect.orDie(compiled(baselineWarehouseCapabilities())))
-			: compiledQueryOf(compiled)
-
-	// `compiledQuery` is overloaded, so it takes the executor's own shape: one generic
-	// implementation over both inputs, typed as the overload set.
-	const compiledQuery = (<T>(_tenant: unknown, compiled: CompiledQueryInput<T> | CapabilityCompile<T>) =>
-		sqlQueryStub().pipe(
-			Effect.flatMap((rows) => resolve(compiled).decodeRows(rows).pipe(Effect.orDie)),
-		)) as WarehouseQueryServiceApi["compiledQuery"]
-
+	const resolve = resolveStubCompiled
 	return makeWarehouseServiceStub({
 		rawSqlQuery: sqlQueryStub,
-		compiledQuery,
+		compiledQuery: stubCompiledQuery(sqlQueryStub),
 		compiledQueryWithCapabilities: (_tenant, compile) =>
 			sqlQueryStub().pipe(
 				Effect.flatMap((rows) => resolve(compile).decodeRows(rows).pipe(Effect.orDie)),
@@ -251,6 +234,8 @@ export interface TestOverrides extends Partial<AlertRuntimeApi> {
 	readonly memberPagesUnconfigured?: boolean
 	/** Read on every page: while `down`, Apple cannot be reached and the send fails. */
 	readonly memberPagesApple?: { down: boolean }
+	/** Every org's product links; absent, the real service over no products (every org is Maple). */
+	readonly orgLinks?: Partial<OrgLinks>
 }
 
 export const DEFAULT_CLOCK_EPOCH_MS = 1_700_000_000_000
@@ -315,6 +300,7 @@ export const makeLayer = (
 		memberPagesUnconfigured,
 		memberPagesApple,
 		alertFlowsFlag,
+		orgLinks,
 		...runtimeOverrides
 	} = overrides
 	// The tick and the runner read the flag on every call, so a test can withdraw it.
@@ -390,6 +376,10 @@ export const makeLayer = (
 	)
 	const emailLive = Layer.succeed(EmailService, emailStub ?? stubEmailService())
 	const orgMembersLive = Layer.succeed(OrgMembersService, stubOrgMembersService(members))
+	const orgProductLive =
+		orgLinks === undefined
+			? OrgProductService.layer.pipe(Layer.provide(envLive))
+			: OrgProductService.fixed(orgLinks)
 	const orgChSettingsLive = OrgClickHouseSettingsService.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, databaseLive, edgeCacheLive)),
 	)
@@ -405,6 +395,7 @@ export const makeLayer = (
 				linearIssuesLive,
 				emailLive,
 				orgMembersLive,
+				orgProductLive,
 			),
 		),
 	)
@@ -418,7 +409,9 @@ export const makeLayer = (
 	const memberNotifierLive = Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
 		Layer.provide(chatAlertPoster),
 		Layer.provide(mobilePushLive),
-		Layer.provide(Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive)),
+		Layer.provide(
+			Layer.mergeAll(envLive, databaseLive, runtimeLive, emailLive, orgMembersLive, orgProductLive),
+		),
 	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(InvestigationStarter.layer),
@@ -455,6 +448,7 @@ export const makeLayer = (
 				Layer.effect(CostBudgetSource, CostBudgetSource.make).pipe(
 					Layer.provide(Layer.mergeAll(databaseLive, warehouseLive, queryEngineLive)),
 				),
+				orgProductLive,
 			),
 		),
 		Layer.provide(

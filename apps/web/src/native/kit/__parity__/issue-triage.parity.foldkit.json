@@ -1,0 +1,7 @@
+{
+	"issue triage kit parity > severity critical: picker trigger, readout and dot #0": "<span aria-hidden=\"true\" class=\"relative inline-flex shrink-0 rounded-dot [corner-shape:squircle] size-2 bg-severity-fatal ml-1\" data-slot=\"status-dot\"></span>",
+	"issue triage kit parity > severity high: picker trigger, readout and dot #0": "<span aria-hidden=\"true\" class=\"relative inline-flex shrink-0 rounded-dot [corner-shape:squircle] size-2 bg-severity-error ml-1\" data-slot=\"status-dot\"></span>",
+	"issue triage kit parity > severity low: picker trigger, readout and dot #0": "<span aria-hidden=\"true\" class=\"relative inline-flex shrink-0 rounded-dot [corner-shape:squircle] size-2 bg-severity-debug ml-1\" data-slot=\"status-dot\"></span>",
+	"issue triage kit parity > severity medium: picker trigger, readout and dot #0": "<span aria-hidden=\"true\" class=\"relative inline-flex shrink-0 rounded-dot [corner-shape:squircle] size-2 bg-severity-warn ml-1\" data-slot=\"status-dot\"></span>",
+	"issue triage kit parity > severity null: picker trigger, readout and dot #0": "<span aria-hidden=\"true\" class=\"relative inline-flex shrink-0 rounded-dot [corner-shape:squircle] size-2 border border-foreground-subtle ml-1\" data-slot=\"status-dot\"></span>"
+}

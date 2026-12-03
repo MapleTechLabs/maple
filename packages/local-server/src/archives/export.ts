@@ -4,11 +4,27 @@ import { basename, join } from "node:path"
 import type { Chdb } from "../chdb"
 import { sha256FileSync } from "../checkpoint-digest"
 import { type ArchiveSignal } from "./signals"
-import { Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { describeError } from "../store-errors"
+import { ArchiveError } from "./errors"
 
 const decodeJsonRecord = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
 )
+
+const refuse = (message: string): Effect.Effect<never, ArchiveError> =>
+	Effect.fail(new ArchiveError({ message }))
+
+/** chDB calls, syscalls and row decoding fail with their own message, as they did when thrown. */
+const io = <A>(run: () => A): Effect.Effect<A, ArchiveError> =>
+	Effect.try({ try: run, catch: (cause) => new ArchiveError({ message: describeError(cause) }) })
+
+/** Run one chDB query and decode its JSONEachRow result. */
+const queryRows = (
+	db: Pick<Chdb, "query">,
+	sql: string,
+): Effect.Effect<ReadonlyArray<Record<string, unknown>>, ArchiveError> =>
+	io(() => readRows(db.query(sql, "JSONEachRow")))
 
 // Bounded Parquet shard export from a restored checkpoint's scratch chDB.
 //
@@ -121,14 +137,18 @@ const cellText = (value: unknown): string =>
 			? String(value)
 			: ""
 
-const parseCount = (text: string): number => {
-	const row = readRows(text)[0]
-	if (row === undefined) return 0
-	const value = row["count()"] ?? row.count
-	const count = typeof value === "number" ? value : Number(value ?? 0)
-	if (!Number.isSafeInteger(count) || count < 0) throw new Error(`invalid count result: ${String(value)}`)
-	return count
-}
+const queryCount = (db: Pick<Chdb, "query">, sql: string): Effect.Effect<number, ArchiveError> =>
+	queryRows(db, sql).pipe(
+		Effect.flatMap((rows) => {
+			const row = rows[0]
+			if (row === undefined) return Effect.succeed(0)
+			const value = row["count()"] ?? row.count
+			const count = typeof value === "number" ? value : Number(value ?? 0)
+			return !Number.isSafeInteger(count) || count < 0
+				? refuse(`invalid count result: ${String(value)}`)
+				: Effect.succeed(count)
+		}),
+	)
 
 /**
  * Escape a filesystem path for safe embedding in a ClickHouse single-quoted
@@ -142,9 +162,10 @@ const sqlLiteral = (path: string): string => Str.replace(/'/g, "\\'")(Str.replac
  * backslashes before export (M-1). The constraint is surfaced visibly rather
  * than silently escaped.
  */
-const assertSafePath = (path: string): void => {
-	if (/'/.test(path)) throw new Error(`archive path must not contain a single quote: ${path}`)
-	if (/\\/.test(path)) throw new Error(`archive path must not contain a backslash: ${path}`)
+const assertSafePath = (path: string): Effect.Effect<void, ArchiveError> => {
+	if (/'/.test(path)) return refuse(`archive path must not contain a single quote: ${path}`)
+	if (/\\/.test(path)) return refuse(`archive path must not contain a backslash: ${path}`)
+	return Effect.void
 }
 
 /** The fixed UTC date + hour predicate appended to every source/export query. */
@@ -165,12 +186,15 @@ export interface SourceColumn {
 export const captureSourceSchema = (
 	db: Pick<Chdb, "query">,
 	signal: ArchiveSignal,
-): ReadonlyArray<SourceColumn> => {
-	const rows = readRows(db.query(`DESCRIBE ${signal.name} FORMAT JSONEachRow`, "JSONEachRow"))
-	const cols = Arr.map(rows, (r) => ({ name: String(r.name), type: String(r.type) }))
-	if (cols.length === 0) throw new Error(`source table ${signal.name} has no columns`)
-	return cols
-}
+): Effect.Effect<ReadonlyArray<SourceColumn>, ArchiveError> =>
+	queryRows(db, `DESCRIBE ${signal.name} FORMAT JSONEachRow`).pipe(
+		Effect.flatMap((rows) => {
+			const cols = Arr.map(rows, (r) => ({ name: String(r.name), type: String(r.type) }))
+			return cols.length === 0
+				? refuse(`source table ${signal.name} has no columns`)
+				: Effect.succeed(cols)
+		}),
+	)
 
 /**
  * Tokenize a ClickHouse type string into a head token and balanced parenthesized
@@ -351,13 +375,15 @@ export const computeMultisetDigest = (
 	db: Pick<Chdb, "query">,
 	sourceSchema: ReadonlyArray<SourceColumn>,
 	sliceFrom: string,
-): string => {
-	const rows = readRows(db.query(multisetDigestSql(sourceSchema, sliceFrom), "JSONEachRow"))
-	const digest = rows[0]?.d
-	if (typeof digest !== "string" || !/^\d+:\d+:\d+:\d+$/.test(digest))
-		throw new Error(`invalid multiset digest result: ${String(digest)}`)
-	return digest
-}
+): Effect.Effect<string, ArchiveError> =>
+	queryRows(db, multisetDigestSql(sourceSchema, sliceFrom)).pipe(
+		Effect.flatMap((rows) => {
+			const digest = rows[0]?.d
+			return typeof digest !== "string" || !/^\d+:\d+:\d+:\d+$/.test(digest)
+				? refuse(`invalid multiset digest result: ${String(digest)}`)
+				: Effect.succeed(digest)
+		}),
+	)
 
 /**
  * Compare a reopened Parquet shard's schema against the captured source schema.
@@ -370,37 +396,39 @@ export const compareSchema = (
 	source: ReadonlyArray<SourceColumn>,
 	parquetRows: ReadonlyArray<Record<string, unknown>>,
 	shardPath: string,
-): ReadonlyArray<string> => {
+): Effect.Effect<ReadonlyArray<string>, ArchiveError> => {
 	const parquetCols = Arr.map(parquetRows, (r) => ({ name: String(r.name), type: String(r.type) }))
 	if (parquetCols.length === 0) {
-		throw new Error(
-			`archive shard validation failed: ${shardPath} reopened with no columns (schema lost)`,
-		)
+		return refuse(`archive shard validation failed: ${shardPath} reopened with no columns (schema lost)`)
 	}
 	// Enforce exact column set and order: every source column must have a
 	// positionally-matching Parquet column with an exactly-equal normalized type,
 	// and no extra Parquet columns may exist (a drift that adds/drops/reorders
 	// columns fails closed).
 	if (parquetCols.length !== source.length) {
-		throw new Error(
+		return refuse(
 			`archive shard validation failed: ${shardPath} column count mismatch: source ${source.length}, Parquet ${parquetCols.length}`,
 		)
 	}
-	for (const [i, [src, par]] of Arr.zip(source, parquetCols).entries()) {
-		if (src.name !== par.name) {
-			throw new Error(
-				`archive shard validation failed: ${shardPath} column ${i} name mismatch: source ${src.name}, Parquet ${par.name}`,
-			)
-		}
-		const srcNorm = normalizeType(src.type)
-		const parNorm = normalizeType(par.type)
-		if (srcNorm !== parNorm) {
-			throw new Error(
-				`archive shard validation failed: ${shardPath} column ${src.name} type mismatch: source ${src.type} (→${srcNorm}), Parquet ${par.type} (→${parNorm})`,
-			)
-		}
-	}
-	return Arr.map(parquetCols, (c) => c.name)
+	return Effect.forEach(
+		Arr.zip(source, parquetCols),
+		([src, par], i) => {
+			if (src.name !== par.name) {
+				return refuse(
+					`archive shard validation failed: ${shardPath} column ${i} name mismatch: source ${src.name}, Parquet ${par.name}`,
+				)
+			}
+			const srcNorm = normalizeType(src.type)
+			const parNorm = normalizeType(par.type)
+			if (srcNorm !== parNorm) {
+				return refuse(
+					`archive shard validation failed: ${shardPath} column ${src.name} type mismatch: source ${src.type} (→${srcNorm}), Parquet ${par.type} (→${parNorm})`,
+				)
+			}
+			return Effect.void
+		},
+		{ discard: true },
+	).pipe(Effect.as(Arr.map(parquetCols, (c) => c.name)))
 }
 
 /**
@@ -422,7 +450,7 @@ const slicePredicate = (signal: ArchiveSignal, rangeDate: string, hour: number, 
 
 /**
  * Reopen a written shard and validate it against the source slice it came from.
- * Throws (fails closed) on any mismatch. Time evidence is read back as UTC epoch
+ * Fails closed on any mismatch. Time evidence is read back as UTC epoch
  * nanoseconds (H-E), independent of the host timezone.
  */
 const validateShard = (
@@ -433,106 +461,101 @@ const validateShard = (
 	hour: number,
 	sourceSchema: ReadonlyArray<SourceColumn>,
 	range: PartRange,
-): {
-	rowCount: number
-	minEventTimeUnixNano: string
-	maxEventTimeUnixNano: string
-	columns: ReadonlyArray<string>
-	complexDigest: string
-} => {
-	const lit = sqlLiteral(shardPath)
-	const pred = slicePredicate(signal, rangeDate, hour, range)
-	// H-1: reopen; a garbage file throws here.
-	const rowCount = parseCount(db.query(`SELECT count() FROM file('${lit}', Parquet)`, "JSONEachRow"))
-	if (rowCount === 0) {
-		throw new Error(
-			`archive shard validation failed: ${shardPath} reopened with 0 rows (empty or corrupt Parquet)`,
-		)
-	}
-	// UTC date + hour containment over the reopened shard.
-	const dateRow = readRows(
-		db.query(
+): Effect.Effect<
+	{
+		rowCount: number
+		minEventTimeUnixNano: string
+		maxEventTimeUnixNano: string
+		columns: ReadonlyArray<string>
+		complexDigest: string
+	},
+	ArchiveError
+> =>
+	Effect.gen(function* () {
+		const lit = sqlLiteral(shardPath)
+		const pred = slicePredicate(signal, rangeDate, hour, range)
+		// H-1: reopen; a garbage file fails here.
+		const rowCount = yield* queryCount(db, `SELECT count() FROM file('${lit}', Parquet)`)
+		if (rowCount === 0) {
+			return yield* refuse(
+				`archive shard validation failed: ${shardPath} reopened with 0 rows (empty or corrupt Parquet)`,
+			)
+		}
+		// UTC date + hour containment over the reopened shard.
+		const dateRow = (yield* queryRows(
+			db,
 			`SELECT min(toDate(${signal.eventTimeColumn}, 'UTC')) AS dmn, max(toDate(${signal.eventTimeColumn}, 'UTC')) AS dmx, ` +
 				`min(toHour(${signal.eventTimeColumn}, 'UTC')) AS hmn, max(toHour(${signal.eventTimeColumn}, 'UTC')) AS hmx ` +
 				`FROM file('${lit}', Parquet)`,
-			"JSONEachRow",
-		),
-	)[0]
-	if (cellText(dateRow?.dmn) !== rangeDate || cellText(dateRow?.dmx) !== rangeDate) {
-		throw new Error(
-			`archive shard validation failed: ${shardPath} contains rows outside date ${rangeDate}`,
+		))[0]
+		if (cellText(dateRow?.dmn) !== rangeDate || cellText(dateRow?.dmx) !== rangeDate) {
+			return yield* refuse(
+				`archive shard validation failed: ${shardPath} contains rows outside date ${rangeDate}`,
+			)
+		}
+		if (Number(dateRow?.hmn ?? -1) !== hour || Number(dateRow?.hmx ?? -1) !== hour) {
+			return yield* refuse(
+				`archive shard validation failed: ${shardPath} contains rows outside hour ${hour}`,
+			)
+		}
+		// H-A: schema compare.
+		const parquetSchemaRows = yield* queryRows(db, `DESCRIBE file('${lit}', Parquet) FORMAT JSONEachRow`)
+		const columns = yield* compareSchema(sourceSchema, parquetSchemaRows, shardPath)
+		// H-B: source-slice count == reopened shard count.
+		const sourceCount = yield* queryCount(db, `SELECT count() FROM ${signal.name} WHERE ${pred}`)
+		if (sourceCount !== rowCount) {
+			return yield* refuse(
+				`archive shard validation failed: ${shardPath} source slice has ${sourceCount} rows but Parquet has ${rowCount}`,
+			)
+		}
+		// H-D: multiset complex-value digest. Source slice and reopened Parquet must
+		// produce the identical multiset digest. Detects column swaps, row-value
+		// reassociation, and dup/drop that preserve count and time extrema.
+		const srcDigest = cellText(
+			(yield* queryRows(db, multisetDigestSql(sourceSchema, `${signal.name} WHERE ${pred}`)))[0]?.d,
 		)
-	}
-	if (Number(dateRow?.hmn ?? -1) !== hour || Number(dateRow?.hmx ?? -1) !== hour) {
-		throw new Error(`archive shard validation failed: ${shardPath} contains rows outside hour ${hour}`)
-	}
-	// H-A: schema compare.
-	const parquetSchemaRows = readRows(
-		db.query(`DESCRIBE file('${lit}', Parquet) FORMAT JSONEachRow`, "JSONEachRow"),
-	)
-	const columns = compareSchema(sourceSchema, parquetSchemaRows, shardPath)
-	// H-B: source-slice count == reopened shard count.
-	const sourceCount = parseCount(
-		db.query(`SELECT count() FROM ${signal.name} WHERE ${pred}`, "JSONEachRow"),
-	)
-	if (sourceCount !== rowCount) {
-		throw new Error(
-			`archive shard validation failed: ${shardPath} source slice has ${sourceCount} rows but Parquet has ${rowCount}`,
+		const parDigest = cellText(
+			(yield* queryRows(db, multisetDigestSql(sourceSchema, `file('${lit}', Parquet)`)))[0]?.d,
 		)
-	}
-	// H-D: multiset complex-value digest. Source slice and reopened Parquet must
-	// produce the identical multiset digest. Detects column swaps, row-value
-	// reassociation, and dup/drop that preserve count and time extrema.
-	const srcDigest = cellText(
-		readRows(db.query(multisetDigestSql(sourceSchema, `${signal.name} WHERE ${pred}`), "JSONEachRow"))[0]
-			?.d,
-	)
-	const parDigest = cellText(
-		readRows(db.query(multisetDigestSql(sourceSchema, `file('${lit}', Parquet)`), "JSONEachRow"))[0]?.d,
-	)
-	if (srcDigest.length === 0 || parDigest.length === 0) {
-		throw new Error(
-			`archive shard validation failed: ${shardPath} complex-value digest is empty (src=${srcDigest}, par=${parDigest}); NULL handling regression`,
-		)
-	}
-	if (srcDigest !== parDigest) {
-		throw new Error(
-			`archive shard validation failed: ${shardPath} complex-value digest mismatch: source ${srcDigest} != Parquet ${parDigest}`,
-		)
-	}
-	// H-E: explicit source-vs-Parquet event-time min/max in epoch NANOSECONDS.
-	// toUnixTimestamp64Nano rejects bare DateTime (code 43), so wrap to
-	// DateTime64(col, 9) first (measured). Comparing nanos is timezone-independent.
-	const nanoCol = `toUnixTimestamp64Nano(toDateTime64(${signal.eventTimeColumn}, 9))`
-	const srcBounds = readRows(
-		db.query(
+		if (srcDigest.length === 0 || parDigest.length === 0) {
+			return yield* refuse(
+				`archive shard validation failed: ${shardPath} complex-value digest is empty (src=${srcDigest}, par=${parDigest}); NULL handling regression`,
+			)
+		}
+		if (srcDigest !== parDigest) {
+			return yield* refuse(
+				`archive shard validation failed: ${shardPath} complex-value digest mismatch: source ${srcDigest} != Parquet ${parDigest}`,
+			)
+		}
+		// H-E: explicit source-vs-Parquet event-time min/max in epoch NANOSECONDS.
+		// toUnixTimestamp64Nano rejects bare DateTime (code 43), so wrap to
+		// DateTime64(col, 9) first (measured). Comparing nanos is timezone-independent.
+		const nanoCol = `toUnixTimestamp64Nano(toDateTime64(${signal.eventTimeColumn}, 9))`
+		const srcBounds = (yield* queryRows(
+			db,
 			`SELECT min(${nanoCol}) AS mn, max(${nanoCol}) AS mx FROM ${signal.name} WHERE ${pred}`,
-			"JSONEachRow",
-		),
-	)[0]
-	const parBounds = readRows(
-		db.query(
+		))[0]
+		const parBounds = (yield* queryRows(
+			db,
 			`SELECT min(${nanoCol}) AS mn, max(${nanoCol}) AS mx FROM file('${lit}', Parquet)`,
-			"JSONEachRow",
-		),
-	)[0]
-	const srcMin = cellText(srcBounds?.mn)
-	const srcMax = cellText(srcBounds?.mx)
-	const parMin = cellText(parBounds?.mn)
-	const parMax = cellText(parBounds?.mx)
-	if (srcMin !== parMin || srcMax !== parMax) {
-		throw new Error(
-			`archive shard validation failed: ${shardPath} event-time bounds mismatch: source [${srcMin}, ${srcMax}] != Parquet [${parMin}, ${parMax}] (nanos)`,
-		)
-	}
-	return {
-		rowCount,
-		minEventTimeUnixNano: parMin,
-		maxEventTimeUnixNano: parMax,
-		columns,
-		complexDigest: parDigest,
-	}
-}
+		))[0]
+		const srcMin = cellText(srcBounds?.mn)
+		const srcMax = cellText(srcBounds?.mx)
+		const parMin = cellText(parBounds?.mn)
+		const parMax = cellText(parBounds?.mx)
+		if (srcMin !== parMin || srcMax !== parMax) {
+			return yield* refuse(
+				`archive shard validation failed: ${shardPath} event-time bounds mismatch: source [${srcMin}, ${srcMax}] != Parquet [${parMin}, ${parMax}] (nanos)`,
+			)
+		}
+		return {
+			rowCount,
+			minEventTimeUnixNano: parMin,
+			maxEventTimeUnixNano: parMax,
+			columns,
+			complexDigest: parDigest,
+		}
+	})
 
 /**
  * Read a shard's ACTUAL total uncompressed size from its Parquet metadata
@@ -542,24 +565,28 @@ const validateShard = (
  * measurement, not a sample-based estimate — the caller refines by bisecting the
  * physical range if this exceeds maxShardBytes.
  *
- * Returns { uncompressed, onDiskBytes }. Does NOT throw on overflow; the caller
+ * Returns { uncompressed, onDiskBytes }. Does NOT fail on overflow; the caller
  * decides whether to refine or (for a single-row range) fail distinctly.
  */
 export const measureShardBytes = (
 	db: Chdb,
 	shardPath: string,
-): { uncompressed: number; onDiskBytes: number } => {
+): Effect.Effect<{ uncompressed: number; onDiskBytes: number }, ArchiveError> => {
 	const lit = sqlLiteral(shardPath)
 	// ClickHouse's real interface is `file('<path>', ParquetMetadata)` exposing
 	// `total_uncompressed_size` — NOT DuckDB's `parquet_metadata()` function
 	// (which does not exist in bundled chDB).
-	const row = readRows(
-		db.query(
-			`SELECT total_uncompressed_size AS uncompressed FROM file('${lit}', ParquetMetadata)`,
-			"JSONEachRow",
+	return queryRows(
+		db,
+		`SELECT total_uncompressed_size AS uncompressed FROM file('${lit}', ParquetMetadata)`,
+	).pipe(
+		Effect.flatMap((rows) =>
+			io(() => ({
+				uncompressed: Number(rows[0]?.uncompressed ?? 0),
+				onDiskBytes: statSync(shardPath).size,
+			})),
 		),
-	)[0]
-	return { uncompressed: Number(row?.uncompressed ?? 0), onDiskBytes: statSync(shardPath).size }
+	)
 }
 
 /**
@@ -576,13 +603,13 @@ export interface ShardPlan {
 }
 
 /** Count the source rows for one UTC hour of a sealed date. */
-export const countHourRows = (db: Chdb, signal: ArchiveSignal, rangeDate: string, hour: number): number =>
-	parseCount(
-		db.query(
-			`SELECT count() FROM ${signal.name} WHERE ${hourPredicate(signal, rangeDate, hour)}`,
-			"JSONEachRow",
-		),
-	)
+export const countHourRows = (
+	db: Chdb,
+	signal: ArchiveSignal,
+	rangeDate: string,
+	hour: number,
+): Effect.Effect<number, ArchiveError> =>
+	queryCount(db, `SELECT count() FROM ${signal.name} WHERE ${hourPredicate(signal, rangeDate, hour)}`)
 
 /**
  * Enumerate the active MergeTree parts for one UTC hour, each with its physical
@@ -606,26 +633,27 @@ export const enumeratePartsForHour = (
 	signal: ArchiveSignal,
 	rangeDate: string,
 	hour: number,
-): ReadonlyArray<PartDomain> => {
+): Effect.Effect<ReadonlyArray<PartDomain>, ArchiveError> => {
 	const pred = hourPredicate(signal, rangeDate, hour)
 	// Per-part offset domain over the WHOLE part (min/max _part_offset), plus the
 	// count of rows in that part that match the hour predicate. We page the
 	// physical offset domain and let the hour predicate filter holes.
-	const rows = readRows(
-		db.query(
-			`SELECT _part AS part, min(_part_offset) AS lo, max(_part_offset) AS hi, ` +
-				`countIf(${pred}) AS matching ` +
-				`FROM ${signal.name} GROUP BY _part ` +
-				`HAVING matching > 0 ORDER BY _part`,
-			"JSONEachRow",
+	return queryRows(
+		db,
+		`SELECT _part AS part, min(_part_offset) AS lo, max(_part_offset) AS hi, ` +
+			`countIf(${pred}) AS matching ` +
+			`FROM ${signal.name} GROUP BY _part ` +
+			`HAVING matching > 0 ORDER BY _part`,
+	).pipe(
+		Effect.map((rows) =>
+			Arr.map(rows, (r) => ({
+				part: String(r.part),
+				offsetMin: Number(r.lo),
+				offsetMax: Number(r.hi),
+				matchingRows: Number(r.matching),
+			})),
 		),
 	)
-	return Arr.map(rows, (r) => ({
-		part: String(r.part),
-		offsetMin: Number(r.lo),
-		offsetMax: Number(r.hi),
-		matchingRows: Number(r.matching),
-	}))
 }
 
 /**
@@ -643,27 +671,29 @@ export const planHourShards = (
 	parts: ReadonlyArray<PartDomain>,
 	settings: ExportSettings,
 ): ShardPlan[] => {
-	const plans: ShardPlan[] = []
-	for (const p of parts) {
-		const rowsPerShard = Math.max(1, settings.maxShardRows)
-		for (let lo = p.offsetMin; lo <= p.offsetMax; lo += rowsPerShard) {
-			const hiExclusive = Math.min(lo + rowsPerShard, p.offsetMax + 1)
-			plans.push({
+	const rowsPerShard = Math.max(1, settings.maxShardRows)
+	return Arr.flatMap(parts, (p) =>
+		Arr.makeBy(Math.max(0, Math.ceil((p.offsetMax - p.offsetMin + 1) / rowsPerShard)), (i) => {
+			const lo = p.offsetMin + i * rowsPerShard
+			return {
 				hour,
-				range: { part: p.part, offsetLo: lo, offsetHiExclusive: hiExclusive },
+				range: {
+					part: p.part,
+					offsetLo: lo,
+					offsetHiExclusive: Math.min(lo + rowsPerShard, p.offsetMax + 1),
+				},
 				matchingRows: p.matchingRows,
-			})
-		}
-	}
-	return plans
+			}
+		}),
+	)
 }
 
 /**
  * Export one signal for a sealed UTC day as bounded Parquet shards under
  * `shardsDir`. Flow:
  *
- * 1. SYSTEM STOP MERGES freezes the part layout. The try/finally begins
- *    IMMEDIATELY after a successful stop so any later failure (schema capture,
+ * 1. SYSTEM STOP MERGES freezes the part layout. Merges restart
+ *    after any later failure (schema capture,
  *    planning, write, validation, callback) always restarts merges.
  * 2. For each UTC hour with rows: enumerate the active parts and split each
  *    part's `_part_offset` domain into half-open ranges of width ≤ maxShardRows.
@@ -685,41 +715,67 @@ export const exportSignalShards = (
 	rangeDate: string,
 	shardsDir: string,
 	settings: ExportSettings,
-): WrittenShard[] => {
-	assertSafePath(shardsDir)
-	db.exec(`SYSTEM STOP MERGES ${signal.name}`)
-	try {
-		// captureSourceSchema runs INSIDE the try so a throw (e.g. an empty
-		// source table) always reaches the SYSTEM START MERGES finally.
-		const sourceSchema = captureSourceSchema(db, signal)
-		// Build the full-day shard plan: every UTC hour with rows, every active
-		// part, split into half-open ranges of width <= maxShardRows.
-		const plansByHour = new Map<number, ShardPlan[]>()
-		const hourRowCounts = new Map<number, number>()
-		for (const hour of HOURS_IN_DAY) {
-			const hourRows = countHourRows(db, signal, rangeDate, hour)
-			if (hourRows === 0) continue
-			const parts = enumeratePartsForHour(db, signal, rangeDate, hour)
-			plansByHour.set(hour, planHourShards(hour, parts, settings))
-			hourRowCounts.set(hour, hourRows)
-		}
-		const shards = exportShardPlans(db, signal, rangeDate, shardsDir, settings, sourceSchema, plansByHour)
-		// Per-hour re-count over the WHOLE hour: detects concurrent data loss/gain
-		// even though merges are frozen.
-		for (const [hour, preExportRows] of hourRowCounts) {
-			const liveTotal = countHourRows(db, signal, rangeDate, hour)
-			if (liveTotal !== preExportRows) {
-				throw new Error(
-					`archive export hour ${hour} row count changed from ${preExportRows} to ${liveTotal} during export; aborting`,
+): Effect.Effect<WrittenShard[], ArchiveError> =>
+	Effect.gen(function* () {
+		yield* assertSafePath(shardsDir)
+		yield* io(() => db.exec(`SYSTEM STOP MERGES ${signal.name}`))
+		// Everything after a successful stop runs before START MERGES, success or
+		// not; a START MERGES failure wins, as it did from a finally block.
+		const outcome = yield* Effect.exit(
+			Effect.gen(function* () {
+				const sourceSchema = yield* captureSourceSchema(db, signal)
+				// Build the full-day shard plan: every UTC hour with rows, every active
+				// part, split into half-open ranges of width <= maxShardRows.
+				const hours = yield* Effect.forEach(HOURS_IN_DAY, (hour) =>
+					countHourRows(db, signal, rangeDate, hour).pipe(
+						Effect.flatMap((hourRows) =>
+							hourRows === 0
+								? Effect.succeedNone
+								: enumeratePartsForHour(db, signal, rangeDate, hour).pipe(
+										Effect.map((parts) =>
+											Option.some({
+												hour,
+												hourRows,
+												plans: planHourShards(hour, parts, settings),
+											}),
+										),
+									),
+						),
+					),
+				).pipe(Effect.map(Arr.getSomes))
+				const plansByHour = new Map(Arr.map(hours, (entry) => [entry.hour, entry.plans] as const))
+				const shards = yield* exportShardPlans(
+					db,
+					signal,
+					rangeDate,
+					shardsDir,
+					settings,
+					sourceSchema,
+					plansByHour,
 				)
-			}
-		}
-		return shards
-	} finally {
+				// Per-hour re-count over the WHOLE hour: detects concurrent data loss/gain
+				// even though merges are frozen.
+				yield* Effect.forEach(
+					hours,
+					({ hour, hourRows: preExportRows }) =>
+						countHourRows(db, signal, rangeDate, hour).pipe(
+							Effect.flatMap((liveTotal) =>
+								liveTotal !== preExportRows
+									? refuse(
+											`archive export hour ${hour} row count changed from ${preExportRows} to ${liveTotal} during export; aborting`,
+										)
+									: Effect.void,
+							),
+						),
+					{ discard: true },
+				)
+				return shards
+			}),
+		)
 		// Always restart merges, even on failure, so the scratch store is clean.
-		db.exec(`SYSTEM START MERGES ${signal.name}`)
-	}
-}
+		yield* io(() => db.exec(`SYSTEM START MERGES ${signal.name}`))
+		return yield* outcome
+	}).pipe(Effect.uninterruptible)
 
 /**
  * The write→measure→refine→validate→name pipeline over a pre-built per-hour
@@ -731,6 +787,13 @@ export const exportSignalShards = (
  * sequential counter names that hour's shards `HH-NNNN.parquet`. The caller
  * must have already issued `SYSTEM STOP MERGES` and captured `sourceSchema`.
  */
+const fsyncPath = (path: string): Effect.Effect<void, ArchiveError> =>
+	Effect.acquireUseRelease(
+		io(() => openSync(path, constants.O_RDONLY)),
+		(fd) => io(() => fsyncSync(fd)),
+		(fd) => Effect.sync(() => closeSync(fd)),
+	)
+
 const exportShardPlans = (
 	db: Chdb,
 	signal: ArchiveSignal,
@@ -739,123 +802,132 @@ const exportShardPlans = (
 	settings: ExportSettings,
 	sourceSchema: ReadonlyArray<SourceColumn>,
 	plansByHour: ReadonlyMap<number, ReadonlyArray<ShardPlan>>,
-): WrittenShard[] => {
-	assertSafePath(shardsDir)
-	const shards: WrittenShard[] = []
-	/** Owned candidate files created during byte refinement, cleaned in finally. */
-	const candidates: string[] = []
-	// A monotonic counter for owned candidate file names, so bisect recursion
-	// never collides. Final sequential shard names are assigned only after a
-	// candidate passes all validation.
-	let candidateSeq = 0
-	// Recursively export a physical range, refining by bisection when the byte
-	// bound is exceeded. Accepts validated shards into `shards` with their final
-	// HH-NNNN name; throws on the single-row-oversize impossibility.
-	const exportRange = (hour: number, range: PartRange, finalSeq: () => number): void => {
-		const pred = slicePredicate(signal, rangeDate, hour, range)
-		const matching = parseCount(
-			db.query(`SELECT count() FROM ${signal.name} WHERE ${pred}`, "JSONEachRow"),
-		)
-		if (matching === 0) return // empty half (no matching rows in this range) — skip
-		const width = range.offsetHiExclusive - range.offsetLo
-		const candidate = join(shardsDir, `.candidate-${candidateSeq++}.parquet`)
-		candidates.push(candidate)
-		rmSync(candidate, { force: true }) // INTO OUTFILE refuses to overwrite
-		assertSafePath(candidate)
-		db.query(
-			`SELECT * FROM ${signal.name} WHERE ${pred} ` +
-				`INTO OUTFILE '${sqlLiteral(candidate)}' FORMAT Parquet ` +
-				`SETTINGS max_threads = ${settings.writerThreads}, ` +
-				`output_format_parquet_row_group_size = ${settings.rowGroupRows}`,
-			"Null",
-		)
-		const { uncompressed, onDiskBytes } = measureShardBytes(db, candidate)
-		if (uncompressed > settings.maxShardBytes) {
-			// Refine: remove the proven-owned candidate, bisect the physical range.
-			rmSync(candidate)
-			if (width <= 1 || matching === 1) {
-				// A single matching row whose size alone exceeds the bound: the one
-				// genuinely impossible case. Fail distinctly.
-				throw new Error(
-					`archive single row exceeds maxShardBytes uncompressed (${uncompressed} > ${settings.maxShardBytes}) ` +
-						`in ${signal.name} hour ${hour} part ${range.part} offset ${range.offsetLo}; ` +
-						`raise maxShardBytes`,
+): Effect.Effect<WrittenShard[], ArchiveError> =>
+	Effect.suspend(() => {
+		const shards: WrittenShard[] = []
+		/** Owned candidate files created during byte refinement, cleaned up afterwards. */
+		const candidates: string[] = []
+		// A monotonic counter for owned candidate file names, so bisect recursion
+		// never collides. Final sequential shard names are assigned only after a
+		// candidate passes all validation.
+		let candidateSeq = 0
+		// Recursively export a physical range, refining by bisection when the byte
+		// bound is exceeded. Accepts validated shards into `shards` with their final
+		// HH-NNNN name; fails on the single-row-oversize impossibility.
+		const exportRange = (
+			hour: number,
+			range: PartRange,
+			finalSeq: () => number,
+		): Effect.Effect<void, ArchiveError> =>
+			Effect.gen(function* () {
+				const pred = slicePredicate(signal, rangeDate, hour, range)
+				const matching = yield* queryCount(db, `SELECT count() FROM ${signal.name} WHERE ${pred}`)
+				if (matching === 0) return // empty half (no matching rows in this range) — skip
+				const width = range.offsetHiExclusive - range.offsetLo
+				const candidate = join(shardsDir, `.candidate-${candidateSeq++}.parquet`)
+				candidates.push(candidate)
+				yield* io(() => rmSync(candidate, { force: true })) // INTO OUTFILE refuses to overwrite
+				yield* assertSafePath(candidate)
+				yield* io(() =>
+					db.query(
+						`SELECT * FROM ${signal.name} WHERE ${pred} ` +
+							`INTO OUTFILE '${sqlLiteral(candidate)}' FORMAT Parquet ` +
+							`SETTINGS max_threads = ${settings.writerThreads}, ` +
+							`output_format_parquet_row_group_size = ${settings.rowGroupRows}`,
+						"Null",
+					),
 				)
-			}
-			const mid = range.offsetLo + Math.floor(width / 2)
-			exportRange(
-				hour,
-				{ part: range.part, offsetLo: range.offsetLo, offsetHiExclusive: mid },
-				finalSeq,
-			)
-			exportRange(
-				hour,
-				{ part: range.part, offsetLo: mid, offsetHiExclusive: range.offsetHiExclusive },
-				finalSeq,
-			)
-			return
-		}
-		// Candidate passes the byte bound: validate it, then assign its final
-		// name. validateShard reopens and checks schema/count/digest/nanos.
-		const validated = validateShard(db, candidate, signal, rangeDate, hour, sourceSchema, range)
-		const name = shardName(hour, finalSeq())
-		const finalPath = join(shardsDir, name)
-		assertSafePath(finalPath)
-		if (existsSync(finalPath))
-			throw new Error(`archive shard already exists; refusing to overwrite: ${finalPath}`)
-		// Promote the candidate to its final name (rename is atomic on same fs).
-		renameSync(candidate, finalPath)
-		candidates[candidates.length - 1] = finalPath
-		shards.push({
-			name,
-			path: finalPath,
-			rowCount: validated.rowCount,
-			minEventTimeUnixNano: validated.minEventTimeUnixNano,
-			maxEventTimeUnixNano: validated.maxEventTimeUnixNano,
-			sha256: sha256FileSync(finalPath),
-			bytes: onDiskBytes,
-			columns: validated.columns,
-			complexDigest: validated.complexDigest,
-		})
-		// The crash seam below is authoritative only after this individual
-		// shard and its directory entry are durable. syncTree after the whole
-		// export is still retained as the aggregate durability barrier.
-		const shardFd = openSync(finalPath, constants.O_RDONLY)
-		try {
-			fsyncSync(shardFd)
-		} finally {
-			closeSync(shardFd)
-		}
-		const shardsDirFd = openSync(shardsDir, constants.O_RDONLY)
-		try {
-			fsyncSync(shardsDirFd)
-		} finally {
-			closeSync(shardsDirFd)
-		}
-		settings.afterShardValidated?.(db, signal)
-	}
-	try {
-		for (const [, plans] of plansByHour) {
-			let seq = 0
-			const nextSeq = () => seq++
-			for (const plan of plans) {
-				exportRange(plan.hour, plan.range, nextSeq)
-			}
-		}
-		return shards
-	} finally {
+				const { uncompressed, onDiskBytes } = yield* measureShardBytes(db, candidate)
+				if (uncompressed > settings.maxShardBytes) {
+					// Refine: remove the proven-owned candidate, bisect the physical range.
+					yield* io(() => rmSync(candidate))
+					if (width <= 1 || matching === 1) {
+						// A single matching row whose size alone exceeds the bound: the one
+						// genuinely impossible case. Fail distinctly.
+						return yield* refuse(
+							`archive single row exceeds maxShardBytes uncompressed (${uncompressed} > ${settings.maxShardBytes}) ` +
+								`in ${signal.name} hour ${hour} part ${range.part} offset ${range.offsetLo}; ` +
+								`raise maxShardBytes`,
+						)
+					}
+					const mid = range.offsetLo + Math.floor(width / 2)
+					yield* exportRange(
+						hour,
+						{ part: range.part, offsetLo: range.offsetLo, offsetHiExclusive: mid },
+						finalSeq,
+					)
+					yield* exportRange(
+						hour,
+						{ part: range.part, offsetLo: mid, offsetHiExclusive: range.offsetHiExclusive },
+						finalSeq,
+					)
+					return
+				}
+				// Candidate passes the byte bound: validate it, then assign its final
+				// name. validateShard reopens and checks schema/count/digest/nanos.
+				const validated = yield* validateShard(
+					db,
+					candidate,
+					signal,
+					rangeDate,
+					hour,
+					sourceSchema,
+					range,
+				)
+				const name = shardName(hour, finalSeq())
+				const finalPath = join(shardsDir, name)
+				yield* assertSafePath(finalPath)
+				if (existsSync(finalPath))
+					return yield* refuse(`archive shard already exists; refusing to overwrite: ${finalPath}`)
+				// Promote the candidate to its final name (rename is atomic on same fs).
+				yield* io(() => renameSync(candidate, finalPath))
+				candidates[candidates.length - 1] = finalPath
+				const sha256 = yield* io(() => sha256FileSync(finalPath))
+				shards.push({
+					name,
+					path: finalPath,
+					rowCount: validated.rowCount,
+					minEventTimeUnixNano: validated.minEventTimeUnixNano,
+					maxEventTimeUnixNano: validated.maxEventTimeUnixNano,
+					sha256,
+					bytes: onDiskBytes,
+					columns: validated.columns,
+					complexDigest: validated.complexDigest,
+				})
+				// The crash seam below is authoritative only after this individual
+				// shard and its directory entry are durable. syncTree after the whole
+				// export is still retained as the aggregate durability barrier.
+				yield* fsyncPath(finalPath)
+				yield* fsyncPath(shardsDir)
+				yield* io(() => settings.afterShardValidated?.(db, signal))
+			})
 		// Remove any candidate files that were not promoted (e.g. after a failure
 		// during refinement). Promoted shards were renamed and their entries updated
 		// to the final HH-NNNN.parquet path; unpromoted candidates keep the
 		// `.candidate-N.parquet` name and must not survive a failure.
-		for (const c of candidates) {
-			if (existsSync(c) && Str.startsWith(".candidate-")(basename(c))) {
-				try {
-					rmSync(c)
-				} catch {
-					// best-effort cleanup
-				}
-			}
-		}
-	}
-}
+		const removeUnpromoted = Effect.forEach(
+			candidates,
+			(c) =>
+				existsSync(c) && Str.startsWith(".candidate-")(basename(c))
+					? io(() => rmSync(c)).pipe(Effect.ignore) // best-effort cleanup
+					: Effect.void,
+			{ discard: true },
+		)
+		return assertSafePath(shardsDir).pipe(
+			Effect.andThen(
+				Effect.forEach(
+					plansByHour,
+					([, plans]) => {
+						let seq = 0
+						const nextSeq = () => seq++
+						return Effect.forEach(plans, (plan) => exportRange(plan.hour, plan.range, nextSeq), {
+							discard: true,
+						})
+					},
+					{ discard: true },
+				),
+			),
+			Effect.as(shards),
+			Effect.ensuring(Effect.suspend(() => removeUnpromoted)),
+		)
+	})

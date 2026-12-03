@@ -35,7 +35,7 @@ const definedHost = (
 	height: number,
 	options: ChartHostOptions,
 ): ChartHost | undefined =>
-	ChartSpec.match<ChartHost | undefined>(spec, {
+	ChartSpec.match(spec, {
 		Pie: (pie) => hostFor(container, pie, height, variant("Pie"), buildPie, options),
 		PieSpike: (pie) => hostFor(container, pie, height, variant("PieSpike"), buildPieSpike, options),
 		NumericHistogram: (histogram) =>

@@ -1,4 +1,4 @@
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 
 /**
  * An optional page input: a failed load reads as empty, so it neither holds the page back nor fails it.

@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": "Authorized",
+	"chosen": null,
+	"live": "pending",
+	"hint": {
+		"connect": "Authorized. Next, choose data.",
+		"choose": "Pick an organization to continue.",
+		"live": "Saved. Safe to leave while collection starts."
+	}
+}

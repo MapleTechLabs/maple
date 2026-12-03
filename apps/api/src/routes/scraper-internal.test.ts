@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Option, Schema, String as Str } from "effect"
 import { ScrapeResultReportList } from "@maple/domain/http"
+import { SourceId } from "@maple/primitives"
 import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
 import { toInternalScrapeTarget } from "./scraper-internal.http"
 
@@ -27,7 +28,7 @@ describe("toInternalScrapeTarget", () => {
 		targetType: "prometheus",
 		scrapeIntervalSeconds: 15,
 		labelsJson: { env: "prod" },
-		sourceId: null,
+		sourceId: Schema.decodeSync(SourceId)("00000000-0000-4000-8000-0000000000aa"),
 	}
 
 	const INGEST_KEY = "maple_pk_test_key"

@@ -8,19 +8,11 @@ import {
 import { cellText } from "./series/breakdown-rows"
 import { EMPTY_VALUE, formatNumber, formatPercent, formatValueByUnit } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
-import { cn } from "@maple/ui/lib/utils"
 import { Option, Array as Arr, Record as Rec, String as Str } from "effect"
-import { Submodel } from "foldkit"
-import type { Attribute, Html, HtmlBuilder } from "foldkit/html"
-import type { Message, Model } from "./chart"
-import { ChartSpec, ChartTooltip, type PieSliceRow } from "./chart-spec"
-import { MeasureChartContainer } from "./chart-mounts"
-import { plotFrame } from "./plot-frame"
-import { legendRow, type PlotLegendSeries, statsLegend } from "./plot-legend"
+import type { Model } from "./chart"
+import { ChartSpec, type PieSliceRow } from "./chart-spec"
+import { type PlotLegendSeries } from "./plot-legend"
 import { resolveColor, type ThemeColors } from "./theme-colors"
-import { typography } from "../ui/typography"
-import { chartNoData } from "../ui/chart-frame"
-import { hstack, vstack } from "../ui/stack"
 
 // The query-builder pie chart's view. The definition is `buildPie` in ./definitions/pie.ts.
 
@@ -61,7 +53,7 @@ const pickValueField = (rows: ReadonlyArray<Record<string, unknown>>): string =>
 	)
 }
 
-const fmtValue = (value: number, unit: string | undefined): string =>
+export const fmtValue = (value: number, unit: string | undefined): string =>
 	unit ? formatValueByUnit(value, unit) : formatNumber(value)
 
 const clamp = (value: number, lo: number, hi: number): number =>
@@ -100,50 +92,6 @@ export const pieChartTokens = (data: ReadonlyArray<Record<string, unknown>>): Re
 	...pieRowsOf(data).colorTokens.values(),
 ]
 
-const tooltipBody = (
-	h: HtmlBuilder<Message>,
-	tooltip: ChartTooltip,
-	unit: string | undefined,
-	portal: Attribute<Message>,
-): Option.Option<Html> =>
-	ChartTooltip.match(tooltip, {
-		PieSlice: (slice) =>
-			Option.some(
-				typography(
-					h,
-					{ size: "2xs", as: "div", className: "whitespace-nowrap", attributes: [portal] },
-					[
-						hstack(h, { gap: "1.5", align: "center", className: "font-medium text-foreground" }, [
-							h.span([
-								h.Class("size-2 rounded-xs"),
-								h.Style({ "background-color": slice.color }),
-							]),
-							h.span([], [slice.name]),
-							...((slice.collapsedCount ?? 0) > 0
-								? [
-										typography(h, { tone: "muted", weight: "normal" }, [
-											`(${slice.collapsedCount} categories)`,
-										]),
-									]
-								: []),
-						]),
-						h.div(
-							[h.Class("mt-0.5 text-muted-foreground tabular-nums")],
-							[
-								typography(h, { tone: "soft" }, [fmtValue(slice.value, unit)]),
-								h.span([h.Class("px-1 text-foreground-subtle")], ["·"]),
-								h.span([], [formatPercent(slice.fraction)]),
-							],
-						),
-					],
-				),
-			),
-		NumericBin: () => Option.none(),
-		CategoricalBin: () => Option.none(),
-		HeatmapSlot: () => Option.none(),
-		Bucket: () => Option.none(),
-	})
-
 const PLOT_INSET = 8
 const CENTER_TOTAL_MIN_INNER_R = 18
 
@@ -157,63 +105,27 @@ const fmtCenterTotal = (value: number, unit: string | undefined): string =>
 		? value.toLocaleString("en-US")
 		: fmtValue(value, unit)
 
-/** `DonutCenterTotal`: the total in the hole once the plot rect is known and the hole holds it. */
-const donutCenterTotal = (
-	h: HtmlBuilder<Message>,
+/** Where and how large the donut's total sits: in the hole once the plot rect is known and the hole holds it. */
+export const donutCenterOf = (
 	model: Model,
 	total: number,
 	unit: string | undefined,
 	innerRadius: number | undefined,
-): Html =>
-	Option.match(model.plot, {
-		onNone: () => h.empty,
-		onSome: (rect) => {
-			const holeRadius = holeRadiusOf(Math.min(rect.width, rect.height) / 2 - PLOT_INSET, innerRadius)
-			if (holeRadius <= CENTER_TOTAL_MIN_INNER_R) return h.empty
-			return vstack(
-				h,
-				{
-					align: "center",
-					className: "absolute -translate-x-1/2 -translate-y-1/2 leading-none",
-					attributes: [
-						h.Style({
-							left: `${rect.x + rect.width / 2}px`,
-							top: `${rect.y + rect.height / 2}px`,
-						}),
-					],
-				},
-				[
-					typography(
-						h,
-						{
-							tone: "foreground",
-							weight: "semibold",
-							numeric: true,
-							attributes: [
-								h.Style({
-									"font-size": `${Math.min(22, holeRadius * 0.6)}px`,
-									"letter-spacing": "-0.02em",
-								}),
-							],
-						},
-						[fmtCenterTotal(total, unit)],
-					),
-					h.span(
-						[
-							h.Class("pt-1 text-muted-foreground uppercase"),
-							h.Style({
-								"font-size": `${Math.min(10, holeRadius * 0.28)}px`,
-								"letter-spacing": "0.04em",
-							}),
-						],
-						["total"],
-					),
-				],
-			)
-		},
+): Option.Option<Readonly<{ left: number; top: number; holeRadius: number; text: string }>> =>
+	Option.flatMap(model.plot, (rect) => {
+		const holeRadius = holeRadiusOf(Math.min(rect.width, rect.height) / 2 - PLOT_INSET, innerRadius)
+		return holeRadius <= CENTER_TOTAL_MIN_INNER_R
+			? Option.none()
+			: Option.some({
+					left: rect.x + rect.width / 2,
+					top: rect.y + rect.height / 2,
+					holeRadius,
+					text: fmtCenterTotal(total, unit),
+				})
 	})
 
-export const view = Submodel.defineView<Model, Message, PieChartInputs>((model, inputs, h) => {
+/** Everything the pie view draws from: the rows, the legend's layout and series, and the spec. */
+export const pieViewModel = (model: Model, inputs: PieChartInputs) => {
 	const { rows, colorTokens, total } = pieRowsOf(inputs.data)
 	const { unit } = inputs
 	const background = resolveColor(inputs.theme, "--background")
@@ -221,14 +133,7 @@ export const view = Submodel.defineView<Model, Message, PieChartInputs>((model, 
 		...row,
 		color: resolveColor(inputs.theme, colorTokens.get(row.name) ?? OTHER_COLOR, SLICE_FALLBACK),
 	}))
-
-	if (rows.length === 0 || total <= 0) {
-		return chartNoData(h, {
-			className: inputs.className,
-			attributes: [h.OnMount(MeasureChartContainer())],
-		})
-	}
-
+	const isEmpty = rows.length === 0 || total <= 0
 	const showLegend = inputs.legend !== "hidden"
 	const tableLegendW = clamp(
 		Math.round(model.containerWidth * TABLE_LEGEND_RATIO),
@@ -238,7 +143,6 @@ export const view = Submodel.defineView<Model, Message, PieChartInputs>((model, 
 	const tableLegend =
 		showLegend && inputs.legend === "right" && model.containerWidth - tableLegendW >= TABLE_MIN_PIE_W
 	const chipLegend = showLegend && !tableLegend
-
 	const series: ReadonlyArray<PlotLegendSeries> = Arr.map(pieRows, (row) => ({
 		key: row.name,
 		label: (row.collapsedCount ?? 0) > 0 ? `${row.name} +${row.collapsedCount}` : row.name,
@@ -253,50 +157,20 @@ export const view = Submodel.defineView<Model, Message, PieChartInputs>((model, 
 		active: model.activeKey,
 		label: LEGEND_LABEL,
 	}
+	const spec = ChartSpec.Pie({
+		rows: pieRows,
+		activeName: Option.getOrNull(model.activeKey),
+		highlighted: Option.getOrNull(model.highlightedKey),
+		background,
+		donut: inputs.donut === true,
+		innerRadius: inputs.innerRadius ?? null,
+		showLabels: inputs.showLabels ?? false,
+		showPercent: inputs.showPercent ?? true,
+		unit: unit ?? null,
+		showTooltip: inputs.tooltip !== "hidden",
+	})
+	return { isEmpty, total, tableLegend, chipLegend, tableLegendW, legendState, spec }
+}
 
-	const statsTable = h.div(
-		[h.Style({ width: `${tableLegendW}px`, "max-width": "100%" })],
-		Option.toArray(statsLegend(h, legendState)),
-	)
-	const legend = tableLegend
-		? statsTable
-		: chipLegend
-			? legendRow(h, legendState, CHIP_STRIP_CLASS)
-			: undefined
-
-	return h.div(
-		[
-			h.Class(cn("flex h-full w-full flex-col select-none", inputs.className)),
-			h.OnMount(MeasureChartContainer()),
-		],
-		[
-			plotFrame(h, {
-				chartId: inputs.chartId,
-				className: "min-h-12 min-w-0 flex-1",
-				ariaLabel: LEGEND_LABEL,
-				spec: ChartSpec.Pie({
-					rows: pieRows,
-					activeName: Option.getOrNull(model.activeKey),
-					highlighted: Option.getOrNull(model.highlightedKey),
-					background,
-					donut: inputs.donut === true,
-					innerRadius: inputs.innerRadius ?? null,
-					showLabels: inputs.showLabels ?? false,
-					showPercent: inputs.showPercent ?? true,
-					unit: unit ?? null,
-					showTooltip: inputs.tooltip !== "hidden",
-				}),
-				legend,
-				legendPlacement: tableLegend ? "right" : "bottom",
-				...(inputs.donut === true
-					? {
-							reportPlot: true,
-							overlay: donutCenterTotal(h, model, total, unit, inputs.innerRadius),
-						}
-					: undefined),
-				tooltipBody: (portal) =>
-					Option.flatMap(model.tooltip, (tooltip) => tooltipBody(h, tooltip, unit, portal)),
-			}),
-		],
-	)
-})
+export const PIE_LEGEND_LABEL = LEGEND_LABEL
+export const PIE_CHIP_STRIP_CLASS = CHIP_STRIP_CLASS

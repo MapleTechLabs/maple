@@ -37,7 +37,13 @@ import {
 	snapshotScript,
 	wrapCommand,
 } from "../src/checkout.ts"
-import { Array as Arr, String as Str } from "effect"
+import {
+	GITLEAKS_SCRIPT,
+	parseMisconfigurationReport,
+	parseSecretReport,
+	TRIVY_SCRIPT,
+} from "@maple/domain/repo-scan-reports"
+import { Array as Arr, Effect, Result, String as Str } from "effect"
 
 const IMAGE = "maple-sandbox:verify"
 const TOKEN = "ghs_a_secret_that_must_never_land_on_disk"
@@ -577,6 +583,197 @@ console.log("\na full disk")
 			field("ETC_ON_DISK") === "yes",
 			run.stdout,
 		)
+}
+
+console.log("\nthe repository scanners")
+{
+	// Both binaries answer with the network off: nothing they need is downloaded at run time.
+	const versions = inImage("gitleaks version && trivy --version", ["--network", "none"])
+	check(
+		"gitleaks and trivy run with no network",
+		versions.status === 0 &&
+			/\d+\.\d+\.\d+/.test(versions.stdout) &&
+			Str.includes("Version:")(versions.stdout),
+		`${versions.stdout}\n${versions.stderr}`,
+	)
+
+	// A repository with a fake AWS key committed and deleted a commit later, then a Terraform file
+	// with a public bucket. Built from pieces so this file itself holds no key a scanner would flag.
+	const fakeKeyId = Arr.join(["AKIA", "ZQ3DRSTUVWXY7ABC"], "")
+	const fakeSecret = Arr.join(["9yGJk2Qx7LmPw4Rt8Vb", "N3cHs5Df6Ze1Ua0Ki2Oo4"], "")
+	const scanFixture = Arr.join(
+		[
+			"export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=t@example.com",
+			"export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=t@example.com",
+			"mkdir -p /work/scan && cd /work/scan",
+			"git init --quiet -b main .",
+			"export GIT_AUTHOR_DATE='2026-01-01T00:00:00+0000' GIT_COMMITTER_DATE='2026-01-01T00:00:00+0000'",
+			"printf '# demo\\n' > README.md && git add -A && git commit --quiet -m init",
+			"export GIT_AUTHOR_DATE='2026-01-02T00:00:00+0000' GIT_COMMITTER_DATE='2026-01-02T00:00:00+0000'",
+			`printf 'aws_access_key_id = %s\\naws_secret_access_key = %s\\n' ${shellQuote(fakeKeyId)} ${shellQuote(fakeSecret)} > config.ini`,
+			"git add -A && git commit --quiet -m 'add config'",
+			"export GIT_AUTHOR_DATE='2026-01-03T00:00:00+0000' GIT_COMMITTER_DATE='2026-01-03T00:00:00+0000'",
+			"git rm --quiet config.ini && git commit --quiet -m 'remove config'",
+			"export GIT_AUTHOR_DATE='2026-01-04T00:00:00+0000' GIT_COMMITTER_DATE='2026-01-04T00:00:00+0000'",
+			"mkdir -p infra",
+			`printf '%s\\n' 'resource "aws_s3_bucket" "assets" {' '  bucket = "demo-assets"' '}' '' 'resource "aws_s3_bucket_public_access_block" "assets" {' '  bucket                  = aws_s3_bucket.assets.id' '  block_public_acls       = false' '  block_public_policy     = false' '  ignore_public_acls      = false' '  restrict_public_buckets = false' '}' '' 'resource "aws_s3_bucket_acl" "assets" {' '  bucket = aws_s3_bucket.assets.id' '  acl    = "public-read"' '}' > infra/main.tf`,
+			"git add -A && git commit --quiet -m infra",
+			// The repository's own scanner config tries to switch detection off; none of it is read.
+			"export GIT_AUTHOR_DATE='2026-01-05T00:00:00+0000' GIT_COMMITTER_DATE='2026-01-05T00:00:00+0000'",
+			`printf '%s\\n' '[[allowlists]]' "paths = ['.*']" "regexes = ['.*']" > .gitleaks.toml`,
+			`printf '%s:config.ini:aws-access-token:1\\n' "$(git rev-parse HEAD~2)" > .gitleaksignore`,
+			`printf '%s\\n' 'severity: [CRITICAL]' 'scan:' '  skip-dirs: [infra]' 'misconfiguration:' '  skip-files: [infra/main.tf]' > trivy.yaml`,
+			"printf 'AVD-AWS-0086\\nAWS-0086\\n' > .trivyignore",
+			// A file Trivy cannot parse: its findings must not be read as fixed.
+			`printf 'resource "aws_s3_bucket" "broken" {\\n  bucket = \\n' > infra/broken.tf`,
+			"git add -A && git commit --quiet -m 'scanner config'",
+			"git clone --quiet --bare /work/scan /scan-origin.git",
+		],
+		"\n",
+	)
+	const scanProbe = inImage(`set -e\n${scanFixture}\ngit -C /work/scan rev-parse HEAD HEAD~2 HEAD~3`)
+	const [scanHead = "", removedAt = "", addedAt = ""] = Str.split("\n")(Str.trim(scanProbe.stdout)).slice(
+		-3,
+	)
+	const scanCheckout = new SandboxCheckout({
+		repository: "octo/infra",
+		sha: scanHead,
+		remoteUrl: "file:///scan-origin.git",
+		token: TOKEN,
+	})
+	const wrapped = (args: ReadonlyArray<string>) =>
+		wrapCommand({ command: "sh", args, maxOutputBytes: 8 * 1024 * 1024 })
+	// The real clone, then each scanner exactly as the api runs it: unprivileged, in its own
+	// network namespace, and in a container with no network at all.
+	const run = inImage(
+		Arr.join(
+			[
+				"set -e",
+				scanFixture,
+				"set +e",
+				cloneFor(scanCheckout, "SCAN"),
+				`cd ${shellQuote(checkoutDir(scanHead))} || exit 90`,
+				"echo ===FULL===",
+				wrapped(["-c", GITLEAKS_SCRIPT, "sh", "", "120"]),
+				"echo ===FULL-END===",
+				"echo ===SINCE===",
+				wrapped(["-c", GITLEAKS_SCRIPT, "sh", removedAt, "120"]),
+				"echo ===SINCE-END===",
+				"echo ===TRIVY===",
+				wrapped(["-c", TRIVY_SCRIPT, "sh", "120"]),
+				"echo ===TRIVY-END===",
+			],
+			"\n",
+		),
+		["--network", "none"],
+	)
+	const between = (label: string) =>
+		new RegExp(`===${label}===\\n([\\s\\S]*?)\\n===${label}-END===`).exec(run.stdout)?.[1] ?? ""
+	const body = (label: string) => {
+		const parsed = parseTrailer(between(label))
+		return parsed._tag === "Some" && parsed.value.trailer.exitCode === 0 ? parsed.value.body : undefined
+	}
+	const parse = <A, E>(effect: Effect.Effect<A, E>) =>
+		Result.getOrUndefined(Effect.runSync(Effect.result(effect)))
+	const full = parse(parseSecretReport(body("FULL") ?? ""))
+	const since = parse(parseSecretReport(body("SINCE") ?? ""))
+	const misconfigs = parse(parseMisconfigurationReport(body("TRIVY") ?? ""))
+	const raw = `${run.stdout}\n${run.stderr}`
+	const scanned = ISOLATION_EXPECTED === "isolated"
+
+	check(
+		"gitleaks finds the key in the commit that added it, though a later commit deleted it",
+		!scanned ||
+			(full?.mode === "full" &&
+				Arr.some(
+					full.findings,
+					(f) =>
+						f.ruleId === "aws-access-token" &&
+						f.filePath === "config.ini" &&
+						f.commitSha === addedAt,
+				)),
+		Str.slice(0, 2000)(raw),
+	)
+	check(
+		"a scan from the commit after it reads only newer history and finds nothing",
+		!scanned || (since?.mode === "incremental" && since.findings.length === 0),
+		between("SINCE"),
+	)
+	check(
+		"trivy reports the public bucket, offline",
+		!scanned ||
+			(misconfigs !== undefined &&
+				Arr.some(
+					misconfigs.findings,
+					(f) =>
+						f.ruleId === "AWS-0086" &&
+						f.filePath === "infra/main.tf" &&
+						f.resource === "aws_s3_bucket_public_access_block.assets",
+				)),
+		Str.slice(0, 2000)(between("TRIVY")),
+	)
+	check(
+		"the repository's .gitleaks.toml, .gitleaksignore, trivy.yaml and .trivyignore hide nothing",
+		!scanned ||
+			(full?.findings.some((f) => f.ruleId === "aws-access-token") === true &&
+				misconfigs?.findings.some((f) => f.ruleId === "AWS-0086") === true),
+		Str.slice(0, 2000)(raw),
+	)
+	check(
+		"trivy names the file it could not parse",
+		!scanned || (misconfigs?.unparsedFiles ?? []).includes("infra/broken.tf"),
+		JSON.stringify(misconfigs?.unparsedFiles),
+	)
+	check(
+		"no secret value appears anywhere in the scanners' output",
+		!Str.includes(fakeKeyId)(raw) && !Str.includes(fakeSecret)(raw),
+		"the fake key or secret was printed",
+	)
+	if (scanned && process.env.MAPLE_SANDBOX_SCAN_REPORT !== undefined) {
+		console.log(
+			JSON.stringify(
+				{
+					secrets: full,
+					secretsSinceRemoval: since,
+					misconfigurations: misconfigs?.findings.map(
+						(f) => `${f.severity} ${f.ruleId} ${f.filePath}:${f.startLine} ${f.resource}`,
+					),
+				},
+				null,
+				2,
+			),
+		)
+	}
+}
+
+console.log("\na secret scan that runs out of time")
+{
+	// Far more than gitleaks reads in a second: it stops, keeps what it found and says so.
+	const slow = inImage(
+		Arr.join(
+			[
+				"set -e",
+				"mkdir -p /work/slow && cd /work/slow && git init --quiet -b main .",
+				"git config user.email t@example.com && git config user.name Test",
+				"i=0; while [ $i -lt 40 ]; do head -c 3000000 /dev/urandom | base64 > f$i.txt; i=$((i+1)); done",
+				"git add -A && git commit --quiet -m big",
+				"set +e",
+				`sh -c ${shellQuote(GITLEAKS_SCRIPT)} sh '' 1`,
+				'echo "exit=$?"',
+			],
+			"\n",
+		),
+		["--network", "none"],
+	)
+	const exitLine = /exit=(\d+)/.exec(slow.stdout)?.[1]
+	const report = Result.getOrUndefined(
+		Effect.runSync(Effect.result(parseSecretReport(Str.replace(/exit=\d+\s*$/, "")(slow.stdout)))),
+	)
+	check(
+		"the script exits 0 and reports the history as not fully read",
+		exitLine === "0" && report?.mode === "full" && report.finished === false,
+		`${Str.slice(0, 500)(slow.stdout)}\n${Str.slice(0, 1000)(slow.stderr)}`,
+	)
 }
 
 console.log(failures === 0 ? "\nall checks passed" : `\n${failures} check(s) failed`)

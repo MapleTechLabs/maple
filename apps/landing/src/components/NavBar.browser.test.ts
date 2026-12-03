@@ -1,7 +1,7 @@
 import { MapleBrowser } from "@maple-dev/browser"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import start from "../foldkit-island/client"
-import renderer from "../foldkit-island/server"
+import renderer from "../effect-island/server"
+import { hydrateIsland, serverRendered } from "../effect-island/testing"
 import { NavBar } from "./NavBar"
 import { Array as Arr } from "effect"
 
@@ -13,14 +13,13 @@ vi.hoisted(() => {
 const props = { locale: "en", stars: 1900 }
 const mounted: Array<HTMLElement> = []
 
+/** The server's header, hydrated in place: the live tree is the server's nodes. */
 const mount = async (): Promise<HTMLElement> => {
-	const element = document.body.appendChild(document.createElement("astro-island"))
-	element.innerHTML = (await renderer.renderToStaticMarkup(NavBar, props)).html
+	const element = await serverRendered(NavBar, props)
 	const serverRoot = element.firstElementChild
-	await start(element)(NavBar, props)
+	await hydrateIsland(element, NavBar, props)
 	mounted.push(element)
-	// The live tree replaces the server markup on a later frame; clicks before that go nowhere.
-	await vi.waitFor(() => expect(element.firstElementChild).not.toBe(serverRoot))
+	expect(element.firstElementChild).toBe(serverRoot)
 	return element
 }
 const navCta = () => document.querySelector('a[data-track-location="nav"]')
@@ -50,8 +49,23 @@ afterEach(() => {
 })
 
 describe("NavBar island", () => {
+	it("unmounting tears the live header down", async () => {
+		const element = await mount()
+		const open = element.querySelector('button[aria-label="Open menu"]')
+		element.dispatchEvent(new Event("astro:unmount"))
+		mounted.splice(mounted.indexOf(element), 1)
+		await vi.waitFor(() => expect(open?.isConnected).toBe(false))
+	})
+
 	it("renders signed out on the server: Log in and the sign-up CTA, the localized links", async () => {
-		const html = (await renderer.renderToStaticMarkup(NavBar, { locale: "ja", stars: null })).html
+		const html = (
+			await renderer.renderToStaticMarkup(
+				NavBar,
+				{ locale: "ja", stars: null },
+				{},
+				{ hydrate: "load" },
+			)
+		).html
 		expect(html).toContain('data-track-location="nav_login"')
 		expect(html).toContain('href="https://app.maple.dev/sign-up"')
 		expect(html).not.toContain('href="https://app.maple.dev"')

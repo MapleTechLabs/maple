@@ -7,6 +7,8 @@ import { workerTelemetryConfig } from "@maple/infra/worker-telemetry"
 import { McpOAuthProtocolError } from "@maple/backend/services/auth/McpOAuthService"
 import { TransitionConflictError } from "@maple/backend/platform/transition-row"
 import { PromqlBadQueryError, PromqlExecutionError } from "@maple/backend/services/promql/PromqlQueryService"
+import { DpopProofRejected } from "@maple/backend/services/auth/device/dpop-proof"
+import { DeviceTokenRejected } from "@maple/backend/services/auth/DeviceCredentialsService"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { HttpEffect } from "alchemy/Http"
 import {
@@ -85,14 +87,15 @@ interface RecordedRequest {
 	readonly body: string | null
 }
 
-const stubFetch = (recorded: Array<RecordedRequest>): typeof globalThis.fetch =>
-	(async (input: string | URL | Request, init?: RequestInit) => {
+const stubFetch =
+	(recorded: Array<RecordedRequest>): typeof globalThis.fetch =>
+	async (input: string | URL | Request, init?: RequestInit) => {
 		recorded.push({
 			url: input instanceof Request ? input.url : String(input),
 			body: typeof init?.body === "string" ? init.body : null,
 		})
 		return new Response("{}", { status: 200 })
-	}) as typeof globalThis.fetch
+	}
 
 const exportedSpans = (recorded: ReadonlyArray<RecordedRequest>): Array<ExportedSpan> => {
 	const traceRequests = Arr.filter(recorded, (request) => Str.endsWith("/v1/traces")(request.url))
@@ -186,7 +189,13 @@ const renderedServerErrorApp: Effect.Effect<HttpEffect> = Effect.succeed(
 
 /** A handler whose inner span fails with `error`, which the route answers as a 4xx. */
 const answeredAs4xx = (
-	error: McpOAuthProtocolError | TransitionConflictError | PromqlBadQueryError | PromqlExecutionError,
+	error:
+		| McpOAuthProtocolError
+		| TransitionConflictError
+		| PromqlBadQueryError
+		| PromqlExecutionError
+		| DpopProofRejected
+		| DeviceTokenRejected,
 ): Effect.Effect<HttpEffect> =>
 	Effect.succeed(
 		Effect.fail(error).pipe(
@@ -295,7 +304,10 @@ const event = (
 			| undefined = Cloudflare.Workers.makeRequestHandler(fetch)({
 			kind: "Cloudflare.Workers.WorkerEvent",
 			type: "fetch",
-			input: new Request(`http://api.maple.test${path}`, { method, headers }),
+			input: new Request(`http://api.maple.test${path}`, {
+				method,
+				...(headers === undefined ? undefined : { headers }),
+			}),
 		})
 		assert.isDefined(fetchEvent)
 		const response: Response = yield* fetchEvent.pipe(Effect.provide(services), Scope.provide(request))
@@ -596,6 +608,8 @@ describe("the api Worker through alchemy's bridge", () => {
 				}),
 				new PromqlBadQueryError({ message: "empty query" }),
 				new PromqlExecutionError({ message: "too many series" }),
+				new DpopProofRejected({ reason: "replay", message: "The proof jti was already used." }),
+				new DeviceTokenRejected({ reason: "expired", message: "Device token expired" }),
 			],
 			(error) =>
 				Effect.gen(function* () {

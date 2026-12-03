@@ -12,7 +12,6 @@ import { Array as Arr, Clock, Context, Effect, Layer, Option, Schema } from "eff
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
 import { Env } from "@maple/backend/platform/Env"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import {
 	GooglePushTokens,
 	gcpPushServiceAccount,
@@ -62,7 +61,6 @@ export class GcpSecurityEventsService extends Context.Service<
 		const env = yield* Env
 		const tokens = yield* GooglePushTokens
 		const store = yield* CloudSecurityStore
-		const featureFlags = yield* OrganizationFeatureFlagsService
 
 		const accept = Effect.fn("GcpSecurityEventsService.accept")(function* (
 			rawConnectorId: string,
@@ -107,7 +105,6 @@ export class GcpSecurityEventsService extends Context.Service<
 			}
 			// Answered 2xx so Pub/Sub stops redelivering what Maple will not keep.
 			if (!row.securityEnabled) return ignored("security_off")
-			if (!(yield* featureFlags.flags(row.orgId)).cloudSecurity) return ignored("rollout")
 			const json = decodeJson(body)
 			if (Option.isNone(json))
 				return yield* new GcpSecurityEventRejected({
@@ -163,10 +160,6 @@ export class GcpSecurityEventsService extends Context.Service<
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
-		Layer.provide([
-			CloudSecurityStore.layer,
-			GooglePushTokens.layer,
-			OrganizationFeatureFlagsService.layer,
-		]),
+		Layer.provide([CloudSecurityStore.layer, GooglePushTokens.layer]),
 	)
 }
