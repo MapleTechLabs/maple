@@ -4,9 +4,15 @@
 import { AgentPolicyError, ContextBudgetError, ModelProtocolError } from "@yielded/agent/agent-error"
 import { prReviewFailureReason } from "@maple/domain/http"
 import { Cause } from "effect"
-import { AiError, AuthenticationError, QuotaExhaustedError, RateLimitError } from "effect/ai/AiError"
+import {
+	AiError,
+	AuthenticationError,
+	InvalidRequestError,
+	QuotaExhaustedError,
+	RateLimitError,
+} from "effect/ai/AiError"
 import { assert, describe, it } from "vitest"
-import { reviewFailureError, reviewFailureReason } from "./failure"
+import { providerErrorBody, reviewFailureError, reviewFailureReason } from "./failure"
 
 const MAPLE_KEY = { ownKey: false }
 const ORG_KEY = { ownKey: true }
@@ -99,5 +105,17 @@ describe("reviewFailureReason over a provider failure", () => {
 describe("reviewFailureError", () => {
 	it("reads back as its reason", () => {
 		assert.equal(prReviewFailureReason(reviewFailureError("time_limit")), "time_limit")
+	})
+})
+
+describe("providerErrorBody", () => {
+	it("hands back the provider's body for a refused request, and nothing for other failures", () => {
+		const body = '{"error":{"message":"Provider returned error","metadata":{"raw":"bad item"}}}'
+		const refused = provider(
+			new InvalidRequestError({ description: "Provider returned error", http: { body } }),
+		)
+		assert.equal(providerErrorBody(refused), body)
+		assert.isUndefined(providerErrorBody(policy("duration")))
+		assert.isUndefined(providerErrorBody(noCredits))
 	})
 })

@@ -7,6 +7,7 @@ import {
 	HashMap,
 	Option,
 	Ref,
+	Result,
 	Schedule,
 	Schema,
 	Array as Arr,
@@ -712,7 +713,10 @@ WHERE name = 'enable_full_text_index'`,
 					yield* Effect.annotateCurrentSpan("db.total_duration_ms", totalElapsedMs)
 					yield* Effect.annotateCurrentSpan("db.retry.attempts", attempts)
 					yield* Effect.annotateCurrentSpan(warehouseFailureAttributes(error))
-					yield* Effect.logError("WarehouseQueryService.executeSql failed", {
+					const log = Schema.is(WarehouseResponseLimitError)(error)
+						? Effect.logWarning
+						: Effect.logError
+					yield* log("WarehouseQueryService.executeSql failed", {
 						pipe,
 						context: options?.context,
 						orgId: tenant.orgId,
@@ -729,7 +733,14 @@ WHERE name = 'enable_full_text_index'`,
 					})
 				}),
 			),
+			// A bounded read's caller set the budget and handles going over it (pages
+			// smaller, or reports too large), so the span ends Ok and `executeSqlOnce` fails.
+			Effect.catchTag("@maple/query-engine/execution/WarehouseResponseLimitError", Effect.succeed),
 		)
+		if (Schema.is(WarehouseResponseLimitError)(result)) {
+			yield* Effect.annotateCurrentSpan("maple.warehouse.response_limit", result.kind)
+			return Result.fail(result)
+		}
 
 		yield* Effect.annotateCurrentSpan("result.rowCount", result.data.length)
 		yield* Effect.annotateCurrentSpan("db.response.returned_rows", result.data.length)
@@ -738,7 +749,7 @@ WHERE name = 'enable_full_text_index'`,
 		yield* Effect.annotateCurrentSpan("db.total_duration_ms", completedAtMs - startedAtMs)
 		const attempts = yield* Ref.get(retryAttempts)
 		yield* Effect.annotateCurrentSpan("db.retry.attempts", attempts)
-		return result.data
+		return Result.succeed(result.data)
 	})
 
 	function executeSqlOnce(
@@ -781,7 +792,9 @@ WHERE name = 'enable_full_text_index'`,
 		execution: SqlExecution,
 		responseLimits?: WarehouseResponseLimits,
 	): Effect.Effect<ReadonlyArray<Record<string, unknown>>, BoundedTrustedSqlError | RawSqlError> {
-		return executeSqlOnceEffect(tenant, sql, pipe, options, execution, responseLimits)
+		return executeSqlOnceEffect(tenant, sql, pipe, options, execution, responseLimits).pipe(
+			Effect.flatMap(Effect.fromResult),
+		)
 	}
 
 	/**

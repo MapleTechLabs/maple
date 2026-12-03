@@ -153,18 +153,30 @@ export interface VcsSourceServiceApi {
 const asPersistence = <A, E extends { readonly message: string }>(effect: Effect.Effect<A, E>) =>
 	effect.pipe(Effect.mapError((error) => new IntegrationsPersistenceError({ message: error.message })))
 
+const toUpstream = (error: { readonly message: string; readonly status?: number }) =>
+	new IntegrationsUpstreamError({
+		message: error.message,
+		...(!(error.status === undefined) ? { status: error.status } : undefined),
+	})
+
 const asUpstream = <A, E extends { readonly message: string; readonly status?: number }>(
 	effect: Effect.Effect<A, E>,
-) =>
-	effect.pipe(
-		Effect.mapError(
-			(error) =>
-				new IntegrationsUpstreamError({
-					message: error.message,
-					...(!(error.status === undefined) ? { status: error.status } : undefined),
-				}),
-		),
-	)
+) => effect.pipe(Effect.mapError(toUpstream))
+
+/**
+ * A clone credential refused because the installation cannot see the repository: GitHub answers
+ * 422 for a repository dropped from the installation's selection, 404/410 once it is gone.
+ */
+const isRepositoryOutOfReach = (error: { readonly _tag: string; readonly status?: number }) =>
+	error._tag === "@maple/http/errors/VcsRepoUnavailableError" ||
+	error._tag === "@maple/http/errors/VcsInstallationGoneError" ||
+	error.status === 422
+
+const repositoryOutOfReach = (repository: VcsRepositoryRef) =>
+	new VcsSourceRepositoryNotFoundError({
+		repository: `${repository.owner}/${repository.name}`,
+		message: `The code host app installed for this organization can no longer read '${repository.owner}/${repository.name}'. Grant the installation access to it again, or pick another repository from list_source_repositories.`,
+	})
 
 export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourceServiceApi>()(
 	"@maple/backend/services/vcs/VcsSourceService",
@@ -212,7 +224,15 @@ export class VcsSourceService extends Context.Service<VcsSourceService, VcsSourc
 				}) =>
 					asUpstream(providers.resolve(key.provider)).pipe(
 						Effect.flatMap((provider) =>
-							asUpstream(provider.fetchCloneCredentials(key.installation, key.repository)),
+							provider
+								.fetchCloneCredentials(key.installation, key.repository)
+								.pipe(
+									Effect.mapError((error) =>
+										isRepositoryOutOfReach(error)
+											? repositoryOutOfReach(key.repository)
+											: toUpstream(error),
+									),
+								),
 						),
 					),
 				{

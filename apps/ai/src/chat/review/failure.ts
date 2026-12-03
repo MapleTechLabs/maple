@@ -97,3 +97,19 @@ export const reviewFailureReason = (
  */
 export const reviewFailureError = (reason: PrReviewFailureReason): string =>
 	`${reason}: ${PR_REVIEW_FAILURE_COPY[reason]}`
+
+/** Longest provider error body a log line keeps. */
+const MAX_PROVIDER_BODY_CHARS = 1000
+
+/**
+ * The provider's own error body for a refused request, for the log line only: the description
+ * reads "Provider returned error", and the upstream's reason lives in the body's metadata.
+ */
+export const providerErrorBody = (cause: Cause.Cause<unknown>): string | undefined => {
+	const bodies = Arr.flatMap(cause.reasons, (reason) =>
+		Cause.isFailReason(reason) && isAiError(reason.error) && "http" in reason.error.reason
+			? Arr.fromNullishOr(reason.error.reason.http?.body)
+			: [],
+	)
+	return Option.getOrUndefined(Option.map(Arr.head(bodies), Str.slice(0, MAX_PROVIDER_BODY_CHARS)))
+}
