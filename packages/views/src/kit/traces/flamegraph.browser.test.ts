@@ -105,6 +105,8 @@ describe("flamegraph in the browser", () => {
 		await vi.waitFor(() =>
 			expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain("+30.0ms"),
 		)
+		// A real move: out of b onto a, then over a; the tooltip stays open and moves at once.
+		bar("b")?.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: bar("a") }))
 		bar("a")?.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, relatedTarget: bar("b") }))
 		await vi.waitFor(() =>
 			expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain("span a"),
@@ -112,6 +114,16 @@ describe("flamegraph in the browser", () => {
 		bar("a")?.dispatchEvent(
 			new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }),
 		)
+		await vi.waitFor(() => expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull())
+	})
+
+	test("keyboard focus on a bar opens its tooltip; leaving the bars closes it", async () => {
+		await start()
+		bar("b")?.focus({ focusVisible: true })
+		await vi.waitFor(() =>
+			expect(document.querySelector('[data-slot="tooltip-popup"]')?.textContent).toContain("+30.0ms"),
+		)
+		bar("b")?.blur()
 		await vi.waitFor(() => expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull())
 	})
 })

@@ -427,16 +427,15 @@ const Body = (
 		)
 }
 
-const spansByTrigger = new WeakMap<FlamegraphLayout, Map<string, SpanNode>>()
+const spansById = new WeakMap<FlamegraphLayout, Map<string, SpanNode>>()
 
-/** The span a bar's trigger id names, among the bars laid out now. */
+/** The span a bar's trigger id names, among the bars laid out now; any flamegraph's id reads it. */
 const spanOfTrigger = (flamegraphId: string, layout: FlamegraphLayout, id: string): SpanNode | undefined => {
-	const cached = spansByTrigger.get(layout)
-	const bySpanId =
-		cached ??
-		new Map(Arr.map(layout.bars, (bar) => [barTriggerId(flamegraphId, bar.span.spanId), bar.span]))
-	if (cached === undefined) spansByTrigger.set(layout, bySpanId)
-	return bySpanId.get(id)
+	const cached = spansById.get(layout)
+	const bySpanId = cached ?? new Map(Arr.map(layout.bars, (bar) => [bar.span.spanId, bar.span]))
+	if (cached === undefined) spansById.set(layout, bySpanId)
+	const prefix = barTriggerId(flamegraphId, "")
+	return id.startsWith(prefix) ? bySpanId.get(id.slice(prefix.length)) : undefined
 }
 
 /** Header, minimap while zoomed, the bars with their tooltip, the legend. */

@@ -193,8 +193,13 @@ export const MountTooltipTargets = Mount.makeStream(
 							if (target !== null)
 								offer(TooltipMessage.EnteredTrigger({ triggerId: target.id }))
 						},
+						// Onto another target the tooltip stays open, and its `pointerover` re-anchors it.
 						pointerout: (event: Event) => {
-							if (event instanceof PointerEvent && crossed(event, event.relatedTarget) !== null)
+							if (
+								event instanceof PointerEvent &&
+								crossed(event, event.relatedTarget) !== null &&
+								targetOf(event.relatedTarget) === null
+							)
 								offer(TooltipMessage.LeftTrigger())
 						},
 						pointerdown: (event: Event) => {
