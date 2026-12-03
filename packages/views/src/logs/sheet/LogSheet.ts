@@ -17,7 +17,7 @@ import type { TraceSpans } from "../log-source"
 import { AttributeSource } from "../../kit/attributes/AttributesPanelMessage"
 import { AttributesPanel } from "../../kit/attributes/AttributesPanel"
 import { CopyStatus } from "../../kit/CopyButton"
-import { afterCopyStatusHold } from "../../ui/copy-button"
+import { afterCopyStatusHold } from "../../ui/copy-button.helpers"
 import { Dialog } from "../../kit/Dialog"
 import { DialogPortal, DialogTitle } from "../../kit/DialogView"
 import { Icon } from "../../kit/Icon"
@@ -27,9 +27,9 @@ import { VStack } from "../../kit/Stack"
 import { TabsView } from "../../kit/Tabs"
 import { focusToggleGroupItem } from "../../kit/ToggleGroup"
 import { Tooltip, TooltipPortal } from "../../kit/Tooltip"
-import type { IconName } from "../../ui/icon"
+import type { IconName } from "../../ui/icon.helpers"
 import { LogRecord } from "../../ui/logs/log-row-view"
-import { vstackClass } from "../../ui/stack"
+import { vstackClass } from "../../ui/stack.helpers"
 import { TAB_LABELS, tabValues } from "../log-sheet/derive"
 import { contextInput, contextKey, instanceAttribute, traceLogsInput } from "../log-sheet/panels"
 import { ListLogs, ReadTraceSpans } from "../queries"
@@ -72,6 +72,8 @@ export const LogSheetProps = Schema.Struct({
 	/** The app's path for one log's page, before its key; null: no full-page link or permalink. */
 	logPagePath: Schema.NullOr(Schema.String),
 	traceHref: TraceHrefSchema,
+	/** The tab the first session opens on, read once at mount (a lab state). */
+	initialTab: Schema.optional(Schema.String),
 })
 export type LogSheetProps = typeof LogSheetProps.Type
 
@@ -491,7 +493,10 @@ export const initialSheetModel: LogSheetModel = {
 }
 
 export const LogSheet = LogSheetDef.make({
-	init: () => initialSheetModel,
+	init: ($) =>
+		$.props.initialTab === undefined
+			? initialSheetModel
+			: { ...initialSheetModel, tab: $.props.initialTab, tabSession: $.props.session },
 	update: {
 		RequestedCloseSheet: ($) => $.emit(LogSheetEvents.RequestedClose()),
 		SelectedTab: ($, { value }) => $.evolve({ tab: value, tabSession: $.props.session }),

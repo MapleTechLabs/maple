@@ -1,5 +1,5 @@
 import { Option, Record as Rec, Result, Schema, String as Str } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { orgOfKey, type RequestKey } from "./request-key"
 
 /**

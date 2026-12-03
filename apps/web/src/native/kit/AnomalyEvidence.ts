@@ -24,7 +24,7 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { anomalyTimeseriesFromV2 } from "../../data/anomaly-incidents"
@@ -32,10 +32,18 @@ import { AppRoute, hrefOf } from "../../route/index"
 import { RelativeTime } from "./RelativeTime"
 import { SeriesLegend } from "./SeriesLegend"
 
-// The anomaly detector's evidence (Effect UI), as `page/kit/anomaly-evidence`: the observed value
+// The anomaly detector's evidence (Effect UI): the observed value
 // against its baseline, the signal chart with its baseline and threshold, and the grouped fingerprints.
 
-export { ANOMALY_CHART_TOKENS } from "../../page/kit/anomaly-evidence"
+/** The tokens the anomaly signal chart resolves to. */
+export const ANOMALY_CHART_TOKENS: ReadonlyArray<string> = [
+	"--destructive",
+	"--severity-error",
+	"--severity-warn",
+	"--muted-foreground",
+	"--border",
+	"--background",
+]
 
 const SEVERITY_STROKE = { critical: "--severity-error", warning: "--severity-warn" } as const
 

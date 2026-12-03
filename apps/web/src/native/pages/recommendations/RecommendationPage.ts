@@ -11,11 +11,12 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { BreadcrumbEntry } from "../../../shell"
-import { appRequestsLayer, ShowToast } from "../../app-requests"
-import { reportBreadcrumbs } from "../../chrome"
+import type { BreadcrumbEntry } from "../../breadcrumb"
+import { appRequestsLayer, CloseRailSheet, ShowToast } from "../../app-requests"
+import { reportBreadcrumbs, reportRails } from "../../chrome"
+import { CONTEXT_RAIL, NO_RAILS } from "../../outbox"
 import { nativePageProps } from "../../context"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import { DetailTitleSkeleton } from "../../kit/DetailHeader"
 import { ResourceNotFound } from "../../kit/ResourceNotFound"
 import { ListRecommendations, RecommendationsTag } from "../../queries/recommendations"
@@ -143,8 +144,15 @@ export const RecommendationPageNoDeps = RecommendationDef.make({
 			$.evolve({ busy: null }).run(failedWrite("Couldn't reopen recommendation")(failure)),
 		CopiedMapping: ($) => $.run(toast("success", "Mapping copied")),
 		FailedCopyMapping: ($) => $.run(toast("error", "Couldn't copy mapping")),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
-	subscriptions: ($) => [reportBreadcrumbs(breadcrumbsOf($.queries.list, $.props.recommendationKey))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(breadcrumbsOf($.queries.list, $.props.recommendationKey)),
+		// The context rail is drawn once the recommendation is found.
+		reportRails(
+			Option.isSome(selectedOf($.queries.list, $.props.recommendationKey)) ? CONTEXT_RAIL : NO_RAILS,
+		),
+	],
 	view: (h, model) => {
 		const failed = (failure: LoadFailure) =>
 			DashboardPage(h, column, [
@@ -189,6 +197,7 @@ export const RecommendationPageNoDeps = RecommendationDef.make({
 									timeZone: h.props.context.timeZone,
 								}),
 								rightPanelWidth: "w-80",
+								rails: railSheetsOf(h.props, RecommendationMessage.ClosedRailSheet()),
 							},
 							Body(h, issue),
 						),

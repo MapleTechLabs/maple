@@ -1,14 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * The two channels between a native page and the Foldkit root it is mounted in. The `Outbox`
- * carries what the page reports (its requests, the `PageOutMessage`s a Foldkit page returns, and
- * its chrome); the `Inbox` carries what the root tells the page (a held navigation, a toast's
- * button, a revive). Island phase only: after the root swap the root's providers take both.
+ * The two channels between a page and the root. The `Outbox` carries what the page reports (its
+ * requests, its `PageRequest`s and its chrome); the `Inbox` carries what the root tells the page
+ * (a held navigation, a toast's button, a revive).
  */
 import { PullSourcePlatform } from "@maple/primitives"
 import { Context, Effect, Layer, PubSub, Schema, Stream } from "effect"
-import { NavigationToast, PageOutMessage } from "../page/contract"
+import { NavigationToast, PageRequest } from "./page-context"
 
 export const Breadcrumb = Schema.Struct({
 	label: Schema.String,
@@ -21,6 +20,20 @@ export const SourceRef = Schema.Union([
 	Schema.TaggedStruct("Platform", { platform: PullSourcePlatform }),
 	Schema.TaggedStruct("Id", { sourceId: Schema.String }),
 ])
+
+/** A page's rails: the filter rail (its sheet's label, `null` for "Filters"), and the context rail. */
+export const PageRails = Schema.Struct({
+	filters: Schema.NullOr(Schema.Struct({ label: Schema.NullOr(Schema.String) })),
+	right: Schema.Boolean,
+})
+export type PageRails = typeof PageRails.Type
+
+/** No rails: what a page reports until it reports its own. */
+export const NO_RAILS: PageRails = { filters: null, right: false }
+/** A filter rail with the default "Filters" sheet. */
+export const FILTER_RAIL: PageRails = { filters: { label: null }, right: false }
+/** A context rail (`DashboardPage`'s `rightPanel`). */
+export const CONTEXT_RAIL: PageRails = { filters: null, right: true }
 
 /** A toast's own button: the root sends `actionId` back to the page open when it is clicked. */
 export const ToastAction = Schema.Struct({ label: Schema.String, actionId: Schema.String })
@@ -35,8 +48,8 @@ export type NativeToast = typeof NativeToast.Type
 
 /** What a page reports to the root. */
 export const IslandReport = Schema.Union([
-	/** A request the root answers as it answers a Foldkit page's `PageOutMessage`. */
-	Schema.TaggedStruct("Request", { out: PageOutMessage }),
+	/** A `PageRequest` for the root to answer. */
+	Schema.TaggedStruct("Request", { out: PageRequest }),
 	Schema.TaggedStruct("Toast", { toast: NativeToast }),
 	/** A navigation the page already confirmed: the root lets it past the page's guard. */
 	Schema.TaggedStruct("Leave", { url: Schema.String, isReplace: Schema.Boolean }),
@@ -46,6 +59,8 @@ export const IslandReport = Schema.Union([
 	Schema.TaggedStruct("Source", { source: Schema.NullOr(SourceRef) }),
 	/** The top bar actions' props as JSON, encoded by the page's `topbar.propsSchema`. */
 	Schema.TaggedStruct("Topbar", { json: Schema.String }),
+	/** The rails the page draws, which the shell turns into sheet triggers below `lg`. */
+	Schema.TaggedStruct("Rails", { rails: PageRails }),
 ])
 export type IslandReport = typeof IslandReport.Type
 

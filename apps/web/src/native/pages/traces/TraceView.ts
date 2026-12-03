@@ -1,0 +1,782 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/**
+ * One trace: the anatomy strip, the error callout, product events, the Waterfall / Timeline / Flow
+ * tabs and the selected span's panel. The route page frames it as `/traces/$traceId`; the list's
+ * peek sheet frames it with its own header. The owner keeps the selection and the view in its
+ * URL: the trace asks for changes (`SelectedSpan`, `ChangedView`) and follows `spanId` and `view`.
+ */
+import { Command, Mount, UiSchema, View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { writeClipboard } from "@maple/ui/lib/clipboard"
+import { countLabel } from "@maple/ui/lib/format"
+import { shortId } from "@maple/ui/lib/ids"
+import { refreshingClass } from "@maple/ui/lib/refreshing"
+import { cn } from "@maple/ui/lib/utils"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { Dialog } from "@maple/views/kit/Dialog"
+import { DialogDescription, DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
+import { ErrorState } from "@maple/views/kit/ErrorState"
+import { TraceFlow, TraceFlowEvents } from "@maple/views/kit/flow/TraceFlow"
+import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
+import { Icon, type IconName } from "@maple/views/kit/Icon"
+import { PageTitle } from "@maple/views/kit/PageLayout"
+import {
+	init as initSplit,
+	Message as SplitMessage,
+	Model as SplitModel,
+	Resizable,
+	update as updateSplit,
+} from "@maple/views/kit/Resizable"
+import { Skeleton, SkeletonList, SkeletonMeter } from "@maple/views/kit/Skeleton"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { TabsView } from "@maple/views/kit/Tabs"
+import { TraceIdBadge } from "@maple/views/kit/TraceBadges"
+import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
+import { Timeline, TimelineEvents } from "@maple/views/kit/traces/Timeline"
+import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
+import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
+import type { SpanEvents, SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
+import { vstackClass } from "@maple/views/ui/stack.helpers"
+import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
+import { Subscription } from "@effect/ui"
+import { docsUrl } from "../../model/kit/docs"
+import { getActiveInfraCorrelations } from "../../model/kit/infra-correlation/correlations"
+import { Navigate, ShowToast } from "../../app-requests"
+import { DashboardPage } from "../../kit/DashboardPage"
+import { InfraCorrelationPanelNoDeps } from "../../kit/InfraCorrelationPanel"
+import { SheetDetailHeader } from "../../kit/SheetDetailHeader"
+import {
+	ReadSpanHierarchy,
+	ReadTraceClock,
+	ReadTraceLogsCount,
+	ReadTraceProductEvents,
+	ReadTraceReplay,
+	ReadTraceSpanEvents,
+	RefreshTraces,
+	type CorrelationArgs,
+	type ProductEvent,
+} from "../../queries/traces"
+import { copiedToast } from "../logs/toasts"
+import {
+	AnatomyStrip,
+	DetailLoading,
+	ErrorCallout,
+	type LoadedTrace,
+	LogsLink,
+	ProductEvents,
+	ReplayLink,
+	selectTrace,
+	TitleContent,
+	TraceNotFound,
+	traceErrors,
+} from "./trace-parts"
+import {
+	attributeFilterUrl,
+	backToTracesHref,
+	decodeTraceId,
+	snappedCorrelationWindow,
+	TraceView as TraceViewName,
+} from "./trace-route"
+
+export const TraceViewProps = Schema.Struct({
+	traceId: Schema.String,
+	/** The trace's time, which keys the hierarchy read. */
+	t: Schema.optional(Schema.String),
+	spanId: Schema.optional(Schema.String),
+	view: TraceViewName,
+	/** Inside the list's peek sheet: no span or product events are read, and the sheet frames it. */
+	isPeek: Schema.Boolean,
+	/** The peek sheet's dialog id, which names its title and description. */
+	dialogId: Schema.String,
+	/** The list filters riding on the URL, for the way back to `/traces`. */
+	listQuery: Schema.String,
+	orgId: Schema.String,
+	timeZone: Schema.String,
+	isMobile: Schema.Boolean,
+})
+export type TraceViewProps = typeof TraceViewProps.Type
+
+export const TraceViewModel = Schema.Struct({
+	/** The timeline's colour-by: it outlives the timeline when the tab changes. */
+	colorBy: Schema.String,
+	/** The trace pane and, with a span selected, the span panel beside it. */
+	split: SplitModel,
+	/** The split group's content width, which its pixel-sized panels are laid out against. */
+	splitWidth: Schema.NullOr(Schema.Number),
+})
+export type TraceViewModel = typeof TraceViewModel.Type
+
+const AttributeScope = Schema.Literals(["span", "resource"])
+
+export const TraceViewMessage = UiSchema.TaggedEnum({
+	ClickedRetry: {},
+	ClickedCopyTraceId: {},
+	CompletedCopyTraceId: { isOk: Schema.Boolean },
+	SelectedTab: { value: Schema.String },
+	ChangedSplit: { message: SplitMessage },
+	MeasuredSplitWidth: { width: Schema.Number },
+	/** A span picked anywhere on the page; `null` closes the panel. */
+	PickedSpan: { spanId: Schema.NullOr(Schema.String) },
+	ChangedColorBy: { colorBy: Schema.String },
+	RequestedAttributeFilter: {
+		scope: AttributeScope,
+		key: Schema.String,
+		value: Schema.String,
+		isExclude: Schema.Boolean,
+	},
+})
+export type TraceViewMessage = typeof TraceViewMessage.Type
+
+export const TraceViewEvents = UiSchema.TaggedEnum({
+	/** The owner writes the selection (`null`: none) to its URL. */
+	SelectedSpan: { spanId: Schema.NullOr(Schema.String) },
+	ChangedView: { view: TraceViewName },
+})
+export type TraceViewEvents = typeof TraceViewEvents.Type
+
+const CopyTraceId = Command.make("CopyTraceId", { args: { traceId: Schema.String } }, ({ traceId }) =>
+	Effect.map(writeClipboard(traceId), (isOk) => TraceViewMessage.CompletedCopyTraceId({ isOk })),
+)
+
+/** Escape anywhere but a field closes the span panel; an open dialog or sheet keeps its own Escape. */
+const escapes: Stream.Stream<TraceViewMessage> = Stream.callback<TraceViewMessage>((queue) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const onKeyDown = (event: KeyboardEvent) => {
+				if (event.key !== "Escape" || isEditableTarget(event.target) || isDialogOpen()) return
+				Queue.offerUnsafe(queue, TraceViewMessage.PickedSpan({ spanId: null }))
+			}
+			document.addEventListener("keydown", onKeyDown)
+			return onKeyDown
+		}),
+		(onKeyDown) => Effect.sync(() => document.removeEventListener("keydown", onKeyDown)),
+	),
+)
+
+// The trace / span-panel split. Its sizes are the bare numbers react-resizable-panels 4 read as
+// pixels: `defaultSize` 60 and 40. Its layout is those pixels as percents of the group's width,
+// scaled to sum to 100, each rounded to 3 decimals.
+const round3 = (value: number): number => Number.parseFloat(value.toFixed(3))
+const DEFAULT_PX = [60, 40] as const
+const HANDLE_PX = 1
+
+/** The group's layout for one or two panels, given the group's content width. */
+export const splitLayout = (panelCount: number, groupWidth: number | null): ReadonlyArray<number> => {
+	if (panelCount < 2) return [100]
+	if (groupWidth === null) return [60, 40]
+	const available = groupWidth - HANDLE_PX
+	const defaults = Arr.map(DEFAULT_PX, (px) => round3((px / available) * 100))
+	const sum = Arr.reduce(defaults, 0, (total, size) => total + size)
+	return Arr.map(defaults, (size) => round3((100 / sum) * size))
+}
+
+/** Reports the split group's content width whenever it changes. */
+const MeasureSplit = Mount.makeStream("MeasureTraceSplit", {}, (element: HTMLElement) =>
+	Stream.callback<number>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const state = { width: -1 }
+				const report = () => {
+					const group = element.querySelector<HTMLElement>("[data-slot='resizable-panel-group']")
+					const width = group?.clientWidth ?? -1
+					if (width <= 0 || width === state.width) return
+					state.width = width
+					Queue.offerUnsafe(queue, width)
+				}
+				const observer = new ResizeObserver(report)
+				observer.observe(element)
+				report()
+				return observer
+			}),
+			(observer) => Effect.sync(() => observer.disconnect()),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	),
+)
+
+type Read<A> = AsyncResult.AsyncResult<A, LoadFailure>
+type HierarchyResult = Read<TraceData>
+
+/** What the trace reads, by query name. */
+export type TraceViewQueries = Readonly<{
+	clock: AsyncResult.AsyncResult<number>
+	hierarchy: HierarchyResult
+	spanEvents: Read<SpanEvents>
+	logsCount: Read<number>
+	productEvents: Read<ReadonlyArray<ProductEvent>>
+	replay: Read<string | null>
+}>
+type Queries = TraceViewQueries
+
+const TraceViewDef = Html.component({
+	name: "TraceView",
+	props: TraceViewProps,
+	model: TraceViewModel,
+	message: TraceViewMessage,
+	events: TraceViewEvents,
+	queries: {
+		clock: { query: ReadTraceClock, args: ({ props }) => ({ traceId: props.traceId }) },
+		hierarchy: {
+			query: ReadSpanHierarchy,
+			args: ({ props }) =>
+				Option.getOrUndefined(
+					Option.map(decodeTraceId(props.traceId), (traceId) => ({
+						orgId: props.orgId,
+						traceId,
+						timestamp: props.t,
+					})),
+				),
+		},
+		spanEvents: {
+			query: ReadTraceSpanEvents,
+			args: ({ props, queries }) =>
+				Option.getOrUndefined(
+					Option.flatMap(loadedOf(queries.hierarchy), (trace) =>
+						props.isPeek || trace.rootSpan === undefined
+							? Option.none()
+							: Option.some({
+									orgId: props.orgId,
+									traceId: trace.data.traceId,
+									traceStartTime: trace.traceStartTime,
+									totalDurationMs: trace.data.totalDurationMs,
+								}),
+					),
+				),
+		},
+		logsCount: {
+			query: ReadTraceLogsCount,
+			args: ({ props, queries }) => correlationArgs(props, queries.hierarchy),
+		},
+		productEvents: {
+			query: ReadTraceProductEvents,
+			args: ({ props, queries }) =>
+				props.isPeek ? undefined : correlationArgs(props, queries.hierarchy),
+		},
+		replay: {
+			query: ReadTraceReplay,
+			args: ({ props }) =>
+				Option.getOrUndefined(
+					Option.map(decodeTraceId(props.traceId), (traceId) => ({ orgId: props.orgId, traceId })),
+				),
+		},
+	},
+})
+
+type H = Html.H<TraceViewMessage>
+
+function loadedOf(hierarchy: HierarchyResult): Option.Option<LoadedTrace> {
+	return AsyncResult.isSuccess(hierarchy) ? selectTrace(hierarchy.value) : Option.none()
+}
+
+function correlationArgs(props: TraceViewProps, hierarchy: HierarchyResult): CorrelationArgs | undefined {
+	return Option.getOrUndefined(
+		Option.flatMap(loadedOf(hierarchy), (trace) =>
+			trace.rootSpan === undefined
+				? Option.none()
+				: Option.map(
+						snappedCorrelationWindow(trace.traceStartTime, trace.data.totalDurationMs),
+						({ startTime, endTime }) => ({
+							orgId: props.orgId,
+							traceId: trace.data.traceId,
+							startTime,
+							endTime,
+						}),
+					),
+		),
+	)
+}
+
+const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
+	AsyncResult.isSuccess(result) ? result.value : null
+
+const selectedSpanOf = (props: TraceViewProps, trace: LoadedTrace): SpanNodeData | undefined =>
+	props.spanId === undefined || props.spanId === ""
+		? undefined
+		: findSpanById(trace.data.rootSpans, props.spanId)
+
+const TAB_VALUES: ReadonlyArray<string> = ["waterfall", "timeline", "flow"]
+
+const TAB_ICON = new Map<string, IconName>([
+	["waterfall", "MenuIcon"],
+	["timeline", "FireIcon"],
+	["flow", "NetworkNodesIcon"],
+])
+
+const picked = (spanId: string | null) => TraceViewMessage.PickedSpan({ spanId })
+
+const TabPanel = (
+	h: H,
+	model: TraceViewModel,
+	props: TraceViewProps,
+	queries: Queries,
+	trace: LoadedTrace,
+	value: string,
+) => {
+	if (value !== props.view) return undefined
+	const selectedSpanId = selectedSpanOf(props, trace)?.spanId ?? null
+	if (value === "timeline")
+		return [
+			Timeline(h, {
+				key: "trace-timeline",
+				props: {
+					trace: trace.data,
+					traceStartTime: trace.traceStartTime,
+					selectedSpanId,
+					colorBy: model.colorBy,
+					spanEvents: valueOf(queries.spanEvents),
+					idPrefix: "trace-timeline",
+				},
+				onEmit: (event) =>
+					TimelineEvents.match(event, {
+						SelectedSpan: ({ spanId }) => picked(spanId),
+						ChangedColorBy: ({ colorBy }) => TraceViewMessage.ChangedColorBy({ colorBy }),
+					}),
+			}),
+		]
+	if (value === "waterfall")
+		return [
+			Waterfall(h, {
+				key: "trace-waterfall",
+				props: {
+					rootSpans: trace.data.rootSpans,
+					totalDurationMs: trace.data.totalDurationMs,
+					traceStartTime: trace.traceStartTime,
+					selectedSpanId,
+				},
+				onEmit: (event) =>
+					WaterfallEvents.match(event, { SelectedSpan: ({ spanId }) => picked(spanId) }),
+			}),
+		]
+	return [
+		TraceFlow(h, {
+			key: "trace-flow",
+			props: {
+				rootSpans: trace.data.rootSpans,
+				totalDurationMs: trace.data.totalDurationMs,
+				services: [...new Set(Arr.map(trace.data.spans, (span) => span.serviceName))],
+				selectedSpanId,
+			},
+			onEmit: (event) => TraceFlowEvents.match(event, { SelectedSpan: ({ spanId }) => picked(spanId) }),
+		}),
+	]
+}
+
+const TraceViewTabs = (
+	h: H,
+	model: TraceViewModel,
+	props: TraceViewProps,
+	queries: Queries,
+	trace: LoadedTrace,
+) =>
+	TabsView(h, {
+		key: "trace-view-tabs",
+		idBase: 23,
+		values: TAB_VALUES,
+		selected: props.view,
+		variant: "underline",
+		labels: ["Waterfall", "Timeline", "Flow"],
+		className: vstackClass({ className: "h-full" }),
+		// A phone scrolls the tabs sideways rather than cut the last one off.
+		listClassName: "min-w-0 max-w-full shrink-0 overflow-x-auto [scrollbar-width:none]",
+		panelClassName: "flex-1 min-h-0",
+		tabContent: (value, label) => [Icon(h, TAB_ICON.get(value) ?? "MenuIcon", { size: 14 }), label],
+		panel: (value) => TabPanel(h, model, props, queries, trace, value),
+		onSelect: (value) => TraceViewMessage.SelectedTab({ value }),
+	})
+
+/** The selected span's panel, keyed by span: another span mounts a fresh panel. */
+const SpanPanelOf = (h: H, props: TraceViewProps, trace: LoadedTrace, span: SpanNodeData) => {
+	const hasInfra = getActiveInfraCorrelations({ ...span.resourceAttributes }).length > 0
+	return SpanPanel(h, {
+		key: `${props.isPeek ? "peek-span-panel" : "span-panel"}:${span.spanId}`,
+		props: {
+			span,
+			traceStartTime: trace.traceStartTime,
+			totalDurationMs: trace.data.totalDurationMs,
+			timeZone: props.timeZone,
+			canFilterAttributes: true,
+			logsDocsHref: docsUrl("logs"),
+			hasInfrastructureTab: hasInfra,
+		},
+		onEmit: (event) =>
+			SpanPanelEvents.match(event, {
+				RequestedClose: () => picked(null),
+				RequestedSpan: ({ spanId }) => picked(spanId),
+				// The log sheet is not wired on the trace page yet, as on the Foldkit page.
+				RequestedLog: () => undefined,
+				RequestedAttributeFilter: (filter) => TraceViewMessage.RequestedAttributeFilter(filter),
+			}),
+		slots: {
+			infrastructure: InfraCorrelationPanelNoDeps(h, {
+				key: `span-${span.spanId}-infra-panel`,
+				props: {
+					orgId: props.orgId,
+					resourceAttributes: { ...span.resourceAttributes },
+					anchor: span.startTime,
+					spanDurationMs: span.durationMs,
+					timeZone: props.timeZone,
+				},
+			}),
+		},
+	})
+}
+
+/** The split as it shows: a panel joining or leaving lays it out from the default sizes again. */
+const splitOf = (model: TraceViewModel, panelCount: number): SplitModel => {
+	const layout = splitLayout(panelCount, model.splitWidth)
+	return model.split.layout.length === layout.length ? model.split : { ...model.split, layout }
+}
+
+const SplitView = (
+	h: H,
+	model: TraceViewModel,
+	props: TraceViewProps,
+	queries: Queries,
+	trace: LoadedTrace,
+	selected: SpanNodeData | undefined,
+	className: string,
+) =>
+	Resizable(
+		h,
+		{
+			model: splitOf(model, selected === undefined ? 1 : 2),
+			onMessage: (message) => TraceViewMessage.ChangedSplit({ message }),
+			withHandle: [true],
+			className,
+		},
+		[
+			[TraceViewTabs(h, model, props, queries, trace)],
+			...(selected === undefined ? [] : [[SpanPanelOf(h, props, trace, selected)]]),
+		],
+	)
+
+/** Below `md` the trace takes the full width and the span floats over it in a bottom sheet. */
+const MobileSplit = (
+	h: H,
+	model: TraceViewModel,
+	props: TraceViewProps,
+	queries: Queries,
+	trace: LoadedTrace,
+	selected: SpanNodeData | undefined,
+) => [
+	h.div
+		.class("flex-1 min-h-0 rounded-md border overflow-hidden")
+		.children(TraceViewTabs(h, model, props, queries, trace)),
+	Dialog(h, {
+		key: "trace-span-sheet",
+		props: { id: "trace-span-sheet", kind: "sheet", open: selected !== undefined, hasTrigger: false },
+		onEmit: { RequestedClose: () => picked(null), RequestedOpen: () => undefined },
+		view: (dialog) =>
+			DialogPortal(h, dialog, {
+				className: "h-[80svh] p-0",
+				side: "bottom",
+				showCloseButton: false,
+				hasDescription: true,
+			})?.children(
+				DialogHeader(h, "sheet", "sr-only").children(
+					DialogTitle(h, "sheet", "trace-span-sheet").children("Span details"),
+					DialogDescription(h, "sheet", "trace-span-sheet").children(
+						"Details for the selected span.",
+					),
+				),
+				selected === undefined ? null : SpanPanelOf(h, props, trace, selected),
+			) ?? View.text(""),
+	}),
+]
+
+const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries, trace: LoadedTrace) => {
+	const selected = selectedSpanOf(props, trace)
+	return VStack(h, { grow: true, className: "gap-y-3 min-h-0" })
+		.onMount(MeasureSplit().pipe(Mount.map((width) => TraceViewMessage.MeasuredSplitWidth({ width }))))
+		.children(
+			AnatomyStrip(h, {
+				trace,
+				hasError: traceErrors(trace.data.rootSpans).spans.length > 0,
+				timeZone: props.timeZone,
+				nowMs: valueOf(queries.clock) ?? 0,
+				onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
+			}),
+			ErrorCallout(h, traceErrors(trace.data.rootSpans), selected?.spanId, picked),
+			ProductEvents(h, valueOf(queries.productEvents) ?? [], picked),
+			props.isMobile
+				? MobileSplit(h, model, props, queries, trace, selected)
+				: SplitView(
+						h,
+						model,
+						props,
+						queries,
+						trace,
+						selected,
+						"flex-1 min-h-0 rounded-md border overflow-hidden",
+					),
+		)
+}
+
+const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) => {
+	const backHref = backToTracesHref(props.listQuery)
+	if (Option.isNone(decodeTraceId(props.traceId)))
+		return TraceNotFound(h, props.traceId, backHref, {
+			title: "Trace not found",
+			description: "This is not a valid trace ID. Check that the link was copied in full.",
+		})
+	return AsyncResult.matchWithError(queries.hierarchy, {
+		onInitial: () => DetailLoading(h),
+		onError: (failure) =>
+			ErrorState(h, {
+				failure,
+				title: "Couldn't load trace details",
+				onRetry: TraceViewMessage.ClickedRetry(),
+			}),
+		onDefect: () => DetailLoading(h),
+		onSuccess: ({ value }) =>
+			Option.match(selectTrace(value), {
+				onNone: () =>
+					TraceNotFound(h, props.traceId, backHref, {
+						title: "Trace not found",
+						description:
+							"This trace could not be found. It may have expired or not been ingested yet.",
+						hasRetentionLink: true,
+					}),
+				onSome: (trace) =>
+					trace.rootSpan === undefined
+						? TraceNotFound(h, props.traceId, backHref, {
+								title: "Root span missing",
+								description:
+									"This trace contains spans but the root span was not found. It may not have been ingested yet or could have been dropped during sampling.",
+							})
+						: Body(h, model, props, queries, trace),
+			}),
+	})
+}
+
+const HeaderActions = (h: H, props: TraceViewProps, queries: Queries, trace: LoadedTrace) =>
+	trace.rootSpan === undefined
+		? undefined
+		: HStack(h, { gap: "2" }).children(
+				LogsLink(h, props.traceId, trace, valueOf(queries.logsCount)),
+				ReplayLink(h, valueOf(queries.replay)),
+			)
+
+/** The route page: the dashboard frame around the trace. */
+const RouteView = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) => {
+	const trace = Option.getOrUndefined(loadedOf(queries.hierarchy))
+	const isFailed = AsyncResult.isFailure(queries.hierarchy)
+	return DashboardPage(
+		h,
+		{
+			width: "full",
+			// A failed load still gets a header naming the trace, so the error sits under a title.
+			titleContent:
+				trace !== undefined
+					? TitleContent(h, trace)
+					: isFailed
+						? PageTitle(h, { title: props.traceId, leading: "row" }).children("Trace")
+						: undefined,
+			actions:
+				trace !== undefined
+					? HeaderActions(h, props, queries, trace)
+					: isFailed
+						? TraceIdBadge(h, props.traceId, {
+								size: "sm",
+								className: "max-w-[260px]",
+								onCopy: TraceViewMessage.ClickedCopyTraceId(),
+							})
+						: undefined,
+		},
+		[PageBody(h, model, props, queries)],
+	)
+}
+
+// --- the peek ------------------------------------------------------------------------------------
+
+const PeekLoadingRow = (h: H) =>
+	HStack(h, { gap: "2", align: "center", className: "border-b p-3 last:border-0" }).children(
+		Skeleton(h, { className: "size-4" }),
+		Skeleton(h, { className: "h-4 w-20" }),
+		Skeleton(h, { className: "h-4 flex-1" }),
+		Skeleton(h, { className: "h-2 w-32" }),
+	)
+
+const PeekLoading = (h: H, props: TraceViewProps) => [
+	SheetDetailHeader(h, {
+		dialogId: props.dialogId,
+		kind: "Trace",
+		title: [shortId(props.traceId, "trace")],
+		description: "Loading trace details",
+	}),
+	h.div.class("flex-1 space-y-3 overflow-hidden p-4").children(
+		SkeletonMeter(h),
+		SkeletonList(h, {
+			rows: 6,
+			className: "gap-0 rounded-md border",
+			renderRow: () => PeekLoadingRow(h),
+		}),
+	),
+]
+
+/** No root span (or no spans at all): a plain header and the id. */
+const PeekMissing = (h: H, props: TraceViewProps, spanCount: number) => [
+	DialogHeader(h, "sheet", "pr-14").children(
+		DialogTitle(h, "sheet", props.dialogId, "font-mono text-title").children(
+			shortId(props.traceId, "trace"),
+		),
+		DialogDescription(h, "sheet", props.dialogId).children(
+			spanCount === 0
+				? "This trace could not be found. It may have expired or not been ingested yet."
+				: `Found ${countLabel(spanCount, "span")}, but the root span is missing.`,
+		),
+	),
+	VStack(h, { align: "center", justify: "center", grow: true, className: "p-8" }).children(
+		TraceIdBadge(h, props.traceId),
+	),
+]
+
+const PeekLoaded = (
+	h: H,
+	model: TraceViewModel,
+	props: TraceViewProps,
+	queries: Queries,
+	trace: LoadedTrace,
+	root: SpanNodeData,
+	isWaiting: boolean,
+) => {
+	const selected = selectedSpanOf(props, trace)
+	return [
+		h.div
+			.attrs({
+				class: cn(vstackClass({ grow: true, className: "min-h-0" }), refreshingClass(isWaiting)),
+				"aria-busy": isWaiting ? "true" : undefined,
+			})
+			.children(
+				SheetDetailHeader(h, {
+					dialogId: props.dialogId,
+					kind: "Trace",
+					mono: false,
+					title: [
+						HttpSpanLabel(h, {
+							spanName: root.spanName,
+							spanAttributes: root.spanAttributes,
+							spanKind: root.spanKind,
+							className: "gap-3",
+						}),
+					],
+					description: `Spans and timing for trace ${trace.data.traceId}`,
+					meta: Arr.filter(
+						[
+							TraceIdBadge(h, trace.data.traceId, {
+								size: "sm",
+								className: "max-w-[260px]",
+								onCopy: TraceViewMessage.ClickedCopyTraceId(),
+							}),
+							LogsLink(h, props.traceId, trace, valueOf(queries.logsCount)),
+							ReplayLink(h, valueOf(queries.replay)),
+						],
+						(link) => link !== null,
+					),
+				}),
+				VStack(h, { gap: "3", grow: true, className: "min-h-0 px-4 pb-4" }).children(
+					AnatomyStrip(h, {
+						trace,
+						hasError: traceErrors(trace.data.rootSpans).spans.length > 0,
+						timeZone: props.timeZone,
+						nowMs: valueOf(queries.clock) ?? 0,
+						onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
+					}),
+					ErrorCallout(h, traceErrors(trace.data.rootSpans), selected?.spanId, picked),
+					SplitView(
+						h,
+						model,
+						props,
+						queries,
+						trace,
+						selected,
+						"min-h-0 flex-1 overflow-hidden rounded-md border",
+					),
+				),
+			),
+	]
+}
+
+/** The trace inside the list's peek sheet; the sheet, its footer and the keys are the list's. */
+const PeekView = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) =>
+	h.div.class("contents").children(
+		AsyncResult.matchWithError(queries.hierarchy, {
+			onInitial: () => PeekLoading(h, props),
+			onDefect: () => PeekLoading(h, props),
+			onError: (failure) => [
+				SheetDetailHeader(h, {
+					dialogId: props.dialogId,
+					kind: "Trace",
+					title: [shortId(props.traceId, "trace")],
+					description: "Couldn't load trace",
+				}),
+				h.div.class("flex-1 overflow-auto p-4").children(
+					ErrorState(h, {
+						failure,
+						title: "Couldn't load trace details",
+						onRetry: TraceViewMessage.ClickedRetry(),
+					}),
+				),
+			],
+			onSuccess: ({ value, waiting }) =>
+				Option.match(selectTrace(value), {
+					onNone: () => PeekMissing(h, props, value.spans.length),
+					onSome: (trace) =>
+						trace.rootSpan === undefined
+							? PeekMissing(h, props, trace.data.spans.length)
+							: PeekLoaded(h, model, props, queries, trace, trace.rootSpan, waiting),
+				}),
+		}),
+	)
+
+/** The trace for a Model, props and reads: the route page or the peek's body. */
+export const TraceViewBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) =>
+	props.isPeek ? PeekView(h, model, props, queries) : RouteView(h, model, props, queries)
+
+const DEFAULT_COLOR_BY = "service"
+
+export const initialTraceViewModel = (isPeek: boolean): TraceViewModel => ({
+	colorBy: DEFAULT_COLOR_BY,
+	split: isPeek
+		? initSplit("trace-peek-split", "vertical", [100])
+		: initSplit("trace-split", "horizontal", [100]),
+	splitWidth: null,
+})
+
+const isTraceView = (value: string): value is TraceViewName => Arr.contains(TAB_VALUES, value)
+
+export const TraceViewComponent = TraceViewDef.make({
+	init: ($) => initialTraceViewModel($.props.isPeek),
+	update: {
+		ClickedRetry: ($) => $.run(RefreshTraces.make({})),
+		ClickedCopyTraceId: ($) => $.run(CopyTraceId.make({ traceId: $.props.traceId })),
+		CompletedCopyTraceId: ($, { isOk }) => $.run(ShowToast.make(copiedToast("trace ID", isOk))),
+		SelectedTab: ($, { value }) =>
+			isTraceView(value) && value !== $.props.view
+				? $.emit(TraceViewEvents.ChangedView({ view: value }))
+				: $.model,
+		ChangedSplit: ($, { message }) => {
+			const panels = $.props.spanId === undefined ? 1 : 2
+			const next = updateSplit(splitOf($.model, panels), message)
+			return $.evolve({ split: next.model })
+		},
+		// A layout made before the first measurement is redone once the width is known.
+		MeasuredSplitWidth: ($, { width }) => $.evolve({ splitWidth: width }),
+		// Re-picking the selected span changes nothing.
+		PickedSpan: ($, { spanId }) =>
+			(spanId ?? undefined) === $.props.spanId
+				? $.model
+				: $.emit(TraceViewEvents.SelectedSpan({ spanId })),
+		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
+		RequestedAttributeFilter: ($, { scope, key, value, isExclude }) =>
+			$.run(Navigate.make({ url: attributeFilterUrl(scope, key, value, isExclude), isReplace: false })),
+	},
+	// Escape closes the span panel on the page; the peek sheet keeps its own Escape.
+	subscriptions: ($) =>
+		!$.props.isPeek && $.props.spanId !== undefined
+			? [Subscription.make("trace-escape-closes-span", true, () => escapes)]
+			: [],
+	view: (h, model) => TraceViewBody(h, model, h.props, h.queries),
+})

@@ -32,8 +32,8 @@ import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { EmptyValue } from "@maple/views/kit/Values"
-import { ROW_LINK_LIFT } from "@maple/views/ui/table"
-import { typographyClass } from "@maple/views/ui/typography"
+import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import {
 	entryKey,
@@ -43,8 +43,8 @@ import {
 	type PreviewEntry,
 	sparklineValues,
 	toEntries,
-} from "../../../page/metrics/browse/derive"
-import type { MetricRow } from "../../../page/metrics/shared"
+} from "./browse-derive"
+import type { MetricRow } from "./shared"
 import { RelativeTime } from "../../kit/RelativeTime"
 import type { MetricsSummaryRow, SparklinePoint } from "../../queries/metrics"
 

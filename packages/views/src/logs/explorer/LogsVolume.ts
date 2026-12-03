@@ -5,7 +5,7 @@
  * window, its total and legend, and with `canSelectRange` a drag across the bars that asks the
  * host for that window (`ChoseTimeRange`).
  */
-import { Mount, UiSchema } from "@effect/ui"
+import { Mount, UiSchema, type View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
@@ -26,7 +26,10 @@ import { ReadLogVolume } from "../queries"
 import { brushRange, HISTOGRAM_TARGET_POINTS, volumeSeriesKeys, volumeTotal } from "./derive"
 import { ExplorerInput, volumeArgs } from "./input"
 import { type LogsWindow, VolumeBrush } from "./model"
-import { ResolveVolumeTheme, VolumeChartReport, VolumePlotFrame } from "./VolumePlot"
+import * as Chart from "../../kit/charts/Chart"
+import { ResolveThemeColors } from "../../kit/charts/ChartEnv"
+import { BucketTooltipBody } from "../../kit/charts/BucketTooltip"
+import { PlotFrame } from "../../kit/charts/PlotFrame"
 
 /** The strip is a scrubber above the list, not a chart in its own right. */
 export const LOGS_VOLUME_CHART_HEIGHT = 120
@@ -58,7 +61,8 @@ export type LogsVolumeModel = typeof LogsVolumeModel.Type
 
 export const LogsVolumeMessage = UiSchema.TaggedEnum({
 	ResolvedThemeColors: { colors: ThemeColors },
-	ReportedChart: { report: VolumeChartReport },
+	/** The chart's reports; the strip keeps its focus (the brush) and its tooltip. */
+	GotChart: { message: Chart.Message },
 	PressedVolumeChart: {},
 	ReleasedVolumeChart: {},
 	LeftVolumeChart: {},
@@ -162,15 +166,23 @@ const Plot = (
 		style,
 		class: props.canSelectRange && !isEmpty ? "w-full cursor-crosshair select-none" : "w-full",
 	})
-	const plot = VolumePlotFrame(h, {
+	const plot = PlotFrame(h, {
+		chartId: "logs-volume",
 		spec: volumeSpec(
 			isEmpty && props.window !== null ? emptyBuckets(props.window) : buckets,
 			model.themeColors,
 			props.timeZone,
 			model.brush,
 		),
-		tooltip: model.tooltip,
-		onReport: (report) => LogsVolumeMessage.ReportedChart({ report }),
+		ariaLabel: "Log volume by severity",
+		renderer: "canvas",
+		className: "h-full w-full",
+		onMessage: (message) => LogsVolumeMessage.GotChart({ message }),
+		tooltipBody: Option.flatMap(
+			model.tooltip,
+			(tooltip): Option.Option<View.Content<LogsVolumeMessage>> =>
+				tooltip._tag === "Bucket" ? Option.some(BucketTooltipBody(h, tooltip)) : Option.none(),
+		),
 	})
 	return (
 		props.canSelectRange && !isEmpty
@@ -195,8 +207,8 @@ export const LogsVolumeBody = (
 ) =>
 	h.div
 		.onMount(
-			ResolveVolumeTheme({ tokens: VOLUME_THEME_TOKENS }).pipe(
-				Mount.map((colors) => LogsVolumeMessage.ResolvedThemeColors({ colors })),
+			ResolveThemeColors({ tokens: VOLUME_THEME_TOKENS }).pipe(
+				Mount.map(({ colors }) => LogsVolumeMessage.ResolvedThemeColors({ colors })),
 			),
 		)
 		.children(
@@ -244,9 +256,10 @@ export const LogsVolume = Html.component({
 	init: () => initialVolumeModel,
 	update: {
 		ResolvedThemeColors: ($, { colors }) => $.evolve({ themeColors: colors }),
-		ReportedChart: ($, { report }) => {
-			if (report._tag === "ChangedChartTooltip") return $.evolve({ tooltip: report.maybeTooltip })
-			const hovered = Option.getOrNull(report.maybeKey)
+		GotChart: ($, { message }) => {
+			if (message._tag === "ChangedChartTooltip") return $.evolve({ tooltip: message.maybeTooltip })
+			if (message._tag !== "ChangedChartFocus") return $.model
+			const hovered = Option.getOrNull(message.maybeKey)
 			return $.evolve({
 				activeKey: hovered,
 				brush: (brush) =>

@@ -1,6 +1,6 @@
 import { Effect, Fiber, Stream } from "effect"
 import { describe, expect, test } from "vitest"
-import { Message, resizeDrags } from "../ui/resizable"
+import { Message, resizeDrags } from "../ui/resizable.helpers"
 
 /** A 200px-wide group: panel, handle, panel; and a nested group's handle that is not its own. */
 const setUp = () => {

@@ -16,9 +16,9 @@ import { ratcheted } from "./ratchet.mjs"
 /** Where kit components come from: the shared kit, its Effect UI port and each app's page kit. */
 const KIT_SOURCE = /(?:@maple\/views\/(?:ui|kit)\/|\/page\/kit\/|^\.\.?\/(?:\.\.\/)*kit\/)/
 /**
- * Kit components that own their whole look, by their Foldkit name (`Badge` in Effect UI is `badge`).
- * Wrappers that draw none (`pressable`, `truncatedText`, `hstack`, `typography`) are not checked
- * yet; their className is still layout only.
+ * Kit components that own their whole look, by name with a lowercase first letter (`Badge` is
+ * `badge`). Wrappers that draw none (`Pressable`, `TruncatedText`, `HStack`, `Typography`) are not
+ * checked yet; their className is still layout only.
  */
 const LOOK_OWNERS = new Set([
 	"avatarFallback",
@@ -91,7 +91,7 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 						? classChunks(argument)
 						: []
 				})
-				// Effect UI: `Badge(h, options).class("…")` restyles the builder the kit returned.
+				// `Badge(h, options).class("…")` restyles the builder the kit returned.
 				chunks.push(...classArguments(chainAfter(node).calls).flatMap(classChunks))
 				for (const chunk of chunks)
 					for (const token of chunk.split(/\s+/).filter(Boolean))
@@ -103,11 +103,11 @@ const kitClassLayoutOnly = ratcheted("kit-class-layout-only", {
 
 const noVariant = (token) => splitToken(token).variants.length === 0
 
-const STACKS = new Set(["vstack", "hstack", "VStack", "HStack"])
+const STACKS = new Set(["VStack", "HStack"])
 
 /**
- * `vstack(h, { as, className }, …)` (Effect UI `VStack(h, { as, className }).class(…)`): a stack is a
- * raw element with a className, so it counts too.
+ * `VStack(h, { as, className }).class(…)`: a stack is a raw element with a className, so it counts
+ * too.
  */
 const stackElement = (node) => {
 	if (node.callee.type !== "Identifier" || !STACKS.has(node.callee.name)) return
@@ -134,8 +134,7 @@ const stackElement = (node) => {
 /** A raw element whose classes rebuild a kit look → the kit call that draws it. */
 const KIT_LOOKS = [
 	{
-		kit: "`statusDot` (ui/status-dot)",
-		effectKit: "a port of `statusDot` (ui/status-dot) added to packages/views/src/kit",
+		kit: "`StatusDot` (kit/StatusDot)",
 		element: /^(span|div)$/,
 		match: (t) =>
 			t.some((x) => /^rounded-(full|dot)$/.test(x)) &&
@@ -144,8 +143,7 @@ const KIT_LOOKS = [
 			!t.some((x) => /^(absolute|animate-)/.test(x)),
 	},
 	{
-		kit: "`badge` (ui/display)",
-		effectKit: "`Badge` (kit/Display)",
+		kit: "`Badge` (kit/Display)",
 		element: /^span$/,
 		match: (t) =>
 			t.some((x) => /^rounded(-|$)/.test(x)) &&
@@ -156,8 +154,7 @@ const KIT_LOOKS = [
 			!t.some((x) => x === "bg-surface-float" || x === "border-dashed"),
 	},
 	{
-		kit: "`actionBar` (ui/action-bar)",
-		effectKit: "a port of `actionBar` (ui/action-bar) added to packages/views/src/kit",
+		kit: "`ActionBar` (kit/ActionBar)",
 		element: /./,
 		match: (t) =>
 			t.includes("sticky") &&
@@ -165,8 +162,7 @@ const KIT_LOOKS = [
 			t.some((x) => x === "border-t" || x === "shadow-popup"),
 	},
 	{
-		kit: "`dividedList` (ui/rule)",
-		effectKit: "a port of `dividedList` (ui/rule) added to packages/views/src/kit",
+		kit: "`DividedList` (kit/Rule)",
 		element: /./,
 		match: (t) =>
 			t.includes("divide-y") && t.includes("border") && t.some((x) => x.startsWith("rounded")),
@@ -178,21 +174,20 @@ const noHandrolledKitLook = ratcheted("no-handrolled-kit-look", {
 	message:
 		"A `{{element}}` element rebuilds {{kit}} from raw classes, so it drifts from the kit (size, tone, edge). Call the kit; if it lacks a variant, add one there.",
 	collect: (context, push) => {
-		const check = (node, element, tokens, effect) => {
+		const check = (node, element, tokens) => {
 			if (tokens.length === 0) return
 			const look = KIT_LOOKS.find(
 				(candidate) => candidate.element.test(element) && candidate.match(tokens),
 			)
-			if (look !== undefined) push(node, { element, kit: effect ? look.effectKit : look.kit })
+			if (look !== undefined) push(node, { element, kit: look.kit })
 		}
 		return {
 			...elementSites(context, (site) =>
-				check(site.node, site.element, site.chunkTokens().filter(noVariant), site.effect),
+				check(site.node, site.element, site.chunkTokens().filter(noVariant)),
 			),
 			CallExpression(node) {
 				const stack = stackElement(node)
-				if (stack !== undefined)
-					check(node, stack.element, stack.tokens, /^[A-Z]/.test(node.callee.name))
+				if (stack !== undefined) check(node, stack.element, stack.tokens)
 			},
 		}
 	},

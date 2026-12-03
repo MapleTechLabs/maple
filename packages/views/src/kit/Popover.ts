@@ -6,10 +6,10 @@ import { cn } from "@maple/ui/lib/utils"
 import { Duration, Effect, Option, Schema, Stream } from "effect"
 import { type AnchoredEvent, anchoredPopup } from "../ui/overlay/anchored"
 import { fitPositionerToPopup } from "../ui/overlay/auto-resize"
-import { popupId, portalId, triggerId } from "../ui/overlay/popup-state"
+import { popupId, portalId, triggerId } from "../ui/overlay/popup-state.helpers"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { SR_ONLY_STYLE } from "../ui/overlay/transition"
-import { descriptionId, titleId } from "../ui/popover"
+import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"
+import { descriptionId, titleId } from "../ui/popover.helpers"
 import {
 	popoverDescriptionStyles,
 	popoverPopupStyles,
@@ -34,7 +34,7 @@ import { styleText } from "./style-text"
 // the parent owns `open` and hears `RequestedOpen` / `RequestedClose` (the trigger, Escape, a press
 // outside, a Close button, the hover delays); `PopoverWithTrigger` and `PopoverPortal` draw it.
 
-export { descriptionId, titleId } from "../ui/popover"
+export { descriptionId, titleId } from "../ui/popover.helpers"
 
 export const PopoverProps = Schema.Struct({
 	id: Schema.String,

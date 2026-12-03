@@ -4,7 +4,7 @@ import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { TableSize, TableVariant } from "../ui/table"
+import type { TableSize, TableVariant } from "../ui/table.helpers"
 import {
 	tableSkeletonBarStyles,
 	tableSkeletonCardStyles,

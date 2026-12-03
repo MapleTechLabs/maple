@@ -1,24 +1,26 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import { githubAuditCategoryStates } from "@maple/domain/github-audit"
-import { OrgId } from "@maple/domain"
 import {
 	CodeReviewTeam,
 	GithubIntegrationStatus,
 	GithubRepoSummary,
 	VcsRepositoryId,
 } from "@maple/domain/http"
-import { Clock, Effect, Option, Result, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import { Command } from "foldkit"
-import { FrameMessage } from "../../page/code-review/kit/frame"
-import type { PageContext } from "../../page/contract"
-import * as Team from "../../page/code-review/team/model"
-import { init, routeChanged, update } from "../../page/code-review/team/update"
-import { view } from "../../page/code-review/team/view"
-import { CodeReviewTeamSearch } from "../../route/search"
-import { defineShellLab } from "../shell-lab"
+import { Array as Arr, Schema, String as Str } from "effect"
+import { defineNativePage } from "../../native/island"
+import { teamPageSpec } from "../../native/pages/code-review/team"
+import { teamIslandFixturePage } from "../../native/pages/code-review/team/fixtures"
+import { failure } from "../../native/pages/code-review/analytics/states"
+import { NOW } from "../../native/pages/code-review/fixture-data"
+import type { TeamAnswers } from "../../native/pages/code-review/team/states"
+import { teamOf } from "../../native/pages/code-review/team/states"
+import { AppRoute } from "../../route"
+import { nativeShellLab } from "../native-shell-lab"
 
-// `/lab/code-review-team`: the Code Review Team tab over a month of a seven-person fixture team,
-// inside the real shell. The reads answer from the fixture; sorting and Ranked follow the URL
-// the page asks for.
+// `/lab/code-review-team?item=<state>`: the Code Review Team tab (Effect UI) over a month of a
+// seven-person fixture team, inside the real shell: ranked, everyone, ranked by fix rate, the
+// on-ramp, loading and failing.
 
 const DAY = 86_400_000
 const HOUR_MS = 3_600_000
@@ -246,21 +248,6 @@ const teamAt = (nowMs: number) =>
 		activity: activityAt(nowMs),
 	})
 
-const context: PageContext = {
-	orgId: Schema.decodeSync(OrgId)("org_lab_team"),
-	pinnedNamespace: null,
-	timeZone: "UTC",
-}
-
-const ServeFixtureTeam = Command.define("ServeFixtureCodeReviewTeam", {
-	args: { key: Schema.String },
-	messages: [Team.Message.CompletedFetchTeam],
-	execute: ({ key }) =>
-		Effect.map(Clock.currentTimeMillis, (nowMs) =>
-			Team.Message.CompletedFetchTeam({ key, result: Result.succeed(teamAt(nowMs)) }),
-		),
-})
-
 /** The installation's repositories, so the activity lists link the fixture's repositories. */
 const githubStatus = new GithubIntegrationStatus({
 	connected: true,
@@ -291,55 +278,38 @@ const githubStatus = new GithubIntegrationStatus({
 	),
 })
 
-const ServeFixtureGithubStatus = Command.define("ServeFixtureCodeReviewGithubStatus", {
-	args: { key: Schema.String },
-	messages: [Team.Message.GotFrameMessage],
-	execute: ({ key }) =>
-		Effect.succeed(
-			Team.Message.GotFrameMessage({
-				message: FrameMessage.CompletedFetchGithubStatus({
-					key,
-					result: Result.succeed(githubStatus),
-				}),
-			}),
-		),
-})
+const ITEMS = ["ranked", "everyone", "fix-rate", "no-team", "loading", "error"] as const
 
-const decodeKey = Schema.decodeUnknownOption(Schema.Struct({ key: Schema.String }))
-const decodeSearch = Schema.decodeUnknownSync(CodeReviewTeamSearch)
-type PageStep = ReturnType<typeof update>
+const github = { ok: githubStatus } as const
+const team = { ok: teamAt(NOW) } as const
 
-/** The page's reads answered by the fixture. */
-const served = (result: PageStep) => ({
-	model: result.model,
-	commands: Arr.flatMap(result.commands ?? [], (command) => {
-		if (command.name === "FetchCodeReviewTeam")
-			return [ServeFixtureTeam({ key: result.model.team.key ?? "" })]
-		if (command.name === "FetchCodeReviewGithubStatus")
-			return Option.match(decodeKey(command.args), {
-				onNone: () => [],
-				onSome: ({ key }) => [ServeFixtureGithubStatus({ key })],
-			})
-		return [command]
-	}),
-})
-
-/** A navigation the page asks for becomes the lab's own route change. */
-const followed = (result: PageStep) => {
-	const out = result.outMessage
-	if (out === undefined || out._tag !== "RequestedNavigation") return served(result)
-	const search = decodeSearch(Rec.fromEntries(new URL(out.url, "https://lab.local").searchParams))
-	return served(routeChanged(result.model, { search }, context))
+const answersOf = (item: (typeof ITEMS)[number]): TeamAnswers => {
+	switch (item) {
+		case "ranked":
+			return { github, team }
+		case "everyone":
+			return { github, team, search: { ranked: false } }
+		case "fix-rate":
+			return { github, team, search: { sort: "fixRate" } }
+		case "no-team":
+			return { github, team: { ok: teamOf([], { runnerMs: 0, activity: [] }) } }
+		case "loading":
+			return { github }
+		case "error":
+			return { github, team: { failed: failure } }
+	}
 }
 
-export const lab = defineShellLab("Code review team", {
-	Model: Team.Model,
-	Message: Team.Message,
-	Flags: Schema.Struct({}),
-	flags: Effect.succeed({}),
-	init: () => served(init({ search: {} }, context)),
-	update: (model, message) => followed(update(model, message, context)),
-	view: (model, h) => view(model, { context }, h),
-	currentPath: "/code-review/team",
-	breadcrumbs: [{ label: "Review & CI", href: "/code-review" }, { label: "Team" }],
+export const lab = nativeShellLab("Code review team", {
+	path: "/lab/code-review-team",
+	items: ITEMS,
+	route: AppRoute.CodeReviewTeam({ search: {} }),
+	orgId: "org_lab_team",
+	page: (item) => {
+		const answers = answersOf(item)
+		return defineNativePage("CodeReviewTeam", teamIslandFixturePage(answers), {
+			...teamPageSpec,
+			props: (_route, envelope) => ({ search: answers.search ?? {}, ...envelope }),
+		})
+	},
 })

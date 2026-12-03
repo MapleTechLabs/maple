@@ -36,6 +36,8 @@ export const AnomalyMessage = UiSchema.TaggedEnum({
 	FailedLoadChartRuntime: { reason: Schema.String },
 	ResolvedThemeColors: { colors: ThemeColors },
 	GotChartMessage: { message: Chart.Message },
+	/** The context rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type AnomalyMessage = typeof AnomalyMessage.Type
 

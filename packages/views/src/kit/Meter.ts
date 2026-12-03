@@ -11,7 +11,7 @@ import {
 	rampFill,
 	segmentStyle,
 	widthPercent,
-} from "../ui/meter"
+} from "../ui/meter.helpers"
 import {
 	backdropBarLeftStyles,
 	backdropBarRightStyles,
@@ -33,7 +33,7 @@ import { styleText } from "./style-text"
 // Horizontal bars for a share of a whole (Effect UI), as `../ui/meter` draws them: a single
 // `Meter`, a `SegmentedBar` of parts, a `BackdropBar` behind a row, and a stepped `LevelMeter`.
 
-export { barFillClass, type BarSegment, type LevelRamp, type MeterOptions } from "../ui/meter"
+export { barFillClass, type BarSegment, type LevelRamp, type MeterOptions } from "../ui/meter.helpers"
 
 export const Meter = <M>(h: Html.H<M>, options: MeterOptions) => {
 	const max = options.max ?? 1

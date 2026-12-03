@@ -2,7 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/metrics`' messages, and the Commands that answer with them. */
 import { Command, UiSchema } from "@effect/ui"
-import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing"
+import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
+import { ToastType } from "@maple/views/ui/toast.helpers"
 import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
 import { MetricsTag } from "../../queries/metrics"
@@ -32,6 +33,10 @@ export const MetricsBrowseMessage = UiSchema.TaggedEnum({
 	RejectedTimeRange: {},
 	/** A sparkline's hover: the cards keep no interaction state. */
 	HoveredSparkline: {},
+	/** A saved view was picked: the page goes to its URL, its query becomes the search box's. */
+	OpenedSavedView: { url: Schema.String, q: Schema.String },
+	/** A Views menu write failed with no dialog open to say so. */
+	RequestedToast: { type: ToastType, title: Schema.String, description: Schema.String },
 })
 export type MetricsBrowseMessage = typeof MetricsBrowseMessage.Type
 

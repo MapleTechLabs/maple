@@ -1,15 +1,24 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "@effect/ui"
+import { cn } from "@maple/ui/lib/utils"
 import type { Html } from "@effect/ui/html"
-import type { IconButtonOptions as FoldkitIconButtonOptions } from "../ui/icon-button"
+import type { IconButtonBaseOptions } from "../ui/icon-button.helpers"
 import { Button } from "./Button"
 import { tooltipTrigger } from "./TooltipTrigger"
 
 // `IconButton` (Effect UI): an icon-only Button that always carries a name and, by default, a
 // tooltip, as `../ui/icon-button`. Chain `.on("click", message)`.
 
-export type IconButtonOptions = Omit<FoldkitIconButtonOptions<never>, "attributes">
+export type IconButtonOptions = IconButtonBaseOptions &
+	Readonly<{
+		/** Opens a popover: the muted fill while it is open (`data-popup-open`). */
+		opensPopup?: boolean | undefined
+		/** The glyph's colour: `primary` for a toggle that is on (a star), `faint` for one that is off. */
+		tone?: "primary" | "faint" | undefined
+	}>
+
+const TONE_CLASS = { primary: "text-primary", faint: "text-foreground-faint" } as const
 
 export const IconButton = <M, const C extends View.Children<M>>(
 	h: Html.H<M>,
@@ -23,7 +32,11 @@ export const IconButton = <M, const C extends View.Children<M>>(
 			variant: options.variant ?? "ghost",
 			shape: options.shape,
 			isDisabled: options.isDisabled ?? false,
-			className: options.className,
+			className: cn(
+				options.className,
+				options.tone === undefined ? undefined : TONE_CLASS[options.tone],
+				options.opensPopup === true && "data-[popup-open]:bg-muted",
+			),
 			slot: "icon-button",
 		},
 		children,

@@ -1,13 +1,10 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr, Effect, Layer, Option, Result } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
+import { baselineHtml } from "../../parity/baseline"
+import { Effect, Layer, Option, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import { FIXTURE_START, spanIdOf, spanNode } from "../../fixtures/trace-fixture"
 import { type LoadFailure, toLoadFailure } from "../../data/load-failure"
-import { componentHtml, firstDifference, foldkitHtml } from "../../parity/render"
-import { Message } from "../../traces/span-panel/message"
-import { detailKeyOf, init, logsKeyOf, profileKeyOf, update } from "../../traces/span-panel/update"
-import { view } from "../../traces/span-panel/view"
+import { componentHtml, firstDifference } from "../../parity/render"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { type LogEntry, type SpanDetail, type SpanProfile, TraceSource } from "../../traces/trace-source"
 import { SpanPanel, type SpanPanelProps } from "./SpanPanel"
@@ -66,16 +63,6 @@ const SPAN: SpanNodeData = spanNode("api", 1, [spanNode("child", 2)], {
 	durationMs: 40,
 })
 
-const foldkitModel = (span: SpanNodeData, answers: Answers) => {
-	const start = init({ span, traceStartTime: FIXTURE_START, totalDurationMs: 120 }).model
-	const messages = [
-		Message.CompletedFetchDetail({ key: detailKeyOf(span), result: answers.detail }),
-		Message.CompletedFetchLogs({ key: logsKeyOf(span), result: answers.logs }),
-		Message.CompletedFetchProfile({ key: profileKeyOf(span), result: Result.succeed(answers.profile) }),
-	]
-	return Arr.reduce(messages, start, (model, message) => update(model, message).model)
-}
-
 describe("span panel parity", () => {
 	const cases: ReadonlyArray<readonly [string, SpanNodeData, Answers, boolean]> = [
 		[
@@ -99,13 +86,7 @@ describe("span panel parity", () => {
 	]
 	for (const [name, span, answers, canFilterAttributes] of cases) {
 		it(name, async () => {
-			const want = await foldkitHtml((h) =>
-				view(
-					foldkitModel(span, answers),
-					{ timeZone: "UTC", canFilterAttributes, logsDocsHref: "https://maple.dev/docs/logs" },
-					h as HtmlBuilder<Message>,
-				),
-			)
+			const want = await baselineHtml()
 			const props: SpanPanelProps = {
 				span,
 				traceStartTime: FIXTURE_START,

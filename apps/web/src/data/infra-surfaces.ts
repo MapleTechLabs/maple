@@ -1,11 +1,9 @@
-import { InfraPresenceRequest, InfraPresenceResponse, type InfraSurfaceLiteral } from "@maple/domain/http"
+import { InfraPresenceRequest, type InfraSurfaceLiteral } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { Array as Arr, Effect, Option, Record } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "@maple/views/data/async-data"
 import { MapleInternalApiClient } from "../platform/api-clients"
-import type { NavSurface } from "../shell/nav"
-import { readThrough } from "./read-cache"
-import { requestKey } from "@maple/views/data/request-key"
+import type { NavSurface } from "../native/root/shell/nav"
 import type { TimeWindow } from "./time-range"
 
 // The infra surfaces: the presence probe plus the four
@@ -14,9 +12,6 @@ import type { TimeWindow } from "./time-range"
 /** The last hour, snapped to five minutes so the key holds still. */
 const PRESENCE_WINDOW_MS = 60 * 60 * 1000
 const PRESENCE_BUCKET_MS = 5 * 60 * 1000
-
-/** How long a presence read stays fresh. */
-const PRESENCE_IDLE_TTL_MS = 300_000
 
 /** The window the infra surfaces probe when given none. */
 export const lastHourWindow = (nowMs: number): TimeWindow => {
@@ -27,29 +22,14 @@ export const lastHourWindow = (nowMs: number): TimeWindow => {
 	}
 }
 
-export const presenceKey = (orgId: string, window: TimeWindow) =>
-	requestKey(orgId, "infraPresence", { data: { startTime: window.startTime, endTime: window.endTime } })
-
-/** `infraPresenceResultAtom({ data: window })`: one request per org and window, shared by every reader. */
-export const loadInfraPresence = (
-	orgId: string,
-	window: TimeWindow,
-	options?: { readonly refresh?: boolean },
-) =>
-	readThrough(
-		{
-			key: presenceKey(orgId, window),
-			idleTtlMs: PRESENCE_IDLE_TTL_MS,
-			schema: InfraPresenceResponse,
-			refresh: options?.refresh === true,
-		},
-		Effect.gen(function* () {
-			const client = yield* MapleInternalApiClient
-			return yield* client.queryEngine.infraPresence({
-				payload: new InfraPresenceRequest({ startTime: window.startTime, endTime: window.endTime }),
-			})
-		}),
-	).pipe(Effect.map((response) => response.surfaces))
+/** `infraPresenceResultAtom({ data: window })`: which infra surfaces reported in the window. */
+export const loadInfraPresence = (window: TimeWindow) =>
+	Effect.gen(function* () {
+		const client = yield* MapleInternalApiClient
+		return yield* client.queryEngine.infraPresence({
+			payload: new InfraPresenceRequest({ startTime: window.startTime, endTime: window.endTime }),
+		})
+	}).pipe(Effect.map((response) => response.surfaces))
 
 export const INTEGRATION_IDS = [
 	"cloudflare",

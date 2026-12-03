@@ -1,6 +1,6 @@
 import { END_USER_ID_MAX_LENGTH } from "@maple/domain/http"
 import { Option, String as Str } from "effect"
-import { fromString } from "foldkit/url"
+import { fromString } from "@/route/url"
 import { describe, expect, test } from "vitest"
 import { DATA_INTEGRATIONS } from "./data-integrations"
 import {

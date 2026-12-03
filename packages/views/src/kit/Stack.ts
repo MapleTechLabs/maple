@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
-import { hstackClass, vstackClass, type StackOptions as FoldkitStackOptions } from "../ui/stack"
+import { hstackClass, vstackClass, type StackBaseOptions } from "../ui/stack.helpers"
 
 // `HStack` and `VStack` (Effect UI): the flex row and column of `../ui/stack`, same classes.
 // They return the element's builder: the caller adds attributes, handlers and children.
 
-export type StackOptions = Omit<FoldkitStackOptions<never>, "attributes">
+export type StackOptions = StackBaseOptions
 
 const element = <M>(h: Html.H<M>, as: NonNullable<StackOptions["as"]>) => {
 	switch (as) {

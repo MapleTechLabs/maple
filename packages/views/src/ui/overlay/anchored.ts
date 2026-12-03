@@ -126,6 +126,31 @@ const topmostPortal = (): Element | undefined =>
 	)
 
 /**
+ * Escape that no control took, pressed in `root` or outside every portal, while `root` is the
+ * topmost portal. An Effect UI view hands a keydown to the nearest element with a keydown handler
+ * even when that handler ignores the key (a checkbox's), so a popup's own keydown handler misses
+ * Escape from inside it; Base UI's dismiss listens on the document, so the popup still closes.
+ */
+export const unclaimedEscapes = (root: Element): Stream.Stream<void> =>
+	Stream.callback<void>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const onKeyDown = (event: KeyboardEvent) => {
+					if (event.key !== "Escape" || event.defaultPrevented) return
+					const inRoot = event.target instanceof Node && root.contains(event.target)
+					if (!inRoot && isInsidePortal(event.target)) return
+					if (topmostPortal() !== root) return
+					event.preventDefault()
+					Queue.offerUnsafe(queue, undefined)
+				}
+				document.addEventListener("keydown", onKeyDown)
+				return onKeyDown
+			}),
+			(onKeyDown) => Effect.sync(() => document.removeEventListener("keydown", onKeyDown)),
+		).pipe(Effect.andThen(Effect.never)),
+	)
+
+/**
  * Escape pressed while focus sits outside every portal (on `<body>` after the focused control
  * re-rendered away): Base UI's dismiss listens on the document, so the topmost `root` still closes.
  */

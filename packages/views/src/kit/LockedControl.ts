@@ -3,7 +3,7 @@
 import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import { String as Str } from "effect"
-import { lockedControlClass } from "../ui/locked-control"
+import { lockedControlClass } from "../ui/locked-control.helpers"
 import { tooltipTrigger } from "./TooltipTrigger"
 
 // `LockedControl` (Effect UI): a control the viewer may not use, drawn disabled with the reason as

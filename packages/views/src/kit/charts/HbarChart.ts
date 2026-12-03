@@ -8,16 +8,16 @@ import { Array as Arr, Option } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	HBAR_MORE_ROW_H,
-	HBAR_PCT_FLOOR,
+	PCT_FLOOR,
 	HBAR_ROW_GAP,
 	type HbarChartInputs,
 	hbarBars,
 	hbarLayout,
 	hbarValueLabel,
 } from "../../charts/hbar-chart"
-import { chartFrameClass } from "../../ui/chart-frame"
-import { barFillClass } from "../../ui/meter"
-import { typographyClass } from "../../ui/typography"
+import { chartFrameClass } from "../../ui/chart-frame.helpers"
+import { barFillClass } from "../../ui/meter.helpers"
+import { typographyClass } from "../../ui/typography.helpers"
 import { ChartNoData } from "../ChartFrame"
 import { HStack } from "../Stack"
 import { styleText } from "../style-text"
@@ -99,7 +99,7 @@ export const HbarChart = <M>(h: Html.H<M>, options: ChartViewOptions<M> & HbarCh
 											hbarValueLabel(bar.value, options.unit),
 										),
 										h.span.class("px-1 text-foreground-faint").children("·"),
-										h.span.children(formatPercent(bar.pctOfTotal, HBAR_PCT_FLOOR)),
+										h.span.children(formatPercent(bar.pctOfTotal, PCT_FLOOR)),
 									),
 							)
 					}),

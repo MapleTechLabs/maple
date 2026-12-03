@@ -18,7 +18,7 @@ const sdk = Effect.tryPromise({
 
 /**
  * `trackProduct` (apps/web/src/data/product-events.ts): a `custom` session event on the session the
- * Foldkit telemetry started. Never fails: the engine queues events until that session's sink runs.
+ * app's telemetry started. Never fails: the engine queues events until that session's sink runs.
  */
 export const trackProduct = (event: ProductEvent, props?: Readonly<Record<string, unknown>>) =>
 	Effect.flatMap(sdk, ({ track }) =>

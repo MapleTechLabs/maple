@@ -52,38 +52,49 @@ const element = <M>(h: Html.H<M>, options: ListRowOptions<M>) => {
 	return options.as === "li" ? h.li : h.div
 }
 
+const attrsOf = <M>(options: ListRowOptions<M>) =>
+	({
+		"aria-current": options.selected === true ? "true" : undefined,
+		"data-selected": options.selected === true ? "" : undefined,
+		...rowFocusAttributes(options.isFocused),
+		class: cn(
+			listRowVariants({ density: options.density, divided: options.divided ?? false }),
+			options.selected !== undefined && rowSelectedClass(options.selected),
+			options.className,
+		),
+		"data-slot": "list-row",
+	}) as const
+
+const childrenOf = <M>(h: Html.H<M>, options: ListRowOptions<M>) => [
+	options.leading !== undefined &&
+		h.span
+			.attrs({ class: listRowLeadingStyles, "data-slot": "list-row-leading" })
+			.children(options.leading),
+	h.span.class(listRowBodyStyles).children(
+		h.span.attrs({ class: listRowTitleStyles, "data-slot": "list-row-title" }).children(options.title),
+		options.meta !== undefined &&
+			h.span
+				.attrs({
+					class: options.wrapMeta === true ? listRowMetaWrapStyles : listRowMetaStyles,
+					"data-slot": "list-row-meta",
+				})
+				.children(options.meta),
+	),
+	options.trailing !== undefined &&
+		h.span
+			.attrs({ class: listRowTrailingStyles, "data-slot": "list-row-trailing" })
+			.children(isChildList(options.trailing) ? options.trailing : [options.trailing]),
+]
+
 export const ListRow = <M>(h: Html.H<M>, options: ListRowOptions<M>) =>
-	element(h, options)
-		.attrs({
-			"aria-current": options.selected === true ? "true" : undefined,
-			"data-selected": options.selected === true ? "" : undefined,
-			...rowFocusAttributes(options.isFocused),
-			class: cn(
-				listRowVariants({ density: options.density, divided: options.divided ?? false }),
-				options.selected !== undefined && rowSelectedClass(options.selected),
-				options.className,
-			),
-			"data-slot": "list-row",
-		})
-		.children(
-			options.leading !== undefined &&
-				h.span
-					.attrs({ class: listRowLeadingStyles, "data-slot": "list-row-leading" })
-					.children(options.leading),
-			h.span.class(listRowBodyStyles).children(
-				h.span
-					.attrs({ class: listRowTitleStyles, "data-slot": "list-row-title" })
-					.children(options.title),
-				options.meta !== undefined &&
-					h.span
-						.attrs({
-							class: options.wrapMeta === true ? listRowMetaWrapStyles : listRowMetaStyles,
-							"data-slot": "list-row-meta",
-						})
-						.children(options.meta),
-			),
-			options.trailing !== undefined &&
-				h.span
-					.attrs({ class: listRowTrailingStyles, "data-slot": "list-row-trailing" })
-					.children(isChildList(options.trailing) ? options.trailing : [options.trailing]),
-		)
+	element(h, options).attrs(attrsOf(options)).children(childrenOf(h, options))
+
+/** The row as a list item, which a `ref` can name (a keyboard-focused row scrolled into view). */
+export const ListRowItem = <M>(
+	h: Html.H<M>,
+	options: Omit<ListRowOptions<M>, "as" | "href"> &
+		Readonly<{ ref?: ReturnType<typeof Html.ref<"li">> | undefined }>,
+) =>
+	(options.ref === undefined ? h.li : h.li.ref(options.ref))
+		.attrs(attrsOf(options))
+		.children(childrenOf(h, options))

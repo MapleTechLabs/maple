@@ -1,7 +1,7 @@
 import { Option } from "effect"
 import { describe, expect, it, vi } from "vitest"
-import start from "../../foldkit-island/client"
-import renderer from "../../foldkit-island/server"
+import { hydrateIsland, serverRendered } from "../../effect-island/testing"
+import renderer from "../../effect-island/server"
 import { biggestDrop, FUNNEL, PATHS_ANCHOR, pathsTotal } from "./live-product-data"
 import { LiveProductFunnel } from "./LiveProductFunnel"
 import { LiveProductPaths } from "./LiveProductPaths"
@@ -11,16 +11,14 @@ const pressed = (element: Element) =>
 
 describe("LiveProductFunnel island", () => {
 	it("serves the drop-off chart, then the switch swaps it for the bars and back", async () => {
-		const element = document.body.appendChild(document.createElement("astro-island"))
-		const { html } = await renderer.renderToStaticMarkup(LiveProductFunnel, {})
-		element.innerHTML = html
+		const element = await serverRendered(LiveProductFunnel, {})
 		expect(element.querySelector("[data-slot=funnel-dropoff]")).not.toBeNull()
 		expect(element.textContent).toContain("before plan_started")
 
 		const serverRoot = element.firstElementChild
-		await start(element)(LiveProductFunnel, {})
-		// The live tree replaces the server markup on a later frame; clicks before that go nowhere.
-		await vi.waitFor(() => expect(element.firstElementChild).not.toBe(serverRoot))
+		await hydrateIsland(element, LiveProductFunnel, {})
+		// Hydration adopts the server's markup: the switch works on the nodes the page already showed.
+		expect(element.firstElementChild).toBe(serverRoot)
 		const press = (label: string) =>
 			element.querySelector<HTMLButtonElement>(`[role=group] button[aria-label='${label}']`)?.click()
 		press("Bars")
@@ -36,6 +34,14 @@ describe("LiveProductPaths island", () => {
 		const { html } = await renderer.renderToStaticMarkup(LiveProductPaths, {})
 		expect(html).toContain(`What people did after ${PATHS_ANCHOR}`)
 		expect(html).toContain("742 people")
+	})
+
+	it("hydrates over the server's frame, keeping its nodes", async () => {
+		const element = await serverRendered(LiveProductPaths, {})
+		const serverRoot = element.firstElementChild
+		await hydrateIsland(element, LiveProductPaths, {})
+		expect(element.firstElementChild).toBe(serverRoot)
+		expect(element.textContent).toContain(`What people did after ${PATHS_ANCHOR}`)
 	})
 })
 

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Subscription, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { CreateSavedViewRequest, SavedViewId, UpdateSavedViewRequest } from "@maple/domain/http"
 import {
@@ -22,9 +22,9 @@ import { Menu } from "@maple/views/kit/Menu"
 import { type MenuEntry, MenuView } from "@maple/views/kit/MenuView"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/ui/typography"
-import { ToastType } from "@maple/views/ui/toast"
-import { Array as Arr, Effect, Option, Order, Result, Schema, String as Str } from "effect"
+import { typographyClass } from "@maple/views/ui/typography.helpers"
+import { ToastType } from "@maple/views/ui/toast.helpers"
+import { Array as Arr, Effect, Option, Order, Result, Schema, Stream, String as Str } from "effect"
 import {
 	type ActiveView,
 	activeViewOf,
@@ -32,9 +32,9 @@ import {
 	Form,
 	isFormPending,
 	SavedView,
-} from "../../page/kit/saved-views/model"
-import type { Explorer } from "../../page/kit/saved-views/state"
-import { ITEM, viewItem } from "../../page/kit/saved-views/update"
+} from "../model/kit/saved-views/model"
+import type { Explorer } from "../model/kit/saved-views/state"
+import { ITEM, viewItem } from "../model/kit/saved-views/update"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 
 // The Views control an explorer embeds (Effect UI), as `page/kit/saved-views`: the toolbar button,
@@ -77,6 +77,8 @@ export const SavedViewsModel = Schema.Struct({
 	delete: Schema.NullOr(Delete),
 	/** An "Update view" or a share toggle is in flight: one write at a time. */
 	isWriting: Schema.Boolean,
+	/** The URL `current` was when last read: the view it matched stays the page's as it moves on. */
+	currentHref: Schema.String,
 })
 export type SavedViewsModel = typeof SavedViewsModel.Type
 
@@ -88,6 +90,8 @@ export const SavedViewsMessage = UiSchema.TaggedEnum({
 	ToggledMenuCheckbox: { value: Schema.String },
 	/** The button was pressed or focused: the list is read again, a teammate may have shared a view. */
 	TouchedTrigger: {},
+	/** The page's params now, as their URL. */
+	ReadCurrent: { href: Schema.String },
 	CompletedFetchViews: {
 		revision: Schema.Number,
 		result: Schema.Result(Schema.Array(SavedView), LoadFailure),
@@ -282,7 +286,7 @@ const sending = (model: Model, ...commands: ReadonlyArray<Cmd>): SavedViewsStep 
 	event: null,
 })
 
-export const initSavedViews = (): Model => ({
+export const initSavedViews = (currentHref = ""): Model => ({
 	views: null,
 	loadFailure: null,
 	isLoading: true,
@@ -294,6 +298,7 @@ export const initSavedViews = (): Model => ({
 	isDeleteOpen: false,
 	delete: null,
 	isWriting: false,
+	currentHref,
 })
 
 /** The page as the control sees it, from its props. */
@@ -486,6 +491,24 @@ const settledForm = (
 	})
 }
 
+/**
+ * The view the old URL was, remembered as the URL moves on (`remembered` in the Foldkit kit): a
+ * page entered on a view's URL keeps it as its view once a param is edited.
+ */
+const readCurrent = (model: Model, href: string, explorer: Explorer): Model => {
+	if (href === model.currentHref) return model
+	const matchesBefore = (view: SavedView) => explorer.hrefOf(view.state) === model.currentHref
+	const views = model.views ?? []
+	const opened = Arr.findFirst(views, (view) => view.id === model.activeViewId)
+	const before =
+		Option.isSome(opened) && matchesBefore(opened.value) ? opened : Arr.findFirst(views, matchesBefore)
+	return {
+		...model,
+		currentHref: href,
+		activeViewId: Option.match(before, { onNone: () => model.activeViewId, onSome: (view) => view.id }),
+	}
+}
+
 /** The control's step for one message, as `page/kit/saved-views/update` steps it. */
 export const savedViewsStep = (
 	model: Model,
@@ -499,6 +522,8 @@ export const savedViewsStep = (
 			return message.value === ITEM.share ? toggledShare(model, explorer) : stay(model)
 		case "TouchedTrigger":
 			return refetch(model, explorer)
+		case "ReadCurrent":
+			return stay(readCurrent(model, message.href, explorer))
 		case "CompletedFetchViews":
 			// Sent before a save, share or delete here: its rows are older than the list on screen.
 			return stay(
@@ -851,11 +876,22 @@ const SavedViewsDef = Html.component({
 
 /** The Views button with its menu and the dialogs it opens; the list is read when it mounts. */
 export const SavedViewsNoDeps = SavedViewsDef.make({
-	init: ($) => $.set(initSavedViews()).run(FetchSavedViews.make({ surface: $.props.surface, revision: 0 })),
+	init: ($) =>
+		$.set(initSavedViews($.props.hrefOf($.props.current))).run(
+			FetchSavedViews.make({ surface: $.props.surface, revision: 0 }),
+		),
 	update: ($, message) => {
 		const step = savedViewsStep($.model, message, explorerOf($.props))
 		const next = $.set(step.model).run(...step.commands)
 		return step.event === null ? next : next.emit(step.event)
+	},
+	subscriptions: ($) => {
+		const href = $.props.hrefOf($.props.current)
+		return [
+			Subscription.make("saved-views-current", href, (next) =>
+				Stream.make(SavedViewsMessage.ReadCurrent({ href: next })),
+			),
+		]
 	},
 	view: (h, model) => SavedViewsView(h, h.props, model),
 })
@@ -868,5 +904,3 @@ export const savedViewsLayers = [
 	SetSavedViewVisibility.layer,
 	DeleteSavedView.layer,
 ] as const
-
-export const SavedViews = SavedViewsNoDeps.pipe(Component.provide(savedViewsLayers))

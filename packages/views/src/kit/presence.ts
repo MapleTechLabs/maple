@@ -5,7 +5,7 @@ import { type Html, HtmlCommand } from "@effect/ui/html"
 import { Array as Arr, Effect, Schema, Stream } from "effect"
 import type { AnchoredEvent } from "../ui/overlay/anchored"
 import type { Align, Side } from "../ui/overlay/position"
-import { SR_ONLY_STYLE } from "../ui/overlay/transition"
+import { SR_ONLY_STYLE } from "../ui/overlay/transition.helpers"
 import { styleText } from "./style-text"
 
 // Base UI's transition status for every popup of the kit (Effect UI): dialogs, sheets, popovers,

@@ -51,8 +51,5 @@ export const volumeArgs = (input: ExplorerInput) =>
 export const attributeKeysArgs = (input: ExplorerInput) =>
 	input.window === null ? undefined : { scope: input.scope, ...input.window }
 
-/** The patterns read, the same filters as the list. */
-export const patternsArgs = listArgs
-
 /** Whether the query asks for patterns; it shows them only when the source mines them too. */
 export const asksForPatterns = (input: ExplorerInput): boolean => modeOf(input.query) === "patterns"

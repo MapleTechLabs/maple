@@ -3,8 +3,8 @@
 import { Command, Component, Mount, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream, String as Str } from "effect"
-import { ItemRef, itemId, Submenu, subPopupId, subPortalId } from "../ui/menu"
-import { popupId, triggerId } from "../ui/overlay/popup-state"
+import { ItemRef, itemId, Submenu, subPopupId, subPortalId } from "../ui/menu.helpers"
+import { popupId, triggerId } from "../ui/overlay/popup-state.helpers"
 import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
@@ -28,7 +28,7 @@ import {
 // hover (100 ms) or ArrowRight and closes on ArrowLeft; Escape and a press outside close it, and
 // focus goes back to the trigger.
 
-export { itemId, subItemId, subPopupId, subPortalId } from "../ui/menu"
+export { itemId, subItemId, subPopupId, subPortalId } from "../ui/menu.helpers"
 
 /** What the update needs to know about a highlightable entry, plus its text for typeahead. */
 export const MenuItemRef = Schema.Struct({ ...ItemRef.fields, label: Schema.optionalKey(Schema.String) })
@@ -43,6 +43,8 @@ export const MenuProps = Schema.Struct({
 	sideOffset: Schema.optional(Schema.Finite),
 	/** Starts open (a restored menu, a lab state). */
 	initialOpen: Schema.optional(Schema.Boolean),
+	/** Emits `ChangedOpen` each time it opens or closes, for an owner that styles around it. */
+	reportsOpen: Schema.optional(Schema.Boolean),
 })
 export type MenuProps = typeof MenuProps.Type
 
@@ -87,6 +89,8 @@ export const MenuEvents = UiSchema.TaggedEnum({
 	ToggledCheckbox: { value: Schema.String },
 	SelectedRadio: { value: Schema.String },
 	SelectedSubmenuItem: { submenu: Schema.String, value: Schema.String },
+	/** Opened or closed; only with `reportsOpen`. */
+	ChangedOpen: { open: Schema.Boolean },
 })
 export type MenuEvents = typeof MenuEvents.Type
 
@@ -452,7 +456,12 @@ export const Menu = MenuDef.make({
 	}),
 	update: ($, message) => {
 		const next = menuStep($.model, message)
-		const changed = $.set(next.model).run(...next.commands)
+		const stepped = $.set(next.model).run(...next.commands)
+		const isOpen = isPopupOpen(next.model.phase)
+		const changed =
+			$.props.reportsOpen === true && isOpen !== isPopupOpen($.model.phase)
+				? stepped.emit(MenuEvents.ChangedOpen({ open: isOpen }))
+				: stepped
 		return Option.match(next.event, { onNone: () => changed, onSome: (event) => changed.emit(event) })
 	},
 	parts: (p, model) => {

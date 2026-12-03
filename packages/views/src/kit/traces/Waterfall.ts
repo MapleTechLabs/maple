@@ -33,6 +33,8 @@ export const WaterfallProps = Schema.Struct({
 	totalDurationMs: Schema.Number,
 	traceStartTime: Schema.String,
 	selectedSpanId: Schema.NullOr(Schema.String),
+	/** Lays every shown row out at this height before the browser measures, so a small trace server-renders whole. */
+	initialRowHeight: Schema.optional(Schema.Number),
 })
 export type WaterfallProps = typeof WaterfallProps.Type
 
@@ -166,17 +168,22 @@ const withExpanded = (next: ReadonlySet<string>) => [...next]
 
 /** The waterfall: `Waterfall(h, { props, onEmit: { SelectedSpan } })`. */
 export const Waterfall = WaterfallDef.make({
-	init: ({ props }) => ({
-		expanded: [
+	init: ({ props }) => {
+		const expanded = [
 			...computeDefaultExpandedSpanIds(
 				nodesOf(props.rootSpans),
 				props.selectedSpanId === null ? {} : { keepVisibleSpanId: props.selectedSpanId },
 			),
-		],
-		selectedSpanId: props.selectedSpanId,
-		virtualRows: [],
-		totalSize: 0,
-	}),
+		]
+		const height = props.initialRowHeight ?? 0
+		const rows = height === 0 ? [] : flatTreeOf(props.rootSpans, expanded).rows
+		return {
+			expanded,
+			selectedSpanId: props.selectedSpanId,
+			virtualRows: Arr.map(rows, (_, index) => ({ index, start: index * height })),
+			totalSize: rows.length * height,
+		}
+	},
 	update: {
 		ClickedToggle: ($, { spanId }) => {
 			const next = new Set($.model.expanded)

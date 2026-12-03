@@ -1,11 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { Html } from "@effect/ui/html"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import * as FoldkitTooltip from "../ui/tooltip"
+import * as TooltipState from "../ui/tooltip.helpers"
 import {
 	CheckTooltipFocusVisible,
 	MountTooltip,
@@ -21,9 +21,9 @@ const ID = "refreshed"
 const LABEL = "Last refreshed 2 minutes ago"
 
 /** Foldkit's init options; the port takes the same as props, `isOpen` as its `initialOpen` seed. */
-type Case = Readonly<{ init: FoldkitTooltip.InitOptions; options?: TooltipPortalOptions }>
+type Case = Readonly<{ init: TooltipState.InitOptions; options?: TooltipPortalOptions }>
 
-const propsOf = ({ isOpen, ...placement }: FoldkitTooltip.InitOptions): TooltipProps => ({
+const propsOf = ({ isOpen, ...placement }: TooltipState.InitOptions): TooltipProps => ({
 	id: ID,
 	...placement,
 	initialOpen: isOpen,
@@ -39,74 +39,32 @@ describe("tooltip parity", () => {
 		]
 		for (const { init, options = {} } of cases) {
 			expect(
-				await parityDifference(
-					(h) =>
-						h.submodel({
-							slotId: "tooltip",
-							model: FoldkitTooltip.init(ID, init),
-							view: FoldkitTooltip.view,
-							toParentMessage: (message) => message,
-							viewInputs: {
-								...options,
-								toView: ({ trigger, portal }) =>
-									h.main(
-										[],
-										[
-											h.button([...trigger()], ["Hover target"]),
-											...(portal === null ? [] : [portal]),
-										],
-									),
-								toContent: () => [LABEL],
-							},
-						}),
-					(h) =>
-						Tooltip(h, {
-							props: propsOf(init),
-							view: (tooltip) =>
-								h.main.children(
-									tooltip.trigger(h.button).children("Hover target"),
-									TooltipPortal(h, tooltip, options)?.children(LABEL),
-								),
-						}),
+				await baselineDifference((h) =>
+					Tooltip(h, {
+						props: propsOf(init),
+						view: (tooltip) =>
+							h.main.children(
+								tooltip.trigger(h.button).children("Hover target"),
+								TooltipPortal(h, tooltip, options)?.children(LABEL),
+							),
+					}),
 				),
 			).toBeNull()
 		}
 	})
 
 	it("one tooltip over several triggers marks only the one it is anchored to", async () => {
-		const ids = [`${ID}-trigger`, "rail-traces"]
 		expect(
-			await parityDifference(
-				(h) =>
-					h.submodel({
-						slotId: "tooltip",
-						model: FoldkitTooltip.init(ID, { isOpen: true }),
-						view: FoldkitTooltip.view,
-						toParentMessage: (message) => message,
-						viewInputs: {
-							triggerIds: ids,
-							toView: ({ trigger, portal }) =>
-								h.nav(
-									[],
-									[
-										h.a([...trigger(`${ID}-trigger`)], ["Logs"]),
-										h.a([...trigger("rail-traces")], ["Traces"]),
-										...(portal === null ? [] : [portal]),
-									],
-								),
-							toContent: (id) => [id],
-						},
-					}),
-				(h) =>
-					Tooltip(h, {
-						props: { id: ID, initialOpen: true },
-						view: (tooltip) =>
-							h.nav.children(
-								tooltip.trigger(h.a).children("Logs"),
-								tooltip.trigger(h.a, "rail-traces").children("Traces"),
-								TooltipPortal(h, tooltip)?.children(tooltip.triggerId),
-							),
-					}),
+			await baselineDifference((h) =>
+				Tooltip(h, {
+					props: { id: ID, initialOpen: true },
+					view: (tooltip) =>
+						h.nav.children(
+							tooltip.trigger(h.a).children("Logs"),
+							tooltip.trigger(h.a, "rail-traces").children("Traces"),
+							TooltipPortal(h, tooltip)?.children(tooltip.triggerId),
+						),
+				}),
 			),
 		).toBeNull()
 	})
@@ -209,6 +167,21 @@ describe("tooltip scene", () => {
 				s.expectMount(mount(true))
 					.keydown(trigger, "Escape")
 					.expectDefaultPrevented()
+					.expectMount(mount(false))
+					.expect(positioner)
+					.toHaveAttribute("data-closed", "")
+			}),
+		))
+
+	it("Escape anywhere closes a tooltip the pointer opened, as Base UI dismisses from the document", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* scene({ id: ID })
+				s.fire(trigger, "pointerenter")
+					.resolve(WaitTooltipOpenDelay, TooltipMessage.ElapsedOpenDelay({ generation: 1 }))
+					.expectMount(mount(true))
+					.mounted(MountTooltip, { _tag: "Entered" })
+					.mounted(MountTooltip, { _tag: "PressedEscape" })
 					.expectMount(mount(false))
 					.expect(positioner)
 					.toHaveAttribute("data-closed", "")

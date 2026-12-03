@@ -1,12 +1,12 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Scene } from "@effect/ui/testing"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { type LoadFailure, toLoadFailure } from "../data/load-failure"
-import { parityDifference } from "../parity/render"
-import { errorState, type ErrorStateOptions } from "../ui/error-state"
+import { type ErrorStateOptions } from "../ui/error-state.helpers"
 import { ErrorState, NetworkAutoRetry } from "./ErrorState"
 
 const base = toLoadFailure("boom")
@@ -43,12 +43,7 @@ describe("error state parity", () => {
 	for (const variant of ["panel", "row", "inline", "quiet"] as const) {
 		it(`the ${variant} variant across failures and options`, async () => {
 			for (const options of cases) {
-				expect(
-					await parityDifference(
-						(h) => errorState(h, { ...options, variant }),
-						(h) => ErrorState(h, { ...options, variant }),
-					),
-				).toBeNull()
+				expect(await baselineDifference((h) => ErrorState(h, { ...options, variant }))).toBeNull()
 			}
 		})
 	}
@@ -56,9 +51,8 @@ describe("error state parity", () => {
 	it("a retryable failure's kinds each draw their own mark", async () => {
 		for (const failure of [retryable, fixable, access]) {
 			expect(
-				await parityDifference(
-					(h) => errorState(h, { failure, variant: "row", onRetry: "Retried" }),
-					(h) => ErrorState(h, { failure, variant: "row", onRetry: "Retried" }),
+				await baselineDifference((h) =>
+					ErrorState(h, { failure, variant: "row", onRetry: "Retried" }),
 				),
 			).toBeNull()
 		}

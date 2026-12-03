@@ -4,8 +4,8 @@
  * of rebuilding controls from raw elements or the kit's style exports; values come from tokens. See "Build from the kit" in
  * `docs/design-rules.md`.
  *
- * The element rules read Foldkit views and Effect UI views (markup.mjs). An Effect UI file is told
- * the Effect UI kit (`packages/views/src/kit`, `apps/web/src/native/kit`), a Foldkit file the Foldkit one.
+ * The element rules read Effect UI views (markup.mjs) and name the Effect UI kit
+ * (`packages/views/src/kit`, `apps/web/src/native/kit`).
  *
  * Every rule here is ratcheted by `ui-kit-baseline.json` (see ratchet.mjs).
  */
@@ -13,41 +13,20 @@ import { classStrings, splitToken } from "./design-rules.mjs"
 import { elementSites } from "./markup.mjs"
 import { ratcheted } from "./ratchet.mjs"
 
-/** A Foldkit kit piece the Effect UI kit has not ported yet. */
-const unported = (names, source) =>
-	`a port of ${names} (${source}): add it to packages/views/src/kit, then use it`
-
 /** Raw element → the kit call that replaces it. */
 const CONTROLS = {
-	button: "`button` / `linkButton` (ui/button), `iconButton`, `textLink`, `cardButton`, a clickable `listRow`, `sortButton` (ui/table), or `pressable` (ui/pressable) for a target that draws its own look",
-	input: "`input` / `field` (ui/field), `searchInput`, `checkbox`, `switchControl`",
-	textarea: "`textarea` (ui/textarea)",
-	select: "`select` (ui/select) or `nativeSelect`",
-	table: "`table`, `tableRow`, `tableCell` (ui/table)",
-	thead: "`tableHeader` (ui/table)",
-	tbody: "`tableBody` (ui/table)",
-	tr: "`tableRow` (ui/table)",
-	th: "`tableHead` (ui/table)",
-	td: "`tableCell` (ui/table)",
-	dialog: "`formDialog`, `confirmDialog` or the `dialog` component (ui/dialog)",
-	label: "`label` (ui/label) or `fieldLabel` (ui/field)",
-	hr: "`separator` (ui/display)",
-}
-
-/** The same controls in the Effect UI kit. */
-const EFFECT_CONTROLS = {
-	button: `\`Button\` / \`LinkButton\` (kit/Button), \`BadgeButton\` (kit/Display), \`CopyButton\` (kit/CopyButton), or ${unported("`iconButton`, `textLink`, `pressable`", "ui/button, ui/text-link, ui/pressable")}`,
-	input: unported("`input` / `field`, `searchInput`, `checkbox`, `switchControl`", "ui/field"),
-	textarea: unported("`textarea`", "ui/textarea"),
-	select: unported("`select`", "ui/select"),
-	table: unported("`table`, `tableRow`, `tableCell`", "ui/table"),
-	thead: unported("`tableHeader`", "ui/table"),
-	tbody: unported("`tableBody`", "ui/table"),
-	tr: unported("`tableRow`", "ui/table"),
-	th: unported("`tableHead`", "ui/table"),
-	td: unported("`tableCell`", "ui/table"),
-	dialog: unported("`formDialog`, `confirmDialog`, `dialog`", "ui/dialog"),
-	label: unported("`label` / `fieldLabel`", "ui/label, ui/field"),
+	button: "`Button` / `LinkButton` (kit/Button), `IconButton`, `TextLinkButton` (kit/TextLink), `CardButton`, `BadgeButton` (kit/Display), `CopyButton`, a clickable `ListRow`, or `Pressable` (kit/Pressable) for a target that draws its own look",
+	input: "`Input` (kit/Input), `Field` / `FieldInput` (kit/Field), `SearchInput`, `Checkbox`, `SwitchControl` (kit/Switch)",
+	textarea: "`Textarea` (kit/Textarea)",
+	select: "`Select` (kit/Select) or `NativeSelect`",
+	table: "`Table`, `TableRow`, `TableCell` (kit/Table)",
+	thead: "`TableHeader` (kit/Table)",
+	tbody: "`TableBody` (kit/Table)",
+	tr: "`TableRow` (kit/Table)",
+	th: "`TableHead` (kit/Table)",
+	td: "`TableCell` (kit/Table)",
+	dialog: "`FormDialog`, `ConfirmDialog` or `Dialog` (kit/Dialog)",
+	label: "`Label` (kit/Label) or `FieldLabel` (kit/Field)",
 	hr: "`Separator` / `SubtleSeparator` (kit/Display)",
 }
 
@@ -72,18 +51,15 @@ const noRawControl = ratcheted("no-raw-control", {
 		"`h.{{element}}` rebuilds a kit control. Use {{replacement}}. If the kit lacks the variant you need, add it to the kit component and use it here.",
 	collect: (context, push) =>
 		elementSites(context, (site) => {
-			const { element, effect } = site
-			const controls = effect ? EFFECT_CONTROLS : CONTROLS
-			if (Object.hasOwn(controls, element))
-				return push(site.node, { element, replacement: controls[element] })
+			const { element } = site
+			if (Object.hasOwn(CONTROLS, element))
+				return push(site.node, { element, replacement: CONTROLS[element] })
 			const tokens = site.literalTokens()
 			if (tokens === undefined) return
 			if (element === "code" && isCodeChip(tokens))
 				push(site.node, {
 					element,
-					replacement: effect
-						? "`InlineCode` (kit/InlineCode), with `variant` and `className`"
-						: "`inlineCode` (ui/inline-code), with `variant` and `className`",
+					replacement: "`InlineCode` (kit/InlineCode), with `variant` and `className`",
 				})
 			else if (
 				(element === "ul" || element === "ol") &&
@@ -91,16 +67,12 @@ const noRawControl = ratcheted("no-raw-control", {
 			)
 				push(site.node, {
 					element,
-					replacement: effect
-						? unported("`dividedList` / `gridListRow`", "ui/rule, page/kit/grid-list-row")
-						: "`dividedList` (ui/rule) or `gridListRow` (page/kit/grid-list-row)",
+					replacement: "`DividedList` (kit/Rule) or `GridListRow` (native/kit/GridListRow)",
 				})
 			else if (isHairline(tokens))
 				push(site.node, {
 					element,
-					replacement: effect
-						? "`Separator` / `SubtleSeparator` (kit/Display)"
-						: "`separator` (ui/display)",
+					replacement: "`Separator` / `SubtleSeparator` (kit/Display)",
 				})
 		}),
 })
@@ -133,19 +105,14 @@ const noRawLink = ratcheted("no-raw-link", {
 			if (isRowLook(tokens))
 				push(site.node, {
 					look: "a row (hover fill)",
-					replacement: site.effect
-						? unported(
-								"`selectableRow`, `laneLink` or a `listRow` with `href`",
-								"ui/selectable-row, ui/lane-link, ui/list-row",
-							)
-						: "`selectableRow` with `href` (ui/selectable-row), `laneLink` (ui/lane-link) or a `listRow` with `href`",
+					replacement:
+						"`SelectableRow` with `href` (kit/SelectableRow), `LaneLink` (kit/LaneLink) or a `ListRow` with `href`",
 				})
 			else if (isLinkLook(tokens))
 				push(site.node, {
 					look: "a link (underline or hover tone)",
-					replacement: site.effect
-						? '`LinkButton` with `variant: "link"` (kit/Button) or `BadgeLink` (kit/Display)'
-						: "`textLink` with `href` (ui/text-link) or `breadcrumbLink`",
+					replacement:
+						'`TextLink` with `href` (kit/TextLink), `LinkButton` with `variant: "link"` (kit/Button) or `BadgeLink` (kit/Display)',
 				})
 		}),
 })
@@ -171,21 +138,12 @@ const noClickableDiv = ratcheted("no-clickable-div", {
 	collect: (context, push) =>
 		elementSites(context, (site) => {
 			if (!CLICK_ELEMENTS.has(site.element) || !site.hasClick()) return
-			push(
-				site.node,
-				site.effect
-					? {
-							element: site.element,
-							handler: '`.on("click", …)`',
-							replacement: `a kit control (\`Button\` / \`LinkButton\` in kit/Button, \`BadgeButton\` in kit/Display), or ${unported("`pressable`", "ui/pressable")} for a target that draws its own look`,
-						}
-					: {
-							element: site.element,
-							handler: "`h.OnClick`",
-							replacement:
-								"`pressable` (ui/pressable) for a target that draws its own look, or a kit control (`button`, `textLink`, a clickable `listRow` or `tableRow`)",
-						},
-			)
+			push(site.node, {
+				element: site.element,
+				handler: '`.on("click", …)`',
+				replacement:
+					"`Pressable` (kit/Pressable) for a target that draws its own look, or a kit control (`Button` / `LinkButton` in kit/Button, `TextLinkButton`, a clickable `ListRow` or `TableRow`)",
+			})
 		}),
 })
 
@@ -197,9 +155,8 @@ const noRawHeading = ratcheted("no-raw-heading", {
 			if (!HEADINGS.has(site.element)) return
 			push(site.node, {
 				element: site.element,
-				replacement: site.effect
-					? "`SectionHeading` (native/kit/SectionHeading), `PageTitle` (kit/PageLayout), `PanelTitle` (kit/Panel) or `DetailTitle` (native/kit/DetailHeader); a new heading style needs a port of `heading` (ui/heading) in packages/views/src/kit"
-					: "`heading` (ui/heading: display, title, section, subsection, label), `sectionHeading` (page/kit/section-heading), `pageTitle` (ui/page-layout) or `detailTitle` (page/kit/detail-header); a new heading style is a new `heading` variant",
+				replacement:
+					"`Heading` (kit/Heading), `SectionHeading` (native/kit/SectionHeading), `PageTitle` (kit/PageLayout), `PanelTitle` (kit/Panel) or `DetailTitle` (native/kit/DetailHeader); a new heading style is a new `Heading` variant",
 			})
 		}),
 })
@@ -207,7 +164,7 @@ const noRawHeading = ratcheted("no-raw-heading", {
 const noKitStylesInPages = ratcheted("no-kit-styles-in-pages", {
 	description: "Pages call kit components instead of rebuilding them from their styles.",
 	message:
-		"`{{source}}` is a kit component's styling. Call its wrapper in packages/views/src/ui (or page/kit) instead; if the wrapper lacks an option you need, add it there.",
+		"`{{source}}` is a kit component's styling. Call its component in packages/views/src/kit (or native/kit) instead; if the wrapper lacks an option you need, add it there.",
 	collect: (_context, push) => ({
 		ImportDeclaration(node) {
 			const source = node.source.value
@@ -216,7 +173,7 @@ const noKitStylesInPages = ratcheted("no-kit-styles-in-pages", {
 	}),
 })
 
-/** What `typography`'s options draw (ui/typography): size, tone, weight, mono, numeric, truncate. */
+/** What `Typography`'s options draw (kit/Typography): size, tone, weight, mono, numeric, truncate. */
 const TYPOGRAPHY_OPTION =
 	/^(?:text-(?:4xs|3xs|2xs|xs|sm|base|lg|foreground|foreground-soft|muted-foreground|foreground-subtle|foreground-faint|primary|severity-error|destructive-foreground|severity-warn|success)|font-(?:normal|medium|semibold|mono)|tabular-nums|truncate)$/
 /** Type that has no option yet, and layout `typography`'s `className` takes. */
@@ -239,18 +196,10 @@ const preferTypography = ratcheted("prefer-typography", {
 			if (!tokens.every((token) => TYPOGRAPHY_OPTION.test(token) || TYPOGRAPHY_EXTRA.test(token)))
 				return
 			const classes = tokens.join(" ")
-			push(
-				site.node,
-				site.effect
-					? {
-							site: `\`h.${element}.class("${classes}")\``,
-							fix: `\`Typography(h, { ${TYPOGRAPHY_OPTIONS}, as: "${element}", className }).children(…)\` (kit/Typography)`,
-						}
-					: {
-							site: `\`h.${element}([h.Class("${classes}")])\``,
-							fix: `\`typography(h, { ${TYPOGRAPHY_OPTIONS}, as: "${element}", className }, children)\` (ui/typography)`,
-						},
-			)
+			push(site.node, {
+				site: `\`h.${element}.class("${classes}")\``,
+				fix: `\`Typography(h, { ${TYPOGRAPHY_OPTIONS}, as: "${element}", className }).children(…)\` (kit/Typography)`,
+			})
 		}),
 })
 
@@ -286,14 +235,11 @@ const preferStack = ratcheted("prefer-stack", {
 			const isColumn = parsed.some(
 				({ variants, utility }) => variants.length === 0 && utility === "flex-col",
 			)
-			const stack = isColumn ? "vstack" : "hstack"
 			push(site.node, {
 				element,
 				display: display.utility,
 				direction: isColumn ? "column" : "row",
-				call: site.effect
-					? `\`${isColumn ? "VStack" : "HStack"}(h, { ${STACK_OPTIONS} }).children(…)\` (kit/Stack)`
-					: `\`${stack}(h, { ${STACK_OPTIONS} }, children)\` (ui/stack)`,
+				call: `\`${isColumn ? "VStack" : "HStack"}(h, { ${STACK_OPTIONS} }).children(…)\` (kit/Stack)`,
 			})
 		}),
 })

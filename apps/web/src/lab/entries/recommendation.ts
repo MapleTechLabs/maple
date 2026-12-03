@@ -10,7 +10,7 @@ import {
 	recommendationIslandFixturePage,
 } from "../../native/pages/recommendations/fixtures"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/recommendation?item=<state>&data=worst`: the recommendation page (Effect UI) inside the

@@ -10,8 +10,8 @@ import { InfraSurfaceLiteral } from "@maple/domain/http"
 import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
-import type { PageContext, PageViewInputs } from "../page/contract"
-import { NavAudience, NavSurface } from "../shell/nav"
+import type { PageContext } from "./page-context"
+import { NavAudience, NavSurface } from "./root/shell/nav"
 
 /** The shell's infra surfaces (`ShellInfraSurfaces`), `remembered` as `null` when there is none. */
 export const NativeInfraSurfaces = Schema.Struct({
@@ -31,6 +31,8 @@ export const NativePageContext = Schema.Struct({
 	audience: NavAudience,
 	hasProfiling: Schema.Boolean,
 	hasLlmEvals: Schema.Boolean,
+	/** The org is in the `securityPosture` rollout (All findings, Compliance, repository scans). */
+	hasSecurityPosture: Schema.Boolean,
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/** Permissions come from the session (Clerk); self-hosted mode has none and holds every permission. */
 	requiresSession: Schema.Boolean,
@@ -48,17 +50,27 @@ export const MediaFlags = Schema.Struct({
 })
 export type MediaFlags = typeof MediaFlags.Type
 
+/** A page rail drawn as a sheet below `lg` (`PageViewInputs.openRail`). */
+export const RailSheetSide = Schema.Literals(["filters", "right"])
+
 /**
- * A native page's props Schema: its own route fields, plus `context` and `media`. Pass the result
- * to `Html.component({ props })` and to `defineNativePage({ propsSchema })`.
+ * A native page's props Schema: its own route fields, plus `context`, `media` and `openRail` (the
+ * rail sheet the shell holds open below `lg`; absent when none is). Pass the result to
+ * `Html.component({ props })` and to `defineNativePage({ propsSchema })`.
  */
 export const nativePageProps = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
-	Schema.Struct({ ...fields, context: NativePageContext, media: MediaFlags })
+	Schema.Struct({
+		...fields,
+		context: NativePageContext,
+		media: MediaFlags,
+		openRail: Schema.optionalKey(RailSheetSide),
+	})
 
 /** The fields every native page's props carry beside its own. */
 export interface NativePageEnvelope {
 	readonly context: NativePageContext
 	readonly media: MediaFlags
+	readonly openRail?: typeof RailSheetSide.Type
 }
 
 export const toNativeContext = (context: PageContext): NativePageContext => ({
@@ -77,14 +89,9 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	audience: context.audience ?? "operator",
 	hasProfiling: context.hasProfiling ?? false,
 	hasLlmEvals: context.hasLlmEvals ?? false,
+	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	aiCardGate: context.aiCardGate ?? null,
 	requiresSession: isClerkAuthEnabled,
-})
-
-export const mediaFlagsOf = (inputs: PageViewInputs): MediaFlags => ({
-	isMobile: inputs.isMobile ?? false,
-	isBelowSm: inputs.isBelowSm ?? false,
-	isBelowLg: inputs.isBelowLg ?? false,
 })
 
 /** A desktop viewport: what tests, labs and parity renders draw at. */
@@ -95,6 +102,7 @@ export const fixtureNativeContext = (fields: {
 	readonly orgId: string
 	readonly timeZone: string
 	readonly requiresSession?: boolean
+	readonly hasSecurityPosture?: boolean
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
 	pinnedNamespace: null,
@@ -103,6 +111,7 @@ export const fixtureNativeContext = (fields: {
 	audience: "operator",
 	hasProfiling: false,
 	hasLlmEvals: false,
+	hasSecurityPosture: fields.hasSecurityPosture ?? false,
 	aiCardGate: null,
 	requiresSession: fields.requiresSession ?? false,
 })

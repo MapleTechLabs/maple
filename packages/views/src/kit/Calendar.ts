@@ -4,7 +4,7 @@ import { Command, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
-import * as Dates from "foldkit/calendar"
+import * as Dates from "@maple/views/data/calendar-date"
 import {
 	CalendarDate,
 	DayKey,
@@ -14,8 +14,8 @@ import {
 	type Model as GridModel,
 	moveFocus,
 	tabbableDay,
-} from "../ui/calendar"
-import { type DayFlags, DAY_NAMES, dayCellClass, dayLabel, MONTH_NAMES } from "../ui/calendar-view"
+} from "../ui/calendar.helpers"
+import { type DayFlags, DAY_NAMES, dayCellClass, dayLabel, MONTH_NAMES } from "../ui/calendar-view.helpers"
 import { calendarChevronStyles, calendarClassNames, calendarStyles } from "../ui/calendar.styles"
 import { Icon } from "./Icon"
 
@@ -23,7 +23,7 @@ import { Icon } from "./Icon"
 // react-day-picker's rdp-* classes, labels and keyboard moves. The caller owns the selected day
 // (`selected`) and hears `Picked`; the calendar owns the month shown and the focused day.
 
-export { CalendarDate, isoDay } from "../ui/calendar"
+export { CalendarDate, isoDay } from "../ui/calendar.helpers"
 
 export const CalendarProps = Schema.Struct({
 	today: CalendarDate,

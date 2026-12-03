@@ -1,9 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../parity/baseline"
 import { Story } from "@effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import { copyButton, copyIndicator, init, view } from "../ui/copy-button"
 import {
 	CopyButton,
 	CopyButtonEvents,
@@ -21,12 +20,7 @@ describe("copy button parity", () => {
 			{ status: "copied", iconSize: 11, className: "ml-1" },
 			{ status: "error", idleIcon: "BoltIcon" },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => copyIndicator(h, options),
-					(h) => CopyIndicator(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => CopyIndicator(h, options))).toBeNull()
 		}
 	})
 
@@ -49,26 +43,15 @@ describe("copy button parity", () => {
 			{ status: "copied", label: "url", variant: "outline", idleIcon: "BoltIcon" },
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => copyButton(h, { ...options, onClick: "Clicked" }),
-					(h) => CopyButtonView(h, options).on("click", "Clicked"),
-				),
+				await baselineDifference((h) => CopyButtonView(h, options).on("click", "Clicked")),
 			).toBeNull()
 		}
 	})
 
 	it("the stateful button as it first renders", async () => {
 		expect(
-			await parityDifference(
-				(h) =>
-					view(h, {
-						model: init(),
-						toParentMessage: (message) => message,
-						value: "abc",
-						label: "span id",
-						iconSize: 11,
-					}),
-				(h) => CopyButton(h, { props: { value: "abc", label: "span id", iconSize: 11 } }),
+			await baselineDifference((h) =>
+				CopyButton(h, { props: { value: "abc", label: "span id", iconSize: 11 } }),
 			),
 		).toBeNull()
 	})

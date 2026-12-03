@@ -1,10 +1,7 @@
+import { baselineDifference } from "../parity/baseline"
 import { String as Str } from "effect"
-import { childAttributes } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { parityDifference, definedFields } from "../parity/render"
-import { contributionCalendar } from "../ui/contribution-calendar"
-import { dragGrip } from "../ui/drag-grip"
-import { shiftTimeline, type TimelineRow } from "../ui/shift-timeline"
+import { type TimelineRow } from "../ui/shift-timeline.helpers"
 import { ContributionCalendar } from "./ContributionCalendar"
 import { DragGrip } from "./DragGrip"
 import { ShiftTimeline } from "./ShiftTimeline"
@@ -33,31 +30,18 @@ describe("contribution calendar parity", () => {
 			{ days: daysFrom(20), ariaLabel: "Runs", summary: "42 runs", cellSize: 12, className: "mt-4" },
 			{ days: [], ariaLabel: "Nothing" },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => contributionCalendar(h, options),
-					(h) => ContributionCalendar(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => ContributionCalendar(h, options))).toBeNull()
 		}
 	})
 
 	it("a day with the caller's own trigger has no native tooltip", async () => {
 		const day = { day: "2026-10-01", level: 2 as const, label: "Oct 1: 3 runs" }
 		expect(
-			await parityDifference(
-				(h) =>
-					contributionCalendar(h, {
-						ariaLabel: "Runs",
-						days: [
-							{ ...day, attributes: childAttributes([h.DataAttribute("hover-card", "day-1")]) },
-						],
-					}),
-				(h) =>
-					ContributionCalendar(h, {
-						ariaLabel: "Runs",
-						days: [{ ...day, attrs: { "data-hover-card": "day-1" } }],
-					}),
+			await baselineDifference((h) =>
+				ContributionCalendar(h, {
+					ariaLabel: "Runs",
+					days: [{ ...day, attrs: { "data-hover-card": "day-1" } }],
+				}),
 			),
 		).toBeNull()
 	})
@@ -147,12 +131,7 @@ describe("shift timeline parity", () => {
 			],
 			rows: rows("ClickedBar"),
 		} as const
-		expect(
-			await parityDifference(
-				(h) => shiftTimeline(h, options),
-				(h) => ShiftTimeline(h, options),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => ShiftTimeline(h, options))).toBeNull()
 	})
 
 	it("now outside the range, read-only bars and no legend, over a month", async () => {
@@ -165,12 +144,7 @@ describe("shift timeline parity", () => {
 			nowLabel: "Now",
 			rows: rows(undefined),
 		}
-		expect(
-			await parityDifference(
-				(h) => shiftTimeline(h, options),
-				(h) => ShiftTimeline(h, options),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => ShiftTimeline(h, options))).toBeNull()
 	})
 })
 
@@ -182,12 +156,7 @@ describe("drag grip parity", () => {
 				onMove: (offset: -1 | 1) => `Moved ${offset}`,
 				className,
 			}
-			expect(
-				await parityDifference(
-					(h) => dragGrip(h, definedFields(options)),
-					(h) => DragGrip(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => DragGrip(h, options))).toBeNull()
 		}
 	})
 })

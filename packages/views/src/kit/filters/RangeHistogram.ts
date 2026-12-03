@@ -6,14 +6,14 @@ import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Queue, Schema, Stream } from "effect"
 import { formatValue, type RangeUnit } from "../../ui/filters/range-format"
-import type { RangeBucket } from "../../ui/filters/range-histogram"
+import type { RangeBucket } from "../../ui/filters/range-distribution"
 import { styleText } from "../style-text"
 
 // `RangeHistogram` (Effect UI), as `../../ui/filters/range-histogram`: the distribution above a
 // range's inputs. A press on one bar sets "at least this"; a drag across bars sets both bounds;
 // hover names the bucket, and a drag in progress tints the range it would select.
 
-export type { RangeBucket } from "../../ui/filters/range-histogram"
+export type { RangeBucket } from "../../ui/filters/range-distribution"
 
 /** What the bars report; the caller keeps `hoveredIndex` and `dragStart` and applies a selection. */
 export const RangeHistogramEvent = UiSchema.TaggedEnum({

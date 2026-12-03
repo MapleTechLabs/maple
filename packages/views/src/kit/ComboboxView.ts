@@ -7,7 +7,7 @@ import { Array as Arr, String as Str } from "effect"
 import * as A from "../ui/autocomplete.styles"
 import * as C from "../ui/combobox.styles"
 import { ChevronExpandYIcon, XmarkIcon } from "../ui/control-icons"
-import { inputControlClassName } from "../ui/input"
+import { inputControlClassName } from "../ui/input.helpers"
 import { inputControlChromeStyles, inputControlLayoutStyles } from "../ui/input.styles"
 import {
 	scrollAreaStyles,
@@ -16,7 +16,7 @@ import {
 	scrollAreaViewportStyles,
 } from "../ui/scroll-area.styles"
 import { type ComboboxViewParts, inputId, visibleItems } from "./Combobox"
-import { IconTree } from "./Icon"
+import { IconTree } from "./IconTree"
 import { FocusGuard, isPopupMounted, isPopupOpen, SR_ONLY_STYLE_TEXT, stateAttributes } from "./presence"
 import { styleText } from "./style-text"
 

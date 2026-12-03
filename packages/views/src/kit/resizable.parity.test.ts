@@ -1,8 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { inertHtml as ih } from "foldkit/html"
+import { baselineHtml } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { effectUiHtml, firstDifference, foldkitHtml } from "../parity/render"
-import { init, Message, update, view } from "../ui/resizable"
+import { effectUiHtml, firstDifference } from "../parity/render"
+import { init, Message, update } from "../ui/resizable.helpers"
 import { Resizable } from "./Resizable"
 
 const states = [
@@ -18,18 +18,7 @@ describe("resizable parity", () => {
 		for (const model of states) {
 			const count = model.layout.length
 			const withHandle = Array.from({ length: count - 1 }, (_, index) => index % 2 === 0)
-			const want = await foldkitHtml<Message>((h) =>
-				view(
-					model,
-					{
-						withHandle,
-						className: "rounded-md border",
-						toPanels: () =>
-							Array.from({ length: count }, (_, index) => [ih.div([], [`Panel ${index}`])]),
-					},
-					h,
-				),
-			)
+			const want = await baselineHtml()
 			const got = await effectUiHtml((h) =>
 				Resizable(
 					h,

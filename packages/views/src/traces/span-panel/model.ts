@@ -1,12 +1,9 @@
 import { Result, Schema } from "effect"
-import { AsyncData } from "foldkit"
+import * as AsyncData from "../../data/async-data"
 import { LoadFailure } from "../../data/load-failure"
-import * as Tabs from "../../ui/tabs"
-import { SpanNodeData } from "../trace-data"
-import * as ProfileFlamegraph from "../../profiles/profile-flamegraph"
-import { LogEntry, SpanDetail, SpanProfile } from "../trace-source"
+import { LogEntry, SpanDetail } from "../trace-source"
 
-// The span detail panel, as a Submodel. Its reads go through `TraceSource`.
+// The span detail panel's reads and copy state, which the kit panel and its parts draw.
 
 /** One read: its data and the key it was requested under, so a superseded answer is dropped. */
 export const ReadSchema = <A, AI>(dataSchema: Schema.Codec<A, AI>) =>
@@ -29,30 +26,14 @@ export type CopyStatus = typeof CopyStatus.Type
 export const CopyState = Schema.Struct({ status: CopyStatus, generation: Schema.Number })
 export type CopyState = typeof CopyState.Type
 
-export const Model = Schema.Struct({
-	span: SpanNodeData,
-	traceStartTime: Schema.String,
-	totalDurationMs: Schema.Number,
+/** What the attribute, error and log parts read: the agent session's span popover holds just this. */
+export const PanelState = Schema.Struct({
 	detail: ReadSchema(SpanDetail),
 	logs: ReadSchema(Schema.Array(LogEntry)),
-	/** Null: no profile sample ran under this span, so the panel has no Profile tab. */
-	profile: ReadSchema(Schema.NullOr(SpanProfile)),
-	flamegraph: ProfileFlamegraph.Model,
-	tabs: Tabs.Model,
 	/** Copy status by target id (`span-name`, `attr:span:db.system`, ...). */
 	copies: Schema.Record(Schema.String, CopyState),
 	/** Open collapsibles by id (stack traces, JSON values, Maple internal). */
 	openIds: Schema.Array(Schema.String),
 	isErrorExpanded: Schema.Boolean,
-})
-export type Model = typeof Model.Type
-
-/** What the attribute, error and log parts read: the agent session's span popover holds just this. */
-export const PanelState = Schema.Struct({
-	detail: Model.fields.detail,
-	logs: Model.fields.logs,
-	copies: Model.fields.copies,
-	openIds: Model.fields.openIds,
-	isErrorExpanded: Model.fields.isErrorExpanded,
 })
 export type PanelState = typeof PanelState.Type

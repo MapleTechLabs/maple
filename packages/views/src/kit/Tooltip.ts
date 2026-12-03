@@ -7,9 +7,15 @@ import { Duration, Effect, Option, Schema, Stream } from "effect"
 import { iconButtonTooltipStyles } from "../ui/icon-button.styles"
 import { anchoredPopup } from "../ui/overlay/anchored"
 import { fitPositionerToPopup } from "../ui/overlay/auto-resize"
-import { containTriggerEscape, popupId, portalId, triggerId } from "../ui/overlay/popup-state"
+import {
+	containTriggerEscape,
+	documentEscapes,
+	popupId,
+	portalId,
+	triggerId,
+} from "../ui/overlay/popup-state.helpers"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
-import { OPEN_DELAY } from "../ui/tooltip"
+import { OPEN_DELAY } from "../ui/tooltip.helpers"
 import { tooltipPopupStyles, tooltipPositionerStyles, tooltipViewportStyles } from "../ui/tooltip.styles"
 import { liftToTopLayer } from "../ui/overlay/top-layer"
 import {
@@ -97,6 +103,9 @@ export const CheckTooltipFocusVisible = Command.make(
 		),
 )
 
+/** What the tooltip's Mount reports: the placement and transition, and Escape anywhere on the page. */
+export type TooltipMountEvent = AnchoredMountEvent | Readonly<{ _tag: "PressedEscape" }>
+
 /** Portal and placement only: a tooltip neither marks the page nor moves focus. */
 export const MountTooltip = Mount.makeStream(
 	"MountTooltip",
@@ -114,7 +123,7 @@ export const MountTooltip = Mount.makeStream(
 		element: HTMLElement,
 		{ id, triggerId: anchorId, side, align, sideOffset },
 		changes,
-	): Stream.Stream<AnchoredMountEvent> => {
+	): Stream.Stream<TooltipMountEvent> => {
 		const popup = element.querySelector(`#${CSS.escape(popupId(id))}`)
 		const placement = placementEvents(
 			anchoredPopup(element, {
@@ -136,17 +145,25 @@ export const MountTooltip = Mount.makeStream(
 				afterPlace: fitPositionerToPopup,
 			}),
 		).pipe(Stream.merge(containTriggerEscape(anchorId)))
+		const placed = Stream.merge(
+			Stream.map(placement, (event): TooltipMountEvent => event),
+			Stream.map(documentEscapes(element.ownerDocument), (): TooltipMountEvent => ({
+				_tag: "PressedEscape",
+			})),
+		)
 		return popup === null
-			? placement
+			? placed
 			: Stream.merge(
-					placement,
-					Stream.map(presenceEvents(popup, changes), (event): AnchoredMountEvent => event),
+					placed,
+					Stream.map(presenceEvents(popup, changes), (event): TooltipMountEvent => event),
 				)
 	},
 )
 
-const toMessage = (event: AnchoredMountEvent): TooltipMessage => {
+const toMessage = (event: TooltipMountEvent): TooltipMessage => {
 	switch (event._tag) {
+		case "PressedEscape":
+			return TooltipMessage.PressedEscape()
 		case "Entered":
 			return TooltipMessage.PaintedEntry()
 		case "Exited":

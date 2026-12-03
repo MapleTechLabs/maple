@@ -1,0 +1,71 @@
+import { String as Str } from "effect"
+import { describe, expect, it } from "vitest"
+import { bucketLabel, hrefOfView, sessionHref, tabSearch, userHref, widerPreset } from "./shared"
+
+const window = (days: number) => ({
+	startTime: "2026-08-01 00:00:00",
+	endTime: Str.slice(
+		0,
+		19,
+	)(Str.replace("T", " ")(new Date(Date.UTC(2026, 7, 1) + days * 86_400_000).toISOString())),
+})
+
+describe("widerPreset", () => {
+	it("offers the first preset longer than the window shown", () => {
+		expect(widerPreset(window(1), undefined)).toBe("1w")
+		expect(widerPreset(window(7), undefined)).toBe("1mo")
+		expect(widerPreset(window(30), undefined)).toBe("3mo")
+	})
+
+	it("steps from the preset shown, though snapping left its window a little short", () => {
+		const snappedWeek = { startTime: "2026-08-01 06:00:00", endTime: "2026-08-08 00:00:00" }
+		expect(widerPreset(snappedWeek, "1w")).toBe("1mo")
+		expect(widerPreset(window(90), "3mo")).toBeUndefined()
+	})
+
+	it("never narrows a long custom range, and stops at three months", () => {
+		expect(widerPreset(window(90), undefined)).toBeUndefined()
+		expect(widerPreset(window(120), undefined)).toBeUndefined()
+	})
+})
+
+describe("the hub's links", () => {
+	it("round-trips a session id that needs encoding", () => {
+		expect(hrefOfView({ _tag: "Session", service: "docs-mcp", sessionId: "a/b c" }, {})).toBe(
+			"/mcp-servers/docs-mcp/sessions/a%2Fb%20c",
+		)
+	})
+
+	it("links a session with only the time range", () => {
+		expect(
+			sessionHref("docs-mcp", "7f3c9a2e", {
+				client: "Cursor",
+				q: "7f3c",
+				failing: true,
+				timePreset: "1w",
+			}),
+		).toBe("/mcp-servers/docs-mcp/sessions/7f3c9a2e?timePreset=1w")
+	})
+
+	it("links a session's user to their page over the same window", () => {
+		expect(userHref("user/42 a", { client: "Cursor", timePreset: "24h" })).toBe(
+			"/users/user/42%20a?timePreset=24h",
+		)
+	})
+
+	it("carries the window and client selection between a server's tabs, not the search box", () => {
+		const search = { timePreset: "1w", client: "Cursor", q: "run", metric: "duration" as const }
+		expect(hrefOfView({ _tag: "Sessions", service: "docs-mcp" }, tabSearch(search))).toBe(
+			"/mcp-servers/docs-mcp/sessions?timePreset=1w&client=Cursor",
+		)
+	})
+})
+
+describe("bucketLabel", () => {
+	it("names the bucket widths the charts actually use", () => {
+		expect(bucketLabel(900)).toBe("15m")
+		expect(bucketLabel(3_600)).toBe("1h")
+		expect(bucketLabel(6_300)).toBe("1h 45m")
+		expect(bucketLabel(86_400)).toBe("1d")
+	})
+})

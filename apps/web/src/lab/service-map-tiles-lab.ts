@@ -1,76 +1,51 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { Html } from "@effect/ui/html"
+import { UiSchema } from "@effect/ui"
 import { formatErrorRate } from "@maple/ui/lib/format"
-import { button } from "@maple/views/ui/button"
-import { badge } from "@maple/views/ui/display"
-import { pressable } from "@maple/views/ui/pressable"
-import { hstack, vstack } from "@maple/views/ui/stack"
-import { statusDot } from "@maple/views/ui/status-dot"
-import { typography } from "@maple/views/ui/typography"
-import { Array as Arr, Effect, Schema, String as Str } from "effect"
-import type { Update } from "foldkit"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { pageBody, pageContent } from "../page/kit/dashboard-page"
-import { formatLatency, formatRate } from "../page/service-map/three/spatial-layout"
-import type { Node3D } from "../page/service-map/three/types"
-import { biomeOf } from "../page/service-map/tiles/biome"
-import type { Link, LinkState, Placements } from "../page/service-map/tiles/board"
-import * as Tiles from "../page/service-map/tiles/update"
+import { Button } from "@maple/views/kit/Button"
+import { Badge } from "@maple/views/kit/Display"
+import { Pressable } from "@maple/views/kit/Pressable"
+import { HStack, VStack } from "@maple/views/kit/Stack"
+import { StatusDot } from "@maple/views/kit/StatusDot"
+import { styleText } from "@maple/views/kit/style-text"
+import { Typography } from "@maple/views/kit/Typography"
+import { pageBodyStyles, pageContentStyles } from "@maple/views/ui/page-layout.styles"
+import { Array as Arr, Schema, String as Str } from "effect"
 import {
 	type Board,
 	boardOf,
 	healthDot,
 	KIND_LABEL,
 	labelOf,
-	mapColumn,
 	sortedLinks,
 	STATE_LABEL,
-} from "../page/service-map/tiles/view"
-import type { Resources } from "../platform/resources"
+	TilesView,
+} from "../native/pages/service-map/TilesView"
+import { formatLatency, formatRate } from "../page/service-map/three/spatial-layout"
+import type { Node3D } from "../page/service-map/three/types"
+import { biomeOf } from "../page/service-map/tiles/biome"
+import type { Link, LinkState, Placements } from "../page/service-map/tiles/board"
+import * as Tiles from "../page/service-map/tiles/update"
 import { SERVICE_MAP_3D_TOPOLOGY } from "./service-map-3d/fixture"
 
-// `/lab/service-map-tiles`: the tile map over the sample topology, with a side rail of
+// `/lab/service-map-tiles`: the tile map (Effect UI) over the sample topology, with a side rail of
 // connections (or the selected service's) where the page has its service panel.
 
 const topology = SERVICE_MAP_3D_TOPOLOGY
 
-export const Model = Schema.Struct({
-	tiles: Tiles.Model,
-	selectedId: Schema.NullOr(Schema.String),
-	reducedMotion: Schema.Boolean,
-})
-export type Model = typeof Model.Type
+export const TilesLabProps = Schema.Struct({ reducedMotion: Schema.Boolean })
+export type TilesLabProps = typeof TilesLabProps.Type
 
-export const Message = Tiles.Message
-export type Message = Tiles.Message
+const Model = Schema.Struct({ tiles: Tiles.Model, selectedId: Schema.NullOr(Schema.String) })
+type Model = typeof Model.Type
 
-export const Flags = Schema.Struct({ reducedMotion: Schema.Boolean })
-export type Flags = typeof Flags.Type
+const Message = UiSchema.TaggedEnum({ GotTilesMessage: { message: Tiles.Message } })
+type Message = typeof Message.Type
 
-export const flags = Effect.sync((): Flags => ({
-	reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-}))
+const toLab = (message: Tiles.Message) => Message.GotTilesMessage({ message })
 
-type Return = Update.Return<Model, Message, Resources>
-
-export const init = (flags: Flags): Return => ({
-	model: {
-		tiles: Tiles.sync(Tiles.init(), topology),
-		selectedId: null,
-		reducedMotion: flags.reducedMotion,
-	},
-})
-
-export const update = (model: Model, message: Message): Return => {
-	const next = Tiles.update(model.tiles, message, topology)
-	return {
-		model: {
-			...model,
-			tiles: next.model,
-			selectedId: next.outMessage === undefined ? model.selectedId : next.outMessage.nodeId,
-		},
-	}
-}
-
-type H = HtmlBuilder<Message>
+type H = Html.H<Message>
 
 const KIND_BUILDING = {
 	edge: "a lighthouse by a pond",
@@ -83,65 +58,57 @@ const KIND_BUILDING = {
 const ROW_CLASS =
 	"flex w-full flex-col gap-1 px-4 py-2 text-left hover:bg-surface-strong active:bg-surface-strong focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
 
-const linkRow = (h: H, board: Board, link: Link, state: LinkState, towards: string): Html =>
-	pressable(
-		h,
-		{
-			onClick: Message.PickedNode({ nodeId: towards }),
-			className: ROW_CLASS,
-			attributes: [h.Key(link.id)],
-		},
-		[
-			hstack(h, { gap: "2", align: "center", className: "w-full" }, [
+const linkRow = (h: H, board: Board, link: Link, state: LinkState, towards: string) =>
+	Pressable(h, { className: ROW_CLASS })
+		.key(link.id)
+		.on("click", toLab(Tiles.Message.PickedNode({ nodeId: towards })))
+		.children(
+			HStack(h, { gap: "2", align: "center", className: "w-full" }).children(
 				healthDot(h, link.errorRate),
-				typography(h, { size: "xs", truncate: true, className: "min-w-0 flex-1" }, [
+				Typography(h, { size: "xs", truncate: true, className: "min-w-0 flex-1" }).children(
 					`${labelOf(board, link.source)} → ${labelOf(board, link.target)}`,
-				]),
-				badge(h, { variant: state === "road" ? "secondary" : "outline", size: "sm" }, [
+				),
+				Badge(h, { variant: state === "road" ? "secondary" : "outline", size: "sm" }).children(
 					STATE_LABEL[state],
-				]),
-			]),
-			typography(h, { size: "2xs", tone: "muted", numeric: true, className: "pl-3.5" }, [
+				),
+			),
+			Typography(h, { size: "2xs", tone: "muted", numeric: true, className: "pl-3.5" }).children(
 				`${formatRate(link.callsPerSecond)} · ${formatErrorRate(link.errorRate)} errors`,
-			]),
-		],
-	)
+			),
+		)
 
 const RAIL_CLASS =
 	"flex max-h-120 min-h-80 flex-col overflow-y-auto border-t bg-background xl:max-h-none xl:min-h-0 xl:border-t-0 xl:border-l"
 
-const inspector = (h: H, board: Board, cells: Placements, node: Node3D): Html => {
+const inspector = (h: H, board: Board, cells: Placements, node: Node3D) => {
 	const own = sortedLinks(
 		cells,
 		Arr.filter(board.links, (link) => link.source === node.id || link.target === node.id),
 	)
 	const biome = biomeOf(board.biomes, node.namespace)
-	return h.aside(
-		[h.Class(RAIL_CLASS), h.AriaLabel("Service inspector")],
-		[
-			vstack(h, { gap: "2", className: "border-b p-4" }, [
-				button(
+	return h.aside
+		.class(RAIL_CLASS)
+		.attr("aria-label", "Service inspector")
+		.children(
+			VStack(h, { gap: "2", className: "border-b p-4" }).children(
+				Button(
 					h,
-					{
-						variant: "ghost",
-						size: "xs",
-						className: "-ml-2 self-start text-muted-foreground",
-						attributes: [h.OnClick(Message.PickedNode({ nodeId: null }))],
-					},
+					{ variant: "ghost", size: "xs", className: "-ml-2 self-start text-muted-foreground" },
 					["← All connections"],
-				),
-				hstack(h, { gap: "2", align: "center" }, [
+				).on("click", toLab(Tiles.Message.PickedNode({ nodeId: null }))),
+				HStack(h, { gap: "2", align: "center" }).children(
 					healthDot(h, node.errorRate),
-					typography(h, { size: "sm", weight: "semibold", className: "min-w-0 break-all" }, [
-						node.label,
-					]),
-				]),
-				typography(h, { size: "xs", tone: "muted", as: "p" }, [
+					Typography(h, {
+						size: "sm",
+						weight: "semibold",
+						className: "min-w-0 break-all",
+					}).children(node.label),
+				),
+				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 					`${KIND_LABEL[node.kind]} in ${node.namespace}: ${KIND_BUILDING[node.kind]} in ${Str.toLowerCase(biome.label)} country, sending ${biome.produce.label}`,
-				]),
-			]),
-			h.dl(
-				[h.Class("grid grid-cols-3 gap-3 border-b p-4")],
+				),
+			),
+			h.dl.class("grid grid-cols-3 gap-3 border-b p-4").children(
 				Arr.map(
 					[
 						["Throughput", formatRate(node.throughput)],
@@ -149,95 +116,120 @@ const inspector = (h: H, board: Board, cells: Placements, node: Node3D): Html =>
 						["p95", formatLatency(node.p95LatencyMs)],
 					] as const,
 					([term, value]) =>
-						h.div(
-							[h.Key(term)],
-							[
-								h.dt([], [typography(h, { size: "2xs", tone: "muted" }, [term])]),
-								h.dd([], [typography(h, { size: "sm", numeric: true }, [value])]),
-							],
-						),
+						h.div
+							.key(term)
+							.children(
+								h.dt(Typography(h, { size: "2xs", tone: "muted" }).children(term)),
+								h.dd(Typography(h, { size: "sm", numeric: true }).children(value)),
+							),
 				),
 			),
-			typography(h, { size: "xs", tone: "muted", as: "p", className: "px-4 pt-4 pb-2" }, [
+			Typography(h, { size: "xs", tone: "muted", as: "p", className: "px-4 pt-4 pb-2" }).children(
 				`${own.length} connections`,
-			]),
-			...Arr.map(own, ({ link, state }) =>
+			),
+			Arr.map(own, ({ link, state }) =>
 				linkRow(h, board, link, state, link.source === node.id ? link.target : link.source),
 			),
-		],
-	)
+		)
 }
 
 /** Which country each namespace is, and what its tiles send down the road. */
-const biomeLegend = (h: H, board: Board): Html =>
-	vstack(h, { gap: "1.5", className: "border-b p-4", attributes: [h.AriaLabel("Namespaces")] }, [
-		typography(h, { size: "xs", weight: "semibold" }, ["Namespaces"]),
-		...Arr.map([...board.biomes], ([namespace, biome]) =>
-			hstack(h, { gap: "2", align: "center", attributes: [h.Key(namespace)] }, [
-				statusDot(h, {
-					tone: "custom",
-					attributes: [h.Style({ "background-color": biome.swatch })],
-				}),
-				typography(h, { size: "xs", truncate: true, className: "min-w-0 flex-1" }, [namespace]),
-				typography(h, { size: "2xs", tone: "muted", className: "whitespace-nowrap" }, [
-					`${biome.label} · ${biome.produce.label}`,
-				]),
-			]),
-		),
-	])
+const biomeLegend = (h: H, board: Board) =>
+	VStack(h, { gap: "1.5", className: "border-b p-4" })
+		.attr("aria-label", "Namespaces")
+		.children(
+			Typography(h, { size: "xs", weight: "semibold" }).children("Namespaces"),
+			Arr.map([...board.biomes], ([namespace, biome]) =>
+				HStack(h, { gap: "2", align: "center" })
+					.key(namespace)
+					.children(
+						StatusDot(h, { tone: "custom" }).attr(
+							"style",
+							styleText({ backgroundColor: biome.swatch }),
+						),
+						Typography(h, { size: "xs", truncate: true, className: "min-w-0 flex-1" }).children(
+							namespace,
+						),
+						Typography(h, {
+							size: "2xs",
+							tone: "muted",
+							className: "whitespace-nowrap",
+						}).children(`${biome.label} · ${biome.produce.label}`),
+					),
+			),
+		)
 
-const connections = (h: H, board: Board, cells: Placements): Html => {
+const connections = (h: H, board: Board, cells: Placements) => {
 	const all = sortedLinks(cells, board.links)
 	const rails = Arr.filter(all, (entry) => entry.state === "rail").length
-	return h.aside(
-		[h.Class(RAIL_CLASS), h.AriaLabel("Connections")],
-		[
-			vstack(h, { gap: "1", className: "border-b p-4" }, [
-				typography(h, { size: "xs", weight: "semibold" }, ["Connections"]),
-				typography(h, { size: "2xs", tone: "muted", as: "p" }, [
+	return h.aside
+		.class(RAIL_CLASS)
+		.attr("aria-label", "Connections")
+		.children(
+			VStack(h, { gap: "1", className: "border-b p-4" }).children(
+				Typography(h, { size: "xs", weight: "semibold" }).children("Connections"),
+				Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
 					rails === 0
 						? "Every connection on the board goes by road."
 						: `${rails} still go by rail. Rearrange to put their tiles side by side.`,
-				]),
-			]),
+				),
+			),
 			biomeLegend(h, board),
-			...Arr.map(all, ({ link, state }) => linkRow(h, board, link, state, link.source)),
-		],
-	)
+			Arr.map(all, ({ link, state }) => linkRow(h, board, link, state, link.source)),
+		)
 }
 
-export const view = (model: Model, h: H): Html => {
+const TilesLabDef = Html.component({
+	name: "ServiceMapTilesLab",
+	props: TilesLabProps,
+	model: Model,
+	message: Message,
+})
+
+const view = (h: H, model: Model, reducedMotion: boolean) => {
 	const board = boardOf(topology)
 	const cells = Tiles.placementsOf(model.tiles)
 	const selected = model.selectedId === null ? undefined : board.nodesById.get(model.selectedId)
-	return pageBody(h, [
-		pageContent(h, [
-			h.div(
-				[
-					h.Class(
-						"grid h-full min-h-0 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,1fr)_288px] xl:overflow-hidden",
-					),
-				],
-				[
-					h.div(
-						[h.Class("h-[640px] min-h-0 xl:h-auto")],
-						[
-							mapColumn(
-								model.tiles,
-								{
-									topology,
-									selectedId: model.selectedId,
-									reducedMotion: model.reducedMotion,
-								},
-								h,
-							),
-						],
-					),
-					selected === undefined
-						? connections(h, board, cells)
-						: inspector(h, board, cells, selected),
-				],
-			),
-		]),
-	])
+	return h.div
+		.attrs({ class: pageBodyStyles, "data-slot": "page-body" })
+		.children(
+			h.main
+				.attrs({ class: pageContentStyles, "data-slot": "page-content", id: "main-content" })
+				.children(
+					h.div
+						.class(
+							"grid h-full min-h-0 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,1fr)_288px] xl:overflow-hidden",
+						)
+						.children(
+							h.div
+								.class("h-[640px] min-h-0 xl:h-auto")
+								.children(
+									TilesView(
+										h,
+										model.tiles,
+										{ topology, selectedId: model.selectedId, reducedMotion },
+										toLab,
+									),
+								),
+							selected === undefined
+								? connections(h, board, cells)
+								: inspector(h, board, cells, selected),
+						),
+				),
+		)
 }
+
+/** The lab page: the tile board over the sample topology; a pick selects in the rail. */
+export const TilesLab = TilesLabDef.make({
+	init: ($) => $.set({ tiles: Tiles.sync(Tiles.init(), topology), selectedId: null }),
+	update: {
+		GotTilesMessage: ($, { message }) => {
+			const next = Tiles.update($.model.tiles, message, topology)
+			return $.set({
+				tiles: next.model,
+				selectedId: next.outMessage === undefined ? $.model.selectedId : next.outMessage.nodeId,
+			})
+		},
+	},
+	view: (h, model) => view(h, model, h.props.reducedMotion),
+})

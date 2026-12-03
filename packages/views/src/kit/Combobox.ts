@@ -13,7 +13,7 @@ import {
 	listId,
 	Mode,
 	pressesKeepFocus,
-} from "../ui/combobox"
+} from "../ui/combobox.helpers"
 import { anchoredPopup } from "../ui/overlay/anchored"
 import { Align, positionDefaults, Side } from "../ui/overlay/position"
 import { isRovingKey, nextIndex } from "../ui/overlay/roving"
@@ -38,7 +38,7 @@ import {
 // draw it as the Foldkit kit does are in `./ComboboxView`, `./Autocomplete` and `./ComboboxPicker`.
 // The caller owns the selection: a pick is `ChangedValue` or `ChangedSelection`.
 
-export { filterItems, inputId, itemId, listId, Mode } from "../ui/combobox"
+export { filterItems, inputId, itemId, listId, Mode } from "../ui/combobox.helpers"
 
 export const ComboboxProps = Schema.Struct({
 	/** The element ids' stem (`<id>-input`, `<id>-list`, `<id>-input-<n>`). */
@@ -56,6 +56,10 @@ export const ComboboxProps = Schema.Struct({
 	autoHighlight: Schema.optional(Schema.Boolean),
 	/** `defaultOpen`: read once, at mount. */
 	initialOpen: Schema.optional(Schema.Boolean),
+	/** An autocomplete's text at mount (an edit form's saved value); read once. */
+	initialInput: Schema.optional(Schema.String),
+	/** What a closed single combobox's input reads for its value (a name for a `name::type` value). */
+	selectedLabel: Schema.optional(Schema.String),
 })
 export type ComboboxProps = typeof ComboboxProps.Type
 
@@ -89,9 +93,16 @@ export const ComboboxMessage = UiSchema.TaggedEnum({
 })
 export type ComboboxMessage = typeof ComboboxMessage.Type
 
+/** What changed a multiple combobox's selection: a caller that treats typed text as an entry needs to know. */
+export const SelectionCause = Schema.Literals(["Picked", "Entered", "RemovedChip", "Cleared"])
+export type SelectionCause = typeof SelectionCause.Type
+
 export const ComboboxEvents = UiSchema.TaggedEnum({
-	/** A multiple combobox's new selection. */
-	ChangedSelection: { selected: Schema.Array(Schema.String) },
+	/**
+	 * A multiple combobox's new selection, and what changed it: a list item clicked (`Picked`), Enter
+	 * on the highlighted one (`Entered`), a chip's remove button (`RemovedChip`) or the clear button.
+	 */
+	ChangedSelection: { selected: Schema.Array(Schema.String), cause: SelectionCause },
 	/** A single combobox's pick, or the text an autocomplete pick filled in. */
 	ChangedValue: { value: Schema.String },
 	/** What the input now holds, for a caller that filters `items` itself. */
@@ -339,7 +350,10 @@ const initialModel = (props: ComboboxProps): ComboboxModel => ({
 	generation: 0,
 	side: "bottom",
 	align: "start",
-	inputValue: props.mode === "single" ? (props.selected[0] ?? "") : "",
+	inputValue:
+		props.mode === "single"
+			? (props.selectedLabel ?? props.selected[0] ?? "")
+			: (props.initialInput ?? ""),
 	highlighted: props.autoHighlight === true ? 0 : null,
 })
 
@@ -362,17 +376,20 @@ export const Combobox = ComboboxDef.make({
 			const fields = {
 				highlighted: null,
 				inputValue:
-					inputValue ?? (props.mode === "single" ? (props.selected[0] ?? "") : $.model.inputValue),
+					inputValue ??
+					(props.mode === "single"
+						? (props.selectedLabel ?? props.selected[0] ?? "")
+						: $.model.inputValue),
 			}
 			return next === undefined
 				? $.evolve(fields)
 				: $.evolve({ ...fields, ...next }).run(exit(next.generation))
 		}
 		/** A multiple combobox toggles the value and stays open; a single one or an autocomplete closes. */
-		const pick = (value: string) =>
+		const pick = (value: string, cause: SelectionCause) =>
 			props.mode === "multiple"
 				? $.evolve({ inputValue: "" }).emit(
-						ComboboxEvents.ChangedSelection({ selected: toggle(props.selected, value) }),
+						ComboboxEvents.ChangedSelection({ selected: toggle(props.selected, value), cause }),
 					)
 				: close(value).emit(ComboboxEvents.ChangedValue({ value }))
 		return ComboboxMessage.match(message, {
@@ -407,17 +424,19 @@ export const Combobox = ComboboxDef.make({
 					Option.flatMap(Option.fromNullishOr($.model.highlighted), (index) =>
 						Arr.get(values, index),
 					),
-					{ onNone: () => $.model, onSome: pick },
+					{ onNone: () => $.model, onSome: (value) => pick(value, "Entered") },
 				)
 			},
-			ClickedItem: ({ value }) => pick(value),
+			ClickedItem: ({ value }) => pick(value, "Picked"),
 			RemovedChip: ({ value }) =>
 				$.emit(
 					ComboboxEvents.ChangedSelection({
 						selected: Arr.filter(props.selected, (item) => item !== value),
+						cause: "RemovedChip",
 					}),
 				),
-			ClearedSelection: () => $.emit(ComboboxEvents.ChangedSelection({ selected: [] })),
+			ClearedSelection: () =>
+				$.emit(ComboboxEvents.ChangedSelection({ selected: [], cause: "Cleared" })),
 			PressedOutside: () => close(),
 			CompletedMountCombobox: () => $.model,
 			ChangedPlacement: ({ side, align }) => $.evolve({ side, align }),

@@ -4,21 +4,16 @@ import type { Html } from "@effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
-import { type TimestampOptions as FoldkitTimestampOptions, timestampText } from "../ui/timestamp"
+import { type TimestampBaseOptions, timestampText } from "../ui/timestamp.helpers"
 import { timestampTrigger, type TriggerAttributes } from "./TooltipTrigger"
 
 // `Timestamp` (Effect UI): one instant as the page shows it, with the timezone card on hover, as
 // `../ui/timestamp` draws it. `trigger` is a page tooltip's attributes, which replace the card.
 
-export type { TimestampFormat } from "../ui/timestamp"
+export type { TimestampFormat } from "../ui/timestamp.helpers"
 
-/** Foldkit's options with each clock case kept apart, and `trigger` as an attributes record. */
-export type TimestampOptions = (FoldkitTimestampOptions extends infer O
-	? O extends unknown
-		? Omit<O, "trigger">
-		: never
-	: never) &
-	Readonly<{ trigger?: TriggerAttributes | undefined }>
+/** The shared options, with `trigger` as an attributes record. */
+export type TimestampOptions = TimestampBaseOptions & Readonly<{ trigger?: TriggerAttributes | undefined }>
 
 /** A `<time>` with its text, or an empty-value span for an instant that is not a time. */
 export const Timestamp = <M>(h: Html.H<M>, options: TimestampOptions) => {
@@ -26,7 +21,7 @@ export const Timestamp = <M>(h: Html.H<M>, options: TimestampOptions) => {
 	// Finite is not enough: a Date past ±8.64e15 ms is invalid and its ISO string throws.
 	if (!Number.isFinite(epochMs) || Number.isNaN(new Date(epochMs).getTime()))
 		return h.span.class(cn("text-muted-foreground", options.className)).children(EMPTY_VALUE)
-	const text = options.label ?? timestampText(epochMs, { ...options, trigger: undefined })
+	const text = options.label ?? timestampText(epochMs, options)
 	return h.time
 		.attrs({
 			...(options.trigger ?? {

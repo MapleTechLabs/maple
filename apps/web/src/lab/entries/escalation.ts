@@ -1,16 +1,18 @@
-import { defineShellLab } from "../shell-lab"
-import { breadcrumbs, Flags, flags, init, Message, Model, update, view } from "../escalation-lab"
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+import { stateOf } from "../../native/pages/alerts/hub/states"
+import { hubNativeLab } from "../hub-native-lab"
 
-// `/lab/escalation`: escalation chains, the rule tier picker and the incident rail (`?state=`).
+// `/lab/escalation?item=`: the Routing section's escalation chains (Effect UI), listed and empty. The
+// chain editor is `/lab/escalation-editor`.
 
-export const lab = defineShellLab("Escalation chains", {
-	Model,
-	Message,
-	Flags,
-	flags,
-	init,
-	update,
-	view,
-	currentPath: "/lab/escalation",
-	breadcrumbs,
+export const lab = hubNativeLab("Escalation chains", {
+	path: "/lab/escalation",
+	items: [
+		["chains", stateOf("routing")],
+		["chains-empty", { ...stateOf("routing"), chains: { ok: [] } }],
+		["chains-member", stateOf("routing-member")],
+		["delete-chain", stateOf("dialog-delete-chain")],
+		["delete-chain-in-use", stateOf("dialog-delete-chain-in-use")],
+	],
 })

@@ -1,13 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /**
- * What a native page asks the app for, one silent Command per `PageOutMessage` case. In the
+ * What a native page asks the app for, one silent Command per `PageRequest` case. In the
  * island phase they write to the page's `Outbox`; after the root swap the same Commands are
  * answered by the root's providers. A page provides them all with `appRequestsLayer`.
  */
 import { Command } from "@effect/ui"
 import { Effect, Schema } from "effect"
-import { NavigationToast, PageOutMessage } from "../page/contract"
+import { NavigationToast, PageRequest } from "./page-context"
 import { NativeToast, Outbox } from "./outbox"
 
 /** The page's outbox, which every request below writes one report to. */
@@ -41,7 +41,7 @@ export class Navigate extends Command.Service<Navigate>()("app/Navigate", {
 	static readonly layer = this.toLayer(
 		Effect.map(
 			outbox,
-			(box) => (args) => box.report({ _tag: "Request", out: PageOutMessage.RequestedNavigation(args) }),
+			(box) => (args) => box.report({ _tag: "Request", out: PageRequest.RequestedNavigation(args) }),
 		),
 	)
 }
@@ -70,8 +70,7 @@ export class PinNamespace extends Command.Service<PinNamespace>()("app/PinNamesp
 	static readonly layer = this.toLayer(
 		Effect.map(
 			outbox,
-			(box) => (args) =>
-				box.report({ _tag: "Request", out: PageOutMessage.RequestedNamespacePin(args) }),
+			(box) => (args) => box.report({ _tag: "Request", out: PageRequest.RequestedNamespacePin(args) }),
 		),
 	)
 }
@@ -84,7 +83,7 @@ export class ReadInfraSurfaces extends Command.Service<ReadInfraSurfaces>()("app
 	static readonly layer = this.toLayer(
 		Effect.map(
 			outbox,
-			(box) => () => box.report({ _tag: "Request", out: PageOutMessage.RequestedInfraSurfaces() }),
+			(box) => () => box.report({ _tag: "Request", out: PageRequest.RequestedInfraSurfaces() }),
 		),
 	)
 }
@@ -98,7 +97,7 @@ export class ReconnectOrgCollections extends Command.Service<ReconnectOrgCollect
 		Effect.map(
 			outbox,
 			(box) => () =>
-				box.report({ _tag: "Request", out: PageOutMessage.RequestedReconnectOrgCollections() }),
+				box.report({ _tag: "Request", out: PageRequest.RequestedReconnectOrgCollections() }),
 		),
 	)
 }
@@ -111,7 +110,17 @@ export class RefreshCustomer extends Command.Service<RefreshCustomer>()("app/Ref
 		Effect.map(
 			outbox,
 			(box) => (args) =>
-				box.report({ _tag: "Request", out: PageOutMessage.RequestedCustomerRefresh(args) }),
+				box.report({ _tag: "Request", out: PageRequest.RequestedCustomerRefresh(args) }),
+		),
+	)
+}
+
+/** Closes the page's rail sheet below `lg`: the shell holds which rail sheet is open (`openRail`). */
+export class CloseRailSheet extends Command.Service<CloseRailSheet>()("app/CloseRailSheet", {}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			outbox,
+			(box) => () => box.report({ _tag: "Request", out: PageRequest.RequestedRailSheetClose() }),
 		),
 	)
 }
@@ -125,4 +134,5 @@ export const appRequestsLayer = [
 	ReadInfraSurfaces.layer,
 	ReconnectOrgCollections.layer,
 	RefreshCustomer.layer,
+	CloseRailSheet.layer,
 ] as const

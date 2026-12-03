@@ -23,6 +23,8 @@ export const RecommendationMessage = UiSchema.TaggedEnum({
 	FailedReopen: { failure: LoadFailure },
 	CopiedMapping: {},
 	FailedCopyMapping: {},
+	/** The context rail's sheet below `lg` asked to close. */
+	ClosedRailSheet: {},
 })
 export type RecommendationMessage = typeof RecommendationMessage.Type
 

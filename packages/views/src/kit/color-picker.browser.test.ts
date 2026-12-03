@@ -2,7 +2,7 @@ import { Effect, Fiber, Stream } from "effect"
 import { describe, expect, test } from "vitest"
 import { userEvent } from "vitest/browser"
 import { effectUiHtml } from "../parity/render"
-import { ColorPickerMessage, colorPickerInput, triggerIdOf } from "../ui/color-picker"
+import { ColorPickerMessage, colorPickerInput, triggerIdOf } from "../ui/color-picker.helpers"
 import { ColorPicker } from "./ColorPicker"
 
 /** The port's markup in the page, its square and rail given a size (no stylesheet here). */
@@ -34,7 +34,7 @@ const setUp = async () => {
 const picked = (popup: HTMLElement, act: () => Promise<void>) =>
 	Effect.runPromise(
 		Effect.gen(function* () {
-			const sent: Array<typeof ColorPickerMessage.Type> = []
+			const sent: Array<ColorPickerMessage> = []
 			const fiber = yield* Effect.forkChild(
 				Stream.runForEach(colorPickerInput(popup, triggerIdOf("tint")), (message) =>
 					Effect.sync(() => sent.push(message)),

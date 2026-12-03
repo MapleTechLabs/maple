@@ -3,7 +3,7 @@
 import type { Html } from "@effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import type { ErrorCountPillOptions as FoldkitErrorCountPillOptions } from "../ui/error-count-pill"
+import type { ErrorCountPillBaseOptions } from "../ui/error-count-pill.helpers"
 import { Badge } from "./Display"
 import { Icon } from "./Icon"
 import { StatusDot } from "./StatusDot"
@@ -11,7 +11,7 @@ import { StatusDot } from "./StatusDot"
 // `ErrorCountPill` (Effect UI): a failure count as a toned pill, led by a dot or its kind's glyph,
 // as `../ui/error-count-pill` draws it.
 
-export type ErrorCountPillOptions = Omit<FoldkitErrorCountPillOptions<never>, "attributes">
+export type ErrorCountPillOptions = ErrorCountPillBaseOptions
 
 const EDGE = { crit: "border-severity-error-a3", warn: "border-severity-warn-a3" } as const
 

@@ -1,9 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference } from "../../parity/baseline"
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../../parity/render"
-import { filterDescriptionMark, filterSection, singleCheckboxFilter } from "../../ui/filters/filter-section"
-import type { Model } from "../../ui/filters/filter-sections"
+import type { Model } from "../../ui/filters/filter-sections.helpers"
 import { FilterDescriptionMark, FilterSection, SingleCheckboxFilter } from "./FilterSection"
 
 const idle: Model = { remembered: {}, sections: {} }
@@ -71,12 +70,7 @@ describe("filter section parity", () => {
 				showCounts: c.showCounts,
 				description: c.description,
 			}
-			expect(
-				await parityDifference(
-					(h) => filterSection(h, config) ?? h.div([], []),
-					(h) => FilterSection(h, config) ?? h.div,
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => FilterSection(h, config) ?? h.div)).toBeNull()
 		}
 	})
 
@@ -90,10 +84,7 @@ describe("filter section parity", () => {
 			onToggle: () => "Toggle",
 		}
 		expect(
-			await parityDifference(
-				(h) =>
-					filterSection(h, { ...base, renderOptionIcon: () => h.span([h.Class("dot")], []) }) ??
-					h.div([], []),
+			await baselineDifference(
 				(h) => FilterSection(h, { ...base, renderOptionIcon: () => h.span.class("dot") }) ?? h.div,
 			),
 		).toBeNull()
@@ -104,18 +95,8 @@ describe("filter section parity", () => {
 			{ title: "Errors only", isChecked: false, onToggle: "T" },
 			{ title: "Errors only", isChecked: true, onToggle: "T", count: 42_000 },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => singleCheckboxFilter(h, config),
-					(h) => SingleCheckboxFilter(h, config),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => SingleCheckboxFilter(h, config))).toBeNull()
 		}
-		expect(
-			await parityDifference(
-				(h) => filterDescriptionMark(h, "Region", "Where it ran"),
-				(h) => FilterDescriptionMark(h, "Region", "Where it ran"),
-			),
-		).toBeNull()
+		expect(await baselineDifference((h) => FilterDescriptionMark(h, "Region", "Where it ran"))).toBeNull()
 	})
 })

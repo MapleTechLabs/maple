@@ -15,12 +15,14 @@ import {
 import { VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { AsyncData } from "foldkit"
-import { docsUrl } from "../../../page/kit/docs"
+import * as AsyncData from "@maple/views/data/async-data"
+import { docsUrl } from "../../model/kit/docs"
 import { UsersSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { reportRails } from "../../chrome"
+import { FILTER_RAIL } from "../../outbox"
 import { nativePageProps } from "../../context"
-import { DashboardPage } from "../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
 import { rejectedRangeTitle, TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
@@ -471,11 +473,13 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		},
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
 	subscriptions: ($) => [
 		Subscription.make("users-url-query", $.props.search.q ?? "", (q) =>
 			Stream.make(UsersListMessage.ReadUrlQuery({ q })),
 		),
+		reportRails(FILTER_RAIL),
 	],
 	view: (h, model) => {
 		const props = h.props
@@ -535,6 +539,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 						}),
 				}),
 				scrollClassName: "p-0",
+				rails: railSheetsOf(props, UsersListMessage.ClosedRailSheet()),
 			},
 			[isGrouped(search) ? GroupsBody(h, state) : ListBody(h, state)],
 		)

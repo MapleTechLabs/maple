@@ -21,7 +21,7 @@ import {
 } from "../../native/pages/users/fixtures"
 import { UserDetailPageNoDeps } from "../../native/pages/users/UserDetailPage"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/user?item=<state>&data=worst`: one user's page (Effect UI) inside the real shell, one tab

@@ -220,7 +220,8 @@
 				"packages/effect-sdk/**",
 				"apps/cli/**",
 				"apps/web/src/crash/**",
-				"apps/web/src/page/service-map/three/**"
+				"apps/web/src/page/service-map/three/**",
+				"apps/web/src/native/model/service-map/three/**"
 			],
 			"rules": {
 				"effecttsgo/crypto-random-uuid": "off",

@@ -1,0 +1,15 @@
+{
+	"stages": [
+		"connect",
+		"choose",
+		"live"
+	],
+	"connected": "redis.internal:9121",
+	"chosen": null,
+	"live": "pending",
+	"hint": {
+		"connect": "Endpoint checked. Next, name it.",
+		"choose": "Give the target a name and a 5 to 300 second interval.",
+		"live": "Saved. Safe to leave while the first scrape runs."
+	}
+}

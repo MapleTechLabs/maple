@@ -1,20 +1,8 @@
+import { baselineDifference } from "../parity/baseline"
 import type { StackFrame } from "@maple/domain/errors/js-stack"
-import { Effect, Option } from "effect"
+import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { awaitHighlighter } from "../lib/highlight"
-import { parityDifference, definedFields } from "../parity/render"
-import { answerTrail } from "../ui/answer-trail"
-import { codeEditor } from "../ui/code-editor"
-import {
-	messageScroller,
-	messageScrollerButton,
-	messageScrollerContent,
-	messageScrollerItem,
-	messageScrollerViewport,
-} from "../ui/message-scroller"
-import { sqlEditor } from "../ui/sql-editor"
-import { stackFrameList } from "../ui/stack-frames"
-import { trace, traceCollapsible, traceDescription, traceIcon, traceLine, traceTitle } from "../ui/trace"
 import { AnswerTrail } from "./AnswerTrail"
 import { CodeEditor } from "./CodeEditor"
 import {
@@ -36,28 +24,14 @@ describe("trace parity", () => {
 		] as const) {
 			for (const status of [undefined, "running", "error", "pending"] as const) {
 				expect(
-					await parityDifference(
-						(h) =>
-							trace(
-								h,
-								[
-									traceLine(h, definedFields({ status, className }), [
-										traceIcon(h, ["•"], className),
-										traceTitle(h, ["Ran query"], className),
-										traceDescription(h, ["12 rows"], className),
-									]),
-								],
-								className,
-								slot,
+					await baselineDifference((h) =>
+						Trace(h, className, slot).children(
+							TraceLine(h, { status, className }).children(
+								TraceIcon(h, className).children("•"),
+								TraceTitle(h, className).children("Ran query"),
+								TraceDescription(h, className).children("12 rows"),
 							),
-						(h) =>
-							Trace(h, className, slot).children(
-								TraceLine(h, { status, className }).children(
-									TraceIcon(h, className).children("•"),
-									TraceTitle(h, className).children("Ran query"),
-									TraceDescription(h, className).children("12 rows"),
-								),
-							),
+						),
 					),
 				).toBeNull()
 			}
@@ -68,25 +42,15 @@ describe("trace parity", () => {
 		for (const isOpen of [true, false]) {
 			for (const extra of [{}, { className: "mt-1", contentClassName: "pl-6" }]) {
 				expect(
-					await parityDifference(
-						(h) =>
-							traceCollapsible(h, {
-								isOpen,
-								panelId: "call-1",
-								onToggle: "Toggled",
-								line: traceLine(h, {}, [traceTitle(h, ["Query"])]),
-								content: () => [h.pre([], ["select 1"])],
-								...extra,
-							}),
-						(h) =>
-							TraceCollapsible(h, {
-								isOpen,
-								panelId: "call-1",
-								onToggle: "Toggled",
-								line: TraceLine(h).children(TraceTitle(h).children("Query")),
-								content: () => [h.pre.children("select 1")],
-								...extra,
-							}),
+					await baselineDifference((h) =>
+						TraceCollapsible(h, {
+							isOpen,
+							panelId: "call-1",
+							onToggle: "Toggled",
+							line: TraceLine(h).children(TraceTitle(h).children("Query")),
+							content: () => [h.pre.children("select 1")],
+							...extra,
+						}),
 					),
 				).toBeNull()
 			}
@@ -105,12 +69,7 @@ describe("answer trail parity", () => {
 			{ label: "Done", state: "next" },
 		] as const
 		for (const options of [{ steps }, { steps: steps.slice(3), label: "Setup", className: "mt-2" }]) {
-			expect(
-				await parityDifference(
-					(h) => answerTrail(h, options),
-					(h) => AnswerTrail(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => AnswerTrail(h, options))).toBeNull()
 		}
 	})
 })
@@ -119,29 +78,18 @@ describe("message scroller parity", () => {
 	it("parts keyed and unkeyed, items and the scroll button", async () => {
 		for (const options of [{}, { key: "thread", className: "h-full" }]) {
 			expect(
-				await parityDifference(
-					(h) =>
-						messageScroller(h, options, [
-							messageScrollerViewport(h, options, [
-								messageScrollerContent(h, options, [
-									messageScrollerItem(h, "m1", {}, [h.p([], ["Hello"])]),
-									messageScrollerItem(h, "m2", { className: "pt-2" }, [h.p([], ["World"])]),
-								]),
-							]),
-							messageScrollerButton(h),
-						]),
-					(h) =>
-						MessageScroller(h, options).children(
-							MessageScrollerViewport(h, options).children(
-								MessageScrollerContent(h, options).children(
-									MessageScrollerItem(h, "m1").children(h.p.children("Hello")),
-									MessageScrollerItem(h, "m2", { className: "pt-2" }).children(
-										h.p.children("World"),
-									),
+				await baselineDifference((h) =>
+					MessageScroller(h, options).children(
+						MessageScrollerViewport(h, options).children(
+							MessageScrollerContent(h, options).children(
+								MessageScrollerItem(h, "m1").children(h.p.children("Hello")),
+								MessageScrollerItem(h, "m2", { className: "pt-2" }).children(
+									h.p.children("World"),
 								),
 							),
-							MessageScrollerButton(h),
 						),
+						MessageScrollerButton(h),
+					),
 				),
 			).toBeNull()
 		}
@@ -179,10 +127,7 @@ describe("code editor parity", () => {
 				...extra,
 			}
 			expect(
-				await parityDifference(
-					(h) => codeEditor(h, { ...options, onInput: (value) => value }),
-					(h) => CodeEditor(h, { ...options, onInput: (value) => value }),
-				),
+				await baselineDifference((h) => CodeEditor(h, { ...options, onInput: (value) => value })),
 			).toBeNull()
 		}
 	})
@@ -199,29 +144,17 @@ describe("code editor parity", () => {
 			const withPick = completion === null ? null : { ...completion, onPick: (index: number) => index }
 			for (const size of ["tall", "auto"] as const) {
 				expect(
-					await parityDifference(
-						(h) =>
-							codeEditor(h, {
-								...options,
-								size,
-								completion: withPick,
-								onInput: (value) => value,
-								onKeyDown: () => Option.none(),
-								onKeyUp: (key) => key,
-								onClick: "Clicked",
-								onBlur: "Blurred",
-							}),
-						(h) =>
-							CodeEditor(h, {
-								...options,
-								size,
-								completion: withPick,
-								onInput: (value) => value,
-								onKeyDown: () => undefined,
-								onKeyUp: ({ key }) => key,
-								onClick: "Clicked",
-								onBlur: "Blurred",
-							}),
+					await baselineDifference((h) =>
+						CodeEditor(h, {
+							...options,
+							size,
+							completion: withPick,
+							onInput: (value) => value,
+							onKeyDown: () => undefined,
+							onKeyUp: ({ key }) => key,
+							onClick: "Clicked",
+							onBlur: "Blurred",
+						}),
 					),
 				).toBeNull()
 			}
@@ -231,9 +164,8 @@ describe("code editor parity", () => {
 	it("sql editor tokenizes its value", async () => {
 		for (const value of ["", "SELECT count() FROM traces WHERE ServiceName = 'api' -- hi"]) {
 			expect(
-				await parityDifference(
-					(h) => sqlEditor(h, { id: "sql", label: "SQL query", value, onInput: (v) => v }),
-					(h) => SqlEditor(h, { id: "sql", label: "SQL query", value, onInput: (v) => v }),
+				await baselineDifference((h) =>
+					SqlEditor(h, { id: "sql", label: "SQL query", value, onInput: (v) => v }),
 				),
 			).toBeNull()
 		}
@@ -283,11 +215,8 @@ describe("stack frame list parity", () => {
 	it("an open frame whose error line is empty keeps a space", async () => {
 		const plain = frame({ context: { pre: [], line: "", post: [] } })
 		expect(
-			await parityDifference(
-				(h) =>
-					stackFrameList(h, { frames: [plain], toggled: [], onToggle: (k) => k, idPrefix: "err" }),
-				(h) =>
-					StackFrameList(h, { frames: [plain], toggled: [], onToggle: (k) => k, idPrefix: "err" }),
+			await baselineDifference((h) =>
+				StackFrameList(h, { frames: [plain], toggled: [], onToggle: (k) => k, idPrefix: "err" }),
 			),
 		).toBeNull()
 	})
@@ -296,21 +225,13 @@ describe("stack frame list parity", () => {
 		await Effect.runPromise(awaitHighlighter)
 		for (const options of stackCases) {
 			expect(
-				await parityDifference(
-					(h) =>
-						stackFrameList(h, {
-							frames: FRAMES,
-							onToggle: (k) => k,
-							idPrefix: "err",
-							...options,
-						}),
-					(h) =>
-						StackFrameList(h, {
-							frames: FRAMES,
-							onToggle: (k) => k,
-							idPrefix: "err",
-							...options,
-						}),
+				await baselineDifference((h) =>
+					StackFrameList(h, {
+						frames: FRAMES,
+						onToggle: (k) => k,
+						idPrefix: "err",
+						...options,
+					}),
 				),
 			).toBeNull()
 		}

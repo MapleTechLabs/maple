@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { ACTION_GLYPH } from "../../page/investigations/detail/view-canvas"
+import { ACTION_GLYPH } from "../../native/pages/investigations/detail/view-canvas"
 import { buildNodeCatalogue } from "./node-catalogue"
 import { Array as Arr, Record as Rec } from "effect"
 

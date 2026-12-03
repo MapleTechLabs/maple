@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { Html } from "@effect/ui/html"
-import { typographyClass } from "../ui/typography"
+import { typographyClass } from "../ui/typography.helpers"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
 import { HStack } from "./Stack"

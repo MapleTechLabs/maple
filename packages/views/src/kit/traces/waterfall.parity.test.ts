@@ -1,15 +1,10 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference, baselineHtml } from "../../parity/baseline"
 import { Array as Arr, Layer } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
 import { RICH_TRACE, SMALL_TRACE, spanIdOf, traceOf } from "../../fixtures/trace-fixture"
-import { componentHtml, firstDifference, foldkitHtml, parityDifference } from "../../parity/render"
-import { depthControls } from "../../traces/depth-controls"
-import type { Message } from "../../traces/waterfall/model"
-import { spanRow } from "../../traces/waterfall/row"
+import { componentHtml, firstDifference } from "../../parity/render"
 import { flatTreeOf } from "../../traces/waterfall/tree"
-import { init } from "../../traces/waterfall/update"
-import { view } from "../../traces/waterfall/view"
 import type { TraceData } from "../../traces/trace-data"
 import { DepthControls } from "./DepthControls"
 import { Waterfall } from "./Waterfall"
@@ -28,12 +23,7 @@ describe("depth controls parity", () => {
 				triggerIds: ["d-0", "d-1", "d-2", "d-3"] as const,
 				showShortcuts,
 			}
-			expect(
-				await parityDifference(
-					(h) => depthControls(h, options),
-					(h) => DepthControls(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => DepthControls(h, options))).toBeNull()
 		}
 	})
 })
@@ -54,13 +44,11 @@ describe("waterfall row parity", () => {
 					isSelected,
 				}
 				expect(
-					await parityDifference(
-						(h) => spanRow(h as HtmlBuilder<Message>, row, ctx),
-						(h) =>
-							WaterfallRow(h, row, ctx, {
-								clickedToggle: () => "toggle",
-								clickedRow: () => "row",
-							}),
+					await baselineDifference((h) =>
+						WaterfallRow(h, row, ctx, {
+							clickedToggle: () => "toggle",
+							clickedRow: () => "row",
+						}),
 					),
 				).toBeNull()
 			}
@@ -72,9 +60,8 @@ describe("waterfall row parity", () => {
 		if (row === undefined) throw new Error("fixture row")
 		const ctx = { totalDurationMs: 0, traceStartTime: "", isExpanded: false, isSelected: false }
 		expect(
-			await parityDifference(
-				(h) => spanRow(h as HtmlBuilder<Message>, row, ctx),
-				(h) => WaterfallRow(h, row, ctx, { clickedToggle: () => "t", clickedRow: () => "r" }),
+			await baselineDifference((h) =>
+				WaterfallRow(h, row, ctx, { clickedToggle: () => "t", clickedRow: () => "r" }),
 			),
 		).toBeNull()
 	})
@@ -89,9 +76,7 @@ describe("waterfall parity", () => {
 	for (const [name, trace, selectedSpanId] of cases) {
 		it(name, async () => {
 			const traceStartTime = trace.traceStartTime ?? ""
-			const want = await foldkitHtml((h) =>
-				view(init({ trace, traceStartTime, selectedSpanId }).model, {}, h as HtmlBuilder<Message>),
-			)
+			const want = await baselineHtml()
 			const got = await componentHtml(
 				Waterfall,
 				{

@@ -10,7 +10,7 @@ import { logPageSpec } from "../../native/pages/logs/log"
 import { type FixtureLog, logPageIslandFixtureLayer } from "../../native/pages/logs/fixtures"
 import { LogPageNoDeps } from "../../native/pages/logs/LogPage"
 import { AppRoute } from "../../route"
-import type { LabData } from "../native-shell-program"
+import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
 
 // `/lab/log?item=<state>&data=worst`: one log's page (Effect UI) inside the real shell, over fixtures.

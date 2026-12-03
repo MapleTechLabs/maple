@@ -1,20 +1,6 @@
+import { baselineDifference } from "../parity/baseline"
 import type { ChatConnectorManifest } from "@maple/chat-platform/manifests"
 import { describe, expect, it } from "vitest"
-import { parityDifference } from "../parity/render"
-import { flowIcon } from "../service-map/trace-flow/flow-icon"
-import { docsLink } from "../ui/docs-link"
-import { httpMethodBadge } from "../ui/http-method-badge"
-import { httpSpanLabel } from "../ui/http-span-label"
-import { identityLabel } from "../ui/identity-label"
-import { manifestGlyph } from "../ui/manifest-glyph"
-import { middleTruncate } from "../ui/middle-truncate"
-import { navRailRow } from "../ui/nav-rail-row"
-import { personAvatar, personAvatarStack, personCard, personLabel } from "../ui/person-avatar"
-import { serviceLabel } from "../ui/service-label"
-import { toneGlyph } from "../ui/tone-glyph"
-import { servicePills, traceIdBadge, traceStatusBadge } from "../ui/trace-badges"
-import { truncatedId } from "../ui/truncated-id"
-import { truncatedText } from "../ui/truncated-text"
 import { DocsLink } from "./DocsLink"
 import { FlowIcon } from "./FlowIcon"
 import { HttpMethodBadge } from "./HttpMethodBadge"
@@ -37,12 +23,7 @@ describe("person avatar parity", () => {
 			{ name: "grace", size: "xs", className: "ring-1" },
 			{ name: "Linus Torvalds", size: "md", imageUrl: "https://example.com/a.png" },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => personAvatar(h, options),
-					(h) => PersonAvatar(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => PersonAvatar(h, options))).toBeNull()
 		}
 	})
 
@@ -51,12 +32,7 @@ describe("person avatar parity", () => {
 			{ name: "Ada Lovelace" },
 			{ name: "Ada Lovelace", detail: "until Mon 09:00", size: "xs", imageUrl: "/a.png" },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => personLabel(h, options),
-					(h) => PersonLabel(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => PersonLabel(h, options))).toBeNull()
 		}
 	})
 
@@ -65,12 +41,7 @@ describe("person avatar parity", () => {
 			{ name: "Ada Lovelace" },
 			{ name: "Ada Lovelace", detail: "ada@example.com", imageUrl: "/a.png" },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => personCard(h, person),
-					(h) => PersonCard(h, person),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => PersonCard(h, person))).toBeNull()
 		}
 	})
 
@@ -87,12 +58,7 @@ describe("person avatar parity", () => {
 			{ people, total: 9, label: "Viewers" },
 			{ people, total: 5, max: 2, label: "Viewers" },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => personAvatarStack(h, options),
-					(h) => PersonAvatarStack(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => PersonAvatarStack(h, options))).toBeNull()
 		}
 	})
 })
@@ -101,9 +67,8 @@ describe("identity label parity", () => {
 	it("lines with and without a class", async () => {
 		for (const className of [undefined, "max-w-40"]) {
 			expect(
-				await parityDifference(
-					(h) => identityLabel(h, ["Acme", h.span([], ["us-east-1"])], className),
-					(h) => IdentityLabel(h, className).children("Acme", h.span.children("us-east-1")),
+				await baselineDifference((h) =>
+					IdentityLabel(h, className).children("Acme", h.span.children("us-east-1")),
 				),
 			).toBeNull()
 		}
@@ -118,12 +83,7 @@ describe("truncation parity", () => {
 			{ text: "a-very-long-route/with/segments/and/ids", tail: 16, mono: true, className: "text-xs" },
 			{ text: "exactly-thirteen", tail: 15 },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => middleTruncate(h, options),
-					(h) => MiddleTruncate(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => MiddleTruncate(h, options))).toBeNull()
 		}
 	})
 
@@ -133,18 +93,10 @@ describe("truncation parity", () => {
 			{ text: "GET /api/users", tooltip: "overflow", mono: true },
 			{ text: "GET /api/users", tooltip: "none", className: "max-w-40" },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => truncatedText(h, options),
-					(h) => TruncatedText(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => TruncatedText(h, options))).toBeNull()
 		}
 		expect(
-			await parityDifference(
-				(h) => truncatedText(h, { text: "full" }, [h.b([], ["bold"])]),
-				(h) => TruncatedText(h, { text: "full" }, [h.b.children("bold")]),
-			),
+			await baselineDifference((h) => TruncatedText(h, { text: "full" }, [h.b.children("bold")])),
 		).toBeNull()
 	})
 
@@ -154,31 +106,18 @@ describe("truncation parity", () => {
 			{ value: "4bf92f3577b34da6a3ce929d0e0e4736", kind: "trace", length: 12, ellipsis: false },
 			{ value: "9f1c2ab", kind: "sha", className: "text-xs" },
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => truncatedId(h, options),
-					(h) => TruncatedId(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => TruncatedId(h, options))).toBeNull()
 		}
 		for (const status of ["idle", "copied", "error"] as const) {
 			for (const kind of ["span", "sha"] as const) {
 				expect(
-					await parityDifference(
-						(h) =>
-							truncatedId(h, {
-								value: "00f067aa0ba902b7",
-								kind,
-								className: "gap-2",
-								copy: { status, onClick: "Copied" },
-							}),
-						(h) =>
-							TruncatedId(h, {
-								value: "00f067aa0ba902b7",
-								kind,
-								className: "gap-2",
-								copy: { status, onClick: "Copied" },
-							}),
+					await baselineDifference((h) =>
+						TruncatedId(h, {
+							value: "00f067aa0ba902b7",
+							kind,
+							className: "gap-2",
+							copy: { status, onClick: "Copied" },
+						}),
 					),
 				).toBeNull()
 			}
@@ -199,34 +138,22 @@ describe("service and HTTP labels parity", () => {
 				className: "shrink-0",
 			},
 		] as const) {
-			expect(
-				await parityDifference(
-					(h) => serviceLabel(h, options),
-					(h) => ServiceLabel(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => ServiceLabel(h, options))).toBeNull()
 		}
 		expect(
-			await parityDifference(
-				(h) => serviceLabel(h, { serviceName: "api" }, [h.span([], ["v2"])]),
-				(h) => ServiceLabel(h, { serviceName: "api" }, [h.span.children("v2")]),
-			),
+			await baselineDifference((h) => ServiceLabel(h, { serviceName: "api" }, [h.span.children("v2")])),
 		).toBeNull()
 	})
 
 	it("method badge: known and unknown methods, leading glyph, class", async () => {
 		for (const method of ["GET", "POST", "DELETE", "BREW"]) {
 			expect(
-				await parityDifference(
-					(h) => httpMethodBadge(h, { method, className: "ml-1" }),
-					(h) => HttpMethodBadge(h, { method, className: "ml-1" }),
-				),
+				await baselineDifference((h) => HttpMethodBadge(h, { method, className: "ml-1" })),
 			).toBeNull()
 		}
 		expect(
-			await parityDifference(
-				(h) => httpMethodBadge(h, { method: "PUT", leading: h.i([], ["→"]) }),
-				(h) => HttpMethodBadge(h, { method: "PUT", leading: h.i.children("→") }),
+			await baselineDifference((h) =>
+				HttpMethodBadge(h, { method: "PUT", leading: h.i.children("→") }),
 			),
 		).toBeNull()
 	})
@@ -255,12 +182,7 @@ describe("service and HTTP labels parity", () => {
 			},
 		]
 		for (const options of cases) {
-			expect(
-				await parityDifference(
-					(h) => httpSpanLabel(h, options),
-					(h) => HttpSpanLabel(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => HttpSpanLabel(h, options))).toBeNull()
 		}
 	})
 })
@@ -272,12 +194,7 @@ describe("glyphs and links parity", () => {
 			{ iconName: "PulseIcon", tone: "info", size: "sm", className: "mt-0.5" },
 		]
 		for (const options of cases) {
-			expect(
-				await parityDifference(
-					(h) => toneGlyph(h, options),
-					(h) => ToneGlyph(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => ToneGlyph(h, options))).toBeNull()
 		}
 	})
 
@@ -287,53 +204,37 @@ describe("glyphs and links parity", () => {
 			paths: [{ d: "M0 0h12v12H0z", fill: "#E01E5A" }, { d: "M12 12h12v12H12z" }],
 		}
 		for (const options of [{}, { monochrome: true, className: "text-foreground" }]) {
-			expect(
-				await parityDifference(
-					(h) => manifestGlyph(h, icon, 20, options),
-					(h) => ManifestGlyph(h, icon, 20, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => ManifestGlyph(h, icon, 20, options))).toBeNull()
 		}
 	})
 
 	it("flow icons over their own trees", async () => {
 		for (const name of ["DatabaseIcon", "CloudflareIcon", "RedisIcon"] as const) {
 			expect(
-				await parityDifference(
-					(h) => flowIcon(h, name, { size: 14, className: "text-muted-foreground" }),
-					(h) => FlowIcon(h, name, { size: 14, className: "text-muted-foreground" }),
+				await baselineDifference((h) =>
+					FlowIcon(h, name, { size: 14, className: "text-muted-foreground" }),
 				),
 			).toBeNull()
 		}
 	})
 
 	it("docs link with the default and a custom label", async () => {
+		expect(await baselineDifference((h) => DocsLink(h, "https://maple.dev/docs"))).toBeNull()
 		expect(
-			await parityDifference(
-				(h) => docsLink(h, "https://maple.dev/docs"),
-				(h) => DocsLink(h, "https://maple.dev/docs"),
-			),
-		).toBeNull()
-		expect(
-			await parityDifference(
-				(h) => docsLink(h, "https://maple.dev/docs/logs", "Logs docs"),
-				(h) => DocsLink(h, "https://maple.dev/docs/logs", "Logs docs"),
-			),
+			await baselineDifference((h) => DocsLink(h, "https://maple.dev/docs/logs", "Logs docs")),
 		).toBeNull()
 	})
 
 	it("nav rail row: active and idle links, tab buttons", async () => {
 		for (const isActive of [true, false]) {
 			expect(
-				await parityDifference(
-					(h) => navRailRow(h, { isActive, href: "/settings/members" }, ["Members"]),
-					(h) => NavRailRow(h, { isActive, href: "/settings/members" }).children("Members"),
+				await baselineDifference((h) =>
+					NavRailRow(h, { isActive, href: "/settings/members" }).children("Members"),
 				),
 			).toBeNull()
 			expect(
-				await parityDifference(
-					(h) => navRailRow(h, { isActive, onClick: "Picked" }, ["Members"]),
-					(h) => NavRailButton(h, { isActive }).on("click", "Picked").children("Members"),
+				await baselineDifference((h) =>
+					NavRailButton(h, { isActive }).on("click", "Picked").children("Members"),
 				),
 			).toBeNull()
 		}
@@ -350,12 +251,7 @@ describe("trace badges parity", () => {
 			{ hasError: false, httpStatusCode: 404 },
 			{ hasError: true, httpStatusCode: 503 },
 		]) {
-			expect(
-				await parityDifference(
-					(h) => traceStatusBadge(h, options),
-					(h) => TraceStatusBadge(h, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => TraceStatusBadge(h, options))).toBeNull()
 		}
 	})
 
@@ -368,22 +264,14 @@ describe("trace badges parity", () => {
 			[services.slice(0, 3), services],
 		] as const) {
 			expect(
-				await parityDifference(
-					(h) => h.div([], [servicePills(h, shown, tooltip)]),
-					(h) => h.div.children(ServicePills(h, shown, tooltip)),
-				),
+				await baselineDifference((h) => h.div.children(ServicePills(h, shown, tooltip))),
 			).toBeNull()
 		}
 	})
 
 	it("trace id badge: sizes, with and without a copy", async () => {
 		for (const options of [{}, { size: "sm", className: "max-w-40" }, { onCopy: "Copied" }] as const) {
-			expect(
-				await parityDifference(
-					(h) => traceIdBadge(h, "4bf92f3577b34da6", options),
-					(h) => TraceIdBadge(h, "4bf92f3577b34da6", options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => TraceIdBadge(h, "4bf92f3577b34da6", options))).toBeNull()
 		}
 	})
 })

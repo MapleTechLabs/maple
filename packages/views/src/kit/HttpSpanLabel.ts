@@ -3,14 +3,19 @@
 import type { Html } from "@effect/ui/html"
 import { getHttpInfo } from "@maple/ui/lib/http"
 import { cn } from "@maple/ui/lib/utils"
-import type { HttpSpanLabelOptions } from "../ui/http-span-label"
 import { HttpMethodBadge } from "./HttpMethodBadge"
 import { MiddleTruncate } from "./MiddleTruncate"
 
-// `HttpSpanLabel` (Effect UI): an HTTP span's method and route as one label, as
-// `../ui/http-span-label`; a span that is not HTTP shows its name.
+// `HttpSpanLabel` (Effect UI): an HTTP span's method and route as one label;
+// a span that is not HTTP shows its name.
 
-export type { HttpSpanLabelOptions } from "../ui/http-span-label"
+export type HttpSpanLabelOptions = Readonly<{
+	spanName: string
+	spanAttributes?: Readonly<Record<string, string>>
+	spanKind?: string
+	className?: string
+	textClassName?: string
+}>
 
 const OutgoingGlyph = <M>(h: Html.H<M>) =>
 	h.svg

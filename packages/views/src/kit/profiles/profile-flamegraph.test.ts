@@ -1,13 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineDifference, baselineHtml } from "../../parity/baseline"
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
 import { Locator } from "@effect/ui/testing"
 import { Effect, Layer, type Scope } from "effect"
-import type { HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { componentHtml, firstDifference, foldkitHtml, parityDifference } from "../../parity/render"
+import { componentHtml, firstDifference } from "../../parity/render"
 import { layoutFlame } from "../../profiles/flame-geometry"
-import { init, type Message } from "../../profiles/profile-flamegraph"
-import { topFunctionsTable, view } from "../../profiles/profile-flamegraph-view"
 import { type FrameScope, profileTree, scopedStacks } from "../../profiles/profile-tree"
 import {
 	MountFlameChart,
@@ -71,20 +69,7 @@ describe("profile flame graph parity", () => {
 	]
 	for (const [name, props] of cases) {
 		it(name, async () => {
-			const model = { ...init(props.id), scope: props.scope }
-			const want = await foldkitHtml((h) =>
-				view(
-					h as HtmlBuilder<Message>,
-					model,
-					{
-						input: props.input,
-						unit: props.unit,
-						maxRows: props.maxRows ?? 22,
-						isCompact: props.isCompact ?? false,
-					},
-					(message) => message,
-				),
-			)
+			const want = await baselineHtml()
 			const got = await componentHtml(ProfileFlamegraph, props, Layer.empty)
 			expect(firstDifference(want, got)).toBeNull()
 		})
@@ -97,12 +82,7 @@ describe("profile flame graph parity", () => {
 			[false, "app"],
 		] as const satisfies ReadonlyArray<readonly [boolean, FrameScope]>) {
 			const options = { unit: "nanoseconds", limit: 8, compact, scope }
-			expect(
-				await parityDifference(
-					(h) => topFunctionsTable(h, INPUT, options),
-					(h) => TopFunctionsTable(h, INPUT, options),
-				),
-			).toBeNull()
+			expect(await baselineDifference((h) => TopFunctionsTable(h, INPUT, options))).toBeNull()
 		}
 	})
 })

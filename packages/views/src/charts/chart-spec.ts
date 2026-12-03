@@ -1,5 +1,7 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
 import { Schema } from "effect"
-import { defineTaggedUnion } from "foldkit/schema"
+import { UiSchema } from "@effect/ui"
 import { ChartEventMarker, MarkerColors } from "./event-marker-spec"
 
 /**
@@ -59,7 +61,7 @@ export const FixedMetricRow = Schema.Record(
 )
 export type FixedMetricRow = typeof FixedMetricRow.Type
 
-export const ChartSpec = defineTaggedUnion({
+export const ChartSpec = UiSchema.TaggedEnum({
 	/**
 	 * The agent tool series chart and the tool detail grid: one
 	 * monotone line per series over zero-filled buckets, colours resolved, ticks in the metric's unit.
@@ -527,7 +529,7 @@ export const rowsCache = <Rows extends ReadonlyArray<unknown>, A extends object>
 export const decodeChartSpec = Schema.decodeUnknownOption(ChartSpecJson)
 
 /** What a tooltip body renders: the focused datum, reduced to data. */
-export const ChartTooltip = defineTaggedUnion({
+export const ChartTooltip = UiSchema.TaggedEnum({
 	PieSlice: {
 		name: Schema.String,
 		value: Schema.Number,

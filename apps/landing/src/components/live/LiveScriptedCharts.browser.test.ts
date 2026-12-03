@@ -1,9 +1,8 @@
 import { type ChartSpec, decodeChartSpec } from "@maple/views/charts/chart-spec"
 import { Option } from "effect"
 import { assert, describe, expect, it, vi } from "vitest"
-import start from "../../foldkit-island/client"
-import type { Island } from "../../foldkit-island/island"
-import renderer from "../../foldkit-island/server"
+import type { Island } from "../../effect-island/island"
+import { hydrateIsland, serverRendered } from "../../effect-island/testing"
 import { LiveErrors } from "./LiveErrors"
 import { LiveMetrics } from "./LiveMetrics"
 import { LiveWebAnalytics } from "./LiveWebAnalytics"
@@ -11,24 +10,24 @@ import { LiveWebAnalytics } from "./LiveWebAnalytics"
 const chartSpec = (element: HTMLElement) =>
 	element.querySelector("[data-chart-spec]")?.getAttribute("data-chart-spec")
 
-/** Serves the island, checks what the server drew, starts it, and hands back the spec the chart was given. */
+/** Serves the island, checks what the server drew, hydrates it, and hands back the spec the chart was given. */
 const drawn = async (island: Island, served: string): Promise<ChartSpec> => {
-	const element = document.body.appendChild(document.createElement("astro-island"))
-	const { html } = await renderer.renderToStaticMarkup(island, {})
-	element.innerHTML = html
+	const element = await serverRendered(island, {})
 	expect(element.textContent).toContain("DEMO")
 	expect(element.textContent).toContain(served)
 	// Before the browser runs it, the plot box holds a plain drawing and no chart.
 	expect(element.querySelector("[aria-hidden=true]")).not.toBeNull()
 	expect(chartSpec(element)).toBeUndefined()
 
-	await start(element)(island, {})
+	const serverRoot = element.firstElementChild
+	await hydrateIsland(element, island, {})
+	expect(element.firstElementChild).toBe(serverRoot)
 	await vi.waitFor(() => expect(chartSpec(element)).toBeDefined())
 	const spec = decodeChartSpec(chartSpec(element))
 	assert(Option.isSome(spec))
 
 	element.dispatchEvent(new Event("astro:unmount"))
-	await vi.waitFor(() => expect(element.textContent).toBe(""))
+	await vi.waitFor(() => expect(serverRoot?.isConnected).toBe(false))
 	return spec.value
 }
 

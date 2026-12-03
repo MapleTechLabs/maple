@@ -68,8 +68,8 @@ const host = (kind: Kind) =>
 		update: {
 			GotChart: ($, { chart, message }) =>
 				chart === "a"
-					? $.evolve({ a: Chart.update($.model.a, message).model })
-					: $.evolve({ b: Chart.update($.model.b, message).model }),
+					? $.evolve({ a: Chart.update($.model.a, message) })
+					: $.evolve({ b: Chart.update($.model.b, message) }),
 			ClickedNext: ($) => $.evolve({ step: $.model.step + 1 }),
 			CompletedLinkedCursor: ($) => $.model,
 		},

@@ -3,7 +3,7 @@ import { getDbStyle } from "../../service-map/graph/service-map-db-style"
 import { humanizeDbSystem, pickAttr } from "@maple/views/service-map/trace-flow/cloud-platforms"
 import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import { resolveRuntimeGlyph } from "@maple/views/service-map/map/runtime"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icon.helpers"
 import { modelVendorIcon } from "../../lib/ai-vendor"
 import { Array as Arr, String as Str, Option } from "effect"
 

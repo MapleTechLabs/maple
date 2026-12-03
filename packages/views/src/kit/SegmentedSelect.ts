@@ -11,8 +11,8 @@ import {
 	SEGMENT_LABEL,
 	SEGMENT_PILL,
 	XS_ITEM,
-} from "../ui/segmented-select"
-import { segmentItemHeight } from "../ui/toggle"
+} from "../ui/segmented-select.helpers"
+import { segmentItemHeight } from "../ui/toggle.helpers"
 import {
 	toggleGroupHorizontalStyles,
 	toggleGroupStandaloneStyles,

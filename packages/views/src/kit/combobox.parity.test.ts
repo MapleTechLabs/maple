@@ -1,22 +1,11 @@
 // @effect-diagnostics experimentalApiUsage:off
+import { baselineHtml } from "../parity/baseline"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Layer, Schema } from "effect"
-import type { Html as FoldkitHtml, HtmlBuilder } from "foldkit/html"
 import { describe, expect, it } from "vitest"
-import { componentHtml, effectUiHtml, firstDifference, foldkitHtml } from "../parity/render"
-import { autocompleteField, view as autocompleteView } from "../ui/autocomplete"
-import { init, Message, type Mode, type Model } from "../ui/combobox"
-import { comboboxPicker } from "../ui/combobox-picker"
-import {
-	chipsInput,
-	chipsView,
-	dismissButton,
-	hiddenInput,
-	listPopup,
-	view as singleView,
-} from "../ui/combobox-view"
-import { icon } from "../ui/icon"
+import { componentHtml, effectUiHtml, firstDifference } from "../parity/render"
+import { init, type Mode, type Model } from "../ui/combobox.helpers"
 import { AutocompleteField, AutocompleteView } from "./Autocomplete"
 import { Combobox, type ComboboxViewParts } from "./Combobox"
 import { type ComboboxPickerInputs, ComboboxPickerView } from "./ComboboxPicker"
@@ -50,7 +39,7 @@ type State = Readonly<{
 }>
 
 /** The Foldkit Model in the same state: the phase as its open flag and Animation status. */
-const foldkitModel = (state: State): Model => {
+const modelOf = (state: State): Model => {
 	const phase = state.phase ?? "closed"
 	const isOpen = phase === "starting" || phase === "open"
 	const base = init(state.id ?? "services", state.mode, { selected: state.selected ?? [], isOpen })
@@ -69,7 +58,7 @@ const foldkitModel = (state: State): Model => {
 }
 
 const effectUiParts = (state: State): ComboboxViewParts => {
-	const base = foldkitModel(state)
+	const base = modelOf(state)
 	return standInParts({
 		id: base.id,
 		mode: state.mode,
@@ -85,83 +74,46 @@ const effectUiParts = (state: State): ComboboxViewParts => {
 	})
 }
 
-const parity = async (
-	foldkit: (h: HtmlBuilder<Message>) => FoldkitHtml,
-	effectUi: (h: Html.H<unknown>) => View.Content<unknown>,
-) => firstDifference(await foldkitHtml<Message>(foldkit), await effectUiHtml(effectUi))
+const parity = async (effectUi: (h: Html.H<unknown>) => View.Content<unknown>) =>
+	firstDifference(await baselineHtml(), await effectUiHtml(effectUi))
 
 describe("combobox pieces parity", () => {
 	it("the dismiss button, the chips input and the hidden input", async () => {
-		expect(
-			await parity(
-				(h) => dismissButton(h),
-				(h) => DismissButton(h),
-			),
-		).toBeNull()
+		expect(await parity((h) => DismissButton(h))).toBeNull()
 		for (const size of ["sm", "default"] as const) {
-			expect(
-				await parity(
-					(h) => chipsInput(h, { size, className: "w-full", attributes: [] }),
-					(h) => ComboboxChipsInput(h, { size, className: "w-full" }),
-				),
-			).toBeNull()
+			expect(await parity((h) => ComboboxChipsInput(h, { size, className: "w-full" }))).toBeNull()
 		}
 		for (const state of [
 			{ mode: "single", selected: ["cart-svc"] },
 			{ mode: "multiple", selected: ["cart-svc"] },
 			{ mode: "autocomplete", inputValue: "pay" },
 		] as const) {
-			expect(
-				await parity(
-					(h) => hiddenInput(h, foldkitModel(state)),
-					(h) => ComboboxHiddenInput(h, effectUiParts(state)),
-				),
-			).toBeNull()
+			expect(await parity((h) => ComboboxHiddenInput(h, effectUiParts(state)))).toBeNull()
 		}
 	})
 
 	it("the list popup's own options: a nested list, positioner classes, a trigger's header and footer", async () => {
 		const state: State = { mode: "single", phase: "open", highlighted: 1, side: "top", align: "end" }
 		expect(
-			await parity(
-				(h) =>
-					listPopup(h, foldkitModel(state), {
-						slot: "combobox",
-						items: ITEMS,
-						emptyText: "None",
-						anchorSelector: "#anchor",
-						className: "w-80",
-						positionerClassName: "z-60",
-						listClassName: "p-1",
-						itemClassName: (value) => (value === "cart-svc" ? "font-semibold" : undefined),
-						nestedIn: "filters-popover",
-						isPrefiltered: true,
-						trigger: {
-							returnFocusId: "services-trigger",
-							header: h.div([], ["Search"]),
-							footer: [h.div([], ["Footer"])],
-							sideOffset: 8,
-						},
-					}),
-				(h) =>
-					ComboboxListPopup(h, effectUiParts(state), {
-						slot: "combobox",
-						items: ITEMS,
-						emptyText: "None",
-						anchorSelector: "#anchor",
-						className: "w-80",
-						positionerClassName: "z-60",
-						listClassName: "p-1",
-						itemClassName: (value) => (value === "cart-svc" ? "font-semibold" : undefined),
-						nestedIn: "filters-popover",
-						isPrefiltered: true,
-						trigger: {
-							returnFocusId: "services-trigger",
-							header: h.div.children("Search"),
-							footer: [h.div.children("Footer")],
-							sideOffset: 8,
-						},
-					}),
+			await parity((h) =>
+				ComboboxListPopup(h, effectUiParts(state), {
+					slot: "combobox",
+					items: ITEMS,
+					emptyText: "None",
+					anchorSelector: "#anchor",
+					className: "w-80",
+					positionerClassName: "z-60",
+					listClassName: "p-1",
+					itemClassName: (value) => (value === "cart-svc" ? "font-semibold" : undefined),
+					nestedIn: "filters-popover",
+					isPrefiltered: true,
+					trigger: {
+						returnFocusId: "services-trigger",
+						header: h.div.children("Search"),
+						footer: [h.div.children("Footer")],
+						sideOffset: 8,
+					},
+				}),
 			),
 		).toBeNull()
 	})
@@ -181,32 +133,18 @@ type ChipsOptions = Readonly<{
 const chipsParity = (
 	state: State,
 	options: ChipsOptions,
-	foldkitParts: (h: HtmlBuilder<Message>) => Partial<Parameters<typeof chipsView>[1]>,
 	effectUiParts_: (h: Html.H<unknown>) => Partial<ChipsViewInputs<unknown>>,
 ) => {
 	const items = state.items ?? ITEMS
-	return parity(
-		(h) =>
-			chipsView(
-				foldkitModel(state),
-				{
-					items,
-					placeholder: "Add a service",
-					...options,
-					...foldkitParts(h),
-					toView: (parts) => h.div([], parts),
-				},
-				h,
-			),
-		(h) =>
-			h.div.children(
-				ComboboxChipsView(h, effectUiParts(state), {
-					items,
-					placeholder: "Add a service",
-					...options,
-					...effectUiParts_(h),
-				}),
-			),
+	return parity((h) =>
+		h.div.children(
+			ComboboxChipsView(h, effectUiParts(state), {
+				items,
+				placeholder: "Add a service",
+				...options,
+				...effectUiParts_(h),
+			}),
+		),
 	)
 }
 
@@ -246,14 +184,7 @@ describe("combobox chips parity", () => {
 			[{ mode: "multiple", phase: "ending", selected: ["cart-svc"] }, { emptyText: "None" }],
 		]
 		for (const [state, options] of cases) {
-			expect(
-				await chipsParity(
-					state,
-					options,
-					() => ({}),
-					() => ({}),
-				),
-			).toBeNull()
+			expect(await chipsParity(state, options, () => ({}))).toBeNull()
 		}
 	})
 
@@ -265,20 +196,11 @@ describe("combobox chips parity", () => {
 			phase: "open",
 		}
 		expect(
-			await chipsParity(
-				state,
-				{ emptyText: "Nobody" },
-				() => ({
-					chipLabel: (value) => NAMES.get(value) ?? value,
-					chipLeading: (hh, value) => hh.img([hh.Alt(value)]),
-					renderItem: (hh, value) => [hh.b([], [value])],
-				}),
-				(h) => ({
-					chipLabel: (value) => NAMES.get(value) ?? value,
-					chipLeading: (value) => h.img.attrs({ alt: value }),
-					renderItem: (value) => [h.b.children(value)],
-				}),
-			),
+			await chipsParity(state, { emptyText: "Nobody" }, (h) => ({
+				chipLabel: (value) => NAMES.get(value) ?? value,
+				chipLeading: (value) => h.img.attrs({ alt: value }),
+				renderItem: (value) => [h.b.children(value)],
+			})),
 		).toBeNull()
 	})
 })
@@ -295,36 +217,19 @@ type SingleOptions = Readonly<{
 const singleParity = (
 	state: State,
 	options: SingleOptions,
-	foldkitParts: (h: HtmlBuilder<Message>) => Partial<Parameters<typeof singleView>[1]>,
 	effectUiParts_: (h: Html.H<unknown>) => Partial<SingleViewInputs<unknown>>,
 ) =>
-	parity(
-		(h) =>
-			singleView(
-				foldkitModel(state),
-				{
-					items: ITEMS,
-					ariaLabel: "Service",
-					placeholder: "Pick a service",
-					emptyText: "No services",
-					...options,
-					...foldkitParts(h),
-					toView: ({ field, rest }) => h.div([], [h.div([h.Class("w-64")], [field]), ...rest]),
-				},
-				h,
-			),
-		(h) => {
-			const parts = ComboboxView(h, effectUiParts(state), {
-				items: ITEMS,
-				ariaLabel: "Service",
-				placeholder: "Pick a service",
-				emptyText: "No services",
-				...options,
-				...effectUiParts_(h),
-			})
-			return h.div.children(h.div.class("w-64").children(parts.field), parts.rest)
-		},
-	)
+	parity((h) => {
+		const parts = ComboboxView(h, effectUiParts(state), {
+			items: ITEMS,
+			ariaLabel: "Service",
+			placeholder: "Pick a service",
+			emptyText: "No services",
+			...options,
+			...effectUiParts_(h),
+		})
+		return h.div.children(h.div.class("w-64").children(parts.field), parts.rest)
+	})
 
 describe("combobox single parity", () => {
 	it("the input group, its trigger and the list, across states and options", async () => {
@@ -341,14 +246,7 @@ describe("combobox single parity", () => {
 			[{ mode: "single", phase: "ending", selected: ["search-api"] }, {}],
 		]
 		for (const [state, options] of cases) {
-			expect(
-				await singleParity(
-					state,
-					options,
-					() => ({}),
-					() => ({}),
-				),
-			).toBeNull()
+			expect(await singleParity(state, options, () => ({}))).toBeNull()
 		}
 	})
 
@@ -357,7 +255,6 @@ describe("combobox single parity", () => {
 			await singleParity(
 				{ mode: "single", phase: "open", inputValue: "svc", highlighted: 0 },
 				{},
-				(h) => ({ startAddon: icon(h, "BoltIcon"), renderItem: (value) => [h.i([], [value])] }),
 				(h) => ({ startAddon: Icon(h, "BoltIcon"), renderItem: (value) => [h.i.children(value)] }),
 			),
 		).toBeNull()
@@ -374,7 +271,7 @@ describe("autocomplete parity", () => {
 					size: "lg",
 					className: "h-10",
 					hasStartAddon: false,
-					onClear: Message.ClearedSelection(),
+					onClear: "ClearedSelection",
 				},
 			},
 			{
@@ -392,18 +289,7 @@ describe("autocomplete parity", () => {
 			},
 		] as const
 		for (const c of cases) {
-			expect(
-				await parity(
-					(h) =>
-						autocompleteField(
-							h,
-							foldkitModel(c.state),
-							{ items: ITEMS, ...c.options },
-							(message) => message,
-						),
-					(h) => AutocompleteField(h, effectUiParts(c.state), c.options),
-				),
-			).toBeNull()
+			expect(await parity((h) => AutocompleteField(h, effectUiParts(c.state), c.options))).toBeNull()
 		}
 	})
 
@@ -415,31 +301,16 @@ describe("autocomplete parity", () => {
 		] as const) {
 			for (const hasClear of [false, true]) {
 				expect(
-					await parity(
-						(h) =>
-							autocompleteView(
-								foldkitModel(state),
-								{
-									items: ITEMS,
-									ariaLabel: "Search",
-									placeholder: "Search",
-									emptyText: "Nothing",
-									hasClear,
-									toView: ({ field, rest }) => h.div([], [field, ...rest]),
-								},
-								h,
-							),
-						(h) => {
-							const parts = AutocompleteView(h, effectUiParts(state), {
-								items: ITEMS,
-								ariaLabel: "Search",
-								placeholder: "Search",
-								emptyText: "Nothing",
-								hasClear,
-							})
-							return h.div.children(parts.field, parts.rest)
-						},
-					),
+					await parity((h) => {
+						const parts = AutocompleteView(h, effectUiParts(state), {
+							items: ITEMS,
+							ariaLabel: "Search",
+							placeholder: "Search",
+							emptyText: "Nothing",
+							hasClear,
+						})
+						return h.div.children(parts.field, parts.rest)
+					}),
 				).toBeNull()
 			}
 		}
@@ -458,40 +329,23 @@ type PickerOptions = Readonly<{
 const pickerParity = (
 	state: State,
 	options: PickerOptions,
-	foldkitParts: (h: HtmlBuilder<Message>) => Partial<Parameters<typeof comboboxPicker>[1]>,
 	effectUiParts_: (h: Html.H<unknown>) => Partial<ComboboxPickerInputs<unknown>>,
 ) => {
 	const items = state.items ?? ITEMS
 	const picker: State = { ...state, isUnfiltered: true }
 	const label = state.selected?.[0] ?? "Pick a service"
-	return parity(
-		(h) =>
-			comboboxPicker(
-				foldkitModel(picker),
-				{
-					items,
-					ariaLabel: "service",
-					searchPlaceholder: "Search services",
-					emptyText: "No services",
-					trigger: [label],
-					...options,
-					...foldkitParts(h),
-					toView: (parts) => h.div([], parts),
-				},
-				h,
-			),
-		(h) =>
-			h.div.children(
-				ComboboxPickerView(h, effectUiParts(picker), {
-					items,
-					ariaLabel: "service",
-					searchPlaceholder: "Search services",
-					emptyText: "No services",
-					trigger: [label],
-					...options,
-					...effectUiParts_(h),
-				}),
-			),
+	return parity((h) =>
+		h.div.children(
+			ComboboxPickerView(h, effectUiParts(picker), {
+				items,
+				ariaLabel: "service",
+				searchPlaceholder: "Search services",
+				emptyText: "No services",
+				trigger: [label],
+				...options,
+				...effectUiParts_(h),
+			}),
+		),
 	)
 }
 
@@ -508,14 +362,7 @@ describe("combobox picker parity", () => {
 			[{ mode: "single", phase: "ending", selected: ["cart-svc"] }, {}],
 		]
 		for (const [state, options] of cases) {
-			expect(
-				await pickerParity(
-					state,
-					options,
-					() => ({}),
-					() => ({}),
-				),
-			).toBeNull()
+			expect(await pickerParity(state, options, () => ({}))).toBeNull()
 		}
 	})
 
@@ -524,7 +371,6 @@ describe("combobox picker parity", () => {
 			await pickerParity(
 				{ mode: "single", phase: "open", inputValue: "pa", items: ["payment-svc"], highlighted: 0 },
 				{},
-				() => ({ renderItem: (hh, value) => [hh.b([], [value])], itemClassName: () => "italic" }),
 				(h) => ({ renderItem: (value) => [h.b.children(value)], itemClassName: () => "italic" }),
 			),
 		).toBeNull()
@@ -596,58 +442,10 @@ const Host = Html.component({
 describe("combobox parts parity", () => {
 	it("the real component's parts in each view, closed and opened at mount", async () => {
 		for (const initialOpen of [false, true]) {
-			const multiple = init("services", "multiple", { selected: ["checkout-svc"], isOpen: initialOpen })
-			const single = init("services", "single", { selected: ["cart-svc"], isOpen: initialOpen })
 			const views: ReadonlyArray<readonly ["single" | "multiple" | "picker", Promise<string>]> = [
-				[
-					"multiple",
-					foldkitHtml<Message>((h) =>
-						chipsView(
-							multiple,
-							{
-								items: ITEMS,
-								ariaLabel: "Services",
-								placeholder: "Add",
-								emptyText: "None",
-								toView: (parts) => h.div([], parts),
-							},
-							h,
-						),
-					),
-				],
-				[
-					"single",
-					foldkitHtml<Message>((h) =>
-						singleView(
-							single,
-							{
-								items: ITEMS,
-								ariaLabel: "Service",
-								placeholder: "Pick",
-								emptyText: "None",
-								toView: ({ field, rest }) => h.div([], [field, ...rest]),
-							},
-							h,
-						),
-					),
-				],
-				[
-					"picker",
-					foldkitHtml<Message>((h) =>
-						comboboxPicker(
-							single,
-							{
-								items: ITEMS,
-								ariaLabel: "service",
-								searchPlaceholder: "Search",
-								emptyText: "None",
-								trigger: ["cart-svc"],
-								toView: (parts) => h.div([], parts),
-							},
-							h,
-						),
-					),
-				],
+				["multiple", baselineHtml()],
+				["single", baselineHtml()],
+				["picker", baselineHtml()],
 			]
 			for (const [mode, want] of views) {
 				expect(await componentHtml(Host, { mode, initialOpen }, Layer.empty)).toBe(await want)

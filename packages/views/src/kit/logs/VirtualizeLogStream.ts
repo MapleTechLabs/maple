@@ -4,7 +4,7 @@ import { Command, Component, Mount, UiSchema } from "@effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Virtualizer } from "@tanstack/virtual-core"
 import { Array as Arr, Effect, Schema, type Stream, String as Str } from "effect"
-import { bindFindable, FindableMatch } from "../../lib/findable"
+import { bindFindable, FindableMatch } from "../../lib/findable.helpers"
 import {
 	batchedOnChange,
 	DOM_OPTIONS,
@@ -13,16 +13,16 @@ import {
 	rowMountObserver,
 	sameRows,
 	virtualizerStream,
-} from "../../lib/virtualizer"
-import { VirtualRow } from "../../ui/logs/logs-stream-message"
-import { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "../../ui/logs/virtualize"
+} from "../../lib/virtualizer.helpers"
+import { VirtualRow } from "../../ui/logs/stream-layout"
+import { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "../../ui/logs/virtualize.helpers"
 
 // The logs stream's virtualizer (Effect UI), as `../../ui/logs/virtualize`: @tanstack/virtual-core
 // with an adaptive row estimate and measuring of every mounted row. The scroller carries its inputs
 // as attributes (row count, wrap, density), so the Mount sees every change the view makes without
 // being re-mounted, and the window reaches the Model only when it changes.
 
-export { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "../../ui/logs/virtualize"
+export { COUNT_ATTRIBUTE, LAYOUT_ATTRIBUTE, STREAM_ATTRIBUTE } from "../../ui/logs/virtualize.helpers"
 
 const SCROLL_EVENT = "maple:log-stream-scroll"
 

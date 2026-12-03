@@ -1,8 +1,0 @@
-const a = h.a([h.Href(href), h.Title("Open"), h.Target("_blank"), h.Rel("noopener")], ["Open"])
-const b = h.div([h.Role("listbox"), h.Tabindex(0), h.AriaLabel("Results"), h.AriaHidden(true)], [])
-const c = h.button([h.Type("button"), h.AriaExpanded(isOpen), h.Disabled(isBusy)], ["Go"])
-const d = h.span([h.DataAttribute("slot", "badge"), h.DataAttribute(key, value)], [])
-const e = h.div([h.Attribute("popover", "auto")], [])
-const f = h.div([h.Style({ "min-width": "0", color: tone, "--bar": width })], [])
-const g = h.div([h.Hidden(true), h.Inert(isInert), h.Spellcheck(false), h.AriaLevel(level)], [])
-const i = h.input([h.Value(draft), h.Placeholder("Search"), h.Maxlength(40)])

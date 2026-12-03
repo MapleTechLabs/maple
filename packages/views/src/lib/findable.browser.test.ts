@@ -1,7 +1,7 @@
 import { Virtualizer } from "@tanstack/virtual-core"
 import { describe, expect, test } from "vitest"
-import { bindFindable, type FindableMatch } from "./findable"
-import { DOM_OPTIONS, type Instance } from "./virtualizer"
+import { bindFindable, type FindableMatch } from "./findable.helpers"
+import { DOM_OPTIONS, type Instance } from "./virtualizer.helpers"
 
 const ROW_HEIGHT = 30
 

@@ -1,5 +1,5 @@
-import { Clock, Duration, Effect, Stream } from "effect"
-import { Dom } from "foldkit"
+import { Clock, Duration, Effect, Option, Stream } from "effect"
+import { eventsFilterMap } from "@maple/views/lib/dom-events"
 
 /** Whether a poll may fetch now, and the moments that may change it (the tab shown, back online). */
 export interface Presence {
@@ -17,7 +17,7 @@ const changesOf = (
 			const resolved = target()
 			return resolved === undefined
 				? Stream.empty
-				: Dom.streamFromEvent({ target: resolved, type, mapEvent: () => undefined })
+				: eventsFilterMap({ target: resolved, type, filterMapEvent: () => Option.some(undefined) })
 		}),
 	)
 

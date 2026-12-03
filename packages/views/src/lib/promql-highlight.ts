@@ -1,6 +1,6 @@
 import { Array as Arr, Option, String as Str } from "effect"
-import { typographyClass } from "../ui/typography"
-import type { CodeToken } from "../ui/code-editor"
+import { typographyClass } from "../ui/typography.helpers"
+import type { CodeToken } from "../ui/code-editor.helpers"
 
 // A light PromQL lexer and the editor's highlighting over it. Unclosed strings and `${` lex as
 // tokens, so a query being typed still colours and completes.
