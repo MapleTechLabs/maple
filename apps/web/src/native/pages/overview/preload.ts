@@ -74,4 +74,3 @@ export const overviewPreload = (context: Context, search: Search) =>
 	preloadThen(ReadOverviewEntry, { orgId: context.orgId, visit: 0 }, (entry) =>
 		overviewReadsAt(context, search, entry),
 	)
-

@@ -268,7 +268,11 @@ const OverviewDef = Html.component({
 				const resolved = resolve(state)
 				return resolved === null
 					? undefined
-					: refinementArgs(scopedArgs(state), seriesSampling(state.queries.series), resolved.entry.hint)
+					: refinementArgs(
+							scopedArgs(state),
+							seriesSampling(state.queries.series),
+							resolved.entry.hint,
+						)
 			},
 		},
 		incidents: {
@@ -506,7 +510,10 @@ export const OperatorOverviewNoDeps = OverviewDef.make({
 			const resolved = resolve($)
 			if (resolved === null || !facetsReady(resolved.facetsState)) return $.model
 			const stored = $.model.savedHint ?? resolved.entry.hint
-			const hasSampling = Option.getOrElse(seriesSampling($.queries.series), () => stored.hasSampling ?? false)
+			const hasSampling = Option.getOrElse(
+				seriesSampling($.queries.series),
+				() => stored.hasSampling ?? false,
+			)
 			const hint = derivedHint(resolved.facetsState, hasSampling)
 			return isSameHint(hint, stored)
 				? $.model

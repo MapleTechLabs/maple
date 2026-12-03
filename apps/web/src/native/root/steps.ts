@@ -219,7 +219,10 @@ const followRedirects =
  * The route's page preload, run while the splash holds it: the page that mounts when the customer
  * read returns finds its first reads cached or in flight.
  */
-const preloadHeldPage = (model: RootModel, entries: ReadonlyArray<NativePageEntry>): ReadonlyArray<RootCommand> =>
+const preloadHeldPage = (
+	model: RootModel,
+	entries: ReadonlyArray<NativePageEntry>,
+): ReadonlyArray<RootCommand> =>
 	Option.match(
 		Option.flatMap(pageContextOf(model), (context) =>
 			Option.map(entryFor(entries, model.route), ([entry]) => ({ entry, context })),
@@ -231,7 +234,9 @@ const preloadHeldPage = (model: RootModel, entries: ReadonlyArray<NativePageEntr
 					"PreloadHeldPage",
 					Effect.as(
 						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							runPreloads(entry.preload(model.route, { context, media: mediaOf(model) }, nowMs)),
+							runPreloads(
+								entry.preload(model.route, { context, media: mediaOf(model) }, nowMs),
+							),
 						),
 						RootMessage.Completed(),
 					),
@@ -241,25 +246,27 @@ const preloadHeldPage = (model: RootModel, entries: ReadonlyArray<NativePageEntr
 	)
 
 /** Once Clerk has an org this region serves, its customer is read once; a held page preloads meanwhile. */
-const loadCustomerStep = (entries: ReadonlyArray<NativePageEntry>) => (model: RootModel): Step => {
-	if (!isClerkAuthEnabled || isLabMode()) return stay(model)
-	const maybeOrgId = sessionOrgOf(model)
-	const isServed = Option.exists(
-		Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeOrganization),
-		(organization) => organization.isServedHere,
-	)
-	if (Option.isNone(maybeOrgId) || !isServed || model.customer.orgId === maybeOrgId.value)
-		return stay(model)
-	const orgId = maybeOrgId.value
-	const next: RootModel = { ...model, customer: { orgId, data: CustomerData.Loading() } }
-	return stay(next, [
-		run("LoadCustomer", loadCustomer(orgId, false)),
-		...(model.knownToRenderApp[orgId] === true
-			? []
-			: [run("WaitCustomerGrace", waitCustomerGrace(orgId))]),
-		...(isHeldBySplash(next) ? preloadHeldPage(next, entries) : []),
-	])
-}
+const loadCustomerStep =
+	(entries: ReadonlyArray<NativePageEntry>) =>
+	(model: RootModel): Step => {
+		if (!isClerkAuthEnabled || isLabMode()) return stay(model)
+		const maybeOrgId = sessionOrgOf(model)
+		const isServed = Option.exists(
+			Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeOrganization),
+			(organization) => organization.isServedHere,
+		)
+		if (Option.isNone(maybeOrgId) || !isServed || model.customer.orgId === maybeOrgId.value)
+			return stay(model)
+		const orgId = maybeOrgId.value
+		const next: RootModel = { ...model, customer: { orgId, data: CustomerData.Loading() } }
+		return stay(next, [
+			run("LoadCustomer", loadCustomer(orgId, false)),
+			...(model.knownToRenderApp[orgId] === true
+				? []
+				: [run("WaitCustomerGrace", waitCustomerGrace(orgId))]),
+			...(isHeldBySplash(next) ? preloadHeldPage(next, entries) : []),
+		])
+	}
 
 /** The shell boots on its first shell route for the org. */
 const loadShell = (model: RootModel): Step =>
@@ -381,4 +388,10 @@ export { syncSessionTimeRange }
 
 /** Everything that reads the route or the session (the Foldkit root's `settle`). */
 export const settle = (entries: ReadonlyArray<NativePageEntry>) =>
-	sequence(followRedirects(entries), loadCustomerStep(entries), loadShell, loadPage(entries), syncSessionTimeRange)
+	sequence(
+		followRedirects(entries),
+		loadCustomerStep(entries),
+		loadShell,
+		loadPage(entries),
+		syncSessionTimeRange,
+	)

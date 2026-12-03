@@ -7,8 +7,11 @@ import * as Toast from "@maple/views/ui/toast.helpers"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, test, vi } from "vitest"
 
-vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
-vi.mock("../../platform/auth-mode", () => ({ isClerkAuthEnabled: true }))
+// The app in Clerk mode, before `auth-mode` reads it at import.
+vi.hoisted(() => {
+	vi.stubEnv("VITE_MAPLE_AUTH_MODE", "clerk")
+	Object.assign(globalThis, { window: new EventTarget() })
+})
 import type { ClerkSnapshot } from "../../platform/clerk"
 import { AppRoute } from "../../route"
 import { initCustomer } from "../model/onboarding/plan-gate"

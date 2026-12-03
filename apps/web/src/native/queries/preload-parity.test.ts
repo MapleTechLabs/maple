@@ -5,7 +5,7 @@
 import { Story } from "@effect/ui/testing"
 import { ChartRuntimeMessage, LoadChartRuntime } from "@maple/views/kit/charts/ChartEnv"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Array as Arr, Order, Predicate } from "effect"
+import { Array as Arr, Order, Predicate, Record as Rec, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_HINT } from "../pages/overview/data"
 import { OVERVIEW_NOW } from "../pages/overview/fixture-data"
@@ -40,28 +40,36 @@ import type { NativePreload } from "./define"
 
 type Watch = Readonly<{ query: string; args: unknown }>
 
+const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown))
+
 /** The cache's key for args: sorted keys, `undefined` fields dropped, as the query cache keys them. */
 const canonical = (value: unknown): string =>
 	JSON.stringify(value, (_key, inner: unknown) =>
-		Predicate.isObject(inner) && !Array.isArray(inner)
-			? Object.fromEntries(Arr.sort(Object.entries(inner), Order.mapInput(Order.String, (entry: readonly [string, unknown]) => entry[0])))
+		isRecord(inner) && !Arr.isArray(inner)
+			? Rec.fromEntries(
+					Arr.sort(
+						Rec.toEntries(inner),
+						Order.mapInput(Order.String, ([key]: readonly [string, unknown]) => key),
+					),
+				)
 			: inner,
 	)
 
-/** A query service's name: its `Context` key, which the cache and `queryInfo` both use. */
-const nameOf = (query: object): string => (Predicate.hasProperty(query, "key") ? String(query.key) : "")
+/** A preloaded query's name: its `Context` key, which the cache and `queryInfo` both use. */
+const nameOf = (preload: NativePreload<unknown>): string =>
+	Predicate.hasProperty(preload.query, "key") ? String(preload.query.key) : ""
 
 /** Each preloaded read and whether the page watches the same cache entry. */
 const coverage = (preloads: ReadonlyArray<NativePreload<unknown>>, watches: ReadonlyArray<Watch>) =>
 	Arr.map(preloads, (preload) => {
-		const name = nameOf(preload.query)
+		const name = nameOf(preload)
 		const key = canonical(preload.args)
 		// A `queryMany` entry watches a list of args, one entry each.
 		const isWatched = Arr.some(
 			watches,
 			(watch) =>
 				watch.query === name &&
-				Arr.some(Array.isArray(watch.args) ? watch.args : [watch.args], (args) =>
+				Arr.some(Arr.isArray(watch.args) ? watch.args : [watch.args], (args) =>
 					Predicate.isNotUndefined(args) ? canonical(args) === key : false,
 				),
 		)
@@ -114,21 +122,26 @@ describe("page preloads warm the entries the page watches", () => {
 			allWatched(errorsHubPreload(props), s.queryInfo)
 			const window = { window: WINDOW, nowMs: 1 }
 			s.loaded("window", window)
-			allWatched(errorsHubReadsAt(props, window), s.queryInfo)
+			const reads = errorsHubReadsAt(props, window)
+			expect(reads.length).toBe(props.search.sort === "volume" ? 2 : 1)
+			allWatched(reads, s.queryInfo)
 		},
 	)
 
-	it.each([{}, { tab: "operations" }, { tab: "api", environments: ["production"] }])(
-		"service detail %j: the window, then the header and the tab's reads",
-		(search) => {
-			const props = serviceDetailFixtureProps("org_preload", { serviceName: "checkout", search })
-			const s = Story.start(ServiceDetailPageNoDeps, props)
-			allWatched(serviceDetailPreload(props), s.queryInfo)
-			const window = { window: WINDOW, nowMs: 1 }
-			s.loaded("window", window)
-			allWatched(serviceDetailReadsAt(props, window), s.queryInfo)
-		},
-	)
+	it.each([
+		{ search: {}, count: 7 },
+		{ search: { tab: "operations" }, count: 2 },
+		{ search: { tab: "api", environments: ["production"] }, count: 0 },
+	])("service detail %j: the window, then the header and the tab's reads", ({ search, count }) => {
+		const props = serviceDetailFixtureProps("org_preload", { serviceName: "checkout", search })
+		const s = Story.start(ServiceDetailPageNoDeps, props)
+		allWatched(serviceDetailPreload(props), s.queryInfo)
+		const window = { window: WINDOW, nowMs: 1 }
+		s.loaded("window", window)
+		const reads = serviceDetailReadsAt(props, window)
+		expect(reads.length).toBe(count)
+		allWatched(reads, s.queryInfo)
+	})
 
 	const envelope = {
 		context: fixtureNativeContext({ orgId: "org_preload", timeZone: "UTC", requiresSession: true }),
@@ -139,7 +152,9 @@ describe("page preloads warm the entries the page watches", () => {
 		"alerts hub %s: the tab's HTTP reads",
 		(section) => {
 			const route =
-				section === "inbox" ? AppRoute.Alerts({ search: {} }) : AppRoute.AlertsSection({ section, search: {} })
+				section === "inbox"
+					? AppRoute.Alerts({ search: {} })
+					: AppRoute.AlertsSection({ section, search: {} })
 			const s = Story.start(HubPageNoDeps, hubPageSpec.props(route, envelope))
 			const preloads = hubPageSpec.preload?.(route, envelope, 0) ?? []
 			expect(preloads.length).toBeGreaterThan(2)
@@ -168,7 +183,10 @@ describe("page preloads warm the entries the page watches", () => {
 		s.loaded("presence", present)
 		const reads = infraSourceReadsAt(props, window, AsyncResult.success(present))
 		// Every source read the page starts is warmed, and no other.
-		const watchedSources = Arr.filter(s.queryInfo, (info) => info.query === "maple/ReadInfraSource" && info.args !== undefined)
+		const watchedSources = Arr.filter(
+			s.queryInfo,
+			(info) => info.query === "maple/ReadInfraSource" && info.args !== undefined,
+		)
 		expect(reads.length).toBe(watchedSources.length)
 		expect(reads.length).toBeGreaterThan(0)
 		allWatched(reads, s.queryInfo)

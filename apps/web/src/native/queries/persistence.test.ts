@@ -3,7 +3,7 @@
 // The saved query answers: the opted-in non-telemetry reads come back after a reload, telemetry and
 // people reads are never written, and sign-out clears what was saved and stops further writes.
 import { Query } from "@effect/ui"
-import { Array as Arr, Effect, Layer, Option, Order, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"
@@ -18,7 +18,12 @@ import { ListSources } from "./sources"
 import { ReadSignalPresence } from "./users"
 
 const ORG = { orgId: "org_persist" }
-const WINDOW = { ...ORG, startTime: "2026-12-01 10:00:00", endTime: "2026-12-01 11:00:00", environments: undefined }
+const WINDOW = {
+	...ORG,
+	startTime: "2026-12-01 10:00:00",
+	endTime: "2026-12-01 11:00:00",
+	environments: undefined,
+}
 
 /** Every query on a fake fetcher, the persisted ones and the never-persisted ones. */
 const fetchers = Layer.mergeAll(
@@ -46,12 +51,18 @@ const readAll = Effect.all([
 ])
 
 /** One app session over `store`: its own cache, the persistence layer restoring on build. */
-const session = <A, E, R>(store: KeyValueStore.KeyValueStore, isOpen: () => boolean, body: Effect.Effect<A, E, R>) =>
+const session = <A, E, R>(
+	store: KeyValueStore.KeyValueStore,
+	isOpen: () => boolean,
+	body: Effect.Effect<A, E, R>,
+) =>
 	Effect.scoped(
 		Effect.provide(
 			body,
 			Layer.merge(fetchers, Query.layer()).pipe(
-				Layer.provide(queryPersistenceOver(Layer.succeed(KeyValueStore.KeyValueStore, store), isOpen)),
+				Layer.provide(
+					queryPersistenceOver(Layer.succeed(KeyValueStore.KeyValueStore, store), isOpen),
+				),
 			),
 		),
 	)
@@ -66,7 +77,7 @@ const savedNames = (store: KeyValueStore.KeyValueStore) =>
 	Effect.map(store.keys, (keys) =>
 		Arr.sort(
 			Arr.dedupe(
-				Arr.flatMap(Arr.filter(keys, (key) => key.startsWith(storedKeyPrefix)), (key) =>
+				Arr.flatMap(Arr.filter(keys, Str.startsWith(storedKeyPrefix)), (key) =>
 					Option.toArray(Option.map(decodeKey(key), ([, name]) => name)),
 				),
 			),
@@ -76,7 +87,10 @@ const savedNames = (store: KeyValueStore.KeyValueStore) =>
 
 const run = <A, E>(body: (store: KeyValueStore.KeyValueStore) => Effect.Effect<A, E>) =>
 	Effect.runPromise(
-		Effect.provide(Effect.flatMap(Effect.service(KeyValueStore.KeyValueStore), body), KeyValueStore.layerMemory),
+		Effect.provide(
+			Effect.flatMap(Effect.service(KeyValueStore.KeyValueStore), body),
+			KeyValueStore.layerMemory,
+		),
 	)
 
 describe("saved query answers", () => {

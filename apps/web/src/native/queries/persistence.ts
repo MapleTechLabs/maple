@@ -7,14 +7,15 @@
  * drops them; sign-out stops the writes and clears them.
  */
 import { QueryPersistence } from "@effect/ui"
-import { Effect, Layer, MutableRef } from "effect"
+import { trySync } from "@maple/ui/lib/try-sync"
+import { Context, Effect, Layer, MutableRef } from "effect"
 import { KeyValueStore } from "effect/persistence"
 
 /** The keys' namespace in `localStorage`. */
 export const QUERY_STORE_PREFIX = "maple.query"
 
-/** `layerKvs` keys an entry `["<prefix>",<query>,<args>]`; every one starts with this. */
-export const storedKeyPrefix = `${JSON.stringify([QUERY_STORE_PREFIX]).slice(0, -1)},`
+/** `layerKvs` keys an entry `["<prefix>",<query>,<args>]` (JSON); every one starts with this. */
+export const storedKeyPrefix = `["${QUERY_STORE_PREFIX}",`
 
 /** A saved answer older than this is dropped on boot. */
 const MAX_AGE = "1 day"
@@ -51,7 +52,7 @@ export const queryPersistenceOver = (
 	)
 
 /** `localStorage`, when the browser lets the page read it (private modes and previews may not). */
-const localStorageOption = Effect.option(Effect.try(() => window.localStorage))
+const localStorageOption = Effect.sync(() => trySync(() => window.localStorage))
 
 /** The app's persistence on `localStorage`; without storage, nothing is saved or restored. */
 export const queryPersistenceLayer: Layer.Layer<never> = Layer.unwrap(
@@ -72,9 +73,10 @@ export const clearPersistedQueriesIn = (store: KeyValueStore.KeyValueStore) =>
 /** Sign-out: the saved answers are the signed-in user's, so they leave with the session. */
 export const clearPersistedQueries: Effect.Effect<void> = Effect.flatMap(localStorageOption, (storage) =>
 	storage._tag === "Some"
-		? Effect.provide(
-				Effect.flatMap(Effect.service(KeyValueStore.KeyValueStore), clearPersistedQueriesIn),
-				KeyValueStore.layerStorage(() => storage.value),
+		? Effect.scoped(
+				Effect.flatMap(Layer.build(KeyValueStore.layerStorage(() => storage.value)), (context) =>
+					clearPersistedQueriesIn(Context.get(context, KeyValueStore.KeyValueStore)),
+				),
 			)
 		: Effect.sync(() => MutableRef.set(isSaving, false)),
 )

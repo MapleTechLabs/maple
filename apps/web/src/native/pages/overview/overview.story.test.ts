@@ -145,7 +145,7 @@ describe("overview reads", () => {
 						.expectExact(SaveFacetsHint)
 					assert.deepStrictEqual(pendingArgs(s, "overview/SaveFacetsHint"), {
 						orgId: "org_story",
-						hint: { environment: "production", preset: "24h", seen: true },
+						hint: { environment: "production", preset: "24h", seen: true, hasSampling: false },
 					})
 					s.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
 					for (const name of ["snapshot", "series", "logs"]) {
@@ -201,15 +201,44 @@ describe("overview reads", () => {
 						.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
 					s.loaded("series", SERIES)
 					assert.isFalse(isReading(s, "refinement"))
-					s.loaded("series", SAMPLED_SERIES).pipe(waiting)
+					s.loaded("series", SAMPLED_SERIES)
+						.pipe(waiting)
+						.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
 					assert.isTrue(isReading(s, "refinement"))
 					const filtered = yield* entered({ environment: "staging" })
 					filtered
 						.loaded("facets", facetsAnswer(["staging"]))
 						.pipe(waiting)
 						.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
-					filtered.loaded("series", SAMPLED_SERIES).pipe(waiting)
+					filtered
+						.loaded("series", SAMPLED_SERIES)
+						.pipe(waiting)
+						.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
 					assert.isFalse(isReading(filtered, "refinement"))
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a hint that sampled reads the exact volume beside the series; an unsampled answer stops it", () =>
+		expect(
+			story(
+				Effect.gen(function* () {
+					const s = yield* entered(
+						{},
+						{ environment: null, preset: "24h", seen: true, hasSampling: true },
+					)
+					assert.isTrue(isReading(s, "series"))
+					assert.isTrue(isReading(s, "refinement"))
+					// The facets agree with the stored hint: nothing to store yet.
+					s.loaded("facets", facetsAnswer(["staging"]))
+						.pipe(waiting)
+						.expectNone()
+					s.loaded("series", SERIES).pipe(waiting).expectExact(SaveFacetsHint)
+					assert.isFalse(isReading(s, "refinement"))
+					assert.deepInclude(pendingArgs(s, "overview/SaveFacetsHint"), {
+						hint: { environment: null, preset: "24h", seen: true, hasSampling: false },
+					})
+					s.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -26,25 +26,48 @@ import {
 } from "./state"
 
 /** The header's overview on every tab but API, and the overview tab's cards, once the window answered. */
-export const serviceDetailReadsAt = (props: ServiceDetailProps, { window }: DetailWindow): ReadonlyArray<AppPreload> => {
+export const serviceDetailReadsAt = (
+	props: ServiceDetailProps,
+	{ window }: DetailWindow,
+): ReadonlyArray<AppPreload> => {
 	const { serviceName, search, context } = props
 	const { orgId } = context
 	const tab = tabOf(search, context)
 	const isOverview = tab === "overview"
 	return [
-		...(tab === "api" ? [] : [preloadQuery(GetServiceDetailOverview, { orgId, input: detailInput(serviceName, search, window) })]),
+		...(tab === "api"
+			? []
+			: [
+					preloadQuery(GetServiceDetailOverview, {
+						orgId,
+						input: detailInput(serviceName, search, window),
+					}),
+				]),
 		...(isOverview || tab === "operations"
-			? [preloadQuery(GetServiceOperations, { orgId, input: operationsInput(serviceName, search, window) })]
+			? [
+					preloadQuery(GetServiceOperations, {
+						orgId,
+						input: operationsInput(serviceName, search, window),
+					}),
+				]
 			: []),
 		...(isOverview || tab === "dependencies"
-			? [preloadQuery(GetServiceDependencies, { orgId, input: dependenciesInput(serviceName, search, window) })]
+			? [
+					preloadQuery(GetServiceDependencies, {
+						orgId,
+						input: dependenciesInput(serviceName, search, window),
+					}),
+				]
 			: []),
 		...(isOverview
 			? [
 					preloadQuery(GetServiceWorkloads, { orgId, input: workloadsInput(serviceName, window) }),
 					preloadQuery(GetServiceRuntimes, { orgId, input: workloadsInput(serviceName, window) }),
 					preloadQuery(GetServiceUsage, { orgId, input: usageInput(serviceName, window) }),
-					preloadQuery(ListServiceOpenIssues, { orgId, query: issuesQuery(serviceName, search, window) }),
+					preloadQuery(ListServiceOpenIssues, {
+						orgId,
+						query: issuesQuery(serviceName, search, window),
+					}),
 				]
 			: []),
 	]
