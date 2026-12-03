@@ -398,12 +398,19 @@ const SheetTabs = (
 	})
 }
 
-/** The meta strip's one Tooltip around `content`; its portal goes after the content. */
+/**
+ * The meta strip's one Tooltip around `content`; its portal goes after the content. `before` and
+ * `after` are built by the sheet's render, so a hover (the tooltip's own render) does not rebuild them.
+ */
 const WithTooltip = (
 	h: H,
 	props: LogSheetProps,
 	state: SheetState<LogSheetMessage>,
-	content: (tooltip: SheetTooltip) => ReadonlyArray<View.Content<LogSheetMessage> | false | null>,
+	parts: Readonly<{
+		before: View.Content<LogSheetMessage>
+		content: (tooltip: SheetTooltip) => ReadonlyArray<View.Content<LogSheetMessage> | false | null>
+		after?: View.Content<LogSheetMessage> | undefined
+	}>,
 ) =>
 	Tooltip(h, {
 		key: `${props.id}-tooltip-${contextKey(state.log)}`,
@@ -412,7 +419,9 @@ const WithTooltip = (
 			h.div
 				.class("contents")
 				.children(
-					...content(tooltip),
+					parts.before,
+					...parts.content(tooltip),
+					parts.after ?? null,
 					TooltipPortal(h, tooltip)?.children(tooltipContent(state, tooltip.triggerId)),
 				),
 	})
@@ -430,32 +439,32 @@ export const LogSheetBody = (
 	const state = stateOf(model, props, queries, log)
 	if (props.isPage) {
 		const trace = TraceTimeline(h, state)
-		return h.div
-			.class("contents")
-			.children(
-				Panel(h, { tone: "background" }).children(
-					WithTooltip(h, props, state, (tooltip) => [
-						HeroHeader(h, state, false),
+		return h.div.class("contents").children(
+			Panel(h, { tone: "background" }).children(
+				WithTooltip(h, props, state, {
+					before: HeroHeader(h, state, false),
+					content: (tooltip) => [
 						MetaStrip(h, state, tooltip, false),
 						showsErrorBanner(log) ? ErrorBanner(h, state, tooltip) : null,
-					]),
-				),
-				h.div
-					.class(LOG_PAGE_GRID_CLASS)
-					.children(
-						Panel(h).children(
-							PanelHeader(h, { title: "Attributes" }),
-							PanelBody(h, "p-3").children(Attributes(h, props, log, false)),
-						),
-						VStack(h, { gap: "3" }).children(
-							trace !== null && Panel(h, { padded: "sm" }).children(trace),
-							Panel(h, { padded: "sm" }).children(
-								ContextPanel(h, state, "max-h-[420px] flex-none"),
-							),
-							Panel(h, { padded: "sm" }).children(RawPanel(h, state)),
-						),
+					],
+				}),
+			),
+			h.div
+				.class(LOG_PAGE_GRID_CLASS)
+				.children(
+					Panel(h).children(
+						PanelHeader(h, { title: "Attributes" }),
+						PanelBody(h, "p-3").children(Attributes(h, props, log, false)),
 					),
-			)
+					VStack(h, { gap: "3" }).children(
+						trace !== null && Panel(h, { padded: "sm" }).children(trace),
+						Panel(h, { padded: "sm" }).children(
+							ContextPanel(h, state, "max-h-[420px] flex-none"),
+						),
+						Panel(h, { padded: "sm" }).children(RawPanel(h, state)),
+					),
+				),
+		)
 	}
 	return Dialog(h, {
 		key: `${props.id}-sheet`,
@@ -473,12 +482,14 @@ export const LogSheetBody = (
 				hasDescription: false,
 			})?.children(
 				DialogTitle(h, "sheet", props.id, "sr-only").children("Log: ", Str.slice(0, 80)(log.body)),
-				WithTooltip(h, props, state, (tooltip) => [
-					HeroHeader(h, state, dialog.close(HeroCloseButton(h))),
-					MetaStrip(h, state, tooltip),
-					showsErrorBanner(log) ? ErrorBanner(h, state, tooltip) : null,
-					SheetTabs(h, state, props, selectedTabOf(model, props), infrastructure),
-				]),
+				WithTooltip(h, props, state, {
+					before: HeroHeader(h, state, dialog.close(HeroCloseButton(h))),
+					content: (tooltip) => [
+						MetaStrip(h, state, tooltip),
+						showsErrorBanner(log) ? ErrorBanner(h, state, tooltip) : null,
+					],
+					after: SheetTabs(h, state, props, selectedTabOf(model, props), infrastructure),
+				}),
 			) ?? View.text(""),
 	})
 }

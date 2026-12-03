@@ -1,6 +1,6 @@
 import type * as Markdown from "@/native/model/kit/markdown-document"
-import { Option, Schema, Array as Arr } from "effect"
-import { highlightTokens } from "@maple/views/lib/highlight"
+import { Effect, Option, Schema, Array as Arr, Record as Rec } from "effect"
+import { highlightTokens, isHighlighterReady } from "@maple/views/lib/highlight"
 
 // A fenced block's tokens. Each token is coloured by its `--sh-<slot>` theme variable (`theme.css`);
 // a language the highlighter does not know is plain text.
@@ -39,3 +39,39 @@ export const highlightKey = (language: string, code: string): string => `${langu
 export const highlight = (language: string, code: string): HighlightedCode => ({
 	lines: highlightTokens(code, language),
 })
+
+/**
+ * Every fence of the parsed documents, coloured one at a time with a background yield between, so
+ * a long thread does not block a frame. None until the highlighter loaded: plain tokens are not kept.
+ * Fences whose key is in `known` are already coloured in the model and are skipped.
+ */
+export const highlightDocuments = (
+	documents: ReadonlyArray<Markdown.MarkdownDocument | null>,
+	known: ReadonlySet<string> = new Set(),
+): Effect.Effect<Record<string, HighlightedCode>> =>
+	Effect.suspend(() =>
+		isHighlighterReady()
+			? Effect.forEach(
+					Arr.dedupeWith(
+						Arr.filter(
+							Arr.flatMap(documents, (document) =>
+								document === null ? [] : highlightedFences(document.blocks),
+							),
+							(fence) => !known.has(highlightKey(fence.language, fence.code)),
+						),
+						(
+							a: { readonly language: string; readonly code: string },
+							b: { readonly language: string; readonly code: string },
+						) => a.language === b.language && a.code === b.code,
+					),
+					(fence) =>
+						Effect.sync(
+							() =>
+								[
+									highlightKey(fence.language, fence.code),
+									highlight(fence.language, fence.code),
+								] as const,
+						).pipe(Effect.tap(() => Effect.yieldNowWith(1))),
+				).pipe(Effect.map(Rec.fromEntries))
+			: Effect.succeed({}),
+	)

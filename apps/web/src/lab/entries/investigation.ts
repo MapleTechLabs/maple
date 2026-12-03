@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
 import { defineNativePage } from "../../native/island"
 import { investigationPageSpec } from "../../native/pages/investigations/detail"
 import {
@@ -8,6 +8,8 @@ import {
 	investigationIslandFixturePage,
 } from "../../native/pages/investigations/detail/fixtures"
 import { caseOf, investigationStates } from "../../native/pages/investigations/detail/states"
+import { FIXTURE_THREAD } from "../../native/pages/investigations/conversation/fixture-thread"
+import type { UIMessage } from "../../native/pages/investigations/conversation/ui-message"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 
@@ -16,7 +18,35 @@ import { nativeShellLab } from "../native-shell-lab"
 // case, `evidence`, `chat` and `transcript` its tabs, `action-open` a proposed action's sheet (and the
 // handoff inside it), `card-gate` the no-card trial, `resolving` and `restarting` a write in flight.
 
-const STATES = investigationStates()
+// `chat-long`: the fixture thread 40 times over, each copy's answer and fence its own, for perf work.
+const LONG_THREAD: ReadonlyArray<UIMessage> = Arr.flatMap(Arr.range(1, 40), (round) =>
+	Arr.map(
+		Arr.filter(FIXTURE_THREAD, (message) => message.id !== "m0" && message.id !== "m4"),
+		(message): UIMessage => ({
+			...message,
+			id: `${message.id}-${round}`,
+			parts: Arr.map(message.parts, (part) =>
+				part._tag === "text"
+					? { ...part, text: Str.replaceAll("30_000", `${round}_000`)(part.text) }
+					: "toolCallId" in part
+						? { ...part, toolCallId: `${part.toolCallId}-${round}` }
+						: part,
+			),
+		}),
+	),
+)
+
+const STATES: ReadonlyArray<readonly [string, InvestigationAnswers]> = [
+	...investigationStates(),
+	[
+		"chat-long",
+		{
+			sync: { _tag: "Ready", investigation: caseOf("diagnosed") },
+			search: { tab: "chat" },
+			history: LONG_THREAD,
+		},
+	],
+]
 
 /** The diagnosed case first: the default. */
 const ITEMS: readonly [string, ...ReadonlyArray<string>] = [

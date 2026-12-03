@@ -19,7 +19,6 @@ type Shared = Partial<
 		| "status"
 		| "error"
 		| "failedSend"
-		| "draft"
 		| "openPanels"
 	>
 >
@@ -33,7 +32,7 @@ const CASES: ReadonlyArray<Case> = [
 	{ shared: { historyError: "boom" } },
 	{ shared: READY },
 	{ shared: READY, gate: "trial" },
-	{ shared: { ...READY, messages: FIXTURE_THREAD, draft: "next?", openPanels: ["tool:t1"] } },
+	{ shared: { ...READY, messages: FIXTURE_THREAD, openPanels: ["tool:t1"] } },
 	{ shared: { ...READY, messages: FIXTURE_THREAD, status: "streaming" } },
 	{ shared: { ...READY, messages: FIXTURE_THREAD, failedSend: { message: "hi", error: "offline" } } },
 	{ shared: { ...READY, messages: FIXTURE_THREAD, status: "error", error: "The chat turn failed." } },

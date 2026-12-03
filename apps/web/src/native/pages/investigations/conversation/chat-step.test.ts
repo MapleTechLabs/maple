@@ -8,6 +8,7 @@ import { parseMarkdownTexts } from "../../../model/kit/markdown"
 import { TURN_IN_FLIGHT_MESSAGE } from "./chat-api"
 import { ChatMessage as Message, type ChatModel } from "./chat-model"
 import { chatInit, chatUpdate } from "./chat-step"
+import { highlightKey } from "./code-highlight"
 import type { ChatStep } from "./chat-update"
 import { TextPart } from "./ui-message"
 import { formatElapsed } from "./view-tool"
@@ -70,9 +71,7 @@ describe("chat conversation", () => {
 	})
 
 	test("submitting posts the composer's text and shows it at once", () => {
-		const typed = step(ready(), Message.ChangedDraft({ text: "  Why is checkout slow?  " })).model
-		const sent = step(typed, Message.SubmittedComposer())
-		expect(sent.model.draft).toBe("")
+		const sent = step(ready(), Message.SubmittedComposer({ text: "  Why is checkout slow?  " }))
 		expect(sent.model.status).toBe("submitted")
 		expect(Arr.map(sent.model.messages, (message) => message.role)).toEqual(["user"])
 		expect(names(sent.commands)).toContain("chat/PostMessage")
@@ -267,14 +266,14 @@ describe("chat conversation", () => {
 		expect(applied.toast).toEqual({ type: "success", title: "Change applied" })
 	})
 
-	test("a send before the history is read keeps the draft, and the history still lands", () => {
-		const typed = step(chatInit(SESSION).model, Message.ChangedDraft({ text: "Hi" })).model
-		const early = step(typed, Message.SubmittedComposer())
+	test("a send before the history is read sends nothing, and the history still lands", () => {
+		const early = step(chatInit(SESSION).model, Message.SubmittedComposer({ text: "Hi" }))
 		expect(early.commands).toEqual([])
-		expect(early.model.draft).toBe("Hi")
 		const loaded = step(early.model, history(1, 3, false, [earlier])).model
 		expect(Arr.map(loaded.messages, (message) => message.id)).toEqual(["m1"])
-		expect(names(step(loaded, Message.SubmittedComposer()).commands)).toContain("chat/PostMessage")
+		expect(names(step(loaded, Message.SubmittedComposer({ text: "Hi" })).commands)).toContain(
+			"chat/PostMessage",
+		)
 	})
 
 	test("a failed history read is not an empty thread: nothing sends until a retry reads it", () => {
@@ -302,14 +301,37 @@ describe("chat conversation", () => {
 		const delta = (seq: number, text: string) =>
 			events(sending.generation, [{ type: "text-delta", seq, messageId: "r", text }])
 		const first = step(accepted, delta(1, "All "))
-		expect(argsOf(first, "ParseChatMarkdown")).toEqual({ texts: ["All "] })
+		expect(argsOf(first, "ParseChatMarkdown")).toEqual({ texts: ["All "], known: [] })
 		const second = step(first.model, delta(2, "good"))
 		expect(names(second.commands)).not.toContain("ParseChatMarkdown")
 		const parsed = await Effect.runPromise(parseMarkdownTexts(["Hi", "All "]))
-		const landed = step(second.model, Message.CompletedParseMarkdown({ parsed }))
-		expect(argsOf(landed, "ParseChatMarkdown")).toEqual({ texts: ["All good"] })
+		const landed = step(second.model, Message.CompletedParseMarkdown({ parsed, highlights: {} }))
+		expect(argsOf(landed, "ParseChatMarkdown")).toEqual({ texts: ["All good"], known: [] })
 		expect(Arr.sort(Rec.keys(landed.model.markdown), Order.String)).toEqual(["All good", "Hi"])
 		expect(landed.model.markdown["All good"]).toEqual({ document: parsed[1]?.document, isStale: true })
+	})
+})
+
+describe("chat fence colours", () => {
+	test("a streamed fence is not coloured by the update; the parse's colours land with its answer", async () => {
+		const answer = "```ts\nconst x = 1\n```"
+		const sending = step(ready(), Message.ClickedSuggestion({ text: "Hi" })).model
+		const accepted = posted(sending, 0, "u")
+		const streamed = step(
+			accepted,
+			events(sending.generation, [{ type: "text-delta", seq: 1, messageId: "r", text: answer }]),
+		)
+		expect(streamed.model.highlights).toEqual({})
+		const parsed = await Effect.runPromise(parseMarkdownTexts(["Hi", answer]))
+		const tokens = { lines: [[{ content: "const x = 1", slot: "keyword" }]] }
+		const landed = step(
+			streamed.model,
+			Message.CompletedParseMarkdown({
+				parsed,
+				highlights: { [highlightKey("ts", "const x = 1")]: tokens },
+			}),
+		)
+		expect(landed.model.highlights).toEqual({ [highlightKey("ts", "const x = 1")]: tokens })
 	})
 })
 

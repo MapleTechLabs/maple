@@ -10,9 +10,16 @@ export const HEADING_GUTTER = 28
 /** Room below it for the control bar, which overlaps the canvas's bottom-left corner. */
 export const CONTROL_GUTTER = 34
 
-/** The causal chain the canvas draws: cheap to rebuild. */
-export const graphOf = (investigation: V2Investigation, timeZone: string): ProvenanceGraph =>
-	buildProvenanceGraph(investigation, timeZone)
+const graphs = new WeakMap<V2Investigation, Readonly<{ timeZone: string; graph: ProvenanceGraph }>>()
+
+/** The causal chain the canvas draws, built once per investigation row and zone. */
+export const graphOf = (investigation: V2Investigation, timeZone: string): ProvenanceGraph => {
+	const kept = graphs.get(investigation)
+	if (kept !== undefined && kept.timeZone === timeZone) return kept.graph
+	const graph = buildProvenanceGraph(investigation, timeZone)
+	graphs.set(investigation, { timeZone, graph })
+	return graph
+}
 
 /** The zoom the placement settles on for a pane this wide; floored so the verdict words stay words. */
 export const fitScale = (paneWidth: number, graph: ProvenanceGraph): number =>

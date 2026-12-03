@@ -21,7 +21,8 @@ import { ChatMessage, type ChatModel, isLoading } from "./chat-model"
 import { parseDiagnosisMarker } from "./diagnosis-marker"
 import { findDiagnosisMessageId } from "./transcript-rows"
 import { ApprovalCard } from "./view-cards"
-import { Composer, FailureNotice } from "./view-composer"
+import { ChatComposer } from "./ChatComposer"
+import { FailureNotice } from "./view-composer"
 import { InlineCard } from "./view-inline"
 import { ChatMarkdownOverrides } from "./view-markdown"
 import { TaskCard } from "./view-task"
@@ -269,15 +270,20 @@ export const ChatView = <M>(h: Html.H<M>, model: ChatModel, options: ChatViewOpt
 						gate === undefined ? notices(h, model, options) : [],
 						gate !== undefined
 							? AiCardNotice(h, gate, { size: "sm" })
-							: Composer(h, {
-									textareaId: options.textareaId,
-									draft: model.draft,
-									placeholder: options.placeholder,
-									status: model.status,
-									onStop: loading ? options.onChat(ChatMessage.ClickedStop()) : undefined,
-									isDisabled: false,
-									onInput: (text) => options.onChat(ChatMessage.ChangedDraft({ text })),
-									onSubmit: options.onChat(ChatMessage.SubmittedComposer()),
+							: ChatComposer(h, {
+									key: `composer-${options.textareaId}`,
+									props: {
+										textareaId: options.textareaId,
+										placeholder: options.placeholder,
+										status: model.status,
+										canStop: loading,
+										canSend: model.historyReady,
+									},
+									onEmit: {
+										Submitted: ({ text }) =>
+											options.onChat(ChatMessage.SubmittedComposer({ text })),
+										Stopped: () => options.onChat(ChatMessage.ClickedStop()),
+									},
 								}),
 					),
 	)

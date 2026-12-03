@@ -126,11 +126,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 							],
 						},
 					)
-		case "ChangedDraft":
-			return stepOf({ ...model, draft: message.text })
-		// Before the history is read the draft stays: a send then would drop the history.
 		case "SubmittedComposer":
-			return model.historyReady ? send({ ...model, draft: "" }, model.draft) : stepOf(model)
 		case "ClickedSuggestion":
 		case "ClickedRetrySend":
 			return send(model, message.text)
@@ -206,6 +202,7 @@ const step = (model: ChatModel, message: ChatMessage): ChatStep => {
 					model.markdownPending,
 					(text) => !Arr.some(message.parsed, (entry) => entry.text === text),
 				),
+				highlights: { ...model.highlights, ...message.highlights },
 			})
 		case "ClickedCopyCode":
 			return stepOf(model, { silent: [CopyChatCode.make({ code: message.code }).pipe(Command.asNoop)] })

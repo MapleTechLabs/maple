@@ -3,7 +3,7 @@
 /** The investigation page on fixture data, for its tests and lab entries: no API, no writes. */
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Command, Component } from "@effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import type { InvestigationSearch } from "../../../../route/search"
@@ -18,8 +18,10 @@ import {
 	LoadChatHistory,
 	PostChatMessage,
 } from "../conversation/chat-commands"
+import { ChatMessage } from "../conversation/chat-model"
+import type { UIMessage } from "../conversation/ui-message"
 import { InvestigationDef, type InvestigationProps, investigationPageImpl } from "./InvestigationPage"
-import { ResolveInvestigation, RestartInvestigation, RetryEscalation } from "./messages"
+import { InvestigationMessage, ResolveInvestigation, RestartInvestigation, RetryEscalation } from "./messages"
 import {
 	type Escalation,
 	HandoffRepo,
@@ -52,6 +54,8 @@ export type InvestigationAnswers = Readonly<{
 	repo?: string | null | undefined
 	busy?: "resolve" | "restart" | undefined
 	nowMs?: number | undefined
+	/** The chat's stored thread; the history read never answers without it. */
+	history?: ReadonlyArray<UIMessage> | undefined
 }>
 
 const read = <A>(answer: Answer<A>) =>
@@ -83,7 +87,16 @@ export const investigationFixtureData = (answers: InvestigationAnswers) =>
 		ResolveInvestigation.toLayer(() => Effect.never),
 		RestartInvestigation.toLayer(() => Effect.never),
 		RetryEscalation.toLayer(() => Effect.void),
-		LoadChatHistory.toLayer(() => Effect.never),
+		LoadChatHistory.toLayer(({ generation }) =>
+			answers.history === undefined
+				? Effect.never
+				: Effect.succeed(
+						ChatMessage.SucceededLoadHistory({
+							generation,
+							history: { messages: answers.history, cursor: 0, running: false },
+						}),
+					),
+		),
 		PostChatMessage.toLayer(() => Effect.never),
 		AbortChatTurn.toLayer(() => Effect.void),
 		DecideChatApproval.toLayer(() => Effect.never),
@@ -136,9 +149,23 @@ export const investigationSeed = (answers: InvestigationAnswers, nowMs: number):
 	}
 }
 
-/** The page entered over `seed`, its clock already read. */
+/** The page entered over `seed`, its clock already read; a mounted thread reads its history. */
 export const seededInvestigationPage = (seed: InvestigationModel) =>
-	InvestigationDef.make({ ...investigationPageImpl, init: ($) => $.set(seed) })
+	InvestigationDef.make({
+		...investigationPageImpl,
+		init: ($) =>
+			seed.chat === null
+				? $.set(seed)
+				: $.set(seed).run(
+						Command.map(
+							LoadChatHistory.make({
+								sessionId: seed.chat.sessionId,
+								generation: seed.chat.generation,
+							}),
+							(message) => InvestigationMessage.GotChatMessage({ message }),
+						),
+					),
+	})
 
 /** The page on fixtures with the real app requests, for the shell lab, which mounts it as an island. */
 export const investigationIslandFixturePage = (answers: InvestigationAnswers, nowMs: number) =>
