@@ -23,6 +23,7 @@ import {
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { HostRow } from "../../../queries/infra"
 import { HostStatusBadge, MetaLine, MeterRows, PlatformLabel } from "../../../kit/InfraRowParts"
+import { formatBusyCores, formatBytesUsedOfTotal } from "../kit/format"
 
 type OnSort<M> = (key: HostSortKey) => M
 
@@ -33,15 +34,26 @@ const columns = <M>(h: Html.H<M>, sort: SortState | null, onSort?: OnSort<M>) =>
 	const sortOf = (key: HostSortKey) => (onSort === undefined ? INERT_SORT : headSort(sort, key, onSort))
 	return [
 		ColumnHead(h, { label: "Host", sort: sortOf("hostName"), width: columnClass({ min: "64" }) }),
-		ColumnHead(h, { label: "Usage", width: "w-52" }),
+		// Lanes key on the page column, which the sidebar narrows: each shows once the table holds it
+		// (row padding 32 + host 256 + 16 per gap + the lanes before it) plus 56 of slack for the page
+		// gutter and a classic scrollbar. Usage needs 744, Load 840. Without the Usage lane the meters
+		// read under the name.
+		ColumnHead(h, { label: "Usage", width: "w-82", hidden: "hidden @min-[800px]/page:flex" }),
 		ColumnHead(h, {
 			label: "Load 15m",
 			sort: sortOf("load15"),
 			align: "right",
 			width: "w-20",
-			hidden: "hidden lg:flex",
+			hidden: "hidden @min-[896px]/page:flex",
 		}),
-		ColumnHead(h, { label: "Last seen", sort: sortOf("lastSeen"), align: "right", width: "w-24" }),
+		// A phone shows the status badge, not the age (needs 400).
+		ColumnHead(h, {
+			label: "Last seen",
+			sort: sortOf("lastSeen"),
+			align: "right",
+			width: "w-24",
+			hidden: "hidden @min-[456px]/page:flex",
+		}),
 	]
 }
 
@@ -54,10 +66,11 @@ export const HostsTableLoading = <M>(h: Html.H<M>) =>
 			Column(h, { min: "64" }).children(
 				Skeleton(h, { className: "h-4 w-40" }),
 				SkeletonLine(h, { width: "32", className: "mt-1.5" }),
+				Skeleton(h, { className: "mt-2 h-9 w-48 @min-[800px]/page:hidden" }),
 			),
-			Skeleton(h, { className: "h-9 w-52" }),
-			Skeleton(h, { className: "ml-auto hidden h-3 w-20 lg:block" }),
-			Skeleton(h, { className: "h-3 w-24" }),
+			Skeleton(h, { className: "hidden h-9 w-82 @min-[800px]/page:block" }),
+			Skeleton(h, { className: "ml-auto hidden h-3 w-20 @min-[896px]/page:block" }),
+			Skeleton(h, { className: "hidden h-3 w-24 @min-[456px]/page:block" }),
 		]),
 	)
 
@@ -70,6 +83,27 @@ export type HostsTableInputs<M> = Readonly<{
 	/** The empty table's way out when the search excluded every host. */
 	onClearFilters?: M | undefined
 }>
+
+/** The three meters with their figures; one markup, placed by width (see `HostLink`). */
+const UsageMeters = <M>(h: Html.H<M>, host: HostRow) =>
+	MeterRows(
+		h,
+		[
+			{ label: "CPU", fraction: host.cpuPct, detail: formatBusyCores(host.cpuPct, host.cpuCores) },
+			{
+				label: "MEM",
+				fraction: host.memoryPct,
+				detail: formatBytesUsedOfTotal(host.memoryUsedBytes, host.memoryTotalBytes),
+			},
+			{
+				label: "DSK",
+				fraction: host.diskPct,
+				detail: formatBytesUsedOfTotal(host.diskUsedBytes, host.diskTotalBytes),
+			},
+		],
+		// A host that sent no figures keeps the lane, so its bars line up with its neighbours'.
+		{ figureLane: true },
+	)
 
 const HostLink = <M>(h: Html.H<M>, host: HostRow, nowMs: number, timeZone: string) =>
 	h.a
@@ -99,18 +133,16 @@ const HostLink = <M>(h: Html.H<M>, host: HostRow, nowMs: number, timeZone: strin
 					host.hostArch !== "" && PlatformLabel(h, "arch", host.hostArch),
 					host.cloudProvider !== "" && PlatformLabel(h, "cloud", host.cloudProvider),
 				]),
+				// The phone's copy: the same meters under the name, where the lane cannot reach.
+				h.div.class("mt-2 @min-[800px]/page:hidden").children(UsageMeters(h, host)),
 			),
-			h.div.class("w-52").children(
-				MeterRows(h, [
-					{ label: "CPU", fraction: host.cpuPct },
-					{ label: "MEM", fraction: host.memoryPct },
-					{ label: "DSK", fraction: host.diskPct },
-				]),
-			),
+			h.div.class("hidden w-82 @min-[800px]/page:block").children(UsageMeters(h, host)),
 			h.div
-				.class("hidden w-20 text-right text-xs tabular-nums text-foreground-soft lg:block")
+				.class(
+					"hidden w-20 text-right text-xs tabular-nums text-foreground-soft @min-[896px]/page:block",
+				)
 				.children(formatLoad(host.load15)),
-			h.div.class("w-24 text-right").children(
+			h.div.class("hidden w-24 text-right @min-[456px]/page:block").children(
 				ListRelativeTime(h, {
 					value: host.lastSeen,
 					nowMs,

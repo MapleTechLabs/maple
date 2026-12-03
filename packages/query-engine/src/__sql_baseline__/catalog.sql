@@ -909,7 +909,7 @@ SELECT
         LIMIT 1001
         FORMAT JSON
 
--- builder:containers:containerCountersSummaryQuery:default  [1b4fe1f9]
+-- builder:containers:containerCountersSummaryQuery:default  [d4e9180b]
 SELECT
           avg(hosts.memoryBytesAvg) AS memoryBytesAvg,
           max(hosts.memoryLimitBytes) AS memoryLimitBytes,
@@ -918,7 +918,7 @@ SELECT
         FROM (SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
           ifNull(ifNotFinite(avgIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.total'), 0), 0) AS memoryBytesAvg,
-          ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) AS memoryLimitBytes,
+          if(ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) = ifNotFinite(minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), 0) AS memoryLimitBytes,
           ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.restarts') - minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.restarts'), 0) AS restartsDelta,
           ifNull(ifNotFinite(avgIf(metrics_sum.Value, metrics_sum.MetricName = 'container.pids.count'), 0), 0) AS pidsAvg
         FROM metrics_sum
@@ -1138,7 +1138,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:containers:listContainersQuery:default  [ffaf0554]
+-- builder:containers:listContainersQuery:default  [a18641b0]
 SELECT
           containers.containerName AS containerName,
           containers.hostName AS hostName,
@@ -1155,7 +1155,9 @@ SELECT
           containers.memoryPctPeak AS memoryPctPeak,
           containers.cpuLimitCores AS cpuLimitCores,
           containers.uptimeSeconds AS uptimeSeconds,
-          containers.saturation AS saturation
+          containers.saturation AS saturation,
+          ifNull(ifNotFinite(bytes.memoryBytesPeak, 0), 0) AS memoryBytesPeak,
+          ifNull(ifNotFinite(bytes.memoryLimitBytes, 0), 0) AS memoryLimitBytes
         FROM (SELECT
           metrics_gauge.ResourceAttributes['container.name'] AS containerName,
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
@@ -1181,12 +1183,25 @@ SELECT
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
           AND metrics_gauge.MetricName IN ('container.cpu.utilization', 'container.memory.percent', 'container.uptime', 'container.cpu.limit')
         GROUP BY containerName, hostName) AS containers
+        LEFT JOIN (SELECT
+          metrics_sum.ResourceAttributes['container.name'] AS containerName,
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.total'), 0) AS memoryBytesPeak,
+          if(ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) = ifNotFinite(minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), 0) AS memoryLimitBytes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['container.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.MetricName IN ('container.memory.usage.total', 'container.memory.usage.limit')
+        GROUP BY containerName, hostName) AS bytes ON (containers.containerName = bytes.containerName AND containers.hostName = bytes.hostName)
         ORDER BY saturation DESC, cpuPctPeak DESC, containerName ASC
         LIMIT 50
         OFFSET 0
         FORMAT JSON
 
--- builder:containers:listContainersQuery:filtered  [f3f0fa49]
+-- builder:containers:listContainersQuery:filtered  [04bdf231]
 SELECT
           containers.containerName AS containerName,
           containers.hostName AS hostName,
@@ -1203,7 +1218,9 @@ SELECT
           containers.memoryPctPeak AS memoryPctPeak,
           containers.cpuLimitCores AS cpuLimitCores,
           containers.uptimeSeconds AS uptimeSeconds,
-          containers.saturation AS saturation
+          containers.saturation AS saturation,
+          ifNull(ifNotFinite(bytes.memoryBytesPeak, 0), 0) AS memoryBytesPeak,
+          ifNull(ifNotFinite(bytes.memoryLimitBytes, 0), 0) AS memoryLimitBytes
         FROM (SELECT
           metrics_gauge.ResourceAttributes['container.name'] AS containerName,
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
@@ -1234,12 +1251,30 @@ SELECT
           AND metrics_gauge.ResourceAttributes['container.image.name'] IN ('ghcr.io/acme/api:1.4.2')
           AND metrics_gauge.ResourceAttributes['compose.project'] IN ('shop')
         GROUP BY containerName, hostName) AS containers
+        LEFT JOIN (SELECT
+          metrics_sum.ResourceAttributes['container.name'] AS containerName,
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.total'), 0) AS memoryBytesPeak,
+          if(ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) = ifNotFinite(minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), 0) AS memoryLimitBytes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['container.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.MetricName IN ('container.memory.usage.total', 'container.memory.usage.limit')
+          AND positionCaseInsensitive(metrics_sum.ResourceAttributes['container.name'], 'api') > 0
+          AND metrics_sum.ResourceAttributes['container.name'] NOT IN ('buildkitd')
+          AND metrics_sum.ResourceAttributes['host.name'] IN ('ip-10-0-1-42')
+          AND metrics_sum.ResourceAttributes['container.image.name'] IN ('ghcr.io/acme/api:1.4.2')
+          AND metrics_sum.ResourceAttributes['compose.project'] IN ('shop')
+        GROUP BY containerName, hostName) AS bytes ON (containers.containerName = bytes.containerName AND containers.hostName = bytes.hostName)
         ORDER BY cpuPct DESC, cpuPctPeak DESC, containerName ASC
         LIMIT 50
         OFFSET 0
         FORMAT JSON
 
--- builder:containers:listContainersQuery:scoped  [c10d69b4]
+-- builder:containers:listContainersQuery:scoped  [1ad0a8a0]
 SELECT
           containers.containerName AS containerName,
           containers.hostName AS hostName,
@@ -1256,7 +1291,9 @@ SELECT
           containers.memoryPctPeak AS memoryPctPeak,
           containers.cpuLimitCores AS cpuLimitCores,
           containers.uptimeSeconds AS uptimeSeconds,
-          containers.saturation AS saturation
+          containers.saturation AS saturation,
+          ifNull(ifNotFinite(bytes.memoryBytesPeak, 0), 0) AS memoryBytesPeak,
+          ifNull(ifNotFinite(bytes.memoryLimitBytes, 0), 0) AS memoryLimitBytes
         FROM (SELECT
           metrics_gauge.ResourceAttributes['container.name'] AS containerName,
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
@@ -1282,6 +1319,19 @@ SELECT
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = ''
           AND metrics_gauge.MetricName IN ('container.cpu.utilization', 'container.memory.percent', 'container.uptime', 'container.cpu.limit')
         GROUP BY containerName, hostName) AS containers
+        LEFT JOIN (SELECT
+          metrics_sum.ResourceAttributes['container.name'] AS containerName,
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.total'), 0) AS memoryBytesPeak,
+          if(ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) = ifNotFinite(minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), 0) AS memoryLimitBytes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['container.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] = ''
+          AND metrics_sum.MetricName IN ('container.memory.usage.total', 'container.memory.usage.limit')
+        GROUP BY containerName, hostName) AS bytes ON (containers.containerName = bytes.containerName AND containers.hostName = bytes.hostName)
         WHERE containers.saturation >= 0.9
         ORDER BY saturation DESC, cpuPctPeak DESC, containerName ASC
         LIMIT 50
@@ -2280,7 +2330,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:infra:hostDetailSummaryQuery:default  [e210e7fc]
+-- builder:infra:hostDetailSummaryQuery:default  [0c83a19b]
 SELECT
           host.hostName AS hostName,
           host.osType AS osType,
@@ -2293,7 +2343,12 @@ SELECT
           host.cpuPct AS cpuPct,
           host.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
-          host.load15 AS load15
+          host.load15 AS load15,
+          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
+          ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
+          ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
+          ifNull(ifNotFinite(disk.diskTotalBytes, 0), 0) AS diskTotalBytes
         FROM (SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
           any(metrics_gauge.ResourceAttributes['os.type']) AS osType,
@@ -2315,25 +2370,35 @@ SELECT
         GROUP BY hostName) AS host
         LEFT JOIN (SELECT
           current_mounts.hostName AS hostName,
-          ifNull(ifNotFinite(maxIf(current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskPct
+          ifNull(ifNotFinite(maxIf(current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskPct,
+          ifNull(ifNotFinite(argMaxIf(if(current_mounts.bytesTime = current_mounts.sampleTime, current_mounts.usedBytes, 0), current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskUsedBytes,
+          ifNull(ifNotFinite(argMaxIf(if(current_mounts.bytesTime = current_mounts.sampleTime, current_mounts.totalBytes, 0), current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskTotalBytes
         FROM (SELECT
           latest_mounts.hostName AS hostName,
           latest_mounts.usedFraction AS usedFraction,
+          latest_mounts.usedBytes AS usedBytes,
+          latest_mounts.totalBytes AS totalBytes,
           latest_mounts.sampleTime AS sampleTime,
+          latest_mounts.bytesTime AS bytesTime,
           max(latest_mounts.sampleTime) OVER (PARTITION BY latest_mounts.hostName) AS hostLatest
         FROM (SELECT
           mount_readings.hostName AS hostName,
           mount_readings.mountpoint AS mountpoint,
           mount_readings.device AS device,
           max(mount_readings.sampleTime) AS sampleTime,
-          argMax(mount_readings.usedFraction, mount_readings.sampleTime) AS usedFraction
+          argMax(mount_readings.usedFraction, tuple(mount_readings.sampleTime, mount_readings.totalBytes)) AS usedFraction,
+          max(mount_readings.usedBytes) AS usedBytes,
+          max(mount_readings.totalBytes) AS totalBytes,
+          argMaxIf(mount_readings.sampleTime, mount_readings.sampleTime, mount_readings.totalBytes > 0) AS bytesTime
         FROM (
 SELECT
           latest_usage.hostName AS hostName,
           latest_usage.mountpoint AS mountpoint,
           latest_usage.device AS device,
           max(latest_usage.sampleTime) AS sampleTime,
-          ifNull(ifNotFinite(sumIf(latest_usage.bytes, latest_usage.state = 'used') / sum(latest_usage.bytes), 0), 0) AS usedFraction
+          ifNull(ifNotFinite(sumIf(latest_usage.bytes, latest_usage.state = 'used') / sum(latest_usage.bytes), 0), 0) AS usedFraction,
+          ifNull(ifNotFinite(sumIf(latest_usage.bytes, latest_usage.state = 'used'), 0), 0) AS usedBytes,
+          ifNull(ifNotFinite(sum(latest_usage.bytes), 0), 0) AS totalBytes
         FROM (SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_sum.Attributes['system.filesystem.mountpoint'], ''), metrics_sum.Attributes['mountpoint']) AS mountpoint,
@@ -2352,13 +2417,16 @@ SELECT
           AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
         GROUP BY hostName, mountpoint, device, state) AS latest_usage
         GROUP BY hostName, mountpoint, device
+        HAVING (min(latest_usage.sampleTime) = max(latest_usage.sampleTime) AND count() = 2)
 UNION ALL
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.mountpoint'], ''), metrics_gauge.Attributes['mountpoint']) AS mountpoint,
           coalesce(nullIf(metrics_gauge.Attributes['system.device'], ''), metrics_gauge.Attributes['device']) AS device,
           max(metrics_gauge.TimeUnix) AS sampleTime,
-          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS usedFraction
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS usedFraction,
+          0 AS usedBytes,
+          0 AS totalBytes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
@@ -2372,9 +2440,53 @@ SELECT
 ) AS mount_readings
         GROUP BY hostName, mountpoint, device) AS latest_mounts) AS current_mounts
         GROUP BY hostName) AS disk ON host.hostName = disk.hostName
+        LEFT JOIN (SELECT
+          host_absolute.hostName AS hostName,
+          ifNull(ifNotFinite(avgIf(host_absolute.cpuCores, host_absolute.cpuCores > 0), 0), 0) AS cpuCores,
+          if(countIf(((host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare <= 0) OR (host_absolute.memoryUsedShare > 0 AND host_absolute.memoryUsedBytes <= 0))) = 0, ifNull(ifNotFinite(avgIf(host_absolute.memoryUsedBytes, host_absolute.memoryUsedBytes > 0), 0), 0), 0) AS memoryUsedBytes,
+          if(((ifNotFinite(maxIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0) > 0 AND ifNotFinite(maxIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0) <= ifNotFinite(minIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0) * 1.000001) AND countIf((host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare <= 0)) = 0), ifNotFinite(maxIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0), 0) AS memoryTotalBytes
+        FROM (SELECT
+          host_scrapes.hostName AS hostName,
+          host_scrapes.sampleTime AS sampleTime,
+          max(host_scrapes.cpuCores) AS cpuCores,
+          max(host_scrapes.memoryUsedBytes) AS memoryUsedBytes,
+          max(host_scrapes.memoryUsedShare) AS memoryUsedShare
+        FROM (
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          metrics_sum.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'system.cpu.logical.count'), 0) AS cpuCores,
+          ifNotFinite(maxIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.usage' AND metrics_sum.Attributes['state'] = 'used')), 0) AS memoryUsedBytes,
+          ifNotFinite(maxIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.utilization' AND metrics_sum.Attributes['state'] = 'used')), 0) AS memoryUsedShare
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
+          AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+        GROUP BY hostName, sampleTime
+UNION ALL
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          metrics_gauge.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'system.cpu.logical.count'), 0) AS cpuCores,
+          ifNotFinite(maxIf(metrics_gauge.Value, (metrics_gauge.MetricName = 'system.memory.usage' AND metrics_gauge.Attributes['state'] = 'used')), 0) AS memoryUsedBytes,
+          ifNotFinite(maxIf(metrics_gauge.Value, (metrics_gauge.MetricName = 'system.memory.utilization' AND metrics_gauge.Attributes['state'] = 'used')), 0) AS memoryUsedShare
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
+          AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+        GROUP BY hostName, sampleTime
+) AS host_scrapes
+        GROUP BY hostName, sampleTime) AS host_absolute
+        GROUP BY hostName) AS absolute ON host.hostName = absolute.hostName
         FORMAT JSON
 
--- builder:infra:hostFilesystemsQuery:default  [8a812026]
+-- builder:infra:hostFilesystemsQuery:default  [2376faca]
 SELECT
           filesystem_points.mountpoint AS mountpoint,
           filesystem_points.device AS device,
@@ -2397,6 +2509,7 @@ SELECT
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.type'], ''), metrics_sum.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
           AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
         GROUP BY hostName, mountpoint, device, sampleTime
+        HAVING uniqExact(coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state'])) = 2
 UNION ALL
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
@@ -2419,7 +2532,7 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- builder:infra:hostFilesystemTimeseriesQuery:default  [1ef4394c]
+-- builder:infra:hostFilesystemTimeseriesQuery:default  [c49959cc]
 SELECT
           toStartOfInterval(filesystem_points.sampleTime, INTERVAL 300 SECOND) AS bucket,
           filesystem_points.mountpoint AS attributeValue,
@@ -2441,6 +2554,7 @@ SELECT
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.type'], ''), metrics_sum.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
           AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
         GROUP BY hostName, mountpoint, device, sampleTime
+        HAVING uniqExact(coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state'])) = 2
 UNION ALL
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
@@ -2460,6 +2574,62 @@ SELECT
 ) AS filesystem_points
         GROUP BY bucket, attributeValue
         ORDER BY bucket ASC
+        FORMAT JSON
+
+-- builder:infra:hostFilesystemTotalsQuery:default  [2ac5ba75]
+SELECT
+          scrapes.mountpoint AS mountpoint,
+          if((ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0) = ifNotFinite(minIf(scrapes.totalBytes, scrapes.stateCount = 2), 0) AND countIf(scrapes.stateCount = 0) = 0), ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), 0) AS totalBytes
+        FROM (SELECT
+          readings.mountpoint AS mountpoint,
+          readings.device AS device,
+          readings.sampleTime AS sampleTime,
+          max(readings.totalBytes) AS totalBytes,
+          max(readings.stateCount) AS stateCount
+        FROM (
+SELECT
+          states.mountpoint AS mountpoint,
+          states.device AS device,
+          states.sampleTime AS sampleTime,
+          sum(states.bytes) AS totalBytes,
+          count() AS stateCount
+        FROM (SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          coalesce(nullIf(metrics_sum.Attributes['system.filesystem.mountpoint'], ''), metrics_sum.Attributes['mountpoint']) AS mountpoint,
+          coalesce(nullIf(metrics_sum.Attributes['system.device'], ''), metrics_sum.Attributes['device']) AS device,
+          coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) AS state,
+          metrics_sum.TimeUnix AS sampleTime,
+          max(metrics_sum.Value) AS bytes
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.MetricName = 'system.filesystem.usage'
+          AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) IN ('used', 'free')
+          AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.type'], ''), metrics_sum.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
+          AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+        GROUP BY hostName, mountpoint, device, state, sampleTime) AS states
+        GROUP BY mountpoint, device, sampleTime
+UNION ALL
+SELECT
+          coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.mountpoint'], ''), metrics_gauge.Attributes['mountpoint']) AS mountpoint,
+          coalesce(nullIf(metrics_gauge.Attributes['system.device'], ''), metrics_gauge.Attributes['device']) AS device,
+          metrics_gauge.TimeUnix AS sampleTime,
+          0 AS totalBytes,
+          0 AS stateCount
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.MetricName = 'system.filesystem.utilization'
+          AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.state'], ''), metrics_gauge.Attributes['state']) IN ('used', '')
+          AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.type'], ''), metrics_gauge.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
+          AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
+) AS readings
+        GROUP BY mountpoint, device, sampleTime) AS scrapes
+        GROUP BY mountpoint
         FORMAT JSON
 
 -- builder:infra:hostGaugeTimeseriesQuery:default  [b4ba966f]
@@ -2574,7 +2744,7 @@ SELECT
         LIMIT 1
 FORMAT JSON
 
--- builder:infra:listHostsQuery:searchPaged  [d61879a5]
+-- builder:infra:listHostsQuery:searchPaged  [72143443]
 SELECT
           hosts.hostName AS hostName,
           hosts.osType AS osType,
@@ -2584,7 +2754,12 @@ SELECT
           hosts.cpuPct AS cpuPct,
           hosts.memoryPct AS memoryPct,
           ifNull(ifNotFinite(disk.diskPct, 0), 0) AS diskPct,
-          hosts.load15 AS load15
+          hosts.load15 AS load15,
+          ifNull(ifNotFinite(absolute.cpuCores, 0), 0) AS cpuCores,
+          ifNull(ifNotFinite(absolute.memoryUsedBytes, 0), 0) AS memoryUsedBytes,
+          ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes,
+          ifNull(ifNotFinite(disk.diskUsedBytes, 0), 0) AS diskUsedBytes,
+          ifNull(ifNotFinite(disk.diskTotalBytes, 0), 0) AS diskTotalBytes
         FROM (SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
           any(metrics_gauge.ResourceAttributes['os.type']) AS osType,
@@ -2607,25 +2782,35 @@ SELECT
         OFFSET 50) AS hosts
         LEFT JOIN (SELECT
           current_mounts.hostName AS hostName,
-          ifNull(ifNotFinite(maxIf(current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskPct
+          ifNull(ifNotFinite(maxIf(current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskPct,
+          ifNull(ifNotFinite(argMaxIf(if(current_mounts.bytesTime = current_mounts.sampleTime, current_mounts.usedBytes, 0), current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskUsedBytes,
+          ifNull(ifNotFinite(argMaxIf(if(current_mounts.bytesTime = current_mounts.sampleTime, current_mounts.totalBytes, 0), current_mounts.usedFraction, current_mounts.sampleTime >= current_mounts.hostLatest - INTERVAL 60 SECOND), 0), 0) AS diskTotalBytes
         FROM (SELECT
           latest_mounts.hostName AS hostName,
           latest_mounts.usedFraction AS usedFraction,
+          latest_mounts.usedBytes AS usedBytes,
+          latest_mounts.totalBytes AS totalBytes,
           latest_mounts.sampleTime AS sampleTime,
+          latest_mounts.bytesTime AS bytesTime,
           max(latest_mounts.sampleTime) OVER (PARTITION BY latest_mounts.hostName) AS hostLatest
         FROM (SELECT
           mount_readings.hostName AS hostName,
           mount_readings.mountpoint AS mountpoint,
           mount_readings.device AS device,
           max(mount_readings.sampleTime) AS sampleTime,
-          argMax(mount_readings.usedFraction, mount_readings.sampleTime) AS usedFraction
+          argMax(mount_readings.usedFraction, tuple(mount_readings.sampleTime, mount_readings.totalBytes)) AS usedFraction,
+          max(mount_readings.usedBytes) AS usedBytes,
+          max(mount_readings.totalBytes) AS totalBytes,
+          argMaxIf(mount_readings.sampleTime, mount_readings.sampleTime, mount_readings.totalBytes > 0) AS bytesTime
         FROM (
 SELECT
           latest_usage.hostName AS hostName,
           latest_usage.mountpoint AS mountpoint,
           latest_usage.device AS device,
           max(latest_usage.sampleTime) AS sampleTime,
-          ifNull(ifNotFinite(sumIf(latest_usage.bytes, latest_usage.state = 'used') / sum(latest_usage.bytes), 0), 0) AS usedFraction
+          ifNull(ifNotFinite(sumIf(latest_usage.bytes, latest_usage.state = 'used') / sum(latest_usage.bytes), 0), 0) AS usedFraction,
+          ifNull(ifNotFinite(sumIf(latest_usage.bytes, latest_usage.state = 'used'), 0), 0) AS usedBytes,
+          ifNull(ifNotFinite(sum(latest_usage.bytes), 0), 0) AS totalBytes
         FROM (SELECT
           metrics_sum.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_sum.Attributes['system.filesystem.mountpoint'], ''), metrics_sum.Attributes['mountpoint']) AS mountpoint,
@@ -2665,13 +2850,16 @@ SELECT
         OFFSET 50) AS page)
         GROUP BY hostName, mountpoint, device, state) AS latest_usage
         GROUP BY hostName, mountpoint, device
+        HAVING (min(latest_usage.sampleTime) = max(latest_usage.sampleTime) AND count() = 2)
 UNION ALL
 SELECT
           metrics_gauge.ResourceAttributes['host.name'] AS hostName,
           coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.mountpoint'], ''), metrics_gauge.Attributes['mountpoint']) AS mountpoint,
           coalesce(nullIf(metrics_gauge.Attributes['system.device'], ''), metrics_gauge.Attributes['device']) AS device,
           max(metrics_gauge.TimeUnix) AS sampleTime,
-          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS usedFraction
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS usedFraction,
+          0 AS usedBytes,
+          0 AS totalBytes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
@@ -2706,6 +2894,48 @@ SELECT
 ) AS mount_readings
         GROUP BY hostName, mountpoint, device) AS latest_mounts) AS current_mounts
         GROUP BY hostName) AS disk ON hosts.hostName = disk.hostName
+        LEFT JOIN (SELECT
+          host_absolute.hostName AS hostName,
+          ifNull(ifNotFinite(avgIf(host_absolute.cpuCores, host_absolute.cpuCores > 0), 0), 0) AS cpuCores,
+          if(countIf(((host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare <= 0) OR (host_absolute.memoryUsedShare > 0 AND host_absolute.memoryUsedBytes <= 0))) = 0, ifNull(ifNotFinite(avgIf(host_absolute.memoryUsedBytes, host_absolute.memoryUsedBytes > 0), 0), 0), 0) AS memoryUsedBytes,
+          if(((ifNotFinite(maxIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0) > 0 AND ifNotFinite(maxIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0) <= ifNotFinite(minIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0) * 1.000001) AND countIf((host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare <= 0)) = 0), ifNotFinite(maxIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0)), 0), 0) AS memoryTotalBytes
+        FROM (SELECT
+          host_scrapes.hostName AS hostName,
+          host_scrapes.sampleTime AS sampleTime,
+          max(host_scrapes.cpuCores) AS cpuCores,
+          max(host_scrapes.memoryUsedBytes) AS memoryUsedBytes,
+          max(host_scrapes.memoryUsedShare) AS memoryUsedShare
+        FROM (
+SELECT
+          metrics_sum.ResourceAttributes['host.name'] AS hostName,
+          metrics_sum.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'system.cpu.logical.count'), 0) AS cpuCores,
+          ifNotFinite(maxIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.usage' AND metrics_sum.Attributes['state'] = 'used')), 0) AS memoryUsedBytes,
+          ifNotFinite(maxIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.utilization' AND metrics_sum.Attributes['state'] = 'used')), 0) AS memoryUsedShare
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_sum.ResourceAttributes['host.name'] != ''
+          AND metrics_sum.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
+        GROUP BY hostName, sampleTime
+UNION ALL
+SELECT
+          metrics_gauge.ResourceAttributes['host.name'] AS hostName,
+          metrics_gauge.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'system.cpu.logical.count'), 0) AS cpuCores,
+          ifNotFinite(maxIf(metrics_gauge.Value, (metrics_gauge.MetricName = 'system.memory.usage' AND metrics_gauge.Attributes['state'] = 'used')), 0) AS memoryUsedBytes,
+          ifNotFinite(maxIf(metrics_gauge.Value, (metrics_gauge.MetricName = 'system.memory.utilization' AND metrics_gauge.Attributes['state'] = 'used')), 0) AS memoryUsedShare
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['host.name'] != ''
+          AND metrics_gauge.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
+        GROUP BY hostName, sampleTime
+) AS host_scrapes
+        GROUP BY hostName, sampleTime) AS host_absolute
+        GROUP BY hostName) AS absolute ON hosts.hostName = absolute.hostName
         ORDER BY lastSeen DESC, hostName ASC
         FORMAT JSON
 
@@ -2738,7 +2968,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:default  [c84e867a]
+-- builder:infra:listPodsQuery:default  [061bfd5d]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -2761,7 +2991,10 @@ SELECT
           pods.cpuUsagePeak AS cpuUsagePeak,
           pods.cpuLimitPctPeak AS cpuLimitPctPeak,
           pods.memoryLimitPctPeak AS memoryLimitPctPeak,
-          pods.saturation AS saturation
+          pods.saturation AS saturation,
+          pods.memoryBytesPeak AS memoryBytesPeak,
+          ifNull(ifNotFinite(limits.memoryLimitBytes, 0), 0) AS memoryLimitBytes,
+          ifNull(ifNotFinite(limits.cpuLimitCores, 0), 0) AS cpuLimitCores
         FROM (SELECT
           metrics_gauge.ResourceAttributes['k8s.pod.name'] AS podName,
           any(metrics_gauge.ResourceAttributes['k8s.namespace.name']) AS namespace,
@@ -2784,21 +3017,46 @@ SELECT
           ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsagePeak,
           ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0) AS cpuLimitPctPeak,
           ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0) AS memoryLimitPctPeak,
-          greatest(ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) AS saturation
+          greatest(ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) AS saturation,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0) AS memoryBytesPeak
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
         GROUP BY podName) AS pods
+        LEFT JOIN (SELECT
+          pod_samples.key AS key,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0), 0) AS cpuLimitCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0), 0) AS memoryLimitBytes,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0), 0) AS cpuRequestCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0), 0) AS memoryRequestBytes
+        FROM (SELECT
+          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS key,
+          if(metrics_gauge.ResourceAttributes['k8s.pod.uid'] != '', metrics_gauge.ResourceAttributes['k8s.pod.uid'], concat(metrics_gauge.ResourceAttributes['k8s.namespace.name'], '/', metrics_gauge.ResourceAttributes['k8s.pod.name'])) AS samplePod,
+          metrics_gauge.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0) AS memoryUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0) AS cpuLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0) AS memoryLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_request_utilization'), 0) AS cpuRequestShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_request_utilization'), 0) AS memoryRequestShare
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+        GROUP BY key, samplePod, sampleTime) AS pod_samples
+        GROUP BY key) AS limits ON pods.podName = limits.key
         WHERE pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND
         ORDER BY saturation DESC, cpuUsagePeak DESC, podName ASC
         LIMIT 50
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:scopedFiltered  [aa014ad1]
+-- builder:infra:listPodsQuery:scopedFiltered  [2888bf74]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -2821,7 +3079,10 @@ SELECT
           pods.cpuUsagePeak AS cpuUsagePeak,
           pods.cpuLimitPctPeak AS cpuLimitPctPeak,
           pods.memoryLimitPctPeak AS memoryLimitPctPeak,
-          pods.saturation AS saturation
+          pods.saturation AS saturation,
+          pods.memoryBytesPeak AS memoryBytesPeak,
+          ifNull(ifNotFinite(limits.memoryLimitBytes, 0), 0) AS memoryLimitBytes,
+          ifNull(ifNotFinite(limits.cpuLimitCores, 0), 0) AS cpuLimitCores
         FROM (SELECT
           metrics_gauge.ResourceAttributes['k8s.pod.name'] AS podName,
           any(metrics_gauge.ResourceAttributes['k8s.namespace.name']) AS namespace,
@@ -2844,17 +3105,45 @@ SELECT
           ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsagePeak,
           ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0) AS cpuLimitPctPeak,
           ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0) AS memoryLimitPctPeak,
-          greatest(ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) AS saturation
+          greatest(ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) AS saturation,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0) AS memoryBytesPeak
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
           AND metrics_gauge.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
         GROUP BY podName) AS pods
+        LEFT JOIN (SELECT
+          pod_samples.key AS key,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0), 0) AS cpuLimitCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0), 0) AS memoryLimitBytes,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0), 0) AS cpuRequestCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0), 0) AS memoryRequestBytes
+        FROM (SELECT
+          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS key,
+          if(metrics_gauge.ResourceAttributes['k8s.pod.uid'] != '', metrics_gauge.ResourceAttributes['k8s.pod.uid'], concat(metrics_gauge.ResourceAttributes['k8s.namespace.name'], '/', metrics_gauge.ResourceAttributes['k8s.pod.name'])) AS samplePod,
+          metrics_gauge.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0) AS memoryUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0) AS cpuLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0) AS memoryLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_request_utilization'), 0) AS cpuRequestShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_request_utilization'), 0) AS memoryRequestShare
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
+          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
+        GROUP BY key, samplePod, sampleTime) AS pod_samples
+        GROUP BY key) AS limits ON pods.podName = limits.key
         WHERE pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND
           AND pods.saturation >= 0.9
         ORDER BY cpuUsage DESC, cpuUsagePeak DESC, podName ASC
@@ -2862,7 +3151,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:filtered  [0df95761]
+-- builder:infra:listPodsSummaryQuery:filtered  [c791084c]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -2880,13 +3169,13 @@ SELECT
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
           AND metrics_gauge.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
         GROUP BY podName) AS pods
         FORMAT JSON
 
--- builder:infra:listWorkloadsQuery:deployments  [490bd797]
+-- builder:infra:listWorkloadsQuery:deployments  [cb6bc81c]
 SELECT
           workloads.workloadName AS workloadName,
           workloads.namespace AS namespace,
@@ -2904,7 +3193,9 @@ SELECT
           workloads.peakCpuLimitPct AS peakCpuLimitPct,
           workloads.peakMemoryLimitPct AS peakMemoryLimitPct,
           workloads.saturation AS saturation,
-          workloads.cpuUsage AS cpuUsage
+          workloads.cpuUsage AS cpuUsage,
+          ifNull(ifNotFinite(limits.cpuLimitCores, 0), 0) AS cpuLimitCores,
+          ifNull(ifNotFinite(limits.memoryLimitBytes, 0), 0) AS memoryLimitBytes
         FROM (SELECT
           series.workloadName AS workloadName,
           series.namespace AS namespace,
@@ -2946,6 +3237,31 @@ SELECT
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
         GROUP BY workloadName, namespace, clusterName, podUid, containerName, metric) AS series
         GROUP BY workloadName, namespace, clusterName) AS workloads
+        LEFT JOIN (SELECT
+          pod_samples.key AS key,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0), 0) AS cpuLimitCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0), 0) AS memoryLimitBytes,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0), 0) AS cpuRequestCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0), 0) AS memoryRequestBytes
+        FROM (SELECT
+          concat(metrics_gauge.ResourceAttributes['k8s.deployment.name'], '/', metrics_gauge.ResourceAttributes['k8s.namespace.name'], '/', metrics_gauge.ResourceAttributes['k8s.cluster.name']) AS key,
+          if(metrics_gauge.ResourceAttributes['k8s.pod.uid'] != '', metrics_gauge.ResourceAttributes['k8s.pod.uid'], concat(metrics_gauge.ResourceAttributes['k8s.namespace.name'], '/', metrics_gauge.ResourceAttributes['k8s.pod.name'])) AS samplePod,
+          metrics_gauge.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0) AS memoryUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0) AS cpuLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0) AS memoryLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_request_utilization'), 0) AS cpuRequestShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_request_utilization'), 0) AS memoryRequestShare
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] != ''
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+        GROUP BY key, samplePod, sampleTime) AS pod_samples
+        GROUP BY key) AS limits ON concat(workloads.workloadName, '/', workloads.namespace, '/', workloads.clusterName) = limits.key
         ORDER BY shortfall DESC, failedPods DESC, restarts DESC, saturation DESC, workloadName ASC
         LIMIT 50
         OFFSET 0
@@ -3059,8 +3375,32 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:podDetailSummaryQuery:default  [fb5d62d2]
+-- builder:infra:podDetailSummaryQuery:default  [63de121d]
 SELECT
+          pod.podName AS podName,
+          pod.namespace AS namespace,
+          pod.nodeName AS nodeName,
+          pod.deploymentName AS deploymentName,
+          pod.statefulsetName AS statefulsetName,
+          pod.daemonsetName AS daemonsetName,
+          pod.qosClass AS qosClass,
+          pod.podUid AS podUid,
+          pod.computeType AS computeType,
+          pod.podStartTime AS podStartTime,
+          pod.sourceId AS sourceId,
+          pod.firstSeen AS firstSeen,
+          pod.lastSeen AS lastSeen,
+          pod.cpuUsage AS cpuUsage,
+          pod.memoryUsage AS memoryUsage,
+          pod.cpuLimitPct AS cpuLimitPct,
+          pod.memoryLimitPct AS memoryLimitPct,
+          pod.cpuRequestPct AS cpuRequestPct,
+          pod.memoryRequestPct AS memoryRequestPct,
+          ifNull(ifNotFinite(divisors.cpuLimitCores, 0), 0) AS cpuLimitCores,
+          ifNull(ifNotFinite(divisors.memoryLimitBytes, 0), 0) AS memoryLimitBytes,
+          ifNull(ifNotFinite(divisors.cpuRequestCores, 0), 0) AS cpuRequestCores,
+          ifNull(ifNotFinite(divisors.memoryRequestBytes, 0), 0) AS memoryRequestBytes
+        FROM (SELECT
           metrics_gauge.ResourceAttributes['k8s.pod.name'] AS podName,
           any(metrics_gauge.ResourceAttributes['k8s.namespace.name']) AS namespace,
           any(metrics_gauge.ResourceAttributes['k8s.node.name']) AS nodeName,
@@ -3075,6 +3415,7 @@ SELECT
           min(metrics_gauge.TimeUnix) AS firstSeen,
           max(metrics_gauge.TimeUnix) AS lastSeen,
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage,
+          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS memoryUsage,
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS cpuLimitPct,
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS memoryLimitPct,
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_request_utilization'), 0), 0) AS cpuRequestPct,
@@ -3085,8 +3426,33 @@ SELECT
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization')
-        GROUP BY podName
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+        GROUP BY podName) AS pod
+        LEFT JOIN (SELECT
+          pod_samples.key AS key,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0), 0) AS cpuLimitCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0), 0) AS memoryLimitBytes,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0), 0) AS cpuRequestCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0), 0) AS memoryRequestBytes
+        FROM (SELECT
+          metrics_gauge.ResourceAttributes['k8s.pod.name'] AS key,
+          if(metrics_gauge.ResourceAttributes['k8s.pod.uid'] != '', metrics_gauge.ResourceAttributes['k8s.pod.uid'], concat(metrics_gauge.ResourceAttributes['k8s.namespace.name'], '/', metrics_gauge.ResourceAttributes['k8s.pod.name'])) AS samplePod,
+          metrics_gauge.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0) AS memoryUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0) AS cpuLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0) AS memoryLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_request_utilization'), 0) AS cpuRequestShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_request_utilization'), 0) AS memoryRequestShare
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
+          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+        GROUP BY key, samplePod, sampleTime) AS pod_samples
+        GROUP BY key) AS divisors ON pod.podName = divisors.key
         FORMAT JSON
 
 -- builder:infra:podFacetsQuery:default  [cc0c4122]
@@ -3298,8 +3664,21 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
--- builder:infra:workloadDetailSummaryQuery:default  [299f735a]
+-- builder:infra:workloadDetailSummaryQuery:default  [1c1a781c]
 SELECT
+          workload.workloadName AS workloadName,
+          workload.namespace AS namespace,
+          workload.podCount AS podCount,
+          workload.sourceId AS sourceId,
+          workload.firstSeen AS firstSeen,
+          workload.lastSeen AS lastSeen,
+          workload.avgCpuLimitPct AS avgCpuLimitPct,
+          workload.avgMemoryLimitPct AS avgMemoryLimitPct,
+          workload.avgCpuUsage AS avgCpuUsage,
+          workload.avgMemoryUsage AS avgMemoryUsage,
+          ifNull(ifNotFinite(divisors.cpuLimitCores, 0), 0) AS cpuLimitCores,
+          ifNull(ifNotFinite(divisors.memoryLimitBytes, 0), 0) AS memoryLimitBytes
+        FROM (SELECT
           metrics_gauge.ResourceAttributes['k8s.deployment.name'] AS workloadName,
           any(metrics_gauge.ResourceAttributes['k8s.namespace.name']) AS namespace,
           uniq(metrics_gauge.ResourceAttributes['k8s.pod.uid']) AS podCount,
@@ -3308,15 +3687,41 @@ SELECT
           max(metrics_gauge.TimeUnix) AS lastSeen,
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0) AS avgCpuLimitPct,
           ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0) AS avgMemoryLimitPct,
-          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS avgCpuUsage
+          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS avgCpuUsage,
+          ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0), 0) AS avgMemoryUsage
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'checkout'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization')
-        GROUP BY workloadName
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+        GROUP BY workloadName) AS workload
+        LEFT JOIN (SELECT
+          pod_samples.key AS key,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuLimitShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuLimitShare > 0)), 0), 0) AS cpuLimitCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryLimitShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryLimitShare > 0)), 0), 0) AS memoryLimitBytes,
+          if(((ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.cpuUsage / pod_samples.cpuRequestShare, (pod_samples.cpuUsage > 0 AND pod_samples.cpuRequestShare > 0)), 0), 0) AS cpuRequestCores,
+          if(((ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) > 0 AND ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) <= ifNotFinite(minIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0) * 1.000000001) AND countIf((pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare <= 0)) = 0), ifNotFinite(maxIf(pod_samples.memoryUsage / pod_samples.memoryRequestShare, (pod_samples.memoryUsage > 0 AND pod_samples.memoryRequestShare > 0)), 0), 0) AS memoryRequestBytes
+        FROM (SELECT
+          metrics_gauge.ResourceAttributes['k8s.deployment.name'] AS key,
+          if(metrics_gauge.ResourceAttributes['k8s.pod.uid'] != '', metrics_gauge.ResourceAttributes['k8s.pod.uid'], concat(metrics_gauge.ResourceAttributes['k8s.namespace.name'], '/', metrics_gauge.ResourceAttributes['k8s.pod.name'])) AS samplePod,
+          metrics_gauge.TimeUnix AS sampleTime,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory.usage'), 0) AS memoryUsage,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0) AS cpuLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0) AS memoryLimitShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_request_utilization'), 0) AS cpuRequestShare,
+          ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_request_utilization'), 0) AS memoryRequestShare
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'checkout'
+          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
+        GROUP BY key, samplePod, sampleTime) AS pod_samples
+        GROUP BY key) AS divisors ON workload.workloadName = divisors.key
         FORMAT JSON
 
 -- builder:infra:workloadFacetsQuery:default  [39bce5d0]

@@ -262,6 +262,7 @@ export const HostDetailPageNoDeps = HostDetailDef.make({
 					h.div.class("space-y-8").children(
 						hero.body,
 						MetricsPanel(h, {
+							summary: loaded,
 							series: {
 								cpu: queries.cpu,
 								memory: queries.memory,

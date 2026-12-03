@@ -8,7 +8,7 @@ import type { ChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv
 import { type InfraSeriesInfo, MetricChart, TitledHeader } from "@maple/views/kit/charts/InfraMetricChart"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Panel } from "@maple/views/kit/Panel"
-import { formatValueWithUnit } from "@maple/views/lib/infra-chart-units"
+import { type ChartAbsolute, formatSeriesValue } from "@maple/views/lib/infra-chart-units"
 import { AsyncResult } from "effect/reactivity"
 import { Array as Arr } from "effect"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -32,7 +32,10 @@ export const K8sSeriesSummary =
 					key: name,
 					label: info.labelFor(name),
 					color: info.colors.get(name),
-					value: value === undefined ? undefined : formatValueWithUnit(value, info.unit),
+					value:
+						value === undefined
+							? undefined
+							: formatSeriesValue(value, info.unit, name, info.absolute),
 				}
 			}),
 		})
@@ -52,7 +55,10 @@ export const HostSeriesSummary =
 					label: MiddleTruncate(h, { text: label, tail: 10 }),
 					title: label,
 					color: info.colors.get(name),
-					value: value === undefined ? undefined : formatValueWithUnit(value, info.unit),
+					value:
+						value === undefined
+							? undefined
+							: formatSeriesValue(value, info.unit, name, info.absolute),
 				}
 			}),
 		})
@@ -65,6 +71,8 @@ export type K8sChartOptions<M> = Chart.ChartViewOptions<M> &
 		series: SeriesRead
 		chartId: string
 		seriesLabel: string
+		/** What the chart's shares are of: values then read "45% · 7.2 GB". */
+		absolute?: ChartAbsolute | undefined
 		/** An eyebrow title beside the legend, for charts not already titled by their section. */
 		title?: string | undefined
 		showThreshold?: boolean | undefined
@@ -95,6 +103,7 @@ export const K8sChart = <M>(h: Html.H<M>, options: K8sChartOptions<M>) => {
 							rows: series.rows,
 							unit: series.unit,
 							seriesLabel: options.seriesLabel,
+							absolute: options.absolute,
 							stacked: options.stacked,
 							showThreshold: options.showThreshold,
 							linkedChartId: options.linkedChartId,

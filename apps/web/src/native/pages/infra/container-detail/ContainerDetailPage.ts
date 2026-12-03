@@ -221,6 +221,7 @@ export const ContainerDetailPageNoDeps = ContainerDetailDef.make({
 					SummaryArea(h, queries.summary, search),
 					MetricArea(h, {
 						metric: model.metric,
+						summary,
 						series: queries.series,
 						chart: model.charts[model.metric] ?? Chart.init(),
 						theme:

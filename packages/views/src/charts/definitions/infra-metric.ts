@@ -1,5 +1,6 @@
 import {
 	type ChartUnit,
+	formatSeriesValue,
 	formatValueWithUnit,
 	type TransformedPoint,
 	transformRows,
@@ -335,7 +336,7 @@ export const buildInfraMetric = (spec: InfraMetricSpec): BuiltChart<InfraDatum, 
 									label: label(name),
 									color: colorOf(name),
 									dashed: false,
-									value: formatValueWithUnit(value, spec.unit),
+									value: formatSeriesValue(value, spec.unit, name, spec.absolute),
 								},
 							]
 						: []

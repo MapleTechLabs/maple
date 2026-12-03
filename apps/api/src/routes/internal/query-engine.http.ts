@@ -151,7 +151,7 @@ import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { GCP_INFRA_SERVICE_IDS, gcpInfraMetrics } from "@maple/domain/gcp-infra"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { isAiContentFormat } from "@maple/domain/ai-traffic"
-import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr } from "effect"
+import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr, Record as Rec } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import {
 	isMissingAwsMetricsHourly,
@@ -1868,7 +1868,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							})
 						}
 
-						const rows = yield* runQuery(Queries.hostInfraGaugeTimeseries, tenant, payload)
+						const [rows, totals] = yield* Effect.all(
+							[
+								runQuery(Queries.hostInfraGaugeTimeseries, tenant, payload),
+								spec.family === "filesystem"
+									? runQuery(Queries.hostInfraFilesystemTotals, tenant, payload)
+									: Effect.succeed([]),
+							],
+							{ concurrency: 2 },
+						)
 						return new HostInfraTimeseriesResponse({
 							data: Arr.map(rows, (row) => ({
 								bucket: DateTime.formatIso(row.bucket),
@@ -1877,6 +1885,17 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							})),
 							groupByAttributeKey: spec.groupByAttributeKey,
 							unit: spec.unit,
+							...(spec.family === "filesystem"
+								? {
+										totals: Rec.fromEntries(
+											Arr.flatMap(totals, (row) =>
+												row.totalBytes > 0
+													? [[row.mountpoint, row.totalBytes] as const]
+													: [],
+											),
+										),
+									}
+								: undefined),
 						})
 					}),
 				)
@@ -1915,6 +1934,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitPctPeak: row.cpuLimitPctPeak,
 								memoryLimitPctPeak: row.memoryLimitPctPeak,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
+								cpuLimitCores: row.cpuLimitCores,
 							})),
 							// The denominator has to match the predicate the list ran, or a scoped
 							// view reads "Top 17 of 541". The scope counts are already computed
@@ -1997,6 +2019,8 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitCores: row.cpuLimitCores,
 								uptimeSeconds: row.uptimeSeconds,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
 							})),
 							// The denominator has to match the predicate the list ran (see listPods).
 							totalCount: countOrRowCount(
@@ -2170,6 +2194,8 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								peakCpuLimitPct: row.peakCpuLimitPct,
 								peakMemoryLimitPct: row.peakMemoryLimitPct,
 								cpuUsage: row.cpuUsage,
+								cpuLimitCores: row.cpuLimitCores,
+								memoryLimitBytes: row.memoryLimitBytes,
 							})),
 						})
 					}),
@@ -2191,6 +2217,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 										avgCpuLimitPct: row.avgCpuLimitPct,
 										avgMemoryLimitPct: row.avgMemoryLimitPct,
 										avgCpuUsage: row.avgCpuUsage,
+										avgMemoryUsage: row.avgMemoryUsage,
+										cpuLimitCores: row.cpuLimitCores,
+										memoryLimitBytes: row.memoryLimitBytes,
 									}
 								: null,
 						})

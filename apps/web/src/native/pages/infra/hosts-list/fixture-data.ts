@@ -12,6 +12,11 @@ export type HostRow = Readonly<{
 	memoryPct: number
 	diskPct: number
 	load15: number
+	cpuCores?: number
+	memoryUsedBytes?: number
+	memoryTotalBytes?: number
+	diskUsedBytes?: number
+	diskTotalBytes?: number
 }>
 
 export type HostsSearch = typeof InfraHostsSearch.Type
@@ -20,23 +25,47 @@ export const WINDOW = { startTime: "2026-10-01 00:00:00", endTime: "2026-10-01 1
 export const NOW = Date.UTC(2026, 9, 1, 12)
 export const INGEST_KEY = "maple_sk_0123456789abcdef"
 
-export const host = (hostName: string, cpuPct: number, overrides: Partial<HostRow> = {}): HostRow => ({
-	hostName,
-	osType: "linux",
-	hostArch: "amd64",
-	cloudProvider: "aws",
-	lastSeen: "2026-10-01 12:00:00",
-	cpuPct,
-	memoryPct: 0.2,
-	diskPct: 0.3,
-	load15: 0.5,
-	...overrides,
-})
+const GIB = 1024 ** 3
+
+/** A 4-core, 16 GiB host with a 100 GiB disk; the figures follow each row's own percents. */
+export const host = (hostName: string, cpuPct: number, overrides: Partial<HostRow> = {}): HostRow => {
+	const row = {
+		hostName,
+		osType: "linux",
+		hostArch: "amd64",
+		cloudProvider: "aws",
+		lastSeen: "2026-10-01 12:00:00",
+		cpuPct,
+		memoryPct: 0.2,
+		diskPct: 0.3,
+		load15: 0.5,
+		cpuCores: 4,
+		...overrides,
+	}
+	return {
+		...row,
+		memoryUsedBytes: row.memoryPct * 16 * GIB,
+		memoryTotalBytes: 16 * GIB,
+		diskUsedBytes: row.diskPct * 100 * GIB,
+		diskTotalBytes: 100 * GIB,
+		...overrides,
+	}
+}
 
 export const HOSTS: ReadonlyArray<HostRow> = [
 	host("api-prod-1.us-east-1.compute.internal", 0.95, { load15: 3.2 }),
 	host("api-prod-2.us-east-1.compute.internal", 0.72, { memoryPct: 0.65 }),
-	host("worker-1", 0.12, { osType: "darwin", hostArch: "arm64", cloudProvider: "" }),
+	// No figures: an older collector that sends no core count or byte metrics.
+	host("worker-1", 0.12, {
+		osType: "darwin",
+		hostArch: "arm64",
+		cloudProvider: "",
+		cpuCores: 0,
+		memoryUsedBytes: 0,
+		memoryTotalBytes: 0,
+		diskUsedBytes: 0,
+		diskTotalBytes: 0,
+	}),
 	host("db-replica", 0.4, { lastSeen: "2026-10-01 11:40:00", diskPct: 0.91 }),
 ]
 

@@ -209,6 +209,7 @@ export const PodDetailPageNoDeps = PodDetailDef.make({
 						SummaryArea(h, queries.summary, queries.restarts, Msg.ClickedRetrySummary()),
 						MetricArea(h, {
 							metric: model.metric,
+							summary,
 							series: queries.series,
 							chart: model.charts[model.metric] ?? Chart.init(),
 							theme:

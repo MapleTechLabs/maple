@@ -139,12 +139,27 @@ export const MetaLine = <M>(
 		)
 }
 
-export type MeterRow = Readonly<{ label: string; fraction: number }>
+export type MeterRow = Readonly<{
+	label: string
+	fraction: number
+	/**
+	 * The absolute figure beside the percent ("12.9 GB / 35.4 GB"), for a reader who should not have to
+	 * multiply; left out where none was collected.
+	 */
+	detail?: string | undefined
+}>
 
-const MeterLine = <M>(h: Html.H<M>, row: MeterRow, hideLabel: boolean) => {
+const hasDetail = (row: MeterRow) => row.detail !== undefined && row.detail !== ""
+
+/**
+ * `figureSlot`: every row gets the same figure lane, empty where a row has none, so the bars keep one
+ * length and the percents one column.
+ */
+const MeterLine = <M>(h: Html.H<M>, row: MeterRow, hideLabel: boolean, figureSlot: boolean) => {
 	const finite = Number.isFinite(row.fraction)
 	const clamped = finite ? Math.max(0, Math.min(1, row.fraction)) : 0
 	const level = severityLevel(clamped)
+	const detail = hasDetail(row) ? row.detail : undefined
 	return HStack(h, { gap: "2", align: "center", className: "leading-none" })
 		.key(row.label)
 		.children(
@@ -161,15 +176,51 @@ const MeterLine = <M>(h: Html.H<M>, row: MeterRow, hideLabel: boolean) => {
 			h.span
 				.class(cn("w-9", "shrink-0 text-right text-2xs tabular-nums", BAR_VALUE_TONE[level]))
 				.children(finite ? formatPercent(row.fraction) : EMPTY_VALUE),
+			figureSlot &&
+				Typography(h, {
+					size: "2xs",
+					tone: "muted",
+					numeric: true,
+					truncate: true,
+					align: "right",
+					className: "w-28 shrink-0",
+				})
+					.attrs({ "data-slot": "meter-figure", title: detail })
+					.children(detail),
 		)
 }
 
-/** CPU, memory and disk as labelled hairline meters, toned by how busy each is. */
+/** CPU, memory and disk as labelled hairline meters, toned by how busy each is, each with its figure. */
 export const MeterRows = <M>(
 	h: Html.H<M>,
 	meters: ReadonlyArray<MeterRow>,
-	options: Readonly<{ hideLabels?: boolean | undefined; className?: string | undefined }> = {},
-) =>
-	h.div
+	options: Readonly<{
+		hideLabels?: boolean | undefined
+		className?: string | undefined
+		/**
+		 * Keep the figure lane even when no row has a figure: a list whose other entries carry figures (a
+		 * host table, a node grid) then draws every entry's bars on one length.
+		 */
+		figureLane?: boolean | undefined
+	}> = {},
+) => {
+	const figureSlot = options.figureLane === true || Arr.some(meters, hasDetail)
+	return h.div
 		.class(cn(vstackClass({ gap: "1" }), options.className))
-		.children(Arr.map(meters, (row) => MeterLine(h, row, options.hideLabels === true)))
+		.children(Arr.map(meters, (row) => MeterLine(h, row, options.hideLabels === true, figureSlot)))
+}
+
+/** One unlabelled meter with its figure as a caption under it ("1.9 / 2 cores"); no caption without one. */
+export const CaptionedMeter = <M>(h: Html.H<M>, fraction: number, caption: string | undefined) =>
+	h.div.class("space-y-1").children(
+		MeterRows(h, [{ label: "usage", fraction }], { hideLabels: true }),
+		caption !== undefined &&
+			caption !== "" &&
+			Typography(h, {
+				size: "2xs",
+				tone: "muted",
+				numeric: true,
+				truncate: true,
+				as: "div",
+			}).children(caption),
+	)

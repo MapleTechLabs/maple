@@ -10,11 +10,17 @@ import { cn } from "@maple/ui/lib/utils"
 import { Column, columnClass } from "@maple/views/kit/Column"
 import { LaneLink } from "@maple/views/kit/LaneLink"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
-import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"
+import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Option } from "effect"
-import { formatCores, formatWholePercent } from "./format"
+import {
+	formatBytesUsedOfTotal,
+	formatCores,
+	formatCoresUsedOfLimit,
+	formatShareOfLimit,
+	formatWholePercent,
+} from "./format"
 import {
 	formatRestarts,
 	podKey,
@@ -32,7 +38,7 @@ import {
 	ROW_LINK_CLASS,
 	SkeletonRows,
 } from "../../../kit/DataTable"
-import { AvgPeakColumn, PeakMetersSkeleton, RowMetaSkeleton } from "../../../kit/InfraCells"
+import { AvgPeakColumn, FLEET_LANES, LaneSkeletons, RowMetaSkeleton } from "../../../kit/InfraCells"
 import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { PodRow } from "../../../queries/kubernetes"
@@ -73,24 +79,30 @@ const columns = <M>(h: Html.H<M>, sort: Sort, onSort: ((key: PodSortKey) => M) |
 		ColumnHead(h, {
 			label: "Peak saturation",
 			sort: head("saturation"),
-			width: "w-44",
-			hidden: "hidden md:flex",
+			width: "w-82",
+			hidden: FLEET_LANES.metersHead,
 		}),
 		ColumnHead(h, {
 			label: "CPU cores",
 			sort: head("cpuUsage"),
 			align: "right",
 			width: "w-32",
-			hidden: "hidden lg:flex",
+			hidden: FLEET_LANES.firstHead,
 		}),
 		ColumnHead(h, {
 			label: "Mem of limit",
 			sort: head("memoryLimitPct"),
 			align: "right",
 			width: "w-32",
-			hidden: "hidden lg:flex",
+			hidden: FLEET_LANES.secondHead,
 		}),
-		ColumnHead(h, { label: "Last seen", sort: head("lastSeen"), align: "right", width: "w-24" }),
+		ColumnHead(h, {
+			label: "Last seen",
+			sort: head("lastSeen"),
+			align: "right",
+			width: "w-24",
+			hidden: FLEET_LANES.lastSeenHead,
+		}),
 	]
 }
 
@@ -100,11 +112,8 @@ export const PodTableLoading = <M>(h: Html.H<M>) =>
 		{ ariaLabel: "Pods" },
 		columns<M>(h, null, undefined),
 		SkeletonRows(h, 6, () => [
-			Column(h, { min: "64" }).children(Skeleton(h, { className: "h-4 w-48" }), RowMetaSkeleton(h)),
-			PeakMetersSkeleton(h),
-			SkeletonLine(h, { width: "32", visibleFrom: "lg" }),
-			SkeletonLine(h, { width: "32", visibleFrom: "lg" }),
-			Skeleton(h, { className: "h-3 w-24" }),
+			Column(h, { min: "64" }).children(Skeleton(h, { className: "h-4 w-48" }), ...RowMetaSkeleton(h)),
+			...LaneSkeletons(h),
 		]),
 	)
 
@@ -144,6 +153,35 @@ export type PodTableInputs<M> = Readonly<{
 	timeZone: string
 	restarts: Option.Option<ReadonlyMap<string, PodRestartSummary>>
 }>
+
+/** The peak meters with the peak figures they divide (cores and bytes of the limit); one markup, placed by width. */
+const SaturationMeters = <M>(h: Html.H<M>, pod: PodRow) =>
+	MeterRows(
+		h,
+		[
+			{
+				label: "CPU",
+				fraction: pod.cpuLimitPctPeak,
+				detail: formatShareOfLimit(
+					pod.cpuLimitPctPeak,
+					pod.cpuLimitCores,
+					formatCoresUsedOfLimit,
+					pod.cpuUsagePeak,
+				),
+			},
+			{
+				label: "MEM",
+				fraction: pod.memoryLimitPctPeak,
+				detail: formatShareOfLimit(
+					pod.memoryLimitPctPeak,
+					pod.memoryLimitBytes,
+					formatBytesUsedOfTotal,
+					pod.memoryBytesPeak,
+				),
+			},
+		],
+		{ figureLane: true },
+	)
 
 const PodLink = <M>(h: Html.H<M>, pod: PodRow, inputs: PodTableInputs<M>) => {
 	const workload = workloadOf(pod)
@@ -199,20 +237,16 @@ const PodLink = <M>(h: Html.H<M>, pod: PodRow, inputs: PodTableInputs<M>) => {
 					],
 					{ title: metaTitle(pod, workload) },
 				),
+				h.div.class(FLEET_LANES.metersUnderName).children(SaturationMeters(h, pod)),
 			),
-			Column(h, { width: "44", from: "md" }).children(
-				MeterRows(h, [
-					{ label: "CPU", fraction: pod.cpuLimitPctPeak },
-					{ label: "MEM", fraction: pod.memoryLimitPctPeak },
-				]),
+			h.div.class(FLEET_LANES.meters).children(SaturationMeters(h, pod)),
+			AvgPeakColumn(h, { avg: pod.cpuUsage, peak: pod.cpuUsagePeak, format: formatCores }, "first"),
+			AvgPeakColumn(
+				h,
+				{ avg: pod.memoryLimitPct, peak: pod.memoryLimitPctPeak, format: formatWholePercent },
+				"second",
 			),
-			AvgPeakColumn(h, { avg: pod.cpuUsage, peak: pod.cpuUsagePeak, format: formatCores }),
-			AvgPeakColumn(h, {
-				avg: pod.memoryLimitPct,
-				peak: pod.memoryLimitPctPeak,
-				format: formatWholePercent,
-			}),
-			h.div.class("w-24 text-right").children(
+			h.div.class(FLEET_LANES.lastSeen).children(
 				ListRelativeTime(h, {
 					value: pod.lastSeen,
 					nowMs: inputs.nowMs,
