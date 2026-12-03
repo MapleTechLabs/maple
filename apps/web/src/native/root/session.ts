@@ -11,6 +11,7 @@ import * as Policy from "@maple/domain/policy"
 import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
 import { Option, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
+import { fromString as urlFromString } from "@/route/url"
 import { rendersShell } from "../model/chrome"
 import { getAiCardGate } from "../model/kit/billing/plan-gating"
 import type { Inputs as OnboardingInputs } from "../model/onboarding/inputs"
@@ -25,10 +26,12 @@ import {
 	routeRedirect,
 	scopedRoleRedirect,
 	securityRouteRedirect,
+	urlToAppRoute,
 } from "../../route"
 import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
 import type { NativePageContext } from "../context"
 import type { RootModel } from "./model"
+import { APP } from "@/app"
 
 /**
  * A lab boots the root on one page with fixture data (`nativeShellLab`): signed in to its org, its
@@ -277,6 +280,26 @@ const roleRedirectOf = (model: RootModel): Option.Option<Redirect> =>
 			)
 		: Option.none()
 
+/** A redirect's target as a route; the URLs the app builds are same-origin paths. */
+const routeOfUrl = (url: string): Option.Option<AppRoute> =>
+	Option.map(urlFromString(new URL(url, "https://dashboard.invalid").href), urlToAppRoute)
+
+/**
+ * Where this app sends a signed-in shell route it does not serve; never the sign-in, onboarding or
+ * plan pages, and never to a page the viewer's role or rollouts would send straight back (a loop).
+ */
+const appRedirectOf = (model: RootModel): Option.Option<Redirect> =>
+	model.session._tag === "SignedIn" && rendersShell(model.route)
+		? Option.filter(APP.redirect(model.route), ({ url }) =>
+				Option.match(routeOfUrl(url), {
+					onNone: () => true,
+					onSome: (route) =>
+						Option.isNone(roleRedirectOf({ ...model, route })) &&
+						Option.isNone(flagRedirectOf({ ...model, route })),
+				}),
+			)
+		: Option.none()
+
 /** The redirect due for the route and session, if any (the Foldkit root's `followRedirects`). */
 export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 	if (model.session._tag === "Resolving" || isLabMode()) return Option.none()
@@ -284,16 +307,18 @@ export const redirectOf = (model: RootModel): Option.Option<Redirect> => {
 	return model.session._tag === "SignedOut"
 		? base
 		: base.pipe(
+				Option.orElse(() => appRedirectOf(model)),
 				Option.orElse(() => Option.flatMap(planGateOf(model), (gate) => gate.redirect)),
 				Option.orElse(() => flagRedirectOf(model)),
 				Option.orElse(() => roleRedirectOf(model)),
 			)
 }
 
-/** A flag-, role- or plan-gated route is on its way elsewhere: no page mounts. */
+/** A flag-, role-, plan- or app-gated route is on its way elsewhere: no page mounts. */
 export const isRouteHeldBack = (model: RootModel): boolean =>
 	!isLabMode() &&
 	(Option.exists(planGateOf(model), (gate) => gate.isSplash || Option.isSome(gate.redirect)) ||
+		Option.isSome(appRedirectOf(model)) ||
 		Option.isSome(flagRedirectOf(model)) ||
 		Option.isSome(roleRedirectOf(model)))
 
@@ -304,6 +329,7 @@ export const isRouteHeldBack = (model: RootModel): boolean =>
 export const isHeldBySplash = (model: RootModel): boolean =>
 	!isLabMode() &&
 	Option.exists(planGateOf(model), (gate) => gate.isSplash && Option.isNone(gate.redirect)) &&
+	Option.isNone(appRedirectOf(model)) &&
 	Option.isNone(flagRedirectOf(model)) &&
 	Option.isNone(roleRedirectOf(model))
 

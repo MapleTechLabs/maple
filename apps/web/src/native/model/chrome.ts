@@ -1,5 +1,6 @@
 import { Array as Arr, String as Str } from "effect"
 import { AppRoute, isPublicRoute } from "../../route/index"
+import { APP } from "@/app"
 import type { BreadcrumbEntry } from "../breadcrumb"
 
 /**
@@ -18,8 +19,6 @@ export const breadcrumbsOf = (route: AppRoute): ReadonlyArray<BreadcrumbEntry> =
 		() => [{ label: route._tag }],
 	)
 
-const APP_NAME = "Maple"
-
 /** A crumb standing in for a name that has not loaded ("Loading…") names nothing yet. */
 const isPendingLabel = (label: string) => Str.endsWith("…")(label)
 
@@ -32,5 +31,5 @@ export const documentTitleOf = (breadcrumbs: ReadonlyArray<BreadcrumbEntry>): st
 		Arr.map(breadcrumbs, (crumb) => crumb.label),
 		(label) => label !== "" && !isPendingLabel(label),
 	)
-	return Arr.join([...Arr.reverse(Arr.takeRight(names, 2)), APP_NAME], " · ")
+	return Arr.join([...Arr.reverse(Arr.takeRight(names, 2)), APP.name], " · ")
 }
