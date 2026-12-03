@@ -2,13 +2,13 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * Saved query answers across reloads: the few non-telemetry reads that opt in with `persist: true`
- * (presence, grants, sources, integration statuses, the SLO lists) restore from `localStorage` on
- * boot, stale, so the first frame draws them while they refetch. A deploy (new build id) or a day
- * drops them; sign-out stops the writes and clears them.
+ * (presence, sources, integration statuses, the SLO lists) restore from `localStorage` on boot,
+ * stale, so the first frame draws them while they refetch. A deploy (new build id) or a day drops
+ * them; sign-out clears them and stops the writes of every tab opened before it.
  */
 import { QueryPersistence } from "@effect/ui"
 import { trySync } from "@maple/ui/lib/try-sync"
-import { Context, Effect, Layer, MutableRef } from "effect"
+import { Clock, Context, Effect, Layer, MutableRef } from "effect"
 import { KeyValueStore } from "effect/persistence"
 
 /** The keys' namespace in `localStorage`. */
@@ -26,11 +26,26 @@ const BUILD_ID: string = import.meta.env.VITE_COMMIT_SHA ?? "dev"
 /** Cleared on sign-out: the persistence layer's pending and later writes go nowhere for the tab. */
 const isSaving = MutableRef.make(true)
 
-/** `store` with its writes dropped once the session ended. */
-const gatedStore = (store: KeyValueStore.KeyValueStore, isOpen: () => boolean): KeyValueStore.KeyValueStore =>
+/** When a sign-out last ran, in any tab: a tab opened before it writes nothing more. */
+const SIGNED_OUT_KEY = "maple.query.signedOutAt"
+
+/** When this tab's app started; a sign-out after it closes this tab's writes too. */
+const TAB_STARTED_AT = Date.now()
+
+/** `store` with its writes dropped once the session ended, here or in another tab. */
+const gatedStore = (
+	store: KeyValueStore.KeyValueStore,
+	isOpen: () => boolean,
+	startedAt: number,
+): KeyValueStore.KeyValueStore =>
 	KeyValueStore.KeyValueStore.of({
 		...store,
-		set: (key, value) => (isOpen() ? store.set(key, value) : Effect.void),
+		set: (key, value) =>
+			Effect.flatMap(store.get(SIGNED_OUT_KEY), (signedOutAt) =>
+				isOpen() && (signedOutAt === undefined || Number(signedOutAt) < startedAt)
+					? store.set(key, value)
+					: Effect.void,
+			),
 	})
 
 /** Persistence over a store: the layer the root mounts on, and the tests run over memory. */
@@ -38,12 +53,15 @@ export const queryPersistenceOver = (
 	store: Layer.Layer<KeyValueStore.KeyValueStore>,
 	isOpen: () => boolean = () => MutableRef.get(isSaving),
 	version: string = BUILD_ID,
+	startedAt: number = TAB_STARTED_AT,
 ) =>
 	QueryPersistence.layerKvs({ prefix: QUERY_STORE_PREFIX, maxAge: MAX_AGE, version }).pipe(
 		Layer.provide(
 			Layer.effect(
 				KeyValueStore.KeyValueStore,
-				Effect.map(Effect.service(KeyValueStore.KeyValueStore), (inner) => gatedStore(inner, isOpen)),
+				Effect.map(Effect.service(KeyValueStore.KeyValueStore), (inner) =>
+					gatedStore(inner, isOpen, startedAt),
+				),
 			).pipe(Layer.provide(store)),
 		),
 	)
@@ -60,12 +78,14 @@ export const queryPersistenceLayer: Layer.Layer<never> = Layer.unwrap(
 	),
 )
 
-/** Clears the saved answers under `store` and stops later writes for this tab. */
+/** Clears the saved answers under `store`, stops this tab's writes and marks the sign-out for the others. */
 export const clearPersistedQueriesIn = (store: KeyValueStore.KeyValueStore) =>
-	Effect.andThen(
-		Effect.sync(() => MutableRef.set(isSaving, false)),
-		Effect.ignore(store.clearPrefix(storedKeyPrefix)),
-	)
+	Effect.gen(function* () {
+		yield* Effect.sync(() => MutableRef.set(isSaving, false))
+		const now = yield* Clock.currentTimeMillis
+		yield* Effect.ignore(store.set(SIGNED_OUT_KEY, String(now)))
+		yield* Effect.ignore(store.clearPrefix(storedKeyPrefix))
+	})
 
 /** Sign-out: the saved answers are the signed-in user's, so they leave with the session. */
 export const clearPersistedQueries: Effect.Effect<void> = Effect.flatMap(localStorageOption, (storage) =>

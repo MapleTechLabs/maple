@@ -55,13 +55,19 @@ const session = <A, E, R>(
 	store: KeyValueStore.KeyValueStore,
 	isOpen: () => boolean,
 	body: Effect.Effect<A, E, R>,
+	startedAt = 0,
 ) =>
 	Effect.scoped(
 		Effect.provide(
 			body,
 			Layer.merge(fetchers, Query.layer()).pipe(
 				Layer.provide(
-					queryPersistenceOver(Layer.succeed(KeyValueStore.KeyValueStore, store), isOpen),
+					queryPersistenceOver(
+						Layer.succeed(KeyValueStore.KeyValueStore, store),
+						isOpen,
+						"test",
+						startedAt,
+					),
 				),
 			),
 		),
@@ -94,7 +100,7 @@ const run = <A, E>(body: (store: KeyValueStore.KeyValueStore) => Effect.Effect<A
 	)
 
 describe("saved query answers", () => {
-	it("writes only the opted-in reads: no telemetry, no members", () =>
+	it("writes only the opted-in reads: no telemetry, no members, no grants", () =>
 		run((store) =>
 			Effect.gen(function* () {
 				yield* session(store, () => true, readAll)
@@ -103,7 +109,6 @@ describe("saved query answers", () => {
 					"maple/ListSlos",
 					"maple/ListSources",
 					"maple/ReadOverviewPresence",
-					"maple/ReadSessionGrants",
 					"maple/ReadSignalPresence",
 				])
 			}),
@@ -113,8 +118,8 @@ describe("saved query answers", () => {
 		run((store) =>
 			Effect.gen(function* () {
 				yield* session(store, () => true, readAll)
-				const restored = yield* session(store, () => true, ReadSessionGrants.peek(ORG))
-				expect(AsyncResult.isSuccess(restored) ? restored.value : null).toEqual(["dashboards:edit"])
+				const restored = yield* session(store, () => true, ReadOverviewPresence.peek(ORG))
+				expect(AsyncResult.isSuccess(restored) ? restored.value : null).toEqual(PRESENT)
 				const telemetry = yield* session(store, () => true, GetOverviewSeries.peek(WINDOW))
 				expect(AsyncResult.isInitial(telemetry)).toBe(true)
 			}),
@@ -132,6 +137,17 @@ describe("saved query answers", () => {
 				expect(yield* store.get("maple.unrelated")).toBe("kept")
 				yield* session(store, () => isOpen, readAll)
 				expect(yield* savedNames(store)).toEqual([])
+			}),
+		))
+
+	it("a sign-out in another tab stops the writes of a tab opened before it, not of one opened after", () =>
+		run((store) =>
+			Effect.gen(function* () {
+				yield* clearPersistedQueriesIn(store)
+				yield* session(store, () => true, readAll, 0)
+				expect(yield* savedNames(store)).toEqual([])
+				yield* session(store, () => true, readAll, Number.MAX_SAFE_INTEGER)
+				expect(yield* savedNames(store)).not.toEqual([])
 			}),
 		))
 })

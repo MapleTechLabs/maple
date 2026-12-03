@@ -11,7 +11,6 @@ export class ReadSessionGrants extends Query.Service<ReadSessionGrants>()("maple
 	args: { orgId: Schema.String },
 	success: Schema.NullOr(Schema.Array(Policy.PermissionName)),
 	staleTime: "5 minutes",
-	persist: true,
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
