@@ -167,7 +167,10 @@ describe("page preloads warm the entries the page watches", () => {
 		const present = ["hosts", "k8sPods"] as const
 		s.loaded("presence", present)
 		const reads = infraSourceReadsAt(props, window, AsyncResult.success(present))
-		expect(reads).toHaveLength(2)
+		// Every source read the page starts is warmed, and no other.
+		const watchedSources = Arr.filter(s.queryInfo, (info) => info.query === "maple/ReadInfraSource" && info.args !== undefined)
+		expect(reads.length).toBe(watchedSources.length)
+		expect(reads.length).toBeGreaterThan(0)
 		allWatched(reads, s.queryInfo)
 	})
 

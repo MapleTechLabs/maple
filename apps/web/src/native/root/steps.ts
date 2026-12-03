@@ -5,7 +5,7 @@
  * shell and the toast stack fold their own updates and hand back their work as Effects; the rest
  * is the settle, navigation, toasts and page reports of the root.
  */
-import { Array as Arr, Effect, Option, Schema, String as Str, Struct } from "effect"
+import { Array as Arr, Clock, Effect, Option, Schema, String as Str, Struct } from "effect"
 import { addToast, updateToasts, type ToastStep } from "@maple/views/kit/ToastStack"
 import * as Toast from "@maple/views/ui/toast.helpers"
 import { fromString as urlFromString } from "@/route/url"
@@ -30,7 +30,17 @@ import {
 } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { entryFor, type NativePageEntry } from "./pages"
-import { isLabMode, isRouteHeldBack, isWrongRegion, pageContextOf, redirectOf, sessionOrgOf } from "./session"
+import {
+	isHeldBySplash,
+	isLabMode,
+	isRouteHeldBack,
+	isWrongRegion,
+	mediaOf,
+	pageContextOf,
+	redirectOf,
+	sessionOrgOf,
+} from "./session"
+import { runPreloads } from "./preload"
 import { ShellMessage, type ShellOut } from "./shell/message"
 import { enterOrg, type ShellStep } from "./shell/reads"
 import { updateShell } from "./shell/update"
@@ -205,8 +215,33 @@ const followRedirects =
 			onSome: ({ url, isReplace }) => navigateTo(model, url, isReplace, entries),
 		})
 
-/** Once Clerk has an org this region serves, its customer is read once. */
-const loadCustomerStep = (model: RootModel): Step => {
+/**
+ * The route's page preload, run while the splash holds it: the page that mounts when the customer
+ * read returns finds its first reads cached or in flight.
+ */
+const preloadHeldPage = (model: RootModel, entries: ReadonlyArray<NativePageEntry>): ReadonlyArray<RootCommand> =>
+	Option.match(
+		Option.flatMap(pageContextOf(model), (context) =>
+			Option.map(entryFor(entries, model.route), ([entry]) => ({ entry, context })),
+		),
+		{
+			onNone: () => [],
+			onSome: ({ entry, context }) => [
+				run(
+					"PreloadHeldPage",
+					Effect.as(
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							runPreloads(entry.preload(model.route, { context, media: mediaOf(model) }, nowMs)),
+						),
+						RootMessage.Completed(),
+					),
+				),
+			],
+		},
+	)
+
+/** Once Clerk has an org this region serves, its customer is read once; a held page preloads meanwhile. */
+const loadCustomerStep = (entries: ReadonlyArray<NativePageEntry>) => (model: RootModel): Step => {
 	if (!isClerkAuthEnabled || isLabMode()) return stay(model)
 	const maybeOrgId = sessionOrgOf(model)
 	const isServed = Option.exists(
@@ -216,11 +251,13 @@ const loadCustomerStep = (model: RootModel): Step => {
 	if (Option.isNone(maybeOrgId) || !isServed || model.customer.orgId === maybeOrgId.value)
 		return stay(model)
 	const orgId = maybeOrgId.value
-	return stay({ ...model, customer: { orgId, data: CustomerData.Loading() } }, [
+	const next: RootModel = { ...model, customer: { orgId, data: CustomerData.Loading() } }
+	return stay(next, [
 		run("LoadCustomer", loadCustomer(orgId, false)),
 		...(model.knownToRenderApp[orgId] === true
 			? []
 			: [run("WaitCustomerGrace", waitCustomerGrace(orgId))]),
+		...(isHeldBySplash(next) ? preloadHeldPage(next, entries) : []),
 	])
 }
 
@@ -344,4 +381,4 @@ export { syncSessionTimeRange }
 
 /** Everything that reads the route or the session (the Foldkit root's `settle`). */
 export const settle = (entries: ReadonlyArray<NativePageEntry>) =>
-	sequence(followRedirects(entries), loadCustomerStep, loadShell, loadPage(entries), syncSessionTimeRange)
+	sequence(followRedirects(entries), loadCustomerStep(entries), loadShell, loadPage(entries), syncSessionTimeRange)
