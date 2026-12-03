@@ -13,7 +13,7 @@ export interface EmailBrand {
 const MAPLE_MARK_SRC = "https://maple.dev/brand/logo/maple-mark-amber-256.png"
 const MAPLE_SITE_URL = "https://maple.dev"
 
-export const MAPLE_EMAIL_BRAND: EmailBrand = { name: "Maple", markSrc: MAPLE_MARK_SRC }
+const MAPLE_EMAIL_BRAND: EmailBrand = { name: "Maple", markSrc: MAPLE_MARK_SRC }
 
 const isMaple = (brand: EmailBrand): boolean => brand.name === MAPLE_EMAIL_BRAND.name
 

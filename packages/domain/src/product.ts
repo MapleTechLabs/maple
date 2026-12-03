@@ -35,7 +35,7 @@ export type Products = typeof Products.Type
 const decodeProductsJson = Schema.decodeUnknownResult(Schema.fromJsonString(Products))
 
 /** An absolute http(s) URL's origin (scheme, host and port), or none for anything else. */
-export const httpOriginOf = (raw: string): Option.Option<string> =>
+const httpOriginOf = (raw: string): Option.Option<string> =>
 	Option.liftThrowable(() => new URL(Str.trim(raw)))().pipe(
 		Option.filter((url) => url.protocol === "https:" || url.protocol === "http:"),
 		Option.map((url) => url.origin),

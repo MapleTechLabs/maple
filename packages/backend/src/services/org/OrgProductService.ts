@@ -52,7 +52,7 @@ export interface OrgProductServiceApi {
 type MetadataReader = (orgId: OrgId) => Effect.Effect<Option.Option<unknown>>
 
 /** An org's links for a product id: a product the config no longer lists is Maple. */
-export const linksOf = (config: AppOriginsConfig, productId: ProductId): OrgLinks =>
+const linksOf = (config: AppOriginsConfig, productId: ProductId): OrgLinks =>
 	Option.match(productById(config.products, productId), {
 		onNone: () => ({
 			productId: MAPLE_PRODUCT_ID,
