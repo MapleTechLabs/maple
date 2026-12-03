@@ -8,6 +8,7 @@ import { cn } from "@maple/ui/lib/utils"
 import { prettyJson } from "@maple/views/lib/display-text"
 import { CopyButtonView } from "@maple/views/kit/CopyButton"
 import { highlightedChildren } from "@maple/views/kit/logs/HighlightedCode"
+import { isHighlighterReady } from "@maple/views/lib/highlight"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { ToggleGroup } from "@maple/views/kit/ToggleGroup"
 import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
@@ -140,6 +141,8 @@ const ClampedBodyView = (
 	proseClassName: string,
 	document: Markdown.MarkdownDocument | null,
 	copiedCode: string | null,
+	// Read by the JSON highlight: a body drawn before the highlighter loaded is drawn again after.
+	_isHighlighterReady: boolean,
 ) => {
 	const body =
 		effective === "md"
@@ -214,6 +217,7 @@ export const ClampedBody = (h: H, host: BodyHost, options: ClampedBodyOptions) =
 			typographyClass({ size: "sm", tone: "foreground", className: "leading-relaxed" }),
 		effective === "md" ? host.markdown(shown) : null,
 		effective === "md" ? host.codeCopy.code : null,
+		isHighlighterReady(),
 	)
 }
 
