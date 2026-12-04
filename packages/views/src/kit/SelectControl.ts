@@ -9,7 +9,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Array as Arr } from "effect"
 import { triggerId } from "../ui/overlay/popup-state.helpers"
-import { Select, type SelectEntry, type SelectOption, SelectView } from "./Select"
+import { optionsOf, Select, type SelectEntry, type SelectOption, SelectView } from "./Select"
 
 export type SelectControlOptions<M> = Readonly<{
 	/** The element ids' stem and the instance's key: unique on the page. */
@@ -30,7 +30,10 @@ export type SelectControlOptions<M> = Readonly<{
 	placeholder?: string | undefined
 	/** Before the value in the trigger (a status dot). */
 	leading?: View.Children<M, never> | undefined
-	/** `false`: the list opens below the trigger instead of over it. */
+	/**
+	 * `false`: the list opens below the trigger instead of over it. Defaults to over it while an
+	 * option is picked, below it while the placeholder shows (nothing to line up with the trigger).
+	 */
 	alignItemWithTrigger?: boolean | undefined
 }>
 
@@ -55,14 +58,17 @@ export const selectOptions = (
 	options: ReadonlyArray<Readonly<{ value: string; label: string }>>,
 ): ReadonlyArray<SelectEntry> => Arr.map(options, (option) => selectOption(option.value, option.label))
 
-export const SelectControl = <M>(h: Html.H<M>, options: SelectControlOptions<M>): View.Content<M> =>
-	Select(h, {
+export const SelectControl = <M>(h: Html.H<M>, options: SelectControlOptions<M>): View.Content<M> => {
+	const alignItemWithTrigger =
+		options.alignItemWithTrigger ??
+		Arr.some(optionsOf(options.entries), (option) => option.value === options.value)
+	return Select(h, {
 		key: options.id,
 		props: {
 			id: options.id,
 			value: options.value,
 			entries: options.entries,
-			alignItemWithTrigger: options.alignItemWithTrigger,
+			alignItemWithTrigger,
 		},
 		onEmit: { ChangedValue: ({ value }) => options.onChange(value) },
 		view: (select) =>
@@ -78,7 +84,8 @@ export const SelectControl = <M>(h: Html.H<M>, options: SelectControlOptions<M>)
 					describedBy: options.describedBy,
 					placeholder: options.placeholder,
 					leading: options.leading,
-					alignItemWithTrigger: options.alignItemWithTrigger,
+					alignItemWithTrigger,
 				}),
 			),
 	})
+}
