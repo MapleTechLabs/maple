@@ -229,7 +229,9 @@ const AnalyticsStatRail = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 					StatRailItem(h, {
 						eyebrow,
 						value: EMPTY_VALUE,
-						subline: isFailed(activity) ? "couldn't load the counts" : "no days in this window",
+						subline: isFailed(activity)
+							? "couldn't load the counts"
+							: "no whole day in this window",
 						compact: true,
 					}),
 				)

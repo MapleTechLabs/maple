@@ -50,7 +50,7 @@ const cellTooltip = (
 	noun: string,
 ): Readonly<Record<string, string | undefined>> =>
 	tooltipTrigger(
-		`${formatNumber(cell.count)} of ${formatNumber(row.size)} ${noun}${cell.isPartial === true ? ", period still running" : ""}`,
+		`${formatNumber(cell.count)} of ${formatNumber(cell.of ?? row.size)} ${noun}${cell.isPartial === true ? ", period still running" : ""}`,
 		{ title: `${row.label} · ${heading}`, isGrouped: true },
 	)
 

@@ -12,6 +12,11 @@ export type RetentionCell = Readonly<{
 	rate: number
 	/** How many of the cohort that is. */
 	count: number
+	/**
+	 * The users the rate is a share of, when that is not the row's whole size: a roll-up counts only
+	 * the cohorts that finished the period.
+	 */
+	of?: number | undefined
 	/** The period has not ended yet, so the number can still rise. */
 	isPartial?: boolean | undefined
 	/** Makes the cell a link (the users behind the number). */

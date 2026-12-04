@@ -69,12 +69,9 @@ export const countedThrough = (nowMs: number, windowEndMs: number): number => Ma
 /** Whether a span ending at `endMs` was counted whole. */
 const hasEnded = (endMs: number, throughMs: number): boolean => endMs <= throughMs + END_SLACK_MS
 
-/** The last day counted whole; a day cut short would read low. The last day when none was. */
-const lastWholeDay = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): number =>
-	Option.getOrElse(
-		Arr.findLastIndex(days, (day) => hasEnded(dayStartMs(day.day) + DAY_MS, throughMs)),
-		() => days.length - 1,
-	)
+/** The last day counted whole; a day cut short would read low, so none is no day at all. */
+const lastWholeDay = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): Option.Option<number> =>
+	Arr.findLastIndex(days, (day) => hasEnded(dayStartMs(day.day) + DAY_MS, throughMs))
 
 const mean = (values: ReadonlyArray<number>): number =>
 	values.length === 0 ? 0 : Arr.reduce(values, 0, (sum, value) => sum + value) / values.length
@@ -88,11 +85,11 @@ const stickinessAt = (days: ReadonlyArray<UsersActiveDay>, index: number): numbe
 	return mean(week) / day.monthly
 }
 
-/** The tiles' numbers, or `null` for a window with no days in it. */
+/** The tiles' numbers, or `null` for a window that holds no whole day to read them on. */
 export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): ActiveStats | null => {
-	const index = lastWholeDay(days, throughMs)
-	const day = days[index]
-	if (day === undefined) return null
+	const index = Option.getOrNull(lastWholeDay(days, throughMs))
+	const day = index === null ? undefined : days[index]
+	if (index === null || day === undefined) return null
 	const weekEarlier = days[index - 7]
 	const monthEarlier = days[index - 28]
 	const whole = days.slice(0, index + 1)
@@ -103,7 +100,8 @@ export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: numb
 		monthly: { value: day.monthly, previous: monthEarlier?.monthly ?? null },
 		stickiness: {
 			value: stickinessAt(days, index),
-			previous: monthEarlier === undefined ? null : stickinessAt(days, index - 28),
+			// Its numerator is a week's average, so it is compared with the week before.
+			previous: stickinessAt(days, index - 7),
 		},
 		spark: {
 			daily: Arr.map(whole, (each) => each.daily),
@@ -366,7 +364,8 @@ const summaryCells = (
 		const size = Arr.reduce(finished, 0, (sum, each) => sum + each.size)
 		if (size === 0) return null
 		const count = Arr.reduce(finished, 0, (sum, each) => sum + each.count)
-		return { rate: count / size, count }
+		// The base is the finished cohorts alone, so the cell says so: the row's size holds them all.
+		return { rate: count / size, count, of: size }
 	})
 
 /** The grid's headings and rows; no rows when the window holds no cohort. */

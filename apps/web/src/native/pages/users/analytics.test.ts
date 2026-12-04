@@ -37,7 +37,6 @@ describe("activeStats", () => {
 	it("has nothing to compare a month with in a window shorter than two", () => {
 		const stats = activeStats(days(20), START + 20 * DAY_MS)
 		expect(stats?.monthly).toEqual({ value: 1_000, previous: null })
-		expect(stats?.stickiness.previous).toBeNull()
 	})
 
 	it("averages the last seven days over the monthly actives", () => {
@@ -49,13 +48,19 @@ describe("activeStats", () => {
 		expect(activeStats([], START)).toBeNull()
 	})
 
-	it("has no stickiness until seven whole days are in, and compares only weeks with weeks", () => {
+	it("has no stickiness until seven whole days are in, and compares a week with the one before", () => {
 		expect(activeStats(days(5), START + 5 * DAY_MS)?.stickiness.value).toBeNull()
-		// 34 days: the day 28 earlier is the sixth, one short of a week of its own.
-		const stats = activeStats(days(34), START + 34 * DAY_MS)
+		// 13 days: the day a week earlier is the sixth, one short of a week of its own.
+		const stats = activeStats(days(13), START + 13 * DAY_MS)
 		expect(stats?.stickiness.value).not.toBeNull()
 		expect(stats?.stickiness.previous).toBeNull()
-		expect(activeStats(days(35), START + 35 * DAY_MS)?.stickiness.previous).not.toBeNull()
+		// Days 0..6 average 103, of 1,000.
+		expect(activeStats(days(14), START + 14 * DAY_MS)?.stickiness.previous).toBeCloseTo(0.103)
+	})
+
+	it("has no figures for a range that holds no whole day", () => {
+		// Six hours inside the first day: its count is partial, and there is no day before it.
+		expect(activeStats(days(1), START + 6 * 3_600_000)).toBeNull()
 	})
 
 	it("takes a day read to its last minute as whole", () => {
@@ -193,6 +198,8 @@ describe("retentionGrid", () => {
 		// Week 1 is over for the first cohort alone; nobody has finished week 2.
 		expect(retentionAt(grid, 1)).toBe(0.4)
 		expect(retentionAt(grid, 2)).toBeNull()
+		// The roll-up names its own base: the one finished cohort, not all 450 users.
+		expect(grid.rows[0]?.cells[0]).toEqual({ rate: 0.4, count: 40, of: 100 })
 	})
 
 	it("keeps a period cut short by the window partial, however late it is viewed", () => {

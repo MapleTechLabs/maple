@@ -221,7 +221,7 @@ describe("readUsersActivitySeries", () => {
 		}),
 	)
 
-	it.effect("resolves a namespace's services over the whole window, and a month at the least", () =>
+	it.effect("resolves a namespace's services as far back as the read looks, and a month at the least", () =>
 		Effect.gen(function* () {
 			const quarter: Ran = []
 			yield* readUsersActivitySeries(
@@ -232,16 +232,21 @@ describe("readUsersActivitySeries", () => {
 					namespaces: namespacesOf(["payments"]),
 				}),
 			).pipe(Effect.provide(warehouse(rows, quarter)))
-			// A service live in August and quiet since still resolves to its namespace.
-			assert.isTrue(Str.includes("2026-08-04")(sqlOf(quarter, "usersServiceNamespaces")))
+			// A service live in August and quiet since still resolves to its namespace. The series
+			// counts the 27 days before its first, so the services are resolved from there.
+			assert.isTrue(Str.includes("2026-07-08")(sqlOf(quarter, "usersServiceNamespaces")))
 
-			const week: Ran = []
+			const day: Ran = []
 			yield* readUsersActivitySeries(
 				tenant,
-				new UsersAnalyticsRequest({ ...WINDOW, namespaces: namespacesOf(["payments"]) }),
-			).pipe(Effect.provide(warehouse(rows, week)))
-			// Thirty days before Nov 4, not the ten the window spans.
-			assert.isTrue(Str.includes("2026-10-05")(sqlOf(week, "usersServiceNamespaces")))
+				new UsersAnalyticsRequest({
+					startTime: "2026-11-03 00:00:00",
+					endTime: WINDOW.endTime,
+					namespaces: namespacesOf(["payments"]),
+				}),
+			).pipe(Effect.provide(warehouse(rows, day)))
+			// Thirty days before Nov 4, further than the 27 days a one-day series reaches back.
+			assert.isTrue(Str.includes("2026-10-05")(sqlOf(day, "usersServiceNamespaces")))
 		}),
 	)
 
@@ -320,6 +325,22 @@ describe("readUsersLifecycle", () => {
 			const ran: Ran = []
 			yield* readUsersLifecycle(tenant, request("day")).pipe(Effect.provide(warehouse(new Map(), ran)))
 			assert.isTrue(Str.includes("2025-11-03 00:00:00")(sqlOf(ran, "usersLifecycle")))
+		}),
+	)
+
+	it.effect("resolves a namespace's services over that same year, so nobody seen earlier is new", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			yield* readUsersLifecycle(
+				tenant,
+				new UsersAnalyticsIntervalRequest({
+					...WINDOW,
+					interval: "day",
+					namespaces: namespacesOf(["payments"]),
+				}),
+			).pipe(Effect.provide(warehouse(new Map(), ran)))
+			// A service that went quiet before the window still decides who was first seen before it.
+			assert.isTrue(Str.includes("2025-11-03")(sqlOf(ran, "usersServiceNamespaces")))
 		}),
 	)
 })

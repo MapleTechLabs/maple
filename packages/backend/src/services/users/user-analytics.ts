@@ -117,10 +117,12 @@ type Sources = Omit<CH.UserAnalyticsScope, "dailyRollup">
 const readServiceNamespaces = Effect.fn("UsersAnalytics.serviceNamespaces")(function* (
 	tenant: TenantContext,
 	window: Window,
+	/** The earliest day the caller's own read reaches; the window's first day when absent. */
+	historyDay?: number,
 ) {
 	const warehouse = yield* WarehouseQueryService
 	const endMs = parseWarehouseDateTime(window.endTime)
-	const { startDay } = windowDays(window)
+	const startDay = historyDay ?? windowDays(window).startDay
 	return yield* warehouse.compiledQuery(
 		tenant,
 		CH.compile(CH.usersServiceNamespacesQuery(), {
@@ -156,11 +158,17 @@ export const eventServicesOf = (
 const resolveSources = Effect.fn("UsersAnalytics.sources")(function* (
 	tenant: TenantContext,
 	request: ScopeRequest,
+	/**
+	 * The earliest day the read reaches. A read that tells a first day looks a year back, and a
+	 * service that went quiet before the window still decides who was seen before it.
+	 */
+	historyDay: number,
 ) {
 	const namespaces = request.namespaces ?? []
 	const services = request.services ?? []
 	// Only a namespace needs resolving: unscoped reads every event, a bare service pick names its own.
-	const serviceNamespaces = namespaces.length === 0 ? [] : yield* readServiceNamespaces(tenant, request)
+	const serviceNamespaces =
+		namespaces.length === 0 ? [] : yield* readServiceNamespaces(tenant, request, historyDay)
 	const sources: Sources = {
 		namespaces,
 		services,
@@ -201,7 +209,7 @@ export const readUsersActivitySeries = Effect.fn("UsersAnalytics.activity")(func
 	payload: UsersAnalyticsRequest,
 ) {
 	const warehouse = yield* WarehouseQueryService
-	const sources = yield* resolveSources(tenant, payload)
+	const sources = yield* resolveSources(tenant, payload, windowDays(payload).startDay - TRAILING_DAYS + 1)
 	const { startDay, endDay } = windowDays(payload)
 	const read = (scope: CH.UserAnalyticsScope) =>
 		Effect.all(
@@ -252,7 +260,7 @@ export const readUsersLifecycle = Effect.fn("UsersAnalytics.lifecycle")(function
 	payload: UsersAnalyticsIntervalRequest,
 ) {
 	const warehouse = yield* WarehouseQueryService
-	const sources = yield* resolveSources(tenant, payload)
+	const sources = yield* resolveSources(tenant, payload, windowDays(payload).endDay - HISTORY_DAYS)
 	const { interval } = payload
 	const { startDay, endDay } = windowDays(payload)
 	yield* Effect.annotateCurrentSpan({ "maple.users.interval": interval })
@@ -292,7 +300,7 @@ export const readUsersRetention = Effect.fn("UsersAnalytics.retention")(function
 	payload: UsersAnalyticsIntervalRequest,
 ) {
 	const warehouse = yield* WarehouseQueryService
-	const sources = yield* resolveSources(tenant, payload)
+	const sources = yield* resolveSources(tenant, payload, windowDays(payload).endDay - HISTORY_DAYS)
 	const { interval } = payload
 	const periods = RETENTION_PERIODS[interval]
 	const { startDay, endDay } = windowDays(payload)
