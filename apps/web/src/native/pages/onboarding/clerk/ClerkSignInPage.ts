@@ -10,7 +10,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Field, FieldError, type FieldIds, FieldInput, type FieldState } from "@maple/views/kit/Field"
 import { Typography } from "@maple/views/kit/Typography"
 import { Schema, String as Str } from "effect"
-import { AccountFieldLabel, AccountLayout, AccountLede } from "../../../kit/AccountLayout"
+import { AccountBrand, AccountFieldLabel, AccountLayout, AccountLede } from "../../../kit/AccountLayout"
 import { LeaveForUrl } from "../workspace"
 import { ClerkCard } from "./ClerkCard"
 import {
@@ -24,6 +24,8 @@ import {
 export const ClerkSignInProps = Schema.Struct({
 	/** `validateInternalRedirect(redirect_url)`: Clerk's `forceRedirectUrl`. */
 	target: Schema.NullOr(Schema.String),
+	/** The product the target is on, when it is another product's app. */
+	brand: AccountBrand,
 })
 export type ClerkSignInProps = typeof ClerkSignInProps.Type
 
@@ -89,13 +91,22 @@ const PreviewAccessForm = (h: H, model: ClerkSignInModel) => {
 }
 
 /** Nothing renders until the preview probe answers. */
-export const ClerkSignInView = (h: H, model: ClerkSignInModel, target: string | null) =>
+export const ClerkSignInView = (
+	h: H,
+	model: ClerkSignInModel,
+	target: string | null,
+	brand: AccountBrand = null,
+) =>
 	model.preview === "Checking"
 		? h.text("")
-		: AccountLayout(h, [
-				ClerkCard(h, "SignIn", target),
-				...(model.preview === "Enabled" ? [PreviewAccessForm(h, model)] : []),
-			])
+		: AccountLayout(
+				h,
+				[
+					ClerkCard(h, "SignIn", target),
+					...(model.preview === "Enabled" ? [PreviewAccessForm(h, model)] : []),
+				],
+				brand,
+			)
 
 const ClerkSignInDef = Html.component({
 	name: "ClerkSignInPage",
@@ -132,7 +143,7 @@ export const ClerkSignInPageNoDeps = ClerkSignInDef.make({
 		FailedRequestPreviewTicket: ($, { message }) =>
 			$.evolve({ isSubmitting: false, errorMessage: message }),
 	},
-	view: (h, model) => ClerkSignInView(h, model, h.props.target),
+	view: (h, model) => ClerkSignInView(h, model, h.props.target, h.props.brand),
 })
 
 export const ClerkSignInPage = ClerkSignInPageNoDeps.pipe(

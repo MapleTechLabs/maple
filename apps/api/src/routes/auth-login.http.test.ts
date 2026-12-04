@@ -22,21 +22,23 @@ class AuthPublicOnlyApi extends HttpApi.make("MapleApi")
 
 const ROOT_PASSWORD = "test-root-password"
 
-const ConfigLive = ConfigProvider.layer(
-	ConfigProvider.fromUnknown({
-		TINYBIRD_HOST: "https://api.tinybird.co",
-		TINYBIRD_TOKEN: "test-token",
-		MAPLE_AUTH_MODE: "self_hosted",
-		MAPLE_ROOT_PASSWORD: ROOT_PASSWORD,
-		MAPLE_SESSION_SIGNING_SECRET: "test-session-signing-secret",
-		MAPLE_DEFAULT_ORG_ID: "default",
-		MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
-		MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
-	}),
-)
+const configLive = (extra: Readonly<Record<string, string>> = {}) =>
+	ConfigProvider.layer(
+		ConfigProvider.fromUnknown({
+			...extra,
+			TINYBIRD_HOST: "https://api.tinybird.co",
+			TINYBIRD_TOKEN: "test-token",
+			MAPLE_AUTH_MODE: "self_hosted",
+			MAPLE_ROOT_PASSWORD: ROOT_PASSWORD,
+			MAPLE_SESSION_SIGNING_SECRET: "test-session-signing-secret",
+			MAPLE_DEFAULT_ORG_ID: "default",
+			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
+		}),
+	)
 
 // No rate-limit binding is provided, so the route runs on the in-process limit.
-const makeHarness = () => {
+const makeHarness = (extraConfig: Readonly<Record<string, string>> = {}) => {
 	const routes = HttpApiBuilder.layer(AuthPublicOnlyApi).pipe(
 		Layer.provide(HttpAuthPublicLive),
 		Layer.provide(ApiErrorBoundaryLive),
@@ -49,7 +51,7 @@ const makeHarness = () => {
 			),
 		),
 		Layer.provide(Env.layer),
-		Layer.provide(ConfigLive),
+		Layer.provide(configLive(extraConfig)),
 	)
 	const { handler, dispose } = HttpRouter.toWebHandler(
 		routes.pipe(Layer.provide(HttpServer.layerServices)),
@@ -74,7 +76,16 @@ const makeHarness = () => {
 		}
 	}
 
-	return { login, dispose }
+	const products = async () => {
+		const response = await handler(new Request("http://maple.test/api/auth/products"), Context.empty())
+		return {
+			status: response.status,
+			cacheControl: response.headers.get("cache-control"),
+			body: JSON.parse(await response.text()) as unknown,
+		}
+	}
+
+	return { login, products, dispose }
 }
 
 describe("POST /api/auth/login", () => {
@@ -105,6 +116,49 @@ describe("POST /api/auth/login", () => {
 			const response = await harness.login(ROOT_PASSWORD, "203.0.113.7")
 			expect(response.status).toBe(200)
 			expect(typeof response.body.token).toBe("string")
+		} finally {
+			await harness.dispose()
+		}
+	})
+})
+
+describe("GET /api/auth/products", () => {
+	it("answers without a session with each product's public fields only, cacheable", async () => {
+		const harness = makeHarness({
+			MAPLE_PRODUCTS: JSON.stringify([
+				{
+					id: "acme",
+					name: "Acme",
+					appUrl: "https://app.acme.test",
+					emailFromName: "Acme Alerts",
+					planIds: ["acme_team"],
+					emailMarkUrl: "https://cdn.acme.test/mark.png",
+				},
+			]),
+		})
+		try {
+			const response = await harness.products()
+			expect(response.status).toBe(200)
+			expect(response.cacheControl).toBe("public, max-age=300")
+			expect(response.body).toEqual({
+				products: [
+					{
+						id: "acme",
+						name: "Acme",
+						appUrl: "https://app.acme.test",
+						markUrl: "https://cdn.acme.test/mark.png",
+					},
+				],
+			})
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("lists none when the deploy serves only Maple", async () => {
+		const harness = makeHarness()
+		try {
+			expect((await harness.products()).body).toEqual({ products: [] })
 		} finally {
 			await harness.dispose()
 		}

@@ -116,7 +116,11 @@ describe("Clerk screens parity", () => {
 			),
 			...Arr.map(CARDS, async ([name, component]) =>
 				expect(
-					await componentHtml(ClerkCardPage, { component, target: TARGET }, Layer.empty),
+					await componentHtml(
+						ClerkCardPage,
+						{ component, target: TARGET, brand: null },
+						Layer.empty,
+					),
 				).toMatchFileSnapshot(`__parity__/${name}.html`),
 			),
 		])
@@ -124,7 +128,7 @@ describe("Clerk screens parity", () => {
 
 	it("the sign-in screen enters with nothing drawn while the preview probe runs", async () => {
 		await expect(
-			await componentHtml(ClerkSignInPageNoDeps, { target: TARGET }, noRequests),
+			await componentHtml(ClerkSignInPageNoDeps, { target: TARGET, brand: null }, noRequests),
 		).toMatchFileSnapshot("__parity__/sign-in-checking.html")
 	})
 })

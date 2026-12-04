@@ -38,11 +38,14 @@ export interface NavigationInput {
 	readonly attributes?: Readonly<Record<string, number>> | undefined
 }
 
-/** How a navigation's child lets go of it without being exported, by span. */
-const discarders = new WeakMap<Tracer.Span, () => void>()
+/** How a navigation's child lets go of it before it ends, by span. */
+const releasers = new WeakMap<Tracer.Span, () => void>()
 
-/** A span that finished as UI work (never exported) stops holding its navigation open. */
-export const discardSpan = (span: Tracer.Span): void => discarders.get(span)?.()
+/**
+ * A child stops holding its navigation open: UI work that is never exported, or a stream query
+ * whose first value reached the page (its span lasts as long as the stream, and still exports).
+ */
+export const releaseSpan = (span: Tracer.Span): void => releasers.get(span)?.()
 
 export const makeNavigations = () => {
 	let inner: Tracer.Tracer | undefined
@@ -111,7 +114,7 @@ export const makeNavigations = () => {
 		if (navigation.pending <= 0 && navigation.isOpen) armQuiet(navigation, QUIET_MS)
 	}
 
-	/** A child span: ends (or is dropped, `discard`) through its navigation's count. */
+	/** A child span: ends (or lets go early, `releaseSpan`) through its navigation's count. */
 	class ChildSpan implements Tracer.Span {
 		readonly _tag = "Span"
 		private isSettled = false
@@ -119,7 +122,7 @@ export const makeNavigations = () => {
 			private readonly real: Tracer.Span,
 			private readonly navigation: Navigation,
 		) {
-			discarders.set(this, () => this.settle(nowNanos()))
+			releasers.set(this, () => this.settle(nowNanos()))
 		}
 		get name() {
 			return this.real.name

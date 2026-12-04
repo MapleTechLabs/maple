@@ -207,7 +207,7 @@ Pieces: `@maple/domain/deployments` (schema, sanitizer, diff), `deployments` tab
 Try it locally (no Docker or Clerk; real routes, auth and service on an embedded Postgres):
 
 ```bash
-bun apps/api/scripts/deployments-local.ts          # prints MAPLE_API_URL / MAPLE_API_TOKEN
+bun run --cwd apps/api deployments:local          # prints MAPLE_API_URL / MAPLE_API_TOKEN
 alchemy state read <stack>/<stage> --recursive > state.json   # use the alchemy version that deployed
 maple deployments record --stack <stack> --stage <stage> --from alchemy --file state.json --dry-run
 maple deployments record --stack <stack> --stage <stage> --from alchemy --file state.json

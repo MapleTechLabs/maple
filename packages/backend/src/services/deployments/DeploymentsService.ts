@@ -17,6 +17,15 @@ export interface DeploymentListFilter {
 	readonly offset: number
 }
 
+/** A record without its snapshot, as lists return it. */
+export type DeploymentSummary = Omit<DeploymentRow, "snapshot">
+
+export interface RecordedDeployment {
+	readonly row: DeploymentRow
+	/** False when an earlier record with the same idempotency key was returned instead. */
+	readonly created: boolean
+}
+
 export interface DeploymentDetail {
 	readonly row: DeploymentRow
 	/** The record before this one for the same stack and stage that carries a snapshot. */
@@ -30,12 +39,12 @@ export interface DeploymentsServiceApi {
 	readonly record: (
 		orgId: OrgId,
 		input: V2DeploymentRecordRequest,
-	) => Effect.Effect<DeploymentRow, DeploymentInvalidError | DeploymentStorageError>
+	) => Effect.Effect<RecordedDeployment, DeploymentInvalidError | DeploymentStorageError>
 	/** Newest first; `limit` rows from `offset`. */
 	readonly list: (
 		orgId: OrgId,
 		filter: DeploymentListFilter,
-	) => Effect.Effect<ReadonlyArray<DeploymentRow>, DeploymentStorageError>
+	) => Effect.Effect<ReadonlyArray<DeploymentSummary>, DeploymentStorageError>
 	/** The record and its diff against the previous snapshot of the same stack and stage. */
 	readonly get: (
 		orgId: OrgId,
@@ -71,7 +80,7 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 				}
 				const now = yield* Clock.currentTimeMillis
 				const key = input.idempotency_key
-				const row = yield* dbExecute((db) =>
+				return yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
 							if (key !== undefined) {
@@ -85,7 +94,7 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 										.where(($) => [$.orgId.eq(orgId), $.idempotencyKey.eq(key)])
 										.limit(1),
 								)
-								if (existing !== undefined) return existing
+								if (existing !== undefined) return { row: existing, created: false }
 							}
 							const [saved] = yield* db.run(
 								PG.insertInto(Deployments)
@@ -113,11 +122,10 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 									message: "The deployment was not saved",
 								})
 							}
-							return saved
+							return { row: saved, created: true }
 						}),
 					),
 				)
-				return row
 			})
 
 			const list = Effect.fn("DeploymentsService.list")(function* (
@@ -128,7 +136,22 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 				return yield* dbExecute((db) =>
 					db.run(
 						PG.from(Deployments)
-							.select()
+							.select(($) => ({
+								id: $.id,
+								orgId: $.orgId,
+								stack: $.stack,
+								stage: $.stage,
+								environment: $.environment,
+								release: $.release,
+								services: $.services,
+								outcome: $.outcome,
+								ciUrl: $.ciUrl,
+								actor: $.actor,
+								idempotencyKey: $.idempotencyKey,
+								resourceCount: $.resourceCount,
+								edgeCount: $.edgeCount,
+								createdAt: $.createdAt,
+							}))
 							.where(($) => [
 								$.orgId.eq(orgId),
 								...(filter.stack === undefined ? [] : [$.stack.eq(filter.stack)]),
@@ -168,10 +191,17 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 								$.orgId.eq(orgId),
 								$.stack.eq(row.stack),
 								$.stage.eq(row.stage),
-								$.createdAt.lt(row.createdAt),
+								// The list's order (newest, then id), so a same-millisecond pair has one answer.
+								PG.or(
+									$.createdAt.lt(row.createdAt),
+									PG.and($.createdAt.eq(row.createdAt), $.id.lt(row.id)),
+								),
 								$.snapshot.isNotNull(),
 							])
-							.orderBy(($) => [[$.createdAt, "desc"]])
+							.orderBy(($) => [
+								[$.createdAt, "desc"],
+								[$.id, "desc"],
+							])
 							.limit(1),
 					),
 				)
