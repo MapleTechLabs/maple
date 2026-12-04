@@ -1,23 +1,27 @@
 /**
- * Records every deploy in Maple without a CI step: wrap the stack's state store and each deploy's
+ * Records each deploy in Maple without a CI step: wrap the stack's state store and each deploy's
  * resource graph, release and outcome reach the workspace's Deployments page.
  *
  * Writes go to the wrapped store untouched, so Maple is never in the deploy's path: a missing key,
- * an unreachable API or a refused record is a warning, never a failed deploy. Only the snapshot
- * `@maple/domain/deployments` builds leaves the process (identity and wiring, never props, outputs
- * or secrets). Local dev runs and destroys are not recorded.
+ * an unreachable API or a refused record is a warning, never a failed deploy. What leaves the
+ * process is the snapshot `@maple/domain/deployments` builds (identity and wiring, never props,
+ * outputs or secrets) plus the CI run's commit, actor and URL. A run that created, updated or
+ * replaced nothing (dev, plan, destroy, a no-change deploy, state commands) is not recorded.
  *
  * @example
  * ```typescript
  * export default Alchemy.Stack("shop", {
  *   providers: Cloudflare.providers(),
- *   state: Maple.recordDeploys(Cloudflare.state()),
+ *   state: Maple.recordDeploys(Cloudflare.state(), {
+ *     environment: (stage) => (stage === "prd" ? "production" : undefined),
+ *   }),
  * }, program)
  * ```
  */
 import {
 	type DeploymentOutcome,
 	deploymentRecordBody,
+	isSettledStatus,
 	snapshotFromAlchemyState,
 } from "@maple/domain/deployments"
 import { AlchemyContext } from "alchemy"
@@ -40,8 +44,11 @@ import { DEFAULT_BASE_URL, MapleEnvironment } from "./MapleEnvironment"
 export interface RecordDeploysOptions {
 	/** `service.name` for resources that declare none, by FQN. Wins over a declared name. */
 	readonly services?: Readonly<Record<string, string>>
-	/** The deployment environment the stage runs as, e.g. `production`. */
-	readonly environment?: string
+	/**
+	 * The deployment environment a stage runs as: one name for every recorded stage, or a function
+	 * of the stage, e.g. `(stage) => (stage === "prd" ? "production" : undefined)`.
+	 */
+	readonly environment?: string | ((stage: string) => string | undefined)
 	/** The release that shipped; defaults to CI's commit (`GITHUB_SHA`). */
 	readonly release?: string
 	/** Only these stages are recorded; every stage when omitted. */
@@ -52,12 +59,15 @@ interface Session {
 	readonly stack: string
 	readonly stage: string
 	readonly store: State.StateService
+	/** Wrote a resource it created, updated or replaced: a destroy or `state rm` only deletes. */
+	deployed: boolean
 	local: boolean
 	destroyed: boolean
 }
 
-const SETTLED = new Set(["created", "updated"])
-const RECORD_TIMEOUT = "15 seconds"
+const DEPLOYING = new Set(["creating", "created", "updating", "updated", "replacing", "replaced"])
+const READ_TIMEOUT = "30 seconds"
+const POST_TIMEOUT = "15 seconds"
 
 /** The Maple API from `MAPLE_API_KEY` / `MAPLE_API_URL`; none when no key is set. */
 const apiFromEnv: Effect.Effect<Option.Option<MapleApiContract>> = Effect.gen(function* () {
@@ -85,36 +95,41 @@ const recordSession = (
 ) =>
 	Effect.gen(function* () {
 		const { stack, stage, store } = session
-		const fqns = yield* store.list({ stack, stage })
-		const rows = yield* Effect.forEach(fqns, (fqn) => store.get({ stack, stage, fqn }), {
-			concurrency: 8,
-		})
-		const state = Rec.fromEntries(
-			Arr.flatMap(Arr.zip(fqns, rows), ([fqn, row]) =>
-				row === undefined ? [] : [[fqn, row] as const],
-			),
-		)
+		const state = yield* Effect.gen(function* () {
+			const fqns = yield* store.list({ stack, stage })
+			const rows = yield* Effect.forEach(fqns, (fqn) => store.get({ stack, stage, fqn }), {
+				concurrency: 8,
+			})
+			return Rec.fromEntries(
+				Arr.flatMap(Arr.zip(fqns, rows), ([fqn, row]) =>
+					row === undefined ? [] : [[fqn, row] as const],
+				),
+			)
+		}).pipe(Effect.timeout(READ_TIMEOUT))
 		const { snapshot } = snapshotFromAlchemyState(state, new Map(Rec.toEntries(options.services ?? {})))
-		const unsettled = Arr.some(snapshot.resources, (r) => !SETTLED.has(r.status))
+		const unsettled = Arr.some(snapshot.resources, (r) => !isSettledStatus(r.status))
+		const environment =
+			typeof options.environment === "function" ? options.environment(stage) : options.environment
 		const outcome: DeploymentOutcome = failed || unsettled ? "failed" : "succeeded"
-		const body = deploymentRecordBody({
+		// No idempotency key: each post is its own deploy and is never retried, and a CI run's key
+		// would merge two deploys of one stage in a job (a drift repair, then the deploy).
+		const { idempotency_key: _runKey, ...body } = deploymentRecordBody({
 			stack,
 			stage,
 			outcome,
 			snapshot: snapshot.resources.length === 0 ? Option.none() : Option.some(snapshot),
 			services: [],
 			release: Option.fromNullishOr(options.release),
-			environment: Option.fromNullishOr(options.environment),
+			environment: Option.fromNullishOr(environment),
 			idempotencyKey: Option.none(),
 			env,
 		})
 		if (body.snapshot === undefined && (body.services ?? []).length === 0) return
-		yield* api.post("/v2/deployments", body)
+		yield* api.post("/v2/deployments", body).pipe(Effect.timeout(POST_TIMEOUT))
 		yield* Effect.logInfo(
 			`Maple: recorded the ${outcome} deploy of ${stack}/${stage} (${snapshot.resources.length} resources)`,
 		)
 	}).pipe(
-		Effect.timeout(RECORD_TIMEOUT),
 		Effect.catchCause((cause) =>
 			Effect.logWarning(
 				`Maple: could not record the deploy of ${session.stack}/${session.stage}; the deploy itself is unaffected`,
@@ -144,7 +159,7 @@ export const recordDeploysWith =
 					Effect.gen(function* () {
 						const toRecord = Arr.filter(
 							Arr.fromIterable(sessions.values()),
-							(s) => !s.local && !s.destroyed && recordable(s.stage),
+							(s) => s.deployed && !s.local && !s.destroyed && recordable(s.stage),
 						)
 						if (toRecord.length === 0) return
 						const client = yield* api
@@ -167,7 +182,14 @@ export const recordDeploysWith =
 						const key = `${stack}\u0000${stage}`
 						const existing = sessions.get(key)
 						if (existing !== undefined) return existing
-						const created: Session = { stack, stage, store, local: false, destroyed: false }
+						const created: Session = {
+							stack,
+							stage,
+							store,
+							deployed: false,
+							local: false,
+							destroyed: false,
+						}
 						sessions.set(key, created)
 						return created
 					}
@@ -177,6 +199,8 @@ export const recordDeploysWith =
 							Effect.tap(store.set(request), () =>
 								Effect.sync(() => {
 									const s = session(request.stack, request.stage)
+									if ("status" in request.value && DEPLOYING.has(request.value.status))
+										s.deployed = true
 									if (
 										"providerMode" in request.value &&
 										request.value.providerMode === "local"
@@ -208,7 +232,7 @@ export const recordDeploysWith =
 
 /**
  * Wraps a stack's state store so each deploy is recorded in Maple, read from `MAPLE_API_KEY`
- * (scope `deployments`) and `MAPLE_API_URL`. Without a key it records nothing.
+ * (scope `deployments:write`) and `MAPLE_API_URL`. Without a key it records nothing.
  */
 export const recordDeploys = <R>(
 	inner: Layer.Layer<State.State, never, R>,

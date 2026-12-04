@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { AlchemyContext } from "alchemy"
 import * as State from "alchemy/State"
 import { Context, Effect, Exit, Layer, Scope } from "effect"
@@ -23,6 +23,10 @@ const worker = (fqn: string, status: string) => ({
 	],
 	props: { secretProp: "never-leaves" },
 	attr: { workerName: `shop-${fqn}`, privateKey: "never-leaves-either" },
+})
+
+afterEach(() => {
+	vi.unstubAllEnvs()
 })
 
 const harness = (opts: { readonly failPost?: boolean } = {}) => {
@@ -120,6 +124,17 @@ describe("recordDeploys", () => {
 					store.deleteStack({ stack: "shop", stage: "prd" }),
 				),
 			)
+			// A destroy that failed part way, and `alchemy state rm`: deletes without a deploy.
+			yield* deploy(
+				layer(),
+				(store) =>
+					Effect.andThen(
+						write(store, "api", "deleting"),
+						store.delete({ stack: "shop", stage: "prd", fqn: "web" }),
+					),
+				Exit.fail("delete failed"),
+			)
+			yield* deploy(layer(), (store) => store.delete({ stack: "shop", stage: "prd", fqn: "api" }))
 			yield* deploy(layer(), (store) =>
 				Effect.asVoid(
 					store.set({
@@ -132,6 +147,28 @@ describe("recordDeploys", () => {
 			)
 			expect(h.posted).toEqual([])
 		}),
+	)
+
+	it.effect(
+		"records two deploys of one stage in one CI run as two records, each with its environment",
+		() =>
+			Effect.gen(function* () {
+				vi.stubEnv("GITHUB_ACTIONS", "true")
+				vi.stubEnv("GITHUB_REPOSITORY", "acme/shop")
+				vi.stubEnv("GITHUB_RUN_ID", "42")
+				vi.stubEnv("GITHUB_RUN_ATTEMPT", "1")
+				vi.stubEnv("GITHUB_SHA", "abc123")
+				const h = harness()
+				const layer = recordDeploysWith(h.api, {
+					environment: (stage) => (stage === "prd" ? "production" : undefined),
+				})(State.inMemoryState())
+				yield* deploy(layer, (store) => write(store, "api", "created"))
+				yield* deploy(layer, (store) => write(store, "api", "updated"))
+				expect(h.posted).toHaveLength(2)
+				expect(h.posted[0]).toMatchObject({ release: "abc123", environment: "production" })
+				expect(h.posted[0]).not.toHaveProperty("idempotency_key")
+				expect(h.posted[1]).not.toHaveProperty("idempotency_key")
+			}),
 	)
 
 	it.effect("records nothing during alchemy dev", () =>
@@ -153,6 +190,22 @@ describe("recordDeploys", () => {
 			)
 			yield* deploy(recordDeploysWith(Effect.succeedNone)(State.inMemoryState()), (store) =>
 				write(store, "api", "created"),
+			)
+			// The state cannot be read back when the run ends.
+			const unreadable = Layer.effect(
+				State.State,
+				Effect.gen(function* () {
+					const open = yield* State.State
+					// @effect-diagnostics-next-line returnEffectInGen:off
+					return Effect.map(open, (store) => ({
+						...store,
+						list: () => Effect.die("store unavailable"),
+					}))
+				}),
+			)
+			yield* deploy(
+				recordDeploysWith(harness().api)(unreadable.pipe(Layer.provide(State.inMemoryState()))),
+				(store) => write(store, "api", "created"),
 			)
 		}),
 	)
