@@ -270,24 +270,19 @@ export const fixtureLifecycle = (
 	),
 })
 
-/** A cohort's size and how its return curve falls, per interval. */
+/** How a cohort's return curve falls, per interval. */
 const CURVE = {
-	day: { size: 26, first: 0.34, decay: 0.35, periods: 14 },
-	week: { size: 148, first: 0.46, decay: 0.28, periods: 12 },
-	month: { size: 610, first: 0.58, decay: 0.22, periods: 12 },
+	day: { first: 0.34, decay: 0.35, periods: 14 },
+	week: { first: 0.46, decay: 0.28, periods: 12 },
+	month: { first: 0.58, decay: 0.22, periods: 12 },
 } as const satisfies Record<RetentionInterval, unknown>
 
 const cohort = (interval: RetentionInterval, startMs: number, scale: FixtureScale): UsersRetentionCohort => {
 	const curve = CURVE[interval]
 	const seed = dayIndex(startMs)
-	const weekday = interval === "day" ? (WEEKDAY_SHARE[new Date(startMs).getUTCDay()] ?? 1) : 1
-	const size = Math.max(
-		1,
-		Math.round(
-			around(curve.size * scale.users * weekday, 0.16, seed) *
-				Math.exp(-0.004 * ((USERS_NOW - startMs) / DAY_MS)),
-		),
-	)
+	// A cohort is the users first seen in its interval: the same people the lifecycle read calls
+	// new there, so the two panels never disagree on how many they were.
+	const size = composition(interval, startMs, scale).newUsers
 	// Newer cohorts hold a little better: the product got stickier over the window.
 	const lift = 1 - Math.min(0.2, ((USERS_NOW - startMs) / DAY_MS) * 0.0018)
 	const retained = Arr.flatMap(Arr.range(1, curve.periods), (period) => {

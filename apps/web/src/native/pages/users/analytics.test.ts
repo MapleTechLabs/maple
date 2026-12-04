@@ -1,6 +1,7 @@
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { UsersActiveDay } from "../../queries/users"
+import { fixtureLifecycle, fixtureRetention } from "./fixture-analytics"
 import {
 	activeStats,
 	changeText,
@@ -219,4 +220,25 @@ describe("retentionGrid", () => {
 	it("has no rows when nobody was first seen in the window", () => {
 		expect(retentionGrid({ interval: "week", cohorts: [] }, now).rows).toEqual([])
 	})
+})
+
+describe("the fixture app", () => {
+	const window = { startTime: "2026-08-04 00:00:00", endTime: "2026-11-04 13:04:00" }
+
+	it.each(["day", "week", "month"] as const)(
+		"counts the same new users per %s in both reads",
+		(interval) => {
+			const newIn = new Map(
+				Arr.map(
+					fixtureLifecycle(window, interval).buckets,
+					(bucket) => [bucket.bucket, bucket.newUsers] as const,
+				),
+			)
+			const cohorts = fixtureRetention(window, interval).cohorts
+			expect(cohorts.length).toBeGreaterThan(0)
+			expect(Arr.map(cohorts, (cohort) => cohort.size)).toEqual(
+				Arr.map(cohorts, (cohort) => newIn.get(cohort.cohort)),
+			)
+		},
+	)
 })
