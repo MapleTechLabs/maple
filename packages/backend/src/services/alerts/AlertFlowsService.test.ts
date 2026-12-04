@@ -327,6 +327,31 @@ describe("AlertFlowsService", () => {
 		}).pipe(Effect.provide(layer())),
 	)
 
+	it.effect("a shadow flow whose rule was deleted cannot be switched live", () =>
+		Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			assert.strictEqual(flow.mode, "shadow")
+			yield* alerts.deleteRule(orgId, adminGrants, rule.id)
+			const promoted = yield* Effect.flip(
+				flows.update(
+					orgId,
+					userId,
+					adminGrants,
+					flow.id,
+					new AlertFlowPatchRequest({ mode: "live" }),
+				),
+			)
+			assert.strictEqual(promoted._tag, "@maple/http/errors/AlertFlowInvalidError")
+		}).pipe(Effect.provide(layer())),
+	)
+
 	it.effect("a flow whose rule was deleted can still be renamed and disabled, not re-enabled", () =>
 		Effect.gen(function* () {
 			const alerts = yield* alertServices

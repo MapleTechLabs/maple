@@ -36,8 +36,8 @@ import { AlertFlowsService } from "./AlertFlowsService"
 import { AlertRuntime } from "./AlertRuntime"
 
 const DAY_MS = 86_400_000
-/** A version first seen this close to the window start was already running before it. */
-const DEPLOY_EDGE_MS = 3_600_000
+/** Releases are read this far before the window, so a version already running then is no deploy. */
+const DEPLOY_HISTORY_MS = DAY_MS
 
 const decodeSeverity = Schema.decodeUnknownOption(AlertSeverity)
 const decodeGroupBy = Schema.decodeUnknownOption(Schema.fromJsonString(AlertGroupBy))
@@ -98,7 +98,11 @@ export class AlertFlowBacktestService extends Context.Service<
 					systemTenant(orgId, ALERTING_SYSTEM_USER_ID),
 					CH.compile(
 						CH.releasesListQuery(anyService ? {} : { serviceNames: named }),
-						{ orgId, startTime: since, endTime: until },
+						{
+							orgId,
+							startTime: DateTime.makeUnsafe(DateTime.toEpochMillis(since) - DEPLOY_HISTORY_MS),
+							endTime: until,
+						},
 						{ rowSchema: CH.releasesListRowSchema },
 					),
 					{ profile: "aggregation", context: "alertFlowBacktestDeploys" },
@@ -107,7 +111,7 @@ export class AlertFlowBacktestService extends Context.Service<
 					Effect.map((rows) => ({
 						deploys: Arr.flatMap(rows, (row): ReadonlyArray<BacktestDeploy> => {
 							const atMs = DateTime.toEpochMillis(row.firstSeen)
-							return atMs - DateTime.toEpochMillis(since) < DEPLOY_EDGE_MS
+							return atMs < DateTime.toEpochMillis(since)
 								? []
 								: [{ serviceName: row.serviceName, atMs }]
 						}),
