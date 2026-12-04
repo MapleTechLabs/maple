@@ -1,11 +1,11 @@
 // SAFETY-FILE: JSON in this test is the OTLP body the SDK under test posted, parsed before its fields are asserted.
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, UiSchema } from "effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { TestHost } from "effect/ui/testing"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Schema, Stream, Array as Arr, String as Str } from "effect"
 import { afterEach, vi } from "vitest"
 import { make } from "./make.js"
 
@@ -42,6 +42,54 @@ const Page = Html.component({
 		LoadedBoard: ($) => $.evolve({ loads: $.model.loads + 1 }),
 	},
 	view: (h) => h.div("page"),
+})
+
+// Emits once and stays open while the page lives, as a theme or a sync engine's subscription does.
+class FollowTheme extends Query.StreamService<FollowTheme>()("FollowTheme", { success: Schema.String }) {
+	static readonly layer = this.toLayer(() => Stream.concat(Stream.make("dark"), Stream.never))
+}
+// Takes `ms`: one entry slower than the quiet period, one faster, of the same query.
+class ListRows extends Query.Service<ListRows>()("ListRows", {
+	args: { ms: Schema.Finite },
+	success: Schema.Array(Schema.String),
+	staleTime: "30 seconds",
+}) {
+	static readonly layer = this.toLayer(
+		Effect.succeed(({ ms }) => Effect.withSpan(Effect.as(Effect.sleep(ms), ["a"]), "http.client GET")),
+	)
+}
+
+const Charts = Html.component({
+	name: "Charts",
+	model: Schema.Struct({}),
+	message: PageMessage,
+	queries: {
+		theme: { query: FollowTheme, args: () => ({}) },
+		fastRows: { query: ListRows, args: () => ({ ms: 20 }) },
+		slowRows: { query: ListRows, args: () => ({ ms: 300 }) },
+	},
+}).make({
+	init: () => ({}),
+	update: { ClickedLoad: ($) => $.model, LoadedBoard: ($) => $.model },
+	view: (h) => h.div("charts"),
+})
+
+// Emits once, then closes 500ms later: long after the page load let go of it.
+class ThemeOnce extends Query.StreamService<ThemeOnce>()("ThemeOnce", { success: Schema.String }) {
+	static readonly layer = this.toLayer(() =>
+		Stream.concat(Stream.make("dark"), Stream.drain(Stream.fromEffect(Effect.sleep(500)))),
+	)
+}
+
+const ThemePage = Html.component({
+	name: "ThemePage",
+	model: Schema.Struct({}),
+	message: PageMessage,
+	queries: { theme: { query: ThemeOnce, args: () => ({}) } },
+}).make({
+	init: () => ({}),
+	update: { ClickedLoad: ($) => $.model, LoadedBoard: ($) => $.model },
+	view: (h) => h.div("theme"),
 })
 
 const setup = (slowPhases: false | { readonly View: number } = false) => {
@@ -193,5 +241,50 @@ describe("MapleEffectUi.make navigations", () => {
 			expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
 			yield* Effect.promise(() => maple.dispose())
 		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+	)
+
+	// A stream query's span lasts as long as its stream: it stops holding the page load at its first value.
+	it.live(
+		"a stream query open for the page's life lets go of the page load, the slowest query still holds it",
+		() =>
+			Effect.gen(function* () {
+				const { maple, spans } = setup()
+				yield* TestHost.mount(Charts, {}).pipe(Effect.provide(maple.layer))
+				yield* TestHost.settle
+				// Past the slow query and the quiet period after it, far short of the 30s cap.
+				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 600)))
+				yield* Effect.promise(() => maple.flush())
+
+				const exported = spans()
+				const pageload = byName(exported, "pageload Board")
+				const children = childrenOf(exported, pageload)
+				expect(Arr.map(children, (span) => span.name)).toEqual(["ListRows", "ListRows"])
+				// The quiet timer ended it at the slow entry's end: not the cap at "now", and not the
+				// fast entry's value, which must not let go of the slow fetch of the same query.
+				expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
+				// The stream is still open, so its span has not ended yet.
+				expect(Arr.some(exported, (span) => span.name === "FollowTheme")).toBe(false)
+				yield* Effect.promise(() => maple.dispose())
+			}).pipe(Effect.scoped, Effect.provide([FollowTheme.layer, ListRows.layer, TestHost.layer()])),
+	)
+
+	// Letting go of the navigation must not drop the stream's span: it still exports when the stream closes.
+	it.live("a released stream query span still exports under the page load when its stream closes", () =>
+		Effect.gen(function* () {
+			const { maple, spans } = setup()
+			yield* TestHost.mount(ThemePage, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			// Past the stream's close at 500ms and the quiet period.
+			yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 900)))
+			yield* Effect.promise(() => maple.flush())
+
+			const exported = spans()
+			const pageload = byName(exported, "pageload Board")
+			const theme = byName(exported, "ThemeOnce")
+			expect(theme.parentSpanId).toBe(pageload.spanId)
+			// The page load ended at the quiet timer after the first value; the stream ran on past it.
+			expect(BigInt(theme.endTimeUnixNano)).toBeGreaterThan(BigInt(pageload.endTimeUnixNano))
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide([ThemeOnce.layer, TestHost.layer()])),
 	)
 })

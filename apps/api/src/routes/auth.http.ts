@@ -5,9 +5,12 @@ import {
 	CliDevicePersistenceError,
 	CurrentTenant,
 	MapleApi,
+	PublicProductsResponse,
 	UnauthorizedError,
 } from "@maple/domain/http"
-import { Effect, Option, Redacted, String as Str } from "effect"
+import { publicProductOf } from "@maple/domain/product"
+import { Env } from "@maple/backend/platform/Env"
+import { Array as Arr, Effect, Option, Redacted, String as Str } from "effect"
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
@@ -27,6 +30,9 @@ const bearerToken = (header: string | undefined) => {
 const clientKey = (headers: Readonly<Record<string, string | undefined>>) =>
 	headers["cf-connecting-ip"] ?? Str.trim(Str.split(",")(headers["x-forwarded-for"] ?? "")[0] ?? "") ?? ""
 
+/** The products change only with a deploy; browsers and the edge may keep them five minutes. */
+const PUBLIC_PRODUCTS_CACHE = "public, max-age=300"
+
 const withRetryAfter = (seconds: number) =>
 	HttpEffect.appendPreResponseHandler((_request, response) =>
 		Effect.succeed(HttpServerResponse.setHeader(response, "Retry-After", String(seconds))),
@@ -38,6 +44,10 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 		const cliAuth = yield* CliDeviceAuthService
 		const previewSignIn = yield* PreviewSignInService
 		const loginLimiter = yield* SelfHostedLoginRateLimiter
+		const env = yield* Env
+		const publicProducts = new PublicProductsResponse({
+			products: Arr.map(env.products, publicProductOf),
+		})
 		return handlers
 			.handle("login", ({ payload }) =>
 				Effect.gen(function* () {
@@ -60,6 +70,16 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 			.handle("cliDevicePoll", ({ payload }) => cliAuth.poll(payload.deviceCode))
 			.handle("previewSignInStatus", () => previewSignIn.status)
 			.handle("previewSignIn", ({ payload }) => previewSignIn.signIn(payload.key))
+			.handle("listProducts", () =>
+				Effect.as(
+					HttpEffect.appendPreResponseHandler((_request, response) =>
+						Effect.succeed(
+							HttpServerResponse.setHeader(response, "Cache-Control", PUBLIC_PRODUCTS_CACHE),
+						),
+					),
+					publicProducts,
+				),
+			)
 	}),
 )
 

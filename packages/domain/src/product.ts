@@ -168,3 +168,34 @@ export const organizationCreationMetadata = (
 	const metadata = organizationRegionMetadata(region)
 	return productId === MAPLE_PRODUCT_ID ? metadata : { ...metadata, product: productId }
 }
+
+/** What anyone may read about a product: the sign-in page shows it before there is a session. */
+export const PublicProduct = Schema.Struct({
+	id: ProductId,
+	name: Schema.String,
+	appUrl: Schema.String,
+	/** `emailMarkUrl`: a public image the sign-in page shows beside the name. */
+	markUrl: Schema.optionalKey(Schema.String),
+})
+export type PublicProduct = typeof PublicProduct.Type
+
+/** A product's public fields only; plans and email settings stay server side. */
+export const publicProductOf = (product: ProductConfig): PublicProduct =>
+	product.emailMarkUrl === undefined
+		? { id: product.id, name: product.name, appUrl: product.appUrl }
+		: { id: product.id, name: product.name, appUrl: product.appUrl, markUrl: product.emailMarkUrl }
+
+/**
+ * The product `raw` (an absolute URL, as a `redirect_url`) leads into: its origin must be exactly
+ * a product's app origin, and it must carry no credentials. None for anything else.
+ */
+export const productOfRedirect = <P extends Pick<ProductConfig, "appUrl">>(
+	products: ReadonlyArray<P>,
+	raw: string | undefined | null,
+): Option.Option<P> =>
+	Option.liftThrowable(() => new URL(Str.trim(raw ?? "")))().pipe(
+		Option.filter((url) => url.username === "" && url.password === ""),
+		Option.flatMap((url) =>
+			Arr.findFirst(products, (product) => Option.contains(httpOriginOf(product.appUrl), url.origin)),
+		),
+	)

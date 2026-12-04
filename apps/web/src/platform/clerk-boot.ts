@@ -1,10 +1,22 @@
-import { Duration, Effect, Fiber, Option, Ref, Schema, String as Str } from "effect"
+import {
+	Array as Arr,
+	Duration,
+	Effect,
+	Fiber,
+	Option,
+	Record as Rec,
+	Ref,
+	Schema,
+	String as Str,
+} from "effect"
 import { labEnabled, labPathOf } from "../lab/boot"
 import { clerkAppearance, clerkLocalization } from "./clerk-appearance"
 import { isClerkAuthEnabled } from "./auth-mode"
 import { purgeForeignClerkCookies } from "./clerk-cookie-guard"
 import type { ClerkGlobal } from "./clerk"
 import { clerkJsUrl } from "@maple/domain/clerk-js-url"
+import { allowedRedirectOriginsOf, loadAuthProducts } from "./auth-products"
+import { clerkSatellite, clerkScriptAttributes, satelliteLoadOptions } from "./clerk-satellite"
 
 export class ClerkLoadError extends Schema.TaggedError<ClerkLoadError>()("@maple/web/ClerkLoadError", {
 	message: Schema.String,
@@ -24,11 +36,15 @@ const signUpUrl = Str.trim(import.meta.env.VITE_CLERK_SIGN_UP_URL ?? "") || "/si
 const injectClerkJs = Effect.callback<void, ClerkLoadError>((resume) => {
 	const script = document.createElement("script")
 	// The exact URL index.html preloads (vite.config.ts), so this runs the bytes already fetched.
-	script.src = clerkJsUrl(publishableKey)
+	script.src = clerkJsUrl(
+		publishableKey,
+		Option.getOrUndefined(Option.map(clerkSatellite, (satellite) => satellite.domain)),
+	)
 	script.async = true
 	script.crossOrigin = "anonymous"
-	script.setAttribute("data-clerk-js-script", "true")
-	script.setAttribute("data-clerk-publishable-key", publishableKey)
+	Arr.forEach(Rec.toEntries(clerkScriptAttributes(publishableKey, clerkSatellite)), ([name, value]) =>
+		script.setAttribute(name, value),
+	)
 	script.addEventListener("load", () => resume(Effect.void))
 	script.addEventListener("error", (cause) =>
 		resume(Effect.fail(new ClerkLoadError({ message: "Couldn't load Clerk", cause }))),
@@ -45,6 +61,43 @@ const currentClerk = Effect.suspend(() =>
 	),
 )
 
+/**
+ * `clerk.load`'s options. A satellite signs in on the primary; the primary allows a `redirect_url`
+ * back to a product's app, read only when one is on the page.
+ */
+const clerkLoadOptions: Effect.Effect<ClerkLoadOptions> = Effect.suspend(() =>
+	Option.match(clerkSatellite, {
+		onSome: (satellite) =>
+			Effect.succeed<ClerkLoadOptions>({
+				...satelliteLoadOptions(satellite, location.origin),
+				signUpFallbackRedirectUrl: "/quick-start",
+				appearance: clerkAppearance,
+				localization: clerkLocalization,
+			}),
+		onNone: () =>
+			Effect.map(loadAuthProducts(location.href), (products): ClerkLoadOptions => {
+				const options = {
+					signInUrl,
+					signUpUrl,
+					signUpFallbackRedirectUrl: "/quick-start",
+					afterSignOutUrl: signInUrl,
+					// `<ClerkProvider appearance localization>`: every Clerk surface inherits these.
+					appearance: clerkAppearance,
+					localization: clerkLocalization,
+				}
+				// Clerk's own default list stands unless a product's app may be returned to.
+				return products.length === 0
+					? options
+					: {
+							...options,
+							allowedRedirectOrigins: allowedRedirectOriginsOf(location.origin, products),
+						}
+			}),
+	}),
+)
+
+type ClerkLoadOptions = Readonly<Record<string, unknown>>
+
 const CLERK_LOAD_TIMEOUT = Duration.seconds(20)
 
 const sinceNavigationStart = Effect.sync(() => Math.round(performance.now()))
@@ -56,17 +109,9 @@ const loadClerkJs: Effect.Effect<LoadedClerk, ClerkLoadError> = Effect.gen(funct
 		yield* injectClerkJs
 	}
 	const clerk = yield* currentClerk
+	const options = yield* clerkLoadOptions
 	yield* Effect.tryPromise({
-		try: () =>
-			clerk.load({
-				signInUrl,
-				signUpUrl,
-				signUpFallbackRedirectUrl: "/quick-start",
-				afterSignOutUrl: signInUrl,
-				// `<ClerkProvider appearance localization>`: every Clerk surface inherits these.
-				appearance: clerkAppearance,
-				localization: clerkLocalization,
-			}),
+		try: () => clerk.load(options),
 		catch: (cause) => new ClerkLoadError({ message: "Clerk failed to load", cause }),
 	})
 	return { clerk, readyAtMs: yield* sinceNavigationStart }
