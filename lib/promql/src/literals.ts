@@ -63,7 +63,6 @@ export const parseDurationMs = (text: string): number | undefined => {
 
 /** Prometheus' canonical spelling of a duration, the inverse of `parseDurationMs`. */
 export const formatDuration = (ms: number): string => {
-	if (ms === 0) return "0s"
 	if (ms < 0) return `-${formatDuration(-ms)}`
 	let rest = ms
 	let out = ""
@@ -75,7 +74,7 @@ export const formatDuration = (ms: number): string => {
 			rest -= count * size
 		}
 	}
-	return out
+	return out === "" ? "0s" : out
 }
 
 /** A number literal: decimal, hex, Inf/NaN, or a duration read as seconds. */

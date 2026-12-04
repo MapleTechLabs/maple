@@ -161,6 +161,11 @@ truthiness.
   ban constant-vs-literal pins, existence-only/does-not-throw tests, Tailwind class pins and tests that
   read source files. Import and architecture boundaries are `no-restricted-imports` overrides in
   `.oxlintrc.json`, not tests.
+- **Oracle tests**: `@maple/oracle` (`lib/oracle`, `*.effect-oracle.test.ts`, see its README) holds
+  on-call resolution (`packages/alerting-core`), `OnCallSchedulesService` and the metrics aggregation
+laws (on ClickHouse); `@tanstack/oracles`
+  (`*.oracle.test.ts`) holds alert hysteresis and the PromQL printer. Read `packages/alerting-core/AGENTS.md`
+  before touching `oncall.ts`, `hysteresis.ts`, `tiers.ts` or an oracle file.
 
 ## MCP tools
 
