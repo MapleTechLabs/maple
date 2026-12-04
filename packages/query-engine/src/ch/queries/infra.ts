@@ -271,22 +271,17 @@ const HOST_ABSOLUTE_METRIC_NAMES = [
 ] as const
 
 /**
- * Per host, as window averages: the logical CPU count, `used` memory bytes, and the memory total as
- * used bytes ÷ used share within each scrape (both from one reading), 0 where the host sent none. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
- * in metrics_sum; a Prometheus-shaped shipper's gauges in metrics_gauge), so both are read. Each table
- * is averaged first; a host that wrote one metric to both tables (no known sender does) would read
- * the mean of those two averages, not a sample-weighted one. The list groups every host in the org, not
- * the page's: the metric names decide the rows read, and a host filter would only re-embed the page
- * subquery per branch. One host's page passes `hosts` and reads that host alone.
+ * Per host, as window averages: logical CPUs, `used` memory bytes, and the memory total as average used
+ * bytes ÷ average used share (exact while the total holds still). Both tables are read: senders differ
+ * in datapoint type. One row per host, so memory stays flat however wide the window.
  */
 function hostAbsoluteQuery(hosts?: HostFilter) {
 	const usedState = ($: SumColumns | GaugeColumns) => $.Attributes.get("state").eq("used")
 	const columns = ($: SumColumns | GaugeColumns) => ({
 		hostName: $.ResourceAttributes.get("host.name"),
-		sampleTime: $.TimeUnix,
-		cpuCores: maxIfOrZero($.Value, $.MetricName.eq("system.cpu.logical.count")),
-		memoryUsedBytes: maxIfOrZero($.Value, $.MetricName.eq("system.memory.usage").and(usedState($))),
-		memoryUsedShare: maxIfOrZero($.Value, $.MetricName.eq("system.memory.utilization").and(usedState($))),
+		cpuCores: avgIfOrZero($.Value, $.MetricName.eq("system.cpu.logical.count")),
+		memoryUsedBytes: avgIfOrZero($.Value, $.MetricName.eq("system.memory.usage").and(usedState($))),
+		memoryUsedShare: avgIfOrZero($.Value, $.MetricName.eq("system.memory.utilization").and(usedState($))),
 	})
 	const filters = ($: SumColumns | GaugeColumns) => [
 		$.OrgId.eq(orgIdParam),
@@ -296,35 +291,23 @@ function hostAbsoluteQuery(hosts?: HostFilter) {
 		$.MetricName.in_(...HOST_ABSOLUTE_METRIC_NAMES),
 		hosts?.($.ResourceAttributes.get("host.name")),
 	]
-	// One row per host and scrape, across both tables: the bytes and the share a sender wrote to
-	// different tables still meet in one reading.
-	const fromSum = from(Datasources.metricsSum)
-		.select(columns)
-		.where(filters)
-		.groupBy("hostName", "sampleTime")
-	const fromGauge = from(Datasources.metricsGauge)
-		.select(columns)
-		.where(filters)
-		.groupBy("hostName", "sampleTime")
-	const scrapes = fromUnion(unionAll(fromSum, fromGauge), "host_scrapes")
-		.select(($) => ({
-			hostName: $.hostName,
-			sampleTime: $.sampleTime,
-			cpuCores: CH.max_($.cpuCores),
-			memoryUsedBytes: CH.max_($.memoryUsedBytes),
-			memoryUsedShare: CH.max_($.memoryUsedShare),
-		}))
-		.groupBy("hostName", "sampleTime")
-	return fromQuery(scrapes, "host_absolute")
-		.select(($) => ({
-			hostName: $.hostName,
-			cpuCores: avgIfOrZero($.cpuCores, $.cpuCores.gt(0)),
-			memoryUsedBytes: avgIfOrZero($.memoryUsedBytes, $.memoryUsedBytes.gt(0)),
-			memoryTotalBytes: avgIfOrZero(
-				finiteOrZero($.memoryUsedBytes.div($.memoryUsedShare)),
-				$.memoryUsedBytes.gt(0).and($.memoryUsedShare.gt(0)),
-			),
-		}))
+	const fromSum = from(Datasources.metricsSum).select(columns).where(filters).groupBy("hostName")
+	const fromGauge = from(Datasources.metricsGauge).select(columns).where(filters).groupBy("hostName")
+	return fromUnion(unionAll(fromSum, fromGauge), "host_absolute")
+		.select(($) => {
+			const usedBytes = CH.max_($.memoryUsedBytes)
+			const usedShare = CH.max_($.memoryUsedShare)
+			return {
+				hostName: $.hostName,
+				cpuCores: CH.max_($.cpuCores),
+				memoryUsedBytes: usedBytes,
+				memoryTotalBytes: CH.if_(
+					usedBytes.gt(0).and(usedShare.gt(0)),
+					finiteOrZero(usedBytes.div(usedShare)),
+					CH.lit(0),
+				),
+			}
+		})
 		.groupBy("hostName")
 }
 
@@ -348,7 +331,7 @@ export interface ListHostsOutput {
 	readonly cpuCores: number
 	/** `system.memory.usage` state=used, window average; 0 when the host sent none. */
 	readonly memoryUsedBytes: number
-	/** Used bytes ÷ used share within each scrape, window average; 0 when no scrape carried both. */
+	/** Average used bytes ÷ average used share; 0 when the host sent only one of them. */
 	readonly memoryTotalBytes: number
 	/** The `diskPct` mount's used bytes and used + free; 0 when the host sent no filesystem bytes. */
 	readonly diskUsedBytes: number
@@ -877,10 +860,7 @@ export interface ListPodsOutput {
 	readonly saturation: number
 	/** `k8s.pod.memory.usage` peak, the bytes `memoryLimitPctPeak` measures; 0 when not sent. */
 	readonly memoryBytesPeak: number
-	/**
-	 * The limits, as usage ÷ its limit share (the kubelet sends the share, not the limit); 0 when no
-	 * limit is set or it changed within the window. Live they equal the summed `k8s.container.*_limit`.
-	 */
+	/** The limits, as usage ÷ limit share (`steadyDivisor`); 0 when unset or changed within the window. */
 	readonly memoryLimitBytes: number
 	readonly cpuLimitCores: number
 }
@@ -893,83 +873,50 @@ const POD_LIST_METRIC_NAMES = [...POD_METRIC_NAMES, POD_MEMORY_USAGE_METRIC]
 
 type GaugeAccessor = ColumnAccessor<typeof Datasources.metricsGauge.columns>
 
-/** One scrape's usage beside the shares the kubelet computed from it, per pod and sample time. */
-const podSampleColumns = ($: GaugeAccessor) => {
-	const value = (metric: string) => maxIfOrZero($.Value, $.MetricName.eq(metric))
-	return {
-		cpuUsage: value("k8s.pod.cpu.usage"),
-		memoryUsage: value(POD_MEMORY_USAGE_METRIC),
-		cpuLimitShare: value("k8s.pod.cpu_limit_utilization"),
-		memoryLimitShare: value("k8s.pod.memory_limit_utilization"),
-		cpuRequestShare: value("k8s.pod.cpu_request_utilization"),
-		memoryRequestShare: value("k8s.pod.memory_request_utilization"),
-	}
-}
-
-type PodSample = { readonly [K in keyof ReturnType<typeof podSampleColumns>]: CH.Expr<number> }
-
 /**
- * The limit or request a share divides by, as usage ÷ share within each sample (the kubelet sends the
- * share, not the limit), given only when every sample agrees and every sample with usage carries the
- * share: then usage over it is exactly the share beside it, peak or average. A limit resized within the
- * window, pods on different limits rolled into one row, or usage seen without its share (a pod with no
- * limit beside one with, a share that stopped reporting) give 0, no figure, rather than a limit no
- * sample had.
+ * The limit or request a share divides by. The kubelet sends only the share (usage ÷ limit), so under one
+ * limit usage ÷ share agrees at the highest sample, the lowest and the total. Given only when all three
+ * agree and every usage sample has its share; else 0, no figure. One row per key, however wide the window.
  */
-const steadyDivisor = (usage: CH.Expr<number>, share: CH.Expr<number>) => {
-	const paired = usage.gt(0).and(share.gt(0))
-	const highest = CH.ifNotFinite(CH.maxIf(usage.div(share), paired), 0)
-	const lowest = CH.ifNotFinite(CH.minIf(usage.div(share), paired), 0)
-	const unpaired = CH.countIf(usage.gt(0).and(share.lte(0)))
+const steadyDivisor = ($: GaugeAccessor, usageMetric: string, shareMetric: string) => {
+	const usage = $.MetricName.eq(usageMetric).and($.Value.gt(0))
+	const share = $.MetricName.eq(shareMetric).and($.Value.gt(0))
+	const ratio = (u: CH.Expr<number>, s: CH.Expr<number>) => CH.ifNotFinite(u.div(s), 0)
+	const atHighest = ratio(maxIfOrZero($.Value, usage), maxIfOrZero($.Value, share))
+	const atLowest = ratio(CH.minIf($.Value, usage), CH.minIf($.Value, share))
+	const overall = ratio(CH.sumIf($.Value, usage), CH.sumIf($.Value, share))
+	const highest = CH.greatest_(atHighest, atLowest, overall)
+	const lowest = CH.least_(atHighest, atLowest, overall)
 	// The kubelet divides one float by another: the same limit reads back within an ulp or two.
 	return CH.if_(
-		highest
+		lowest
 			.gt(0)
 			.and(highest.lte(lowest.mul(1 + 1e-9)))
-			.and(unpaired.eq(0)),
+			.and(CH.countIf(usage).eq(CH.countIf(share))),
 		highest,
 		CH.lit(0),
 	)
 }
 
-/** Each share's divisor over `podSampleColumns` rows: cores for CPU, bytes for memory. */
-const podDivisorColumns = ($: PodSample) => ({
-	cpuLimitCores: steadyDivisor($.cpuUsage, $.cpuLimitShare),
-	memoryLimitBytes: steadyDivisor($.memoryUsage, $.memoryLimitShare),
-	cpuRequestCores: steadyDivisor($.cpuUsage, $.cpuRequestShare),
-	memoryRequestBytes: steadyDivisor($.memoryUsage, $.memoryRequestShare),
-})
-
-/**
- * `podDivisorColumns` per `key` (a pod's name, a workload's), over the rows `conditions` selects: each
- * pod's samples are paired first, then every pod under one key must agree on the divisor.
- */
+/** Each share's divisor per `key` (a pod's name, a workload's): cores for CPU, bytes for memory. */
 const podDivisorsQuery = (
 	key: (columns: GaugeAccessor) => CH.Expr<string>,
 	conditions: (columns: GaugeAccessor) => Array<CH.Condition | undefined>,
-) => {
-	const samples = from(Datasources.metricsGauge)
+) =>
+	from(Datasources.metricsGauge)
 		.select(($) => ({
 			key: key($),
-			// One pod's scrape: its UID, else namespace/name (a name can repeat across namespaces and clusters).
-			samplePod: CH.if_(
-				$.ResourceAttributes.get("k8s.pod.uid").neq(""),
-				$.ResourceAttributes.get("k8s.pod.uid"),
-				CH.concat(
-					$.ResourceAttributes.get("k8s.namespace.name"),
-					"/",
-					$.ResourceAttributes.get("k8s.pod.name"),
-				),
+			cpuLimitCores: steadyDivisor($, "k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization"),
+			memoryLimitBytes: steadyDivisor($, POD_MEMORY_USAGE_METRIC, "k8s.pod.memory_limit_utilization"),
+			cpuRequestCores: steadyDivisor($, "k8s.pod.cpu.usage", "k8s.pod.cpu_request_utilization"),
+			memoryRequestBytes: steadyDivisor(
+				$,
+				POD_MEMORY_USAGE_METRIC,
+				"k8s.pod.memory_request_utilization",
 			),
-			sampleTime: $.TimeUnix,
-			...podSampleColumns($),
 		}))
 		.where(conditions)
-		.groupBy("key", "samplePod", "sampleTime")
-	return fromQuery(samples, "pod_samples")
-		.select(($) => ({ key: $.key, ...podDivisorColumns($) }))
 		.groupBy("key")
-}
 
 const podNameKey = ($: GaugeAccessor) => $.ResourceAttributes.get("k8s.pod.name")
 
@@ -1118,9 +1065,7 @@ export function listPodsQuery(opts: ListPodsOpts = {}) {
 
 	// Always wrapped, scope or not: sorting and scoping both operate on aggregates,
 	// and one code path is worth more than saving a subquery ClickHouse flattens
-	// anyway.
-	// ponytail: the limits pair usage and share per sample, a second pass over the same rows;
-	// fold it into one per-sample pass if this query's cost matters.
+	// anyway. The limits pair usage and share per sample: a second pass over the same rows.
 	return fromQuery(grouped, "pods")
 		.leftJoinQuery(
 			podDivisorsQuery(podNameKey, ($) => [

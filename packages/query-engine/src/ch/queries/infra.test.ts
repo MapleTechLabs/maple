@@ -74,10 +74,9 @@ describe("listHostsQuery", () => {
 		).toHaveLength(3)
 	})
 
-	// The receiver emits cores and memory bytes as sums; a Prometheus-shaped shipper as gauges, and it
-	// sends no memory total: `used` is a share of one, so the total is used bytes ÷ the used share,
-	// both from one scrape (window averages of each could pair a scrape's bytes with another's share).
-	it("reads cores and used memory bytes from both metric tables and derives the total within each scrape", () => {
+	// The receiver emits cores and memory bytes as sums, a Prometheus-shaped shipper as gauges, and
+	// neither sends a memory total: it is average used bytes ÷ average used share, one row per host.
+	it("reads cores and used memory bytes from both metric tables, aggregated per host", () => {
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
 		for (const table of ["metrics_sum", "metrics_gauge"]) {
 			expect(sql).toContain(
@@ -85,12 +84,10 @@ describe("listHostsQuery", () => {
 			)
 		}
 		expect(sql).toContain(
-			"maxIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.utilization' AND metrics_sum.Attributes['state'] = 'used'))",
+			"avgIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.utilization' AND metrics_sum.Attributes['state'] = 'used'))",
 		)
-		expect(sql).toContain("GROUP BY hostName, sampleTime")
-		expect(sql).toContain(
-			"host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, 0), 0), (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0))",
-		)
+		expect(sql).not.toContain("GROUP BY hostName, sampleTime")
+		expect(sql).toContain("max(host_absolute.memoryUsedBytes) / max(host_absolute.memoryUsedShare)")
 		expect(sql).toContain("ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes")
 	})
 
@@ -224,23 +221,27 @@ describe("listPodsQuery", () => {
 	// The kubelet sends the limit share, not the limit: the limit is usage ÷ share within one sample
 	// (one pod by UID, one scrape), given only when every sample agrees and none has usage without the
 	// share, so no row pairs two samples' values.
-	it("derives each limit from usage ÷ share within a sample, only while every sample agrees", () => {
+	// The kubelet sends the share, not the limit: under one limit usage ÷ share agrees at the highest
+	// sample, the lowest and the total, and every usage sample has its share. One row per pod.
+	it("derives each limit from usage ÷ share, only while the highest, lowest and total agree", () => {
 		const { sql } = compileUnsafe(listPodsQuery({}), baseParams)
-		expect(sql).toContain("GROUP BY key, samplePod, sampleTime")
+		expect(sql).not.toContain("sampleTime")
 		for (const [usage, share, alias] of [
-			["memoryUsage", "memoryLimitShare", "memoryLimitBytes"],
-			["cpuUsage", "cpuLimitShare", "cpuLimitCores"],
+			["k8s.pod.memory.usage", "k8s.pod.memory_limit_utilization", "memoryLimitBytes"],
+			["k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization", "cpuLimitCores"],
 		] as const) {
-			const ratio = `pod_samples.${usage} / pod_samples.${share}, (pod_samples.${usage} > 0 AND pod_samples.${share} > 0)`
+			const u = `(metrics_gauge.MetricName = '${usage}' AND metrics_gauge.Value > 0)`
+			const s = `(metrics_gauge.MetricName = '${share}' AND metrics_gauge.Value > 0)`
 			expect(sql).toContain(
-				`if(((ifNotFinite(maxIf(${ratio}), 0) > 0 AND ifNotFinite(maxIf(${ratio}), 0) <= ifNotFinite(minIf(${ratio}), 0) * 1.000000001) AND countIf((pod_samples.${usage} > 0 AND pod_samples.${share} <= 0)) = 0), ifNotFinite(maxIf(${ratio}), 0), 0) AS ${alias}`,
+				`ifNotFinite(sumIf(metrics_gauge.Value, ${u}) / sumIf(metrics_gauge.Value, ${s}), 0)`,
 			)
+			expect(sql).toContain(
+				`ifNotFinite(minIf(metrics_gauge.Value, ${u}) / minIf(metrics_gauge.Value, ${s}), 0)`,
+			)
+			expect(sql).toContain(`countIf(${u}) = countIf(${s})`)
 			expect(sql).toContain(`ifNull(ifNotFinite(limits.${alias}, 0), 0) AS ${alias}`)
 		}
 		expect(sql).toContain("ON pods.podName = limits.key")
-		expect(sql).toContain(
-			"if(metrics_gauge.ResourceAttributes['k8s.pod.uid'] != '', metrics_gauge.ResourceAttributes['k8s.pod.uid'], concat(metrics_gauge.ResourceAttributes['k8s.namespace.name'], '/', metrics_gauge.ResourceAttributes['k8s.pod.name'])) AS samplePod",
-		)
 		expect(sql).toContain(
 			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')",
 		)
