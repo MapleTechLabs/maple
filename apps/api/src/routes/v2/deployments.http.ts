@@ -7,12 +7,14 @@ import {
 	type V2Deployment,
 	type V2DeploymentDetail,
 } from "@maple/domain/http/v2"
-import type { DeploymentRow } from "@maple/db/tables"
 import { Array as Arr, Effect, Option } from "effect"
 import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
+import {
+	type DeploymentSummary,
+	DeploymentsService,
+} from "@maple/backend/services/deployments/DeploymentsService"
 
-const toV2Deployment = (row: DeploymentRow): V2Deployment => ({
+const toV2Deployment = (row: DeploymentSummary): V2Deployment => ({
 	object: "deployment",
 	id: row.id,
 	stack: row.stack,
@@ -36,7 +38,9 @@ export const HttpV2DeploymentsLive = HttpApiBuilder.group(MapleApiV2, "deploymen
 			.handle("record", ({ payload }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const row = yield* deployments.record(tenant.orgId, payload)
+					const { row, created } = yield* deployments.record(tenant.orgId, payload)
+					// A retry that returned the first record is not a second deploy.
+					if (!created) return toV2Deployment(row)
 					yield* recordHttpAudit("deployment.recorded", {
 						resourceId: row.id,
 						metadata: {

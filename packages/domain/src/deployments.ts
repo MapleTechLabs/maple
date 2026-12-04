@@ -177,7 +177,7 @@ const declaredService = (bindings: ReadonlyArray<Obj>): Option.Option<string> =>
 
 export interface AlchemySnapshotResult {
 	readonly snapshot: DeploymentSnapshot
-	/** Records that were not resources (stage outputs, actions) or had no type. */
+	/** Records that were not resources (stage outputs, actions), had no type, or a name over 256 characters. */
 	readonly skipped: number
 }
 
@@ -187,6 +187,9 @@ export interface AlchemySnapshotResult {
  * moving): an unexpected record is skipped, and a caller that gets no resources back should fall
  * back to recording the release alone rather than an empty graph.
  */
+// A name the record schema would refuse skips that one row instead of the whole record.
+const fitsLabel = (s: string) => s.length >= 1 && s.length <= 256
+
 export const snapshotFromAlchemyState = (
 	state: unknown,
 	serviceOverrides: ReadonlyMap<string, string> = new Map(),
@@ -194,7 +197,12 @@ export const snapshotFromAlchemyState = (
 	const records = isRecord(state) ? Rec.values(state) : []
 	const resourceRecords = Arr.filter(
 		records,
-		(r): r is Obj => isRecord(r) && typeof r.resourceType === "string" && typeof r.fqn === "string",
+		(r): r is Obj =>
+			isRecord(r) &&
+			typeof r.resourceType === "string" &&
+			typeof r.fqn === "string" &&
+			fitsLabel(r.resourceType) &&
+			fitsLabel(r.fqn),
 	)
 	const resources: ReadonlyArray<DeploymentResource> = Arr.map(resourceRecords, (r) => {
 		const fqn = String(r.fqn)
@@ -313,6 +321,9 @@ export const snapshotFromAlchemyState = (
 
 const edgeKey = (e: DeploymentEdge) => `${e.from}|${e.kind}|${e.to}|${e.via ?? ""}`
 const SETTLED: ReadonlySet<string> = new Set(["created", "updated", "unknown"])
+
+/** Whether a resource status is a finished one (a row without a status counts as finished). */
+export const isSettledStatus = (status: string): boolean => SETTLED.has(status)
 
 /** What `next` changed against `previous`; a first deploy has everything added. */
 export const diffSnapshots = (

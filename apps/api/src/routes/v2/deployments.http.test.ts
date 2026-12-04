@@ -35,6 +35,7 @@ const testConfig = ConfigProvider.layer(
 )
 
 const ORG = Schema.decodeSync(OrgId)("org_deployments_e2e")
+const OTHER_ORG = Schema.decodeSync(OrgId)("org_deployments_other")
 const USER = Schema.decodeSync(UserId)("user_deployments_e2e")
 
 const makeHarness = () => {
@@ -62,11 +63,13 @@ const makeHarness = () => {
 	)
 	const runtime = ManagedRuntime.make(servicesLive)
 
-	const createKey = (options: { scopes?: ReadonlyArray<string>; roles?: ReadonlyArray<string> } = {}) =>
+	const createKey = (
+		options: { scopes?: ReadonlyArray<string>; roles?: ReadonlyArray<string>; org?: OrgId } = {},
+	) =>
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const keys = yield* ApiKeysService
-				return yield* keys.create(ORG, USER, {
+				return yield* keys.create(options.org ?? ORG, USER, {
 					name: "deployments-test",
 					...(options.scopes === undefined ? undefined : { scopes: options.scopes }),
 					...(options.roles === undefined
@@ -225,6 +228,25 @@ describe("v2 deployments over HTTP", () => {
 
 		const listed = await harness.request("GET", "/v2/deployments", key.secret)
 		expect(listed.body.data.map((d: { release: string }) => d.release)).toEqual(["aaa", "bbb", "aaa"])
+		await harness.dispose()
+	})
+
+	it("keeps each org's records and idempotency keys to itself", async () => {
+		const harness = makeHarness()
+		const mine = await harness.createKey({ scopes: ["deployments:write"] })
+		const theirs = await harness.createKey({ scopes: ["deployments:write"], org: OTHER_ORG })
+		const body = (release: string) =>
+			json({ stack: "api", stage: "prd", services: ["api"], release, idempotency_key: "run-1" })
+
+		const a = await harness.request("POST", "/v2/deployments", mine.secret, body("aaa"))
+		const b = await harness.request("POST", "/v2/deployments", theirs.secret, body("bbb"))
+		expect(b.status).toBe(200)
+		expect(b.body.id).not.toBe(a.body.id)
+		expect(b.body.release).toBe("bbb")
+
+		expect((await harness.request("GET", `/v2/deployments/${a.body.id}`, theirs.secret)).status).toBe(404)
+		const listed = await harness.request("GET", "/v2/deployments", theirs.secret)
+		expect(listed.body.data.map((d: { id: string }) => d.id)).toEqual([b.body.id])
 		await harness.dispose()
 	})
 

@@ -9,7 +9,7 @@ import { Effect, Layer } from "effect"
 import { deploymentDetail, deploymentsList } from "../../../lab/deployments-fixture"
 import { appRequestsLayer } from "../../app-requests"
 import { ListDeployments, ReadDeployment } from "../../queries/deployments"
-import { type FixtureGrants, grantsLayer, silentAppRequests } from "../security/fixtures"
+import { type FixtureGrants, grantsLayer } from "../security/fixtures"
 import { DeploymentsPageNoDeps } from "./DeploymentsPage"
 import { RetryDeployments } from "./messages"
 
@@ -35,9 +35,6 @@ const fixtureData = ({ grants, list }: DeploymentsFixture) =>
 		}),
 		RetryDeployments.toLayer(() => Effect.void),
 	)
-
-export const deploymentsFixtureLayer = (fixture: DeploymentsFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
 
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const deploymentsIslandFixturePage = (fixture: DeploymentsFixture) =>

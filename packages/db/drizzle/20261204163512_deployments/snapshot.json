@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "f729cbfcb8d3383f01b38fc7fb5a43c5e878a721cad398678a9fc5d04467d1e8",
+	"id": "63640c0e82a401583d58f73b60c75b4db5cb638e677d7a28cfc7611a051fc5ca",
 	"prevIds": [
-		"7cee5867a2f5f99abdefa5c0a51bf0e8adee522265816d563b7a489deee4bf56"
+		"77624c1676b80736fcd155439ea99d48a47aba726375daec1a6364ee22648ec2"
 	],
 	"entities": [
 		{
@@ -93,6 +93,48 @@
 			"name": "alert_escalation_runs",
 			"primaryKey": {
 				"name": "alert_escalation_runs_pkey",
+				"columns": [
+					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "alert_flow_run_steps",
+			"primaryKey": {
+				"name": "alert_flow_run_steps_run_id_node_id_pk",
+				"columns": [
+					"run_id",
+					"node_id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "alert_flow_runs",
+			"primaryKey": {
+				"name": "alert_flow_runs_pkey",
+				"columns": [
+					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "alert_flow_versions",
+			"primaryKey": {
+				"name": "alert_flow_versions_flow_id_version_pk",
+				"columns": [
+					"flow_id",
+					"version"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "alert_flows",
+			"primaryKey": {
+				"name": "alert_flows_pkey",
 				"columns": [
 					"id"
 				]
@@ -2711,6 +2753,496 @@
 		},
 		{
 			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "run_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "node_id",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "port",
+			"position": 3,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "outcome",
+			"position": 4,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "detail",
+			"position": 5,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "output_json",
+			"position": 6,
+			"type": "jsonb",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "started_at",
+			"position": 7,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_run_steps",
+			"name": "ended_at",
+			"position": 8,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "org_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "flow_id",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "version",
+			"position": 3,
+			"type": "integer",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "mode",
+			"position": 4,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "group_key",
+			"position": 5,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "trigger_rule_id",
+			"position": 6,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "trigger_node_id",
+			"position": 7,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "status",
+			"position": 8,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "tokens_json",
+			"position": 9,
+			"type": "jsonb",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "context_json",
+			"position": 10,
+			"type": "jsonb",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "incident_id",
+			"position": 11,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "investigation_id",
+			"position": 12,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "next_wake_at",
+			"position": 13,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "claimed_at",
+			"position": 14,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "attempt",
+			"position": 15,
+			"type": "integer",
+			"notNull": true,
+			"default": "0",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "failures",
+			"position": 16,
+			"type": "integer",
+			"notNull": true,
+			"default": "0",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "acted",
+			"position": 17,
+			"type": "boolean",
+			"notNull": true,
+			"default": "false",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "started_at",
+			"position": 18,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "ended_at",
+			"position": 19,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "updated_at",
+			"position": 20,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_versions",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_versions",
+			"name": "flow_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_versions",
+			"name": "version",
+			"position": 2,
+			"type": "integer",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_versions",
+			"name": "graph_json",
+			"position": 3,
+			"type": "jsonb",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_versions",
+			"name": "created_at",
+			"position": 4,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_versions",
+			"name": "created_by",
+			"position": 5,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "org_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "name",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "description",
+			"position": 3,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "enabled",
+			"position": 4,
+			"type": "boolean",
+			"notNull": true,
+			"default": "true",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "mode",
+			"position": 5,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "version",
+			"position": 6,
+			"type": "integer",
+			"notNull": true,
+			"default": "1",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "graph_json",
+			"position": 7,
+			"type": "jsonb",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "rule_ids_json",
+			"position": 8,
+			"type": "jsonb",
+			"notNull": true,
+			"default": "'[]'",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "created_at",
+			"position": 9,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "updated_at",
+			"position": 10,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "created_by",
+			"position": 11,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flows",
+			"name": "updated_by",
+			"position": 12,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "alert_incident_events",
 			"name": "id",
 			"position": 0,
@@ -3162,8 +3694,28 @@
 		{
 			"kind": "column",
 			"table": "alert_incidents",
-			"name": "created_at",
+			"name": "flow_id",
 			"position": 36,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_incidents",
+			"name": "flow_run_id",
+			"position": 37,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_incidents",
+			"name": "created_at",
+			"position": 38,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -3173,7 +3725,7 @@
 			"kind": "column",
 			"table": "alert_incidents",
 			"name": "updated_at",
-			"position": 37,
+			"position": 39,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -3762,8 +4314,28 @@
 		{
 			"kind": "column",
 			"table": "alert_rule_states",
-			"name": "updated_at",
+			"name": "signal_since",
 			"position": 12,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_rule_states",
+			"name": "signal_severity",
+			"position": 13,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_rule_states",
+			"name": "updated_at",
+			"position": 14,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -23730,11 +24302,12 @@
 		{
 			"kind": "index",
 			"table": "alert_escalation_runs",
-			"name": "alert_escalation_runs_live_incident_idx",
+			"name": "alert_escalation_runs_live_incident_chain_idx",
 			"unique": true,
 			"method": "btree",
 			"columns": [
-				"\"incident_id\""
+				"\"incident_id\"",
+				"\"chain_id\""
 			],
 			"where": "\"status\" IN ('active', 'acknowledged')"
 		},
@@ -23747,6 +24320,86 @@
 			"columns": [
 				"\"org_id\"",
 				"\"incident_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_run_steps",
+			"name": "alert_flow_run_steps_org_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_runs",
+			"name": "alert_flow_runs_active_group_idx",
+			"unique": true,
+			"method": "btree",
+			"columns": [
+				"\"flow_id\"",
+				"\"group_key\""
+			],
+			"where": "\"status\" IN ('running', 'incident_open')"
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_runs",
+			"name": "alert_flow_runs_due_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"next_wake_at\""
+			],
+			"where": "\"status\" in ('running', 'incident_open')"
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_runs",
+			"name": "alert_flow_runs_incident_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"incident_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_runs",
+			"name": "alert_flow_runs_org_flow_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\"",
+				"\"flow_id\"",
+				"\"started_at\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_versions",
+			"name": "alert_flow_versions_org_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flows",
+			"name": "alert_flows_org_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\""
 			],
 			"where": null
 		},
@@ -23766,6 +24419,17 @@
 		{
 			"kind": "index",
 			"table": "alert_incidents",
+			"name": "alert_incidents_flow_run_idx",
+			"unique": true,
+			"method": "btree",
+			"columns": [
+				"\"flow_run_id\""
+			],
+			"where": "\"flow_run_id\" IS NOT NULL"
+		},
+		{
+			"kind": "index",
+			"table": "alert_incidents",
 			"name": "alert_incidents_incident_key_idx",
 			"unique": true,
 			"method": "btree",
@@ -23777,15 +24441,14 @@
 		{
 			"kind": "index",
 			"table": "alert_incidents",
-			"name": "alert_incidents_open_group_idx",
-			"unique": true,
+			"name": "alert_incidents_org_flow_idx",
+			"unique": false,
 			"method": "btree",
 			"columns": [
 				"\"org_id\"",
-				"\"rule_id\"",
-				"\"group_key\""
+				"\"flow_id\""
 			],
-			"where": "\"status\" = 'open'"
+			"where": "\"flow_id\" IS NOT NULL"
 		},
 		{
 			"kind": "index",
@@ -23845,6 +24508,19 @@
 				"\"rule_id\""
 			],
 			"where": "\"quiet_since\" IS NOT NULL"
+		},
+		{
+			"kind": "index",
+			"table": "alert_incidents",
+			"name": "alert_incidents_rule_open_group_idx",
+			"unique": true,
+			"method": "btree",
+			"columns": [
+				"\"org_id\"",
+				"\"rule_id\"",
+				"\"group_key\""
+			],
+			"where": "\"status\" = 'open' and \"flow_id\" is null"
 		},
 		{
 			"kind": "index",
