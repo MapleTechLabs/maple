@@ -1,0 +1,147 @@
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The alert flow editor's component: props, Model, reads, and the editor state built from them. */
+import type { AlertFlowId } from "@maple/domain/http"
+import type { V2AlertFlowRun } from "@maple/domain/http/v2"
+import * as Policy from "@maple/domain/policy"
+import { Html } from "@effect/ui/html"
+import { Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { AlertFlowNewSearch } from "../../../../../route/search"
+import { flowIdFromUrl, flowsHref } from "../../../../model/alerts/flows/data"
+import type { EditorState } from "../../../../model/alerts/flows/editor-derive"
+import type { BreadcrumbEntry } from "../../../../breadcrumb"
+import { nativePageProps } from "../../../../context"
+import { AlertDestinationRows } from "../../../../queries/alerts"
+import { ListAlertFlowRuns, ListStatusPageTargets, RetrieveAlertFlow } from "../../../../queries/alert-flows"
+import { AlertRuleRows } from "../../../../queries/overview"
+import { ListEscalationChains } from "../../../../queries/rule-editor"
+import { ReadSessionGrants } from "../../../../queries/session-grants"
+import { FlowEditorMessage as Msg } from "./messages"
+import { type FailedList, FlowEditorModel } from "./model"
+
+/** `flowId` is the URL's raw id (`null` creates a flow); `search` seeds a new one. */
+export const FlowEditorProps = nativePageProps({
+	flowId: Schema.NullOr(Schema.String),
+	search: AlertFlowNewSearch,
+})
+export type FlowEditorProps = typeof FlowEditorProps.Type
+
+export const FLOW_BREADCRUMBS: ReadonlyArray<BreadcrumbEntry> = [
+	{ label: "Alerts", href: "/alerts" },
+	{ label: "Flows", href: flowsHref() },
+]
+
+/** The flow the route edits; `null` creates one, or names an id that does not decode (`isBadId`). */
+export const editingIdOf = (props: FlowEditorProps): AlertFlowId | null =>
+	props.flowId === null ? null : Option.getOrNull(flowIdFromUrl(props.flowId))
+
+export const isBadIdOf = (props: FlowEditorProps): boolean =>
+	props.flowId !== null && editingIdOf(props) === null
+
+const RULES_LOAD_TIMEOUT_MS = 10_000
+
+export const FlowEditorDef = Html.component({
+	name: "AlertFlowEditorPage",
+	props: FlowEditorProps,
+	model: FlowEditorModel,
+	message: Msg,
+	queries: {
+		existing: {
+			query: RetrieveAlertFlow,
+			args: ({ props }) => {
+				const flowId = editingIdOf(props)
+				return flowId === null ? undefined : { orgId: props.context.orgId, flowId }
+			},
+			// The draft opens from the first read; later reads (after a save) only refresh `saved`.
+			onChange: (result) =>
+				AsyncResult.isSuccess(result) ? Msg.LoadedFlow({ flow: result.value }) : undefined,
+		},
+		lastRun: {
+			query: ListAlertFlowRuns,
+			args: ({ props }) => {
+				const flowId = editingIdOf(props)
+				return flowId === null ? undefined : { orgId: props.context.orgId, flowId, limit: 1 }
+			},
+		},
+		// Signal steps pick from these; a `fromRule` seed waits for them.
+		rules: {
+			query: AlertRuleRows,
+			args: ({ props }) => ({ orgId: props.context.orgId, loadTimeoutMs: RULES_LOAD_TIMEOUT_MS }),
+			onChange: (result) => (AsyncResult.isSuccess(result) ? Msg.AnsweredRules() : undefined),
+		},
+		destinations: { query: AlertDestinationRows, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		chains: { query: ListEscalationChains, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		statusPages: { query: ListStatusPageTargets, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		// Self-hosted mode has no session and holds every permission.
+		grants: {
+			query: ReadSessionGrants,
+			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),
+		},
+	},
+})
+
+export type Queries = Parameters<Parameters<typeof FlowEditorDef.view>[0]>[0]["queries"]
+
+export type Context = Readonly<{ model: FlowEditorModel; props: FlowEditorProps; queries: Queries }>
+
+export const valueOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
+	AsyncResult.isSuccess(result) ? result.value : null
+
+/** The synced rules, `null` until they arrive or when sync is unavailable. */
+export const rulesOf = (rules: Queries["rules"]) => {
+	const live = valueOf(rules)
+	return live !== null && live._tag === "Rows" ? live.rows : null
+}
+
+/** The rules sync gave up (it timed out or the collection failed): a seed waits no longer. */
+export const isRulesUnavailable = (rules: Queries["rules"]): boolean => {
+	const live = valueOf(rules)
+	return live !== null && live._tag !== "Rows"
+}
+
+/** The newest run, `null` before it loads or when the flow has not run. */
+export const lastRunOf = (lastRun: Queries["lastRun"]): V2AlertFlowRun | null => {
+	const runs = valueOf(lastRun)
+	return runs === null ? null : (runs[0] ?? null)
+}
+
+/** The picker lists that failed to load: they read as a failure with a retry, not as empty. */
+export const failedListsOf = (queries: Queries): ReadonlyArray<FailedList> => [
+	...(AsyncResult.isFailure(queries.chains) ? (["chains"] as const) : []),
+	...(AsyncResult.isFailure(queries.statusPages) ? (["statusPages"] as const) : []),
+	...(AsyncResult.isFailure(queries.lastRun) ? (["lastRun"] as const) : []),
+]
+
+/** The session answered; until then nothing says whether the viewer may edit. */
+export const isSessionLoaded = (props: FlowEditorProps, grants: Queries["grants"]) =>
+	!props.context.requiresSession || AsyncResult.isSuccess(grants)
+
+export const grantsOf = (props: FlowEditorProps, grants: Queries["grants"]) =>
+	!props.context.requiresSession ? Policy.allPermissions : (valueOf(grants) ?? [])
+
+export const canManage = (props: FlowEditorProps, grants: Queries["grants"]) =>
+	Policy.can(grantsOf(props, grants), "alerts:manage")
+
+/** The draft is open: an edited flow has been read, and no seed waits for its reads. */
+export const isReadyOf = (model: FlowEditorModel): boolean => model.isOpened && !model.isSeedPending
+
+/** The editor's draft and reads as the pure derivations take them. */
+export const stateOf = ({ model, props, queries }: Context): EditorState => ({
+	editingId: editingIdOf(props),
+	saved: model.saved,
+	name: model.name,
+	mode: model.mode,
+	enabled: model.enabled,
+	graph: model.graph,
+	layout: model.layout,
+	isReady: isReadyOf(model),
+	isSaving: model.isSaving,
+	remote: model.remote,
+	validationSeq: model.validationSeq,
+	selectedId: model.selectedId,
+	lastRun: lastRunOf(queries.lastRun),
+	rules: rulesOf(queries.rules),
+	destinations: valueOf(queries.destinations),
+	chains: valueOf(queries.chains),
+})

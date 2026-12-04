@@ -1,6 +1,8 @@
 import { AlertFlowId } from "@maple/domain/http"
 import { AlertFlowMode } from "@maple/domain/alert-flows"
+import type { V2AlertFlow } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { listFlows } from "./data"
 
 // Which flow routes a rule: a rule read by an enabled flow opens no incident of its own, so the
@@ -22,19 +24,34 @@ export const RoutingFlows = Schema.Union([
 ])
 export type RoutingFlows = typeof RoutingFlows.Type
 
+const flowRefOf = (flow: V2AlertFlow): FlowRef => ({
+	id: flow.id,
+	name: flow.name,
+	enabled: flow.enabled,
+	mode: flow.mode,
+	ruleIds: flow.rule_ids,
+})
+
 export const fetchFlowRefs = listFlows.pipe(
-	Effect.map((flows): RoutingFlows => ({
-		_tag: "Loaded",
-		flows: Arr.map(flows, (flow) => ({
-			id: flow.id,
-			name: flow.name,
-			enabled: flow.enabled,
-			mode: flow.mode,
-			ruleIds: flow.rule_ids,
-		})),
-	})),
+	Effect.map((flows): RoutingFlows => ({ _tag: "Loaded", flows: Arr.map(flows, flowRefOf) })),
 	Effect.orElseSucceed((): RoutingFlows => ({ _tag: "Failed" })),
 )
+
+/**
+ * The flows read (`ListAlertFlows`) as `RoutingFlows`: outside the `alertFlows` rollout no flow
+ * routes a rule; `null` before the first answer and while a failed read is asked again.
+ */
+export const routingFlowsOfRead = (
+	hasAlertFlows: boolean,
+	read: AsyncResult.AsyncResult<ReadonlyArray<V2AlertFlow>, unknown>,
+): RoutingFlows | null =>
+	!hasAlertFlows
+		? { _tag: "Loaded", flows: [] }
+		: AsyncResult.isSuccess(read)
+			? { _tag: "Loaded", flows: Arr.map(read.value, flowRefOf) }
+			: AsyncResult.isFailure(read) && !read.waiting
+				? { _tag: "Failed" }
+				: null
 
 /** The org's flows could not be read: whether one routes a rule is unknown. */
 export const isRoutingUnknown = (routing: RoutingFlows | null): boolean =>

@@ -25,6 +25,8 @@ import {
 	SourceDashboard,
 } from "../../../queries/rule-editor"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListAlertFlows } from "../../../queries/alert-flows"
+import { type RoutingFlows, routingFlowsOfRead } from "../../../model/alerts/flows/routed-by"
 import { RuleEditorMessage as Msg } from "./messages"
 import { RuleEditorModel } from "./model"
 import { type EditorInputs, lookupDashboardId, lookupWindowOf, previewWindowOf } from "./state"
@@ -79,6 +81,11 @@ export const RuleEditorDef = Html.component({
 					: undefined,
 		},
 		chains: { query: ListEscalationChains, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		// In the alertFlows rollout: a live flow that reads the rule notifies in its place.
+		flows: {
+			query: ListAlertFlows,
+			args: ({ props }) => (props.context.hasAlertFlows ? { orgId: props.context.orgId } : undefined),
+		},
 		lookups: {
 			query: ReadAutocompleteLookups,
 			args: ({ props, model }) => {
@@ -165,6 +172,10 @@ export const inputsOf = ({ props, queries }: InputsSource): EditorInputs => {
 /** The viewer's grants: all of them without a session, none before it answers. */
 export const grantsOf = ({ props, queries }: InputsSource): ReadonlyArray<Policy.Permission> =>
 	props.context.requiresSession ? (valueOf(queries.grants) ?? []) : Policy.allPermissions
+
+/** The org's alert flows as read; none route a rule outside the `alertFlows` rollout. */
+export const routingFlowsOf = ({ props, queries }: InputsSource): RoutingFlows | null =>
+	routingFlowsOfRead(props.context.hasAlertFlows, queries.flows)
 
 /** The timing of the draft's own preview: none while one loads, so nothing gates on an older query. */
 export const timingOf = (queries: Pick<RuleEditorQueries, "preview">): AlertQueryTiming | null =>

@@ -1,13 +1,20 @@
 import {
 	ALERT_FLOW_NODE_KINDS,
 	AlertFlowGraph,
+	type AlertFlowMode,
 	type AlertFlowNode,
 	type AlertFlowNodeKind,
 	type AlertFlowPosition,
 	alertFlowOutputPorts,
 } from "@maple/domain/alert-flows"
-import { isManagedSignalType } from "@maple/domain/http"
-import type { V2AlertFlowRun } from "@maple/domain/http/v2"
+import { type AlertFlowId, isManagedSignalType } from "@maple/domain/http"
+import type {
+	V2AlertFlow,
+	V2AlertFlowRun,
+	V2AlertFlowValidation,
+	V2EscalationChain,
+} from "@maple/domain/http/v2"
+import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
 import { describeNode, parseEdge, summarizeFlow } from "@maple/alerting-core/flows"
 import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import {
@@ -15,11 +22,53 @@ import {
 	type FlowProblem,
 	flowNames,
 	type NamedRef,
+	type StepAnchor,
 	structuralProblems,
 	unsetProblems,
 } from "./graph"
 import { isoMs, KIND_META, STEP_GROUPS } from "./kinds"
-import type { Model, StepPicker } from "./model"
+
+// What the flow canvas editor derives from its draft and its reads, as pure functions over plain
+// data: the page builds an `EditorState` from its Model and queries and passes the parts each needs.
+
+/** The API's answer for the graph as it was at `seq`; a later edit makes it stale. */
+export interface RemoteValidation {
+	readonly seq: number
+	readonly result: V2AlertFlowValidation
+}
+
+/** The open step picker: its anchor (`null` adds the step unwired) and the search text. */
+export interface StepPicker {
+	readonly anchor: StepAnchor | null
+	readonly query: string
+}
+
+export interface EditorState {
+	/** The flow being edited; `null` creates. */
+	readonly editingId: AlertFlowId | null
+	/** The flow as last read or saved. */
+	readonly saved: V2AlertFlow | null
+	readonly name: string
+	readonly mode: AlertFlowMode
+	readonly enabled: boolean
+	readonly graph: AlertFlowGraph
+	/** Where the layout put each node that has no stored position. */
+	readonly layout: Readonly<Record<string, AlertFlowPosition>>
+	/** The draft is loaded and no seed is still waiting for its reads. */
+	readonly isReady: boolean
+	readonly isSaving: boolean
+	readonly remote: RemoteValidation | null
+	/** Bumped by every graph edit; a validation answer for an older seq is stale. */
+	readonly validationSeq: number
+	readonly selectedId: string | null
+	readonly lastRun: V2AlertFlowRun | null
+	/** The org's rules, destinations and chains; `null` until they arrive. */
+	readonly rules: ReadonlyArray<AlertRuleRow> | null
+	readonly destinations: ReadonlyArray<AlertDestinationRow> | null
+	readonly chains: ReadonlyArray<V2EscalationChain> | null
+}
+
+type Model = EditorState
 
 /** A node with no stored position and no layout yet sits on a plain grid. */
 const gridPosition = (index: number): AlertFlowPosition => ({
@@ -67,7 +116,7 @@ export const lastRunMatchesGraph = (model: Pick<Model, "graph" | "saved" | "last
 	model.lastRun.version === model.saved.version &&
 	sameGraph(withoutPositions(model.graph), withoutPositions(model.saved.graph))
 
-export const isDirty = (model: Model): boolean =>
+export const isDirty = (model: Pick<Model, "saved" | "graph" | "name" | "mode" | "enabled">): boolean =>
 	model.saved === null
 		? model.graph.nodes.length > 0
 		: isGraphChanged(model) ||
@@ -111,8 +160,22 @@ export const problemsOfNode = (problems: ReadonlyArray<FlowProblem>, nodeId: str
 export type SaveBlock = "loading" | "saving" | "unchanged" | "empty" | "unnamed" | "invalid" | null
 
 /** Why Save is off, or `null` when it is on. */
-export const saveBlock = (model: Model): SaveBlock => {
-	if (model.load !== "Ready" || model.isSeedPending) return "loading"
+export const saveBlock = (
+	model: Pick<
+		Model,
+		| "isReady"
+		| "isSaving"
+		| "editingId"
+		| "saved"
+		| "graph"
+		| "name"
+		| "mode"
+		| "enabled"
+		| "remote"
+		| "validationSeq"
+	>,
+): SaveBlock => {
+	if (!model.isReady) return "loading"
 	if (model.isSaving) return "saving"
 	if (model.editingId !== null && !isDirty(model)) return "unchanged"
 	if (model.graph.nodes.length === 0) return "empty"

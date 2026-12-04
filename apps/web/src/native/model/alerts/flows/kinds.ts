@@ -5,7 +5,7 @@ import {
 	isAlertFlowEntryKind,
 } from "@maple/domain/alert-flows"
 import { DateTime, Option } from "effect"
-import type { PortNodeTone } from "@maple/views/service-map/xyflow/port-node"
+import type { PortNodeTone } from "@maple/views/kit/flow/PortNodeCard"
 import type { IconName } from "@maple/views/ui/icons.generated"
 import { String as Str } from "effect"
 

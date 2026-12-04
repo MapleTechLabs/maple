@@ -14,6 +14,7 @@ import {
 	retrieveFlowRun,
 	StatusPageTarget,
 } from "../model/alerts/flows/data"
+import { StatusPagesTag } from "./status-pages"
 
 /** Every read of alert flows and their runs; a flow write invalidates it. */
 export const AlertFlowsTag = Query.Tag("alertFlows")
@@ -52,13 +53,16 @@ export class ListAlertFlowRuns extends Query.Service<ListAlertFlowRuns>()("maple
 }
 
 /** One run, with its steps. */
-export class RetrieveAlertFlowRun extends Query.Service<RetrieveAlertFlowRun>()("maple/RetrieveAlertFlowRun", {
-	args: { orgId: Schema.String, runId: AlertFlowRunId },
-	success: V2AlertFlowRun,
-	error: LoadFailure,
-	staleTime: "15 seconds",
-	tags: [AlertFlowsTag],
-}) {
+export class RetrieveAlertFlowRun extends Query.Service<RetrieveAlertFlowRun>()(
+	"maple/RetrieveAlertFlowRun",
+	{
+		args: { orgId: Schema.String, runId: AlertFlowRunId },
+		success: V2AlertFlowRun,
+		error: LoadFailure,
+		staleTime: "15 seconds",
+		tags: [AlertFlowsTag],
+	},
+) {
 	static readonly layer = this.toLayer(({ runId }) => retrieveFlowRun(runId))
 }
 
@@ -70,6 +74,7 @@ export class ListStatusPageTargets extends Query.Service<ListStatusPageTargets>(
 		success: Schema.Array(StatusPageTarget),
 		error: LoadFailure,
 		staleTime: "60 seconds",
+		tags: [StatusPagesTag],
 	},
 ) {
 	static readonly layer = this.toLayer(() => listStatusPageTargets)

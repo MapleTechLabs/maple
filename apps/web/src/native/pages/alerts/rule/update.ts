@@ -11,6 +11,7 @@ import { alertsHref } from "../../../model/kit/alert-links"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { AlertRuleSearch } from "../../../../route/search"
 import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import { reportBreadcrumbs } from "../../../chrome"
 import { rejectedRangeTitle } from "../../../kit/TimeRangePicker"
 import { bucketSpan, investigationPayload } from "./actions"
@@ -201,6 +202,7 @@ export const ruleUpdate: Handlers = {
 	FailedSilence: ($, { message }) => $.run(toast("error", "Couldn't silence alerts", message)),
 	GotChartMessage: ($, { message }) => $.evolve({ chart: Chart.update($.model.chart, message) }),
 	ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
+	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 }
 
 export const ruleSubscriptions: Impl["subscriptions"] = ($) => [

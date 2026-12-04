@@ -46,6 +46,8 @@ export const HubMessage = UiSchema.TaggedEnum({
 	/** A list placed by the clock landed: read the clock again so its rows sit where they belong. */
 	TickedClockAgain: {},
 	ClickedRetryLoad: {},
+	/** The org's alert flows could not be read: read them again. */
+	ClickedRetryRoutingFlows: {},
 	/** A list key over the Inbox's open incidents: J / K / arrows, Enter, Escape. */
 	PressedListKey: { key: Schema.String },
 	ChangedRulesQuery: { value: Schema.String },

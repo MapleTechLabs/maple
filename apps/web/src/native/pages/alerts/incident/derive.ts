@@ -2,6 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The incident page's derivations: the incident and its rule from the live rows, and what it sends. */
 import {
+	AlertFlowId,
+	AlertFlowRunId,
 	type AlertIncidentDocument,
 	AlertRulePreviewResponse,
 	type AlertRuleDocument,
@@ -33,7 +35,7 @@ import {
 	rowToAlertIncidentDocument,
 	rowToAlertRuleDocument,
 } from "@maple/web-data/collections/alerts"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, Schema } from "effect"
 import { withAcknowledgement, withResolution } from "../../../model/alerts/shared/commands"
 import { previewPayload } from "../../../model/alerts/shared/preview"
 import { matchersForRule } from "../../../model/alerts/shared/silences"
@@ -44,9 +46,17 @@ const MINUTE_MS = 60_000
 /** The minute the incident was last seen. */
 export const minuteOf = (nowMs: number): number => Math.floor(nowMs / MINUTE_MS) * MINUTE_MS
 
+/** The alert flow whose run opened the incident, and that run when known. */
+export interface IncidentFlow {
+	readonly id: AlertFlowId
+	readonly runId: AlertFlowRunId | null
+}
+
 export interface IncidentView {
 	readonly incident: AlertIncidentDocument
 	readonly rule: AlertRuleDocument | null
+	/** The alert flow that opened it; `null` for a rule's own incident. */
+	readonly flow: IncidentFlow | null
 	readonly ruleIncidents: ReadonlyArray<AlertIncidentDocument>
 	readonly range: Readonly<{ start: number; end: number }>
 	readonly payload: Option.Option<V2AlertRulePreviewParams>
@@ -90,6 +100,17 @@ export const patchedRows = (
 		: withResolution(rows, patch.incident)
 }
 
+const decodeFlowId = Schema.decodeUnknownOption(AlertFlowId)
+const decodeRunId = Schema.decodeUnknownOption(AlertFlowRunId)
+
+const incidentFlowOf = (row: AlertIncidentRow): IncidentFlow | null =>
+	Option.getOrNull(
+		Option.map(decodeFlowId(row.flow_id), (id) => ({
+			id,
+			runId: Option.getOrNull(decodeRunId(row.flow_run_id)),
+		})),
+	)
+
 const incidentView = (
 	key: ViewKey,
 	incidentRow: AlertIncidentRow,
@@ -121,6 +142,7 @@ const incidentView = (
 	return {
 		incident,
 		rule,
+		flow: incidentFlowOf(incidentRow),
 		ruleIncidents: rowsToAlertIncidentDocuments(
 			Arr.filter(key.incidents ?? [], (row) => row.rule_id === incidentRow.rule_id),
 		),

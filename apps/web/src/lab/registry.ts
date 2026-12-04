@@ -369,7 +369,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/alert-flows",
 		title: "Alert flows",
 		description:
-			"The alert flow list empty and populated, the canvas editor with the mockup's flow, a node selected, a broken graph with its problems, the last run overlay and a run's steps (`?state=`).",
+			"The alert flow list (Effect UI) inside the real shell, populated, empty with its templates, loading and failed; the canvas editor with the mockup's flow, a new flow and a broken graph; a run's steps, with its flow unreadable or deleted, and a run that is gone (`?item=`, `?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},

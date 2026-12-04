@@ -18,6 +18,7 @@ import {
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { RuleEditorDef } from "./def"
 import { ruleEditorWriteLayers } from "./messages"
+import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { ENTRY_MODEL, type RuleEditorModel } from "./model"
 import { ruleEditorInit, ruleEditorSubscriptions, ruleEditorUpdate } from "./update"
 import { RuleEditorView } from "./view"
@@ -39,6 +40,8 @@ export const ruleEditorDataLayers = [
 	RulePreview.layer,
 	LoadChartRuntime.layer,
 	ReadThemeColors.layer,
+	ListAlertFlows.layer,
+	RefreshAlertFlows.layer,
 	...ruleEditorWriteLayers,
 ] as const
 

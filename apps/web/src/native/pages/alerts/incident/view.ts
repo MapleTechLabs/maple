@@ -185,6 +185,7 @@ const Loaded = (h: ViewH, model: IncidentModel, state: PageState, view: Incident
 				now,
 				timeZone,
 				SilenceBadges(h, model, view, timeZone),
+				h.props.context.hasAlertFlows ? view.flow : null,
 			),
 			actions: HStack(h, { gap: "2", wrap: true }).children(
 				Respond(

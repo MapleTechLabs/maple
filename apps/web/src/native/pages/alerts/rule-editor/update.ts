@@ -18,7 +18,9 @@ import { Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../../kit/SentenceCard"
-import { inputsOf, type RuleEditorDef, timingOf } from "./def"
+import { inputsOf, type RuleEditorDef, routingFlowsOf, timingOf } from "./def"
+import { isFlowRouted } from "./derive"
+import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import {
 	FocusById,
 	FocusSqlCaret,
@@ -156,7 +158,8 @@ export const ruleEditorUpdate: Handlers = {
 		})
 	},
 	ClickedSave: ($) => {
-		const step = pressSave($.model, timing($))
+		const routingFlows = routingFlowsOf($)
+		const step = pressSave($.model, timing($), isFlowRouted({ ...$.model, routingFlows }))
 		switch (step._tag) {
 			case "Ignored":
 				return $.model
@@ -251,6 +254,7 @@ export const ruleEditorUpdate: Handlers = {
 	},
 	AnsweredConnectors: ($, { connectors }) => $.set(connectorsAnswered($.model, connectors)),
 	ReturnedToTab: ($) => $.run(RefreshEditorChains.make({})),
+	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	FailedLoadProviderLogo: ($, { type }) =>
 		$.model.brokenLogos.includes(type)
 			? $.model

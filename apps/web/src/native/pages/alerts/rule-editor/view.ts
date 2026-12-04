@@ -9,6 +9,12 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Array as Arr, Option, String as Str } from "effect"
+import { HStack } from "@maple/views/kit/Stack"
+import { TextLink } from "@maple/views/kit/TextLink"
+import { Typography } from "@maple/views/kit/Typography"
+import { newFlowHref } from "../../../model/alerts/flows/data"
+import { isRoutingUnknown, routingFlowOf } from "../../../model/alerts/flows/routed-by"
+import { RoutedByLine, RoutingUnknownLine } from "../flows/routed-by-view"
 import { destinationTarget } from "./derive"
 import type { RuleCard, RuleForm } from "./form"
 import type { Notice } from "./form"
@@ -142,7 +148,7 @@ type CardSpec = Readonly<{
 }>
 
 const RuleCardView = (h: H, v: EditorView, spec: CardSpec) => {
-	const issues = cardIssues(v.form, spec.card, v.timing, v.isDefault)
+	const issues = cardIssues(v.form, spec.card, v.timing, v.isDefault, v.isFlowRouted)
 	return SentenceCard(
 		h,
 		{
@@ -160,6 +166,51 @@ const RuleCardView = (h: H, v: EditorView, spec: CardSpec) => {
 		},
 		spec.body,
 	)
+}
+
+/** The quiet way out of the simple editor: a flow seeded with this rule and its destinations. */
+const AddStepsAction = (h: H, ruleId: string) =>
+	HStack(h, { gap: "2", wrap: true, className: "pt-2" })
+		.attrs({ "data-slot": "add-steps" })
+		.children(
+			Typography(h, { size: "xs", tone: "muted" }).children(
+				"Need to wait, correlate or investigate before notifying?",
+			),
+			TextLink(h, { href: newFlowHref({ fromRule: ruleId }), size: "xs" }).children("Add steps"),
+		)
+
+/** Notify: the rule's own notifications, or the live alert flow that routes it (`alertFlows` only). */
+const NotifyCard = (h: H, v: EditorView): CardSpec => {
+	const hasFlows = v.props.context.hasAlertFlows
+	const routedBy = hasFlows ? routingFlowOf(v.routingFlows, v.model.editingRuleId) : Option.none()
+	const ruleId = v.model.editingRuleId
+	return Option.match(routedBy, {
+		onSome: (flow): CardSpec => ({
+			card: "notify",
+			lead: "Notify",
+			summary: `Routed by ${flow.name}`,
+			bodyClassName: SHORT_FIELDS,
+			body: () => [
+				RoutedByLine(h, flow),
+				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
+					"The flow decides who hears about it. This rule still checks and records breaches, and opens no incident of its own.",
+				),
+			],
+		}),
+		onNone: (): CardSpec => ({
+			card: "notify",
+			lead: "Notify",
+			summary: notifySummary(v.form, notifyNamesOf(v)),
+			bodyClassName: SHORT_FIELDS,
+			body: () => [
+				hasFlows && isRoutingUnknown(v.routingFlows)
+					? RoutingUnknownLine(h, Msg.ClickedRetryRoutingFlows())
+					: null,
+				NotificationsSection(h, v),
+				hasFlows && ruleId !== null ? AddStepsAction(h, ruleId) : null,
+			],
+		}),
+	})
 }
 
 const Surface = (h: H, v: EditorView) => {
@@ -186,13 +237,7 @@ const Surface = (h: H, v: EditorView) => {
 			body: () => [QuerySection(h, v, evaluated)],
 		},
 		...(isAnomaly ? [] : [condition]),
-		{
-			card: "notify",
-			lead: "Notify",
-			summary: notifySummary(form, notifyNamesOf(v)),
-			bodyClassName: SHORT_FIELDS,
-			body: () => [NotificationsSection(h, v)],
-		},
+		NotifyCard(h, v),
 		{
 			card: "name",
 			lead: "Name",

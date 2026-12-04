@@ -1,6 +1,6 @@
 /** The rule editor's states, as the answers its reads give and what the viewer did; parity draws each. */
 import type { AlertRulePreviewResponse, DashboardDocument } from "@maple/domain/http"
-import type { V2ChatConnector, V2EscalationChain } from "@maple/domain/http/v2"
+import type { V2AlertFlow, V2ChatConnector, V2EscalationChain } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow, AlertIncidentRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
 import {
@@ -51,6 +51,10 @@ export type EditorAnswers = Readonly<{
 	connectors?: ReadonlyArray<V2ChatConnector> | undefined
 	/** `null` is a failed read; `undefined` none yet. */
 	chains?: ReadonlyArray<V2EscalationChain> | null | undefined
+	/** The org is in the `alertFlows` rollout. */
+	hasAlertFlows?: boolean | undefined
+	/** The org's alert flows; `null` is a failed read, `undefined` none yet. */
+	flows?: ReadonlyArray<V2AlertFlow> | null | undefined
 	/** The widget's dashboard for the id lookup; `"failed"` when its read gave up. */
 	dashboards?: ReadonlyArray<DashboardDocument> | "failed" | undefined
 	isChartReady?: boolean | undefined
