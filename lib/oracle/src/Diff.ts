@@ -19,8 +19,32 @@ const MISSING = "<missing>"
 const isPlain = (value: unknown): value is Plain =>
 	Predicate.isObject(value) && !Arr.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
 
-/** The first place `actual` and `expected` differ, depth first, or none when they agree everywhere. */
-export const firstDifference = (actual: unknown, expected: unknown, path = ""): Option.Option<Difference> => {
+/** When two leaves agree. */
+// BOUNDARY: leaves are any observed value; a comparator narrows them itself.
+export type Same = (actual: unknown, expected: unknown) => boolean
+
+/** Numbers within `relative` of each other (scaled by the larger, at least 1); other leaves by `Object.is`. */
+export const near =
+	(relative: number): Same =>
+	(actual, expected) =>
+		typeof actual === "number" &&
+		typeof expected === "number" &&
+		Number.isFinite(actual) &&
+		Number.isFinite(expected)
+			? Math.abs(actual - expected) <= relative * Math.max(1, Math.abs(actual), Math.abs(expected))
+			: Object.is(actual, expected)
+
+/**
+ * The first place `actual` and `expected` differ, depth first, or none when they agree everywhere.
+ * Leaves agree by `same` (default `Object.is`).
+ */
+export const firstDifference = (
+	actual: unknown,
+	expected: unknown,
+	same: Same = Object.is,
+): Option.Option<Difference> => walk(actual, expected, "", same)
+
+const walk = (actual: unknown, expected: unknown, path: string, same: Same): Option.Option<Difference> => {
 	if (Arr.isArray(actual) && Arr.isArray(expected)) {
 		const length = Math.max(actual.length, expected.length)
 		if (length === 0) return Option.none()
@@ -29,7 +53,7 @@ export const firstDifference = (actual: unknown, expected: unknown, path = ""): 
 			const a = Arr.get(actual, index)
 			const e = Arr.get(expected, index)
 			return Option.isSome(a) && Option.isSome(e)
-				? firstDifference(a.value, e.value, at)
+				? walk(a.value, e.value, at, same)
 				: Option.some({
 						path: at,
 						actual: Option.getOrElse(a, () => MISSING),
@@ -44,7 +68,7 @@ export const firstDifference = (actual: unknown, expected: unknown, path = ""): 
 			const a = Rec.get(actual, key)
 			const e = Rec.get(expected, key)
 			return Option.isSome(a) && Option.isSome(e)
-				? firstDifference(a.value, e.value, at)
+				? walk(a.value, e.value, at, same)
 				: Option.some({
 						path: at,
 						actual: Option.getOrElse(a, () => MISSING),
@@ -52,7 +76,7 @@ export const firstDifference = (actual: unknown, expected: unknown, path = ""): 
 					})
 		})
 	}
-	return Object.is(actual, expected) ? Option.none() : Option.some({ path, actual, expected })
+	return same(actual, expected) ? Option.none() : Option.some({ path, actual, expected })
 }
 
 /** A value for a failure message, -0 kept, cut at 600 characters. */

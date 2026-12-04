@@ -12,17 +12,23 @@ import { Gen, Oracle } from "@maple/oracle"
 Oracle.test(
 	Oracle.law({
 		id: "gaps",
-		statement: "For every list of intervals and range, uncoveredIntervals returns the uncovered stretches, maximal and in order.",
+		statement:
+			"For every list of intervals and range, uncoveredIntervals returns the uncovered stretches, maximal and in order.",
 		authority: "uncoveredIntervals JSDoc",
 		histories: {
-			arbitrary: Arbitrary.all({ intervals: Arbitrary.array(Arbitrary.all([Gen.int(-20, 60), Gen.int(-20, 60)])), from: Gen.int(-10, 30) }),
+			arbitrary: Arbitrary.all({
+				intervals: Arbitrary.array(Arbitrary.all([Gen.int(-20, 60), Gen.int(-20, 60)])),
+				from: Gen.int(-10, 30),
+			}),
 			constructed: [{ name: "empty interval", history: { intervals: [[1, 1]], from: 0 } }],
 		},
 		resolve: Function.identity,
 		model: (plan) => expectedGaps(plan),
 		run: (plan) => Effect.sync(() => uncoveredIntervals(plan)),
 		check: (_plan, actual, expected) => Oracle.differs("gaps", actual, expected),
-		calibrations: [{ name: "a gap one hour short", history: "empty interval", corrupt: (gaps) => shorten(gaps) }],
+		calibrations: [
+			{ name: "a gap one hour short", history: "empty interval", corrupt: (gaps) => shorten(gaps) },
+		],
 	}),
 )
 ```
@@ -42,9 +48,16 @@ Oracle.test(
 (a PGlite database, a `TestClock`) never carries one history into the next. See
 `packages/backend/src/services/alerts/OnCallSchedulesService.effect-oracle.test.ts`.
 
+`Oracle.testIn(it, law)` registers a law inside an `@effect/vitest` `layer` block instead, which
+builds the layer once for every law in the block: for services too costly to build per history,
+such as a warehouse seeded with a world of rows. Every history then reads the same services, so a
+law must leave them as it found them. See
+`packages/backend/src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts`.
+
 `Gen` fills the gaps in Effect's `Arbitrary`: `int`, `pick`, `oneOf`, `option` and `uniqueArray`.
 `Diff` compares observations member by member, using `Object.is` for leaves. Effect's `Equal`
-treats -0 and 0 as equal; `Diff` does not.
+treats -0 and 0 as equal; `Diff` does not. For computed floats, pass `Diff.near(relative)` to
+`Oracle.differs` as the leaf comparison.
 
 ## Rules of thumb
 

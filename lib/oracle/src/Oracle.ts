@@ -17,9 +17,9 @@
  * }))
  * ```
  */
-import { describe, it } from "@effect/vitest"
+import { describe, it, type Vitest } from "@effect/vitest"
 import { Arbitrary, Array as Arr, Effect, Layer, Option, Random, Schema } from "effect"
-import { firstDifference, show } from "./Diff"
+import { firstDifference, show, type Same } from "./Diff"
 import * as Work from "./Work"
 
 /**
@@ -110,10 +110,18 @@ export const law = <H, P, X, O, E = never, R = never>(
 /** The observation keeps the law. */
 export const pass: Option.Option<Violation> = Option.none()
 
-/** `actual` against `expected`, member by member (see `Diff`), labelled for the failure message. */
-export const differs = (label: string, actual: unknown, expected: unknown): Option.Option<Violation> =>
+/**
+ * `actual` against `expected`, member by member (see `Diff`), labelled for the failure message.
+ * Leaves agree by `same` (default `Object.is`; `Diff.near(1e-9)` for computed floats).
+ */
+export const differs = (
+	label: string,
+	actual: unknown,
+	expected: unknown,
+	same?: Same,
+): Option.Option<Violation> =>
 	Option.map(
-		firstDifference(actual, expected),
+		firstDifference(actual, expected, same),
 		(d) => new Violation({ label, path: d.path, actual: d.actual, expected: d.expected }),
 	)
 
@@ -150,7 +158,7 @@ export interface TestOptions {
  * fixed seed and on a random one, each calibration, and (with `states`) the reach check.
  */
 export const test = <H, P, X, O, E>(definition: Law<H, P, X, O, E>, options: TestOptions = {}) =>
-	register(definition, (history) => evaluate(definition, history), options)
+	register(definition, (history) => evaluate(definition, history), options, plainSuite)
 
 /**
  * `test` for a law whose code needs services. The layer is built fresh for every evaluation, so a
@@ -167,21 +175,54 @@ export const testLayer = <H, P, X, O, E, R, LE>(
 		// @effect-diagnostics-next-line strictEffectProvide:off
 		(history) => Effect.provide(evaluate(definition, history), Layer.fresh(layer)),
 		options,
+		plainSuite,
 	)
 
-const register = <H, P, X, O, E, R, F>(
+/**
+ * `test` inside an `@effect/vitest` `layer` block, for laws whose services are too costly to build
+ * per history (a warehouse seeded with a world of rows). The block builds the layer once for every
+ * law registered in it, so each history reads the same services: a law must leave them as it found
+ * them.
+ *
+ * ```ts
+ * layer(warehouseLayer, { timeout: 240_000 })("metrics", (it) => {
+ *   Oracle.testIn(it, timeseries)
+ *   Oracle.testIn(it, breakdown)
+ * })
+ * ```
+ */
+export const testIn = <H, P, X, O, E, R>(
+	it: Vitest.MethodsNonLive<R>,
 	definition: Law<H, P, X, O, E, R>,
-	once: (history: H) => Effect.Effect<Evaluation<P, X, O>, F>,
+	options: TestOptions = {},
+) => register(definition, (history) => evaluate(definition, history), options, suiteOn(it))
+
+const DEFAULT_TIMEOUT = 60_000
+
+/** Where a law's tests are registered: a plain `describe`, or a block sharing a layer's services. */
+type Suite<R> = (name: string, body: (it: Vitest.MethodsNonLive<R>) => void) => void
+
+const suiteOn =
+	<R>(methods: Vitest.MethodsNonLive<R>): Suite<R> =>
+	(name, body) =>
+		describe(name, () => body(methods))
+
+const plainSuite: Suite<never> = suiteOn(it)
+
+const register = <H, P, X, O, E, R, F, S>(
+	definition: Law<H, P, X, O, E, R>,
+	once: (history: H) => Effect.Effect<Evaluation<P, X, O>, F, S>,
 	options: TestOptions,
+	suite: Suite<S>,
 ) => {
 	const id = definition.id
 	const failure = (message: string) => new OracleFailure({ law: id, message })
 	const histories = definition.histories
 	const seed = histories.seed ?? 1
 	const runs = histories.runs ?? 100
-	const timeout = options.timeout ?? 60_000
+	const timeout = options.timeout ?? DEFAULT_TIMEOUT
 	/** A test the work bound judges: its work recorded under the dry run, bounded under a mutant. */
-	const judged = <E2>(name: string, effect: Effect.Effect<void, E2>) =>
+	const judged = <E2>(name: string, effect: Effect.Effect<void, E2, S>) =>
 		definition.work === undefined
 			? effect
 			: Effect.flatMap(
@@ -248,7 +289,7 @@ const register = <H, P, X, O, E, R, F>(
 			}),
 		)
 
-	describe(id, () => {
+	suite(id, (it) => {
 		Arr.forEach(histories.constructed, (c) => {
 			it.effect(
 				`constructed: ${c.name}`,
