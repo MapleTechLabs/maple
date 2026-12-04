@@ -159,6 +159,18 @@ const routers = {
 		search(Search.AlertsEscalationChainSearch),
 		Route.mapTo(AppRoute.AlertsEscalationChain),
 	),
+	AlertFlows: pipe(path("alerts", "flows"), Route.mapTo(AppRoute.AlertFlows)),
+	AlertFlowNew: pipe(
+		path("alerts", "flows", "new"),
+		search(Search.AlertFlowNewSearch),
+		Route.mapTo(AppRoute.AlertFlowNew),
+	),
+	AlertFlowRun: pipe(
+		path("alerts", "flows", "runs"),
+		slash(segment("runId")),
+		Route.mapTo(AppRoute.AlertFlowRun),
+	),
+	AlertFlow: pipe(path("alerts", "flows"), slash(segment("flowId")), Route.mapTo(AppRoute.AlertFlow)),
 	IngestRuleNew: pipe(
 		path("settings", "ingestion", "rules", "new"),
 		search(Search.IngestRuleNewSearch),
@@ -649,6 +661,10 @@ const routers = {
 // Literal routes come before the param routes that would also match them (`/infra/hosts`).
 export const urlToAppRoute = Route.parseUrlWithFallback(
 	Route.oneOf(
+		routers.AlertFlowNew,
+		routers.AlertFlowRun,
+		routers.AlertFlow,
+		routers.AlertFlows,
 		routers.AlertsSection,
 		routers.AlertsCreate,
 		routers.AlertsUptimeNew,

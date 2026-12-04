@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest"
 import { isNavItemActive, type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
 import { Array as Arr, Option } from "effect"
 
-const OFF: NavFlags = { security: false }
+const OFF: NavFlags = { security: false, alertFlows: false }
 
 const infrastructure = Option.getOrUndefined(
 	Arr.findFirst(
@@ -49,11 +49,12 @@ describe("isNavItemActive", () => {
 	})
 
 	test("a flagged page with its own row highlights only that row", () => {
-		const on = { security: true }
+		const on = { security: true, alertFlows: true }
 		expect(activeTitles("/security", on)).toEqual(["Security"])
 		expect(activeTitles("/security/code/runs/run_1", on)).toEqual(["Security"])
 		expect(activeTitles("/status-pages/stp_abc", on)).toEqual(["Status pages"])
 		expect(activeTitles("/cost", on)).toEqual(["Cloud cost"])
+		expect(activeTitles("/alerts/flows/runs/afrun_1", on)).toEqual(["Alerts"])
 	})
 })
 
@@ -88,7 +89,7 @@ describe("navGroups for an analyst", () => {
 
 	test("leaves out Security, whatever the role allows", () => {
 		// Security is an engineer's page.
-		expect(hrefs({ security: true })).not.toContain("/security")
+		expect(hrefs({ security: true, alertFlows: true })).not.toContain("/security")
 	})
 
 	test("marks only Incidents on an uptime page, with its Uptime row", () => {
@@ -111,7 +112,7 @@ describe("navGroups for a role limited to namespaces", () => {
 
 	test("links to the telemetry pages its reads are kept to its namespaces on, and nothing else", () => {
 		expect(hrefs(OFF)).toEqual(["/services", "/traces", "/logs"])
-		expect(hrefs({ security: true })).toEqual(hrefs(OFF))
+		expect(hrefs({ security: true, alertFlows: true })).toEqual(hrefs(OFF))
 	})
 })
 
@@ -121,7 +122,22 @@ describe("navGroups", () => {
 
 	test("the Security row shows only to a reader who may open the Security hub", () => {
 		expect(titles(OFF)).not.toContain("Security")
-		expect(titles({ security: true })).toContain("Security")
+		expect(titles({ ...OFF, security: true })).toContain("Security")
+	})
+
+	test("Alerts lists Flows after Rules only for an org in the alertFlows rollout", () => {
+		const alertsSubs = (flags: NavFlags) =>
+			Arr.map(
+				Option.getOrUndefined(
+					Arr.findFirst(
+						Arr.flatMap(navGroups(flags), (group) => group.items),
+						(item) => item.title === "Alerts",
+					),
+				)?.subItems ?? [],
+				(sub) => sub.title,
+			)
+		expect(alertsSubs(OFF)).not.toContain("Flows")
+		expect(Arr.take(alertsSubs({ ...OFF, alertFlows: true }), 3)).toEqual(["Inbox", "Rules", "Flows"])
 	})
 
 	test("Product analytics sits under Explore for every org", () => {

@@ -4,6 +4,7 @@ import "../../service-map/xyflow/react-flow.css"
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { nonZeroOr } from "@maple/ui/lib/number"
+import { getBezierPath, Position } from "@xyflow/system"
 import { Array as Arr, Effect, Option, Queue, Stream } from "effect"
 import {
 	ANIMATION_ATTRIBUTE,
@@ -19,7 +20,12 @@ import {
 	VIEWPORT_ATTRIBUTE,
 	viewportAttribute,
 } from "../../service-map/xyflow/attach"
-import { Message as CanvasMessage, type Model as CanvasModel } from "../../service-map/xyflow/canvas"
+import {
+	type ConnectionLine,
+	Message as CanvasMessage,
+	type Model as CanvasModel,
+} from "../../service-map/xyflow/canvas"
+import { FLOW_ID } from "../../service-map/xyflow/connect"
 import type { PlacedNode, XY } from "../../service-map/xyflow/geometry"
 import { measuredBounds, viewportTransform } from "../../service-map/xyflow/viewport"
 import { Pressable } from "../Pressable"
@@ -40,18 +46,29 @@ const EDGE_DESCRIPTION =
  * On `.react-flow__renderer`: d3-zoom gestures, the pane size and node measurement, reported as
  * canvas Messages. Limit changes reach it through the renderer's `data-flow-limits`.
  */
+const canvasReports = (renderer: HTMLElement, limits: FlowLimits, connect: boolean) =>
+	Stream.callback<FlowCanvasReport>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() =>
+				attachFlowCanvas(renderer, limits, (message) => Queue.offerUnsafe(queue, message), {
+					connect,
+				}),
+			),
+			(release) => Effect.sync(release),
+		).pipe(Effect.flatMap(() => Effect.never)),
+	)
+
 export const AttachFlowCanvas = Mount.makeStream(
 	"AttachFlowCanvas",
 	{ args: FlowLimits },
-	(renderer: HTMLElement, limits) =>
-		Stream.callback<FlowCanvasReport>((queue) =>
-			Effect.acquireRelease(
-				Effect.sync(() =>
-					attachFlowCanvas(renderer, limits, (message) => Queue.offerUnsafe(queue, message)),
-				),
-				(release) => Effect.sync(release),
-			).pipe(Effect.flatMap(() => Effect.never)),
-		),
+	(renderer: HTMLElement, limits) => canvasReports(renderer, limits, false),
+)
+
+/** The same for an editable graph: a drag from a connectable output handle reports a connection. */
+export const AttachConnectableFlowCanvas = Mount.makeStream(
+	"AttachConnectableFlowCanvas",
+	{ args: FlowLimits },
+	(renderer: HTMLElement, limits) => canvasReports(renderer, limits, true),
 )
 
 export type FlowNodeOptions<M> = Readonly<{
@@ -68,8 +85,8 @@ export type FlowNodeOptions<M> = Readonly<{
 }>
 
 /**
- * `NodeWrapper`: positioned, hidden until measured, focusable `group`. Foldkit stopped the click's
- * propagation; Effect UI handlers cannot, and no canvas here listens for pane clicks.
+ * `NodeWrapper`: positioned, hidden until measured, focusable `group`. Effect UI hands a click to the
+ * innermost handler only, so a card's click never also reaches the pane's.
  */
 export const FlowNode = <M>(h: Html.H<M>, node: FlowNodeOptions<M>) => {
 	const focusable = node.focusable !== false
@@ -92,20 +109,63 @@ export const FlowNode = <M>(h: Html.H<M>, node: FlowNodeOptions<M>) => {
 	return node.onClick === undefined ? element : element.on("click", node.onClick)
 }
 
-/** `<Handle isConnectable={false}>`; `className` is the node's own handle classes. */
+export type FlowHandleOptions = Readonly<{
+	/** `<Handle id>`: one of several handles on the node (an output port). */
+	handleId?: string | undefined
+	/** `isConnectable`: a source handle starts a connection on drag, a target handle accepts one. */
+	isConnectable?: boolean | undefined
+	/** Placement along the side, e.g. `{ left: "25%" }` for one of several bottom handles. */
+	style?: Readonly<Record<string, string>> | undefined
+	ariaLabel?: string | undefined
+}>
+
+/**
+ * An input accepts a connection dropped on it but starts none, so it takes no pointer events
+ * (`connectionindicator` turns them on): a press there selects the card.
+ */
+const connectableClasses = (type: "source" | "target", isConnectable: boolean): string =>
+	!isConnectable ? "" : type === "source" ? " connectable connectionindicator" : " connectable"
+
+/** `<Handle>`; `className` is the node's own handle classes. Not connectable unless asked. */
 export const FlowHandle = <M>(
 	h: Html.H<M>,
 	nodeId: string,
 	type: "source" | "target",
 	side: "top" | "right" | "bottom" | "left",
 	className: string,
+	options: FlowHandleOptions = {},
 ) =>
 	h.div.attrs({
-		class: `react-flow__handle react-flow__handle-${side} nodrag nopan ${className} ${type} connectablestart connectableend`,
+		class: `react-flow__handle react-flow__handle-${side} nodrag nopan ${className} ${type} connectablestart connectableend${connectableClasses(type, options.isConnectable === true)}`,
 		"data-handlepos": side,
-		"data-id": `1-${nodeId}-null-${type}`,
+		"data-id": `${FLOW_ID}-${nodeId}-${options.handleId ?? "null"}-${type}`,
 		"data-nodeid": nodeId,
+		"data-handleid": options.handleId,
+		style: options.style === undefined ? undefined : styleText(options.style),
+		"aria-label": options.ariaLabel,
 	})
+
+/** `<ConnectionLine>`: the curve a handle drag draws from its handle to the pointer. */
+const FlowConnectionLine = <M>(h: Html.H<M>, connection: ConnectionLine) => {
+	const [path] = getBezierPath({
+		sourceX: connection.from.x,
+		sourceY: connection.from.y,
+		sourcePosition: Position.Bottom,
+		targetX: connection.to.x,
+		targetY: connection.to.y,
+		targetPosition: Position.Top,
+	})
+	return h.svg.attrs({ class: "react-flow__connectionline react-flow__container" }).children(
+		h.g.attrs({ class: "react-flow__connection" }).children(
+			h.path.attrs({
+				class: "react-flow__connection-path",
+				d: path,
+				"stroke-dasharray": "5 4",
+				style: styleText({ stroke: "var(--primary)", "stroke-width": "1.5" }),
+			}),
+		),
+	)
+}
 
 export type FlowEdgeOptions = Readonly<{
 	id: string
@@ -162,6 +222,8 @@ export type FlowCanvasOptions<M, E, N, P, L = readonly []> = Readonly<{
 	onPaneClick?: M | undefined
 	ariaLabel?: string | undefined
 	gestures?: FlowGestures | undefined
+	/** Output handles start connections on drag (`ConnectedNodes`); off, the graph only reads. */
+	isConnectable?: boolean | undefined
 }>
 
 /** `<ReactFlow>`: wrapper, zoom pane, pane, viewport and the a11y descriptions. */
@@ -203,7 +265,12 @@ export const FlowCanvas = <
 					[MEASURE_EPOCH_ATTRIBUTE]: String(canvas.model.measureEpoch),
 					[LIMITS_ATTRIBUTE]: limitsAttribute(limits),
 				})
-				.onMount(AttachFlowCanvas(limits).pipe(Mount.map(canvas.toMessage)))
+				.onMount(
+					(canvas.isConnectable === true
+						? AttachConnectableFlowCanvas(limits)
+						: AttachFlowCanvas(limits)
+					).pipe(Mount.map(canvas.toMessage)),
+				)
 				.children(
 					(canvas.onPaneClick === undefined ? pane : pane.on("click", canvas.onPaneClick)).children(
 						h.div
@@ -213,6 +280,11 @@ export const FlowCanvas = <
 							})
 							.children(
 								canvas.edges,
+								Option.getOrUndefined(
+									Option.map(canvas.model.connection, (line) =>
+										FlowConnectionLine(h, line),
+									),
+								),
 								canvas.edgeLabels === undefined
 									? h.div.class("react-flow__edgelabel-renderer")
 									: h.div

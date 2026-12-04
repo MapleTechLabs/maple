@@ -26,6 +26,8 @@ export interface PageContext {
 	readonly hasSecurityPosture?: boolean
 	/** The org is in the `llmEvals` rollout, so Agent sessions shows its Evals tab and session scores; absent means it is not. */
 	readonly hasLlmEvals?: boolean
+	/** The org is in the `alertFlows` rollout: multi-step alert flows; absent means it is not. */
+	readonly hasAlertFlows?: boolean
 	/** Maple AI waits on billing (`getAiCardGate`): its entry points ask for a card; absent means it runs. */
 	readonly aiCardGate?: AiCardGate
 }

@@ -67,6 +67,8 @@ export const RuleMessage = UiSchema.TaggedEnum({
 	GotChartMessage: { message: Chart.Message },
 	/** The rules' sync stalled: ask the app to reconnect it. */
 	ClickedReconnect: {},
+	/** The org's alert flows could not be read: read them again. */
+	ClickedRetryRoutingFlows: {},
 })
 export type RuleMessage = typeof RuleMessage.Type
 

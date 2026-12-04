@@ -263,6 +263,7 @@ export const ClerkOrganization = Schema.Struct({
 	isRegionOpen: Schema.Boolean,
 	flags: Schema.Struct({
 		aiAutoTriage: Schema.Boolean,
+		alertFlows: Schema.Boolean,
 		dataSources: Schema.Boolean,
 		llmEvals: Schema.Boolean,
 		profiling: Schema.Boolean,

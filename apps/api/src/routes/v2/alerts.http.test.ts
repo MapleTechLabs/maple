@@ -1,3 +1,4 @@
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
@@ -251,7 +252,7 @@ const makeHarness = (
 		),
 	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
-		Layer.provide(InvestigationStarter.layer),
+		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, OrganizationFeatureFlagsService.allEnabled)),
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(ChatAlertPoster.layer),
 		Layer.provide(mobilePushLive),

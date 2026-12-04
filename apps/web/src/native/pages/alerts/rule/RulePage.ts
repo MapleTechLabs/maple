@@ -14,6 +14,7 @@ import { AlertDestinationRows } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { appRequestsLayer } from "../../../app-requests"
 import { SaveSilence } from "../silence-dialog/messages"
 import { ENTRY_MODEL, RuleModel } from "./model"
@@ -76,6 +77,11 @@ export const RuleDef = Html.component({
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: RULE_CHART_TOKENS }) },
 		silences: { query: ListActiveSilences, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		deliveries: { query: ListRecentDeliveries, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		// In the alertFlows rollout: a live flow that reads this rule notifies in its place.
+		flows: {
+			query: ListAlertFlows,
+			args: ({ props }) => (props.context.hasAlertFlows ? { orgId: props.context.orgId } : undefined),
+		},
 		checks: {
 			query: ListRuleChecks,
 			args: ({ props, queries }) => {
@@ -125,6 +131,8 @@ export const ruleDataLayers = [
 	ToggleRuleEnabled.layer,
 	OpenRuleInvestigation.layer,
 	SaveSilence.layer,
+	ListAlertFlows.layer,
+	RefreshAlertFlows.layer,
 ] as const
 
 /** The page's init, update, subscriptions and view; tests make it again over a seeded Model. */

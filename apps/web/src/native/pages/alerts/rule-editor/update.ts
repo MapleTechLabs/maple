@@ -19,6 +19,7 @@ import { reportBreadcrumbs } from "../../../chrome"
 import { RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../../kit/SentenceCard"
 import { inputsOf, type RuleEditorDef, timingOf } from "./def"
+import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import {
 	FocusById,
 	FocusSqlCaret,
@@ -251,6 +252,7 @@ export const ruleEditorUpdate: Handlers = {
 	},
 	AnsweredConnectors: ($, { connectors }) => $.set(connectorsAnswered($.model, connectors)),
 	ReturnedToTab: ($) => $.run(RefreshEditorChains.make({})),
+	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	FailedLoadProviderLogo: ($, { type }) =>
 		$.model.brokenLogos.includes(type)
 			? $.model

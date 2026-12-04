@@ -467,6 +467,10 @@ const canvasMessage = (model: Model, message: Canvas.Message): Return =>
 		ClickedZoomIn: () => passToCanvas(model, message),
 		ClickedZoomOut: () => passToCanvas(model, message),
 		ClickedFitView: () => passToCanvas(model, message),
+		// The map's handles are not connectable.
+		MovedConnection: () => ({ model }),
+		EndedConnection: () => ({ model }),
+		ConnectedNodes: () => ({ model }),
 	})
 
 /** Once every node of the bridge is measured, wait for the frame that paints it. */

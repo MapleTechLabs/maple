@@ -21,6 +21,11 @@ const DisabledByDefaultFeatureFlag = Schema.Unknown.pipe(
 export const OrganizationFeatureFlags = Schema.Struct({
 	aiAutoTriage: DisabledByDefaultFeatureFlag,
 	/**
+	 * Gates multi-step alert flows: creating them, the Flows pages, and the engine. Withdrawn, the
+	 * tick skips the org's flows (its rules alert on their own) and the runner stops its runs.
+	 */
+	alertFlows: DisabledByDefaultFeatureFlag,
+	/**
 	 * Gates external data sources: the Settings tab, the v2 API, and the agent tools and prompt
 	 * section that read them.
 	 */
@@ -46,6 +51,7 @@ export const OrganizationFeatureFlags = Schema.Struct({
 }).pipe(
 	Schema.encodeKeys({
 		aiAutoTriage: "aiautotriage",
+		alertFlows: "alertflows",
 		dataSources: "datasources",
 		llmEvals: "llmevals",
 		profiling: "profiling",
@@ -61,6 +67,7 @@ const decodeOrganizationFeatureFlags = Schema.decodeUnknownOption(OrganizationFe
 /** Every rollout off: the value for malformed metadata, and for the pre-load window. */
 export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	aiAutoTriage: false,
+	alertFlows: false,
 	dataSources: false,
 	llmEvals: false,
 	profiling: false,
@@ -75,6 +82,7 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
  */
 export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	aiAutoTriage: true,
+	alertFlows: true,
 	dataSources: true,
 	llmEvals: true,
 	profiling: true,

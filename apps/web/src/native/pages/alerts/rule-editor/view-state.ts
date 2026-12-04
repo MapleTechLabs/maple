@@ -12,12 +12,20 @@ import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../../../data/time-range"
 import { isProtectedDefault, saveIssues } from "./derive"
+import type { RoutingFlows } from "../../../model/alerts/flows/routed-by"
 import type { RuleForm } from "./form"
 import { revealedInvalidFields } from "./summary"
 import { previewIssue, previewPayload, type PreviewState } from "../../../model/alerts/shared/preview"
 import type { AutocompleteSlots } from "../../../queries/rule-editor"
 import { previewResultState } from "../shared-preview"
-import { grantsOf, inputsOf, type RuleEditorProps, type RuleEditorQueries, timingOf } from "./def"
+import {
+	grantsOf,
+	inputsOf,
+	type RuleEditorProps,
+	type RuleEditorQueries,
+	routingFlowsOf,
+	timingOf,
+} from "./def"
 import type { RuleEditorMessage } from "./messages"
 import type { RuleEditorModel } from "./model"
 import { previewWindowOf } from "./state"
@@ -33,6 +41,8 @@ export type EditorView = Readonly<{
 	grants: ReadonlyArray<Policy.Permission>
 	timing: AlertQueryTiming | null
 	isDefault: boolean
+	/** The org's alert flows; `null` until read. */
+	routingFlows: RoutingFlows | null
 	rules: ReadonlyArray<AlertRuleRow> | null
 	/** The synced destinations, `null` until they arrive. */
 	destinationRows: ReadonlyArray<AlertDestinationDocument> | null
@@ -61,6 +71,7 @@ export const viewOf = (
 	const inputs = inputsOf(source)
 	const timing = timingOf(queries)
 	const isDefault = isProtectedDefault(model)
+	const routingFlows = routingFlowsOf(source)
 	const destinationRows =
 		inputs.destinations === null ? null : rowsToAlertDestinationDocuments(inputs.destinations)
 	const previewWindow = previewWindowOf(model, props.context.timeZone)
@@ -72,6 +83,7 @@ export const viewOf = (
 		grants: grantsOf(source),
 		timing,
 		isDefault,
+		routingFlows,
 		rules: inputs.rules,
 		destinationRows,
 		destinations: destinationRows ?? [],

@@ -139,6 +139,32 @@ describe("deriveRuleStatus", () => {
 		expect(result.status).toBe("firing")
 	})
 
+	it("a rule an alert flow routes fires while a group's episode is open, with no incident of its own", () => {
+		const states = [makeState({ signal_since: iso(60_000) }), makeState({ group_key: "web" })]
+		const routed = deriveRuleStatus({
+			rule: makeRule(),
+			states,
+			openIncidents: [],
+			deliveryEvents: [],
+			now: NOW,
+			isFlowRouted: true,
+		})
+		expect(routed.status).toBe("firing")
+		expect(routed.reason).toBe("1 group breaching, handled by an alert flow")
+		// The same episode on a rule no live flow routes says nothing of a flow.
+		expect(derive({ states }).status).toBe("healthy")
+		// A failing check keeps its error ahead of the episode.
+		const failing = deriveRuleStatus({
+			rule: makeRule(),
+			states: [makeState({ signal_since: iso(60_000), last_error: "query failed" })],
+			openIncidents: [],
+			deliveryEvents: [],
+			now: NOW,
+			isFlowRouted: true,
+		})
+		expect(failing.status).toBe("error")
+	})
+
 	it("surfaces evaluation errors from state rows with the message as reason", () => {
 		const result = derive({ states: [makeState({ last_error: "Unknown column Foo" })] })
 		expect(result.status).toBe("error")
@@ -270,6 +296,18 @@ describe("deriveRuleStatus", () => {
 		expect(mixed.reason).toBe(
 			"All recent checks were skipped: 1 group under 20 samples, the rest with no data",
 		)
+	})
+
+	it("does not flag a rule a live alert flow routes as notifying nobody", () => {
+		const result = deriveRuleStatus({
+			rule: makeRule({ destinationIds: [] }),
+			states: [makeState()],
+			openIncidents: [],
+			deliveryEvents: [],
+			now: NOW,
+			isFlowRouted: true,
+		})
+		expect(result.attention.noDestinations).toBe(false)
 	})
 
 	it("flags missing destinations and delivery failures as attention", () => {

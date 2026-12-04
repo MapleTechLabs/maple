@@ -23,6 +23,9 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, String as Str } from "effect"
+import { TextLink } from "@maple/views/kit/TextLink"
+import { flowHref, runHref } from "../../../model/alerts/flows/data"
+import type { IncidentFlow } from "./derive"
 import { AppRoute, hrefOf } from "../../../../route"
 import { msIso } from "../../../model/kit/alert-time"
 import { AiCardAction } from "../../../kit/AiCardGate"
@@ -122,6 +125,34 @@ const sublineOf = (incident: AlertIncidentDocument, rule: AlertRuleDocument | nu
 	)
 }
 
+/** A flow's incident: named after the flow, with the flow, its run and the rule that started it. */
+const FlowHeaderTitle = <M>(
+	h: Html.H<M>,
+	incident: AlertIncidentDocument,
+	rule: AlertRuleDocument | null,
+	now: number,
+	timeZone: string,
+	badges: ReadonlyArray<View.Content<M>>,
+	flow: IncidentFlow,
+) =>
+	DetailTitle(h, {
+		kind: ["Incident"],
+		title: [incident.ruleName],
+		description: [
+			TextLink(h, { href: flowHref(flow.id), size: "sm" }).children("Alert flow"),
+			...(flow.runId === null
+				? []
+				: [" · ", TextLink(h, { href: runHref(flow.runId), size: "sm" }).children("This run")]),
+			...(rule === null ? [] : [` · started by ${rule.name}`]),
+		],
+		meta: [
+			AlertSeverityBadge(h, incident.severity),
+			...badges,
+			Typography(h, { size: "xs", tone: "muted" }).children(StatusLine(h, incident, now, timeZone)),
+		],
+	})
+
+/** `flow`: the alert flow that opened the incident, shown only in the `alertFlows` rollout. */
 export const HeaderTitle = <M>(
 	h: Html.H<M>,
 	incident: AlertIncidentDocument,
@@ -129,7 +160,9 @@ export const HeaderTitle = <M>(
 	now: number,
 	timeZone: string,
 	badges: ReadonlyArray<View.Content<M>> = [],
+	flow: IncidentFlow | null = null,
 ) => {
+	if (flow !== null) return FlowHeaderTitle(h, incident, rule, now, timeZone, badges, flow)
 	const group = incidentGroup(incident)
 	const isNamed =
 		incident.signalType === "uptime" ||

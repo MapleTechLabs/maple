@@ -14,7 +14,7 @@ import type { V2AlertIncidentEvent, V2Investigation } from "@maple/domain/http/v
 import type { Tone } from "@maple/ui/lib/tone"
 import { UNGROUPED_GROUP_KEY } from "@maple/domain/http"
 import { formatAlertDuration, formatSignalValue, signalLabels } from "./form-utils"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Option, Order } from "effect"
 
 export interface IncidentTimelineEntry {
 	readonly key: string
@@ -430,7 +430,16 @@ export function buildIncidentTimeline(input: {
 		const entry = deliveryEntry(delivery, input.destinationTypeLabel)
 		if (entry != null) events.push(entry)
 	}
-	for (const event of input.activity) events.push(activityEntry(event))
+	// Maple's own resolve (handed to a flow, a flow run ended) carries only its reason: that goes on
+	// the one Resolved row below rather than a second Resolved entry.
+	const isEngineResolve = (event: V2AlertIncidentEvent) =>
+		event.type === "resolved" && event.actor == null && event.source == null
+	const engineReason = Option.getOrNull(
+		Option.flatMap(Arr.findLast(input.activity, isEngineResolve), (event) =>
+			Option.fromNullishOr(event.detail),
+		),
+	)
+	for (const event of input.activity) if (!isEngineResolve(event)) events.push(activityEntry(event))
 	if (input.investigation != null) events.push(...investigationEntries(input.investigation))
 
 	if (incident.status === "resolved" && incident.resolvedAt != null) {
@@ -440,7 +449,10 @@ export function buildIncidentTimeline(input: {
 			tone: "ok",
 			pending: false,
 			title: "Resolved",
-			detail: `After ${formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt)}`,
+			detail:
+				engineReason === null
+					? `After ${formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt)}`
+					: `${engineReason} · after ${formatAlertDuration(incident.firstTriggeredAt, incident.resolvedAt)}`,
 			investigation: null,
 		})
 	} else if (incident.holdReason != null && incident.heldSince != null) {

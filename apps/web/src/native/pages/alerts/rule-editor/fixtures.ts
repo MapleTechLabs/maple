@@ -29,6 +29,7 @@ import {
 	SourceDashboard,
 } from "../../../queries/rule-editor"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import type { EditorInputs } from "./state"
 import { DRAFT_ID, previewOf } from "./fixture-wire"
 import { GenerateDraftId, RefreshEditorChains, RunRuleTest, SaveRule } from "./messages"
@@ -184,6 +185,14 @@ export const ruleEditorFixtureData = (answers: EditorAnswers) => {
 		RunRuleTest.toLayer(() => Effect.never),
 		SaveRule.toLayer(() => Effect.never),
 		RefreshEditorChains.toLayer(() => Effect.void),
+		ListAlertFlows.toLayer(() =>
+			answers.flows === undefined
+				? Effect.never
+				: answers.flows === null
+					? Effect.fail(toLoadFailure(new globalThis.Error("The API is down")))
+					: Effect.succeed(answers.flows),
+		),
+		RefreshAlertFlows.toLayer(() => Effect.void),
 	)
 }
 
@@ -199,7 +208,12 @@ export const ruleEditorFixtureLayer = (answers: EditorAnswers) =>
 /** The page's props at UTC on a desktop viewport, its grants read from the session. */
 export const ruleEditorFixtureProps = (orgId: string, answers: EditorAnswers) => ({
 	search: answers.search ?? {},
-	context: fixtureNativeContext({ orgId, timeZone: UTC, requiresSession: true }),
+	context: fixtureNativeContext({
+		orgId,
+		timeZone: UTC,
+		requiresSession: true,
+		hasAlertFlows: answers.hasAlertFlows ?? false,
+	}),
 	media: DESKTOP_MEDIA,
 })
 

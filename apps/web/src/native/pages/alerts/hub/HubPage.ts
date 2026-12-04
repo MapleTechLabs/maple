@@ -26,6 +26,7 @@ import {
 	RefreshHubReads,
 } from "../../../queries/alerts-hub"
 import { ListOrgMembers } from "../../../queries/oncall"
+import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
@@ -105,7 +106,9 @@ export const hubDataLayers = [
 	ListOrgMembers.layer,
 	ListHubSilences.layer,
 	ListMaintenanceWindows.layer,
+	ListAlertFlows.layer,
 	RefreshHubReads.layer,
+	RefreshAlertFlows.layer,
 	SaveSilence.layer,
 	// The dialogs' own reads and writes: they mount without their providers, so a lab can fake them.
 	...destinationDataLayers,

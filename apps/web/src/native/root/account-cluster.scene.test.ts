@@ -22,6 +22,7 @@ const orgOf = (id: string, name: string): ClerkOrganization => ({
 	isRegionOpen: false,
 	flags: {
 		aiAutoTriage: false,
+		alertFlows: false,
 		dataSources: false,
 		llmEvals: false,
 		profiling: false,

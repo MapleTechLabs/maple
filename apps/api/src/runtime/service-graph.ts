@@ -41,6 +41,8 @@ import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncid
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { AlertFlowsService } from "@maple/backend/services/alerts/AlertFlowsService"
+import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
 import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
@@ -327,6 +329,8 @@ export const HttpServicesLive = Layer.mergeAll(
 	AlertMaintenanceWindowsService.layer,
 	AlertsService.layer,
 	EscalationChainsService.layer,
+	AlertFlowsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
+	AlertFlowBacktestService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	OnCallSchedulesService.layer,
 	AnomalyDetectionService.layer,
 	AiTriageService.layer,
