@@ -85,7 +85,181 @@
 			"attributes": {
 				"user.email": "Jane.Doe+x@example.co.uk",
 				"http.request.header.authorization": "Bearer abcdefghijklmnop",
-				"Password": "hunter2"
+				"Password": "hunter2",
+				"maple.redacted.keys": ["user.id", "count"]
+			}
+		}
+	},
+	{
+		"name": "removed keys are listed in maple.redacted.keys, after the keys it already lists",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["traces"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["url.path", "url.query"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "traces",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"url.full": "https://api.example.com",
+				"url.path": "/search",
+				"url.query": "q=secret",
+				"maple.redacted.keys": ["server.address"]
+			},
+			"name": "GET",
+			"spanKind": "Client"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"url.full": "https://api.example.com",
+				"maple.redacted.keys": ["server.address", "url.path", "url.query"]
+			}
+		}
+	},
+	{
+		"name": "a comma-separated maple.redacted.keys becomes an array, each key once",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["user.id"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"user.id": "u_1",
+				"maple.redacted.keys": "user.id, file.path"
+			},
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"maple.redacted.keys": ["user.id", "file.path"]
+			}
+		}
+	},
+	{
+		"name": "keys removed by several rules are listed in rule order",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["b"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			},
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["a"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"a": "1",
+				"b": "2",
+				"c": "3"
+			},
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"c": "3",
+				"maple.redacted.keys": ["b", "a"]
+			}
+		}
+	},
+	{
+		"name": "a rule that removes maple.redacted.keys leaves a list of only what it removed",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["maple.*", "user.id"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"user.id": "u_1",
+				"maple.redacted.keys": ["server.address"]
+			},
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"maple.redacted.keys": ["user.id"]
 			}
 		}
 	},

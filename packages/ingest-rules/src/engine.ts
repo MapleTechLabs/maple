@@ -294,6 +294,45 @@ export const globMatches = (pattern: string, key: string): boolean => {
 
 const MASK = "[REDACTED]"
 const REMOVED = Symbol("removed")
+/**
+ * Lists the attributes a **Remove** rule took off a span or log, so the record shows they were
+ * there (Maple's redaction convention). Never on metrics: a point's attributes are its series.
+ */
+export const REDACTED_KEYS = "maple.redacted.keys"
+
+/** The keys `maple.redacted.keys` already lists: an array's strings, or a comma-separated string. */
+const listedKeys = (value: AttrValue | undefined): ReadonlyArray<string> =>
+	value === undefined
+		? []
+		: isAttrList(value)
+			? Arr.filter(value, (item): item is string => typeof item === "string")
+			: typeof value === "string"
+				? Arr.filter(Arr.map(Str.split(value, ","), Str.trim), Str.isNonEmpty)
+				: []
+
+/** The top-level attribute keys one rule removed, in the record's order, as the gateway notes them. */
+const removedBy = (before: RuleRecord, after: RuleRecord): ReadonlyArray<string> => {
+	const kept = new Set(Arr.map(Rec.toEntries(after.attributes), ([key]) => key))
+	return Arr.filter(
+		Arr.map(Rec.toEntries(before.attributes), ([key]) => key),
+		(key) => key !== REDACTED_KEYS && !kept.has(key),
+	)
+}
+
+/** The record with `removed` added to its `maple.redacted.keys`, always a string array. */
+const noteRemovedKeys = (record: RuleRecord, removed: ReadonlyArray<string>): RuleRecord =>
+	record.signal === "metrics" || removed.length === 0
+		? record
+		: {
+				...record,
+				attributes: {
+					...record.attributes,
+					[REDACTED_KEYS]: Arr.dedupe([
+						...listedKeys(record.attributes[REDACTED_KEYS]),
+						...removed,
+					]),
+				},
+			}
 
 interface RedactContext {
 	readonly rule: CompiledRule
@@ -446,11 +485,16 @@ export const applyRules = (
 	}
 	const redactRules = Arr.filter(matching, (rule) => rule.spec.action._tag === "redact")
 	// Redaction runs first, so a parse step only ever reads redacted text.
-	const redacted = Arr.reduce(redactRules, record, (current, rule) => {
-		const { record: next, count: found } = redactRecord(current, rule, compiled.salt)
-		count(rule.index, found)
-		return next
-	})
+	const removed: Array<string> = []
+	const redacted = noteRemovedKeys(
+		Arr.reduce(redactRules, record, (current, rule) => {
+			const { record: next, count: found } = redactRecord(current, rule, compiled.salt)
+			count(rule.index, found)
+			removed.push(...removedBy(current, next))
+			return next
+		}),
+		removed,
+	)
 	// Parse rules run in order, each seeing what the previous ones left. Their conditions read the
 	// resource as received: the gateway redacts a resource once all its records were evaluated.
 	const parseFailures = new Map<number, string>()

@@ -92,7 +92,7 @@ Arrays and maps are searched all the way down. Detectors and patterns scan at mo
 | ---------- | --------------------------------------------------- | --------------------------------------------------- |
 | **Mask**   | The value becomes `[REDACTED]`.                     | The text becomes `[REDACTED:email]` (or the detector's name), or `[REDACTED]` for a pattern. |
 | **Hash**   | A text value becomes `hash:<hex16>`. Other types are masked. | The text becomes `hash:<hex16>`.             |
-| **Remove** | The attribute is removed.                           | Same as **Mask**.                                   |
+| **Remove** | The attribute is removed. On spans and logs its key is listed in `maple.redacted.keys`, so the trace shows it was there. | Same as **Mask**.                                   |
 
 A hash is a keyed hash with a salt unique to your organization, so the same value always gives the same hash and you can still group and count by it. Hashing is pseudonymization: values with few possibilities, such as phone numbers, can be guessed.
 

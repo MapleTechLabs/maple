@@ -14,7 +14,7 @@ use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
 use opentelemetry_proto::tonic::collector::profiles::v1development::ExportProfilesServiceRequest;
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
-use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
+use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, ArrayValue, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::LogRecord;
 use opentelemetry_proto::tonic::metrics::v1::{
     metric, Exemplar, ExponentialHistogramDataPoint, HistogramDataPoint, NumberDataPoint,
@@ -48,6 +48,9 @@ pub const REQUEST_SCAN_BYTES: u64 = 1 << 30;
 /// non-ASCII text, so bytes alone do not bound the time.
 pub const REQUEST_SCAN_TIME: Duration = Duration::from_secs(2);
 const MASK: &str = "[REDACTED]";
+/// Lists the attributes a **Remove** rule took off a span or log, so the record shows they were
+/// there (Maple's redaction convention). Never on metrics: a point's attributes are its series.
+pub const REDACTED_KEYS: &str = "maple.redacted.keys";
 
 /// The stored rule's id (any string the caller uses to attribute stats).
 pub type RuleId = String;
@@ -990,6 +993,43 @@ fn string_value(text: String) -> Option<AnyValue> {
     })
 }
 
+/// Adds `removed` to the record's `maple.redacted.keys`, always a string array: the keys an array
+/// already lists (or a comma-separated string), then the new ones, each once.
+fn note_removed_keys(attributes: &mut Vec<KeyValue>, removed: Vec<String>) {
+    let existing = attributes.iter().position(|kv| kv.key == REDACTED_KEYS);
+    let mut keys: Vec<String> = match existing.and_then(|at| attributes[at].value.as_ref()?.value.as_ref()) {
+        Some(any_value::Value::ArrayValue(array)) => array
+            .values
+            .iter()
+            .filter_map(|item| match item.value.as_ref() {
+                Some(any_value::Value::StringValue(key)) => Some(key.clone()),
+                _ => None,
+            })
+            .collect(),
+        Some(any_value::Value::StringValue(list)) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    };
+    for key in removed {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    let value = Some(AnyValue {
+        value: Some(any_value::Value::ArrayValue(ArrayValue {
+            values: keys.into_iter().filter_map(string_value).collect(),
+        })),
+    });
+    match existing {
+        Some(at) => attributes[at].value = value,
+        None => attributes.push(KeyValue { key: REDACTED_KEYS.to_owned(), value }),
+    }
+}
+
 fn lowercase_key(key: &str) -> Cow<'_, str> {
     if key.is_ascii() && !key.bytes().any(|b| b.is_ascii_uppercase()) {
         Cow::Borrowed(key)
@@ -1031,6 +1071,17 @@ impl Redactor<'_> {
     /// Redacts a record's, resource's, event's or exemplar's attributes in place.
     fn redact_attributes(&mut self, attributes: &mut Vec<KeyValue>) {
         attributes.retain_mut(|kv| self.redact_entry(kv, true));
+    }
+
+    /// As `redact_attributes`, adding each key it removes to `removed`.
+    fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
+        attributes.retain_mut(|kv| {
+            let keep = self.redact_entry(kv, true);
+            if !keep && kv.key != REDACTED_KEYS && !removed.contains(&kv.key) {
+                removed.push(kv.key.clone());
+            }
+            keep
+        });
     }
 
     /// Returns false when the entry is to be removed. Protected keys only route and bill at the
@@ -1186,6 +1237,8 @@ struct RecordTargets<'a> {
     body: Option<&'a mut AnyValue>,
     /// Span status message, scanned under the `attributes` scope.
     status_message: Option<&'a mut String>,
+    /// Spans and logs list the attributes a rule removes in `maple.redacted.keys`.
+    notes_removed: bool,
 }
 
 /// One `apply_*` call: scratch space reused across records plus the stats sink.
@@ -1333,6 +1386,7 @@ impl<'a> Pass<'a> {
     /// Applies the matched redact rules in order to a surviving record.
     fn redact_record(&mut self, mut targets: RecordTargets<'_>) {
         let rules = self.rules;
+        let mut removed = Vec::new();
         for (index, rule) in rules.rules.iter().enumerate() {
             let CompiledAction::Redact(redaction) = &rule.action else {
                 continue;
@@ -1347,7 +1401,11 @@ impl<'a> Pass<'a> {
                 count: 0,
             };
             if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
-                redactor.redact_attributes(targets.attributes);
+                if targets.notes_removed {
+                    redactor.redact_attributes_noting(targets.attributes, &mut removed);
+                } else {
+                    redactor.redact_attributes(targets.attributes);
+                }
                 targets
                     .exemplars
                     .iter_mut()
@@ -1371,6 +1429,9 @@ impl<'a> Pass<'a> {
                 self.resource_hits[index] = true;
             }
             self.stats.per_rule[index].redacted_values += redactor.count;
+        }
+        if !removed.is_empty() {
+            note_removed_keys(targets.attributes, removed);
         }
     }
 
@@ -1504,6 +1565,7 @@ impl Pass<'_> {
                 exemplars: &mut [],
                 body: None,
                 status_message: span.status.as_mut().map(|status| &mut status.message),
+                notes_removed: true,
             });
         }
         keep
@@ -1537,6 +1599,7 @@ impl Pass<'_> {
                 exemplars: &mut [],
                 body: record.body.as_mut(),
                 status_message: None,
+                notes_removed: true,
             });
         }
         if keep && self.rules.parses {
@@ -1603,6 +1666,7 @@ impl Pass<'_> {
                 exemplars,
                 body: None,
                 status_message: None,
+                notes_removed: false,
             });
         }
         keep
