@@ -345,6 +345,16 @@ describe("replayFlow", () => {
 		})
 		expect(reached(outcome, "page")).toBe(1)
 		expect(reached(outcome, "tell")).toBe(0)
+		// Unmatched groups: the other signal breaching only for payments still gives the checkout run
+		// its value (the payments breach starts a run of its own, so both runs page).
+		const crossGroup = replayFlow({
+			graph,
+			episodes: [episode(RULE_A, 0, 20), { ...episode(RULE_B, 1, 30, "payments"), openValue: 1.4 }],
+			deploys: [],
+			observedThroughMs: END,
+		})
+		expect(reached(crossGroup, "page")).toBe(2)
+		expect(reached(crossGroup, "tell")).toBe(0)
 	})
 
 	test("a branch takes an earlier path that needs no diagnosis; a diagnosis path never matches", () => {

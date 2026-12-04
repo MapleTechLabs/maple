@@ -28,6 +28,7 @@ import {
 	RunFlowLayout,
 	ValidateFlowGraph,
 } from "./messages"
+import type { FlowEditorProps } from "./def"
 import type { FlowEditorModel } from "./model"
 import { openedFrom, openingModel } from "./update"
 import { EMPTY_GRAPH } from "../../../../model/alerts/flows/graph"
@@ -144,9 +145,16 @@ export const given = (answers: FlowAnswers, model: Partial<FlowEditorModel> = {}
 	})
 
 /** The same as a Story: the Model and the requests, no DOM. */
-export const story = (answers: FlowAnswers, model: Partial<FlowEditorModel> = {}) =>
+export const story = (
+	answers: FlowAnswers,
+	model: Partial<FlowEditorModel> = {},
+	props: Partial<FlowEditorProps> = {},
+) =>
 	Effect.gen(function* () {
-		const s = yield* Story.make(FlowEditorPageNoDeps, flowEditorFixtureProps(ORG, answers))
+		const s = yield* Story.make(FlowEditorPageNoDeps, {
+			...flowEditorFixtureProps(ORG, answers),
+			...props,
+		})
 		s.given({ ...seedOf(answers), ...model }, queriesOf(answers))
 		return s
 	})

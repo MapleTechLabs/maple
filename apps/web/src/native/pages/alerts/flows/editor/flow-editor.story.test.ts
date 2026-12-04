@@ -12,7 +12,7 @@ import { outlineOf, pickerKinds, placedNodes } from "../../../../model/alerts/fl
 import { UNSET_RULE } from "../../../../model/alerts/flows/graph"
 import { FLOW_TEMPLATES } from "../../../../model/alerts/flows/templates"
 import { BACKTEST, FLOW, RULES } from "../../../../model/alerts/flows/test-fixtures"
-import { LeavePage, Navigate, ShowToast } from "../../../../app-requests"
+import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-requests"
 import {
 	BacktestFlowGraph,
 	CARD_SIZE,
@@ -282,6 +282,21 @@ describe("alert flow editor steps", () => {
 				s.resolve(SaveFlow, Msg.FailedSave({ failure: toLoadFailure(new globalThis.Error("down")) }))
 			}, editing()),
 		).resolves.toBeUndefined())
+
+	it("a canvas click below lg closes the inspector's rail sheet with it", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* story(
+					NEW,
+					{ selectedId: "errors", isInspectorOpen: true },
+					{ openRail: "right" },
+				)
+				s.send(Msg.ClickedPane())
+				expect(s.model.isInspectorOpen).toBe(false)
+				s.expectExact(CloseRailSheet)
+				s.resolve(CloseRailSheet, Component.noop)
+			}),
+		))
 
 	it("a layout that failed keeps the cards where they were", () =>
 		expect(

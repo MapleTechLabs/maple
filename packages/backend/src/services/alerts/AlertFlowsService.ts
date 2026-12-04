@@ -780,6 +780,11 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 							Effect.repeat({ until: (done) => done, times: CANCEL_TRIES - 1 }),
 						)
 						const run = yield* findRun(db, orgId, runId)
+						// Every try lost to a tick: say so rather than answer with a run still going.
+						if (run.status === "running" || run.status === "incident_open")
+							return yield* new AlertPersistenceError({
+								message: "The run is being advanced right now; try cancelling it again.",
+							})
 						const steps = yield* stepsOf(db, orgId, [runId])
 						return toRunDocument(run, steps)
 					})

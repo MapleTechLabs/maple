@@ -287,7 +287,7 @@ export function registerUpsertAlertFlowTool(server: McpToolRegistrar) {
 		name: "upsert_alert_flow",
 		title: "Upsert Alert Flow",
 		description:
-			"Create an alert flow, or update one when flow_id is given (omitted fields stay). While a flow is enabled its signal rules still evaluate but open no incidents of their own: the flow decides. " +
+			"Create an alert flow, or update one when flow_id is given (omitted fields stay). While a flow is enabled and live its signal rules still evaluate but open no incidents of their own: the flow decides. A shadow flow leaves them alerting. " +
 			"from_rule_id upgrades an existing rule into a flow (its signal wired to its destinations and chain) to extend afterwards. " +
 			`Validate and backtest first (validate_alert_flow, backtest_alert_flow). ${shadowNote} ` +
 			"A graph with problems is refused with every issue listed. " +

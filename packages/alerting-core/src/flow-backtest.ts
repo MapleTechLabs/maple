@@ -288,6 +288,25 @@ const breachedSinceAt = (
 	return Math.min(...Arr.map(active, (e) => e.startMs))
 }
 
+/** The episode `breachedSinceAt` counts: the run's own group, else (unmatched) the earliest active one. */
+const breachingEpisodeAt = (
+	episodes: ReadonlyArray<BreachEpisode>,
+	ruleId: string,
+	groupKey: string,
+	sameGroup: boolean,
+	atMs: number,
+): Option.Option<BreachEpisode> => {
+	const active = Arr.filter(episodes, (e) => e.ruleId === ruleId && activeAt(e, atMs))
+	const exact = Arr.findFirst(active, (e) => e.groupKey === groupKey)
+	if (Option.isSome(exact) || sameGroup) return exact
+	return Arr.head(
+		Arr.sort(
+			active,
+			Order.mapInput(Order.Number, (e: BreachEpisode) => e.startMs),
+		),
+	)
+}
+
 interface ReplayEnv {
 	readonly graph: AlertFlowGraph
 	readonly episodes: ReadonlyArray<BreachEpisode>
@@ -377,13 +396,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 					const met = first.value.atMs
 					const values = Arr.flatMap(inputs, (input) =>
 						Option.match(
-							Arr.findFirst(
-								env.episodes,
-								(e) =>
-									e.ruleId === input.rule_id &&
-									e.groupKey === trigger.groupKey &&
-									activeAt(e, met),
-							),
+							breachingEpisodeAt(env.episodes, input.rule_id, trigger.groupKey, sameGroup, met),
 							{
 								onNone: () => [],
 								onSome: (e) => [[input.id, { value: e.openValue }] as const],

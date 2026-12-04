@@ -77,6 +77,10 @@ export type Step = Readonly<{ model: FlowEditorModel; commands: ReadonlyArray<Fl
 
 const only = (model: FlowEditorModel): Step => ({ model, commands: [] })
 
+/** Below `lg` the inspector is the right rail's sheet: closing the inspector closes it too. */
+const closeSheetOf = ($: $Step): ReadonlyArray<ReturnType<typeof CloseRailSheet.make>> =>
+	$.props.openRail === "right" ? [CloseRailSheet.make({})] : []
+
 /** Card text is read here, so a fit never goes under this zoom: a tall flow pans instead. */
 const READABLE_ZOOM = 0.9
 /** A phone-width pane shows two cards side by side at this zoom, still readable. */
@@ -603,7 +607,10 @@ export const flowEditorUpdate: Handlers = {
 			}),
 		),
 	ClickedPane: ($) =>
-		apply($, only({ ...$.model, selectedId: null, picker: null, isInspectorOpen: false })),
+		apply($, {
+			model: { ...$.model, selectedId: null, picker: null, isInspectorOpen: false },
+			commands: closeSheetOf($),
+		}),
 	ClickedAddStep: ($) => editing($, (model) => openedPicker(model, anchorOfSelection(model))),
 	ClickedAddAt: ($, { anchor }) => editing($, (model) => openedPicker(model, anchor)),
 	ChangedPickerQuery: ($, { value }) =>
@@ -703,10 +710,7 @@ export const flowEditorUpdate: Handlers = {
 	FailedSave: ($, { failure }) => $.evolve({ isSaving: false, pendingSave: null, saveFailure: failure }),
 	ClickedFitView: ($) => apply($, canvasMessage($.model, Canvas.Message.ClickedFitView(), mayEditOf($))),
 	ClickedOpenInspector: ($) => $.evolve({ isInspectorOpen: true }),
-	ClosedInspector: ($) =>
-		$.evolve({ isInspectorOpen: false, picker: null }).run(
-			...($.props.openRail === "right" ? [CloseRailSheet.make({})] : []),
-		),
+	ClosedInspector: ($) => $.evolve({ isInspectorOpen: false, picker: null }).run(...closeSheetOf($)),
 	BlockedNavigation: ($, { url }) => $.evolve({ isLeaveOpen: true, pendingLeaveUrl: url }),
 	RequestedCloseLeaveDialog: ($) => $.evolve({ isLeaveOpen: false, pendingLeaveUrl: null }),
 	ClickedDiscard: ($) =>

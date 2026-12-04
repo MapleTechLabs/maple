@@ -487,6 +487,50 @@ describe("AlertFlowsService", () => {
 		}).pipe(Effect.provide(layer())),
 	)
 
+	it.effect(
+		"a cancel that loses to a tick every time says so instead of answering with a running run",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const { rule, destination, flows } = yield* setup
+				const flow = yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						name: "Checkout",
+						graph: graphFor(rule.id, destination.id),
+					}),
+				)
+				const runId = yield* insertRun(flow.id, rule.id, "0199b000-0000-7000-8000-000000000009")
+				// Every fenced write matches nothing, as when a tick claims the run between read and write.
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE FUNCTION skip_run_updates() RETURNS trigger AS $$
+					 BEGIN RETURN NULL; END $$ LANGUAGE plpgsql`,
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE TRIGGER skip_run_updates BEFORE UPDATE ON alert_flow_runs
+					 FOR EACH ROW EXECUTE FUNCTION skip_run_updates()`,
+					),
+				)
+				const refused = yield* Effect.flip(flows.cancelRun(orgId, adminGrants, runId))
+				assert.strictEqual(refused._tag, "@maple/http/errors/AlertPersistenceError")
+			}).pipe(
+				Effect.provide(
+					Layer.merge(
+						makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: [] })),
+						testDb.layer,
+					),
+				),
+			)
+		},
+	)
+
 	it.effect("deleting a flow takes the org's flow lock, as create and update do", () => {
 		const testDb = createTestDb(trackedDbs)
 		return Effect.gen(function* () {
