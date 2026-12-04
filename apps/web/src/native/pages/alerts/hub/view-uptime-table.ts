@@ -35,7 +35,7 @@ import {
 } from "./uptime-groups"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"

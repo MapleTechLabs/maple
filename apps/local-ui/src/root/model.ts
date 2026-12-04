@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Local's root: what it is opened with, what it holds and the messages it folds. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import { LocalEnv, Theme } from "../env"
 import { RootRequest } from "../native/requests"

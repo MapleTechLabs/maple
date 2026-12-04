@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Postgres row: connections against the limit, transactions per second, slowest statements. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { SupabaseProjectInsights } from "@maple/domain/http"
 import { formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import type * as Chart from "@maple/views/charts/chart"

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { FieldDescription, FieldError, FieldInput, FieldLabel, type FieldIds } from "@maple/views/kit/Field"
 import { Label } from "@maple/views/kit/Label"
 import { VStack } from "@maple/views/kit/Stack"

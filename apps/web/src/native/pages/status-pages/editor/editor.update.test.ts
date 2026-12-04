@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Posting an update on an open incident: the next status, resolving with an end time, review and
 // post, as the Foldkit editor's scene tests drove the dialog.
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

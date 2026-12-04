@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/settings/billing/ai-credits`: this cycle's AI credits by surface, model and code review. */
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"

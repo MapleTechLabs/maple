@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type * as Policy from "@maple/domain/policy"
 import { cn } from "@maple/ui/lib/utils"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Heading } from "@maple/views/kit/Heading"

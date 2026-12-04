@@ -4,7 +4,7 @@
  * The Google Cloud card's update, as `update-gcp` and `update-gcp-configure`: the band's filter,
  * the connection menus, removal and cleanup reminders, and every step of the configure wizard.
  */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { Array as Arr } from "effect"
 import { gcpInfraHref, gcpLogsHref } from "../../../model/infra-integrations/gcp/integration/update-gcp"
 import { flagsOf } from "../../../model/infra-integrations/gcp/integration/gcp-configure"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The errors list's DOM listeners: the row checkbox's Shift-click, and the list keys. */
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { Effect, Option, Queue, Stream } from "effect"
 import { eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
 import { HubMessage } from "./hub-messages"

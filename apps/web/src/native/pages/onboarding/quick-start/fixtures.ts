@@ -5,8 +5,8 @@
  * never leave, an invitation is not sent. The drawer's `/sources/new` flow reads fixture sources and
  * integration statuses, and its writes never answer.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { SignalPresence } from "@maple/views/data/signal-presence"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Record as Rec, Result, Schema } from "effect"
@@ -33,6 +33,7 @@ import {
 	SendTestTrace,
 	TrackMemberInvited,
 	TrackStepCompleted,
+	TrackConnectEvent,
 } from "./messages"
 import { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"
@@ -66,6 +67,7 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		TrackConnectEvent.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		PeekOAuthReturn.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		// The region is chosen, then the step stays saving: a real one reloads the org or leaves.
 		ChooseRegion.toLayer(({ region }) =>
@@ -91,9 +93,10 @@ const layersOf = (fixture: QuickStartFixture) =>
 				QuickStartMessage.LoadedLiveFindings({
 					result: Result.succeed(
 						fixture.present.length === 0
-							? { serviceCount: 0, slowest: null, mostErrors: null }
+							? { serviceCount: 0, ownServiceCount: 0, slowest: null, mostErrors: null }
 							: {
 									serviceCount: 3,
+									ownServiceCount: 3,
 									slowest: { serviceName: "checkout", p95LatencyMs: 812 },
 									mostErrors: { serviceName: "payments", errorRate: 0.042 },
 								},

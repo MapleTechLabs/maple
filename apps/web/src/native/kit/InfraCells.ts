@@ -4,7 +4,7 @@
  * Infra list cells and footers (Effect UI), as `page/infra/kit/avg-peak` and `offset-pager`: the
  * `avg → peak` cell and the offset pager under a server-paged table.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { ListFooter } from "@maple/views/kit/ListFooter"
 import { Skeleton } from "@maple/views/kit/Skeleton"

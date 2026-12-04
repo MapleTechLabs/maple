@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Mount, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Mount, Subscription, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Duration, Effect, Option, Queue, Schema, Stream } from "effect"

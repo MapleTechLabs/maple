@@ -4,8 +4,8 @@
  * The connected Cloudflare card's zone board and Workers card, as
  * `page/infra-integrations/cloudflare/integration/view-cloudflare-board`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { CloudflareServiceUsage } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"

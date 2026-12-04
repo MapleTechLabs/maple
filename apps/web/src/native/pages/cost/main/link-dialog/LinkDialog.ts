@@ -5,8 +5,8 @@
  * telemetry service its cost belongs to. The services traced in the last day are suggested; any
  * name works. The page keys it per opening, holds `open`, and hears `RequestedClose` and `ChangedLinks`.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { COST_SERVICE_NAME_MAX_LENGTH, CostLinkMatch, CostServiceName } from "@maple/domain/cost"
 import { CostServiceLink } from "@maple/domain/http"
 import { CostServiceLinkId } from "@maple/primitives"

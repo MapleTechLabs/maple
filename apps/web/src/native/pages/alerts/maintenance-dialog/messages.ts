@@ -3,7 +3,7 @@
 /** The maintenance window dialog's props, messages, events and the write that saves a window. */
 import { AlertRuleId, MaintenanceWeekday } from "@maple/domain/http"
 import { V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { MatcherField } from "../../../model/alerts/shared/matcher-fields"
 import { SaveRequest, saveMaintenanceWindow } from "../../../model/alerts/shared/maintenance-windows"

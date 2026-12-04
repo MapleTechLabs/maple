@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { ACTION_BAR_CARD, ACTION_BAR_PILL } from "../ui/action-bar.helpers"
 import { Separator } from "./Display"

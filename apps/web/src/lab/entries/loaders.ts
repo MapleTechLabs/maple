@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
-import { Html as EffectHtml } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html as EffectHtml } from "effect/ui/html"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Array as Arr, Schema } from "effect"
 import { DotLoader } from "../../native/pages/investigations/conversation/view-dot-loader"

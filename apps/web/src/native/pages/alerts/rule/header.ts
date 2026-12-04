@@ -4,7 +4,7 @@
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2AlertSilence } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { anomalyScopeSummary } from "@maple/web-data/alerts/anomaly-rule"
 import { comparatorLabels, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { incidentGroup } from "@maple/web-data/alerts/incident-timeline"

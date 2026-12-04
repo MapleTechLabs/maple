@@ -5,7 +5,7 @@
  * the dialog takes a picked or dropped file, or an https link. The parent owns the value, the
  * dialog, the link draft and the drag state, and reads a picked file itself. Ported from the Foldkit `imageSourceField`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Separator } from "@maple/views/kit/Display"
 import { FileInput } from "@maple/views/kit/FileInput"

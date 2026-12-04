@@ -31,7 +31,7 @@ import {
 	String as Str,
 } from "effect"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
-import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService, type OrgLinks } from "@maple/backend/services/org/OrgProductService"
 import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import {
@@ -162,19 +162,19 @@ export class SecurityFindingTicketService extends Context.Service<
 		const tracking = yield* SecurityFindingTrackingStore
 		const issues = yield* LinearIssueService
 		const linearOAuth = yield* LinearOAuthService
-		const env = yield* Env
+		const orgProduct = yield* OrgProductService
 
-		const findingUrl = (entry: Pick<SecurityFindingEntry, "source" | "findingKey">) =>
-			`${env.MAPLE_APP_BASE_URL}/security/findings?${new URLSearchParams({
+		const findingUrl = (baseUrl: string, entry: Pick<SecurityFindingEntry, "source" | "findingKey">) =>
+			`${baseUrl}/security/findings?${new URLSearchParams({
 				source: entry.source,
 				status: "all",
 				q: entry.findingKey,
 			}).toString()}`
 
-		const descriptionOf = (entry: SecurityFindingEntry) =>
+		const descriptionOf = (links: Pick<OrgLinks, "baseUrl" | "name">, entry: SecurityFindingEntry) =>
 			Arr.join(
 				[
-					`**${SEVERITY_LABEL[entry.severity]}** security finding from Maple.`,
+					`**${SEVERITY_LABEL[entry.severity]}** security finding from ${links.name}.`,
 					"",
 					`- Source: ${entry.source}`,
 					`- Resource: \`${entry.resource}\``,
@@ -188,7 +188,7 @@ export class SecurityFindingTicketService extends Context.Service<
 							]),
 					...(entry.detail === "" ? [] : ["", `**Remediation:** ${entry.detail}`]),
 					"",
-					`[Open in Maple](${findingUrl(entry)})`,
+					`[Open in ${links.name}](${findingUrl(links.baseUrl, entry)})`,
 				],
 				"\n",
 			)
@@ -241,6 +241,7 @@ export class SecurityFindingTicketService extends Context.Service<
 			const existing = ticketOf(tracked)
 			if (existing !== null) return { ticket: existing, created: false } satisfies CreatedTicket
 			const entry = yield* findings.findingOf(tenant, ref)
+			const links = yield* orgProduct.links(tenant.orgId)
 			const issue = yield* issues
 				.createIssue(tenant.orgId, {
 					id: findingIssueId(tenant.orgId, ref, tracked?.row.ticketGeneration ?? 0),
@@ -249,14 +250,14 @@ export class SecurityFindingTicketService extends Context.Service<
 						0,
 						MAX_TITLE_CHARS,
 					)(`[${SEVERITY_LABEL[entry.severity]}] ${entry.title}`),
-					description: descriptionOf(entry),
+					description: descriptionOf(links, entry),
 					priority: linearPriorityOf(entry.severity),
 					...(entry.due !== null && {
 						dueDate: DateTime.formatIsoDateUtc(DateTime.makeUnsafe(entry.due.at)),
 					}),
 					link: {
-						url: findingUrl(entry),
-						title: "Maple security finding",
+						url: findingUrl(links.baseUrl, entry),
+						title: `${links.name} security finding`,
 						subtitle: entry.resource,
 					},
 				})
@@ -403,6 +404,7 @@ export class SecurityFindingTicketService extends Context.Service<
 			SecurityFindingTrackingStore.layer,
 			LinearIssueService.layer,
 			LinearOAuthService.layer,
+			OrgProductService.layer,
 		]),
 	)
 }

@@ -193,6 +193,8 @@ export const VcsCommits = PG.table("vcs_commits", {
 		// index also serves the cascade delete's `WHERE repository_id IN (…)`.
 		PG.uniqueIndex("vcs_commits_repo_sha_idx", ["repositoryId", "sha"]),
 		PG.index("vcs_commits_org_sha_idx", ["orgId", "sha"]),
+		// Serves the probe's per-repo recent-activity ranking (`committed_at > since`).
+		PG.index("vcs_commits_org_committed_idx", ["orgId", "committedAt"]),
 	],
 	tenantColumn: "orgId",
 })

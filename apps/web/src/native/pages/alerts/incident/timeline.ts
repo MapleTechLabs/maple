@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The incident's timeline: when it opened, who was told and paged, acknowledgements and the investigation. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { TONE_BORDER } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

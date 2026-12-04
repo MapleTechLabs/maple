@@ -4,9 +4,9 @@
 // keyboard, and the not-found, failed and admins-only states.
 import { SecurityAuditForbiddenError, SecurityAuditFindingNotFoundError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"

@@ -7,7 +7,8 @@ import { AppRoute, hrefOf } from "../../../route"
 import type { IconName } from "@maple/views/ui/icon.helpers"
 import type { PinnedDashboardRow } from "./dashboards-shape"
 import type { Theme } from "./storage"
-import { type NavAudience, type NavGroup, navGroups } from "./nav"
+import { APP } from "@/app"
+import type { NavAudience, NavGroup } from "./nav"
 
 // The palette's entries.
 
@@ -54,6 +55,7 @@ export type SearchEntry = typeof SearchEntry.Type
 
 /** Nav rows an org rollout flag can hide; the shell passes the ones it shows. */
 export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
+	"/alerts/flows",
 	"/product-analytics",
 	"/security",
 	"/status-pages",
@@ -63,7 +65,7 @@ export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 const icon = (name: IconName): Glyph => ({ _tag: "Icon", name })
 const href = (url: string): Target => ({ _tag: "Href", href: url })
 
-const EVERY_FLAG = { security: true }
+const EVERY_FLAG = { security: true, alertFlows: true }
 
 /** A page's palette row under each title the nav gives it: the section, its children, their views. */
 const navRowsOf = (groups: ReadonlyArray<NavGroup>) =>
@@ -95,7 +97,7 @@ const navRowsOf = (groups: ReadonlyArray<NavGroup>) =>
 /** What a narrower audience's sidebar calls each of its pages (an analyst's `/alerts` is "Incidents"), plus their account. */
 const titlesFor = (audience: Exclude<NavAudience, "operator">): ReadonlyMap<string, string> =>
 	new Map([
-		...Arr.map(navRowsOf(navGroups(EVERY_FLAG, audience)), (row) => [row.href, row.title] as const),
+		...Arr.map(navRowsOf(APP.nav(EVERY_FLAG, audience)), (row) => [row.href, row.title] as const),
 		["/account", "Account"] as const,
 	])
 
@@ -127,7 +129,7 @@ export const entriesFor = (
 
 /** Every section, its children and their views, deduplicated by title and href. */
 const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
-	const rows = navRowsOf(navGroups(EVERY_FLAG))
+	const rows = navRowsOf(APP.nav(EVERY_FLAG, "operator"))
 	// One row per page, titled by its most specific row ("Traces", not its "Explore" parent);
 	// every title that opens the same page stays searchable as a keyword.
 	const unique = Arr.reverse(Arr.dedupeWith(Arr.reverse(rows), (a, b) => a.href === b.href))

@@ -3,7 +3,7 @@
 import * as Policy from "@maple/domain/policy"
 import { DashboardDocument, RawSqlDisplayType } from "@maple/domain/http"
 import { parseWarehouseDateTime, promqlRowsForDisplay } from "@maple/query-engine"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import {
 	Array as Arr,
 	Effect,

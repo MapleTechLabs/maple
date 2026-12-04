@@ -5,8 +5,8 @@
  * one trace's spans, its Waterfall / Timeline / Flow tabs and the span panel, following the
  * hash's `view` and `spanId`, and a log sheet over the panel's Logs tab.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { SpanId, TraceId } from "@maple/domain"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"

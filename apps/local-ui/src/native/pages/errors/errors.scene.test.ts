@@ -3,9 +3,9 @@
 // The Local errors page and its cards, as the Foldkit `page/errors/errors.scene.test.ts` drove
 // them: the reads in the minute's window, presence on an empty list, a card opening to its
 // traces (asked for once), the root's clock, filters and Refresh.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

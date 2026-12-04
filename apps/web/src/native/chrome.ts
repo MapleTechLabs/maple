@@ -6,7 +6,7 @@
  * the page's `subscriptions`: a report is keyed on its value, so a new value closes the old
  * report and sends the new one.
  */
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import type { BreadcrumbEntry } from "./breadcrumb"
 import type { PageSourceRef } from "./root/shell/source-link"

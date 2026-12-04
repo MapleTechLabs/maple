@@ -3,7 +3,7 @@
 /** The schedule page's messages, and the writes and clock read that answer with them. */
 import { OnCallOverrideId, OnCallScheduleId } from "@maple/domain/http"
 import { V2OnCallCalendarFeed, V2OnCallOverrideCreateParams, V2OnCallSchedule } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { RangeDays } from "../../../model/alerts/shared/coverage-preview"

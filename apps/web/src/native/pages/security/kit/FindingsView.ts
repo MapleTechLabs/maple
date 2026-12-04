@@ -5,8 +5,8 @@
  * `page/security/kit/findings-view`: severity tabs, collapsible groups, one dense line per finding.
  */
 import type { SecurityAuditFinding } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"

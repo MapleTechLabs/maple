@@ -4,7 +4,7 @@
 import { SecurityAuditForbiddenError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { SecurityAuditTargetId } from "@maple/domain/security-audit"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Schema } from "effect"
 import { DEEP_TARGET_ID, findingsOf, labTargetsOf, TARGET_IDS } from "../../../../lab/security-fixture"

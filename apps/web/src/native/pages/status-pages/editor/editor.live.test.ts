@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The screen right after Publish, and where the page is read from, as the Foldkit editor's scene
 // tests drove them.
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

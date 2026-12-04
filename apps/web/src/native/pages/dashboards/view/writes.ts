@@ -11,7 +11,7 @@ import {
 	defaultWidgetLayout,
 	TimeRangeSchema,
 } from "@maple/domain/http"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { createQueryDraft } from "@maple/query-engine/query-builder"
 import { makeQueryDataSource } from "@maple/widgets/dashboard"
 import { Clock, Effect, Random, Result, Schema } from "effect"

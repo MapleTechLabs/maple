@@ -6,8 +6,8 @@
  * API's own words (`gcp-message`).
  */
 import { NOTE_LIST } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

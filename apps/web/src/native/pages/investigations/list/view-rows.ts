@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The investigations list's toolbar, rows and loading rows. */
 import type { V2Investigation } from "@maple/domain/http/v2"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber, pluralize } from "@maple/ui/lib/format"
 import {
 	investigationFinding,

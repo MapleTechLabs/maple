@@ -7,7 +7,8 @@ import {
 import { AlertDestinationId, OrgId, UserId } from "@maple/primitives"
 import { Array as Arr, Effect, Layer, Ref, Schema } from "effect"
 import { TestClock } from "effect/testing"
-import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { ProductId } from "@maple/domain/product"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import {
 	NotificationDispatcher,
@@ -50,51 +51,60 @@ interface Harness {
 	readonly failing: Ref.Ref<boolean>
 }
 
-const harness = Effect.gen(function* () {
-	const overdue = yield* Ref.make<ReadonlyArray<SecurityFindingEntry>>([finding("f-1", 7 * DAY)])
-	const sent = yield* Ref.make<ReadonlyArray<NotificationRequest>>([])
-	const failing = yield* Ref.make(false)
-	const db = createTestDb(trackedDbs).layer
-	const deps = Layer.mergeAll(
-		SecurityFindingTrackingStore.layer.pipe(Layer.provide(db)),
-		Layer.mock(SecurityFindingsService)({
-			overdueToNotify: (tenant) =>
-				tenant.orgId === orgOff
-					? Effect.fail(new SecurityPostureDisabledError({ message: "off" }))
-					: Ref.get(overdue),
-		}),
-		Layer.mock(NotificationDispatcher)({
-			dispatch: (_orgId, ids, request) =>
-				Effect.flatMap(Ref.get(failing), (fails) =>
-					fails
-						? Effect.succeed({
-								delivered: 0,
-								failed: ids.length,
-								destinations: Arr.map(
-									ids,
-									(destinationId): NotificationDestinationResult => ({
-										destinationId,
-										destinationName: null,
-										status: "failed",
-										error: "HTTP 503",
-									}),
+const harnessFor = (orgProduct: Layer.Layer<OrgProductService> = OrgProductService.fixed()) =>
+	Effect.gen(function* () {
+		const overdue = yield* Ref.make<ReadonlyArray<SecurityFindingEntry>>([finding("f-1", 7 * DAY)])
+		const sent = yield* Ref.make<ReadonlyArray<NotificationRequest>>([])
+		const failing = yield* Ref.make(false)
+		const db = createTestDb(trackedDbs).layer
+		const deps = Layer.mergeAll(
+			SecurityFindingTrackingStore.layer.pipe(Layer.provide(db)),
+			Layer.mock(SecurityFindingsService)({
+				overdueToNotify: (tenant) =>
+					tenant.orgId === orgOff
+						? Effect.fail(new SecurityPostureDisabledError({ message: "off" }))
+						: Ref.get(overdue),
+			}),
+			Layer.mock(NotificationDispatcher)({
+				dispatch: (_orgId, ids, request) =>
+					Effect.flatMap(Ref.get(failing), (fails) =>
+						fails
+							? Effect.succeed({
+									delivered: 0,
+									failed: ids.length,
+									destinations: Arr.map(
+										ids,
+										(destinationId): NotificationDestinationResult => ({
+											destinationId,
+											destinationName: null,
+											status: "failed",
+											error: "HTTP 503",
+										}),
+									),
+								})
+							: Effect.as(
+									Ref.update(sent, (all) => [...all, request]),
+									{ delivered: 1, failed: 0, destinations: [] },
 								),
-							})
-						: Effect.as(
-								Ref.update(sent, (all) => [...all, request]),
-								{ delivered: 1, failed: 0, destinations: [] },
-							),
-				),
-		}),
-		Layer.mock(Env)({ MAPLE_APP_BASE_URL: "https://app.maple.test" }),
-	)
-	const layer = Layer.merge(
-		Layer.effect(SecurityFindingOverdueService, SecurityFindingOverdueService.make).pipe(
-			Layer.provide(deps),
-		),
-		deps,
-	)
-	return { harness: { overdue, sent, failing } satisfies Harness, layer }
+					),
+			}),
+			orgProduct,
+		)
+		const layer = Layer.merge(
+			Layer.effect(SecurityFindingOverdueService, SecurityFindingOverdueService.make).pipe(
+				Layer.provide(deps),
+			),
+			deps,
+		)
+		return { harness: { overdue, sent, failing } satisfies Harness, layer }
+	})
+const harness = harnessFor()
+
+const ACME_LINKS = OrgProductService.fixed({
+	productId: Schema.decodeSync(ProductId)("acme"),
+	name: "Acme",
+	baseUrl: "https://app.acme.test",
+	fromName: "Acme",
 })
 
 /** Both orgs send overdue notices to one destination. */
@@ -165,6 +175,21 @@ describe("SecurityFindingOverdueService", () => {
 				const retried = yield* overdue.runTick({ force: true })
 				assert.strictEqual(retried.notified, 1)
 				assert.strictEqual((yield* Ref.get(h.sent)).length, 1)
+			}).pipe(Effect.provide(layer))
+		}),
+	)
+
+	it.effect("links a product's org notice to the product's app", () =>
+		Effect.gen(function* () {
+			const { harness: h, layer } = yield* harnessFor(ACME_LINKS)
+			yield* Effect.gen(function* () {
+				yield* seedPolicies
+				yield* (yield* SecurityFindingOverdueService).runTick({ force: true })
+				const [notice] = yield* Ref.get(h.sent)
+				assert.strictEqual(
+					notice?.linkUrl,
+					"https://app.acme.test/security/findings?source=cloud&status=all&q=f-1",
+				)
 			}).pipe(Effect.provide(layer))
 		}),
 	)

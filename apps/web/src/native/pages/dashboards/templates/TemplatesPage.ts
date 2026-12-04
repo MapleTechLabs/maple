@@ -4,7 +4,7 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import type { V2DashboardTemplatePreview } from "@maple/domain/http/v2"
 import { resolveTimeRangeWindow } from "@maple/query-engine"
-import { Component, Subscription, type View } from "@effect/ui"
+import { Component, Subscription, type View } from "effect/ui"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Dialog } from "@maple/views/kit/Dialog"

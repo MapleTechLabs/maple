@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { type FieldState, inputControlClassName, type InputSize } from "../ui/input.helpers"
 import { inputControlChromeStyles, inputControlLayoutStyles } from "../ui/input.styles"

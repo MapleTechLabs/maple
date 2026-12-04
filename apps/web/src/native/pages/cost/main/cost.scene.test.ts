@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { CostSourceId } from "@maple/primitives"
 import { Effect, Schema } from "effect"

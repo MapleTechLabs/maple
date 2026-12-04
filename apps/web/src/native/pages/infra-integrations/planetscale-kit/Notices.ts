@@ -4,7 +4,7 @@
  * The PlanetScale pages' notices (Effect UI), as `planetscale/notices`: metrics stopped, access
  * revoked, a stale or failing inventory, the never-collected setup card, and the connect on-ramp.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"

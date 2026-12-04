@@ -1,3 +1,4 @@
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "@effect/vitest"
 import {
@@ -90,6 +91,7 @@ const makeHarness = (verifiedEmail: string | null) => {
 		// Self-hosted: no directory, so every subscriber receives the digest.
 		Layer.mock(OrgMembershipService)({ directory: "none" }),
 		SecureRandom.layerWebCrypto,
+		OrgProductService.fixed(),
 	)
 	const services = Layer.mergeAll(
 		Layer.effect(DigestService, DigestService.make),

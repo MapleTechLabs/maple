@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The hub's dialogs: the delete confirmations, and the destination, silence and maintenance window forms. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Array as Arr, Option } from "effect"
 import { isClerkAuthEnabled } from "../../../../platform/auth-mode"

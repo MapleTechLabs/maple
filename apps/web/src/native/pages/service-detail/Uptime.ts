@@ -7,7 +7,7 @@ import { RecentChecksStrip, UptimePanelBody, UptimeStatusChip } from "../../kit/
 import type { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"
 import { Array as Arr } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"

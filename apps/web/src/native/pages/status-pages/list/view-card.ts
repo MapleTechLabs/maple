@@ -4,7 +4,7 @@
 import type { StatusPageComponentStatus, StatusPageVisibility } from "@maple/domain"
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
 import { isStatusPageImageSource } from "@maple/domain/status-page"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { ROW_LINK_LIFT } from "@maple/views/ui/table.helpers"

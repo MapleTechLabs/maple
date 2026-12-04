@@ -6,7 +6,7 @@
  * stale, so the first frame draws them while they refetch. A deploy (new build id) or a day drops
  * them; sign-out clears them and stops the writes of every tab opened before it.
  */
-import { QueryPersistence } from "@effect/ui"
+import { QueryPersistence } from "effect/ui"
 import { trySync } from "@maple/ui/lib/try-sync"
 import { Clock, Context, Effect, Layer, MutableRef } from "effect"
 import { KeyValueStore } from "effect/persistence"

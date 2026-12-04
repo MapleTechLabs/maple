@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule's checks panel: the window's totals, then every recorded evaluation, filterable and paged. */
 import type { AlertCheckDocument, AlertRuleDocument } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"

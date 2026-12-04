@@ -4,8 +4,8 @@
  * The add-source dialog's Vercel step: the team the org has connected, added with one click.
  * Nothing is typed: the connection already holds the token.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { VercelCostAddRequest, type VercelCostStatus, type VercelCostTeam } from "@maple/domain/http"
 import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"

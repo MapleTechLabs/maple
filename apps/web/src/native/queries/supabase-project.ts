@@ -10,7 +10,7 @@ import {
 	SupabaseProjectCallersResponse,
 	SupabaseProjectInsights,
 } from "@maple/domain/http"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getSupabaseProjectTimeseries } from "@maple/web-data/warehouse/supabase-infra"
 import {

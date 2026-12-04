@@ -5,14 +5,14 @@
  * first, then the boot splash, an onboarding or auth screen, the self-hosted sign-in, or the
  * shell around the open page.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { Component, View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { AppTooltip } from "@maple/views/kit/AppTooltip"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { ToastRegions } from "@maple/views/kit/ToastView"
 import * as Toast from "@maple/views/ui/toast.helpers"
-import { Array as Arr, Option, Redacted, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, Redacted, String as Str } from "effect"
 import { breadcrumbsOf, documentTitleOf, rendersShell } from "../model/chrome"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { AppRoute, hrefOf, isPublicRoute } from "../../route"
@@ -23,7 +23,8 @@ import { SignInPage } from "../pages/sign-in/SignInPage"
 import type { RootServices } from "./commands"
 import { RootMessage, type RootModel } from "./model"
 import { OnboardingScreen } from "./onboarding-view"
-import type { NativePageEntry } from "./pages"
+import type { NativePageEnvelope } from "../context"
+import type { HostedServices, NativePageEntry } from "./pages"
 import {
 	isBarePageRoute,
 	mediaOf,
@@ -37,15 +38,10 @@ import { ShellView } from "./shell-view"
 
 type H = Html.H<RootMessage>
 
-/**
- * The registered pages, and the root view's keep-alive block (`h.keepAlive` with `isLivePage`): a
- * page written with its `s` lives while it is open or parked.
- */
+/** The registered pages, and the root's placer for a revivable page bound under its instance key. */
 export interface Pages {
 	readonly entries: ReadonlyArray<NativePageEntry>
-	readonly keep: (
-		content: (s: H) => View.Content<RootMessage, RootServices>,
-	) => View.Content<RootMessage, RootServices>
+	readonly place: (islandKey: string) => View.Content<RootMessage, RootServices> | null
 }
 
 const toToast = (message: Toast.Message) => RootMessage.GotToastMessage({ message })
@@ -68,30 +64,52 @@ export const NotFound = <M>(h: Html.H<M>) =>
 		}),
 	])
 
-/** Whether the page instance `key` stays alive: the open one, or one parked to revive. */
-export const isLivePage = (model: RootModel, key: string): boolean =>
-	model.page?.islandKey === key || Arr.some(model.parked, (parked) => parked.islandKey === key)
+/** What every page is drawn with: the page context, the media flags and the rail held open. */
+const envelopeOf = (model: RootModel): Option.Option<NativePageEnvelope> =>
+	Option.map(pageContextOf(model), (context) => ({
+		context,
+		media: mediaOf(model),
+		...openRailOf(model),
+	}))
 
 /**
- * The open page, the not-found body for an unknown path, or a skeleton while the page loads. A
- * revivable page is written kept alive: left, it keeps its Model, queries and DOM while parked.
+ * The root's bound pages by instance key: the open page when it revives and the parked ones, each
+ * drawn from the route it last showed. A bound page keeps its Model, queries and Commands while
+ * parked, and its binding ends once it is neither open nor parked.
  */
-const PageBody = (h: H, model: RootModel, pages: Pages) =>
-	pages.keep((s) => {
-		const page = model.page
-		const entry =
-			page === null ? undefined : Arr.findFirst(pages.entries, (candidate) => candidate.id === page.id)
-		const context = pageContextOf(model)
-		if (page !== null && entry !== undefined && Option.isSome(entry) && Option.isSome(context))
-			return (
-				entry.value.view(entry.value.isRevivable ? s : h, page.islandKey, model.route, {
-					context: context.value,
-					media: mediaOf(model),
-					...openRailOf(model),
-				}) ?? PageLoading(h)
-			)
-		return model.route._tag === "NotFound" ? NotFound(h) : PageLoading(h)
+export const boundPagesOf = (
+	model: RootModel,
+	entries: ReadonlyArray<NativePageEntry>,
+): Record<string, Component.Bound<never, HostedServices>> =>
+	Option.match(envelopeOf(model), {
+		onNone: () => ({}),
+		onSome: (envelope) =>
+			Rec.fromEntries(
+				Arr.flatMap([...(model.page === null ? [] : [model.page]), ...model.parked], (page) => {
+					const route = page.islandKey === model.page?.islandKey ? model.route : page.route
+					const entry = Arr.findFirst(entries, (found) => found.id === page.id && found.isRevivable)
+					const bound = Option.isSome(entry)
+						? entry.value.bind(page.islandKey, route, envelope)
+						: null
+					return bound === null ? [] : [[page.islandKey, bound] as const]
+				}),
+			),
 	})
+
+/** The open page, the not-found body for an unknown path, or a skeleton while the page loads. */
+const PageBody = (h: H, model: RootModel, pages: Pages) => {
+	const page = model.page
+	const entry =
+		page === null ? Option.none() : Arr.findFirst(pages.entries, (candidate) => candidate.id === page.id)
+	const envelope = envelopeOf(model)
+	if (page !== null && Option.isSome(entry) && Option.isSome(envelope))
+		return (
+			(entry.value.isRevivable
+				? pages.place(page.islandKey)
+				: entry.value.view(h, page.islandKey, model.route, envelope.value)) ?? PageLoading(h)
+		)
+	return model.route._tag === "NotFound" ? NotFound(h) : PageLoading(h)
+}
 
 const openRailOf = (model: RootModel): { readonly openRail?: "filters" | "right" } => {
 	const shell = model.shell

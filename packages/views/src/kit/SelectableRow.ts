@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { rowSelectedClass } from "../ui/list-row.styles"
 import { ROW_FOCUSED_CLASS, rowFocusAttributes } from "./RowFocus"

@@ -4,8 +4,8 @@
  * The add-source dialog's Google Cloud step: a connection whose read-only account queries the org's
  * Cloud Billing export to BigQuery, the export table's id, and the grants that let it.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { GcpCostAddRequest, type GcpCostConnector, type GcpCostStatus } from "@maple/domain/http"
 import { GcpConnectorId } from "@maple/primitives"
 import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"

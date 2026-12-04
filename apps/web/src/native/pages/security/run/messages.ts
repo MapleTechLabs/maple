@@ -8,7 +8,7 @@ import {
 	SecurityAuditRun,
 } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { ParsedMarkdown, parseMarkdownTexts } from "../../../model/kit/markdown"

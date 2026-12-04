@@ -3,8 +3,8 @@
 /** `/settings/roles/:roleId`: one role's name, description, permissions and holders. */
 import { RoleKey } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"

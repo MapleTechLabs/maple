@@ -4,7 +4,7 @@
  * The Google Cloud card's `/sources/new` update, as `update-gcp-configure`'s new-connection half:
  * the scope typed, what it collects, the create, and Go live's setup timed from the create.
  */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import * as Field from "@maple/views/kit/Field"

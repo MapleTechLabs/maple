@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** What the org's device management tools report, merged across sources, as a query keyed by org. */
 import { DevicesResponse } from "@maple/domain/http"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"

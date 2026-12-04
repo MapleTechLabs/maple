@@ -3,7 +3,7 @@
 /** The investigation page's reads: its live row, the signals card, the escalation, the handoff repo. */
 import { ErrorIssueId } from "@maple/domain/http"
 import { V2Investigation } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { rowsToInvestigation } from "@maple/web-data/collections/investigations"
 import { getCustomChartTimeSeries } from "@maple/web-data/warehouse/custom-charts"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"

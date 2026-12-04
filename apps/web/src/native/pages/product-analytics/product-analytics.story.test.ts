@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What the page does as people use it, ported from the Foldkit page's scene tests: which reads it
 // makes, where its navigation goes, how the step drafts follow the URL, and what each answer draws.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { MeasureChartContainer } from "@maple/views/kit/charts/ChartMounts"

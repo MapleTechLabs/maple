@@ -1,9 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { type ActionType, draftProblems, specOf } from "./form"
 import { estimateBlock } from "./view-estimate"
 import { IngestRuleMessage as Message, matchRead, previewSignalOf } from "./model"
@@ -23,7 +22,7 @@ import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -195,14 +194,21 @@ const controls = (h: H, v: V) =>
 				{ value: "traces", label: "Traces", isDisabled: !v.draft.signals.includes("traces") },
 			],
 		}),
-		NativeSelect(h, { defaultValue: v.model.previewService, size: "sm" }, [
-			nativeOption("", "All services"),
-			...Arr.map(AsyncResult.isSuccess(v.queries.services) ? v.queries.services.value : [], (service) =>
-				nativeOption(service, service),
-			),
-		])
-			.attr("aria-label", "Preview service")
-			.on("change", ({ value: service }) => Message.PickedPreviewService({ service })),
+		SelectControl(h, {
+			id: "ingest-rule-preview-service",
+			value: v.model.previewService,
+			size: "sm",
+			className: "w-auto min-w-36",
+			ariaLabel: "Preview service",
+			entries: [
+				selectOption("", "All services"),
+				...Arr.map(
+					AsyncResult.isSuccess(v.queries.services) ? v.queries.services.value : [],
+					(service) => selectOption(service, service),
+				),
+			],
+			onChange: (service) => Message.PickedPreviewService({ service }),
+		}),
 	)
 
 const callout = (h: H, text: string, variant: "info" | "warn" = "info") =>

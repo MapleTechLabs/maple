@@ -3,7 +3,7 @@
 /** The Detections page on fixture data, for its tests and lab entries: no API, no writes. */
 import { AuditTrailPersistenceError, type AuditDetectionListResponse } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { detectionsOf, noDetections } from "../../../../lab/security-detections-fixture"
 import { appRequestsLayer } from "../../../app-requests"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's repository list (Effect UI): search, review filter, a switch and Configure per row. */
 import type { GithubRepoSummary } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"

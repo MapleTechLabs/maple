@@ -5,8 +5,8 @@
  * sheet holding the picked platform's `/sources/new` flow (`host: "drawer"`), which draws the sheet's
  * header (its mark, title and trail) and its panel (the step) itself.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogPortal } from "@maple/views/kit/DialogView"
 import { CONNECT_DRAWER_ID } from "../../sources/connect/DrawerView"

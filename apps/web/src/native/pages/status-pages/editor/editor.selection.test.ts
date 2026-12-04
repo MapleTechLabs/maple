@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Groups, clicks in the page previews and tab switches, as the Foldkit editor's scene tests drove them.
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {

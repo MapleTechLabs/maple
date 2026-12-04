@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Automation tab's reads: the escalation policy, recent deliveries, the destinations and the grouping rules. */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import {
 	AlertDestinationDocument,
 	GroupingConfigDocument,

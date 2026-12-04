@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { hostFromUrl } from "@maple/ui/lib/replay"
 import { formatClock } from "@maple/ui/lib/replay-format"
 import { TONE_SOFT } from "@maple/ui/lib/tone"

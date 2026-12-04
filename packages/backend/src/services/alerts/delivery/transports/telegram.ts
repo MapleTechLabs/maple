@@ -70,10 +70,10 @@ export const telegramTransport: HttpTransport<Config> = {
 	peerService: "telegram",
 	providerLabel: "Telegram",
 	render: (input: RenderInput<Config>) => {
-		const { context, templated, linkUrl } = input
+		const { context, templated, linkUrl, productName } = input
 		const text = templated
-			? buildTelegramTextFromTemplate(templated.title, templated.body, context)
-			: buildTelegramText(context)
+			? buildTelegramTextFromTemplate(templated.title, templated.body, context, productName)
+			: buildTelegramText(context, productName)
 		return {
 			url: `${TELEGRAM_API_ORIGIN}/bot${input.config.botToken}/sendMessage`,
 			headers: { "content-type": "application/json" },
@@ -95,7 +95,7 @@ export const telegramTransport: HttpTransport<Config> = {
 					? { url: context.chartUrl, show_above_text: true }
 					: { is_disabled: true },
 				reply_markup: {
-					inline_keyboard: [[{ text: "Open in Maple", url: linkUrl }]],
+					inline_keyboard: [[{ text: `Open in ${productName}`, url: linkUrl }]],
 				},
 			}),
 		}

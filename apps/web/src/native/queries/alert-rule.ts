@@ -11,7 +11,7 @@ import {
 	AlertRuleId,
 	IsoDateTimeString,
 } from "@maple/domain/http"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { v2CheckToDocument } from "@maple/web-data/alerts/form-utils"
 import { Array as Arr, Clock, Effect, Schema } from "effect"

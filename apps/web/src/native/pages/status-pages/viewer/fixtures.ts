@@ -3,7 +3,7 @@
 /** The status page viewer on fixture data, for its tests and lab entries: no API. */
 import type { StatusPagePublicSnapshot } from "@maple/domain/status-page"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"

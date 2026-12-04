@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Railway fleet band (Effect UI), as `railway/list/view-band`: memory by service, then polling. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { RailwayEnvironmentStatus } from "@maple/domain/http"
 import { formatBytes, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

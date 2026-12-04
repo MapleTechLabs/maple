@@ -4,8 +4,8 @@
  * The shell as the native root draws it: the native frame and its layers, fed from the shell's
  * Model and the session, with the page body and its top bar actions as the root hands them.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { MAPLE_REGION_LABELS } from "@maple/domain/organization-regions"
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { Array as Arr, Option } from "effect"

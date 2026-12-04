@@ -9,10 +9,11 @@ import {
 	AuditTrailForbiddenError,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Select, SelectEvents } from "@maple/views/kit/Select"
 import { Effect, Schema, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
@@ -77,12 +78,14 @@ const LABEL = {
 const SELECT_LABEL = { provider: "Platform", category: "Category", outcome: "Outcome" } as const
 type Fires = {
 	fire: (locator: Locator.Locator, event: string, payload: { readonly value: string }) => void
+	childEmit: (component: typeof Select, key: string, event: typeof SelectEvents.Type) => void
 }
 /** Types `value` into a field, as the browser's input event sends it. */
 const typeIn = (s: Fires, field: keyof typeof LABEL, value: string) =>
 	s.fire(HtmlLocator.role("textbox", { name: LABEL[field] }), "input", { value })
+/** Picks `value` in a filter's select, as its list emits it. */
 const choose = (s: Fires, field: keyof typeof SELECT_LABEL, value: string) =>
-	s.fire(HtmlLocator.role("combobox", { name: SELECT_LABEL[field] }), "change", { value })
+	s.childEmit(Select, `detection-${field}`, SelectEvents.ChangedValue({ value }))
 /** A save left pending ends as the API's refusal: the test only read what it sent. */
 const INVALID_FAILURE = toLoadFailure(
 	new AuditDetectionInvalidError({

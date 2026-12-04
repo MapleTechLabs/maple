@@ -26,6 +26,8 @@ export interface FitOptions {
 	readonly readableZoom?: number
 	/** The node a panned fit centres on (a trace's root); absent, it centres on the bulk of the nodes. */
 	readonly focusNodeId?: string
+	/** Never fit below `readableZoom`: an editor's cards are read, so a tall graph pans instead. */
+	readonly holdReadable?: boolean
 }
 
 /** Below this a whole-graph fit is too small to read; a larger graph opens at the readable zoom. */
@@ -125,7 +127,9 @@ export const fitViewport = (
 		options.padding,
 	)
 	const readable = options.readableZoom
-	if (readable === undefined || fit.zoom >= Math.min(readable, FIT_ALL_FLOOR)) return fit
+	if (readable === undefined) return fit
+	const floor = options.holdReadable === true ? readable : Math.min(readable, FIT_ALL_FLOOR)
+	if (fit.zoom >= floor) return fit
 	const padding = options.padding / 2
 	const focus = focusPoint(nodes, options.focusNodeId) ?? { x: bounds.x, y: bounds.y }
 	const first = readableViewport(bounds, pane, readable, padding, focus)

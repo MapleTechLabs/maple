@@ -4,7 +4,7 @@ import type {
 	AlertDeliveryEventDocument,
 	AlertRulePreviewResponse,
 } from "@maple/domain/http"
-import type { V2AlertSilence } from "@maple/domain/http/v2"
+import type { V2AlertFlow, V2AlertSilence } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type {
 	AlertDestinationRow,
@@ -60,6 +60,9 @@ export type RuleAnswers = Readonly<{
 	preview?: Answer<AlertRulePreviewResponse> | undefined
 	deliveries?: Answer<ReadonlyArray<AlertDeliveryEventDocument>> | undefined
 	silences?: Answer<ReadonlyArray<V2AlertSilence>> | undefined
+	/** The org is in the `alertFlows` rollout, and what its flows read answered. */
+	hasAlertFlows?: boolean | undefined
+	flows?: Answer<ReadonlyArray<V2AlertFlow>> | undefined
 	ui?: RuleUi | undefined
 	/** The Silence dialog, opened from the header. */
 	open?: "silence" | undefined

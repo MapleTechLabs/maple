@@ -5,6 +5,7 @@ import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import { resolveRuntimeGlyph } from "@maple/views/service-map/map/runtime"
 import type { IconName } from "@maple/views/ui/icon.helpers"
 import { modelVendorIcon } from "../../lib/ai-vendor"
+import { effectUiSpan, phaseLabel, queryTriggerLabel, sourceMark } from "../effect-ui"
 import { Array as Arr, String as Str, Option } from "effect"
 
 // The marks a waterfall row carries: what the span called (gen_ai, then db, messaging, rpc,
@@ -141,9 +142,45 @@ const rpc = (attrs: Record<string, string>): Mark | null => {
 	}
 }
 
+/** An Effect UI Command, query fetch, slow phase or navigation. */
+const effectUi = (spanName: string, attrs: Record<string, string>): Mark | null => {
+	const ui = effectUiSpan(spanName, attrs)
+	if (ui === null) return null
+	switch (ui.kind) {
+		case "command": {
+			// The mark is what set the Command off: a click, a mount, another Command.
+			const source = ui.source === null ? null : sourceMark(ui.source, ui.sourceName)
+			const from = ui.message === null ? "" : ` · from ${ui.message}`
+			return {
+				icon: source?.icon ?? "CursorPointerIcon",
+				label: `Effect UI command${from}${source === null ? "" : ` (${source.text})`}`,
+				className: MUTED,
+			}
+		}
+		case "query":
+			return {
+				icon: "ArrowRotateClockwiseIcon",
+				label: `Effect UI query · ${queryTriggerLabel(ui.trigger)}`,
+				className: MUTED,
+			}
+		case "phase":
+			return {
+				icon: "CircleHalfDottedClockIcon",
+				label: `Slow ${phaseLabel(ui.phase)}${ui.component === null ? "" : ` · ${ui.component}`}`,
+				className: "text-severity-warn",
+			}
+		case "navigation":
+			return {
+				icon: "CompassIcon",
+				label: ui.navigation === "pageload" ? `Page load · ${ui.path}` : `Navigation · ${ui.path}`,
+				className: MUTED,
+			}
+	}
+}
+
 /** What this span called, from its own attributes; null when it names no system. */
-export const spanTech = (attrs: Record<string, string>): Mark | null =>
-	genAi(attrs) ?? database(attrs) ?? messaging(attrs) ?? rpc(attrs)
+export const spanTech = (attrs: Record<string, string>, spanName = ""): Mark | null =>
+	genAi(attrs) ?? database(attrs) ?? messaging(attrs) ?? rpc(attrs) ?? effectUi(spanName, attrs)
 
 const EFFECT_SDKS = new Set(["effect", "@maple-dev/effect-sdk"])
 

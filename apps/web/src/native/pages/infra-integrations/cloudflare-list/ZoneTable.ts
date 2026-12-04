@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cloudflare zone table and its loading state (Effect UI), as the Foldkit `view-tables`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { ERROR_RATE_WARN, errorRateClass } from "@maple/ui/lib/error-rate"
 import {
 	EMPTY_VALUE,

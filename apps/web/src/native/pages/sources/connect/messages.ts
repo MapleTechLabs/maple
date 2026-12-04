@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/sources/new`'s Model, messages, its create and its first-data read. */
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import { V2Source, V2SourceUpdateParams } from "@maple/domain/http/v2"
 import { PushSourcePlatform, SourceId, SourceSignal } from "@maple/primitives"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

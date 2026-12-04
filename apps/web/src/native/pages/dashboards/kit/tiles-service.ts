@@ -12,7 +12,7 @@ import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors
 import type { LegendItem } from "./tile-shell"
 import type { TileContext, TileWidget } from "./tiles"
 import { Array as Arr, Record as Rec } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 
 // The fixed-metric charts inside a widget (latency, throughput, Apdex, error rate): their own
 // series, hoisted into the card header.

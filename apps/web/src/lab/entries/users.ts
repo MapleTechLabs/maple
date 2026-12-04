@@ -8,7 +8,7 @@ import { fixtureFacets, fixtureGroups, fixtureUsers } from "../../native/pages/u
 import { pending, type UsersListAnswers, usersListIslandLayers } from "../../native/pages/users/fixtures"
 import type { Search } from "../../native/pages/users/list-search"
 import { UsersListPageNoDeps } from "../../native/pages/users/UsersListPage"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { AppRoute } from "../../route"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"

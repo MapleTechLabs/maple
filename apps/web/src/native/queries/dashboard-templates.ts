@@ -6,7 +6,7 @@ import { LIST_LIMIT_MAX, V2DashboardTemplate, V2DashboardTemplatePreview } from 
 import { listMetrics } from "@maple/web-data/warehouse/metrics"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Array as Arr, Effect, Record as Rec, Schema, String as Str } from "effect"
 import { fetchWidgetData, toWidgetFailure, WidgetFailure } from "../model/dashboards/kit/widget-data"
 import { MapleApiV2Client } from "../../platform/api-clients"

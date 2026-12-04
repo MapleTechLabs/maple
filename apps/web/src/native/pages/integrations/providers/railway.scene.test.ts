@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Railway's card in an HtmlScene: the token form, Sync now, the settle poll and what it asks the page.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

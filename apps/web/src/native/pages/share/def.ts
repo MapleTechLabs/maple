@@ -11,7 +11,7 @@ import {
 	SharedWidgetDisplayV3,
 	WidgetLayoutSchema,
 } from "@maple/widgets/dashboard"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import { ShareSearch } from "../../../route/search"
 import { nativePageProps } from "../../context"

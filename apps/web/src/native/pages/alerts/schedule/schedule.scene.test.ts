@@ -1,11 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { Select, SelectEvents } from "@maple/views/kit/Select"
 import { OnCallScheduleId } from "@maple/domain/http"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Cause, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -29,7 +30,7 @@ import {
 	RefreshScheduleHeader,
 	RefreshScheduleShifts,
 } from "../../../queries/oncall"
-import { ENTRY_MODEL, rangeOf, scheduleValueOf } from "./def"
+import { ENTRY_MODEL, OVERRIDE_DIALOG_ID, rangeOf, scheduleValueOf } from "./def"
 import { CreateOverride, DeleteOverride, ScheduleMessage as Msg } from "./messages"
 import { alertDialog, button, dialog, given, inside, link, run, text } from "./scene"
 import { failure, MEMBER } from "./states"
@@ -201,7 +202,11 @@ describe("on-call schedule page", () => {
 					)
 					s.resolve(RefreshScheduleHeader, Component.noop)
 					s.click(button("Add override"))
-					s.change(whoCovers, memberId(7))
+					s.childEmit(
+						Select,
+						`${OVERRIDE_DIALOG_ID}-person`,
+						SelectEvents.ChangedValue({ value: memberId(7) }),
+					)
 					s.submit(overrideForm).expectExact(CreateOverride)
 					s.resolve(CreateOverride, Msg.SucceededCreateOverride({ openCount: 1 })).expectExact(
 						RefreshAfterOverrideWrite,
@@ -345,7 +350,11 @@ describe("on-call schedule page", () => {
 					s.expect(HtmlLocator.role("img", { name: nameOf(ended) })).toExist()
 					s.expect(button(nameOf(ended))).toBeAbsent()
 					s.click(button(nameOf(running)))
-					s.change(whoCovers, memberId(7))
+					s.childEmit(
+						Select,
+						`${OVERRIDE_DIALOG_ID}-person`,
+						SelectEvents.ChangedValue({ value: memberId(7) }),
+					)
 					s.submit(overrideForm).expectExact(CreateOverride)
 					expect(sentPayload(s.pending)).toMatchObject({
 						payload: {

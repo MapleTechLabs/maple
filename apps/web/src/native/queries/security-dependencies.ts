@@ -8,7 +8,7 @@ import {
 	DependencyScanRepositoriesResponse,
 	VcsRepositoryId,
 } from "@maple/domain/http"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"

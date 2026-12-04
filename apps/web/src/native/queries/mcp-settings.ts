@@ -3,7 +3,7 @@
 /** The MCP settings reads: the org's OAuth client connections and the MCP tool catalog. */
 import { McpToolCatalogEntry } from "@maple/domain/http"
 import { V2McpConnection } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleAiClient, MapleApiV2Client } from "../../platform/api-clients"

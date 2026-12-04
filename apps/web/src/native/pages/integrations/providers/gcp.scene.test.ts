@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Google Cloud's card, as `gcp.scene.test` and `gcp-configure.scene.test`: removal and cleanup,
 // the connection menu and switches, and the configure wizard's saves and steps.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"
 import { ProviderCardEvents } from "../detail/provider-card"

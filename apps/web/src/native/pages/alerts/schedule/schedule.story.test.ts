@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { zonedDayStart } from "@maple/views/kit/ShiftTimeline"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"

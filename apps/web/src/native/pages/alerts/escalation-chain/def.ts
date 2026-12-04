@@ -3,7 +3,7 @@
 /** The escalation chain editor's component: props, Model, reads, and what is derived from them. */
 import type { EscalationChainId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

@@ -40,7 +40,12 @@ const defaultTitle = (context: DispatchContext): string =>
 		? formatAlertHeadline(context)
 		: `${context.ruleName} ${Str.toLowerCase(formatEventTypeLabel(context.eventType))}`
 
-const defaultDescription = (context: DispatchContext, linkUrl: string, chatUrl: string): string => {
+const defaultDescription = (
+	context: DispatchContext,
+	linkUrl: string,
+	chatUrl: string,
+	productName: string,
+): string => {
 	const group = displayGroup(context)
 	return Arr.join(
 		[
@@ -49,7 +54,7 @@ const defaultDescription = (context: DispatchContext, linkUrl: string, chatUrl: 
 			`**Severity:** ${formatSeverityLabel(context.severity)} · **Window:** ${formatRuleWindow(context)}${group == null ? "" : ` · **Group:** ${group}`}`,
 			...(context.sparkline ? ["", context.sparkline] : []),
 			"",
-			`[Open in Maple](${linkUrl}) · [Ask Maple AI](${chatUrl})`,
+			`[Open in ${productName}](${linkUrl}) · [Ask ${productName} AI](${chatUrl})`,
 		],
 		"\n",
 	)
@@ -67,13 +72,16 @@ export const incidentIoTransport: HttpTransport<Config> = {
 	peerService: "incident-io",
 	providerLabel: "incident.io",
 	render: (input: RenderInput<Config>) => {
-		const { context, templated, linkUrl, chatUrl } = input
+		const { context, templated, linkUrl, chatUrl, productName } = input
 		const severity = keySeverity(context)
 		return request(input.config, {
 			title: truncate(templated?.title ?? defaultTitle(context), 500),
 			status: context.eventType === "resolve" ? "resolved" : "firing",
 			deduplication_key: primaryDedupKey(context),
-			description: truncate(templated?.body ?? defaultDescription(context, linkUrl, chatUrl), 10_000),
+			description: truncate(
+				templated?.body ?? defaultDescription(context, linkUrl, chatUrl, productName),
+				10_000,
+			),
 			source_url: linkUrl,
 			metadata: {
 				severity,

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Google Cloud's product icon as a tile, or a Cloud SQL instance's engine logo (Effect UI), as `gcp/service-icon`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"

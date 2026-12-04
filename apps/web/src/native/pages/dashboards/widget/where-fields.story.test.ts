@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The editor's where fields: what each hands its field (vocabulary, lookups) and where an expression
 // the field asks for lands. The completion itself (Enter, Tab, blur) is the kit field's, tested there.
-import { Scene } from "@effect/ui/testing"
+import { Scene } from "effect/ui/testing"
 import type { FunnelPopulationFilterField } from "@maple/query-model"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"

@@ -4,7 +4,7 @@
  * A push source on one page (Effect UI), as `page/sources/new/view-push`: name it, Create, and the
  * token lands in the snippet under the name.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { isPublicSourcePlatform, isPushSourcePlatform, type SourcePlatform } from "@maple/primitives"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"

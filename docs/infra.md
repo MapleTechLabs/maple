@@ -632,6 +632,25 @@ and bound from the Worker's props (`refMapleDbHyperdrives` and `mapleDbEnv`,
 credentials stay in the dashboard. A config id that no longer exists
 fails the plan.
 
+## Products besides Maple
+
+The same API can serve other products' dashboards, each deployed on its own. `MAPLE_PRODUCTS`
+(a plain value on api, alerting and maple-ai, absent by default) is a JSON array of
+`{ id, name, appUrl, emailFromName, planIds, emailMarkUrl? }` (`@maple/domain/product`); a bad
+list fails the boot. An org created from a product's app (matched by the request's exact
+`Origin`) gets Clerk public metadata `product: <id>`; absent means Maple. That org's links,
+emails, tickets and digests open its product's app (`OrgProductService`), OAuth and chat
+callbacks started there return to it, and catalog plans in `planIds` carry `product`.
+A product only picks links and names: access to the security product stays with
+`SecurityProductAccess` (the rollout flag or a plan with the `security_product` feature).
+
+A product's app on its own domain signs in as an auth satellite of the production instance: its
+build sets `VITE_CLERK_SATELLITE_DOMAIN` and the primary's absolute sign-in and sign-up URLs, and
+the satellite domain plus its `clerk.<domain>` CNAME are added in the auth provider's dashboard.
+Maple's sign-in returns to a product's exact app origin and shows its name, from the public
+`GET /api/auth/products` (id, name, app URL, mark; cached five minutes). Details and steps:
+[`dashboard-apps.md`](dashboard-apps.md#signing-in-on-its-own-domain).
+
 ## Status page custom domains
 
 Customer domains reach the status Worker through Cloudflare for SaaS on `maple.dev`: the zone's

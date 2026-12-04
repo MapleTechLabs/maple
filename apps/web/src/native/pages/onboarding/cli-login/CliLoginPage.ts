@@ -4,8 +4,8 @@
  * `/cli-login`: approve a terminal's device code. The root draws it outside the shell for a
  * signed-in session with an org.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import * as OtpField from "@maple/views/kit/OtpField"
 import { Option, Schema, String as Str } from "effect"

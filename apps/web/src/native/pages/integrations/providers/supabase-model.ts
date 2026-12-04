@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Supabase's card Model and messages. */
 import { FlowSpec } from "../../sources/connect/flow"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SupabaseProjectRef } from "@maple/primitives"
 import { Schema } from "effect"

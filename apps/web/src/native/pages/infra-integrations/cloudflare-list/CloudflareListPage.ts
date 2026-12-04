@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare`: zones, Workers and queues, or why there are none yet. */
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Array as Arr, Clock, Duration, Effect, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"

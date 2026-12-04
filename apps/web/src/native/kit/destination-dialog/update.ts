@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The destination dialog's update: provider picks, field edits, the chat and Linear connects, and the save. */
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import type { V2ChatConnector } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import {

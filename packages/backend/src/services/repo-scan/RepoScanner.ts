@@ -27,7 +27,7 @@ import type { VcsProviderClient } from "@maple/backend/services/integrations/vcs
 import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry"
 import { RepoScanSink } from "@maple/backend/services/integrations/vcs/PullRequestEventSink"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import type { SandboxError } from "@maple/backend/services/sandbox/contract"
 import {
 	RepoSandboxService,
@@ -80,7 +80,7 @@ type UnreachableReason = "blocked" | "unavailable" | "installation_gone"
 
 export type RepoScanOutcome =
 	| { readonly _tag: "Scanned"; readonly scan: RepoScanRow }
-	/** The org is not in the `securityPosture` rollout. */
+	/** The org does not have the security product (`SecurityProductAccess`). */
 	| { readonly _tag: "Disabled" }
 	/** The head was scanned already (or just now, for a manual request), or a scan is running. */
 	| { readonly _tag: "Unchanged" }
@@ -136,7 +136,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 			const store = yield* RepoScanStore
 			const sandbox = yield* RepoSandboxService
 			const heads = yield* RepoScanHeads
-			const featureFlags = yield* OrganizationFeatureFlagsService
+			const securityProduct = yield* SecurityProductAccess
 
 			/** One scanner run; a non-zero exit or an unusable answer fails it with what went wrong. */
 			const runScanner = (
@@ -193,8 +193,7 @@ export class RepoScanner extends Context.Service<RepoScanner, RepoScannerApi>()(
 					})
 					const scanError = (message: string) => (cause: unknown) =>
 						new RepoScanError({ message, repositoryId: repository.id, cause })
-					const flags = yield* featureFlags.flags(orgId)
-					if (!flags.securityPosture) {
+					if (!(yield* securityProduct.enabled(orgId))) {
 						yield* Effect.annotateCurrentSpan({ "maple.repo_scan.outcome": "disabled" })
 						return { _tag: "Disabled" } satisfies RepoScanOutcome
 					}

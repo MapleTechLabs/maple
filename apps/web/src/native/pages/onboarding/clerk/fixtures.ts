@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Clerk screens over fake requests, for the lab. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect } from "effect"
 import { CreateOrganization, SwitchOrganization } from "../../../kit/org-switcher-messages"
 import { LeaveForUrl } from "../workspace"

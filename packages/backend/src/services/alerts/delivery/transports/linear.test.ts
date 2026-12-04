@@ -67,6 +67,7 @@ const baseContext: DispatchContext = {
 const inputFor = (context: Partial<DispatchContext> = {}): RenderInput<SecretConfigOf<"linear">> => ({
 	config,
 	context: { ...baseContext, ...context },
+	productName: "Maple",
 	linkUrl: "https://app.maple.test/alerts/incidents/inc_1",
 	chatUrl: "https://app.maple.test/alerts/rule_1",
 	payloadJson: "{}",

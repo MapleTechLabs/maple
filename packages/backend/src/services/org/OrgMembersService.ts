@@ -163,7 +163,9 @@ const make = Effect.gen(function* () {
 				),
 			{ concurrency: 2 },
 		)
-		const byId = new Map(Arr.map(Arr.flatten(users), (user) => [user.id, user] as const))
+		// Without `pagination: "cursor"` Clerk answers a bare array; the SDK types both shapes.
+		const pages = Arr.map(users, (body) => (Arr.isArray(body) ? body : body.data))
+		const byId = new Map(Arr.map(Arr.flatten(pages), (user) => [user.id, user] as const))
 		return Arr.map(memberships, (member): MemberActivity => {
 			const user = byId.get(member.public_user_data?.user_id ?? "")
 			return {

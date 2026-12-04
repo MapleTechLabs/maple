@@ -4,8 +4,8 @@
  * `/infra/kubernetes/services[/$serviceName]`: the service lens (Effect UI). One instance spans both
  * routes, so picking a service keeps the rail; the pick arrives as props.
  */
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"

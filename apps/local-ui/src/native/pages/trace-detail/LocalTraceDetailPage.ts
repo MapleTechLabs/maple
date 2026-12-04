@@ -4,8 +4,8 @@
  * `/traces/<id>` in Maple Local: the trace's anatomy, its Waterfall / Timeline / Flow tabs and the
  * span panel. Its Model, messages and reads are in `def.ts`; the loaded body in `TraceDetailBody.ts`.
  */
-import { Command, Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { SpanId, TraceId } from "@maple/domain"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"

@@ -5,8 +5,8 @@
  * resumed from localStorage, then the app. The root draws it outside the shell and fills the
  * `account` slot.
  */
-import { Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { connectPollTicks } from "../../../model/onboarding/quick-start-connect"
@@ -27,6 +27,7 @@ import { TeamPreview, TeamStep } from "./TeamStep"
 import { type StackPlatform, toggled } from "../../../model/onboarding/onboarding-stack"
 import {
 	completeStep,
+	deferConnect,
 	isQuickStartFinished,
 	type QuickStartState,
 	reopenedForPlan,
@@ -46,6 +47,7 @@ import {
 	QuickStartMessage,
 	SaveQuickStartState,
 	TrackStepCompleted,
+	TrackConnectEvent,
 	LoadConnectPresence,
 	LoadConnected,
 	SendTestTrace,
@@ -60,6 +62,9 @@ import { DESKTOP_MEDIA } from "../../../context"
 import { ConnectDrawerFlow } from "../../sources/connect/ConnectPage"
 import {
 	arrivedState,
+	hasConnectArrived,
+	needsOwnServices,
+	ownServiceCountOf,
 	initialConnect,
 	type ConnectDrawer,
 	flowSearchOf,
@@ -73,6 +78,9 @@ import {
 import type { ScreenStep } from "./Shell"
 import { PlanStep } from "./PlanStep"
 import { QuickStartScreen } from "./QuickStartView"
+
+/** The flow's key: one instance per Set up that starts a flow. */
+const flowKeyOf = (drawer: ConnectDrawer) => `connect-flow-${drawer.instance}`
 
 const QuickStartDef = Html.component({
 	name: "QuickStartPage",
@@ -88,6 +96,30 @@ const QuickStartDef = Html.component({
 				isConnecting(stepOf(model, props)) ? { orgId: props.orgId } : undefined,
 		},
 	},
+	// The flow lives until it is left or replaced, open sheet or not: a dismissed one still takes
+	// its create's answer and its OAuth popup's return.
+	children: ({ model: { drawer }, props: { connectContext: context } }) => ({
+		flow:
+			drawer !== null &&
+			!drawer.isExited &&
+			context !== null &&
+			Component.child(ConnectDrawerFlow, {
+				key: flowKeyOf(drawer),
+				props: {
+					search: flowSearchOf(drawer.platform),
+					host: "drawer",
+					context,
+					// The drawer's flow stacks its rail at the sheet's width on any screen.
+					media: DESKTOP_MEDIA,
+				},
+				onEmit: {
+					Exited: (): QuickStartMessage =>
+						QuickStartMessage.ExitedConnectFlow({ instance: drawer.instance }),
+					Created: () => QuickStartMessage.CreatedInConnectFlow({ instance: drawer.instance }),
+					Connected: () => QuickStartMessage.ConnectedInConnectFlow({ instance: drawer.instance }),
+				},
+			}),
+	}),
 })
 
 /** The step on screen, or `null` while the progress or the plan is not known. */
@@ -169,9 +201,6 @@ const madeSource = ($: Step, drawer: ConnectDrawer, hasCreated: boolean) =>
 		connect: { ...$.model.connect, connected: { ...$.model.connect.connected, [drawer.platform]: true } },
 	})
 
-/** The flow's key: one instance per Set up that starts a flow. */
-const flowKeyOf = (drawer: ConnectDrawer) => `connect-flow-${drawer.instance}`
-
 /** A push source made after its sheet was dismissed: Show token reopens it. */
 const resumableOf = (drawer: ConnectDrawer | null): ReadonlyArray<StackPlatform> =>
 	drawer !== null &&
@@ -243,6 +272,30 @@ export const QuickStartPage = QuickStartDef.make({
 				...(isLast ? [finishOf($.props.redirectUrl)] : []),
 			)
 		},
+		// Only while nothing has arrived: with data, Continue is the way on.
+		ClickedDeferConnect: ($) => {
+			if (
+				$.model.state === null ||
+				hasConnectArrived($.model.connect, $.model.live, $.model.state.stack.platforms)
+			)
+				return $.model
+			const state = deferConnect($.model.state)
+			const save = SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state })
+			// Back from the team step and "later" again is the same deferral, counted once.
+			return $.model.state.completedSteps.connect === true
+				? $.evolve({ state }).run(save)
+				: $.evolve({ state }).run(
+						TrackConnectEvent.make({
+							event: "onboarding_step_deferred",
+							props: {
+								step: "connect",
+								sent_test_trace: $.model.connect.testTrace._tag === "Sent",
+								setup_tab: $.model.connect.setupTab,
+							},
+						}),
+						save,
+					)
+		},
 		ClickedBack: ($, { to }) => saved($, (state) => ({ ...state, activeStep: to })),
 		PickedRegion: ($, { region }) =>
 			$.model.region.isSaving ? $.model : $.evolve({ region: { ...$.model.region, selected: region } }),
@@ -275,15 +328,26 @@ export const QuickStartPage = QuickStartDef.make({
 		},
 		ElapsedConnectPoll: ($) => {
 			const platforms = $.model.state?.stack.platforms ?? []
-			return $.run(
+			return $.evolve({ connect: { ...$.model.connect, polls: $.model.connect.polls + 1 } }).run(
 				LoadConnectPresence.make({ orgId: $.props.orgId }),
 				...(platforms.length === 0 ? [] : [LoadConnected.make({ orgId: $.props.orgId, platforms })]),
 			)
 		},
-		LoadedPresence: ($, { result }) =>
-			$.evolve({
-				connect: { ...$.model.connect, presence: AsyncData.settle($.model.connect.presence, result) },
-			}),
+		// Traces alone may be onboarding's test trace: the services behind them say whose they are.
+		LoadedPresence: ($, { result }) => {
+			const connect = {
+				...$.model.connect,
+				presence: AsyncData.settle($.model.connect.presence, result),
+			}
+			// Only the connect step waits on it; the live step reads its findings itself.
+			return stepOf({ ...$.model, connect }, $.props) === "connect" &&
+				needsOwnServices(connect, $.model.live, $.model.state?.stack.platforms ?? [])
+				? $.evolve({
+						connect,
+						live: AsyncData.isIdle($.model.live) ? AsyncData.Loading() : $.model.live,
+					}).run(LoadLiveFindings.make({ timeZone: "UTC" }))
+				: $.evolve({ connect })
+		},
 		// Connected stays connected for the visit: a list read before a fresh create cannot untick it.
 		LoadedConnected: ($, { connected }) => {
 			const previous = $.model.connect.connected
@@ -301,16 +365,36 @@ export const QuickStartPage = QuickStartDef.make({
 					),
 		// The span takes minutes to be queryable, so the step's own poll picks it up.
 		SucceededSendTestTrace: ($) =>
-			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Sent" } } }),
+			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Sent" } } }).run(
+				TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} }),
+			),
 		FailedSendTestTrace: ($, { message }) =>
 			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Failed", message } } }),
-		PickedSetupTab: ($, { value }) => $.evolve({ connect: { ...$.model.connect, setupTab: value } }),
+		PickedSetupTab: ($, { value }) =>
+			value === $.model.connect.setupTab
+				? $.model
+				: $.evolve({ connect: { ...$.model.connect, setupTab: value } }).run(
+						TrackConnectEvent.make({
+							event: "onboarding_setup_tab_picked",
+							props: { tab: value },
+						}),
+					),
 		PickedPackageTab: ($, { value }) => $.evolve({ connect: { ...$.model.connect, packageTab: value } }),
+		CopiedSnippet: ($, { snippet }) =>
+			$.run(TrackConnectEvent.make({ event: "onboarding_snippet_copied", props: { snippet } })),
+		CopiedSetupLink: ($) =>
+			$.run(TrackConnectEvent.make({ event: "onboarding_setup_link_copied", props: {} })),
 		RequestedLiveFindings: ($) =>
 			$.evolve({ live: AsyncData.isSuccess($.model.live) ? $.model.live : AsyncData.Loading() }).run(
 				LoadLiveFindings.make({ timeZone: "UTC" }),
 			),
-		LoadedLiveFindings: ($, { result }) => $.evolve({ live: AsyncData.settle($.model.live, result) }),
+		// Reads overlap while traces wait on their services: a late older one cannot take back services already seen.
+		LoadedLiveFindings: ($, { result }) => {
+			const live = AsyncData.settle($.model.live, result)
+			return ownServiceCountOf($.model.live) > 0 && ownServiceCountOf(live) === 0
+				? $.model
+				: $.evolve({ live })
+		},
 		ClickedSetUp: ($, { platform }) => openedDrawer($, platform),
 		FoundOAuthReturn: ($, { platform }) => openedDrawer($, platform),
 		ClosedConnectDrawer: ($) => {
@@ -433,36 +517,7 @@ export const QuickStartPage = QuickStartDef.make({
 			drawer: ConnectDrawerFrame(h, {
 				isOpen: model.drawer?.isOpen === true,
 				onClose: QuickStartMessage.ClosedConnectDrawer(),
-				// The flow lives until it is left or replaced, open sheet or not: a dismissed one still
-				// takes its create's answer and its OAuth popup's return.
-				flow: () =>
-					h.keepAlive(
-						({ model: current, key }) =>
-							current.drawer !== null &&
-							!current.drawer.isExited &&
-							key === flowKeyOf(current.drawer),
-						(s) => {
-							const { drawer } = model
-							const context = props.connectContext
-							if (drawer === null || drawer.isExited || context === null) return null
-							const { instance } = drawer
-							return ConnectDrawerFlow(s, {
-								key: flowKeyOf(drawer),
-								props: {
-									search: flowSearchOf(drawer.platform),
-									host: "drawer",
-									context,
-									// The drawer's flow stacks its rail at the sheet's width on any screen.
-									media: DESKTOP_MEDIA,
-								},
-								onEmit: {
-									Exited: () => QuickStartMessage.ExitedConnectFlow({ instance }),
-									Created: () => QuickStartMessage.CreatedInConnectFlow({ instance }),
-									Connected: () => QuickStartMessage.ConnectedInConnectFlow({ instance }),
-								},
-							})
-						},
-					),
+				flow: () => h.children.flow(),
 			}),
 			planStep:
 				step === "plan"

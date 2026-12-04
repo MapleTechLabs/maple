@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Team tab's activity panel (Effect UI): a year of pull requests, a card per day naming who and where. */
 import { type CodeReviewTeam, type GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { formatNumber } from "@maple/ui/lib/format"
 import { ContributionCalendar, contributionLevel } from "@maple/views/kit/ContributionCalendar"
 import { HoverCard, HoverCardPortal } from "@maple/views/kit/HoverCard"

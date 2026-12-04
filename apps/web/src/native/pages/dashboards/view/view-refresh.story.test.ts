@@ -4,7 +4,7 @@
 // reads its plan's request at the plan's generation, so a "fetch" is a change of either.
 import { DashboardDocument } from "@maple/domain/http"
 import { makeRawSqlDataSource } from "@maple/widgets/dashboard"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { EDITOR, VIEW_NOW } from "../view-states"

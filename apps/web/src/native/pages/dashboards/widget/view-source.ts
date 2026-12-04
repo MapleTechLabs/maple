@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Raw SQL and PromQL editors, in place of the query builder. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { CodeEditor } from "@maple/views/kit/CodeEditor"

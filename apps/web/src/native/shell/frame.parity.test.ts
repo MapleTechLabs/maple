@@ -3,7 +3,7 @@
 // The shell frame (sidebar, inset, top bar, page body, update pill and the mobile sheet and open-menu
 // layers), held to what the Foldkit shell draws (`shell/view` `frameView`, `sheetLayerView`,
 // `menuLayerView`): `__parity__/frame-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Schema } from "effect"

@@ -10,7 +10,7 @@ import {
 import { Array as Arr, String as Str } from "effect"
 import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
 import { PlotFrame } from "@maple/views/kit/charts/PlotFrame"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { Message as ChartMessage, Model } from "@maple/views/charts/chart"
 import type { ChartSpec } from "@maple/views/charts/chart-spec"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"

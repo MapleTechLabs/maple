@@ -5,7 +5,7 @@
  * Cloud SQL instance's statements, trace side and a statement's slowest spans. Reload invalidates
  * them all (`GcpInfraTag`); the spans' Try again retries them alone.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { GCP_INFRA_SOURCE_IDS } from "@maple/domain/gcp-infra"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/pull-requests`: every reviewed pull request in a window, sortable and searchable. */
 import { type CodeReviewListResponse, VcsRepositoryId } from "@maple/domain/http"
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"

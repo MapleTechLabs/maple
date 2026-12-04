@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The service map's service panel (Effect UI), as the Foldkit `service-map/panel/service-panel`
 // scene tests drove it: databases, metrics and peers, the identity section and the app's tab.
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { classifyServiceIdentity, EMPTY_SERVICE_IDENTITY_SIGNALS } from "@maple/domain/service-identity"
 import { Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

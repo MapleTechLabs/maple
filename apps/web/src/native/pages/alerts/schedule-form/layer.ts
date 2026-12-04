@@ -2,12 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** One layer of the schedule form: its name, people, hand-off, start and weekly windows. */
 import { OnCallLocalTime } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { PersonAvatar } from "@maple/views/kit/PersonAvatar"
 import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
@@ -131,15 +131,13 @@ const RotationField = (h: H, layer: LayerDraft, index: number) => {
 		HStack(h, { gap: "3", wrap: true, align: "end" }).children(
 			layer.rotation === "weekly" &&
 				VStack(h, { gap: "1.5" }).children(
-					FieldLabel(h, `${key}-weekday`, "Day"),
-					NativeSelect(
-						h,
-						{ value: layer.handoffWeekday, className: "w-32" },
-						Arr.map(WEEKDAYS, (day) => nativeOption(day.value, day.label)),
-					)
-						.key(`${key}-weekday`)
-						.attr("id", `${key}-weekday`)
-						.on("change", ({ value }) =>
+					FieldLabel(h, selectControlId(`${key}-weekday`), "Day"),
+					SelectControl(h, {
+						id: `${key}-weekday`,
+						value: layer.handoffWeekday,
+						className: "w-32 min-w-0",
+						entries: Arr.map(WEEKDAYS, (day) => selectOption(day.value, day.label)),
+						onChange: (value) =>
 							Msg.PickedHandoffWeekday({
 								key,
 								weekday: Option.getOrElse(
@@ -150,7 +148,7 @@ const RotationField = (h: H, layer: LayerDraft, index: number) => {
 									() => layer.handoffWeekday,
 								),
 							}),
-						),
+					}),
 				),
 			layer.rotation === "custom"
 				? TextInput(h, {

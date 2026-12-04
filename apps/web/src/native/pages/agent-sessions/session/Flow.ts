@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Flow view: each turn a lane of its steps, joined left to right, on the React Flow canvas. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatDuration } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"

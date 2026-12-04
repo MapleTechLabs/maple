@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The waterfall's cells: the token split, the axis grid, a span's bar and its name cell. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import {
 	type AiSpanCategory,
 	type SessionTokenTotals,

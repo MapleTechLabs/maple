@@ -643,7 +643,7 @@
             "type": "string"
           },
           "detail": {
-            "description": "Set on an `on_call_gap` event that is about schedules: the names of those that had nobody on call. Absent when the step reached nobody for another reason (its destinations are disabled, its people have left).",
+            "description": "Set on an `on_call_gap` event that is about schedules: the names of those that had nobody on call. Absent when the step reached nobody for another reason (its destinations are disabled, its people have left). On a `resolved` event with no actor, why Maple resolved it (handed to an alert flow, the flow's run ended).",
             "examples": [
               "Checkout primary"
             ],
@@ -7874,7 +7874,7 @@
         "type": "string"
       },
       "_maple_AlertIncidentEventType": {
-        "description": "`acknowledged` or `unacknowledged` by a person, `ack_cleared` when the scheduler cleared an acknowledgement because the incident escalated to a higher severity, `paged` when an escalation step paged a person (see `page`), or `on_call_gap` when a step's on-call schedule had nobody on call (see `detail`) or the step reached nobody at all, or `resolved` when a person resolved the incident by hand.",
+        "description": "`acknowledged` or `unacknowledged` by a person, `ack_cleared` when the scheduler cleared an acknowledgement because the incident escalated to a higher severity, `paged` when an escalation step paged a person (see `page`), or `on_call_gap` when a step's on-call schedule had nobody on call (see `detail`) or the step reached nobody at all, or `resolved` when a person resolved the incident by hand or Maple resolved it (`actor` null, the reason in `detail`: handed to an alert flow, the flow's run ended).",
         "enum": [
           "acknowledged",
           "unacknowledged",
@@ -15730,6 +15730,14 @@
     {
       "description": "Step-by-step paging for alert incidents: notify the first responder, wait for an acknowledgement, then widen the circle. A rule's severity tier names the chain it starts.",
       "name": "Escalation Chains"
+    },
+    {
+      "description": "Multi-step alerts built from alert rules: correlate signals, hold off during deploys, confirm, gather context, investigate, then route to the right people.",
+      "name": "Alert Flows"
+    },
+    {
+      "description": "Runs of alert flows.",
+      "name": "Alert Flow Runs"
     },
     {
       "description": "Who is on call when: layered rotations in a time zone, with overrides for swaps and cover.",

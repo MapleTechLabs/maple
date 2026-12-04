@@ -3,7 +3,7 @@
 /** The rule editor's messages, and the writes and one-off reads that answer with them. */
 import { AlertDestinationId, AlertRuleId, AnomalySignalType } from "@maple/domain/http"
 import { V2AlertRuleCreateParams, V2AlertRuleTestParams, V2ChatConnector } from "@maple/domain/http/v2"
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Clock, Effect, Exit, Layer, Schema, String as Str } from "effect"
@@ -90,6 +90,8 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 	GotChatConnect: { message: ChatConnect.Message },
 	AnsweredConnectors: { connectors: Schema.Array(V2ChatConnector) },
 	ReturnedToTab: {},
+	/** The org's alert flows could not be read: read them again. */
+	ClickedRetryRoutingFlows: {},
 	FailedLoadProviderLogo: { type: Schema.String },
 	GotChartMessage: { message: Chart.Message },
 })

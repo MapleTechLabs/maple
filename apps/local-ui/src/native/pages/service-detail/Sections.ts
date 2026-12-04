@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Local service detail page's header, stat cards, top operations and profile sections. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { errorRateClass } from "@maple/ui/lib/error-rate"
 import { formatDuration, formatErrorRate, formatNumber } from "@maple/ui/lib/format"
 import { latencyToneClass } from "@maple/ui/lib/latency-tone"

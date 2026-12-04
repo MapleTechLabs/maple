@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The session page's story helpers: props, a small fixture session, and the URL a step navigated to. */
-import { Component } from "@effect/ui"
-import type { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import type { Story } from "effect/ui/testing"
 import { agentSpan, llmSpan, toolSpan, userMessages } from "@maple/agent-sessions/testing"
 import { Array as Arr, Option, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"

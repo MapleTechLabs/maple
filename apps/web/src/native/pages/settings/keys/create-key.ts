@@ -4,7 +4,7 @@
 import { CreatableApiKeyKind } from "@maple/domain/http"
 import { V2ApiKeyCreateParams, V2ApiKeyWithSecret, type V2Scope } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"

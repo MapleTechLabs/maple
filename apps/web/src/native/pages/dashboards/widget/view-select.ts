@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One of the editor's selects: its value is always the state's, and a pick is `PickedSelect` by id. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { Select, type SelectEntry, type SelectOption, SelectView } from "@maple/views/kit/Select"
 import { Array as Arr } from "effect"
 import type { EditorH, EditorR } from "./editor"

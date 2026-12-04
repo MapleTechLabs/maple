@@ -4,7 +4,7 @@
  * The chat card's writes, as `page/integrations/chat`'s Commands: the install and the account link
  * leave for the platform's consent screen; every write re-reads the connector list.
  */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { ChatConnectorId, ChatWorkspaceId } from "@maple/primitives"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"

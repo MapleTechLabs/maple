@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Mount, Subscription, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Mount, Subscription, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { summarizeClockSkew } from "@maple/ui/lib/span-tree"
 import { Array as Arr, Option, Schema, Stream, String as Str } from "effect"
 import {

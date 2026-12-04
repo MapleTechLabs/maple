@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/cli-login`'s states and messages, and the reads and writes that answer them. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { OtpEdit } from "@maple/views/kit/OtpField"
 import { Effect, Redacted, Schema } from "effect"

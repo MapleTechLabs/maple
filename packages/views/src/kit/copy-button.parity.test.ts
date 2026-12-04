@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference } from "../parity/baseline"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {

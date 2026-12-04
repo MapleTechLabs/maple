@@ -4,7 +4,7 @@
 import type * as Policy from "@maple/domain/policy"
 import type { V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"
 import type { AlertDestinationRow, AlertIncidentRow } from "@maple/web-data/collections/alerts"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { Tone } from "@maple/ui/lib/tone"
 import type * as Chart from "@maple/views/charts/chart"
 import type { TimeseriesAxisSpec } from "@maple/views/charts/chart-spec"

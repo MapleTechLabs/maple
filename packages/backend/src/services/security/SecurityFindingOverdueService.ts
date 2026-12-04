@@ -6,7 +6,7 @@
 import type { SecurityFindingEntry } from "@maple/domain/http"
 import type { AlertDestinationId, OrgId } from "@maple/primitives"
 import { Array as Arr, Clock, Context, DateTime, Effect, Layer } from "effect"
-import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { NotificationDispatcher } from "@maple/backend/services/alerts/NotificationDispatcher"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
@@ -23,7 +23,7 @@ export interface OverdueTickResult {
 	readonly orgs: number
 	readonly notified: number
 	readonly orgFailures: number
-	/** Orgs with a policy that are out of the `securityPosture` rollout. */
+	/** Orgs with a policy that have neither the `securityPosture` rollout nor a security plan. */
 	readonly orgsDisabled: number
 	/** Destinations that failed a notice; a notice no destination took is retried next run. */
 	readonly failedDeliveries: number
@@ -49,10 +49,10 @@ export class SecurityFindingOverdueService extends Context.Service<
 		const tracking = yield* SecurityFindingTrackingStore
 		const findings = yield* SecurityFindingsService
 		const dispatcher = yield* NotificationDispatcher
-		const env = yield* Env
+		const orgProduct = yield* OrgProductService
 
-		const linkOf = (finding: SecurityFindingEntry) =>
-			`${env.MAPLE_APP_BASE_URL}/security/findings?${new URLSearchParams({
+		const linkOf = (baseUrl: string, finding: SecurityFindingEntry) =>
+			`${baseUrl}/security/findings?${new URLSearchParams({
 				source: finding.source,
 				status: "all",
 				q: finding.findingKey,
@@ -70,6 +70,7 @@ export class SecurityFindingOverdueService extends Context.Service<
 				const ref = { source: finding.source, findingKey: finding.findingKey }
 				const claimed = yield* tracking.claimOverdueNotice(orgId, ref, dueAt)
 				if (!claimed) return { sent: false, failed: 0 }
+				const { baseUrl } = yield* orgProduct.links(orgId)
 				const result = yield* dispatcher.dispatch(orgId, destinationIds, {
 					deliveryKey: `secfind:${orgId}:${finding.source}:${finding.findingKey}:overdue:${dueAt}`,
 					ruleId: `${finding.source}:${finding.findingKey}`,
@@ -86,7 +87,7 @@ export class SecurityFindingOverdueService extends Context.Service<
 					windowMinutes: 0,
 					value: null,
 					sampleCount: null,
-					linkUrl: linkOf(finding),
+					linkUrl: linkOf(baseUrl, finding),
 				})
 				if (result.failed > 0) {
 					yield* Effect.logWarning("Security overdue notice failed for a destination").pipe(
@@ -203,6 +204,7 @@ export class SecurityFindingOverdueService extends Context.Service<
 			SecurityFindingTrackingStore.layer,
 			SecurityFindingsService.layer.pipe(Layer.provide(DependencyScanReader.layer)),
 			NotificationDispatcher.layer,
+			OrgProductService.layer,
 		]),
 	)
 }

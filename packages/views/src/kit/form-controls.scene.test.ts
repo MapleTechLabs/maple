@@ -1,8 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Checkbox, labelId as checkboxLabelId } from "./Checkbox"
@@ -11,7 +11,6 @@ import { CompactSearchInput } from "./CompactSearchInput"
 import * as FieldKit from "./Field"
 import { Input } from "./Input"
 import { Label } from "./Label"
-import { NativeSelect, nativeOption } from "./NativeSelect"
 import * as Otp from "./OtpField"
 import { focusRadio, Radio, RadioGroup, labelId as radioLabelId, RadioRef } from "./RadioGroup"
 import { SearchInput } from "./SearchInput"
@@ -624,20 +623,18 @@ describe("segmented select", () => {
 		).resolves.toBeUndefined())
 })
 
-describe("choice card and native select", () => {
+describe("choice card", () => {
 	const Message = UiSchema.TaggedEnum({
 		PickedPlan: { plan: Schema.String },
-		PickedPercentile: { value: Schema.String },
 	})
 	const Probe = Html.component({
 		name: "PickerProbe",
-		model: Schema.Struct({ plan: Schema.String, percentile: Schema.String }),
+		model: Schema.Struct({ plan: Schema.String }),
 		message: Message,
 	}).make({
-		init: () => ({ plan: "team", percentile: "p50" }),
+		init: () => ({ plan: "team" }),
 		update: {
 			PickedPlan: ($, { plan }) => $.evolve({ plan }),
-			PickedPercentile: ($, { value }) => $.evolve({ percentile: value }),
 		},
 		view: (h, model) =>
 			h.div.children(
@@ -654,16 +651,10 @@ describe("choice card and native select", () => {
 						[plan],
 					),
 				),
-				NativeSelect(h, { value: model.percentile }, [
-					nativeOption("p50", "p50"),
-					nativeOption("p99", "p99"),
-				])
-					.attr("aria-label", "Percentile")
-					.on("change", ({ value }) => Message.PickedPercentile({ value })),
 			),
 	})
 
-	it("a click on a card checks its radio; a change on the select shows the picked value", () =>
+	it("a click on a card checks its radio and unchecks the other", () =>
 		expect(
 			scene(
 				Effect.gen(function* () {
@@ -675,9 +666,6 @@ describe("choice card and native select", () => {
 						.toBeChecked()
 						.expect(label("team"))
 						.toBeChecked(false)
-						.change(label("Percentile"), "p99")
-						.expect(label("Percentile"))
-						.toHaveValue("p99")
 				}),
 			),
 		).resolves.toBeUndefined())

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The General tab's reads: the active Clerk organization and its admins. */
 import { MapleRegion, organizationHomeRegion } from "@maple/domain/organization-regions"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"

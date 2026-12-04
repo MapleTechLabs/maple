@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { CostBudgetInvalidError, CostBudgetNotFoundError } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option } from "effect"
@@ -56,9 +56,9 @@ describe("cost budget editor", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* given({ options: euros })
-					s.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveValue("EUR")
+					s.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("EUR")
 					const e = yield* given({ search: editSearch, existing: edited, options: euros })
-					e.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveValue("USD")
+					e.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("USD")
 				}),
 			),
 		).resolves.toBeUndefined()

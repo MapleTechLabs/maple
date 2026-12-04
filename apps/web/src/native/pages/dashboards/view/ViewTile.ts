@@ -7,8 +7,8 @@
  */
 import { DashboardSectionSchema, DashboardWidgetSchema } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"

@@ -8,8 +8,8 @@ import { AnalyticsFilterRail } from "../../kit/AnalyticsFilterRail"
 import { AnalyticsMessage as Message } from "./messages"
 import type { Model } from "./Parts"
 import { filtersOf, searchSiteOf, tabOf } from "./reads"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { FilterSection } from "@maple/views/kit/filters/FilterSection"
 import {
 	FilterSidebarBody,

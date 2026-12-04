@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The funnel and paths panels: their steps (or anchor), population filter and add-ons, then Run preview. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import {
 	FUNNEL_MAX_STEPS,
 	PATHS_MAX_BRANCHES,

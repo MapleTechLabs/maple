@@ -1,9 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference } from "../parity/baseline"
-import type { View } from "@effect/ui"
-import { type Html as EffectHtml, Html, HtmlCommand } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import type { View } from "effect/ui"
+import { type Html as EffectHtml, Html, HtmlCommand } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Option, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import {

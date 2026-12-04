@@ -1,3 +1,4 @@
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
 import { afterEach, describe, expect, it } from "vitest"
 import type { CloudSecurityFindingRow } from "@maple/db/tables"
@@ -31,6 +32,7 @@ import { CloudSecurityStore } from "@maple/backend/services/cloud-security/Cloud
 import { DependencyScanReader } from "@maple/backend/services/dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "@maple/backend/services/device-security/DeviceSecurityService"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import {
 	type SecurityAuditOrgStore,
 	SecurityAuditStore,
@@ -104,10 +106,14 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 	const findingsService = Layer.effect(SecurityFindingsService, SecurityFindingsService.make).pipe(
 		Layer.provide(
 			Layer.mergeAll(
-				OrganizationFeatureFlagsService.fixed({
-					...ENABLED_ORGANIZATION_FEATURE_FLAGS,
-					securityPosture,
-				}),
+				SecurityProductAccess.withPlans().pipe(
+					Layer.provideMerge(
+						OrganizationFeatureFlagsService.fixed({
+							...ENABLED_ORGANIZATION_FEATURE_FLAGS,
+							securityPosture,
+						}),
+					),
+				),
 				Layer.mock(SecurityAuditStore)({ forOrg: () => unusedOrgStore }),
 				Layer.mock(DependencyScanReader)({}),
 				Layer.mock(RuntimeReleaseCatalog)({}),
@@ -155,6 +161,7 @@ const makeHarness = (securityPosture: boolean, role = "org:engineer", linearFile
 				Layer.mergeAll(
 					findingsService,
 					trackingLayer,
+					OrgProductService.fixed(),
 					Layer.mock(LinearIssueService)(
 						linearFiles
 							? {

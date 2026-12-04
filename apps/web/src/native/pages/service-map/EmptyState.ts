@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import "./empty-state.css"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { presenceOf, type SignalPresenceData } from "@maple/views/data/signal-presence"
 import {
 	Empty,

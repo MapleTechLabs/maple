@@ -80,6 +80,23 @@ SELECT
         LIMIT 20000
         FORMAT JSON
 
+-- builder:alert-checks:flowBacktestChecksQuery:twoRules  [eec05965]
+SELECT
+          alert_checks.RuleId AS ruleId,
+          alert_checks.GroupKey AS groupKey,
+          alert_checks.Timestamp AS timestamp,
+          alert_checks.Status AS status,
+          alert_checks.Level AS level,
+          alert_checks.ObservedValue AS observedValue
+        FROM alert_checks
+        WHERE alert_checks.OrgId = 'org_sql_catalog'
+          AND alert_checks.RuleId IN ('rule_0af7651916cd43dd', 'rule_other')
+          AND alert_checks.Timestamp >= '2026-01-01 10:30:00'
+          AND alert_checks.Timestamp <= '2026-01-03 14:15:00'
+        ORDER BY timestamp ASC, ruleId ASC, groupKey ASC
+        LIMIT 100000
+        FORMAT JSON
+
 -- builder:alert-checks:listRuleChecksQuery:filteredCursor  [c1c46a2e]
 SELECT
           alert_checks.Timestamp AS timestamp,

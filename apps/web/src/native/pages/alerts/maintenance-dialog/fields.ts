@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The maintenance window dialog's fields: what it covers, its schedule, and its options. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { AlertRuleId } from "@maple/domain/http"
 import { Checkbox, labelId } from "@maple/views/kit/Checkbox"
 import { Combobox } from "@maple/views/kit/Combobox"

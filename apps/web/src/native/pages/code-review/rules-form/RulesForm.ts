@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The review rules form (Effect UI): the organization's defaults, or one repository's overrides. */
 import { PrReviewRepositoryConfig } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Record as Rec } from "effect"
 import { denialReason } from "../../../model/kit/session-grants"

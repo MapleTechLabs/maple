@@ -4,8 +4,8 @@
  * Linear's card on `/integrations?integration=linear`, as `page/integrations/view-linear` and
  * `update-linear`: the connect card, then the workspace with its feature switches, each saved at once.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LinearFeatureSettingsRequest, type LinearIntegrationStatus } from "@maple/domain/http"
 import { INTEGRATION_FEATURES } from "@maple/domain/integration-features"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

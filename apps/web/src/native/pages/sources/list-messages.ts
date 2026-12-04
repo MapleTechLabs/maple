@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The sources list's messages, and the writes that answer with them. */
 import { SourceId } from "@maple/primitives"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../platform/api-clients"

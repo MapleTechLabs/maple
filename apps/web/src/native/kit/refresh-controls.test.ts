@@ -1,9 +1,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineHtml } from "@maple/views/parity/baseline"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect, Layer, Schema, type Scope } from "effect"

@@ -1,4 +1,3 @@
-import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import {
@@ -18,6 +17,7 @@ import {
 } from "@maple/web-data/warehouse/warehouse-services"
 import { Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
+import { organizationFlagsOf } from "../platform/clerk"
 
 // The trace views' reads over the API: `getSpanDetail`, `listLogs` and the span's profile, on the
 // warehouse services.
@@ -25,9 +25,12 @@ import { isClerkAuthEnabled } from "../platform/auth-mode"
 /** The profile's rows carry a slice's first sample time; a slow export can stamp it a little off. */
 const PROFILE_PAD_MS = 60_000
 
-/** Whether an org has the `profiling` rollout: self-hosted has every rollout, hosted reads Clerk. */
+/**
+ * Whether an org has the `profiling` rollout: self-hosted has every rollout, hosted reads Clerk,
+ * with the features this app turns on for every org.
+ */
 export const hasProfilingRollout = (isClerkAuth: boolean, publicMetadata: unknown): boolean =>
-	!isClerkAuth || organizationFeatureFlagsFrom(publicMetadata).profiling
+	!isClerkAuth || organizationFlagsOf(publicMetadata).profiling
 
 /** The org's `profiling` rollout flag, read on every call: this layer outlives an org switch. */
 const readProfilingFlag: Effect.Effect<boolean> = Effect.sync(() =>

@@ -4,8 +4,8 @@
 // to turn on the ones that do not. Answers "what is in here, and what else could be".
 import { AuditTrailProvider } from "@maple/domain/audit-trail"
 import type { AuditTrailSource, AuditTrailSourcesResponse, AuditTrailSourceState } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ListRow } from "@maple/views/kit/ListRow"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"

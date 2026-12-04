@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { SupabaseLogIssuesResponse, SupabaseProjectCallersResponse } from "@maple/domain/http"
 import { Array as Arr, Option, String as Str } from "effect"
 import { defineNativePage } from "../../native/island"

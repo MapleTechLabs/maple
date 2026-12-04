@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The alerts hub in an HtmlScene on fixture reads, for its scene tests. */
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Record as Rec, Result, type Scope } from "effect"
 import { NOW, ORG } from "../../../model/kit/alert-test-rows"
@@ -60,6 +60,7 @@ type Name =
 	| "members"
 	| "silences"
 	| "windows"
+	| "flows"
 
 const NAMES: ReadonlyArray<Name> = [
 	"rules",
@@ -77,6 +78,7 @@ const NAMES: ReadonlyArray<Name> = [
 	"members",
 	"silences",
 	"windows",
+	"flows",
 ]
 
 const failureOf = (answer: Answer<unknown>) =>
@@ -117,6 +119,7 @@ const seedOf = (s: Seeded, options: Given) => {
 		members: options.members,
 		silences: valueOf(options.silences),
 		windows: valueOf(options.windows),
+		flows: valueOf(options.flows),
 	} satisfies Record<Name, unknown>
 	const failed = {
 		rules: undefined,
@@ -134,6 +137,7 @@ const seedOf = (s: Seeded, options: Given) => {
 		schedules: options.schedules,
 		silences: options.silences,
 		windows: options.windows,
+		flows: options.flows,
 	} satisfies Record<Name, Answer<unknown>>
 	const failedOf = (name: Name): Answer<unknown> => failed[name]
 	const enabled = (name: string) =>

@@ -3,7 +3,7 @@ import { baselineDifference, baselineHtml } from "../../parity/baseline"
 import { Array as Arr, Layer } from "effect"
 import { describe, expect, it } from "vitest"
 import { RICH_TRACE, SMALL_TRACE, spanIdOf, traceOf } from "../../fixtures/trace-fixture"
-import { componentHtml, firstDifference } from "../../parity/render"
+import { componentHtml, effectUiHtml, firstDifference } from "../../parity/render"
 import { flatTreeOf } from "../../traces/waterfall/tree"
 import type { TraceData } from "../../traces/trace-data"
 import { DepthControls } from "./DepthControls"
@@ -28,42 +28,49 @@ describe("depth controls parity", () => {
 	})
 })
 
-describe("waterfall row parity", () => {
+// The rows left the Foldkit baseline on purpose (one tree column per level, branches centred under
+// the chevrons, the outcome ahead of the bar): they are held to their own markup instead.
+describe("waterfall row markup", () => {
+	const events = { clickedToggle: () => "toggle", clickedRow: () => "row" }
+
 	it("every kind of row, expanded and collapsed, selected or not", async () => {
 		const flat = flatTreeOf(RICH_TRACE.rootSpans, allIds(RICH_TRACE))
 		expect(flat.rows.length).toBeGreaterThan(15)
-		for (const row of flat.rows) {
-			for (const [isExpanded, isSelected] of [
-				[true, false],
-				[false, true],
-			] as const) {
-				const ctx = {
-					totalDurationMs: RICH_TRACE.totalDurationMs,
-					traceStartTime: RICH_TRACE.traceStartTime ?? "",
-					isExpanded,
-					isSelected,
-				}
-				expect(
-					await baselineDifference((h) =>
-						WaterfallRow(h, row, ctx, {
-							clickedToggle: () => "toggle",
-							clickedRow: () => "row",
-						}),
+		const states = Arr.flatMap(flat.rows, (row) =>
+			Arr.map(
+				[
+					{ isExpanded: true, isSelected: false },
+					{ isExpanded: false, isSelected: true },
+				],
+				(state) => ({ row, state }),
+			),
+		)
+		const html = await Promise.all(
+			Arr.map(states, ({ row, state }) =>
+				effectUiHtml((h) =>
+					WaterfallRow(
+						h,
+						row,
+						{
+							totalDurationMs: RICH_TRACE.totalDurationMs,
+							traceStartTime: RICH_TRACE.traceStartTime ?? "",
+							...state,
+						},
+						events,
 					),
-				).toBeNull()
-			}
-		}
+				),
+			),
+		)
+		await expect(Arr.join(html, "\n")).toMatchFileSnapshot("__parity__/waterfall-rows.html")
 	})
 
 	it("a zero-length trace draws an empty bar", async () => {
 		const row = flatTreeOf(SMALL_TRACE.rootSpans, []).rows[0]
 		if (row === undefined) throw new Error("fixture row")
 		const ctx = { totalDurationMs: 0, traceStartTime: "", isExpanded: false, isSelected: false }
-		expect(
-			await baselineDifference((h) =>
-				WaterfallRow(h, row, ctx, { clickedToggle: () => "t", clickedRow: () => "r" }),
-			),
-		).toBeNull()
+		await expect(await effectUiHtml((h) => WaterfallRow(h, row, ctx, events))).toMatchFileSnapshot(
+			"__parity__/waterfall-row-zero-length.html",
+		)
 	})
 })
 

@@ -4,8 +4,8 @@
 // flow it mounts, what a second Set up does, what its close and the flow's events do (a made source,
 // Done, a late result, a dismissed integration). The flow's own side (its form, token, Done button,
 // toasts) is `sources/connect/drawer.scene.test.ts`.
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

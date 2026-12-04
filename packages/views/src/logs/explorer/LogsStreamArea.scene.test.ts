@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The logs stream area under a Reload: the host's window moves on, the list keeps its answer while
 // the new one is read, and the shown rows are not built again until it lands.
-import { Html } from "@effect/ui/html"
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html } from "effect/ui/html"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { ReadRememberedFilterSections } from "../../kit/filters/FilterSections"

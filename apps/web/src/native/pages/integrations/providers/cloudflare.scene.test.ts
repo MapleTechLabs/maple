@@ -3,9 +3,9 @@
 // Cloudflare's card in a Story and an HtmlScene: the zone board, "Manage zones", the feature
 // switches, the settling re-reads, the connect hooks and grants. Ports `cloudflare.scene.test.ts`
 // and `cloudflare-zones.scene.test.ts`, and the module's hooks from `provider-modules.test.ts`.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { IntegrationsForbiddenError } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, type Scope } from "effect"

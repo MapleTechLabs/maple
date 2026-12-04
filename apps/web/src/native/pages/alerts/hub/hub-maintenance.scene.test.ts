@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2AlertMaintenanceWindow, V2AlertSilence } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import {

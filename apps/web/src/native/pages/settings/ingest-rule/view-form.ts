@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The "When ... where ..." half of the sentence: signals and conditions. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import {
 	IngestRuleField,
 	IngestRuleOp,
@@ -20,13 +20,11 @@ import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
-import { Label } from "@maple/views/kit/Label"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOptions } from "@maple/views/kit/SelectControl"
 import { MultiSegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Toggle } from "@maple/views/kit/Toggle"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -105,15 +103,14 @@ export const select = (
 			)}`,
 		)
 		.children(
-			Label(h, { className: "sr-only" }).attr("for", options.id).children(options.label),
-			NativeSelect(
-				h,
-				{ defaultValue: options.value, size: options.size ?? "default" },
-				Arr.map(options.entries, (entry) => nativeOption(entry.value, entry.label)),
-			)
-				.id(options.id)
-				.value(options.value)
-				.on("change", ({ value }) => options.onChange(value)),
+			SelectControl(h, {
+				id: options.id,
+				value: options.value,
+				size: options.size ?? "default",
+				ariaLabel: options.label,
+				entries: selectOptions(options.entries),
+				onChange: options.onChange,
+			}),
 		)
 
 const keysOf = (result: AsyncResult.AsyncResult<ReadonlyArray<string>>): ReadonlyArray<string> =>

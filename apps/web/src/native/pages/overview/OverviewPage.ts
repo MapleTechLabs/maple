@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/`: the engineers' Overview, or the analyst's once the viewer is known to be one. */
-import { type Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { type Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { reportBreadcrumbs } from "../../chrome"
 import { AnalystOverview } from "./AnalystOverview"

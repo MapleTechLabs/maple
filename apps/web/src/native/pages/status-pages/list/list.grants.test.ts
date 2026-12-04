@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { makeSnapshot } from "@maple/status-page/fixtures"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Effect, Option, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { NOW } from "../../../model/kit/alert-test-rows"

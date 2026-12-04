@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import "./styles.css"
 
-import { Component } from "@effect/ui"
-import { BrowserHost } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { BrowserHost } from "effect/ui/html"
 import { syncSkeletonSweeps } from "@maple/views/ui/skeleton-clock"
 import { Effect, Layer } from "effect"
 import {

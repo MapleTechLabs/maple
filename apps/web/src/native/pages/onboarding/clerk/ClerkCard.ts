@@ -5,11 +5,11 @@
  * Not mounted yet: the Foldkit root draws these screens outside the shell until the root swap, which
  * mounts `ClerkCardPage` on them (see `docs/effect-ui-migration.md`, "Onboarding screens").
  */
-import { Component, Mount } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Mount } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ClerkComponent, mountClerkComponent, unmountClerkComponent } from "./clerk-mount"
-import { AccountLayout } from "../../../kit/AccountLayout"
+import { AccountBrand, AccountLayout } from "../../../kit/AccountLayout"
 
 /** clerk-js mounts its card into the node (`mountSignIn`, `mountSignUp`, the task cards) and unmounts it as the node goes. */
 export const MountClerkCard = Mount.make(
@@ -29,6 +29,8 @@ export const ClerkCardProps = Schema.Struct({
 	component: ClerkComponent,
 	/** Where the card lands once done (`redirect_url`, or onboarding for a fresh sign-up). */
 	target: Schema.NullOr(Schema.String),
+	/** The product the target is on, when it is another product's app. */
+	brand: AccountBrand,
 })
 export type ClerkCardProps = typeof ClerkCardProps.Type
 
@@ -41,5 +43,5 @@ export const ClerkCardPage = Html.component({
 }).make({
 	init: () => ({}),
 	update: ($) => $.model,
-	view: (h) => AccountLayout(h, [ClerkCard(h, h.props.component, h.props.target)]),
+	view: (h) => AccountLayout(h, [ClerkCard(h, h.props.component, h.props.target)], h.props.brand),
 })

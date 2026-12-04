@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The code audit's marks and states (Effect UI), as the rest of `page/security/kit/parts`. */
 import type { SecurityAuditRunStatus } from "@maple/domain/security-audit"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { IssueSeverity, WorkflowState } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { BareInput } from "@maple/views/kit/BareInput"
 import { CommandEmpty, CommandListbox, CommandOption } from "@maple/views/kit/Command"
 import { Kbd } from "@maple/views/kit/Display"

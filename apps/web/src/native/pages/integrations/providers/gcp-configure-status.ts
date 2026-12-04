@@ -5,7 +5,7 @@
  * or removed, ticked as the script reports or, without it, as data arrives; and the finished setup.
  */
 import { NOTE_LIST } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
 import { Heading } from "@maple/views/kit/Heading"

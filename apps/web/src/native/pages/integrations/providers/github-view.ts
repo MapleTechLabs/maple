@@ -4,7 +4,7 @@
  * GitHub's card, as `page/integrations/view-github`: the account picker, the connected account with
  * its feature switches and repositories, the deactivated and suspended notices, and the skeleton.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { GITHUB_AUDIT_CATEGORIES } from "@maple/domain/github-audit"
 import type { GithubInstallationSelection, GithubIntegrationStatus } from "@maple/domain/http"
 import { INTEGRATION_FEATURES, type IntegrationFeatureSpec } from "@maple/domain/integration-features"

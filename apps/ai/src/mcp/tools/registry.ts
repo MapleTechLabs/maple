@@ -22,6 +22,15 @@ import { registerOnCallScheduleTools } from "./manage-oncall-schedule"
 import { registerAcknowledgeAlertIncidentTool } from "./acknowledge-alert-incident"
 import { registerResolveAlertIncidentTool } from "./resolve-alert-incident"
 import { registerListEscalationChainsTool } from "./list-escalation-chains"
+import {
+	registerBacktestAlertFlowTool,
+	registerGetAlertFlowRunTool,
+	registerGetAlertFlowTool,
+	registerListAlertFlowRunsTool,
+	registerListAlertFlowsTool,
+	registerUpsertAlertFlowTool,
+	registerValidateAlertFlowTool,
+} from "./alert-flows"
 import { registerListOnCallSchedulesTool } from "./list-oncall-schedules"
 import { registerWhoIsOnCallTool } from "./who-is-on-call"
 import { registerCreateDashboardTool } from "./create-dashboard"
@@ -198,6 +207,13 @@ const MAPLE_TOOL_REGISTERS: ReadonlyArray<McpToolRegister> = [
 	registerResolveAlertIncidentTool,
 	registerListEscalationChainsTool,
 	registerEscalationChainTools,
+	registerListAlertFlowsTool,
+	registerGetAlertFlowTool,
+	registerValidateAlertFlowTool,
+	registerBacktestAlertFlowTool,
+	registerUpsertAlertFlowTool,
+	registerListAlertFlowRunsTool,
+	registerGetAlertFlowRunTool,
 	registerListOnCallSchedulesTool,
 	registerWhoIsOnCallTool,
 	registerOnCallScheduleTools,

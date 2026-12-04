@@ -35,6 +35,7 @@ import {
 } from "@maple/infra/secrets"
 import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
 import { EscalationService } from "@maple/backend/services/alerts/EscalationService"
+import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
 import { FixVerificationTickService } from "@maple/backend/services/errors/FixVerificationTickService"
 import { GcpMetricsService } from "@maple/backend/services/integrations/GcpMetricsService"
 import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
@@ -157,7 +158,8 @@ export const layerTick = (
 	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
 ) =>
 	Layer.mergeAll(
-		AlertsService.layer,
+		// One AlertsService for the rule tick and the flow runner's actions.
+		AlertFlowRunner.layer.pipe(Layer.provideMerge(AlertsService.layer)),
 		AlertMaintenanceWindowsService.layer,
 		AnomalyDetectionService.layer,
 		AnomalyAlertSource.layer,
@@ -306,6 +308,15 @@ const fixVerificationTick = makeTick(
 		skipped: result.skipped,
 		failedRows: result.failedRows,
 	}),
+)
+
+const alertFlowsTick = makeTick(
+	AlertFlowRunner.use((runner) => runner.runTick),
+	"alert_flows",
+	(result) =>
+		result.claimed > 0
+			? { claimed: result.claimed, acted: result.acted, ended: result.ended, failed: result.failed }
+			: undefined,
 )
 
 const escalationTick = makeTick(
@@ -775,6 +786,7 @@ const scheduledTicks = {
 	digest: digestTick,
 	error: errorTick,
 	escalation: escalationTick,
+	alertFlows: alertFlowsTick,
 	fleet: fleetTick,
 	fleetFindings: fleetFindingsTick,
 	firstData: firstDataTick,
@@ -821,7 +833,8 @@ const LANE_TICKS = {
 	// minute's error tick just refuted must already be settled when the verification tick looks at it.
 	error: ["error", "fixVerification"],
 	// Status pages ride the escalation lane: the minute cron is one connection under its cap.
-	escalation: ["escalation", "statusPages"],
+	// Alert flow runs ride it too: their pages start escalation runs the next escalation tick sends.
+	escalation: ["escalation", "alertFlows", "statusPages"],
 	anomaly: ["anomaly"],
 	cloudflare_analytics: ["cloudflareAnalytics"],
 	gcp_metrics: ["gcpMetrics"],

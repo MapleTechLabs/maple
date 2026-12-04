@@ -16,6 +16,7 @@ export const MEMBER: ClerkOrganization = {
 	isRegionOpen: false,
 	flags: {
 		aiAutoTriage: false,
+		alertFlows: false,
 		dataSources: false,
 		llmEvals: false,
 		profiling: false,

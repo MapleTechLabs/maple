@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Exposure and Runtimes tabs' reads, over the last 7 days at the moment they run, and their clock. */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getSecurityExposure, getSecurityRuntimes } from "@maple/web-data/warehouse/security-telemetry"
 import { Clock, Effect, Schema } from "effect"

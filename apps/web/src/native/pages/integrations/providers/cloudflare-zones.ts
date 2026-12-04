@@ -4,7 +4,7 @@
  * "Manage zones": which of each connected account's zones Maple collects, as
  * `page/infra-integrations/cloudflare/integration/view-cloudflare-zones`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Checkbox, labelId as checkboxLabelId } from "@maple/views/kit/Checkbox"

@@ -3,8 +3,8 @@
 /** The share page's view: the public frame or an embed, the cards for every refusal, and the board. */
 import { containerKeyFor, containerKeyOf, ROOT_CONTAINER_KEY } from "@maple/domain/http"
 import { normalizeLayout } from "@maple/grid-engine"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { Button } from "@maple/views/kit/Button"

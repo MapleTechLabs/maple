@@ -30,6 +30,7 @@ import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	isMissingAiCrawlerRequests,
 	isMissingProductEvents,
@@ -104,6 +105,7 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 			const warehouse = yield* WarehouseQueryService
 			const edgeCache = yield* EdgeCacheService
 			const memberships = yield* OrgMembershipService
+			const orgProduct = yield* OrgProductService
 			const linkConfig = {
 				secret: Redacted.value(env.MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY),
 				appBaseUrl: env.MAPLE_APP_BASE_URL,
@@ -373,7 +375,8 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 					startTime: current.startTime,
 					endTime: current.endTime,
 				})
-				const analyticsUrl = `${env.MAPLE_APP_BASE_URL}/analytics?${weekRange.toString()}`
+				const links = yield* orgProduct.links(orgId)
+				const analyticsUrl = `${links.baseUrl}/analytics?${weekRange.toString()}`
 
 				const props: WebAnalyticsDigestProps = {
 					orgName: yield* resolveOrgName(env, orgId),
@@ -400,10 +403,12 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 						},
 						crawlers: crawlerStats,
 					},
-					baseUrl: env.MAPLE_APP_BASE_URL,
+					brand: emailBrandOf(links),
+					baseUrl: links.baseUrl,
 					analyticsUrl,
 					aiUrl: `${analyticsUrl}&tab=ai`,
-					unsubscribeUrl: `${env.MAPLE_APP_BASE_URL}/account?tab=email-preferences`,
+					// The tick sets the real link per subscriber, on the org's app.
+					unsubscribeUrl: `${links.baseUrl}/account?tab=email-preferences`,
 				}
 
 				yield* Effect.annotateCurrentSpan({
@@ -482,16 +487,19 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 					linkConfig,
 					groupBy: (s) => s.orgId,
 					prepare: (head) =>
-						Effect.map(generateData(OrgId.make(head.orgId)), (props) =>
+						Effect.gen(function* () {
+							const orgId = OrgId.make(head.orgId)
+							const props = yield* generateData(orgId)
 							// Only orgs whose browser SDK reported visits hear from us.
-							hasWebAnalyticsContent(props)
-								? {
-										subject: deriveWebAnalyticsHeadline(props).subject,
-										render: (unsubscribeUrl: string) =>
-											render({ ...props, unsubscribeUrl }),
-									}
-								: undefined,
-						),
+							if (!hasWebAnalyticsContent(props)) return undefined
+							const links = yield* orgProduct.links(orgId)
+							return {
+								subject: deriveWebAnalyticsHeadline(props).subject,
+								fromName: links.fromName,
+								appBaseUrl: links.baseUrl,
+								render: (unsubscribeUrl: string) => render({ ...props, unsubscribeUrl }),
+							}
+						}),
 					memberships,
 					failureMessage: "Web analytics digest failed for org",
 					logQuarantine: false,
@@ -509,7 +517,12 @@ export class WebAnalyticsDigestService extends Context.Service<WebAnalyticsDiges
 ) {
 	static readonly layer = Layer.effect(this, this.make).pipe(
 		Layer.provide(
-			Layer.mergeAll(WarehouseQueryService.layer, EmailService.layer, OrgMembershipService.layer),
+			Layer.mergeAll(
+				WarehouseQueryService.layer,
+				EmailService.layer,
+				OrgMembershipService.layer,
+				OrgProductService.layer,
+			),
 		),
 	)
 }

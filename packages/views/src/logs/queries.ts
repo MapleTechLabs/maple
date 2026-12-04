@@ -6,7 +6,7 @@
  * org, or Local's single tenant) and its request, and only refetches when its args move or a
  * Command invalidates `LogsTag` (Reload, Try again).
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Duration, Effect, Layer, Option, Schema } from "effect"
 import { LoadFailure } from "../data/load-failure"
 import { LogRecord } from "../ui/logs/log-row-view"

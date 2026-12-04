@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/slos/$sloId`: one SLO, its figures, charts, burn rates, alerting and incidents. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { ErrorState } from "@maple/views/kit/ErrorState"

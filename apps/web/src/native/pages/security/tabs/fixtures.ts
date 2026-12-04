@@ -7,7 +7,7 @@ import {
 	SecurityAuditTargetExistsError,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Effect, Layer, Option, Record as Rec } from "effect"

@@ -3,7 +3,7 @@
 // The editor and the viewer's role: Raw SQL needs `query:sql`, Apply needs `dashboards:edit` (and
 // `query:sql` once the Raw SQL is edited).
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { denialTooltip } from "../../../model/kit/session-grants"

@@ -3,7 +3,7 @@
 /** The investigation page on fixture data, for its tests and lab entries: no API, no writes. */
 import type { V2Investigation } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
-import { Command, Component } from "@effect/ui"
+import { Command, Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import type { InvestigationSearch } from "../../../../route/search"

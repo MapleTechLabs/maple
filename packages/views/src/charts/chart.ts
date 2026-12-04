@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Option, Schema, Array as Arr } from "effect"
 import { ChartTooltip } from "./chart-spec"
 

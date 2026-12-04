@@ -3,7 +3,7 @@
 // The Effect UI explorer pieces held to the HTML the Foldkit explorer drew before it was removed
 // (`__parity__/<piece>-<state>.html`): the rail, the volume strip, the stream and the patterns,
 // the filter chips, loaded and failed.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { beforeAll, describe, expect, it } from "vitest"

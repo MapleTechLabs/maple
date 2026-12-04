@@ -6,7 +6,7 @@
  * warehouse read goes through the app's query cache, so a
  * hovered link and the investigation chips share it.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { TraceId } from "@maple/domain"
 import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { LoadFailure } from "@maple/views/data/load-failure"

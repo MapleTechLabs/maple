@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The CI tab's headline strip and its two charts (Effect UI). */
 import type { CodeReviewCiAnalytics, CodeReviewCiTotals } from "@maple/domain/http"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { EMPTY_VALUE, formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"

@@ -34,8 +34,8 @@ import {
 	attackChainReasons,
 	scannerKindOf,
 } from "@maple/domain/security-telemetry"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { Badge } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"

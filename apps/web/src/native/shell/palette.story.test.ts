@@ -3,7 +3,7 @@
 // The palette's picks, ported from `shell/palette/palette.test.ts`: a pick (Enter, or the list's pick) of a
 // link navigates and of an action runs it; a click on a link only closes (the link navigates); the services
 // are read for the open org. The ranking itself is shared (`shownFor`) and stays tested there.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { CommandPaletteNoDeps, PaletteEvents, PaletteMessage } from "./CommandPalette"

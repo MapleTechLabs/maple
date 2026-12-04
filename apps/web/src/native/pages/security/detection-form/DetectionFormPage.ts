@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/security/detections/new` (Effect UI): the editor of one audit log detection, new or (`?detectionId=`) existing. */
 import { AlertDestinationId, AlertRuleId, type AuditDetection } from "@maple/domain/http"
-import { Command, Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { ORG } from "../../../model/kit/alert-test-rows"
 import { Dialog, DialogEvents } from "@maple/views/kit/Dialog"
 import { Array as Arr, Effect, String as Str } from "effect"

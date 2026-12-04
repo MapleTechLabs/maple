@@ -3,9 +3,9 @@
 // The Foldkit Dependencies scene tests, on the Effect UI page (part 3): 300 repositories, the
 // switcher's scope, Scan now and its polling.
 import { DependencyScanPersistenceError } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

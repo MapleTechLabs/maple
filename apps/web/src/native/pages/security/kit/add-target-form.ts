@@ -19,7 +19,7 @@ import {
 	SecurityAuditTargetId,
 	SecurityAuditValidationModel,
 } from "@maple/domain/security-audit"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import {

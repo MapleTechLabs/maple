@@ -119,6 +119,8 @@ export const AlertRuleStateRowSchema = Schema.Struct({
 	last_evaluated_at: Schema.NullOr(Schema.String),
 	last_error: Schema.NullOr(Schema.String),
 	last_error_kind: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	// When the group's breach episode began, on a rule an alert flow routes (it opens no incident).
+	signal_since: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	updated_at: Schema.String,
 })
 export type AlertRuleStateRow = typeof AlertRuleStateRowSchema.Type
@@ -132,6 +134,9 @@ export const AlertIncidentRowSchema = Schema.Struct({
 	group_key: Schema.NullOr(Schema.String),
 	signal_type: Schema.String,
 	severity: Schema.String,
+	// Set on an incident an alert flow's run opened (its rule_name is the flow's name).
+	flow_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	flow_run_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	peak_severity: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	status: Schema.String,
 	comparator: Schema.String,

@@ -4,8 +4,8 @@
  * Onboarding's pricing cards as a child component: `/select-plan` mounts it, and quick start's plan
  * step will. It asks the app to re-read the customer, toast and drop the checkout marker itself.
  */
-import { Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { CatalogPlan } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema, Stream } from "effect"

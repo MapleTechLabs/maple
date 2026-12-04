@@ -20,7 +20,8 @@ import {
 import { isClerkAuthEnabled } from "../../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../../platform/clerk"
 import { PinnedDashboardRow } from "./dashboards-shape"
-import { type NavAudience, type NavGroup, navGroups, NavSurface } from "./nav"
+import { APP } from "@/app"
+import { type NavAudience, type NavGroup, NavSurface } from "./nav"
 import { OnCallSnapshot } from "./oncall"
 import { Platform } from "./shortcuts"
 import { Menu } from "../../shell/menu"
@@ -229,11 +230,18 @@ export const userImageOf = (clerk: ShellClerk | null): string =>
 /** The Connect button hides on the sources list and the connect flow itself. */
 export const hidesTopbarConnect = (currentPath: string): boolean => /^\/sources(\/new)?\/?$/.test(currentPath)
 
-/** The nav for the viewer: Security needs `security:manage` (members never see it); self-hosted shows it. */
+/**
+ * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
+ * `alertFlows` rollout; self-hosted shows both.
+ */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "security:manage")))
-	return navGroups({ security: canReadSecurity }, shellAudience(clerk))
+	const hasAlertFlows =
+		!isClerkAuthEnabled ||
+		(clerk !== null &&
+			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.alertFlows))
+	return APP.nav({ security: canReadSecurity, alertFlows: hasAlertFlows }, shellAudience(clerk))
 }
