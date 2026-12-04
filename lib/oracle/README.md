@@ -57,7 +57,8 @@ treats -0 and 0 as equal; `Diff` does not.
 ## Mutation runs (optional, local)
 
 Use StrykerJS to find code changes that no law notices. It is not a dependency here. Run it from a
-scratch install, because Stryker needs TypeScript 5's JS API and this repo is on TypeScript 7:
+scratch install, because Stryker needs TypeScript 5's JS API and this repo is on TypeScript 7. Pin
+version 10: `Work` reads Stryker 10's runtime header.
 
 ```bash
 mkdir -p /tmp/stryker && cd /tmp/stryker && npm init -y >/dev/null
@@ -66,9 +67,16 @@ npm i @stryker-mutator/core@10 @stryker-mutator/vitest-runner@10 @stryker-mutato
 
 The config points `plugins` at each plugin's `dist/src/index.js`, and sets `testRunner: "vitest"`,
 `checkers: ["typescript"]`, `coverageAnalysis: "perTest"`, `mutate: ["src/oncall.ts"]` and a
-`vitest.configFile` that includes only the oracle file. Run it from the package directory with
-`node /tmp/stryker/node_modules/@stryker-mutator/core/bin/stryker.js run <config>`.
+`vitest.configFile` that includes only the oracle file. Run it from the package directory, with a
+fresh work file:
 
-The TypeScript checker drops mutants that would not compile. Each mutant that survives is either a
-history or check to widen, or a change that only does more work for the same answer. This library
-has no work bound, so it cannot tell those two apart.
+```bash
+rm -f /tmp/stryker/work.tsv
+MAPLE_ORACLE_WORK_FILE=/tmp/stryker/work.tsv node /tmp/stryker/node_modules/@stryker-mutator/core/bin/stryker.js run <config>
+```
+
+The TypeScript checker drops mutants that would not compile. A law with `work: { ratio }` records
+each judged test's work (site evaluations) in Stryker's dry run, then fails a mutant that does more
+than `ratio` times that work. So a dropped shortcut, which changes no answer, is still caught (see
+`Work.ts`). On `oncall.ts` the work bound turns 27 survivors into 4: 215 killed, 180 not compiling,
+6 never reached.

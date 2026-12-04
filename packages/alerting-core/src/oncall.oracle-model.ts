@@ -1,4 +1,4 @@
-// The on-call oracle's model (`oncall.oracle.test.ts`): who the schedule's own rules put on call,
+// The on-call oracle's model (`oncall.effect-oracle.test.ts`): who the schedule's own rules put on call,
 // computed with `Intl` wall clocks and plain loops. It imports no production code, so it shares no
 // time zone or layering logic with `oncall.ts`.
 

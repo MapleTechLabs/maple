@@ -1,15 +1,58 @@
 /**
- * The on-call oracle (`oncall.oracle.test.ts`) ported to `@maple/oracle`: the same laws, model,
- * generated schedules and constructed edges, with Effect's `Arbitrary` generating the histories and
- * each law observing typed values instead of trace checkpoints.
+ * The on-call oracle, on `@maple/oracle`. It owns who an on-call schedule pages and when: the
+ * effective schedule, its merged calendar row and each layer's own shifts from `renderOnCall`, the
+ * shift `onCallAt` names at an instant, and the gaps `uncoveredIntervals` reports.
  *
- * Who an on-call schedule pages and when: the effective schedule, its merged calendar row and each
- * layer's own shifts from `renderOnCall`, the shift `onCallAt` names at an instant, and the gaps
- * `uncoveredIntervals` reports. The model (`oncall.oracle-model.ts`) reads only the plan and resolves
- * wall times with `Intl`. See the original file's header for the rules every answer follows.
+ * ```ts
+ * renderOnCall(schedule, overrides, from, to).effective // → the range cut at every handoff, each stretch naming who is paged
+ * renderOnCall(schedule, overrides, from, to).final     // → effective, with back-to-back shifts of one person and source joined
+ * renderOnCall(schedule, overrides, from, to).layers[i] // → layer i on its own, after its windows
+ * onCallAt(schedule, overrides, at)                     // → the effective shift containing `at`, with its real handoffs
+ * uncoveredIntervals(shifts, from, to)                  // → the stretches of [from, to) no shift covers
+ * ```
  *
- * Limits: as the original, without its work bounds (no law here rejects a change that does more work
- * for the same answer).
+ * Ben covers a 40-day override; a later override puts Cara on two days inside it. Asked on day 5,
+ * who is on call until when? Ben, until Cara takes over on day 24. `onCallAt` resolves within 15
+ * days of the instant, so Cara's override sits outside what it renders, and the answer must not
+ * fall back to the end of Ben's override.
+ *
+ * Three parts decide every answer. The wall clock: handoffs and windows are local times in the
+ * schedule's zone, where a time skipped by a spring-forward moves forward by the gap and a repeated
+ * time resolves to its first occurrence (the header of `oncall.ts`). The stack: an override "puts
+ * one person on call for a time range, over every layer", the one made last wins, and "later
+ * layers sit on top of earlier ones wherever they have someone on call" (docs, On-call schedules).
+ * The rotation: participant 0 holds the shift containing the layer's `startsAt`, each handoff moves
+ * to the next, and a shift whose person left "passes to the next person in the rotation order who
+ * is still in the organization"; their overrides are ignored. A layer whose people have all left
+ * has nobody on call, so the layer below covers its hours. A caller that passes no `isPresent`
+ * counts everyone as present, and a zone name the runtime cannot resolve (only undecoded input
+ * carries one) reads as UTC (`resolveZone`).
+ *
+ * The laws. For every schedule, override set, set of people who left and range, `effective` is
+ * the range (clamped to 90 days, and to 5,000 rotation shifts per layer) cut wherever the stack's
+ * winner or its underlying shift changes, so every handoff is a bound even between two shifts of
+ * one person, and a stretch nobody covers is absent. `final` is `effective` with adjacent shifts of
+ * one person and one source joined. `layers[i]` is layer i's own shifts after its windows. For
+ * every instant, `onCallAt` names the effective shift containing it, with the handoffs that really
+ * start and end it, or null in a gap. For every set of intervals and range, `uncoveredIntervals`
+ * returns the uncovered stretches, joined and in order; an empty interval covers nothing. Edges:
+ * handoffs in DST gaps and overlaps, windows that cross midnight or last a whole day and touch the
+ * next, two overrides made at the same time, a layer whose people all left, a range past the clamp
+ * or empty, and windows, layers and overrides that start or end exactly at the range's edges. A caller sees a wrong page target, a calendar event that splits or joins
+ * at the wrong time, or a `who_is_on_call` answer that skips a shift.
+ *
+ * The model (`oncall.oracle-model.ts`) reads only the plan. It resolves wall times with `Intl`,
+ * never Effect's `DateTime`, finds the winner at an instant by the three parts above, and cuts the
+ * range at every instant where a winner can change. Generated schedules span seven zones, including
+ * Santiago (changes at midnight), Lord Howe (30-minute DST) and Apia (skipped a day in 2011), around
+ * DST weeks, plus one unknown name; each constructed edge is also planted into sampled schedules.
+ * Each law observes typed values (an answer, or the error a call threw) and compares them whole.
+ * `renderOnCall` and `uncoveredIntervals` skip work that changes no answer, so their laws carry a work
+ * bound (`Work`), judged under a mutation run.
+ *
+ * Limits: the zones are the seven listed and one unknown name; `onCallAt` is checked without
+ * `rangeLimitMs`, which no caller passes it; the 5,000-shift cap is reached only by a one-hour
+ * rotation over 220 days. `absentParticipants` is not owned here.
  */
 import { Arbitrary, Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { Gen, Oracle } from "@maple/oracle"
@@ -547,6 +590,9 @@ Oracle.test(
 	Oracle.law({
 		...common,
 		id: "oncall-effective",
+		// renderOnCall skips empty ranges, overrides and windows outside the range, and layers not yet
+		// started; dropping a shortcut changes no answer, so the bound is what holds it.
+		work: { ratio: 1 },
 		statement:
 			"For every schedule, override set, set of people who left and range, renderOnCall(...).effective is the range, clamped to 90 days and 5,000 rotation shifts per layer, cut wherever the winner or its underlying shift changes: the newest present override covering the stretch, else the topmost started layer inside its windows with someone present, held by the first present participant from the rotation position its handoffs reached; a stretch nobody covers is absent.",
 		authority:
@@ -683,6 +729,8 @@ const gapHistory = (intervals: GapHistory["intervals"], from: number, span: numb
 Oracle.test(
 	Oracle.law({
 		id: "oncall-gaps",
+		// uncoveredIntervals returns early on an empty range and skips intervals it cannot cover.
+		work: { ratio: 1 },
 		statement:
 			"For every list of intervals (in any order, overlapping, empty or outside the range) and every range, uncoveredIntervals returns the stretches of [from, to) that no interval covers, each maximal, in order; nothing when to <= from.",
 		authority:

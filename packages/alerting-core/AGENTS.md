@@ -73,11 +73,13 @@ optimization project.
 - Typecheck each oracle file after you edit it (Vitest strips types without
   checking them): `bun run typecheck` in this package.
 - Oracle files: `src/*.oracle.test.ts` (the model beside it in
-  `src/*.oracle-model.ts`): `oncall.oracle.test.ts` owns on-call
-  resolution in `oncall.ts`, `hysteresis.oracle.test.ts` owns the alert
-  hysteresis in `hysteresis.ts` and `tiers.ts`. Gap check, from the repo
+  `src/*.oracle-model.ts`): `hysteresis.oracle.test.ts` owns the alert
+  hysteresis in `hysteresis.ts` and `tiers.ts`. On-call resolution in
+  `oncall.ts` is owned by `oncall.effect-oracle.test.ts`, on
+  `@maple/oracle` (`lib/oracle`, see its README, including the mutation
+  run that replaces the gap check there). Gap check, from the repo
   root (`--source` takes one comma-separated list; a repeated flag replaces
   the earlier one):
-  `packages/alerting-core/node_modules/.bin/oracle-gaps --package packages/alerting-core --source src/oncall.ts,src/hysteresis.ts,src/tiers.ts --seed 1`.
+  `packages/alerting-core/node_modules/.bin/oracle-gaps --package packages/alerting-core --source src/hysteresis.ts,src/tiers.ts --seed 1`.
 
 <!-- END @tanstack/oracles -->
