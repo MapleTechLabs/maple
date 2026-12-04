@@ -101,7 +101,7 @@ export const initialConnect: ConnectData = {
 }
 
 /** The live findings' count of services the org runs itself; none before they are read. */
-const ownServiceCountOf = (live: LiveData): number =>
+export const ownServiceCountOf = (live: LiveData): number =>
 	Option.match(AsyncData.getData(live), { onNone: () => 0, onSome: (findings) => findings.ownServiceCount })
 
 const isTracing = (connect: ConnectData): boolean =>

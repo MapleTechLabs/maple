@@ -64,6 +64,7 @@ import {
 	arrivedState,
 	hasConnectArrived,
 	needsOwnServices,
+	ownServiceCountOf,
 	initialConnect,
 	type ConnectDrawer,
 	flowSearchOf,
@@ -384,7 +385,13 @@ export const QuickStartPage = QuickStartDef.make({
 			$.evolve({ live: AsyncData.isSuccess($.model.live) ? $.model.live : AsyncData.Loading() }).run(
 				LoadLiveFindings.make({ timeZone: "UTC" }),
 			),
-		LoadedLiveFindings: ($, { result }) => $.evolve({ live: AsyncData.settle($.model.live, result) }),
+		// Reads overlap while traces wait on their services: a late older one cannot take back services already seen.
+		LoadedLiveFindings: ($, { result }) => {
+			const live = AsyncData.settle($.model.live, result)
+			return ownServiceCountOf($.model.live) > 0 && ownServiceCountOf(live) === 0
+				? $.model
+				: $.evolve({ live })
+		},
 		ClickedSetUp: ($, { platform }) => openedDrawer($, platform),
 		FoundOAuthReturn: ($, { platform }) => openedDrawer($, platform),
 		ClosedConnectDrawer: ($) => {

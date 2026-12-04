@@ -208,6 +208,30 @@ describe("connect step holds until data arrives", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("an older services read that comes back late does not close Continue again", () => {
+		const findings = (ownServiceCount: number) =>
+			QuickStartMessage.LoadedLiveFindings({
+				result: Result.succeed({ serviceCount: 1, ownServiceCount, slowest: null, mostErrors: null }),
+			})
+		return expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					connectPolled(s, { traces: PRESENT })
+						.keepPending(LoadLiveFindings)
+						.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+						.resolve(
+							LoadConnectPresence,
+							QuickStartMessage.LoadedPresence({ result: Result.succeed({ traces: PRESENT }) }),
+						)
+						.resolve(LoadLiveFindings, findings(1))
+						.resolve(LoadLiveFindings, findings(0))
+						.expect(CONTINUE)
+						.toBeDisabled(false),
+				),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("a deferral says whether the test trace was tried", () =>
 		expect(
 			scene(
