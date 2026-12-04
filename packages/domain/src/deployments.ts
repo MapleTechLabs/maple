@@ -166,12 +166,16 @@ const workerBindings = (record: Obj): ReadonlyArray<Obj> =>
 	})
 
 /** The declared `service.name`: the first of {@link SERVICE_NAME_BINDINGS} bound as plain text. */
+const decodeJsonString = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String))
+
 const declaredService = (bindings: ReadonlyArray<Obj>): Option.Option<string> =>
 	Arr.findFirst(SERVICE_NAME_BINDINGS, (name) =>
 		Arr.some(bindings, (b) => b.type === "plain_text" && b.name === name),
 	).pipe(
 		Option.flatMap((name) => Arr.findFirst(bindings, (b) => b.type === "plain_text" && b.name === name)),
 		Option.flatMap((b) => str(b.text)),
+		// Alchemy binds a JSON-looking value (`"2048"`) JSON-encoded; the Worker reads it unpacked.
+		Option.map((s) => (Str.startsWith('"')(s) ? Option.getOrElse(decodeJsonString(s), () => s) : s)),
 		Option.filter((s) => s.length <= 256),
 	)
 

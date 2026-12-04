@@ -82,7 +82,7 @@ const ingestKeyOutput = <Req>(
 		return Output.asOutput(keys.privateKey)
 	})
 
-const BOUND_KEYS = ["MAPLE_INGEST_KEY", "MAPLE_ENDPOINT", "MAPLE_ENVIRONMENT"] as const
+const BOUND_KEYS = ["MAPLE_INGEST_KEY", "MAPLE_ENDPOINT", "MAPLE_ENVIRONMENT", "MAPLE_SERVICE_NAME"] as const
 
 /**
  * The env as the SDK must read it. A value bound through the runtime context
