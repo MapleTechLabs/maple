@@ -485,15 +485,40 @@ export class OnCallSchedulesService extends Context.Service<
 		const nowWindow = (nowMs: number) =>
 			[nowMs - ONCALL_LOOKAROUND_MS, nowMs + ONCALL_LOOKAROUND_MS] as const
 		/**
-		 * One schedule's overrides that decide who is on call at `atMs`: those near it (capped), every
-		 * one holding it, and every override made since the earliest of those that overlaps one, since
-		 * only a newer one can cut it. The last two are uncapped, so expired rows cannot crowd them out.
+		 * One schedule's overrides that decide who is on call at `atMs`: the nearest that ended before
+		 * it and the nearest that start after it (capped, each read from the instant outward, so older
+		 * or later rows never crowd out the ones bounding its shift), every one holding it, and every
+		 * override made since the earliest of those that overlaps one, since only a newer one can cut
+		 * it. The last two are uncapped.
 		 */
 		const decidingOverrides = (db: MapleDb, orgId: OrgId, scheduleId: OnCallScheduleId, atMs: number) =>
 			Effect.gen(function* () {
 				const [from, to] = nowWindow(atMs)
-				const [nearby, active] = yield* Effect.all([
-					overlappingOverrides(db, orgId, from, to, scheduleId),
+				const [before, after, active] = yield* Effect.all([
+					db.run(
+						PG.from(OnCallOverrides)
+							.select()
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.scheduleId.eq(scheduleId),
+								$.endsAt.gt(from),
+								$.endsAt.lte(atMs),
+							])
+							.orderBy(["endsAt", "desc"])
+							.limit(MAX_ONCALL_FUTURE_OVERRIDES),
+					),
+					db.run(
+						PG.from(OnCallOverrides)
+							.select()
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.scheduleId.eq(scheduleId),
+								$.startsAt.gt(atMs),
+								$.startsAt.lt(to),
+							])
+							.orderBy(["startsAt", "asc"])
+							.limit(MAX_ONCALL_FUTURE_OVERRIDES),
+					),
 					db.run(
 						PG.from(OnCallOverrides)
 							.select()
@@ -518,7 +543,7 @@ export class OnCallSchedulesService extends Context.Service<
 								]),
 						)
 					: []
-				return Arr.dedupeWith([...active, ...cutters, ...nearby], (a, b) => a.id === b.id)
+				return Arr.dedupeWith([...active, ...cutters, ...before, ...after], (a, b) => a.id === b.id)
 			})
 
 		const list = Effect.fn("OnCallSchedulesService.list")(function* (orgId: OrgId) {
