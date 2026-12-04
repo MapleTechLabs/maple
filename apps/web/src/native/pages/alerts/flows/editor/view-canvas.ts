@@ -29,15 +29,13 @@ import {
 	clauseOf,
 	type EditorState,
 	lastRunMatchesGraph,
-	OUTCOME_LABEL,
-	OUTCOME_TONE,
 	placedNodes,
 	problemsOfNode,
 	type RunMarks,
 	runMarks,
-	stepDuration,
 	stepName,
 } from "../../../../model/alerts/flows/editor-derive"
+import { OUTCOME_LABEL, OUTCOME_TONE, stepDuration } from "../../../../model/alerts/flows/run"
 import { type FlowProblem, wiredPorts } from "../../../../model/alerts/flows/graph"
 import { hasInput, KIND_META, portLabel } from "../../../../model/alerts/flows/kinds"
 import { FLOW_TEMPLATES } from "../../../../model/alerts/flows/templates"

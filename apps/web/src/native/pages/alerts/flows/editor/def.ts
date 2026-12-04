@@ -53,9 +53,11 @@ export const FlowEditorDef = Html.component({
 				const flowId = editingIdOf(props)
 				return flowId === null ? undefined : { orgId: props.context.orgId, flowId }
 			},
-			// The draft opens from the first read; later reads (after a save) only refresh `saved`.
+			// The draft opens from the first settled read: a cached flow shown while it refetches may be stale.
 			onChange: (result) =>
-				AsyncResult.isSuccess(result) ? Msg.LoadedFlow({ flow: result.value }) : undefined,
+				AsyncResult.isSuccess(result) && !result.waiting
+					? Msg.LoadedFlow({ flow: result.value })
+					: undefined,
 		},
 		lastRun: {
 			query: ListAlertFlowRuns,

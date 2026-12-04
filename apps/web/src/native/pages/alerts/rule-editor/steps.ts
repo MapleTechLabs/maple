@@ -162,11 +162,11 @@ export type SaveStep =
 	| Readonly<{ _tag: "Saving"; model: Model; form: RuleForm }>
 	| Readonly<{ _tag: "Ignored" }>
 
-/** `isFlowRouted`: a live alert flow notifies for the rule, so who it notifies blocks nothing. */
-export const pressSave = (model: Model, timing: Timing, isFlowRouted = false): SaveStep => {
+export const pressSave = (model: Model, timing: Timing): SaveStep => {
 	const form = model.form
 	if (form === null || model.isSaving) return { _tag: "Ignored" }
-	const first = saveIssues(form, timing, isProtectedDefault(model), isFlowRouted)[0]
+	// A rule a live alert flow routes notifies through the flow: who it notifies blocks nothing.
+	const first = saveIssues(form, timing, isProtectedDefault(model), model.isFlowRouted)[0]
 	if (first !== undefined) {
 		const card = cardOfIssue(first)
 		return {

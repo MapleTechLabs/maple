@@ -114,6 +114,7 @@ export const ENTRY_MODEL: FlowEditorModel = {
 	saved: null,
 	isOpened: true,
 	isSeedPending: false,
+	isSeedLate: false,
 	name: NEW_NAME,
 	isRenaming: false,
 	mode: SHADOW_MODE,
@@ -499,21 +500,32 @@ const mayEditOf = ($: $Step): boolean => canManage($.props, $.queries.grants)
 const editing = ($: $Step, edit: (model: FlowEditorModel) => Step) =>
 	mayEditOf($) ? apply($, edit($.model)) : $.model
 
+/** The seed still applies: its rules have not synced, or came late to a draft nobody has touched. */
+const awaitsSeed = (model: FlowEditorModel): boolean =>
+	model.isSeedPending ||
+	(model.isSeedLate && model.graph.nodes.length === 0 && model.name === NEW_NAME && model.saved === null)
+
 /** The rule `fromRule` names, as a draft flow, once the rules have synced. */
 const seededFromRule = ($: $Step): Step => {
 	const rows = rulesOf($.queries.rules)
+	// A sync that gave up opens the editor empty; the rows still seed it when they come.
 	if (rows === null)
-		return only(isRulesUnavailable($.queries.rules) ? { ...$.model, isSeedPending: false } : $.model)
+		return only(
+			isRulesUnavailable($.queries.rules)
+				? { ...$.model, isSeedPending: false, isSeedLate: true }
+				: $.model,
+		)
 	const rule = Option.flatMap(
 		Arr.findFirst(rows, (row) => row.id === $.props.search.fromRule),
 		(row) => rowToAlertRuleDocument(row, new Map()),
 	)
 	return Option.match(rule, {
-		onNone: () => only({ ...$.model, isSeedPending: false }),
+		onNone: () => only({ ...$.model, isSeedPending: false, isSeedLate: false }),
 		onSome: (document) => {
 			const seeded: FlowEditorModel = {
 				...$.model,
 				isSeedPending: false,
+				isSeedLate: false,
 				name: `${document.name} flow`,
 				graph: graphFromRule(document),
 			}
@@ -563,7 +575,7 @@ export const flowEditorUpdate: Handlers = {
 		const next = openedFrom($.model, flow)
 		return $.set(next).run(...graphCommands(next))
 	},
-	AnsweredRules: ($) => ($.model.isSeedPending ? apply($, seededFromRule($)) : $.model),
+	AnsweredRules: ($) => (awaitsSeed($.model) ? apply($, seededFromRule($)) : $.model),
 	ClickedRetry: ($) => $.run(RefreshFlowReads.make({})),
 	ClickedRetryList: ($, { list }) =>
 		$.run(

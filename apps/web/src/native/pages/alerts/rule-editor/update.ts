@@ -19,7 +19,6 @@ import { reportBreadcrumbs } from "../../../chrome"
 import { RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../../kit/SentenceCard"
 import { inputsOf, type RuleEditorDef, routingFlowsOf, timingOf } from "./def"
-import { isFlowRouted } from "./derive"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import {
 	FocusById,
@@ -35,7 +34,7 @@ import {
 	TrackRuleCreated,
 } from "./messages"
 import { ENTRY_MODEL } from "./model"
-import { editForm, followRows, touched, withMissingCardsOpen, switchKind } from "./state"
+import { editForm, followRouting, followRows, touched, withMissingCardsOpen, switchKind } from "./state"
 import {
 	changeChips,
 	commitTagDraft,
@@ -90,6 +89,7 @@ export const ruleEditorUpdate: Handlers = {
 	GeneratedDraftId: ($, { id }) => $.set(followRows({ ...$.model, draftId: id }, inputsOf($))),
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	AnsweredReads: ($) => $.set(followRows($.model, inputsOf($))),
+	AnsweredRoutingFlows: ($) => $.set(followRouting($.model, routingFlowsOf($))),
 	// A timing that lands as too slow opens "Alert when", where the interval is picked.
 	AnsweredPreview: ($) => $.set(withMissingCardsOpen($.model, timing($))),
 	ClickedReloadPage: ($) => $.run(ReloadPage.make({})),
@@ -158,8 +158,7 @@ export const ruleEditorUpdate: Handlers = {
 		})
 	},
 	ClickedSave: ($) => {
-		const routingFlows = routingFlowsOf($)
-		const step = pressSave($.model, timing($), isFlowRouted({ ...$.model, routingFlows }))
+		const step = pressSave($.model, timing($))
 		switch (step._tag) {
 			case "Ignored":
 				return $.model

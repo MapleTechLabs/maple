@@ -26,7 +26,7 @@ import {
 	structuralProblems,
 	unsetProblems,
 } from "./graph"
-import { isoMs, KIND_META, STEP_GROUPS } from "./kinds"
+import { KIND_META, STEP_GROUPS } from "./kinds"
 
 // What the flow canvas editor derives from its draft and its reads, as pure functions over plain
 // data: the page builds an `EditorState` from its Model and queries and passes the parts each needs.
@@ -238,35 +238,6 @@ export const runMarks = (run: V2AlertFlowRun): RunMarks => ({
 		Arr.flatMap(run.steps, (step) => (step.port === null ? [] : [`${step.node_id}.${step.port}`])),
 	),
 })
-
-/** `3m 2s`, `21s`, `<1s` between two ISO times; running steps read "running". */
-export const stepDuration = (startedAt: string, endedAt: string | null): string => {
-	if (endedAt === null) return "running"
-	const seconds = Math.max(0, Math.round((isoMs(endedAt) - isoMs(startedAt)) / 1000))
-	if (seconds < 1) return "<1s"
-	if (seconds < 60) return `${seconds}s`
-	const minutes = Math.floor(seconds / 60)
-	const rest = seconds % 60
-	return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`
-}
-
-export const OUTCOME_LABEL = {
-	passed: "passed",
-	waiting: "waiting",
-	suppressed: "suppressed",
-	sent: "sent",
-	would_send: "would send",
-	failed: "failed",
-} as const satisfies Record<V2AlertFlowRun["steps"][number]["outcome"], string>
-
-export const OUTCOME_TONE = {
-	passed: "ok",
-	waiting: "warn",
-	suppressed: "muted",
-	sent: "ok",
-	would_send: "warn",
-	failed: "crit",
-} as const satisfies Record<V2AlertFlowRun["steps"][number]["outcome"], "ok" | "warn" | "crit" | "muted">
 
 export const selectedNode = (model: Pick<Model, "graph" | "selectedId">): Option.Option<AlertFlowNode> =>
 	Arr.findFirst(model.graph.nodes, (node) => node.id === model.selectedId)

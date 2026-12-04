@@ -26,7 +26,7 @@ import { FailedList, FieldOutcome, Overlay, StepAnchor } from "./model"
 const NodeKind = Schema.Literals(ALERT_FLOW_NODE_KINDS)
 
 export const FlowEditorMessage = UiSchema.TaggedEnum({
-	/** The flow's read answered: the first opens the draft, a later one refreshes `saved`. */
+	/** The flow's settled read: the first opens the draft; later ones leave the draft alone. */
 	LoadedFlow: { flow: V2AlertFlow },
 	/** The rules synced (or gave up): a `fromRule` seed takes its rule now. */
 	AnsweredRules: {},

@@ -12,7 +12,8 @@ import { FLOW } from "../../../model/alerts/flows/test-fixtures"
 import { SHADOW_MODE } from "../../../model/alerts/flows/kinds"
 import { ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
-import { button, EDITING, given, run, text } from "./scene"
+import { RuleEditorMessage as Msg } from "./messages"
+import { button, EDITING, edited, given, run, story, text } from "./scene"
 import type { EditorAnswers } from "./states"
 
 const WITH_FLOWS: EditorAnswers = { ...EDITING, hasAlertFlows: true }
@@ -91,6 +92,31 @@ describe("alert rule editor, alert flows", () => {
 					const s = yield* given(EDITING, NOTIFY_OPEN)
 					s.expect(addSteps).toBeAbsent()
 					expect(isReadingFlows(s)).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("a flow-routed rule with no destinations of its own leaves Notify closed, on opening and on edits", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const bare = { ...WITH_FLOWS, rules: [ruleRow(2, { destination_ids_json: [] })] }
+					// Read before the draft opens: Notify is not missing, so it stays closed.
+					const read = yield* story({ ...bare, flows: [FLOW] })
+					expect(read.model.expandedCards).not.toContain("notify")
+					edited(read, () => read.send(Msg.ChangedField({ field: "name", value: "Payments" })))
+					expect(read.model.expandedCards).not.toContain("notify")
+					// Read after: Notify opened as missing closes once the flow is known to route it.
+					const late = yield* story(bare)
+					expect(late.model.expandedCards).toContain("notify")
+					late.loaded("flows", [FLOW])
+					expect(late.model.isFlowRouted).toBe(true)
+					expect(late.model.expandedCards).not.toContain("notify")
+					edited(late, () => late.send(Msg.ChangedField({ field: "name", value: "Payments" })))
+					expect(late.model.expandedCards).not.toContain("notify")
+					// Without a routing flow the same rule keeps Notify open as missing.
+					const unrouted = yield* story({ ...bare, flows: [] })
+					expect(unrouted.model.expandedCards).toContain("notify")
 				}),
 			),
 		).resolves.toBeUndefined())

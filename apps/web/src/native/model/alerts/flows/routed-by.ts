@@ -24,7 +24,7 @@ export const RoutingFlows = Schema.Union([
 ])
 export type RoutingFlows = typeof RoutingFlows.Type
 
-const flowRefOf = (flow: V2AlertFlow): FlowRef => ({
+export const flowRefOf = (flow: V2AlertFlow): FlowRef => ({
 	id: flow.id,
 	name: flow.name,
 	enabled: flow.enabled,

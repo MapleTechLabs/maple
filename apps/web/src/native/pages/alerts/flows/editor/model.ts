@@ -45,6 +45,8 @@ export const FlowEditorModel = Schema.Struct({
 	isOpened: Schema.Boolean,
 	/** A `fromRule` seed waiting for the rules to sync. */
 	isSeedPending: Schema.Boolean,
+	/** The rules sync gave up before the seed: the editor opened, and their first rows still seed it. */
+	isSeedLate: Schema.Boolean,
 	name: Schema.String,
 	isRenaming: Schema.Boolean,
 	mode: AlertFlowMode,

@@ -22,14 +22,13 @@ import {
 	clauseOf,
 	type EditorState,
 	lastRunMatchesGraph,
-	OUTCOME_LABEL,
 	type OutlineRow,
 	outlineOf,
 	problemsOfNode,
 	runMarks,
 	selectedNode,
-	stepDuration,
 } from "../../../../model/alerts/flows/editor-derive"
+import { OUTCOME_LABEL, stepDuration } from "../../../../model/alerts/flows/run"
 import { type FlowProblem, nodeOf } from "../../../../model/alerts/flows/graph"
 import { KIND_META, portLabel } from "../../../../model/alerts/flows/kinds"
 import { FlowEditorMessage as Msg } from "./messages"

@@ -21,7 +21,7 @@ import {
 	RefreshFlowReads,
 	SaveFlow,
 } from "./messages"
-import type { FlowEditorModel } from "./model"
+import { type FlowEditorModel, NEW_NAME } from "./model"
 import { editing, NAMES, NEW, pendingNames, run, settle, story, type StoryS } from "./scene"
 
 const edgesOf = (model: FlowEditorModel) => Arr.map(model.graph.edges, (edge) => `${edge.from}->${edge.to}`)
@@ -465,6 +465,81 @@ describe("alert flow editor steps", () => {
 				}),
 			),
 		).resolves.toBeUndefined())
+
+	it("a cached flow shown while it refetches does not open the draft; the settled read does", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...editing(), existing: undefined })
+					s.loaded("existing", { ...FLOW, version: 3, name: "Checkout outage" }, { waiting: true })
+					expect(s.model.isOpened).toBe(false)
+					expect(s.pending).toHaveLength(0)
+					s.loaded("existing", { ...FLOW, version: 4, name: "Checkout outage, changed elsewhere" })
+					settle(s)
+					expect(s.model.name).toBe("Checkout outage, changed elsewhere")
+					expect(s.model.saved?.version).toBe(4)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("rules that sync after the sync gave up still seed an untouched flow, but not one already edited", async () => {
+		const rule = RULES[0]
+		if (rule === undefined) throw new Error("no rule")
+		const late = { ...NEW, rules: undefined, search: { fromRule: rule.id } }
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(late)
+					s.loaded("rules", { _tag: "Unavailable" })
+					expect(s.model.isSeedPending).toBe(false)
+					expect(s.model.name).toBe(NEW_NAME)
+					s.loaded("rules", { _tag: "Rows", rows: RULES })
+					settle(s)
+					expect(s.model.name).toBe(`${rule.name} flow`)
+					expect(s.model.graph.nodes.length).toBeGreaterThan(0)
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(late)
+					s.loaded("rules", { _tag: "Unavailable" })
+					send(s, Msg.ClickedAddNode({ kind: "wait" }))
+					s.loaded("rules", { _tag: "Rows", rows: RULES })
+					settle(s)
+					expect(s.model.name).toBe(NEW_NAME)
+					expect(nodeIds(s.model)).toEqual(["wait"])
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("the guard holds a navigation only for an edited draft that is not saving, for a viewer who may edit", async () => {
+		const blocking = (s: StoryS) => s.subscriptions.includes("blocking:true")
+		await expect(
+			steps((s) => {
+				expect(blocking(s)).toBe(false)
+				send(s, Msg.ChangedName({ value: "Checkout, paged" }))
+				expect(blocking(s)).toBe(true)
+				s.send(Msg.ClickedSave())
+				expect(blocking(s)).toBe(false)
+				s.resolve(SaveFlow, Msg.SucceededSave({ flow: { ...FLOW, name: "Checkout, paged" } }))
+				s.resolve(ShowToast, Component.noop)
+				expect(blocking(s)).toBe(false)
+			}, editing()),
+		).resolves.toBeUndefined()
+		// A viewer who may not edit has nothing to lose, even over a draft that differs.
+		await expect(
+			steps(
+				(s) => {
+					expect(blocking(s)).toBe(false)
+				},
+				{ ...editing(), grants: ["telemetry:read"] },
+				{ name: "Changed" },
+			),
+		).resolves.toBeUndefined()
+	})
 
 	it("a flow from a rule waits for the rules, then seeds the rule's signal and its notify", () =>
 		expect(

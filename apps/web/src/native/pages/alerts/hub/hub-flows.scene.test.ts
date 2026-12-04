@@ -3,7 +3,9 @@
 import { Component } from "@effect/ui"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { FLOWS } from "../../../model/alerts/flows/test-fixtures"
+import { SHADOW_MODE } from "../../../model/alerts/flows/kinds"
+import { FLOW, FLOWS } from "../../../model/alerts/flows/test-fixtures"
+import { ruleRow, stateRow } from "../../../model/kit/alert-test-rows"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import { button, given, run, text } from "./scene"
 import { LOADED } from "./states"
@@ -38,6 +40,36 @@ describe("alerts hub, alert flows", () => {
 					const outside = yield* given(RULES_TAB)
 					outside.expect(text(UNKNOWN)).toBeAbsent()
 					expect(isReading(outside)).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a rule an enabled live flow routes is not flagged as notifying nobody; a watching or disabled flow is no route", async () => {
+		// Rule 1 has no destinations of its own; FLOW reads it.
+		const unrouted = {
+			...LOADED,
+			rules: [ruleRow(1, { destination_ids_json: [] })],
+			states: [stateRow(1)],
+			incidents: [],
+			hasAlertFlows: true,
+		}
+		const flagged = text("No destinations, so nobody is notified")
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const live = yield* given({ ...unrouted, flows: { ok: [FLOW] } })
+					live.expect(flagged).toBeAbsent()
+					const shadow = yield* given({
+						...unrouted,
+						flows: { ok: [{ ...FLOW, mode: SHADOW_MODE }] },
+					})
+					shadow.expect(flagged).toExist()
+					const disabled = yield* given({
+						...unrouted,
+						flows: { ok: [{ ...FLOW, enabled: false }] },
+					})
+					disabled.expect(flagged).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

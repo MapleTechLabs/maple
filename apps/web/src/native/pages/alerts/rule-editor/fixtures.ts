@@ -29,6 +29,7 @@ import {
 	SourceDashboard,
 } from "../../../queries/rule-editor"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { flowRefOf } from "../../../model/alerts/flows/routed-by"
 import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import type { EditorInputs } from "./state"
 import { DRAFT_ID, previewOf } from "./fixture-wire"
@@ -63,6 +64,14 @@ export const fixtureInputs = (answers: EditorAnswers): EditorInputs => ({
 	dashboards:
 		answers.dashboards === undefined || answers.dashboards === "failed" ? null : answers.dashboards,
 	isDashboardsLoadFailed: answers.dashboards === "failed",
+	routingFlows:
+		answers.hasAlertFlows !== true
+			? { _tag: "Loaded", flows: [] }
+			: answers.flows === undefined
+				? null
+				: answers.flows === null
+					? { _tag: "Failed" }
+					: { _tag: "Loaded", flows: Arr.map(answers.flows, flowRefOf) },
 })
 
 const act =

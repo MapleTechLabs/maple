@@ -85,6 +85,7 @@ export const RuleEditorDef = Html.component({
 		flows: {
 			query: ListAlertFlows,
 			args: ({ props }) => (props.context.hasAlertFlows ? { orgId: props.context.orgId } : undefined),
+			onChange: () => Msg.AnsweredRoutingFlows(),
 		},
 		lookups: {
 			query: ReadAutocompleteLookups,
@@ -166,6 +167,7 @@ export const inputsOf = ({ props, queries }: InputsSource): EditorInputs => {
 		destinations: valueOf(queries.destinations),
 		dashboards: dashboard !== null && dashboard._tag === "Found" ? dashboardsOf(dashboard) : null,
 		isDashboardsLoadFailed: dashboard !== null && dashboard._tag === "Failed",
+		routingFlows: routingFlowsOf({ props, queries }),
 	}
 }
 
