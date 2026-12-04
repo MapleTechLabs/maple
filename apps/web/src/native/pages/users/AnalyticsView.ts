@@ -78,8 +78,10 @@ export type AnalyticsOptions<M> = Readonly<{
 	/** The retention grid's cohort interval. */
 	interval: RetentionInterval
 	env: ChartEnv | null
-	nowMs: number
-	/** The instant the reads were counted through (`countedThrough`): what "whole" is judged by. */
+	/**
+	 * The instant the reads were counted through (`countedThrough`): what "whole" is judged by, in
+	 * the tiles, the grid and both charts alike. The page clock plays no part.
+	 */
 	throughMs: number
 	charts: Readonly<Record<AnalyticsChart, Chart.Model>>
 	onChart: (chart: AnalyticsChart, message: Chart.Message) => M
@@ -301,7 +303,8 @@ const ActiveUsersPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) =>
 					chartId: "users-active",
 					data: activeChartRows(data.days),
 					theme: env.theme,
-					nowMs: options.nowMs,
+					// The chart dashes the day still running at this instant: the last one counted, not today.
+					nowMs: options.throughMs,
 					timeZone: "UTC",
 					mark: "line",
 					curveType: "monotone",

@@ -459,7 +459,6 @@ const AnalyticsBody = (h: H, state: BodyState) => {
 		onLifecycleInterval: (interval) => UsersListMessage.PickedLifecycleInterval({ interval }),
 		interval: retentionIntervalOf(state.search),
 		env: theme === null ? null : { theme },
-		nowMs: state.nowMs,
 		throughMs: AsyncResult.isSuccess(state.queries.window)
 			? countedThrough(state.nowMs, toEpochMs(state.queries.window.value.window.endTime))
 			: state.nowMs,
