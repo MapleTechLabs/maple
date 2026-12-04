@@ -431,6 +431,8 @@ const EngagementPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 							max,
 							track: "muted",
 							label: `${band.label}: ${formatNumber(band.users)} users`,
+							// The bar is drawn against the longest band, so its share is said in words.
+							valueText: `${formatPercent(band.share)} of active users`,
 							className: "h-2",
 						}),
 						Typography(h, { size: "xs", numeric: true, align: "right" }).children(
