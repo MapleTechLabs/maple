@@ -431,7 +431,7 @@ export class V2AlertFlowsApiGroup extends HttpApiGroup.make("alertFlows")
 				identifier: "createAlertFlow",
 				summary: "Create an alert flow",
 				description:
-					"Creates a flow. Its signal rules stop opening incidents of their own while it is enabled. Requires a role that can manage alerts and the `alerts:write` scope.",
+					"Creates a flow. A new flow starts in shadow; its signal rules stop opening incidents of their own while it is enabled and live. Requires a role that can manage alerts and the `alerts:write` scope.",
 			}),
 		),
 	)
