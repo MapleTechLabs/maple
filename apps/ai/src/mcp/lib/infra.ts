@@ -58,7 +58,15 @@ export const rollupRead = <A, E, R>(
 ) => {
 	const snapped = { ...params, startTime: CH.infraWindowStart(params.startTime, params.endTime) }
 	return read("hourly", snapped).pipe(
-		Effect.catchIf(isMissingInfraMetricsHourly, () => read("raw", snapped)),
+		Effect.catchIf(isMissingInfraMetricsHourly, () =>
+			Effect.gen(function* () {
+				yield* Effect.logWarning(
+					"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
+				).pipe(Effect.annotateLogs({ orgId: params.orgId }))
+				yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
+				return yield* read("raw", snapped)
+			}),
+		),
 	)
 }
 

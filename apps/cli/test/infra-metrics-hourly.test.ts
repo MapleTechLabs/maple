@@ -32,6 +32,14 @@ const WINDOW = {
 	startTime: atSecond(DAY_MS + 9 * HOUR_MS + 20 * 60_000 + 30_000),
 	endTime: atSecond(DAY_MS + 13 * HOUR_MS + 40 * 60_000 + 10_000),
 }
+// Six hours and more: the registry sends it with its start on the hour (`infraWindowStart`), so the
+// rollup reads the first hour whole and only the end edge reads raw.
+const LONG_END = atSecond(DAY_MS + 14 * HOUR_MS + 40 * 60_000 + 10_000)
+const LONG_WINDOW = {
+	orgId: OrgId.make(PARITY_ORG),
+	startTime: CH.infraWindowStart(atSecond(DAY_MS + 8 * HOUR_MS + 20 * 60_000 + 30_000), LONG_END),
+	endTime: LONG_END,
+}
 const mapLiteral = (entries: Readonly<Record<string, string>>) =>
 	`map(${Arr.join(
 		Arr.map(Rec.toEntries(entries), ([key, value]) => `'${key}', '${value}'`),
@@ -507,6 +515,48 @@ describeWithChdb("infra pages read the same through infra_metrics_hourly as from
 						CH.workloadDetailSummaryQuery({ kind: "deployment", workloadName, tier: "raw" }),
 						WINDOW,
 					),
+				),
+			),
+		)
+	})
+
+	test("a long window, its start snapped to the hour", () => {
+		expect(LONG_WINDOW.startTime).toBe(atSecond(DAY_MS + 8 * HOUR_MS))
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listHostsQuery({}), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listHostsQuery({ tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName: "web-1" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName: "web-1", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listPodsSummaryQuery({}), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listPodsSummaryQuery({ tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName: "web-a" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName: "web-a", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listWorkloadsQuery({ kind: "deployment" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listWorkloadsQuery({ kind: "deployment", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(
+				CH.compileUnsafe(
+					CH.workloadDetailSummaryQuery({ kind: "deployment", workloadName: "web" }),
+					LONG_WINDOW,
+				),
+			),
+			run(
+				CH.compileUnsafe(
+					CH.workloadDetailSummaryQuery({ kind: "deployment", workloadName: "web", tier: "raw" }),
+					LONG_WINDOW,
 				),
 			),
 		)
