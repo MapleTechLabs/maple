@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The keyboard shortcuts dialog, held to what the Foldkit shell draws (`shell/palette/shortcuts-view`) on
 // each platform: `__parity__/shortcuts-<platform>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"

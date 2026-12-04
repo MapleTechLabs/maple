@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What `/infra` draws and asks for, ported from the Foldkit overview scene test
 // (`page/infra/overview/overview.scene.test.ts`). Worst-first order is held by the `loaded` baseline.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"

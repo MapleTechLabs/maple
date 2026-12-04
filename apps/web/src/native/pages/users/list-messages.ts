@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/users`' messages, and the Commands that answer with them. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { FilterSectionsMessage, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { Effect, Schema } from "effect"

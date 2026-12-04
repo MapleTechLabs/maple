@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The role editor's tab panels: the namespace limit, the permission list and who holds the role. */
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Combobox } from "@maple/views/kit/Combobox"

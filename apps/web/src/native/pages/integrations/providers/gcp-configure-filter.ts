@@ -6,7 +6,7 @@
  * forward application output from the runtimes picked.
  */
 import { PRETTY_LINES, SUMMARY_TERM } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { GcpLogRuntime } from "@maple/primitives"
 import { cn } from "@maple/ui/lib/utils"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

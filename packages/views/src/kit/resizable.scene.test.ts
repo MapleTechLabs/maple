@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { init, Message, Model, Resizable, TrackResizeDrag, update } from "./Resizable"

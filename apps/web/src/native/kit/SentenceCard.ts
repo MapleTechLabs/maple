@@ -4,8 +4,8 @@
  * Sentence cards (Effect UI), as `page/kit/sentence-card`: a form that reads top to bottom as one
  * sentence, each card a clause joined by a status rail ("When ... Alert when ... Notify ... Name").
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Card } from "@maple/views/kit/Card"

@@ -6,8 +6,8 @@
  * header's Docs link, Connect while available and Cloudflare's Reconnect. Each part hosts the
  * integrations page's connect flow; only the card listens to relayed returns, so one return answers once.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"

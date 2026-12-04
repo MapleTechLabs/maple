@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2Investigation } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"

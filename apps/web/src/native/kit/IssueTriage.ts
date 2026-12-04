@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { IssueSeverity, WorkflowState } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
@@ -12,7 +12,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import type { InvestigationSummary } from "../model/errors/kit/error-signal"
 import { INVESTIGATION_STATUS } from "../model/kit/investigation-status"
-import { SEVERITY_FILL, SEVERITY_LABEL } from "../model/kit/issue-severity"
+import { isIssueSeverity, SEVERITY_FILL, SEVERITY_LABEL } from "../model/kit/issue-severity"
 import { WORKFLOW_LABEL } from "../model/kit/issue-workflow"
 import { IssueSeverityIcon } from "./AlertMarks"
 import { WorkflowRingIcon } from "./WorkflowRing"
@@ -31,6 +31,10 @@ export const SeverityDot = <M>(h: Html.H<M>, severity: IssueSeverity | null, cla
 			className,
 		),
 	})
+
+/** A select option's severity dot, for a value that names a severity; nothing for "All". */
+export const severityOptionDot = <M>(h: Html.H<M>, value: string) =>
+	isIssueSeverity(value) ? SeverityDot(h, value) : undefined
 
 const TRIGGER =
 	"rounded-md hover:bg-surface-sunken active:bg-surface-sunken data-popup-open:bg-surface-sunken focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none"

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { type MapCommand, mapCommands } from "@maple/views/kit/service-map/MapCommands"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"

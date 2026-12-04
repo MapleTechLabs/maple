@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** What `/settings` reads before it draws a tab: the session (with the org's rollout flags) and the customer. */
-import { organizationFeatureFlagsFrom } from "@maple/domain/organization-feature-flags"
+import { organizationFlagsOf } from "@/platform/clerk"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Duration, Effect, Schema } from "effect"
@@ -36,9 +36,7 @@ export class ReadSettingsSession extends Query.Service<ReadSettingsSession>()("m
 				tenant.get.pipe(
 					Effect.mapBoth({
 						onSuccess: (session): SettingsSession => {
-							const flags = organizationFeatureFlagsFrom(
-								window.Clerk?.organization?.publicMetadata,
-							)
+							const flags = organizationFlagsOf(window.Clerk?.organization?.publicMetadata)
 							return {
 								grants: session.permissions,
 								userId: session.userId,

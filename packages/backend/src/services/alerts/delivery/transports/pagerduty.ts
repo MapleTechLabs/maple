@@ -55,7 +55,7 @@ export const pagerDutyTransport: HttpTransport<Config> = {
 	peerService: "pagerduty",
 	providerLabel: "PagerDuty",
 	render: (input: RenderInput<Config>) => {
-		const { context, templated, linkUrl, chatUrl } = input
+		const { context, templated, linkUrl, chatUrl, productName } = input
 		if (context.eventType === "acknowledge") {
 			const [primary = context.dedupeKey] = pagerDutyAcknowledgeKeys(context)
 			return actionRequest(input.config.integrationKey, "acknowledge", primary)
@@ -100,7 +100,7 @@ export const pagerDutyTransport: HttpTransport<Config> = {
 						chatUrl,
 					},
 				},
-				links: [{ href: linkUrl, text: "Open in Maple" }],
+				links: [{ href: linkUrl, text: `Open in ${productName}` }],
 			}),
 		}
 	},

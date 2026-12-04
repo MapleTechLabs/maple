@@ -3,7 +3,7 @@
 /** The role editor's props, Model, messages, and the drafts as they derive from the role. */
 import { CustomRoleResponse, RoleListResponse, type RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

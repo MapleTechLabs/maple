@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { type CacheInfo, cacheResultStyles } from "@maple/ui/lib/cache"
 import { formatDuration } from "@maple/ui/lib/format"
 import { httpStatusTone } from "@maple/ui/lib/http"

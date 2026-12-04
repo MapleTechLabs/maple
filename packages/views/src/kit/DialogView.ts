@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { descriptionId, popupId, titleId } from "../ui/dialog.helpers"
 import {

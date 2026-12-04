@@ -5,7 +5,7 @@
  * toast stack's work too, mapped into root messages), run by the one `RunRootWork` Command, so
  * every piece reads the app's resources and the page channels from the root's context.
  */
-import { Command, type Query } from "@effect/ui"
+import { Command, type Query } from "effect/ui"
 import { DashboardWidgetSchema } from "@maple/domain/http"
 import { Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import { BillingCustomerCache } from "../../data/billing-customer"
@@ -146,6 +146,10 @@ export const listenToNavigations = (listener: (pathname: string) => void): void 
 
 /** The URL moved (a link, Back or Forward, a navigation the root ran). */
 export const navigated = (): void => navigationListener.current(window.location.pathname)
+
+/** A full page load to another origin, with the development auth token that origin needs. */
+export const leaveForUrl = (url: string): RootEffect =>
+	completed(Effect.sync(() => window.location.assign(window.Clerk?.buildUrlWithAuth?.(url) ?? url)))
 
 /** `history.pushState` / `replaceState`, then the root reads the new URL. */
 export const navigateUrl = (url: string, isReplace: boolean): RootEffect =>

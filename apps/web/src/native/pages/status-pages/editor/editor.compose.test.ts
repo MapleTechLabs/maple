@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Posting an incident or maintenance: write it, review it, publish or save it as a draft, as the
 // Foldkit editor's scene tests drove the dialog.
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"

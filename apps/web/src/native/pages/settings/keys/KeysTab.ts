@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Keys tab: API and MCP keys in one filterable list, the API reference and the roll and revoke flows. */
 import { ApiKeyPublicId } from "@maple/domain/http/v2"
-import { Command } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option } from "effect"
 import { MapleApiV2Client } from "../../../../platform/api-clients"

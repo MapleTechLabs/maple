@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s props and Model, and the progress rules its update follows. */
-import { Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import {
 	isQuickStartFinished,
 	QuickStartState,
@@ -10,7 +10,7 @@ import {
 	storageKeyOf,
 } from "../../../model/onboarding/quick-start-state"
 import { Option } from "effect"
-import { SignalPresenceData } from "@maple/views/data/signal-presence"
+import { presenceOf, SignalPresenceData } from "@maple/views/data/signal-presence"
 import * as AsyncData from "@maple/views/data/async-data"
 import { TestTrace } from "../../../model/onboarding/quick-start-connect"
 import { LiveData } from "../../../model/onboarding/quick-start-live"
@@ -86,6 +86,8 @@ export const ConnectData = Schema.Struct({
 	connected: Schema.Record(Schema.String, Schema.Boolean),
 	setupTab: Schema.String,
 	packageTab: Schema.String,
+	/** Polls so far this visit: how long the first reads have been given. */
+	polls: Schema.Finite,
 })
 export type ConnectData = typeof ConnectData.Type
 
@@ -95,7 +97,70 @@ export const initialConnect: ConnectData = {
 	connected: {},
 	setupTab: "agent",
 	packageTab: "npm",
+	polls: 0,
 }
+
+/** The live findings' count of services the org runs itself; none before they are read. */
+export const ownServiceCountOf = (live: LiveData): number =>
+	Option.match(AsyncData.getData(live), { onNone: () => 0, onSome: (findings) => findings.ownServiceCount })
+
+const isTracing = (connect: ConnectData): boolean =>
+	presenceOf(connect.presence, "traces").status === "present"
+
+/**
+ * The org's own telemetry is arriving. Onboarding's test trace is a trace too, so traces count once
+ * a service of the org's own sends them.
+ */
+export const hasOwnData = (connect: ConnectData, live: LiveData): boolean => {
+	const isPresent = (signal: "logs" | "metrics" | "sessions") =>
+		presenceOf(connect.presence, signal).status === "present"
+	return (
+		(isTracing(connect) && ownServiceCountOf(live) > 0) ||
+		isPresent("logs") ||
+		isPresent("metrics") ||
+		isPresent("sessions")
+	)
+}
+
+/** The connect step has something to show: the org's own telemetry, or a picked provider connected. */
+export const hasConnectArrived = (
+	connect: ConnectData,
+	live: LiveData,
+	platforms: ReadonlyArray<string>,
+): boolean =>
+	hasOwnData(connect, live) ||
+	// A provider unpicked on the stack step keeps its entry for the visit: only picked ones count.
+	Arr.some(platforms, (platform) => connect.connected[platform] === true)
+
+/** Polls between two reads of the services behind traces that are not the org's own yet. */
+const OWN_SERVICES_EVERY = 6
+
+/**
+ * Traces arrive and whose they are is not known: the services behind them are read. At once the first
+ * time, then every `OWN_SERVICES_EVERY` polls, so a test trace left on screen is not a warehouse read per poll.
+ */
+export const needsOwnServices = (
+	connect: ConnectData,
+	live: LiveData,
+	platforms: ReadonlyArray<string>,
+): boolean =>
+	isTracing(connect) &&
+	!hasConnectArrived(connect, live, platforms) &&
+	// Only the first read skips the interval: one in flight or failed waits its turn like any other.
+	(AsyncData.isIdle(live) || connect.polls % OWN_SERVICES_EVERY === 0)
+
+/** Polls a first read may take before the step stops waiting on it (about ten seconds). */
+const PENDING_POLLS = 3
+
+/**
+ * The first reads are still out (presence, then the services behind traces): nothing is known yet,
+ * so the step offers no way around it. It stops waiting after `PENDING_POLLS`, so a read that never
+ * settles cannot hold the step.
+ */
+export const isConnectPending = (connect: ConnectData, live: LiveData): boolean =>
+	connect.polls < PENDING_POLLS &&
+	((Option.isNone(AsyncData.getData(connect.presence)) && !AsyncData.isFailure(connect.presence)) ||
+		(isTracing(connect) && Option.isNone(AsyncData.getData(live)) && !AsyncData.isFailure(live)))
 
 export const QuickStartModel = Schema.Struct({
 	/** `null` until the saved progress is read. */

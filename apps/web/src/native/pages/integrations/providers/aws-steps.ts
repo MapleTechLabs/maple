@@ -4,8 +4,8 @@
  * One AWS connection's status as steps (role, metric stream, deliveries) and what its stream stored
  * in the last hour, as `view-aws`'s step list and ingest panel.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { AWS_METRICS_OFF } from "@maple/domain/aws"
 import type { V2AwsConnection, V2AwsIngest } from "@maple/domain/http/v2"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"

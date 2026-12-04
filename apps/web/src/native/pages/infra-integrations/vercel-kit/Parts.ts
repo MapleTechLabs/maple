@@ -4,7 +4,7 @@
  * Pieces both Vercel pages draw (Effect UI), as `page/infra-integrations/vercel/sections`'
  * `drainNotice`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { IntegrationLinkActions } from "../../../kit/InfraIntegrationParts"

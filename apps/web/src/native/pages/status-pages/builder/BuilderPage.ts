@@ -5,8 +5,8 @@
  * builder: a page's name, address, components and look on one screen, beside the page as
  * visitors will get it, and the publish bar under both.
  */
-import { Command, Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { slugFromName } from "@maple/domain/status-page"

@@ -3,7 +3,7 @@
 // Each `/quick-start` state's HTML is held to the baseline the Foldkit screen draws inside the onboarding
 // container (`__parity__/<state>.html`): every step (region, plan, stack, connect, live, team) and the
 // variants each one branches on. The account cluster is the container's; here it is the bare label.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"

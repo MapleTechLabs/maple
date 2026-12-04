@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The detail page's reads, each carrying its request key back, and its DOM Commands. */
-import { Command, type Query } from "@effect/ui"
+import { Command, type Query } from "effect/ui"
 import { TraceId } from "@maple/domain/http"
 import { settleTo } from "@maple/views/data/load-failure"
 import { getReplayEvents, getSessionTraceSummaries } from "@maple/web-data/warehouse/replays"

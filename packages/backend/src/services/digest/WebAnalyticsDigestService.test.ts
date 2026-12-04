@@ -9,6 +9,7 @@ import { DigestSubscriptions } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import {
 	compiledQueryAnswering,
@@ -119,6 +120,7 @@ const makeHarness = (directory?: ReadonlyMap<string, DirectoryMember>) => {
 		Layer.provide(
 			Layer.mergeAll(
 				emailStub,
+				OrgProductService.layer,
 				warehouse,
 				Layer.succeed(EdgeCacheService, makeEdgeCacheService(makeMemoryBackend())),
 				makeDirectory(directory),

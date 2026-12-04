@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The connect flows that write from their own steps, as Stories on each card with `flow` props: what
 // they send, what they hold and what they tell the page. Ported from `page/sources/new/*-flow.scene.test.ts`.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

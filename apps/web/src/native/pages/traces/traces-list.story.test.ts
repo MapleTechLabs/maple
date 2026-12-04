@@ -4,8 +4,8 @@
 // paging, sorting, the empty states, the span name search, the peek sheet and the advanced filter.
 // What Foldkit tested of its own request bookkeeping (superseded keys, a page cache) is the
 // query cache's now.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

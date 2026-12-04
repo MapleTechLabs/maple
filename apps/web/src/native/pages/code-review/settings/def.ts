@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/settings`: props, Model, messages and reads. */
 import { GithubIntegrationStatus, PrReviewOrgSettings, VcsRepositoryId } from "@maple/domain/http"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

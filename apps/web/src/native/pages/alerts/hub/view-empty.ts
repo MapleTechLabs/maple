@@ -10,7 +10,7 @@ import {
 	type AlertTemplateId,
 } from "../../../model/alerts/shared/templates"
 import { Array as Arr } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"

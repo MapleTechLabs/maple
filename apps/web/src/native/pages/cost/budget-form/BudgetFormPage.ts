@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/cost/budgets/new`: creates a cost budget, or edits the one `?budgetId=` names. */
 import { AlertDestinationId, type AlertSeverity } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"

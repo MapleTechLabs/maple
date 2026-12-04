@@ -3,7 +3,7 @@
 /** The Keys tab's tables: API and MCP keys, and the keys phones minted for their widgets. */
 import type { V2ApiKey } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"

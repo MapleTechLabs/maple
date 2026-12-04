@@ -4,8 +4,8 @@
  * Google Cloud's Connect and Choose data steps (Effect UI), as `view-flow-gcp`: the scope by ID and
  * how to apply the setup, then what to collect and the create. Go live is `gcp-flow-view`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"

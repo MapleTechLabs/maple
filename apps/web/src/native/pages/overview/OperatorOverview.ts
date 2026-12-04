@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/` for an engineer: health, usage, the four charts and the services, under the setup card. */
-import { Component, Mount, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Mount, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartEnvFields, isChartRuntimeReady, ResolveThemeColors } from "@maple/views/kit/charts/ChartEnv"
 import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"

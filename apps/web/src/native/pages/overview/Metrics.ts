@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The home page's metrics grid: request volume, error rate, latency and log volume. */
-import { Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatErrorRate, formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"

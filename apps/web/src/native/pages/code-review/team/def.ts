@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/team`: props, Model, messages, reads, and the Commands that answer. */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

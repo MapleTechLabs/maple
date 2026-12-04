@@ -4,8 +4,8 @@
  * `/share/$token`: a public dashboard or chart, outside the shell. The token resolves through a
  * query; the page measures its tiles and sends what changed in batches of four, one in flight.
  */
-import { Command, Component, Subscription, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Subscription, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { encodeJson } from "@maple/views/data/request-key"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { Duration, Stream } from "effect"

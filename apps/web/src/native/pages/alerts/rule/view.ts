@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule page's view: loading, unavailable, not found, or the rule's tabs with the silence dialog. */
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"

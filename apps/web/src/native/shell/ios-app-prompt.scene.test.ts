@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The sidebar's iPhone app card, ported from `shell/ios-app-prompt.scene.test.ts`: who sees it, where
 // it sends them, and that closing it asks the parent to save it for that user.
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { IOS_APP_STORE_URL } from "@maple/domain/mobile-app"
 import { Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"

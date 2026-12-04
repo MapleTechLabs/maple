@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** What every `/account` tab shares: the signed-in user as a query, a text field, and toasts. */
-import { Query } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Query } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Field, FieldInput, FieldLabel, type FieldIds, type FieldState } from "@maple/views/kit/Field"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { REVERIFICATION_CANCELLED } from "../../../../platform/clerk"
 import { ShowToast } from "../../../app-requests"
 import { AccountUser, readAccountUser } from "./user"

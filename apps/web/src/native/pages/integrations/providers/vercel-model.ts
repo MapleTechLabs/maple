@@ -5,7 +5,7 @@
  * configure dialog (connect, Configure, a new token) as steps, its "Forward less" confirmation, and
  * the issue alerts' re-apply. The card owns `open` for both dialogs.
  */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import {
 	VercelConnectRequest,
 	VercelDiscoverRequest,

@@ -13,10 +13,10 @@ export const discordTransport: HttpTransport<Config> = {
 	peerService: "discord",
 	providerLabel: "Discord",
 	render: (input: RenderInput<Config>) => {
-		const { context, templated, linkUrl } = input
+		const { context, templated, linkUrl, productName } = input
 		const embeds = templated
-			? buildDiscordEmbedsFromTemplate(templated.title, templated.body, context, linkUrl)
-			: buildDiscordEmbeds(context, linkUrl)
+			? buildDiscordEmbedsFromTemplate(templated.title, templated.body, context, linkUrl, productName)
+			: buildDiscordEmbeds(context, linkUrl, productName)
 		return {
 			url: input.config.webhookUrl,
 			headers: { "content-type": "application/json" },
@@ -25,7 +25,7 @@ export const discordTransport: HttpTransport<Config> = {
 			guarded: true,
 			sensitivePath: true,
 			body: encodeJson({
-				username: "Maple Alerts",
+				username: `${productName} Alerts`,
 				content:
 					templated?.title ??
 					(hasSignalHeadline(context.signalType)

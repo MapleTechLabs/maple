@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Detections page's pieces (Effect UI) (it replaced the Foldkit page). */
 import type { AuditDetection } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"

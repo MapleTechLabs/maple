@@ -5,8 +5,8 @@ import type { V2Slo, V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import {
 	checkoutSlo,

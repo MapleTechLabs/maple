@@ -4,7 +4,7 @@
  * The connected Cloudflare card's smaller parts, as `view-cloudflare-connected` and `../ingest`:
  * the accounts strip, the stat rail, the account-wide banner and the ingest-phase banner.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { CloudflareIntegrationStatus, CloudflareUsageResponse } from "@maple/domain/http"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

@@ -5,8 +5,8 @@
  * `page/kit/platform-label`: the status dot and badge, the platform marks, the mono meta line and
  * the CPU, memory and disk meters.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

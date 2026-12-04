@@ -3,8 +3,8 @@
 /** The recommendation page's view: the issue's sentence, what changes, the fix, and the rail. */
 import type { V2Recommendation } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"

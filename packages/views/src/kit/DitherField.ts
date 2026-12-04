@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { Effect, Stream } from "effect"
 import { startDitherField } from "../ui/dither-field"
 

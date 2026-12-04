@@ -177,6 +177,27 @@ describe("redrawing the chat card an ack was clicked on", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("redraws a product org's card under the product its alert was sent for", () => {
+		const testDb = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			yield* seed(testDb)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`UPDATE alert_delivery_events SET payload_json = payload_json || '{"product":{"name":"Acme"}}'::jsonb`,
+				),
+			)
+			yield* (yield* AlertIncidentAckService).acknowledge(ORG, INCIDENT, sam)
+			const card = Option.getOrUndefined(
+				yield* (yield* AlertChatCardService).cardForMessage(ORG, INCIDENT, MESSAGE_TS),
+			)?.[0]
+			assert.strictEqual(card?.kind, "alert")
+			if (card?.kind !== "alert") return
+			assert.strictEqual(card.links[0]?.label, "Open in Acme")
+			assert.strictEqual(card.footer[0], "Acme Alerts")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("finds no card for a message Maple did not post for that incident or org", () => {
 		const testDb = createTestDb(createdDbs)
 		return Effect.gen(function* () {

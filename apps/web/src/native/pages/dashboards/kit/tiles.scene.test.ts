@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The tile's states as a reader meets them: the list cap's narrowing, PromQL hints, a chart whose code
 // failed to load, and rates read per second.
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { MeasureChartContainer, MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"

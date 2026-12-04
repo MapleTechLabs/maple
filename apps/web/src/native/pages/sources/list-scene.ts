@@ -3,8 +3,8 @@
 /** The sources list in an HtmlScene on fixture reads, for its scene and grants tests. */
 import type { V2Source, V2SourceUsageSummary } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { SOURCES_NOW } from "./fixture-data"

@@ -10,6 +10,7 @@ import { focusedIndexOf, listKeyAction } from "../../../model/kit/list-keys"
 import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import { ReconnectOrgCollections } from "../../../app-requests"
 import { type HubSection, RefreshHubReads } from "../../../queries/alerts-hub"
+import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import { navigate, navigateTo, rowPick, ScrollFocusedIncident, toggleDestination } from "./actions"
 import { ENTRY_MODEL, type HubDef, SILENCE_SHEET } from "./def"
 import { resolveStatus } from "./derive"
@@ -54,6 +55,7 @@ export const hubUpdate: HubUpdate = {
 	TickedClockAgain: ($) => $.run(ReadHubClock.make({})),
 	// A stopped shape syncs again only on fresh collections.
 	ClickedRetryLoad: ($) => $.run(ReconnectOrgCollections.make({})),
+	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	PressedListKey: ($, { key }) => {
 		const ids = Arr.map(inboxIncidents(hubState($)), (incident) => incident.id)
 		const action = listKeyAction(key, focusedIndexOf(ids, $.model.focusedIncidentId), ids.length)

@@ -6,8 +6,8 @@
  * source's PATCH and the retention PATCH, each answering on its own, with one toast between them.
  * The page keys it by the source's `updated_at`, so a saved source rebuilds the form.
  */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
 import { Option, String as Str } from "effect"

@@ -899,6 +899,20 @@ const alertingFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// backend AlertFlowBacktestService, a week of a flow's rules' checks, oldest first.
+		module: "alert-checks",
+		name: "flowBacktestChecksQuery",
+		label: "twoRules",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.flowBacktestChecksQuery({
+					ruleIds: [RULE_ID, "rule_other"],
+					limit: CH.FLOW_BACKTEST_CHECKS_CAP,
+				}),
+				{ orgId: ORG_ID, since: START_UTC, until: END_UTC },
+			),
+	},
+	{
 		// backend AlertReadModelsService, top groups for the checks chart.
 		module: "alert-checks",
 		name: "alertCheckGroupTotalsQuery",

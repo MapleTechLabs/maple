@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { INPUT_GROUP_COPY_CLASS, maskKey } from "../ui/copyable-field.helpers"
 import {
 	copyableFieldInputStyles,

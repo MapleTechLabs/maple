@@ -6,7 +6,7 @@
  */
 import type { StatusPageIncidentKind } from "@maple/domain"
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { INCIDENT_STATUS_LABEL } from "@maple/status-page"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"

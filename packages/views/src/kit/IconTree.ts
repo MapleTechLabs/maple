@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { ICON_CLASS_MARK, ICON_ID_MARK, ICON_SIZE_MARK, type IconNode } from "../ui/icon-node.helpers"
 import type { IconName } from "../ui/icons.generated"

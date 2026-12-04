@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra/gcp`: the Google Cloud workloads by view, and the resource inventory. */
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { Clock, Duration, Effect, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"

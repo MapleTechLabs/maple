@@ -12,9 +12,9 @@ import {
 } from "@maple/domain/http"
 import { SecurityAuditTargetId } from "@maple/domain/security-audit"
 import { ActorId } from "@maple/primitives"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
 import { Array as Arr, Effect, Option, Record as Rec, Schema, type Scope, String as Str } from "effect"
@@ -342,7 +342,7 @@ describe("security all findings: owners and due dates", () => {
 						HtmlLocator.role("combobox", {
 							name: "Owner of SQL injection in the orders export filter",
 						}),
-					).toHaveValue("user_ada")
+					).toHaveText("Ada Lovelace")
 					s.expect(rowWith(1, "5d overdue")).toExist()
 					s.expect(rowWith(3, "Due in 10d · set by hand")).toExist()
 					s.expect(rowWith(2, "No due date")).toExist()

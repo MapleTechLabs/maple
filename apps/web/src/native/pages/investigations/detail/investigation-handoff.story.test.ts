@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2Investigation } from "@maple/domain/http/v2"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { agentDeepLink, type AgentTarget } from "@maple/web-data/investigations/agent-handoff"
 import { Array as Arr, Effect, Option } from "effect"
 import { assert, describe } from "vitest"

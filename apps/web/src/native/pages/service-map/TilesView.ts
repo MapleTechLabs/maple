@@ -5,7 +5,7 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { Layer } from "@maple/views/kit/Layer"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, Option, Order, String as Str } from "effect"
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { MountTilesScene, WatchSceneTheme, WatchTilesClock } from "./SceneMounts"
 import {
 	connectedIds,
@@ -37,8 +37,8 @@ import {
 	STATE_ATTRIBUTE,
 	TOPOLOGY_ATTRIBUTE,
 } from "../../model/service-map/tiles/update"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"

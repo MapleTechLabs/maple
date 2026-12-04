@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Transcript view: the session read as a conversation, one virtualized, measured row per block. */
-import { Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { TranscriptRow } from "@maple/agent-sessions"
 import { cn } from "@maple/ui/lib/utils"
 import { EmptyMessage } from "@maple/views/kit/Empty"

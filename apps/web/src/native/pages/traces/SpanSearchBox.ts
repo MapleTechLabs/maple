@@ -5,8 +5,8 @@
  * search; `/` focuses it. It keeps the typed text itself, so a keystroke re-renders the box, not
  * the page, and tells the page the text once the 300 ms pause after the last keystroke ends.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Kbd } from "@maple/views/kit/Display"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { Array as Arr, Effect, Schema } from "effect"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Tools tab's view: the toolbar, scope, strip, chart and table, or their loading and error states. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { presetSpanLabel } from "@maple/ui/lib/time-preset"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"

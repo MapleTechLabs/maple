@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The AWS list's component definition: props, Model, messages and the reads. */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

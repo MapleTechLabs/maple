@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** A Code Review analytics card (Effect UI): a titled panel, its chart or list, and an optional footer. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { BAR_CHART_TOKENS } from "@maple/views/charts/bar-chart"
 import { EmptyMessage } from "@maple/views/kit/Empty"

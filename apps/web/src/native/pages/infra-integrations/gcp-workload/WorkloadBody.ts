@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The workload page's body: metrics, the Cloud SQL statements, every chart and a cluster's nodes (Effect UI). */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"

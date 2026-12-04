@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { MessageLog, Renderer } from "@effect/ui"
+import { MessageLog, Renderer } from "effect/ui"
 import { scrubUrl } from "@maple/browser-session"
 import { Duration, Effect, Layer, Tracer } from "effect"
 import {
@@ -99,6 +99,7 @@ export const observe = (options: MapleEffectUiObserveOptions): Layer.Layer<never
 		keepCommands: new Set(options.keepCommands ?? []),
 		scrubArgs: makeArgsScrubber(options.commandArgs),
 		captureException: options.captureException,
+		onMessage: options.navigations?.event,
 	})
 	const thresholds = options.slowPhases === false ? undefined : { ...DEFAULT_SLOW, ...options.slowPhases }
 	const slow =

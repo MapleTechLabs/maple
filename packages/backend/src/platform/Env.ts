@@ -3,6 +3,7 @@ import { chatConnectorConfig, chatConnectorOutboundConfig } from "@maple/chat-pl
 import { optionalRedacted, optionalString, stringWithDefault } from "@maple/infra/config-helpers"
 import { Config, Context, Effect, Layer, Option, Redacted, Result, Schema, String as Str } from "effect"
 import { type MapleRegion, parseMapleRegion } from "@maple/domain/organization-regions"
+import { parseProducts, type Products } from "@maple/domain/product"
 import { type SecretKeyring, secretKeyringFrom } from "./SecretBox"
 import { DEFAULT_AUTUMN_API_URL } from "@maple/backend/services/billing/autumn-api"
 import { ingestKeyLookupHmacKeyFrom } from "./credential-tokens"
@@ -48,6 +49,8 @@ export interface EnvConfig {
 	readonly MAPLE_SHARE_TOKEN_HMAC_KEY: Option.Option<Redacted.Redacted>
 	readonly MAPLE_INGEST_PUBLIC_URL: string
 	readonly MAPLE_APP_BASE_URL: string
+	/** Products besides Maple, as JSON (`@maple/domain/product`); parsed into `EnvApi.products`. */
+	readonly MAPLE_PRODUCTS: Option.Option<string>
 	/**
 	 * This worker's own canonical public origin, e.g. `https://api.maple.dev`.
 	 * Anything the API publishes about itself — the MCP `server.json` remote URL,
@@ -219,6 +222,7 @@ const envConfig = Config.all({
 	MAPLE_SHARE_TOKEN_HMAC_KEY: optionalRedacted("MAPLE_SHARE_TOKEN_HMAC_KEY"),
 	MAPLE_INGEST_PUBLIC_URL: stringWithDefault("MAPLE_INGEST_PUBLIC_URL", "http://127.0.0.1:3474"),
 	MAPLE_APP_BASE_URL: stringWithDefault("MAPLE_APP_BASE_URL", "http://127.0.0.1:3471"),
+	MAPLE_PRODUCTS: optionalString("MAPLE_PRODUCTS"),
 	MAPLE_API_BASE_URL: stringWithDefault("MAPLE_API_BASE_URL", "http://127.0.0.1:3472"),
 	MAPLE_STATUS_DOMAINS_ZONE_ID: optionalString("MAPLE_STATUS_DOMAINS_ZONE_ID"),
 	MAPLE_STATUS_DOMAINS_CNAME_TARGET: optionalString("MAPLE_STATUS_DOMAINS_CNAME_TARGET"),
@@ -458,8 +462,15 @@ const makeEnv = Effect.gen(function* () {
 		}
 	}
 
+	// A bad product list fails the boot: its orgs' links and origins would silently go to Maple.
+	const products = parseProducts(Option.getOrUndefined(env.MAPLE_PRODUCTS), env.MAPLE_APP_BASE_URL)
+	if (Result.isFailure(products)) {
+		return yield* new EnvValidationError({ message: products.failure })
+	}
+
 	return Env.of({
 		...env,
+		products: products.success,
 		secretKeyring: secretKeyringFrom({
 			primary: Redacted.value(env.MAPLE_INGEST_KEY_ENCRYPTION_KEY),
 			decryptOnly: Option.map(env.MAPLE_INGEST_KEY_DECRYPTION_KEYS, Redacted.value),
@@ -488,6 +499,8 @@ export const orgScopedReadsApply = (
 
 /** The config, plus the keys every service that encrypts or hashes would otherwise parse itself. */
 export interface EnvApi extends EnvConfig {
+	/** The products besides Maple this deploy serves, from `MAPLE_PRODUCTS`; empty by default. */
+	readonly products: Products
 	/** The keys stored secrets are sealed and opened with; read through `secretKeyringFromEnv`. */
 	readonly secretKeyring: Result.Result<SecretKeyring, string>
 	/** `MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY`, trimmed; read through `ingestKeyLookupHmacKey`. */

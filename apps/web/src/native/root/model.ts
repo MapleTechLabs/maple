@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { OrgId } from "@maple/domain"
 import { BillingCustomer } from "@maple/domain/http"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Schema } from "effect"
 import * as Toast from "@maple/views/ui/toast.helpers"
 import { RootToastAction } from "../page-context"
@@ -40,6 +40,8 @@ export const OpenPage = Schema.Struct({
 	id: Schema.String,
 	/** Page id, instance key and org: names its channels and keys its child. */
 	islandKey: Schema.String,
+	/** The route it last showed: a parked page keeps drawing from it. */
+	route: AppRoute,
 	breadcrumbs: Schema.Array(Breadcrumb),
 	isBlocking: Schema.Boolean,
 	source: Schema.NullOr(SourceRef),

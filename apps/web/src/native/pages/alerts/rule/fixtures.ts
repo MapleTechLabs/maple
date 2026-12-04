@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule page on fixture data, for its tests and lab entries: no API, no writes. */
 import { AlertRuleId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Schema, Stream } from "effect"
@@ -16,6 +16,7 @@ import { AlertDestinationRows } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { SaveSilence } from "../silence-dialog/messages"
 import { bucketSpan } from "./actions"
 import {
@@ -84,6 +85,8 @@ export const ruleFixtureData = (answers: RuleAnswers) =>
 		ToggleRuleEnabled.toLayer(() => Effect.never),
 		OpenRuleInvestigation.toLayer(() => Effect.never),
 		SaveSilence.toLayer(() => Effect.never),
+		ListAlertFlows.toLayer(() => read(answers.flows)),
+		RefreshAlertFlows.toLayer(() => Effect.void),
 	)
 
 /** Every service the page needs, app requests dropped: no root to answer them. */
@@ -100,7 +103,12 @@ export const ruleFixtureLayer = (answers: RuleAnswers) =>
 export const ruleFixtureProps = (orgId: string, answers: RuleAnswers) => ({
 	ruleId: fixtureRuleId(answers),
 	search: answers.search ?? {},
-	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession: true }),
+	context: fixtureNativeContext({
+		orgId,
+		timeZone: "UTC",
+		requiresSession: true,
+		hasAlertFlows: answers.hasAlertFlows ?? false,
+	}),
 	media: DESKTOP_MEDIA,
 })
 

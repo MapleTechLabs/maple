@@ -9,7 +9,7 @@ import type {
 	SecurityAuditFindingsResponse as FindingsResponseSchema,
 	SecurityAuditRunDetail,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"

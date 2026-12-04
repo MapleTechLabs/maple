@@ -6,8 +6,8 @@
  * wizard's links, chips and footer note.
  */
 import { FOOTER_NOTE, SMALL } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button, LinkButton } from "@maple/views/kit/Button"

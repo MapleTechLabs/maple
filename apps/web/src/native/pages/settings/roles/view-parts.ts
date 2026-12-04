@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Pieces the Roles tab, its create dialog and the role editor draw. */
 import type { RoleMemberResponse } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 import { Field, FieldDescription, FieldInput, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"

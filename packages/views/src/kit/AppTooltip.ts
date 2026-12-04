@@ -5,8 +5,8 @@
  * (`./TooltipTrigger`) opens it, through events delegated on `document`, so stateless views get
  * Base UI's tooltip without a Model of their own. Mount it once at the app root.
  */
-import { Command, Mount, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Mount, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Duration, Effect, Schema } from "effect"
 import { iconButtonTooltipStyles } from "../ui/icon-button.styles"

@@ -5,8 +5,8 @@
  * more than one recipe, then the picked recipe's steps, the key masked until revealed. The caller
  * holds the picked tool, the reveal and the open files; each block's copy button owns its status.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"

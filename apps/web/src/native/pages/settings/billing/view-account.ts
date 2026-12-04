@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Billing orgs: a member org's panel, the billing org's member list, and linking a standalone org. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { BillingAccount, BillingAccountOrg, BillingAccountOrgUsage } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { initialsFrom } from "@maple/ui/lib/initials"
@@ -12,7 +12,7 @@ import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { AvatarFallback } from "@maple/views/kit/Display"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -191,17 +191,15 @@ export const LinkSection = (h: H, ctx: BillingCtx): ReadonlyArray<View.Content<M
 			},
 			[
 				HStack(h, { gap: "3", wrap: true }).children(
-					NativeSelect(
-						h,
-						{
-							className: "w-64 max-w-full [&>select]:text-sm",
-							defaultValue: target.orgId,
-							isDisabled: model.isLinking,
-						},
-						Arr.map(choices, (choice) => nativeOption(choice.orgId, choice.name)),
-					)
-						.attr("aria-label", "Organization to bill through")
-						.on("change", ({ value }) => Msg.ChangedLinkOrg({ value })),
+					SelectControl(h, {
+						id: "settings-billing-link-org",
+						className: "w-64 max-w-full text-sm",
+						value: target.orgId,
+						isDisabled: model.isLinking,
+						ariaLabel: "Organization to bill through",
+						entries: Arr.map(choices, (choice) => selectOption(choice.orgId, choice.name)),
+						onChange: (value) => Msg.ChangedLinkOrg({ value }),
+					}),
 					Button(h, { variant: "outline", size: "sm", isDisabled: model.isLinking }, [
 						`Bill through ${target.name}`,
 					]).on("click", Msg.ClickedLink()),

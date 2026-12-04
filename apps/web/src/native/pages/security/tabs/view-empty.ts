@@ -4,7 +4,7 @@
  * No target yet: the on-ramp (Effect UI), as `page/security/tabs/view-empty`. Without a GitHub
  * installation it points at GitHub; with one, at Add target.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import {
 	Empty,

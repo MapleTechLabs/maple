@@ -4,8 +4,8 @@
  * The Google Cloud card's component definition (props, model, messages, queries) and the step
  * helpers its update shares: the wizard patched, opened, moved to Method, and a save sent.
  */
-import { Command } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { Array as Arr, Struct } from "effect"
 import { gcpNothingSeen } from "../../../model/infra-integrations/gcp/connector-state"

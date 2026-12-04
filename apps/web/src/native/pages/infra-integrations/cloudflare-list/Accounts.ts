@@ -5,7 +5,7 @@
  * strip cell per account, and the scoped account's health line. They render only with two or more
  * accounts; a single-account org keeps a plain chip.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatPercentColumn } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Menu } from "@maple/views/kit/Menu"

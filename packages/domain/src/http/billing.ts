@@ -1,4 +1,5 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { ProductId } from "../product"
 import { Effect, Schema, Array as Arr } from "effect"
 import { AiCreditSource } from "../billing"
 import { TAX_ID_TYPE_VALUES } from "../billing-tax-ids"
@@ -188,6 +189,8 @@ export class CatalogPlan extends Schema.Class<CatalogPlan>("CatalogPlan")({
 	items: Schema.Array(CatalogPlanItem),
 	customerEligibility: Schema.optionalKey(Schema.NullOr(CatalogPlanEligibility)),
 	freeTrial: Schema.optionalKey(Schema.NullOr(CatalogPlanFreeTrial)),
+	/** The product that sells this plan (`MAPLE_PRODUCTS`); absent for Maple's own plans. */
+	product: Schema.optionalKey(ProductId),
 }) {}
 
 export class CatalogPlansResponse extends Schema.Class<CatalogPlansResponse>("CatalogPlansResponse")({

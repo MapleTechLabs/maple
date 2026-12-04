@@ -24,6 +24,7 @@ import { withAcknowledgement } from "../../../model/alerts/shared/commands"
 import type { OrgMember } from "../../../model/alerts/shared/org-members"
 import type { Grants } from "../../../model/kit/session-grants"
 import type { SloListRow } from "../../../queries/alerts-hub"
+import { type RoutingFlows, routingFlowsOfRead } from "../../../model/alerts/flows/routed-by"
 import type { HubModel, HubProps, HubQueries } from "./def"
 import { destinationsOf, inboxIncidentsOf, overviewOf } from "./derive"
 import type { ServiceNamespaces } from "./uptime-groups"
@@ -101,6 +102,8 @@ export type HubState = Readonly<
 		members: ReadonlyArray<OrgMember> | null
 		silences: Read<ReadonlyArray<V2AlertSilence>>
 		windows: Read<ReadonlyArray<V2AlertMaintenanceWindow>>
+		/** The org's alert flows (`alertFlows` rollout); `null` until read, none route outside it. */
+		routingFlows: RoutingFlows | null
 		nowMs: number
 	}
 >
@@ -118,6 +121,7 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 	const states = valueOf(queries.states) ?? []
 	const destinationRows = valueOf(queries.destinations) ?? []
 	const deliveries = valueOf(queries.deliveries) ?? []
+	const routingFlows = routingFlowsOfRead(props.context.hasAlertFlows, queries.flows)
 	return {
 		props,
 		model,
@@ -134,7 +138,7 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 			(isUnavailable(queries.rules) || isUnavailable(queries.incidents)),
 		deliveries,
 		routingDeliveries: readOf(queries.routingDeliveries),
-		overview: overviewOf({ rules, states, incidents, deliveries, nowMs: model.nowMs }),
+		overview: overviewOf({ rules, states, incidents, deliveries, nowMs: model.nowMs, routingFlows }),
 		monitors: readOf(queries.monitors),
 		namespaces: readOf(queries.namespaces),
 		slos: readOf(queries.slos),
@@ -144,6 +148,7 @@ export const stateOf = (props: HubProps, model: HubModel, queries: HubQueries): 
 		members: valueOf(queries.members),
 		silences: readOf(queries.silences),
 		windows: readOf(queries.windows),
+		routingFlows,
 		nowMs: model.nowMs ?? 0,
 	}
 }

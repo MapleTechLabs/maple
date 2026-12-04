@@ -112,7 +112,7 @@ truthiness.
   spans. Custom attributes use `maple.*`.
 - **Self-tracing:** the API traces itself through ingest; keep `withTracerDisabledWhen()` and avoid
   spans on hot paths like token validation.
-- **UI:** the dashboard (`apps/web`) and Maple Local (`apps/local-ui`) are Effect UI (`@effect/ui`) +
+- **UI:** the dashboard (`apps/web`) and Maple Local (`apps/local-ui`) are Effect UI (`effect/ui`) +
   Tailwind 4, Nucleo icons. Dashboard pages are built from the kit only; read `apps/web/CLAUDE.md`
   before UI work (find the component in `packages/views/src/ui/INDEX.md`, build missing ones in the kit).
   Add icons to `packages/views/src/ui/icons.generated.ts` (element trees) from the local Nucleo DB:

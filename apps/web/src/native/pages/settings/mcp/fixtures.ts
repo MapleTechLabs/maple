@@ -4,7 +4,7 @@
 import type { McpToolCatalogEntry } from "@maple/domain/http"
 import type { V2McpConnection } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"

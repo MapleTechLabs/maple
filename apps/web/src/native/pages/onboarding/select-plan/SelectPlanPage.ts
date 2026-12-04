@@ -5,8 +5,8 @@
  * framing, over the pricing cards. The root draws it outside the shell (its splash until the customer
  * is known).
  */
-import { Component, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import { Badge } from "@maple/views/kit/Display"
 import { Heading } from "@maple/views/kit/Heading"

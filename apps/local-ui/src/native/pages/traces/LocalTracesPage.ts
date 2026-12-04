@@ -5,8 +5,8 @@
  * messages and reads are in `def.ts`; the rows and toolbar in `TraceListParts.ts`, the rail in
  * `TracesRail.ts`.
  */
-import { Command, Component, Subscription } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component, Subscription } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"

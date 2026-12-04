@@ -21,6 +21,8 @@ import { EmailService } from "@maple/backend/platform/EmailService"
 import { Env } from "@maple/backend/platform/Env"
 import { emailDeliverySender } from "./AlertDestinationDelivery"
 import { AlertRuntime } from "./AlertRuntime"
+import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
+import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
 
 /*
  * Shared notification dispatch for alert-adjacent features (error issues /
@@ -105,7 +107,13 @@ export interface NotificationDestinationResult {
 const make: Effect.Effect<
 	NotificationDispatcherApi,
 	NotificationDispatchError,
-	Database | Env | EmailService | ChatAlertPoster | LinearIssueTracker | HttpClient.HttpClient
+	| Database
+	| Env
+	| EmailService
+	| ChatAlertPoster
+	| LinearIssueTracker
+	| HttpClient.HttpClient
+	| OrgProductService
 > = Effect.gen(function* () {
 	const database = yield* Database
 	const httpClient = yield* HttpClient.HttpClient
@@ -114,10 +122,9 @@ const make: Effect.Effect<
 	const chatAlertPoster = yield* ChatAlertPoster
 	const linear = yield* LinearIssueTracker
 	const runtime = yield* AlertRuntime
+	const orgProduct = yield* OrgProductService
 
 	const keyring = yield* secretKeyringFromEnv(env, (message) => new NotificationDispatchError({ message }))
-
-	const sendEmail = emailDeliverySender(email)
 
 	const dispatchOne = Effect.fn("NotificationDispatcher.dispatchOne")(function* (
 		row: AlertDestinationRow,
@@ -156,8 +163,12 @@ const make: Effect.Effect<
 			value: request.value,
 			sampleCount: request.sampleCount,
 		}
+		// Links are composed on Maple's dashboard; a product's org opens them in its own app, and its
+		// emails carry the product's name.
+		const links = yield* orgProduct.links(row.orgId)
+		const linkUrl = rebaseAppUrl(request.linkUrl, env.MAPLE_APP_BASE_URL, links.baseUrl)
 		// Every request here is an error issue or its escalation, which no alert incident or rule page has.
-		const chatUrl = request.linkUrl
+		const chatUrl = linkUrl
 		const sentAtMs = yield* Clock.currentTimeMillis
 		const payloadJson = yield* encodeJson({
 			eventType: request.escalation ? "escalation" : request.eventType,
@@ -180,7 +191,7 @@ const make: Effect.Effect<
 				value: request.value,
 				sampleCount: request.sampleCount,
 			},
-			linkUrl: request.linkUrl,
+			linkUrl,
 			chatUrl,
 			sentAt: DateTime.formatIso(DateTime.makeUnsafe(sentAtMs)),
 		}).pipe(
@@ -196,9 +207,14 @@ const make: Effect.Effect<
 			context,
 			payloadJson,
 			runtime.deliveryTimeoutMs(),
-			request.linkUrl,
+			linkUrl,
 			chatUrl,
-			{ sendEmail, postChatAlert: chatAlertPoster.post, linear },
+			{
+				sendEmail: emailDeliverySender(email, links.fromName),
+				brand: emailBrandOf(links),
+				postChatAlert: chatAlertPoster.post,
+				linear,
+			},
 		).pipe(
 			Effect.provideService(HttpClient.HttpClient, httpClient),
 			Effect.tapError(() => Effect.annotateCurrentSpan({ "maple.delivery.outcome": "failed" })),
@@ -322,5 +338,6 @@ export class NotificationDispatcher extends Context.Service<
 		Layer.provide(ChatAlertPoster.layer),
 		Layer.provide(EmailService.layer),
 		Layer.provide(LinearIssueTracker.layer),
+		Layer.provide(OrgProductService.layer),
 	)
 }

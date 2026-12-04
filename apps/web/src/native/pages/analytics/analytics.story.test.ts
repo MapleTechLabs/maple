@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What the page does as people use it, ported from the Foldkit page's scene tests: which reads it
 // makes, where its navigation goes, what a retry asks again for, and what each answer draws.
-import { Component, type Mount } from "@effect/ui"
+import { Component, type Mount } from "effect/ui"
 import { MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"

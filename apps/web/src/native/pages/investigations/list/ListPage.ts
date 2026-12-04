@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/investigations`: the org's investigations, the investigate bar and the first-run hero. */
 import * as Policy from "@maple/domain/policy"
-import { Component, Mount, Subscription } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Component, Mount, Subscription } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"

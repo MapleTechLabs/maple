@@ -3,7 +3,7 @@
 /** An anomaly rule's incident: the detector's evidence in place of the rule's chart. */
 import type { AnomalyIncidentId } from "@maple/domain/http"
 import type { V2AnomalyIncident, V2AnomalyIncidentTimeseries } from "@maple/domain/http/v2"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { deviation, formatSignalValue, SIGNAL_LABEL } from "@maple/web-data/anomalies/format"
 import type * as Chart from "@maple/views/charts/chart"

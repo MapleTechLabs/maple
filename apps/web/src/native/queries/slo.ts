@@ -3,7 +3,7 @@
 /** An SLO's status and hourly history, beside `RetrieveSlo` in `alerts.ts`. */
 import { SloId } from "@maple/domain"
 import { V2SloHistory, V2SloStatus } from "@maple/domain/http/v2"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { sloHistory, sloStatus } from "../model/alerts/shared/slo-commands"

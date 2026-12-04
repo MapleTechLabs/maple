@@ -4,8 +4,8 @@
  * The Supabase pages' shared pieces (Effect UI), as `supabase/connect`, `health` and `panel`: the
  * connect on-ramp, a project's health pill, and the panels' links, rows skeleton and load states.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"

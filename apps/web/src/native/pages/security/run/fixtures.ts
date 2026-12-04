@@ -3,7 +3,7 @@
 /** The run page on fixture data, for its tests and lab entries: no API, no writes. */
 import * as Policy from "@maple/domain/policy"
 import { SecurityAuditRunId } from "@maple/domain/security-audit"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer, Schema } from "effect"
 import {
 	DEEP_RUN_IDS,

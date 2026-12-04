@@ -4,8 +4,8 @@
  * The traffic tab's top (Effect UI), as the Foldkit project page's `view-traffic`: the
  * deploy-regression callout, which requests the strips count, and the linked strips.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelInfraLatencyBucket, VercelInfraRequestBucket } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import {

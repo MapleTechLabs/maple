@@ -4,7 +4,7 @@
  * The Data platform tab's reads: the org's ClickHouse connection, its schema against Maple's, the
  * latest schema apply run, and the all-time totals stored in the org's warehouse.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import {
 	OrgClickHouseApplySchemaStatus,
 	OrgClickHouseSchemaDiffResponse,

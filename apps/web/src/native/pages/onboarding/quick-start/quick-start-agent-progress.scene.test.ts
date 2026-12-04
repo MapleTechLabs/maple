@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The agent's run on the connect step and how it is polled, ported from the Foldkit scene test
 // `quick-start-agent-progress` (its update-level polling tests become scenes on the component).
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import type { V2OnboardingAgentRun } from "@maple/domain/http/v2"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

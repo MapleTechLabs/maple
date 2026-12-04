@@ -5,9 +5,9 @@
  * each open, so it starts from the org's default models; it creates the target, then its first run.
  */
 import { GithubRepoSummary, SecurityAuditSettings } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import { Command } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Command } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Checkbox, labelId as checkboxLabelId } from "@maple/views/kit/Checkbox"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Vercel project page's title block, its links and the tab strip (Effect UI). */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { VercelDeploymentSummary, VercelProjectStatus } from "@maple/domain/http"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"

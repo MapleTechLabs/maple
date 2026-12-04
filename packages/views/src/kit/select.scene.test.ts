@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Html, HtmlCommand } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html, HtmlCommand } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { MountSelect, Select, type SelectEntry, SelectEvents, SelectMessage, SelectView } from "./Select"

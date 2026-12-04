@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import "../../service-map/graph/service-map.css"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Eyebrow } from "../Eyebrow"
 import { VStack } from "../Stack"
 import { styleText } from "../style-text"

@@ -5,7 +5,7 @@
  * org's name when there is only one, and the user menu with Log out. Self-hosted draws the user menu
  * alone. Log out runs through the shell, which signs out of Clerk or clears the self-hosted token.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { AvatarFallback } from "@maple/views/kit/Display"
 import { Button } from "@maple/views/kit/Button"

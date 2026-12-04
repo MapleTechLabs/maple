@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The usage tiles: total logs, traces and metrics in the window, against the window before. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Delta } from "@maple/views/kit/Delta"

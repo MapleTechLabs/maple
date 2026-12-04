@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra/cloudflare/workers/$scriptName`: one Worker; another script is another instance. */
-import { Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { chartBucketSeconds, INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import * as Chart from "@maple/views/kit/charts/Chart"

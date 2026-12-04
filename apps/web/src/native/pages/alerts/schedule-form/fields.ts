@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The schedule form's sections: its name, its zone and its layers. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox } from "@maple/views/kit/Combobox"
 import { ComboboxView } from "@maple/views/kit/ComboboxView"

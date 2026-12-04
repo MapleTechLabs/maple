@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Code Review filters (Effect UI): repository and author or workflow selects, the window and Reload. */
 import type { GithubIntegrationStatus } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Select, type SelectEntry, type SelectOption, SelectView } from "@maple/views/kit/Select"
 import { Array as Arr } from "effect"
 import type { PresetValue } from "../../../model/kit/time-controls"

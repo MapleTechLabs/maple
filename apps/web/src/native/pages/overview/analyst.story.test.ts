@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The analyst's Overview: its reads, Try again, Reload and a return to the parked page; what it
 // shows for paused checks and an empty error list; and the page choosing it by audience.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Option, type Scope, String as Str, Predicate } from "effect"
 import { AsyncResult } from "effect/reactivity"

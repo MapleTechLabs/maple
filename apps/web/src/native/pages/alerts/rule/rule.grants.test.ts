@@ -3,8 +3,8 @@
 // Silencing a rule needs `alerts:manage`: without it the header's Silence is drawn locked with who
 // can use it, and before the session answers it is locked too. Self-hosted mode holds every permission.
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { NOW, ORG, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"

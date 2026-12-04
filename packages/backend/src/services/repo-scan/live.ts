@@ -2,7 +2,7 @@ import { Effect, Layer, Option } from "effect"
 import { SandboxFetcher } from "@maple/backend/platform/bindings"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { SandboxClient } from "@maple/backend/services/sandbox/client"
 import { CloudflareRepoSandboxLive } from "@maple/backend/services/sandbox/CloudflareRepoSandbox"
 import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
@@ -24,7 +24,7 @@ export const RepoScanSinkFromSandbox = Layer.unwrap(
 							Layer.provide(Layer.mergeAll(VcsSourceService.layer, SandboxClient.layer)),
 						),
 					),
-					Layer.provide(Layer.mergeAll(OrganizationFeatureFlagsService.layer, VcsSyncQueue.layer)),
+					Layer.provide(Layer.mergeAll(SecurityProductAccess.layer, VcsSyncQueue.layer)),
 				),
 	),
 )

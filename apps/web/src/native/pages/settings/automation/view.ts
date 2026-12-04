@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Automation tab's view: the escalation policy form, the simulator, recent deliveries and grouping rules. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type {
 	AlertDestinationDocument,
 	EscalationPolicyEvaluationDocument,
@@ -19,7 +19,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Field, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { ListRow } from "@maple/views/kit/ListRow"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { MultiSegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
@@ -263,7 +263,7 @@ const SimulatorField = (h: H, name: string, label: string, control: View.Content
 	Field(h, { state: IDLE }).children(
 		FieldLabel(h, {
 			ids: {
-				control: `simulator-${name}`,
+				control: selectControlId(`simulator-${name}`),
 				label: `simulator-${name}-label`,
 				error: `simulator-${name}-error`,
 			},
@@ -372,33 +372,36 @@ const Simulator = (h: H, ctx: AutomationCtx) => {
 					h,
 					"source",
 					"Decision source",
-					NativeSelect(
-						h,
-						{
-							className: "w-full [&>select]:text-sm",
-							defaultValue: model.source,
-							isDisabled: isWaiting,
-						},
-						[nativeOption("ai", "AI diagnosis"), nativeOption("manual", "Manual change")],
-					).on("change", ({ value }) => Msg.ChangedSource({ value })),
+					SelectControl(h, {
+						id: "simulator-source",
+						className: "w-full text-sm",
+						value: model.source,
+						isDisabled: isWaiting,
+						labelledBy: "simulator-source-label",
+						entries: [
+							selectOption("ai", "AI diagnosis"),
+							selectOption("manual", "Manual change"),
+						],
+						onChange: (value) => Msg.ChangedSource({ value }),
+					}),
 				),
 				SimulatorField(
 					h,
 					"confidence",
 					"AI confidence",
-					NativeSelect(
-						h,
-						{
-							className: "w-full [&>select]:text-sm",
-							defaultValue: model.confidence,
-							isDisabled: isWaiting || model.source === "manual",
-						},
-						[
-							nativeOption("high", "High"),
-							nativeOption("medium", "Medium"),
-							nativeOption("low", "Low"),
+					SelectControl(h, {
+						id: "simulator-confidence",
+						className: "w-full text-sm",
+						value: model.confidence,
+						isDisabled: isWaiting || model.source === "manual",
+						labelledBy: "simulator-confidence-label",
+						entries: [
+							selectOption("high", "High"),
+							selectOption("medium", "Medium"),
+							selectOption("low", "Low"),
 						],
-					).on("change", ({ value }) => Msg.ChangedConfidence({ value })),
+						onChange: (value) => Msg.ChangedConfidence({ value }),
+					}),
 				),
 			),
 			HStack(h, { gap: "3", align: "center", wrap: true, className: "mt-4 border-t pt-4" }).children(

@@ -7,8 +7,8 @@
  */
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Option, Record as Rec, Schema } from "effect"
 import { expect } from "vitest"
 import { effectUiHtml, firstDifference } from "./render"

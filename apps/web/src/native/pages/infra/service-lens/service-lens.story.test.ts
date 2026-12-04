@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What `/infra/kubernetes/services[/$serviceName]` asks for, ported from the Foldkit lens scene test
 // (`page/infra/kubernetes/service/lens.scene.test.ts`) and the page's own update branches.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"

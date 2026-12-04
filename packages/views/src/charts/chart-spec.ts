@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr, Record as Rec, Schema } from "effect"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { ChartEventMarker, MarkerColors } from "./event-marker-spec"
 
 /**

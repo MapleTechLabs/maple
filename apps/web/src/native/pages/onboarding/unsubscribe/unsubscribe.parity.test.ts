@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML is held to the baseline the Foldkit unsubscribe view draws (`__parity__/<state>.html`).
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"

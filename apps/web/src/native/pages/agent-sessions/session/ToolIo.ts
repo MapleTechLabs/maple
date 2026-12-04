@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** A tool call's two halves, Sent and Returned, each a clamped payload with its copy and json/raw switch. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { TranscriptPayload } from "@maple/agent-sessions"
 import { formatBytes } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

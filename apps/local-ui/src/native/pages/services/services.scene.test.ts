@@ -3,9 +3,9 @@
 // The Local services page, as the Foldkit `page/services/services.scene.test.ts` drove it: one
 // catalog read unfiltered, a second for the facets under a filter, a facet click in the hash,
 // and presence on an empty catalog.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import type { PresenceState } from "@maple/views/data/signal-presence"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"

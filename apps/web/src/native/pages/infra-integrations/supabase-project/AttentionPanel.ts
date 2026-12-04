@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** "Needs attention": advisors, recurring error logs and saturation, one list. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { SupabaseLogIssuesResponse, SupabaseProjectInsights } from "@maple/domain/http"
 import { formatClockInTimezone } from "@maple/ui/lib/timezone-format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"

@@ -3,9 +3,9 @@
 // The Local session page, as the Foldkit `page/session-detail/session-detail.scene.test.ts` drove
 // it: the reads on entry, traces only for a session that lists some, Back, the root's clock,
 // copying the id and Refresh.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { CopyButtonMessage, WaitCopyStatus, WriteClipboard } from "@maple/views/kit/CopyButton"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"

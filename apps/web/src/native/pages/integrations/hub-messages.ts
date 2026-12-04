@@ -3,7 +3,7 @@
 /** The integrations hub's messages, and its one write: Try again on the failed status reads. */
 import { DataSourceKind } from "@maple/domain/data-sources"
 import { GithubInstallationSelection } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Array as Arr, Effect, Schema } from "effect"
 import { HubFilter } from "../../model/integrations/catalog"
 import { StatusName } from "../../model/integrations/message"

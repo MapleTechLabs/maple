@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The transcript's blocks, mounted, held to the Foldkit view's baselines (`__parity__/transcript-rows*.html`).
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"

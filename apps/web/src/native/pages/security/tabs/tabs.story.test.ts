@@ -4,9 +4,9 @@
 // the findings filters and their URL, the search debounce, runs, spend and the dialogs' outcomes.
 import { SecurityAuditDisabledError, SecurityAuditForbiddenError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Record as Rec, type Scope, String as Str, Struct } from "effect"
 import { assert, describe, expect, it } from "vitest"

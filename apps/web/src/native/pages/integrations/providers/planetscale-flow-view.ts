@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** PlanetScale's Choose data and Go live steps and the flow's step switch (Effect UI). */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type {
 	V2PlanetScaleDatabaseList,
 	V2PlanetScaleIntegration,

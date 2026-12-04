@@ -1,8 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineHtml } from "@maple/views/parity/baseline"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { SavedViewId, UserId } from "@maple/domain/http"
 import type { SavedViewState } from "@maple/domain/saved-views"
 import { toLoadFailure } from "@maple/views/data/load-failure"

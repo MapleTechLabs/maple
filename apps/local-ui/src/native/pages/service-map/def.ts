@@ -5,8 +5,8 @@
  * window's services, their calls and databases, laid out as the shared map, whose Model the page
  * keeps and folds; its drags and declutter prefs persist in this browser.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { buildSourceGraph, type SourceGraph } from "@maple/views/service-map/map/graph"

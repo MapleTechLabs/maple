@@ -3,7 +3,7 @@
 /** The uptime monitor page's messages, and the writes and clock read that answer with them. */
 import { UptimeMonitorId } from "@maple/domain"
 import { V2UptimeMonitor, V2UptimeMonitorConfig, V2UptimeMonitorTestResult } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { Schema } from "effect"
 import { VirtualRow } from "../../traces/waterfall/model"
 import { virtualize } from "../../traces/waterfall/virtualize"

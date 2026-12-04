@@ -6,8 +6,8 @@
  */
 import { McpConnectionPublicId, V2McpConnection } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

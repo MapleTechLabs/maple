@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The steps' behaviour, ported from the Foldkit scene tests (`quick-start-region`, `-trail`, `-team`).
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { describe, expect, it } from "vitest"
 import { DEFAULT_QUICK_START_STATE, type QuickStartState } from "../../../model/onboarding/quick-start-state"

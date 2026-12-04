@@ -4,8 +4,8 @@
  * The log sheet's markup (Effect UI), as `../log-sheet/view-*` draws it: the hero, the meta strip,
  * the error banner, the trace timeline, the surrounding logs and the raw JSON.
  */
-import { Component, Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component, Mount, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { SpanId, TraceId } from "@maple/domain"
 import { formatDuration } from "@maple/domain/format"
 import { parseErrorBody } from "@maple/ui/lib/error-body"
@@ -535,9 +535,7 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 	if (logs.length <= 1) return EmptyMessage(h).children("No other logs in this trace")
 	const spans = AsyncResult.isSuccess(state.traceSpans) ? state.traceSpans.value : undefined
 	const spanStart =
-		spans !== undefined && spans.traceStartTime !== null
-			? timestampMs(spans.traceStartTime)
-			: Number.NaN
+		spans !== undefined && spans.traceStartTime !== null ? timestampMs(spans.traceStartTime) : Number.NaN
 	const hasSpanStart = Number.isFinite(spanStart)
 	const traceStart = hasSpanStart ? spanStart : timestampMs(logs[0]?.timestamp ?? "")
 	const spanNames = new Map(

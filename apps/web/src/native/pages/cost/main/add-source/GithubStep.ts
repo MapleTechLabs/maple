@@ -4,8 +4,8 @@
  * The add-source dialog's GitHub step: the organizations the GitHub App is installed on, each added
  * with a click. Its primary action connects one, while the org has none to pick.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { GithubCostInstallation } from "@maple/domain/http"
 import { VcsInstallationId } from "@maple/domain/vcs"
 import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"

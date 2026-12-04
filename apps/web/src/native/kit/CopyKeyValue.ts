@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { CopyButtonModel, WaitCopyStatus, WriteClipboard } from "@maple/views/kit/CopyButton"
 import { KeyValue } from "@maple/views/kit/KeyValue"
 import { Schema } from "effect"

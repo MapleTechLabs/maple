@@ -4,8 +4,8 @@
 // `page/onboarding/quick-start-drawer`: the flow's side of it (its reads, the push form, a create, its
 // token, Done, a failed create, an OAuth return). What quick start does with its events is
 // `onboarding/quick-start/quick-start-drawer.scene.test.ts`.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"

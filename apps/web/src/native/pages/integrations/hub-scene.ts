@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The integrations hub in an HtmlScene on fixture reads, for its scene and grants tests. */
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import type { HubFilter } from "../../model/integrations/catalog"
 import { initDetail } from "./detail/connect-flow"

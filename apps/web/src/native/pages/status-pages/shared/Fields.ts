@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import {
@@ -14,11 +14,10 @@ import {
 } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOptions } from "@maple/views/kit/SelectControl"
 import { HStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr } from "effect"
 
 // The labelled inputs the status page forms share: label over control, hint or error under it
 // (Effect UI), as `page/status-pages/shared/fields` draws them.
@@ -38,7 +37,13 @@ export type FieldFrame<M> = Readonly<{
 
 type Common<M> = FieldFrame<M> & Readonly<{ onInput: (value: string) => M }>
 
-const frame = <M>(h: Html.H<M>, options: FieldFrame<M>, control: View.Content<M>) => {
+/** `controlId`: what the label points at, when the control's focusable element is not `options.id`. */
+const frame = <M>(
+	h: Html.H<M>,
+	options: FieldFrame<M>,
+	control: View.Content<M>,
+	controlId: string = options.id,
+) => {
 	const error = options.error ?? null
 	const state: FieldState = {
 		isInvalid: error !== null,
@@ -47,7 +52,7 @@ const frame = <M>(h: Html.H<M>, options: FieldFrame<M>, control: View.Content<M>
 		isFocused: false,
 		isTouched: false,
 	}
-	const ids: FieldIds = { control: options.id, label: `${options.id}-label`, error: `${options.id}-error` }
+	const ids: FieldIds = { control: controlId, label: `${options.id}-label`, error: `${options.id}-error` }
 	return Field(h, { state, className: cn("items-stretch gap-1.5", options.className) }).children(
 		FieldLabel(h, {
 			ids,
@@ -145,27 +150,25 @@ export const SelectField = <M>(
 		Readonly<{
 			value: string
 			entries: ReadonlyArray<{ value: string; label: string }>
-			/** A mark before the value, such as the picked impact's dot. */
-			leading?: View.Content<M> | undefined
+			/** A mark before each option's label, such as an impact's dot. */
+			optionIcon?: ((value: string) => View.Content<M> | undefined) | undefined
 		}>,
 ) =>
 	frame(
 		h,
 		options,
-		NativeSelect(
-			h,
-			{
-				defaultValue: options.value,
-				className: "w-full",
-				isDisabled: options.isDisabled,
-				leading: options.leading,
-			},
-			Arr.map(options.entries, (entry) => nativeOption(entry.value, entry.label)),
-		)
-			// Uncontrolled: keyed on the value so a reset or a reopened form rebuilds it.
-			.key(`${options.id}-${options.value}`)
-			.id(options.id)
-			.on("change", ({ value }) => options.onInput(value)),
+		SelectControl(h, {
+			id: options.id,
+			value: options.value,
+			className: "w-full",
+			isDisabled: options.isDisabled,
+			isInvalid: (options.error ?? null) !== null,
+			describedBy: (options.error ?? null) !== null ? `${options.id}-error` : undefined,
+			optionIcon: options.optionIcon,
+			entries: selectOptions(options.entries),
+			onChange: options.onInput,
+		}),
+		selectControlId(options.id),
 	)
 
 /** A value picked in a dialog: the field shows it, a click opens the dialog. */

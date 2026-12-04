@@ -8,7 +8,7 @@ import {
 	type RepoScanRepositoriesResponse,
 } from "@maple/domain/http"
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer } from "effect"
 import {

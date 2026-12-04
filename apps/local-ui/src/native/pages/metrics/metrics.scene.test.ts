@@ -3,8 +3,8 @@
 // The Local metrics page, as the Foldkit `page/metrics/metrics.scene.test.ts` drove it: the
 // catalog and the summary in the minute's window, one sparkline batch for the listed metrics, a
 // search that re-keys the catalog, and presence on an empty grid (a service filter included).
-import { Component } from "@effect/ui"
-import { HtmlScene } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlScene } from "effect/ui/html/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

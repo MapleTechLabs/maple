@@ -3,7 +3,7 @@
 /** `/dashboards/$id`: one board, its toolbar, its grid of tiles, groups, and the dialogs around it. */
 import { SnapshotBanner } from "../kit/SnapshotBanner"
 import { containerKeyFor, type DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
-import { Component, Subscription, type View } from "@effect/ui"
+import { Component, Subscription, type View } from "effect/ui"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Array as Arr, Duration, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"

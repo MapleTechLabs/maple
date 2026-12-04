@@ -4,8 +4,8 @@
  * Maple Local's root: the hash route, the frame around the open page, the server probe and the
  * shared signal presence. Pages ask for navigation and the rest through `native/requests`.
  */
-import { Subscription } from "@effect/ui"
-import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Subscription } from "effect/ui"
+import { Html, HtmlSubscription } from "effect/ui/html"
 import { Effect, Option, Queue, Stream, String as Str } from "effect"
 import { MOBILE_QUERY } from "../env"
 import { parseLocation, parseRoute } from "../route"

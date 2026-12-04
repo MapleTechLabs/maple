@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Source step (Effect UI), as `page/sources/new/view-picker`: every source in one searchable picker, grouped by what it is. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { isPushSourcePlatform, type PushSourcePlatform } from "@maple/primitives"
 import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"

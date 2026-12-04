@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { MAPLE_MARK_PATH } from "@maple/views/ui/icons.generated"
 import { Array as Arr } from "effect"
 
@@ -27,21 +27,19 @@ export const BootSplash = <M>(h: Html.H<M>) =>
 			class: "flex min-h-screen w-full flex-col items-center justify-center gap-6 bg-background",
 		})
 		.children(
-			h.div
-				.class("boot-mark")
-				.children(
-					h.svg
-						.attrs({ viewBox: "0 0 739 739", width: "56", height: "56", "aria-hidden": "true" })
-						.children(
-							h.path.attrs({
-								"fill-rule": "evenodd",
-								fill: "currentColor",
-								d: MAPLE_MARK_PATH,
-							}),
-							Lid(h, "119", "255"),
-							Lid(h, "284", "275"),
-						),
-				),
+			h.div.class("boot-mark").children(
+				h.svg
+					.attrs({ viewBox: "0 0 739 739", width: "56", height: "56", "aria-hidden": "true" })
+					.children(
+						h.path.attrs({
+							"fill-rule": "evenodd",
+							fill: "currentColor",
+							d: MAPLE_MARK_PATH,
+						}),
+						Lid(h, "119", "255"),
+						Lid(h, "284", "275"),
+					),
+			),
 			h.div
 				.attrs({ class: "boot-trace", "aria-hidden": "true" })
 				.children(

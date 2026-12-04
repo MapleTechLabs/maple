@@ -35,6 +35,8 @@ const CATEGORY_BY_RESOURCE = {
 	device_credential: "credential",
 	error_issue: "resource",
 	escalation_chain: "configuration",
+	alert_flow: "configuration",
+	alert_flow_run: "configuration",
 	oncall_schedule: "configuration",
 	oncall_override: "configuration",
 	gcp_connector: "configuration",

@@ -6,8 +6,8 @@
  * Build-time only: nothing under `templates/` is imported by `src/`, so the
  * Worker runtime never loads Effect UI.
  */
-import type { View } from "@effect/ui"
-import { Html, HtmlServer } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Html, HtmlServer } from "effect/ui/html"
 import { Effect, Array as Arr, Schema, String as Str } from "effect"
 
 export type H = Html.H<never>
@@ -69,7 +69,8 @@ export function renderUnit(unit: Unit): Promise<string> {
 	})
 }
 
-const MARK_SRC = "https://maple.dev/brand/logo/maple-mark-amber-256.png"
+/** The product's hosted mark, filled per email (`src/brand.ts`). */
+const MARK_SRC = "[[markSrc]]"
 
 /** Doctype and head around a page body, as react-email used to emit them. */
 export function documentShell(body: string): string {

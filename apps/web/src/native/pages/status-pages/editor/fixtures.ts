@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The status page editor on fixture data, for its tests and lab entries: no API, no writes. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { StatusPagePublicId } from "@maple/domain/http/v2"
 import type {
 	StatusPageConfig,

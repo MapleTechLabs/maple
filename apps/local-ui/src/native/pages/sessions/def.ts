@@ -4,8 +4,8 @@
  * The Local sessions list's Model, messages and reads (`LocalSessionsPage.ts` draws it): browser
  * sessions in the window, filtered by service, browser, device, errors and URL search, 50 a page.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"

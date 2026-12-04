@@ -4,8 +4,8 @@
 import type { V2OnCallOverride, V2OnCallSchedule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Predicate, type Scope } from "effect"
 import { ORG } from "../../../model/kit/alert-test-rows"
 import {

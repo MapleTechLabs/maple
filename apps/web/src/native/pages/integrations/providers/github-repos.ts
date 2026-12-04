@@ -4,8 +4,8 @@
  * GitHub's repositories on its card, as `page/integrations/view-github-repos`: the synced list with
  * each repository's tracked branch picker, the removed ones, and their two confirmations.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { GithubIntegrationStatus, GithubRepoSummary, VcsRepoSyncStatus } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"

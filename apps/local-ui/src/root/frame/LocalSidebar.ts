@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Local's sidebar: the lockup, the grouped nav, the ingest pill and the Connect popover. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { InlineCode } from "@maple/views/kit/InlineCode"
@@ -95,25 +95,23 @@ const ConnectButton = <M>(h: Html.H<M>, inputs: SidebarInputs<M>) =>
 						hasDescription: true,
 					}).children(
 						inputs.isConnectOpen &&
-							h.div
-								.class("space-y-4")
-								.children(
-									h.div
-										.class("space-y-1")
-										.children(
-											PopoverTitle(h, CONNECT_POPOVER_ID, "text-base").children(
-												"Connect your app",
-											),
-											PopoverDescription(h, CONNECT_POPOVER_ID, "text-xs").children(
-												"Point your OpenTelemetry SDK at your local Maple to stream traces, logs and metrics.",
-											),
+							h.div.class("space-y-4").children(
+								h.div
+									.class("space-y-1")
+									.children(
+										PopoverTitle(h, CONNECT_POPOVER_ID, "text-base").children(
+											"Connect your app",
 										),
-									ConnectGuide(h, {
-										id: "connect",
-										endpoint: inputs.env.otlpEndpoint,
-										note: Note(h),
-									}),
-								),
+										PopoverDescription(h, CONNECT_POPOVER_ID, "text-xs").children(
+											"Point your OpenTelemetry SDK at your local Maple to stream traces, logs and metrics.",
+										),
+									),
+								ConnectGuide(h, {
+									id: "connect",
+									endpoint: inputs.env.otlpEndpoint,
+									note: Note(h),
+								}),
+							),
 					),
 				),
 			),

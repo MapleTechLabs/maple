@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Dependencies page's update: scans, filters, the scope, the matrix and the finding's triage. */
 import type { DependencyFindingStatus, DependencyFindingTriageStatus } from "@maple/domain/dependency-scan"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Option, String as Str } from "effect"
 import { CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"

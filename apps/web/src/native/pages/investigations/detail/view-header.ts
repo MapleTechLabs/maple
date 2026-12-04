@@ -7,7 +7,7 @@ import {
 	canRestartInvestigation,
 	MANUAL_INVESTIGATION_TRANSITIONS,
 } from "@maple/domain/investigation-lifecycle"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import {
 	AGENT_TARGET_LABEL,
 	AGENT_TARGETS,

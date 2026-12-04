@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The editor's top bar actions, Cancel and Apply, once the widget is open. */
 import * as Policy from "@maple/domain/policy"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { HStack } from "@maple/views/kit/Stack"
 import { Schema } from "effect"

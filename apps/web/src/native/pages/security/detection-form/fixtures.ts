@@ -3,7 +3,7 @@
 /** The detection editor on fixture data, for its tests and lab entries: no API, no writes. */
 import { AuditDetectionInvalidError, type AuditDetectionListResponse } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"
 import {

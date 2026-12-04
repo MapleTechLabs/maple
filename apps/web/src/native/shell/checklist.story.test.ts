@@ -3,7 +3,7 @@
 // The reward pill's behaviour, ported from `shell/clerk-shell.test.ts` ("onboarding reward pill"): one read
 // in flight, the pointer retired on open, one claim at a time with its claimed beat, a claim's own read after
 // a read in flight, and a navigation re-reading only a stale in-progress answer.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import type { V2OnboardingChecklist } from "@maple/domain/http/v2"
 import { Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

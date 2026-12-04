@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The top bar's Connect popover, held to what the Foldkit shell draws (`shell/connect-panel-view`) for
 // each state of its key and overview reads: `__parity__/connect-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"

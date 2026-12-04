@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { defineNativePage } from "../../native/island"
 import { replaysListPageSpec } from "../../native/pages/replays"
 import { LIST_NOW } from "../../native/pages/replays/fixture-data"

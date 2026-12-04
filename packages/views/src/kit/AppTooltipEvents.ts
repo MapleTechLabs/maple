@@ -5,7 +5,7 @@
  * `data-tooltip` trigger, and while one is engaged, Escape, its text changing or its removal and
  * the end of a press. The trigger reading is `../ui/tooltip-host`'s, shared with the Foldkit host.
  */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { Align, Side } from "../ui/overlay/position"
 import {

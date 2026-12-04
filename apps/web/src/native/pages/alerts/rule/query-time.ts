@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // A raw SQL rule's query time per check against its limit, so a slow query shows before it times out.
 import type { AlertCheckDocument, AlertRuleDocument } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { alertQueryLimits, alertRuleIntervalMinutes } from "@maple/query-engine/datetime"
 import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"

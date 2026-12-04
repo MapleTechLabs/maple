@@ -80,7 +80,7 @@ const webAnalyticsDigest: Template = {
 			"[[#sourcesSection]]",
 			"[[#aiSection]]",
 			C.section(h, "px-6 pb-2 pt-6", [C.cta(h, "[[analyticsUrl]]", "Open web analytics →")]),
-			C.digestFooter(h, "You get this because your team uses Maple web analytics."),
+			C.digestFooter(h, "You get this because your team uses [[brandName]] web analytics."),
 		]),
 	fragments: {
 		aiColumn: one(C.aiColumn),
@@ -102,7 +102,7 @@ const alertNotification: Template = {
 	output: "alert-notification.ts",
 	page: (h) =>
 		C.shell(h, [
-			C.header(h, "Maple Alerts", ["Alert notification"]),
+			C.header(h, "[[brandName]] Alerts", ["Alert notification"]),
 			C.divider(h, "[[accentColor]]"),
 			C.section(h, "px-5 pt-5", [
 				h.div
@@ -132,9 +132,9 @@ const alertNotification: Template = {
 					h.table.class("w-full border-collapse").children(h.tbody(rowsSlot(h, "detailRows"))),
 				]),
 			]),
-			C.section(h, "px-6 pb-2 pt-6", [C.cta(h, "[[linkUrl]]", "Open in Maple →")]),
+			C.section(h, "px-6 pb-2 pt-6", [C.cta(h, "[[linkUrl]]", "Open in [[brandName]] →")]),
 			C.footer(h, [
-				"🍁 Maple Alerts · You are receiving this because this address is an alert destination for your organization.",
+				"[[alertsSignature]] · You are receiving this because this address is an alert destination for your organization.",
 			]),
 		]),
 	fragments: { detailRow: one(C.detailRow) },

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // A metric's page logic: what it reads for the URL and the catalog, and what each step asks for,
 // as the Foldkit `detail.scene`, `exemplars.scene` and `add-to-dashboard.scene` tests drove it.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"

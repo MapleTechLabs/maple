@@ -4,8 +4,8 @@
  * `/query` in Maple Local: a read-only SQL console over the local chDB tables. Its Model,
  * messages and reads are in `def.ts`, the sidebar and result parts in `view-parts.ts`.
  */
-import { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Kbd } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"

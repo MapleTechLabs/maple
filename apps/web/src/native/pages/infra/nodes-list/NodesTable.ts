@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The nodes table (Effect UI), as `page/infra/kubernetes/nodes/view-table`: capacity, uptime, last seen. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatUptime } from "@maple/ui/lib/format"
 import { Column, columnClass } from "@maple/views/kit/Column"
 import { Skeleton, SkeletonLine } from "@maple/views/kit/Skeleton"

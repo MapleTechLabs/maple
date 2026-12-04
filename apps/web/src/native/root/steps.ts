@@ -18,6 +18,7 @@ import { completeRangeOf, isWithin, SessionTimeRange, withSessionRange } from ".
 import { NO_RAILS } from "../outbox"
 import {
 	loadCustomer,
+	leaveForUrl,
 	navigateUrl,
 	publishToPage,
 	readTimeRange,
@@ -194,6 +195,9 @@ export const navigateTo = (
 	isReplace: boolean,
 	_entries: ReadonlyArray<NativePageEntry>,
 ): Step => {
+	// An absolute URL on another origin (a product's app, the primary's sign-in) is a full page load.
+	if (URL.canParse(url) && new URL(url).origin !== window.location.origin)
+		return stay(model, [run("LeaveForUrl", leaveForUrl(url))])
 	const target = Option.getOrElse(sessionRangeUrl(model, url), () => url)
 	return stay(model, [run(isReplace ? "ReplaceUrl" : "NavigateInternal", navigateUrl(target, isReplace))])
 }
@@ -324,18 +328,27 @@ const loadPage =
 					? stay(model)
 					: stay({ ...model, page: null, parked: parkedAfter(model, entries, null) }),
 			onSome: ({ entry, islandKey, orgId }) => {
-				if (model.page?.islandKey === islandKey) return stay(model)
+				if (model.page?.islandKey === islandKey)
+					return stay(
+						model.page.route === model.route
+							? model
+							: { ...model, page: { ...model.page, route: model.route } },
+					)
 				const isNewOrg = model.page === null || !Str.endsWith(`|${orgId}`)(model.page.islandKey)
 				const revived = Arr.findFirst(model.parked, (parked) => parked.islandKey === islandKey)
-				const page = Option.getOrElse(revived, () => ({
-					id: entry.id,
-					islandKey,
-					breadcrumbs: entry.breadcrumbs,
-					isBlocking: false,
-					source: null,
-					topbar: null,
-					rails: NO_RAILS,
-				}))
+				const page = Option.getOrElse(
+					Option.map(revived, (found) => ({ ...found, route: model.route })),
+					() => ({
+						id: entry.id,
+						islandKey,
+						route: model.route,
+						breadcrumbs: entry.breadcrumbs,
+						isBlocking: false,
+						source: null,
+						topbar: null,
+						rails: NO_RAILS,
+					}),
+				)
 				const next: RootModel = { ...model, page, parked: parkedAfter(model, entries, islandKey) }
 				const sourced: Step =
 					entry.hasSource && model.shell.sources._tag === "Idle"

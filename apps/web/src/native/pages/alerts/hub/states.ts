@@ -1,6 +1,7 @@
 /** The alerts hub's states, as the answers its reads give and what the viewer did; both versions draw each one. */
 import type { AlertDeliveryEventDocument } from "@maple/domain/http"
 import type {
+	V2AlertFlow,
 	V2AlertMaintenanceWindow,
 	V2AlertSilence,
 	V2EscalationChain,
@@ -81,6 +82,9 @@ export type HubAnswers = Readonly<{
 	members?: ReadonlyArray<OrgMember> | undefined
 	silences?: Answer<ReadonlyArray<V2AlertSilence>>
 	windows?: Answer<ReadonlyArray<V2AlertMaintenanceWindow>>
+	/** The org is in the `alertFlows` rollout, and what its flows read answered. */
+	hasAlertFlows?: boolean | undefined
+	flows?: Answer<ReadonlyArray<V2AlertFlow>>
 	/** The Rules search box. */
 	rulesQuery?: string | undefined
 	uptimeQuery?: string | undefined

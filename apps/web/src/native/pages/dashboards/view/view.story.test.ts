@@ -4,8 +4,8 @@
 // the persistence banner, edit mode, the picker, reload, the import notice, variables and keys.
 import type { DashboardDocument } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Result, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"

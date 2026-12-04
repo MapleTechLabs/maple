@@ -1,14 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The configure dialog's team list and settings fields, as `view-vercel-configure`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { VercelTeam } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Checkbox, labelId as checkboxLabelId } from "@maple/views/kit/Checkbox"
 import { Heading } from "@maple/views/kit/Heading"
 import { Label } from "@maple/views/kit/Label"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import {
 	Radio,
 	RadioGroup,
@@ -185,15 +185,17 @@ export const SettingsFields = (
 		VStack(h, { gap: "2" }).children(
 			HStack(h, { gap: "3", justify: "between" }).children(
 				Label(h, { className: "text-sm/5 sm:text-sm/5" })
-					.attr("for", "vercel-sampling")
+					.attr("for", selectControlId("vercel-sampling"))
 					.children("Sampling"),
-				NativeSelect(
-					h,
-					{ className: "w-44", defaultValue: String(draft.samplingRate) },
-					Arr.map(VERCEL_SAMPLING_RATES, (rate) => nativeOption(String(rate), samplingLabel(rate))),
-				)
-					.attr("id", "vercel-sampling")
-					.on("change", ({ value }) => Msg.ChangedSampling({ value })),
+				SelectControl(h, {
+					id: "vercel-sampling",
+					value: String(draft.samplingRate),
+					className: "w-44",
+					entries: Arr.map(VERCEL_SAMPLING_RATES, (rate) =>
+						selectOption(String(rate), samplingLabel(rate)),
+					),
+					onChange: (value) => Msg.ChangedSampling({ value }),
+				}),
 			),
 			h.p
 				.class(SMALL)

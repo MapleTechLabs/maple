@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/service-map`: the service map. One instance per org; search changes arrive as props. */
-import { Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Option, Stream } from "effect"

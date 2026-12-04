@@ -5,7 +5,7 @@
  * usage band's filter, the removal dialogs, the cleanup list and the configure wizard (Edit data,
  * Method, Set up) for one connection. The card owns `open` for every dialog it draws.
  */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { V2GcpConnector } from "@maple/domain/http/v2"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"

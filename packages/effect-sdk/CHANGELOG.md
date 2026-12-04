@@ -1,5 +1,12 @@
 # @maple-dev/effect-sdk
 
+## 0.17.2
+
+### Patch Changes
+
+- 6794ee4: The default error filters also drop failures of the scripts Firefox for iOS injects into pages (the engine's errors for its missing `__firefox__` global).
+- 0f0d253: Effect UI: Command and query spans started during a page load or navigation are its children again, so `pageload <Route>` and `navigate <Route>` spans export with their real duration. Effect UI starts every such span with `root: true`, which the navigation tracer used to skip.
+
 ## 0.17.1
 
 ### Patch Changes

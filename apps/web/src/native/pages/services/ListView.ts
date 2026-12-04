@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services`' view pieces: the table, the mobile list, the filter rail, the row overlays. */
-import { Mount, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Mount, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { countLabel, formatErrorRate, formatPercent, formatThroughput, pluralize } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra`: every source's health, what needs a look first (Effect UI). One instance per org. */
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { InfraSurfaceLiteral } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"

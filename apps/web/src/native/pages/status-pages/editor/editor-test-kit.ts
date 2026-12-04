@@ -4,8 +4,8 @@
  * Shared steps for the editor's story and scene tests: entering the page on fixture reads (as the
  * Foldkit scene tests' `loaded` did), reading what it issued, and drawing a Model.
  */
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import type {
 	StatusPageConfig,
 	V2StatusPage,

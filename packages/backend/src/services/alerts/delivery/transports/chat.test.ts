@@ -81,6 +81,7 @@ const inputFor = (overrides: Partial<RenderInput<SecretConfigOf<"chat">>> = {}) 
 	config,
 	context,
 	linkUrl: LINK,
+	productName: "Maple",
 	chatUrl: CHAT,
 	payloadJson: "{}",
 	templated: null,
@@ -116,6 +117,12 @@ describe("chat alert blocks", () => {
 		assert.deepStrictEqual(card.links, [{ label: "Open in Maple", url: LINK, primary: true }])
 		assert.deepStrictEqual(card.footer, ["\u{1F341} Maple Alerts", "`▁▂▅▇`", "Incident `inc_1`"])
 		assert.strictEqual(card.sentAtMs, 1_700_000_000_000)
+	})
+
+	it("a product's org gets a card that opens in and signs as that product", () => {
+		const card = cardOf(buildChatAlertBlocks(inputFor({ productName: "Acme" })))
+		assert.deepStrictEqual(card.links, [{ label: "Open in Acme", url: LINK, primary: true }])
+		assert.strictEqual(card.footer[0], "Acme Alerts")
 	})
 
 	it("offers an open incident's firing card the ack control, with who acknowledged it", () => {

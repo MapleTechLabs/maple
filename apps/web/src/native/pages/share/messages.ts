@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The share page's Commands and mounts: the clock and frame reads, the batched tile fetch, the sign-in hop. */
-import { Command, type Component, Mount } from "@effect/ui"
+import { Command, type Component, Mount } from "effect/ui"
 import { Array as Arr, Clock, Effect, Option, Queue, Record as Rec, Schema, Stream } from "effect"
 import { dataSourceTransform, toReadyData } from "../../model/dashboards/kit/widget-data"
 import { MapleApiV2Client } from "../../../platform/api-clients"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The session page's frame per state, and the loaded page: header, load indicator and the views. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { resolveWindow } from "@maple/agent-sessions"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Icon } from "@maple/views/kit/Icon"

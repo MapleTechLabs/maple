@@ -172,8 +172,8 @@ const googleDetailOf = (parsed: unknown) => {
 
 const googleDetail = (body: string) => googleDetailOf(Option.getOrNull(decodeJsonBody(body)))
 
-// The SDK keeps the envelope's gRPC `status` (or `code` on an unmapped status), `message` and
-// `details`; the same reading applies to them as to a whole body.
+// The SDK's status classes keep the parsed envelope as `body`; read it as a whole body. Other
+// errors keep the gRPC `status` (or `code` on an unmapped status), `message` and `details`.
 const decodeSdkRefusal = Schema.decodeUnknownOption(
 	Schema.Struct({
 		status: Schema.optionalKey(Schema.Unknown),
@@ -182,17 +182,24 @@ const decodeSdkRefusal = Schema.decodeUnknownOption(
 		details: Schema.optionalKey(Schema.Unknown),
 	}),
 )
+const decodeSdkEnvelope = Schema.decodeUnknownOption(
+	Schema.Struct({ body: Schema.Struct({ error: Schema.Record(Schema.String, Schema.Unknown) }) }),
+)
 
 const sdkGoogleDetail = (error: VendorSdk.SdkFailure) =>
-	Option.match(decodeSdkRefusal(error), {
-		onNone: () => "||",
-		onSome: (refusal) =>
-			googleDetailOf({
-				error: {
-					status: typeof refusal.status === "string" ? refusal.status : refusal.code,
-					message: refusal.message,
-					details: refusal.details,
-				},
+	Option.match(decodeSdkEnvelope(error), {
+		onSome: ({ body }) => googleDetailOf(body),
+		onNone: () =>
+			Option.match(decodeSdkRefusal(error), {
+				onNone: () => "||",
+				onSome: (refusal) =>
+					googleDetailOf({
+						error: {
+							status: typeof refusal.status === "string" ? refusal.status : refusal.code,
+							message: refusal.message,
+							details: refusal.details,
+						},
+					}),
 			}),
 	})
 
@@ -362,7 +369,8 @@ export const fetchMapleAccessToken = Effect.fnUntraced(function* (
 	return response.access_token
 })
 
-const ImpersonatedToken = Schema.Struct({ accessToken: Schema.RedactedFromValue(Schema.String) })
+// The SDK marks the token sensitive and hands it over already `Redacted`.
+const ImpersonatedToken = Schema.Struct({ accessToken: Schema.Redacted(Schema.String) })
 
 /** A connector's reader account, signed in. Its project pays the quota for what it reads. */
 export interface GcpReader {
@@ -395,7 +403,8 @@ export const impersonateReader = Effect.fnUntraced(function* (
 			ImpersonatedToken,
 			IamCredentials.generateAccessTokenProjectsServiceAccounts({
 				name: `projects/-/serviceAccounts/${account}`,
-				body: { scope: [READER_SCOPE], lifetime: `${TOKEN_LIFETIME_SECONDS}s` },
+				scope: [READER_SCOPE],
+				lifetime: `${TOKEN_LIFETIME_SECONDS}s`,
 			}),
 			{ method: "POST", operation: "impersonating the reader" },
 		)

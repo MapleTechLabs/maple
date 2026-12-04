@@ -6,8 +6,8 @@
  */
 import type { RepoScanFindingView } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { DetailRailGroup, DetailRailRow } from "@maple/views/kit/DetailRail"
 import { Dialog } from "@maple/views/kit/Dialog"

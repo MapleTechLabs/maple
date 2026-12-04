@@ -4,8 +4,8 @@
  * One Google Cloud connection on the card, as `view-gcp-connection`: its name row, what needs saying
  * about it worst first, what each capability is doing, and its switches and menu.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { countLabel } from "@maple/ui/lib/format"

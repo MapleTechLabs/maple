@@ -4,7 +4,7 @@
  * The connect flow's progress (Effect UI), as `page/sources/new/view-trail`: one line under the
  * title. A finished step shows its answer, not its name.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { PushSourcePlatform } from "@maple/primitives"
 import { AnswerTrail } from "@maple/views/kit/AnswerTrail"
 import { Array as Arr } from "effect"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/create`: a new rule, a template, a chart's prefill, or `?ruleId=` to edit one. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { appRequestsLayer } from "../../../app-requests"
 import { ListChatConnectors, RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { RulePreview } from "../../../queries/alerts-core"
@@ -18,6 +18,7 @@ import {
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { RuleEditorDef } from "./def"
 import { ruleEditorWriteLayers } from "./messages"
+import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { ENTRY_MODEL, type RuleEditorModel } from "./model"
 import { ruleEditorInit, ruleEditorSubscriptions, ruleEditorUpdate } from "./update"
 import { RuleEditorView } from "./view"
@@ -39,6 +40,8 @@ export const ruleEditorDataLayers = [
 	RulePreview.layer,
 	LoadChartRuntime.layer,
 	ReadThemeColors.layer,
+	ListAlertFlows.layer,
+	RefreshAlertFlows.layer,
 	...ruleEditorWriteLayers,
 ] as const
 

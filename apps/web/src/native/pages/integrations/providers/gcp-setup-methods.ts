@@ -4,8 +4,8 @@
  * The setup without the script, as `view-gcp-setup-methods`: exact names to copy, a removal row, and
  * the console steps as one list with one step open at a time.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { Heading } from "@maple/views/kit/Heading"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** This cycle's AI credit usage, as a query keyed by org. */
 import { AiCreditUsageResponse } from "@maple/domain/http"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"

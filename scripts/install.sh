@@ -165,14 +165,29 @@ if [ -z "$tag" ]; then
 	# curl error; we give our own clear message below. Not /releases/latest:
 	# the npm packages publish releases too, so take the newest `v*` tag. Drafts
 	# are invisible to anonymous calls and CLI prereleases are not tagged `vX.Y.Z`.
+	# Each platform uploads its own bundle, so a release can lack this one (its
+	# build never got a runner): take the newest that has it, like `maple update`.
 	# Pages on while a page holds only package releases.
+	newest=""
 	for page in 1 2 3 4 5; do
-		tag="$(curl -sSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page" \
-			| sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1)"
-		[ -n "$tag" ] && break
+		releases="$(curl -sSL "https://api.github.com/repos/$REPO/releases?per_page=100&page=$page")"
+		for candidate in $(printf '%s\n' "$releases" \
+			| sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p'); do
+			[ -n "$newest" ] || newest="$candidate"
+			# The quoted asset name only matches the `name` field, not a download URL.
+			bundle="\"maple-${candidate}-${target}.tar.gz"
+			if printf '%s\n' "$releases" | grep -Fq "${bundle}\"" \
+				&& printf '%s\n' "$releases" | grep -Fq "${bundle}.sha256\""; then
+				tag="$candidate"
+				break 2
+			fi
+		done
 	done
+	if [ -n "$tag" ] && [ "$tag" != "$newest" ]; then
+		say "Maple ${newest} has no ${target} bundle yet; installing ${tag}, the newest that does."
+	fi
 fi
-[ -n "$tag" ] || die "no release found for $REPO — check https://github.com/$REPO/releases or set MAPLE_VERSION to pin a tag"
+[ -n "$tag" ] || die "no release with a ${target} bundle found for $REPO — check https://github.com/$REPO/releases or set MAPLE_VERSION to pin a tag"
 
 name="maple-${tag}-${target}"
 url="https://github.com/$REPO/releases/download/${tag}/${name}.tar.gz"

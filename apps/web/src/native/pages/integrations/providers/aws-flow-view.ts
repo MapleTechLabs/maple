@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** AWS's Choose data and Go live steps and the flow's step switch (Effect UI), as `view-flow-aws`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2AwsConnection, V2AwsIngest } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"

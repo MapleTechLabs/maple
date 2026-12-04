@@ -3,8 +3,8 @@
 // The board's entry, tile planning and its time range and refresh picks, ported from the Foldkit
 // view scene tests. A tile reads its plan's request at the plan's generation.
 import { DashboardDocument } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, it } from "vitest"

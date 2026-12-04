@@ -36,6 +36,7 @@ import { DependencyScanReader } from "../dependency-scan/DependencyScanService"
 import { DeviceSecurityService } from "../device-security/DeviceSecurityService"
 import { ErrorActorsService } from "../errors/ErrorActorsService"
 import { OrganizationFeatureFlagsService } from "../org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "./SecurityProductAccess"
 import { OrgMembersService } from "../org/OrgMembersService"
 import { SecurityAuditStore } from "../security-audit/SecurityAuditStore"
 import { WarehouseQueryService } from "../warehouse/WarehouseQueryService"
@@ -170,6 +171,8 @@ interface World {
 	readonly cloudFails?: boolean
 	/** A deployment without a member directory (self-hosted without Clerk). */
 	readonly noDirectory?: boolean
+	/** The org holds a plan carrying the security product. */
+	readonly plan?: boolean
 }
 
 const serviceOf = (world: World) =>
@@ -177,7 +180,13 @@ const serviceOf = (world: World) =>
 		// The store stays readable to the test, on the same database.
 		Layer.provideMerge(
 			Layer.mergeAll(
-				OrganizationFeatureFlagsService.fixed(world.flags ?? ENABLED_ORGANIZATION_FEATURE_FLAGS),
+				SecurityProductAccess.withPlans(() => world.plan === true).pipe(
+					Layer.provideMerge(
+						OrganizationFeatureFlagsService.fixed(
+							world.flags ?? ENABLED_ORGANIZATION_FEATURE_FLAGS,
+						),
+					),
+				),
 				// Code, dependencies and telemetry are covered where their worlds are seeded (apps/ai security tools).
 				Layer.mock(SecurityAuditStore)({}),
 				Layer.mock(DependencyScanReader)({
@@ -266,6 +275,23 @@ describe("SecurityFindingsService.list", () => {
 			)
 			assert.isTrue(Exit.isFailure(exit))
 			assert.include(JSON.stringify(exit), "SecurityPostureDisabledError")
+		}),
+	)
+
+	it.effect("serves an org outside the rollout that holds a security product plan", () =>
+		Effect.gen(function* () {
+			const read = yield* list(
+				{
+					flags: { ...ENABLED_ORGANIZATION_FEATURE_FLAGS, securityPosture: false },
+					plan: true,
+					cloud: [cloudRow()],
+				},
+				STORED,
+			)
+			assert.include(
+				Arr.map(read.findings, (row) => row.source),
+				"cloud",
+			)
 		}),
 	)
 

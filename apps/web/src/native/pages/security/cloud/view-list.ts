@@ -10,19 +10,22 @@ import {
 } from "@maple/domain/cloud-security"
 import type { CloudFinding } from "@maple/domain/http"
 import type { Tone } from "@maple/ui/lib/tone"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
+import type { View } from "effect/ui"
+import { StatusDot } from "@maple/views/kit/StatusDot"
+import { severityOptionDot } from "../../../kit/IssueTriage"
+import { ProviderMark } from "../AuditBrands"
 import { providerBrand } from "../../../model/kit/providers"
 import { PanelToolbar } from "../../../kit/PanelToolbar"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -65,13 +68,20 @@ const filterSelect = (
 	value: string | undefined,
 	all: string,
 	options: ReadonlyArray<readonly [string, string]>,
+	optionIcon?: (value: string) => View.Content<Message> | undefined,
 ) =>
-	NativeSelect(h, { size: "sm", value: value ?? "" }, [
-		...(all === "" ? [] : [nativeOption("", all)]),
-		...Arr.map(options, ([option, label]) => nativeOption(option, label)),
-	])
-		.attr("aria-label", name)
-		.on("change", ({ value: next }) => Message.ChangedFilter({ filter, value: next }))
+	SelectControl(h, {
+		id: `cloud-findings-filter-${filter}`,
+		optionIcon,
+		size: "sm",
+		value: value ?? "",
+		ariaLabel: name,
+		entries: [
+			...(all === "" ? [] : [selectOption("", all)]),
+			...Arr.map(options, ([option, label]) => selectOption(option, label)),
+		],
+		onChange: (next) => Message.ChangedFilter({ filter, value: next }),
+	})
 
 export const Toolbar = (h: H, search: Search, searchText: string, overview: Overview) =>
 	PanelToolbar(h).children(
@@ -90,6 +100,10 @@ export const Toolbar = (h: H, search: Search, searchText: string, overview: Over
 			search.severity,
 			"All severities",
 			Arr.map(CLOUD_FINDING_SEVERITIES, (severity) => [severity, SEVERITY_LABEL[severity]] as const),
+			(value) =>
+				value === "info"
+					? StatusDot(h, { tone: "neutral", size: "lg" })
+					: severityOptionDot(h, value),
 		),
 		// Offered once two clouds are connected, or while the URL already filters by one.
 		...(providersOf(overview).length > 1 || search.provider !== undefined
@@ -104,6 +118,7 @@ export const Toolbar = (h: H, search: Search, searchText: string, overview: Over
 							CloudProviderSchema.literals,
 							(provider) => [provider, PROVIDER_LABEL[provider]] as const,
 						),
+						(value) => (value === "" ? undefined : ProviderMark(h, value)),
 					),
 				]
 			: []),

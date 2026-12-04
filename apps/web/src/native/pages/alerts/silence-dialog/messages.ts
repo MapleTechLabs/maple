@@ -3,7 +3,7 @@
 /** The silence dialog's props, messages, events and the write that saves a silence. */
 import { SelectionCause } from "@maple/views/kit/Combobox"
 import { V2AlertSilence, V2AlertSilenceMatchers } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, DateTime, Effect, Schema } from "effect"
 import { createSilence } from "../../../model/alerts/shared/silences"
 import { MapleApiV2Client } from "../../../../platform/api-clients"

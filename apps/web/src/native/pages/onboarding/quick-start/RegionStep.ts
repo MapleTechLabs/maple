@@ -4,7 +4,7 @@
  * The region step, first for an org created without a region. This region continues here; the other
  * moves onboarding there. As `page/onboarding/quick-start-region-view`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

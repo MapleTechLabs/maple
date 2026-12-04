@@ -4,8 +4,8 @@
 // repositories and advisories tabs, the status filter and the scope switcher.
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
 import { type DependencyFindingView, VcsRepositoryId } from "@maple/domain/http"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import {

@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount, UiSchema } from "@effect/ui"
-import { BrowserHost, Html } from "@effect/ui/html"
+import { Mount, UiSchema } from "effect/ui"
+import { BrowserHost, Html } from "effect/ui/html"
 import { Array as Arr, Effect, Fiber, Layer, Schema } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { userEvent } from "vitest/browser"

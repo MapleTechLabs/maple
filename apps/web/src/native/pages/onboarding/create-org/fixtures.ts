@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/org-required` over fake requests, for the lab: nothing is created, joined or opened. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect } from "effect"
 import { CreateOrgPageNoDeps } from "./CreateOrgPage"
 import {

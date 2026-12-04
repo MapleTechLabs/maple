@@ -6,16 +6,15 @@ import {
 	SECURITY_DUE_DAYS_MAX,
 	type SecurityFindingLinearResponse,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Field, type FieldState, FieldLabel } from "@maple/views/kit/Field"
 import { FormDialog } from "@maple/views/kit/FormDialog"
 import { Grid } from "@maple/views/kit/Grid"
 import { Input } from "@maple/views/kit/Input"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { MultiSegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { Array as Arr } from "effect"
 import { DUE_SEVERITIES, policyOfDraft } from "./derive"
 import { type DueSeverity, FindingsMessage as Msg, type FindingsModel, type PolicyDraft } from "./messages"
@@ -26,6 +25,8 @@ const DUE_LABEL = { critical: "Critical", high: "High", medium: "Medium", low: "
 	DueSeverity,
 	string
 >
+
+const TICKET_TEAM_ID = "ticket-team"
 
 const NO_STATE: FieldState = {
 	isInvalid: false,
@@ -109,7 +110,11 @@ export const PolicyDialog = (
 /** Files a Linear issue for one finding, in the team picked here. */
 export const TicketDialog = (h: H, model: FindingsModel, linear: SecurityFindingLinearResponse | null) => {
 	const teams = linear?.teams ?? []
-	const ids = { control: "ticket-team", label: "ticket-team-label", error: "ticket-team-error" }
+	const ids = {
+		control: selectControlId(TICKET_TEAM_ID),
+		label: "ticket-team-label",
+		error: "ticket-team-error",
+	}
 	return FormDialog(h, {
 		id: "security-finding-ticket",
 		open: model.isTicketOpen,
@@ -123,13 +128,14 @@ export const TicketDialog = (h: H, model: FindingsModel, linear: SecurityFinding
 		fields: [
 			Field(h, { state: NO_STATE }).children(
 				FieldLabel(h, { ids, state: NO_STATE }).children("Team"),
-				NativeSelect(
-					h,
-					{ value: model.ticketTeamId },
-					Arr.map(teams, (team) => nativeOption(team.id, `${team.name} (${team.key})`)),
-				)
-					.attrs({ id: ids.control, "aria-labelledby": ids.label })
-					.on("change", ({ value }) => Msg.ChangedTicketTeam({ teamId: value })),
+				SelectControl(h, {
+					id: TICKET_TEAM_ID,
+					value: model.ticketTeamId,
+					labelledBy: ids.label,
+					className: "w-full",
+					entries: Arr.map(teams, (team) => selectOption(team.id, `${team.name} (${team.key})`)),
+					onChange: (value) => Msg.ChangedTicketTeam({ teamId: value }),
+				}),
 			),
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 				"The issue gets the finding's severity as its priority, its due date, and a link back here.",

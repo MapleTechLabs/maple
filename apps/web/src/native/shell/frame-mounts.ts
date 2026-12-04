@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { Align, measurePosition, PopupPosition, Side } from "@maple/views/ui/anchor"
 import { unclaimedEscapes } from "@maple/views/ui/overlay/anchored"
 import { lockBodyScroll, manageFocus, markOutside, trapFocus } from "@maple/views/ui/overlay/portal"
