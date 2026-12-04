@@ -12713,7 +12713,7 @@ SELECT
           toDate(Day, 'UTC') AS day
         FROM user_activity_daily
         WHERE user_activity_daily.OrgId = 'org_sql_catalog'
-          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2025-09-08 00:00:00'))
           AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
           AND user_activity_daily.UserId != ''
         GROUP BY userId, day
@@ -12723,7 +12723,7 @@ SELECT
           toDate(Timestamp, 'UTC') AS day
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
-          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp >= '2025-09-08 00:00:00'
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.UserId != ''
         GROUP BY userId, day
@@ -12749,7 +12749,7 @@ SELECT
           toDate(Day, 'UTC') AS day
         FROM user_activity_daily
         WHERE user_activity_daily.OrgId = 'org_sql_catalog'
-          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2025-09-08 00:00:00'))
           AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
           AND user_activity_daily.UserId != ''
           AND user_activity_daily.ServiceNamespace IN ('storefront')
@@ -12761,7 +12761,7 @@ SELECT
           toDate(Timestamp, 'UTC') AS day
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
-          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp >= '2025-09-08 00:00:00'
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.UserId != ''
           AND product_events.ServiceName IN ('storefront-web')
@@ -12785,7 +12785,7 @@ SELECT
           toDate(Day, 'UTC') AS day
         FROM user_activity_daily
         WHERE user_activity_daily.OrgId = 'org_sql_catalog'
-          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2025-12-07 00:00:00'))
           AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
           AND user_activity_daily.UserId != ''
         GROUP BY userId, day
@@ -12795,7 +12795,7 @@ SELECT
           toDate(Timestamp, 'UTC') AS day
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
-          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp >= '2025-12-07 00:00:00'
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.UserId != ''
         GROUP BY userId, day
@@ -12826,7 +12826,7 @@ SELECT
           toDate(Day, 'UTC') AS day
         FROM user_activity_daily
         WHERE user_activity_daily.OrgId = 'org_sql_catalog'
-          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2025-01-02 00:00:00'))
           AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
           AND user_activity_daily.UserId != ''
         GROUP BY userId, day
@@ -12836,7 +12836,7 @@ SELECT
           toDate(Timestamp, 'UTC') AS day
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
-          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp >= '2025-01-02 00:00:00'
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.UserId != ''
         GROUP BY userId, day
@@ -12869,7 +12869,7 @@ SELECT
           toDate(Day, 'UTC') AS day
         FROM user_activity_daily
         WHERE user_activity_daily.OrgId = 'org_sql_catalog'
-          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2025-01-02 00:00:00'))
           AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
           AND user_activity_daily.UserId != ''
           AND user_activity_daily.ServiceNamespace IN ('storefront')
@@ -12881,7 +12881,7 @@ SELECT
           toDate(Timestamp, 'UTC') AS day
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
-          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp >= '2025-01-02 00:00:00'
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.UserId != ''
           AND product_events.ServiceName IN ('storefront-web')
@@ -12911,7 +12911,7 @@ SELECT
           toDate(Timestamp, 'UTC') AS day
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
-          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp >= '2025-01-02 00:00:00'
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.UserId != ''
         GROUP BY userId, day) AS active_days
@@ -12939,7 +12939,7 @@ SELECT
           toDate(Day, 'UTC') AS day
         FROM user_activity_daily
         WHERE user_activity_daily.OrgId = 'org_sql_catalog'
-          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2025-01-02 00:00:00'))
           AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
           AND user_activity_daily.UserId != ''
         GROUP BY userId, day
@@ -12949,7 +12949,7 @@ SELECT
           toDate(Timestamp, 'UTC') AS day
         FROM product_events
         WHERE product_events.OrgId = 'org_sql_catalog'
-          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp >= '2025-01-02 00:00:00'
           AND product_events.Timestamp <= '2026-01-03 14:15:00'
           AND product_events.UserId != ''
         GROUP BY userId, day

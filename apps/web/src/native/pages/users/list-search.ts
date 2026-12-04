@@ -131,12 +131,22 @@ export const directoryReads = (
 	facets: { orgId, ...facetsInputs(window, pinnedNamespace) },
 })
 
-/** The services the analytics view is narrowed to; a hand-edited URL's extra picks are dropped. */
+/** The longest service name the API takes; a hand-edited URL's longer pick is dropped, not sent. */
+const SERVICE_NAME_MAX_LENGTH = 255
+
+/** The services the analytics view is narrowed to; picks the API would refuse are dropped. */
 export const serviceScope = (search: Search): ReadonlyArray<string> =>
 	Arr.take(
-		Arr.filter(search.services ?? [], (service) => service.length > 0),
+		Arr.filter(
+			search.services ?? [],
+			(service) => service.length > 0 && service.length <= SERVICE_NAME_MAX_LENGTH,
+		),
 		USERS_PICKS_MAX,
 	)
+
+/** Whether the rail narrows the analytics view (the pin is the org's, not the page's). */
+export const isScoped = (search: Search): boolean =>
+	(search.namespaces ?? []).length > 0 || serviceScope(search).length > 0
 
 /**
  * The analytics view's reads under `window`; none on the directory. The numbers follow the
@@ -167,11 +177,21 @@ export const analyticsReads = (
 }
 
 /**
- * The other view's link. Each view opens on its own range (a week of people, a quarter of
- * cohorts), so the range stays behind; the namespace picks mean the same on both and carry over.
+ * A view's link. The view on screen links to itself as it is. The other one keeps every pick, its
+ * own and this view's, so a round trip loses nothing; only the range stays behind, as each view
+ * opens on its own (a week of people, a quarter of cohorts).
  */
-export const viewHref = (view: "directory" | "analytics", search: Search): string =>
-	searchHref({ view: view === "analytics" ? "analytics" : undefined, namespaces: search.namespaces })
+export const viewHref = (view: "directory" | "analytics", search: Search): string => {
+	const target = view === "analytics" ? "analytics" : undefined
+	if (search.view === target) return searchHref(search)
+	return searchHref({
+		...search,
+		view: target,
+		startTime: undefined,
+		endTime: undefined,
+		timePreset: undefined,
+	})
+}
 
 export const searchHref = (search: Search): string => hrefOf(AppRoute.Users({ search }))
 
@@ -214,12 +234,17 @@ export const toggled = (
 	return next.length === 0 ? undefined : next
 }
 
-/** Clears the rail's toggles and picks; the search and the time range stay. */
-export const clearedFilters = (search: Search): Search => ({
-	...search,
-	hasErrors: undefined,
-	hasReplay: undefined,
-	namespaces: undefined,
-	groups: undefined,
-	services: undefined,
-})
+/**
+ * Clears the rail on screen: the analytics view's namespaces and services, or the directory's
+ * toggles and picks. The other view's picks, the search and the time range stay.
+ */
+export const clearedFilters = (search: Search): Search =>
+	isAnalytics(search)
+		? { ...search, namespaces: undefined, services: undefined }
+		: {
+				...search,
+				hasErrors: undefined,
+				hasReplay: undefined,
+				namespaces: undefined,
+				groups: undefined,
+			}

@@ -6,6 +6,7 @@ import {
 	directoryReads,
 	facetsInputs,
 	groupUsersHref,
+	isScoped,
 	listInputs,
 	searchHref,
 	userHref,
@@ -137,10 +138,51 @@ describe("the analytics view's reads", () => {
 		expect(reads({ namespaces: ["payments"] }, "shop").activity?.namespaces).toEqual(["shop"])
 	})
 
-	it("carries the namespace picks across the views and clears the services with the rest", () => {
-		const search = { view: "analytics", namespaces: ["payments"], services: ["checkout-api"] } as const
-		expect(viewHref("directory", search)).toBe(searchHref({ namespaces: ["payments"] }))
-		expect(viewHref("analytics", {})).toBe(searchHref({ view: "analytics" }))
-		expect(clearedFilters(search)).toMatchObject({ namespaces: undefined, services: undefined })
+	it("drops a service pick the API would refuse instead of failing the whole view", () => {
+		const tooLong = Str.repeat(256)("s")
+		expect(reads({ services: ["checkout-api", tooLong, ""] }).activity?.services).toEqual([
+			"checkout-api",
+		])
+		expect(isScoped({ services: [tooLong] })).toBe(false)
+	})
+})
+
+describe("the view tabs", () => {
+	const analytics = {
+		view: "analytics",
+		namespaces: ["payments"],
+		services: ["checkout-api"],
+		retention: "month",
+		lifecycle: "week",
+		timePreset: "6mo",
+	} as const
+	const directory = { q: "ada", hasErrors: true, groups: ["grp_acme"], timePreset: "24h" } as const
+
+	it("links the view on screen to itself, picks and range and all", () => {
+		expect(viewHref("analytics", analytics)).toBe(searchHref(analytics))
+		expect(viewHref("directory", directory)).toBe(searchHref(directory))
+	})
+
+	it("keeps every pick across a round trip, and lets each view open on its own range", () => {
+		const away = { ...analytics, view: undefined, timePreset: undefined }
+		expect(viewHref("directory", analytics)).toBe(searchHref(away))
+		// Coming back, the services and both intervals are still in the URL.
+		expect(viewHref("analytics", away)).toBe(searchHref({ ...analytics, timePreset: undefined }))
+		expect(viewHref("analytics", directory)).toBe(
+			searchHref({ ...directory, view: "analytics", timePreset: undefined }),
+		)
+	})
+
+	it("clears only the rail on screen", () => {
+		const both = { ...directory, ...analytics }
+		expect(clearedFilters(both)).toEqual({ ...both, namespaces: undefined, services: undefined })
+		expect(clearedFilters({ ...both, view: undefined })).toEqual({
+			...both,
+			view: undefined,
+			hasErrors: undefined,
+			hasReplay: undefined,
+			namespaces: undefined,
+			groups: undefined,
+		})
 	})
 })

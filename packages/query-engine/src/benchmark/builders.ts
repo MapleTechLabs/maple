@@ -35,6 +35,7 @@ import {
 	WorkloadDetailSummaryRequest,
 } from "@maple/domain/http"
 import { utcSecondsParam } from "../ch/tables"
+import { formatWarehouseDateTime } from "../datetime"
 import { Array as Arr, DateTime, Effect, Result, Schema } from "effect"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -67,9 +68,19 @@ const USER_ANALYTICS_SERVICE_SCOPE = {
 	eventServices: ["storefront-web"],
 	dailyRollup: true,
 } as const
-const userAnalyticsWindow = { orgId: ORG_ID, historyStart: START_TIME, endTime: END_TIME }
 const FIXTURE_END_DAY = Math.floor(DateTime.toEpochMillis(END_UTC) / 86_400_000)
 const USER_ANALYTICS_DAYS = { startDay: FIXTURE_END_DAY - 90, endDay: FIXTURE_END_DAY }
+/** A read whose history reaches `days` before the fixture's last day, as the service spans it. */
+const userAnalyticsHistory = (days: number) => ({
+	orgId: ORG_ID,
+	historyStart: formatWarehouseDateTime((FIXTURE_END_DAY - days) * 86_400_000),
+	endTime: END_TIME,
+})
+/** The series reads 27 days before its first day; the spread, the 28 days the window ends on. */
+const userActiveSeriesWindow = userAnalyticsHistory(90 + 27)
+const userEngagementWindow = userAnalyticsHistory(27)
+/** Lifecycle and retention read the year both sources keep, to tell a first day. */
+const userAnalyticsWindow = userAnalyticsHistory(366)
 const SESSION_ID = "sess_0af7651916cd43dd"
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 const SPAN_ID = "b7ad6b7169203331"
@@ -3902,7 +3913,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			CH.compileUnsafe(
 				CH.usersActiveSeriesQuery(USER_ANALYTICS_SCOPE, USER_ANALYTICS_DAYS),
-				userAnalyticsWindow,
+				userActiveSeriesWindow,
 			),
 	},
 	{
@@ -3912,14 +3923,14 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			CH.compileUnsafe(
 				CH.usersActiveSeriesQuery(USER_ANALYTICS_SERVICE_SCOPE, USER_ANALYTICS_DAYS),
-				userAnalyticsWindow,
+				userActiveSeriesWindow,
 			),
 	},
 	{
 		module: "user-analytics",
 		name: "usersEngagementQuery",
 		label: "default",
-		compile: () => CH.compileUnsafe(CH.usersEngagementQuery(USER_ANALYTICS_SCOPE), userAnalyticsWindow),
+		compile: () => CH.compileUnsafe(CH.usersEngagementQuery(USER_ANALYTICS_SCOPE), userEngagementWindow),
 	},
 	{
 		module: "user-analytics",

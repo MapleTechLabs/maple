@@ -63,6 +63,7 @@ import {
 	directoryReads,
 	groupUsersHref,
 	isAnalytics,
+	isScoped,
 	isGrouped,
 	pickedGroup,
 	lifecycleIntervalOf,
@@ -289,8 +290,7 @@ const isFiltered = (search: Search, query: string): boolean => {
 		filters.hasErrors ||
 		filters.hasReplay ||
 		filters.namespaces.length > 0 ||
-		filters.groups.length > 0 ||
-		serviceScope(search).length > 0
+		filters.groups.length > 0
 	)
 }
 
@@ -340,7 +340,15 @@ type BodyState = Readonly<{
 	pinnedNamespace: string | null
 }>
 
-const SignalEmpty = (h: H, state: BodyState) => {
+/** What narrows the view on screen, and the message that clears it. */
+type Narrowing = Readonly<{ isFiltered: boolean; onClearFilters: UsersListMessage }>
+
+const directoryNarrowing = (state: BodyState): Narrowing => ({
+	isFiltered: isFiltered(state.search, state.model.query),
+	onClearFilters: UsersListMessage.ClickedClearSearchAndFilters(),
+})
+
+const SignalEmpty = (h: H, state: BodyState, narrowing: Narrowing = directoryNarrowing(state)) => {
 	const signal = hasNoTelemetry(state.queries.presence) ? "traces" : "sessions"
 	return SignalEmptyState(h, {
 		signal,
@@ -348,10 +356,19 @@ const SignalEmpty = (h: H, state: BodyState) => {
 		nowMs: state.nowMs,
 		timeZone: state.timeZone,
 		noun: "users",
-		isFiltered: isFiltered(state.search, state.model.query),
-		onClearFilters: UsersListMessage.ClickedClearSearchAndFilters(),
+		isFiltered: narrowing.isFiltered,
+		onClearFilters: narrowing.onClearFilters,
 	})
 }
+
+/** Nobody identified yet: connect telemetry first, else the identify() on-ramp. */
+const OnRamp = (h: H, state: BodyState) =>
+	hasNoTelemetry(state.queries.presence)
+		? SignalEmpty(h, state, { isFiltered: false, onClearFilters: UsersListMessage.ClickedClearFilters() })
+		: NoUsersState(h, {
+				docsHref: docsUrl("identifyingUsers"),
+				onWidenRange: isWidestWindow(state.search) ? undefined : UsersListMessage.ClickedWidenRange(),
+			})
 
 /** A filtered empty list keeps the search box above it, so a search with no matches can be edited. */
 const EmptyBody = (h: H, state: BodyState) =>
@@ -360,14 +377,7 @@ const EmptyBody = (h: H, state: BodyState) =>
 				UsersToolbar(h, searchOptions(state.search, state.model)),
 				SignalEmpty(h, state),
 			)
-		: hasNoTelemetry(state.queries.presence)
-			? SignalEmpty(h, state)
-			: NoUsersState(h, {
-					docsHref: docsUrl("identifyingUsers"),
-					onWidenRange: isWidestWindow(state.search)
-						? undefined
-						: UsersListMessage.ClickedWidenRange(),
-				})
+		: OnRamp(h, state)
 
 const GroupsBody = (h: H, state: BodyState) =>
 	matchRead(state.queries.groups, {
@@ -424,8 +434,14 @@ const AnalyticsBody = (h: H, state: BodyState) => {
 	const activity = readOf(state.queries.activity)
 	// Nobody identified yet: the same on-ramp the empty directory shows, not a page of zeros.
 	if (typeof activity === "object" && "days" in activity && hasNoActivity(activity))
-		// A scope nobody was active in says so and offers to clear it; no scope is the on-ramp.
-		return isFiltered(state.search, "") ? SignalEmpty(h, state) : EmptyBody(h, state)
+		// A scope nobody was active in says so and offers to clear it; no scope is the on-ramp. The
+		// directory's own filters may still sit in the URL, and narrow nothing here.
+		return isScoped(state.search)
+			? SignalEmpty(h, state, {
+					isFiltered: true,
+					onClearFilters: UsersListMessage.ClickedClearFilters(),
+				})
+			: OnRamp(h, state)
 	const theme =
 		AsyncResult.isSuccess(state.queries.chartRuntime) && AsyncResult.isSuccess(state.queries.themeColors)
 			? state.queries.themeColors.value
