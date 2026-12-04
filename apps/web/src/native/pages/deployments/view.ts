@@ -146,7 +146,7 @@ const changeRows = (h: H, diff: DeploymentDiff) => [
 		changeRow(h, "+", "success", `${e.from} → ${wiringLabel(e.to)}`, bindingMeta(e)),
 	),
 	...Arr.map(runtimeEdges(diff.edgesRemoved), (e) =>
-		changeRow(h, "−", "destructive", `${e.from} → ${wiringLabel(e.to)}`, WIRING_KIND_LABEL[e.kind]),
+		changeRow(h, "−", "destructive", `${e.from} → ${wiringLabel(e.to)}`, bindingMeta(e)),
 	),
 ]
 
@@ -161,6 +161,8 @@ export const ChangesPanel = (h: H, d: V2DeploymentDetail) => {
 			),
 		)
 	const rows = changeRows(h, diff)
+	// A first deploy lists only what it left unfinished; everything else in it is new.
+	const unsettled = Arr.take(rows, diff.unsettled.length)
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: d.previous_id === null ? "First recorded deploy" : "What changed",
@@ -171,8 +173,13 @@ export const ChangesPanel = (h: H, d: V2DeploymentDetail) => {
 		}),
 		PanelBody(h, "p-4").children(
 			d.previous_id === null
-				? Typography(h, { size: "sm", tone: "muted" }).children(
-						`${snapshot.resources.length} resources and ${runtimeEdges(snapshot.edges).length} bindings recorded.`,
+				? VStack(h, { gap: "2" }).children(
+						Typography(h, { size: "sm", tone: "muted" }).children(
+							`${snapshot.resources.length} resources and ${runtimeEdges(snapshot.edges).length} bindings recorded.`,
+						),
+						...(unsettled.length === 0
+							? []
+							: [VStack(h, { as: "ul", gap: "1" }).children(...unsettled)]),
 					)
 				: rows.length === 0
 					? Typography(h, { size: "sm", tone: "muted" }).children("No infrastructure changes.")

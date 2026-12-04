@@ -265,7 +265,9 @@ export const snapshotFromAlchemyState = (
 				const cls = Option.getOrElse(str(b.className), () => "")
 				const owner = Option.match(str(b.scriptName), {
 					onNone: () => `${fqn}#${cls}`,
-					onSome: (script) => workers.get(script) ?? `external:worker/${script}`,
+					// The class stays in the target, so moving a binding to another class is a change.
+					onSome: (script) =>
+						`${workers.get(script) ?? `external:worker/${script}`}${cls === "" ? "" : `#${cls}`}`,
 				})
 				return edge(Str.slice(0, 256)(owner), "durable_object")
 			}

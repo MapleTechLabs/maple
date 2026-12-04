@@ -56,6 +56,7 @@ export type SearchEntry = typeof SearchEntry.Type
 /** Nav rows an org rollout flag can hide; the shell passes the ones it shows. */
 export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 	"/alerts/flows",
+	"/deployments",
 	"/product-analytics",
 	"/security",
 	"/status-pages",

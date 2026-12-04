@@ -125,6 +125,38 @@ describe("snapshotFromAlchemyState", () => {
 		})
 	})
 
+	it("reports moving a cross-Worker Durable Object binding to another class", () => {
+		const withDo = (className: string) =>
+			snapshotFromAlchemyState({
+				"app/prd/web": {
+					resourceType: "Cloudflare.Worker",
+					fqn: "web",
+					status: "updated",
+					attr: { workerName: "app-web" },
+					bindings: [
+						{
+							sid: "d",
+							data: {
+								bindings: [
+									{
+										type: "durable_object_namespace",
+										name: "STORE",
+										className,
+										scriptName: "app-api",
+									},
+								],
+							},
+						},
+					],
+				},
+			}).snapshot
+		const diff = diffSnapshots(withDo("Cart"), withDo("Session"))
+		expect(diff.edgesAdded).toEqual([
+			{ from: "web", to: "external:worker/app-api#Session", kind: "durable_object", via: "STORE" },
+		])
+		expect(diff.edgesRemoved).toHaveLength(1)
+	})
+
 	it("yields an empty snapshot for input that is not state", () => {
 		expect(snapshotFromAlchemyState("nope").snapshot.resources).toEqual([])
 		expect(snapshotFromAlchemyState([1, 2]).snapshot.edges).toEqual([])

@@ -119,7 +119,8 @@ export const wiringLayout = (
 		const tone = TONE[e.kind]
 		const arcTo = ySource.get(e.to)
 		if (arcTo !== undefined) {
-			const bend = LEFT_X + 40 + Math.abs(arcTo - y1) * 0.25
+			// Bulges with the distance, but never past the middle, so a long arc stays in the view.
+			const bend = Math.min(LEFT_X + 40 + Math.abs(arcTo - y1) * 0.25, mid)
 			return {
 				d: `M${LEFT_X + 4} ${y1} C${bend} ${y1} ${bend} ${arcTo} ${LEFT_X + 4} ${arcTo}`,
 				tone,
