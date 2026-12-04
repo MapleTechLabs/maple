@@ -159,6 +159,12 @@ describe("OnCallSchedulesService", () => {
 			assert.strictEqual(now.shift?.userId, ben)
 			assert.strictEqual(now.shift?.startsAt, "2026-11-11T00:00:00.000Z")
 			assert.strictEqual(now.shift?.endsAt, "2026-12-05T00:00:00.000Z")
+
+			// The schedule page's "on call now" reads the same bounds.
+			yield* TestClock.setTime(at("2026-11-15T12:00:00Z"))
+			const read = yield* schedules.get(ORG, schedule.id)
+			assert.strictEqual(read.onCallNow?.userId, ben)
+			assert.strictEqual(read.onCallNow?.endsAt, "2026-12-05T00:00:00.000Z")
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
