@@ -50,6 +50,7 @@ export const INFRA_CONTAINER_METRICS = [
 	"container.memory.usage.total",
 	"container.memory.usage.limit",
 	"container.restarts",
+	"container.pids.count",
 ] as const
 
 export const INFRA_ROLLUP_METRICS = [
