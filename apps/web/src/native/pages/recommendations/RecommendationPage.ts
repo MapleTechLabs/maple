@@ -3,8 +3,8 @@
 /** `/recommendations/$recommendationKey`: one instrumentation recommendation, its fix and triage. */
 import type { V2Recommendation } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Command, Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"

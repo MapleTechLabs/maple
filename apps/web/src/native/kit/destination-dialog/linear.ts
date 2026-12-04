@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** A `linear` destination's fields (Effect UI), as `page/alerts/destination/linear-fields-view`. */
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Field, FieldDescription, FieldError, type FieldIds, FieldLabel } from "@maple/views/kit/Field"
 import { LockedControl } from "@maple/views/kit/LockedControl"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { OrgId } from "@maple/domain"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Array as Arr, Effect, Layer, Ref, Schema } from "effect"
 import { describe, expect, test } from "vitest"
 import { DESKTOP_MEDIA, toNativeContext } from "../context"

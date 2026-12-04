@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Members tab: the organization's members and pending invitations, invites, role changes and removals. */
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Option, String as Str } from "effect"
 import { orgRoleNoun, toOrgRole } from "./org-membership"
 import { findRole, type RoleEntry, rolesHref } from "../roles/roles"

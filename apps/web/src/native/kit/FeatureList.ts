@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { IntegrationFeatureSpec } from "@maple/domain/integration-features"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"

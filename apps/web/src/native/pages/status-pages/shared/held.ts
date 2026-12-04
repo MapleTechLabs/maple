@@ -4,8 +4,8 @@
  * The shared pieces' HTML held to what their Foldkit originals drew before those were removed
  * (`../__parity__/shared/<test>-<n>.html`, the n-th view a test draws).
  */
-import type { Html } from "@effect/ui/html"
-import type { View } from "@effect/ui"
+import type { Html } from "effect/ui/html"
+import type { View } from "effect/ui"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { String as Str } from "effect"
 import { expect } from "vitest"

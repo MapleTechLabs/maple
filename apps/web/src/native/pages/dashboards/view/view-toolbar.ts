@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The board's toolbar: variables, the time range, reload and cadence, Add widget, Edit, More. */
 import type { TimeRange } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { Button } from "@maple/views/kit/Button"
 import { Icon, type IconName } from "@maple/views/kit/Icon"

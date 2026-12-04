@@ -5,7 +5,7 @@
  * toolbar, then one dense line per finding under collapsible severity groups.
  */
 import type { SecurityAuditFinding, SecurityAuditTarget } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Badge } from "@maple/views/kit/Display"

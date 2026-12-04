@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { BrowserHost, HtmlHydrate } from "@effect/ui/html"
+import { BrowserHost, HtmlHydrate } from "effect/ui/html"
 import { Effect, Exit, Option, Result, Schema, Scope } from "effect"
 import { isIsland, STATE_ATTRIBUTE } from "./island"
 

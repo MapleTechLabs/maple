@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The audit log's quiet states (Effect UI): refused, nothing recorded yet, and the footnote under the list. */
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { TextLink } from "@maple/views/kit/TextLink"

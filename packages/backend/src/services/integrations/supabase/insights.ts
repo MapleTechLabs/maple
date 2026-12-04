@@ -10,7 +10,7 @@ import {
 	type SupabaseAdvisorLint,
 	type SupabaseTopQuery,
 } from "@maple/domain/http"
-import * as Supabase from "@distilled.cloud/supabase"
+import * as SupabaseUnstable from "@distilled.cloud/supabase/unstable/supabase"
 import type { SupabaseProjectRef } from "@maple/primitives"
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import type { HttpClient } from "effect/http"
@@ -133,8 +133,8 @@ export const getAdvisors = Effect.fnUntraced(function* (
 	const body = yield* supabaseSdk(httpClient, apiBaseUrl, accessToken).call(
 		AdvisorsBody,
 		kind === "performance"
-			? Supabase.v1GetPerformanceAdvisors({ ref: projectRef })
-			: Supabase.v1GetSecurityAdvisors({ ref: projectRef }),
+			? SupabaseUnstable.v1GetPerformanceAdvisors({ ref: projectRef })
+			: SupabaseUnstable.v1GetSecurityAdvisors({ ref: projectRef }),
 		{ operation: `reading the ${kind} advisors` },
 	)
 	const lints = decodeLints(kind, body.lints)
@@ -156,7 +156,7 @@ export const getTopQueries = Effect.fnUntraced(function* (
 	// A read-only query, so a passing failure is retried like a GET.
 	const rows = yield* supabaseSdk(httpClient, apiBaseUrl, accessToken).call(
 		Schema.Array(Schema.Unknown),
-		Supabase.v1ReadOnlyQuery({ ref: projectRef, query: TOP_QUERIES_SQL }),
+		SupabaseUnstable.v1ReadOnlyQuery({ ref: projectRef, query: TOP_QUERIES_SQL }),
 		{ method: "POST", operation: "reading pg_stat_statements", retry: true },
 	)
 	return decodeStatements(rows)

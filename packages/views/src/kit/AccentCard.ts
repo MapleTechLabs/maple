@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { ACCENT_CARD_PADDING, ACCENT_CARD_RULE } from "../ui/accent-card.helpers"

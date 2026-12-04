@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { AnomalyIncidentDocument, ErrorIssueId } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { shortIssueId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"

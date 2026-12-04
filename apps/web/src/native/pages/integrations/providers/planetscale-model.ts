@@ -4,7 +4,7 @@
  * PlanetScale's card state, messages, reads and writes, as `page/infra-integrations/planetscale/integration`:
  * the Edit data dialog (organization and branch globs), the feature switches and the watch for first metrics.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import {
 	V2PlanetScaleFeaturesRequest,
 	V2PlanetScaleMetricsTokenRequest,

@@ -3,7 +3,7 @@
 /** The incident page's messages, and the writes that answer with them. */
 import { AlertIncidentId } from "@maple/domain/http"
 import { V2AlertIncident, V2AlertSilence, V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The connect step's test trace and the live screen, ported from the Foldkit scene tests
 // (`quick-start-test-trace`, `quick-start-live`).
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import type { SignalPresence } from "@maple/views/data/signal-presence"
 import { Array as Arr, Record as Rec, Result } from "effect"
 import { describe, expect, it } from "vitest"

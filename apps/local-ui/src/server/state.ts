@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Schema } from "effect"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 
 // The server's status and the connection to it, as data.
 

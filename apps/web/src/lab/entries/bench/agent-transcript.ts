@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { buildSessionSummary, buildSessionTurns } from "@maple/agent-sessions"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { agentFixtureContext } from "../../../native/pages/agent-sessions/fixtures"
 import { sessionSpansFixtureLayer } from "../../../native/pages/agent-sessions/session/fixture-answers"

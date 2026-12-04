@@ -5,8 +5,8 @@
  * the connection with its environments, Sync now, Update credential (a token form, shown anyway
  * once Railway rejects the saved token), and a 15 s re-read while environments wait for a first sync.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { RailwayConnectRequest, type RailwayIntegrationStatus } from "@maple/domain/http"
 import { displayError, isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

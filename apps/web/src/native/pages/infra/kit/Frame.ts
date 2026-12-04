@@ -5,8 +5,8 @@
  * Reload, the window query's args, and Reload's spinner. Every infra page shares it; the page owns
  * its URL and its messages.
  */
-import { Command } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

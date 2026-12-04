@@ -11,6 +11,8 @@ export type HandleSide = typeof HandleSide.Type
 
 /** A handle's box relative to its node, as React Flow's `getHandleBounds` measures it. */
 export const HandleBounds = Schema.Struct({
+	/** `data-handleid`: which of a node's handles this is, for nodes with several (`<Handle id>`). */
+	id: Schema.optionalKey(Schema.String),
 	type: Schema.Literals(["source", "target"]),
 	position: HandleSide,
 	x: Schema.Number,

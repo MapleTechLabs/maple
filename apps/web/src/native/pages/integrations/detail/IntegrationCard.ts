@@ -5,8 +5,8 @@
  * the status-load states every provider card uses, as `page/integrations/view-integration-card` and
  * `view-disconnect`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"

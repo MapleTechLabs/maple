@@ -230,15 +230,25 @@ export const userImageOf = (clerk: ShellClerk | null): string =>
 /** The Connect button hides on the sources list and the connect flow itself. */
 export const hidesTopbarConnect = (currentPath: string): boolean => /^\/sources(\/new)?\/?$/.test(currentPath)
 
-/** The nav for the viewer: Security needs `security:manage` (members never see it); self-hosted shows it. */
+/**
+ * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
+ * `alertFlows` rollout; self-hosted shows both.
+ */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "security:manage")))
+	const hasAlertFlows =
+		!isClerkAuthEnabled ||
+		(clerk !== null &&
+			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.alertFlows))
 	const canReadDeployments =
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:record")))
-	return APP.nav({ security: canReadSecurity, deployments: canReadDeployments }, shellAudience(clerk))
+	return APP.nav(
+		{ security: canReadSecurity, alertFlows: hasAlertFlows, deployments: canReadDeployments },
+		shellAudience(clerk),
+	)
 }

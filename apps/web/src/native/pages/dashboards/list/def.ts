@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's props, Model, queries and what the view and update read from them. */
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { INITIAL_LOCALE } from "@maple/views/lib/locale"
 import { Array as Arr, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

@@ -4,7 +4,7 @@
  * `/status-pages/$pageId`: the live page, its incidents, its maintenance and its settings. A
  * component opens in place under Settings > Monitors; an incident, or Add monitors, in a side sheet.
  */
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { StatusPageComponentId } from "@maple/domain"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { Effect, Option, Queue, Schema, Stream } from "effect"

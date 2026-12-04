@@ -4,7 +4,7 @@
  * The team step (the tools Maple plugs into, then teammates; every part optional) and its preview of
  * where Maple shows up. As `page/onboarding/quick-start-team-view`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { ActionBar } from "@maple/views/kit/ActionBar"
 import { Button, LinkButton } from "@maple/views/kit/Button"

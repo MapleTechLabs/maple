@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { createCollection, localOnlyCollectionOptions } from "@tanstack/db"
 import { Array as Arr, Effect, Fiber, Layer, Ref, Schema, type Scope, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"

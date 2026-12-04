@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The `/replays` filter rail: facets, session type, the two ranges and the identity inputs. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
 import { FilterSection } from "@maple/views/kit/filters/FilterSection"
 import {

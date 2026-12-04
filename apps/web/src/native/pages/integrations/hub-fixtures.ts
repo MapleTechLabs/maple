@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The integrations hub on fixture data, for its tests and lab entries: no API, no writes. */
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"

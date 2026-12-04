@@ -41,7 +41,6 @@
 		"@takumi-rs/helpers": "2.22.1",
 		"@takumi-rs/wasm": "2.22.1",
 		"astro": "^7.4.13",
-		"@effect/ui": "catalog:effect",
 		"effect": "catalog:effect",
 		"tailwindcss": "catalog:tailwind",
 		"tw-animate-css": "catalog:tailwind"

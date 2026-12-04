@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Foldkit CI tab's scene and update tests, on the native page.
 import { CodeReviewCiAnalytics, CodeReviewCiRun, CodeReviewCiRunsResponse } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { assert, describe, expect, it } from "vitest"

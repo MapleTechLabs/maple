@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Each `/settings` tab as a kept child, with the header copy and actions the page shows for it. */
+/** Each `/settings` tab as a bound child, with the header copy and actions the page shows for it. */
 import type { SettingsTab } from "./nav"
 import type { GeneralTab } from "../general/GeneralTab"
 import type { KeysTab } from "../keys/KeysTab"
@@ -9,8 +9,8 @@ import type { RolesTab } from "../roles/RolesTab"
 import type { DomainsTab } from "../domains/DomainsTab"
 import { DOMAINS_DESCRIPTION } from "../domains/view"
 import { RolesDescription } from "../roles/view"
-import type { Html } from "@effect/ui/html"
-import type { View } from "@effect/ui"
+import type { Html } from "effect/ui/html"
+import type { View } from "effect/ui"
 import { MEMBERS_DESCRIPTION } from "../members/view"
 import { KEYS_DESCRIPTION } from "../keys/view"
 import type { McpTab } from "../mcp/McpTab"

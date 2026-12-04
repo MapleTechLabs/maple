@@ -3,8 +3,8 @@
 /** A threshold rule's configuration panel: its scope, tiers, cadence, query and destinations. */
 import type { AlertRuleDocument } from "@maple/domain/http"
 import { breachSideFor } from "@maple/alerting-core/tiers"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { comparatorLabels, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { Badge } from "@maple/views/kit/Display"
@@ -13,7 +13,9 @@ import { Panel, PanelBody, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { tokenizeSql } from "@maple/views/lib/sql-highlight"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
+import type { FlowRef } from "../../../model/alerts/flows/routed-by"
+import { FlowLink } from "../flows/routed-by-view"
 import { ALERT_SEVERITY_LABEL } from "../../../model/alerts/shared/badges"
 import { formatSql } from "../../../model/alerts/shared/sql-format"
 import { AlertStatusBadge } from "../../../kit/AlertMarks"
@@ -90,7 +92,8 @@ const BuilderRows = <M>(h: Html.H<M>, rule: AlertRuleDocument) => {
 	]
 }
 
-export const Configuration = <M>(h: Html.H<M>, rule: AlertRuleDocument) =>
+/** `routedBy`: the live alert flow that reads the rule, which notifies in place of its destinations. */
+export const Configuration = <M>(h: Html.H<M>, rule: AlertRuleDocument, routedBy: Option.Option<FlowRef>) =>
 	Panel(h, {}).children(
 		PanelHeader(h, { title: "Configuration" }),
 		PanelBody(h, "p-5").children(
@@ -162,12 +165,19 @@ export const Configuration = <M>(h: Html.H<M>, rule: AlertRuleDocument) =>
 				]),
 				...BuilderRows(h, rule),
 				rule.signalType === "raw_query" && rule.rawQuerySql ? RawSql(h, rule.rawQuerySql) : null,
-				Row(h, "Destinations", [
-					Typography(h, { weight: "medium" }).children(
-						String(rule.destinationIds.length),
-						" configured",
-					),
-				]),
+				Option.match(routedBy, {
+					onSome: (flow) =>
+						Row(h, "Notify", [
+							Typography(h, { weight: "medium" }).children("Routed by ", FlowLink(h, flow)),
+						]),
+					onNone: () =>
+						Row(h, "Destinations", [
+							Typography(h, { weight: "medium" }).children(
+								String(rule.destinationIds.length),
+								" configured",
+							),
+						]),
+				}),
 				Row(h, "Status", [
 					AlertStatusBadge(h, rule.enabled ? "ok" : "disabled", {
 						label: rule.enabled ? "Enabled" : "Disabled",

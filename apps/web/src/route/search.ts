@@ -398,6 +398,12 @@ export const AlertsScheduleSearch = Schema.Struct({})
 /** `/alerts/escalation-chains/new` and `/:chainId`. */
 export const AlertsEscalationChainSearch = Schema.Struct({})
 
+/** `/alerts/flows/new`: `template` opens a template's graph; `fromRule` seeds it from one rule. */
+export const AlertFlowNewSearch = Schema.Struct({
+	template: StringParam,
+	fromRule: StringParam,
+})
+
 /** `/settings/ingestion/rules/new`: `template` prefills the editor from an empty-state template. */
 export const IngestRuleNewSearch = Schema.Struct({
 	template: StringParam,

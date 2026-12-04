@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
 import { ERROR_RATE_TEXT, errorRateLevel } from "@maple/ui/lib/error-rate"

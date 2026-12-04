@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The onboarding header's account actions, ported from `page/onboarding/account-cluster.scene.test.ts`:
 // one org reads as its name, several keep the switcher, and Log out reaches the shell.
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { OrgId } from "@maple/domain"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Array as Arr, Effect, Option, Schema } from "effect"
@@ -22,6 +22,7 @@ const orgOf = (id: string, name: string): ClerkOrganization => ({
 	isRegionOpen: false,
 	flags: {
 		aiAutoTriage: false,
+		alertFlows: false,
 		dataSources: false,
 		llmEvals: false,
 		profiling: false,

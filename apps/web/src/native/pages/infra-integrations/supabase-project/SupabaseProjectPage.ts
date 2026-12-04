@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra/supabase/$projectRef`: one project's health, traffic, callers and Postgres; a new ref is a new instance. */
-import { Component, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { BAR_CHART_TOKENS } from "@maple/views/charts/bar-chart"

@@ -5,8 +5,8 @@
  * `heroFieldChip`, `page/infra-integrations/kit/window-sparkline`, `kit/empty-states` and
  * `page/kit/integration-empty`'s `integrationConnectCta`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { type ButtonOptions, LinkButton } from "@maple/views/kit/Button"
 import {

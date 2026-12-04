@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The session's Scores group, as the Foldkit `view-checks.scene` test checked it.
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
-import { Html } from "@effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
+import { Html } from "effect/ui/html"
 import type { AiEvaluationScore } from "@maple/domain/http"
 import { Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"

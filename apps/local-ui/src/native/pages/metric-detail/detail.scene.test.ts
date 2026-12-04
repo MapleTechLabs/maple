@@ -3,9 +3,9 @@
 // The Local metric detail page, as the Foldkit `page/metric-detail/metric-detail.scene.test.ts`
 // drove it: the entry, then its series and breakdown at one bucket width, nothing more for a
 // missing metric, Back to the list without detail params, and last seen on the root's clock.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../../lib/time"

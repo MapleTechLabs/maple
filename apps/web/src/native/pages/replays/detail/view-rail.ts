@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatDuration } from "@maple/ui/lib/format"
 import { httpStatusTone } from "@maple/ui/lib/http"
 import { latencyLevel } from "@maple/ui/lib/latency-tone"

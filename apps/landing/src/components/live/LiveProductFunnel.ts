@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { fmtSpan } from "@maple/views/charts/funnel-dropoff-steps"
 import * as Chart from "@maple/views/kit/charts/Chart"

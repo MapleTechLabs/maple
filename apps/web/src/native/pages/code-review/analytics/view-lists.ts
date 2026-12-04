@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Analytics tab's list cards (Effect UI): repositories, categories, outcomes and authors. */
 import type { CodeReviewAnalytics, CodeReviewTotals, VcsRepositoryId } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { EmptyMessage } from "@maple/views/kit/Empty"

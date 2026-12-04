@@ -3,7 +3,7 @@
 /** The escalation chain editor's messages, and the writes and focus moves that answer with them. */
 import { EscalationChainId } from "@maple/domain/http"
 import { V2EscalationChainCreateParams } from "@maple/domain/http/v2"
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"

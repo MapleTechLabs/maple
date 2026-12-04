@@ -4,8 +4,8 @@
  * The detail view's part of the integrations page: a step's effects as Commands, the popup,
  * callback and relay subscriptions, and the view under the integration's header.
  */
-import { Command, Subscription } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Option, Schema, Stream } from "effect"
 import type { CatalogEntry } from "../../../model/integrations/catalog"

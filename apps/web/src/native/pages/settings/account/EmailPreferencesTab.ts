@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Email preferences tab: the weekly ops and web analytics digests this user gets for the active org. */
 import type { DigestSubscriptionResponse } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { failureMessage, type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

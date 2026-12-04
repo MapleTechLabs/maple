@@ -4,11 +4,11 @@
  * `/integrations`: what the org has connected and the catalog of what it can add; with
  * `?integration=<id>`, that integration's header and card, its OAuth connect and disconnect.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Schema, Stream } from "effect"
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import { AppRoute, hrefOf } from "../../../route"
 import { IntegrationsSearch } from "../../../route/search"
 import { entryOfSearch, HubFilter, integrationOfSearch } from "../../model/integrations/catalog"

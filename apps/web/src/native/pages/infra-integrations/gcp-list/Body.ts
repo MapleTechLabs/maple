@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One view's band, search and table, and the projects strip (Effect UI), as the Foldkit `gcp/list/view`. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { formatPercentColumn } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

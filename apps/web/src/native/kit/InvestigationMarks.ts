@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2Investigation } from "@maple/domain/http/v2"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { TONE_FILL, TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

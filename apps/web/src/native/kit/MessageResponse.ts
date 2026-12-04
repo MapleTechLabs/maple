@@ -5,8 +5,8 @@
  * (the Effect UI form of `page/kit/message-response`).
  */
 import type * as Markdown from "@/native/model/kit/markdown-document"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { cn } from "@maple/ui/lib/utils"

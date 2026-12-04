@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The Foldkit editor's scene tests on the native page: the form, its preview and saving.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"

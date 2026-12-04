@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The custom domain under Basic settings, as the Foldkit editor's scene tests drove it. Each DNS
 // value's copy button is a child component; the `basic-domain-pending` parity baseline holds them.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"

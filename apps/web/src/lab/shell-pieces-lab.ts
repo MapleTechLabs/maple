@@ -4,7 +4,7 @@
  * The native shell's pieces in each of their states, for the labs that showed the Foldkit shell's:
  * `/lab/trial-banners`, `/lab/onboarding-checklist` and `/lab/shell`'s on-call pill.
  */
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { EmptyMessage } from "@maple/views/kit/Empty"

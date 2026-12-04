@@ -5,7 +5,7 @@
  * windows match) and one summary read per source. Each carries `InfraTag`, so Reload refetches them.
  */
 import { InfraSurfaceLiteral } from "@maple/domain/http"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { getAwsInfraFleet } from "@maple/web-data/warehouse/aws-infra"
 import { getCloudflareZones } from "@maple/web-data/warehouse/cloudflare-infra"

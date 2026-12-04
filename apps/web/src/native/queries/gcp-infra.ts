@@ -6,7 +6,7 @@
  * invalidate the status, the fleet or the inventory alone.
  */
 import { GCP_INFRA_SERVICE_IDS } from "@maple/domain/gcp-infra"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { getGcpInfraFleet, getGcpInfraSparklines } from "@maple/web-data/warehouse/gcp-infra"
 import { Effect, Schema } from "effect"

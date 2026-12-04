@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/select-plan` over fake requests, for the lab: nothing is attached, the lab never leaves for Stripe. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"

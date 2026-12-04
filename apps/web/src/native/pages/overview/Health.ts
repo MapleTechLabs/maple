@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The service health overview: the alert strip and the health rail, and the worst-first service list. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatErrorRate, formatLatency, formatThroughput } from "@maple/ui/lib/format"
 import { latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

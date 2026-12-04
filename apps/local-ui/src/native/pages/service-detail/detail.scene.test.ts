@@ -4,9 +4,9 @@
 // drove it: the reads on entry (the throughput chart after the operations), a quiet service
 // offering to widen the range, a profile without spans, and the flame graph opening whole on
 // another window but not on a refresh of the same one.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../../lib/time"

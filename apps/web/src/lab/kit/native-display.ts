@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/lab/kit/display`: the Effect UI kit's surfaces, data display and loading states. */
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
@@ -144,24 +144,22 @@ const Items = (h: H) => [
 			ItemContent(h).children(ItemTitle(h).children("Muted item, small")),
 		),
 	),
-	h.div
-		.class("max-w-xl rounded-md border")
-		.children(
-			ListRow(h, {
-				divided: true,
-				selected: true,
-				title: "payment-svc",
-				meta: "selected",
-				trailing: "612 ms",
-			}),
-			ListRow(h, {
-				divided: true,
-				density: "compact",
-				title: "inventory-svc",
-				meta: "compact",
-				trailing: "41 ms",
-			}),
-		),
+	h.div.class("max-w-xl rounded-md border").children(
+		ListRow(h, {
+			divided: true,
+			selected: true,
+			title: "payment-svc",
+			meta: "selected",
+			trailing: "612 ms",
+		}),
+		ListRow(h, {
+			divided: true,
+			density: "compact",
+			title: "inventory-svc",
+			meta: "compact",
+			trailing: "41 ms",
+		}),
+	),
 ]
 
 const KeyValues = (h: H) =>
@@ -256,24 +254,18 @@ const TypeAndStacks = (h: H) => [
 ]
 
 const ErrorStates = (h: H) => [
-	h.div
-		.class("grid grid-cols-2 gap-6")
-		.children(
-			h.div
-				.class("rounded-md border")
-				.children(
-					ErrorState(h, { failure: LAB_FAILURE, title: "Couldn't load traces", onRetry: NOOP }),
-				),
-			h.div
-				.class("rounded-md border")
-				.children(
-					ErrorState(h, {
-						failure: LONG_TOKEN_FAILURE,
-						title: "Couldn't load traces",
-						onRetry: NOOP,
-					}),
-				),
+	h.div.class("grid grid-cols-2 gap-6").children(
+		h.div
+			.class("rounded-md border")
+			.children(ErrorState(h, { failure: LAB_FAILURE, title: "Couldn't load traces", onRetry: NOOP })),
+		h.div.class("rounded-md border").children(
+			ErrorState(h, {
+				failure: LONG_TOKEN_FAILURE,
+				title: "Couldn't load traces",
+				onRetry: NOOP,
+			}),
 		),
+	),
 	ErrorState(h, { failure: LAB_FAILURE, title: "Couldn't load services", variant: "row", onRetry: NOOP }),
 	ErrorState(h, { failure: LAB_FAILURE, title: "Couldn't load logs", variant: "inline", onRetry: NOOP }),
 ]

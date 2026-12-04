@@ -5,7 +5,7 @@
  * evaluator's detail. Each goes through the app's query cache, so a
  * hovered link warms it.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import {
 	AiEvaluationBreakdownRow,
 	AiEvaluationBucket,

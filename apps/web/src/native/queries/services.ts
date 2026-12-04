@@ -5,7 +5,7 @@
  * the Overview and the shell), the latency baseline, the open anomaly counts and the deploy commits.
  * Reload invalidates `ServicesTag` (overview, sparklines, facets), as the Foldkit page refreshed those.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { isMapleService } from "@maple/domain/uptime"
 import { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { toEpochMs } from "@maple/ui/lib/time-format"

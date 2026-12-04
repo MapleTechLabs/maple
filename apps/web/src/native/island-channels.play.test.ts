@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Every app request and chrome report, run through its real Layer, lands in the outbox as the
 // report the island turns into a root message; every root event reaches the page as its message.
-import { Component, UiSchema } from "@effect/ui"
-import { TestHost } from "@effect/ui/testing"
+import { Component, UiSchema } from "effect/ui"
+import { TestHost } from "effect/ui/testing"
 import { Array as Arr, Effect, Layer, Option, PubSub, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { PageRequest } from "./page-context"

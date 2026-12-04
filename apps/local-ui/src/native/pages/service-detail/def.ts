@@ -4,8 +4,8 @@
  * The Local service detail page's Model, messages and reads (`LocalServiceDetailPage.ts` draws
  * it): one service's stats, golden signals, operations, throughput by operation and profile.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { AREA_CHART_TOKENS } from "@maple/views/charts/area-chart"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure } from "@maple/views/data/load-failure"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import { Html, type HtmlHydrate } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Html, type HtmlHydrate } from "effect/ui/html"
 import { Predicate, Schema } from "effect"
 
 /** A root component as `HtmlHydrate.hydrateEffect` takes it: HTML, needing no service. */

@@ -5,7 +5,7 @@
  * `view-flow-cloudflare`: approve on Cloudflare's consent screen, switch on what to collect, then
  * watch the poller find zones and Workers and fill in the first data.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { CloudflareIntegrationStatus, CloudflareUsageResponse } from "@maple/domain/http"
 import { INTEGRATION_FEATURES } from "@maple/domain/integration-features"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"

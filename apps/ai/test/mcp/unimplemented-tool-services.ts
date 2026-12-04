@@ -10,6 +10,8 @@ import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertInc
 import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
 import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
 import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
+import { AlertFlowsService } from "@maple/backend/services/alerts/AlertFlowsService"
+import { AlertFlowBacktestService } from "@maple/backend/services/alerts/AlertFlowBacktestService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
@@ -65,6 +67,8 @@ export const unimplementedMcpToolServices = Layer.mergeAll(
 	Layer.mock(AlertIncidentPagesService)({}),
 	Layer.mock(AlertRulesService)({}),
 	Layer.mock(EscalationChainsService)({}),
+	Layer.mock(AlertFlowsService)({}),
+	Layer.mock(AlertFlowBacktestService)({}),
 	Layer.mock(AlertMaintenanceWindowsService)({}),
 	Layer.mock(OnCallSchedulesService)({}),
 	Layer.mock(AlertSilencesService)({}),

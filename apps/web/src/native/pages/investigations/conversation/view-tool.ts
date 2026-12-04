@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { encodeJson } from "@maple/views/data/request-key"
 import { Clock, Effect, Option, Stream, Array as Arr, Record as Rec } from "effect"
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { DotLoader } from "./view-dot-loader"
 import { toolActivity, toolIcon, toolLabel } from "./tool-metadata"
 import {
@@ -14,8 +14,8 @@ import {
 } from "./tool-output"
 import { deriveToolStatus, type ToolStatus } from "./transcript-rows"
 import type { ToolPart } from "./ui-message"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { HStack } from "@maple/views/kit/Stack"

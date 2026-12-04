@@ -4,8 +4,8 @@
  * `/quick-start` in the native root: `QuickStartPage` with its services provided here (it has slots,
  * so it takes none of its own), its app requests reported under the onboarding key.
  */
-import { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { appRequestsLayer } from "../app-requests"
 import { AgentHandoffLayers } from "./quick-start-layers"
 import { QuickStartPage } from "../pages/onboarding/quick-start/QuickStartPage"

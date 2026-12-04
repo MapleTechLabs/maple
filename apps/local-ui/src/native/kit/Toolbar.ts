@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"

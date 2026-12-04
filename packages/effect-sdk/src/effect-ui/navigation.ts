@@ -13,6 +13,7 @@ const NANOS_PER_MS = 1_000_000n
 const QUIET_MS = 150
 const START_GRACE_MS = 1_000
 const MAX_MS = 30_000
+const MAX_EVENTS = 50
 
 interface Navigation {
 	readonly kind: "pageload" | "navigate"
@@ -22,6 +23,7 @@ interface Navigation {
 	readonly attributes: Readonly<Record<string, number>>
 	span: Tracer.Span | undefined
 	pending: number
+	events: number
 	lastEnd: bigint
 	isOpen: boolean
 	quietTimer: ReturnType<typeof setTimeout> | undefined
@@ -91,6 +93,7 @@ export const makeNavigations = () => {
 			attributes: input.attributes ?? {},
 			span: undefined,
 			pending: 0,
+			events: 0,
 			lastEnd: input.startTime,
 			isOpen: true,
 			quietTimer: undefined,
@@ -190,6 +193,18 @@ export const makeNavigations = () => {
 		})
 	}
 
+	/** An event on the navigation open now (at most `MAX_EVENTS`); false when none is open. */
+	const event = (name: string, time: bigint, attributes: Record<string, unknown>): boolean => {
+		const navigation = current
+		if (navigation === undefined || inner === undefined || !navigation.isOpen) return false
+		// The navigation ends at its last child or message, so its span covers its events.
+		if (time > navigation.lastEnd) navigation.lastEnd = time
+		if (navigation.events >= MAX_EVENTS) return true
+		navigation.events += 1
+		spanOf(navigation, inner).event(name, time, attributes)
+		return true
+	}
+
 	/** The page load's span, for records about the whole document (web vitals) to link to. */
 	const pageloadLink = (): SpanLink | undefined => {
 		if (pageload === undefined || inner === undefined) return undefined
@@ -198,7 +213,7 @@ export const makeNavigations = () => {
 		return { traceId: span.traceId, spanId: span.spanId, traceFlags: span.sampled ? 1 : 0 }
 	}
 
-	return { start, wrap, pageloadLink }
+	return { start, wrap, pageloadLink, event }
 }
 
 export type Navigations = ReturnType<typeof makeNavigations>

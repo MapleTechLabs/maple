@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { ErrorState } from "@maple/views/kit/ErrorState"

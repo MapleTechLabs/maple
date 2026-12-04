@@ -10,8 +10,8 @@ import type {
 	CodeReviewSpend,
 	CodeReviewSpendPullRequest,
 } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import { Badge } from "@maple/views/kit/Display"
 import { Grid } from "@maple/views/kit/Grid"

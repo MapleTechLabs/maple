@@ -3,8 +3,8 @@
 /** The role editor in an HtmlScene on fixture reads, for its story and grants tests. */
 import type { RoleListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { Ctx } from "./derive"

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cacheResultStyles, getCacheInfo } from "@maple/ui/lib/cache"
 import { CLOUDFLARE_ACCENT_CLASS } from "@maple/ui/lib/cloud-platforms/accents"
 import { getServiceColor } from "@maple/ui/lib/colors"
@@ -11,6 +11,13 @@ import { spanStartMs } from "@maple/ui/lib/span-tree"
 import { severityTone, TONE_COLOR, TONE_FILL, TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, String as Str } from "effect"
+import {
+	commandEnding,
+	type EffectUiSpan,
+	effectUiSpan,
+	phaseLabel,
+	sourceMark,
+} from "../../traces/effect-ui"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { rowPlatform } from "../../traces/waterfall/platform"
 import type { RowContext } from "../../traces/waterfall/row"
@@ -49,64 +56,98 @@ const BAD_OUTCOME_STYLE = typographyClass({
 
 const MAX_INDENT_DEPTH = 10
 const TOTAL_BLOCKS = 27
-const COLUMN_PX = 24
-/** Where a row's toggle sits: its column plus the row's `gap-2`, centred in the `w-6` toggle. */
-const RAIL_X = 20
-const RAIL = "absolute w-px bg-foreground/15"
+/** One tree column: a toggle's slot, and how far each level steps in. */
+const COLUMN_PX = 20
+const ELBOW_RADIUS_PX = 6
+/** How far a branch stops short of a chevron's centre, and of a leaf's mark. */
+const CHEVRON_REACH_PX = 8
+const LEAF_REACH_PX = 5
+const LINE = "absolute border-foreground/15"
 
-/** The call-path tree: ancestor rails, this row's elbow, and the stem down to its first child. */
-const TreeGuides = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean) => {
+/** A column's centre line, where its toggle sits and its rail runs. */
+const railX = (column: number): string => `${column * COLUMN_PX + COLUMN_PX / 2}px`
+
+/** The call-path lines: ancestor rails, this row's branch off its parent, and the stem down to its first child. */
+const TreeLines = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean) => {
 	const level = treeLevel(row)
-	const shown = Math.min(level, MAX_INDENT_DEPTH)
-	const hasStem = isExpanded && row.node.children.length > 0
-	if (shown === 0 && !hasStem) return []
-	const x = (column: number) => `${column * COLUMN_PX + RAIL_X}px`
-	const isElbowShown = level > 0 && level <= MAX_INDENT_DEPTH
+	const isLeaf = row.node.children.length === 0
+	const reach = COLUMN_PX - (isLeaf ? LEAF_REACH_PX : CHEVRON_REACH_PX)
 	return [
-		h.div
-			.attrs({
-				"aria-hidden": "true",
-				class: "relative shrink-0 self-stretch",
-				style: styleText({
-					width: `${shown * COLUMN_PX}px`,
-					"margin-right": shown === 0 ? "-8px" : "0px",
-				}),
-			})
-			.children(
-				...Arr.flatMap(row.rails.slice(0, shown), (continues, column) =>
-					continues
-						? [
-								h.span.attrs({
-									class: `${RAIL} inset-y-0`,
-									style: styleText({ left: x(column) }),
-								}),
-							]
-						: [],
-				),
-				...(isElbowShown
-					? [
-							h.span.attrs({
-								class: cn(RAIL, "top-0", row.isLast ? "h-1/2" : "bottom-0"),
-								style: styleText({ left: x(level - 1) }),
-							}),
-							h.span.attrs({
-								class: "absolute top-1/2 h-px bg-foreground/15",
+		...Arr.flatMap(row.rails.slice(0, MAX_INDENT_DEPTH), (continues, column) =>
+			continues
+				? [
+						h.span.attrs({
+							class: `${LINE} inset-y-0 border-l`,
+							style: styleText({ left: railX(column) }),
+						}),
+					]
+				: [],
+		),
+		...(level > 0 && level <= MAX_INDENT_DEPTH
+			? [
+					h.span.attrs({
+						class: `${LINE} top-0 h-1/2 border-b border-l`,
+						style: styleText({
+							left: railX(level - 1),
+							width: `${reach}px`,
+							"border-bottom-left-radius": `${ELBOW_RADIUS_PX}px`,
+						}),
+					}),
+					// The parent's rail goes on to the next sibling, from where the branch curves away.
+					row.isLast
+						? null
+						: h.span.attrs({
+								class: `${LINE} bottom-0 border-l`,
 								style: styleText({
-									left: x(level - 1),
-									width: `${COLUMN_PX - RAIL_X + 12}px`,
+									left: railX(level - 1),
+									top: `calc(50% - ${ELBOW_RADIUS_PX}px)`,
 								}),
 							}),
-						]
-					: []),
-				...(hasStem && level < MAX_INDENT_DEPTH
-					? [
-							h.span.attrs({
-								class: `${RAIL} top-[calc(50%+8px)] bottom-0`,
-								style: styleText({ left: x(level) }),
-							}),
-						]
-					: []),
-			),
+				]
+			: []),
+		!isLeaf && isExpanded && level < MAX_INDENT_DEPTH
+			? h.span.attrs({
+					class: `${LINE} bottom-0 border-l`,
+					style: styleText({ left: railX(level), top: `calc(50% + ${CHEVRON_REACH_PX}px)` }),
+				})
+			: null,
+	]
+}
+
+// The status column carries Ok; the tree only flags errors.
+const leafMark = (statusCode: string): string =>
+	statusCode === "Error"
+		? `size-2 rounded-xs ${TONE_FILL.crit}`
+		: "size-1.5 rounded-2xs bg-foreground-faint"
+
+/** A parent's chevron, or a leaf's mark where its branch lands. */
+const Toggle = <M>(h: Html.H<M>, span: SpanNodeData, isExpanded: boolean, events: WaterfallRowEvents<M>) =>
+	HStack(h, { align: "center", justify: "center", className: "relative w-5 shrink-0" }).children(
+		span.children.length > 0
+			? IconButton(
+					h,
+					{
+						label: isExpanded ? "Collapse span" : "Expand span",
+						size: "icon-2xs",
+						variant: "ghost-muted",
+						className: "z-10",
+						hasTooltip: false,
+					},
+					[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", { className: "size-3.5" })],
+				).on("click", events.clickedToggle(span.spanId))
+			: h.span.attrs({
+					class: leafMark(span.statusCode),
+					title: span.statusCode === "" ? "Unset" : span.statusCode,
+				}),
+	)
+
+/** A row's place in the call path: its lines and its toggle, one column per level. */
+const Tree = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean, events: WaterfallRowEvents<M>) => {
+	const level = treeLevel(row)
+	return [
+		HStack(h, { align: "center", justify: "end", className: "relative shrink-0 self-stretch" })
+			.attr("style", styleText({ width: `${(Math.min(level, MAX_INDENT_DEPTH) + 1) * COLUMN_PX}px` }))
+			.children(...TreeLines(h, row, isExpanded), Toggle(h, row.node, isExpanded, events)),
 		...(level > MAX_INDENT_DEPTH
 			? [
 					Typography(h, { size: "3xs", tone: "muted", numeric: true, className: "shrink-0" })
@@ -116,29 +157,6 @@ const TreeGuides = <M>(h: Html.H<M>, row: TreeRow, isExpanded: boolean) => {
 			: []),
 	]
 }
-
-// The status column carries Ok; the tree only flags errors.
-const statusFill = (statusCode: string): string =>
-	statusCode === "Error" ? TONE_FILL.crit : TONE_FILL.neutral
-
-/** A parent's chevron, or a leaf's status square where the elbow lands. */
-const Toggle = <M>(h: Html.H<M>, span: SpanNodeData, isExpanded: boolean, events: WaterfallRowEvents<M>) =>
-	span.children.length > 0
-		? IconButton(
-				h,
-				{
-					label: isExpanded ? "Collapse span" : "Expand span",
-					className: "relative z-10 size-6 shrink-0",
-					hasTooltip: false,
-				},
-				[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon")],
-			).on("click", events.clickedToggle(span.spanId))
-		: HStack(h, { align: "center", justify: "center", className: "size-6 shrink-0" }).children(
-				h.span.attrs({
-					class: cn("size-2 rounded-xs", statusFill(span.statusCode)),
-					title: span.statusCode === "" ? "Unset" : span.statusCode,
-				}),
-			)
 
 /** Fixed blocks, lit where the span covers them. */
 const PixelBar = <M>(h: Html.H<M>, leftPercent: number, widthPercent: number, color: string) => {
@@ -155,14 +173,15 @@ const PixelBar = <M>(h: Html.H<M>, leftPercent: number, widthPercent: number, co
 	)
 }
 
-const MarkIcon = <M>(h: Html.H<M>, mark: Mark) =>
+/** A mark at the size of what it sits beside: 14px before a span's name, 12px in the service entry. */
+const MarkIcon = <M>(h: Html.H<M>, mark: Mark, size: 12 | 14 = 14) =>
 	HStack(h, { align: "stretch", as: "span", className: "shrink-0" })
 		.attrs({ role: "img", "aria-label": mark.label, title: mark.label })
-		.children(Icon(h, mark.icon, { size: 12, className: mark.className }))
+		.children(Icon(h, mark.icon, { size, className: mark.className }))
 
 /** What the span called (Postgres, Kafka, an LLM), left of its name; nothing when unknown. */
 const TechIcon = <M>(h: Html.H<M>, span: SpanNodeData) => {
-	const tech = spanTech({ ...span.spanAttributes })
+	const tech = spanTech({ ...span.spanAttributes }, span.spanName)
 	return tech === null ? [] : [MarkIcon(h, tech)]
 }
 
@@ -183,8 +202,7 @@ const MissingRow = <M>(h: Html.H<M>, row: TreeRow, ctx: RowContext, events: Wate
 				grow: true,
 				className: "overflow-hidden",
 			}).children(
-				...TreeGuides(h, row, ctx.isExpanded),
-				Toggle(h, span, ctx.isExpanded, events),
+				...Tree(h, row, ctx.isExpanded, events),
 				Badge(h, {
 					variant: "meta",
 					size: "xs",
@@ -238,7 +256,7 @@ const ServiceEntry = <M>(h: Html.H<M>, row: TreeRow) => {
 			as: "span",
 			className: "max-w-[30%] shrink text-3xs",
 		}).children(
-			mark === null ? null : MarkIcon(h, mark),
+			mark === null ? null : MarkIcon(h, mark, 12),
 			ServiceLabel(h, { serviceName: span.serviceName, dot: "sm" }, [
 				// The kind yields first on narrow rows so the service name stays readable.
 				h.span
@@ -266,7 +284,84 @@ const EdgeLabel = <M>(h: Html.H<M>, span: SpanNodeData) => {
 // `Receiver.method(args)`: the receiver and args recede so the called method reads first.
 const CALL_NAME = /^((?:[A-Za-z_$][\w$]*\.)+)([A-Za-z_$][\w$]*)(\(.*\))?$/
 
+/** A label that reads `lead name`: the lead recedes so the name reads first. */
+const LedName = <M>(h: Html.H<M>, title: string, lead: string, name: string) =>
+	Typography(h, { size: "xs", mono: true, truncate: true, className: "min-w-0" })
+		.attr("title", title)
+		.children(
+			Typography(h, { tone: "muted" }).children(lead),
+			Typography(h, { tone: "foreground", weight: "semibold" }).children(name),
+		)
+
+/**
+ * `click · ClickedSave → SaveOrder → SavedOrder`: what set the Command off, then what it sent
+ * back. One that was superseded, stopped or failed recedes and says so in a chip.
+ */
+const CommandName = <M>(h: Html.H<M>, name: string, command: Extract<EffectUiSpan, { kind: "command" }>) => {
+	const ending = commandEnding(command)
+	// A mount's message is already `init`, so only other sources lead.
+	const trigger =
+		command.source === null || command.source === "Mount"
+			? null
+			: sourceMark(command.source, command.sourceName).text
+	const title = Arr.join(
+		Arr.filter(
+			[trigger, command.message, name, ending === null ? command.result : null],
+			(part): part is string => part !== null,
+		),
+		" → ",
+	)
+	return HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(
+		Typography(h, { size: "xs", mono: true, truncate: true, className: "min-w-0" })
+			.attr("title", ending === null ? title : `${title} (${ending.label})`)
+			.children(
+				trigger === null ? null : Typography(h, { tone: "subtle" }).children(`${trigger} · `),
+				command.message === null
+					? null
+					: Typography(h, { tone: "muted" }).children(`${command.message} → `),
+				ending === null
+					? Typography(h, { tone: "foreground", weight: "semibold" }).children(name)
+					: Typography(h, { tone: "muted" }).children(name),
+				ending !== null || command.result === null
+					? null
+					: Typography(h, { tone: "muted" }).children(` → ${command.result}`),
+			),
+		ending === null
+			? null
+			: Badge(h, {
+					variant: ending.tone === "error" ? "crit" : "meta",
+					size: "xs",
+					className: "shrink-0",
+				})
+					.attr("title", ending.label)
+					.children(ending.short),
+	)
+}
+
+/** Effect UI spans by what they are: the message that issued a Command, a navigation's route. */
+const EffectUiName = <M>(h: Html.H<M>, span: SpanNodeData) => {
+	const ui = effectUiSpan(span.spanName, span.spanAttributes)
+	if (ui === null) return null
+	switch (ui.kind) {
+		case "command":
+			return CommandName(h, span.spanName, ui)
+		case "navigation":
+			return LedName(h, `${span.spanName} (${ui.path})`, `${ui.navigation} `, ui.route)
+		case "phase":
+			return LedName(
+				h,
+				span.spanName,
+				`slow ${phaseLabel(ui.phase)} `,
+				ui.component ?? (ui.message === null ? "" : ui.message),
+			)
+		case "query":
+			return null
+	}
+}
+
 const NameLabel = <M>(h: Html.H<M>, span: SpanNodeData, httpInfo: HttpInfo | null) => {
+	const uiName = EffectUiName(h, span)
+	if (uiName !== null) return uiName
 	if (httpInfo === null) {
 		const call = CALL_NAME.exec(span.spanName)
 		if (call === null)
@@ -370,11 +465,8 @@ const RightSection = <M>(h: Html.H<M>, span: SpanNodeData, ctx: RowContext, http
 				: getServiceColor(span.serviceName)
 	const platform = rowPlatform({ ...span.spanAttributes })
 	const outcome = Option.fromNullishOr(platform?.outcome).pipe(Option.filter((o) => o.bad))
+	// The outcome leads, so the bar, duration and status stay in their columns on every row.
 	return HStack(h, { gap: "2", align: "center", className: "relative shrink-0 ml-2" }).children(
-		PixelBar(h, leftPercent, Math.max(widthPercent, 1), barColor),
-		h.span
-			.class("w-16 text-right font-mono text-xs text-muted-foreground")
-			.children(formatDuration(span.durationMs)),
 		Option.match(outcome, {
 			onNone: () => null,
 			onSome: (bad) =>
@@ -386,6 +478,14 @@ const RightSection = <M>(h: Html.H<M>, span: SpanNodeData, ctx: RowContext, http
 					.attr("title", `${platform?.label ?? ""} outcome`)
 					.children(bad.value),
 		}),
+		PixelBar(h, leftPercent, Math.max(widthPercent, 1), barColor),
+		Typography(h, {
+			size: "xs",
+			tone: "muted",
+			numeric: true,
+			align: "right",
+			className: "w-16",
+		}).children(formatDuration(span.durationMs)),
 		StatusCell(h, span, httpInfo),
 	)
 }
@@ -428,8 +528,7 @@ export const WaterfallRow = <M>(
 				grow: true,
 				className: "@container relative overflow-hidden",
 			}).children(
-				...TreeGuides(h, row, ctx.isExpanded),
-				Toggle(h, span, ctx.isExpanded, events),
+				...Tree(h, row, ctx.isExpanded, events),
 				...TechIcon(h, span),
 				NameLabel(h, span, httpInfo),
 				...ServiceEntry(h, row),

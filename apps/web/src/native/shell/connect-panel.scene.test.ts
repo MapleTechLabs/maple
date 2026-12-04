@@ -4,8 +4,8 @@
 // sends, the live pill, the member and no-keys cases, the 15 s poll and the MCP card. The Foldkit test's
 // cross-opening cases (late keys, a mint or overview answer from an earlier opening, another org's answer)
 // are structural here: the body is mounted per opening and keyed by org, so those answers have no instance.
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { labHandoff } from "../../lab/onboarding-agent-fixture"

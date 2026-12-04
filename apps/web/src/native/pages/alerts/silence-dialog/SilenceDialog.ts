@@ -6,7 +6,7 @@
  * `Created` and `Failed`.
  */
 import type { V2AlertSilenceMatchers } from "@maple/domain/http/v2"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox, inputId, type SelectionCause } from "@maple/views/kit/Combobox"
 import { ComboboxChipsView } from "@maple/views/kit/ComboboxView"

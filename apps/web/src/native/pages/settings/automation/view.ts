@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Automation tab's view: the escalation policy form, the simulator, recent deliveries and grouping rules. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type {
 	AlertDestinationDocument,
 	EscalationPolicyEvaluationDocument,

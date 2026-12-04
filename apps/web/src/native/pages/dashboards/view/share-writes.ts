@@ -3,7 +3,7 @@
 /** The view's share link writes, and the page origin the links are built on. */
 import { DashboardId, DashboardVersionId } from "@maple/domain/http"
 import { errorMessageOf } from "../../../model/dashboards/kit/store"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Clock, DateTime, Effect, Schema } from "effect"
 import { ShareWrite } from "./lib/share"

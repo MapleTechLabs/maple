@@ -5,7 +5,7 @@
  * first projects. The integration status is `SupabaseStatus` (`./integrations`), shared with the hub.
  */
 import { SupabaseLogIssuesResponse } from "@maple/domain/http"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getSupabaseProjects } from "@maple/web-data/warehouse/supabase-infra"
 import { getSupabaseLogIssues } from "@maple/web-data/warehouse/supabase-insights"

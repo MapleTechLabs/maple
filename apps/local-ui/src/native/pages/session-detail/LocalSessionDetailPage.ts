@@ -4,8 +4,8 @@
  * `/sessions/<id>` in Maple Local: one browser session's hero, stats, client, correlated traces
  * and event transcript. Its Model, messages and reads are in `def.ts`.
  */
-import { Command, Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { WaitCopyStatus, WriteClipboard } from "@maple/views/kit/CopyButton"

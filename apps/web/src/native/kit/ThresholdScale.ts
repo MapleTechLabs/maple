@@ -4,7 +4,7 @@
  * `ThresholdScale` (Effect UI), as `page/kit/threshold-scale`: a good / needs-work / poor track split
  * at two thresholds, with a marker at the reading (a Web Vital's p75 against web.dev's thresholds).
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { SegmentedBar } from "@maple/views/kit/Meter"

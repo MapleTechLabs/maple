@@ -7,8 +7,8 @@ import {
 	TABLE_PRESET_SAMPLE_ROWS,
 } from "@maple/web-data/dashboards/widget-preset-samples"
 import type { WidgetPresetDefinition } from "@maple/web-data/dashboards/widget-presets"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { type ChartRuntime, isChartRuntimeReady } from "@maple/views/charts/chart-runtime"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The containers list's filter rail and its applied filter chips (Effect UI). */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ActiveFilterChips } from "@maple/views/kit/filters/ActiveFilterChips"
 import { FilterSection } from "@maple/views/kit/filters/FilterSection"

@@ -6,7 +6,7 @@
 import { internalTokenFor, selfFetcher } from "@maple/backend/platform/self-binding"
 import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Option, Schema, Stream, String as Str } from "effect"
+import { Effect, Option, Predicate, Schema, Stream, String as Str } from "effect"
 import { HttpClient, type HttpClientError, HttpClientRequest } from "effect/http"
 import { isLaneOf, type TickLane } from "./schedule.ts"
 
@@ -34,13 +34,21 @@ export class TickDispatchError extends Schema.TaggedError<TickDispatchError>()(
 /** Enough of a failed answer's body to name the failure, not enough to flood a log line. */
 const MAX_FAILURE_BODY_CHARS = 300
 
-/** The rejected fetch's own words: the client error's message is only its fixed transport text. */
-const thrownMessage = (error: HttpClientError.HttpClientError): string =>
-	error.cause instanceof Error
-		? error.cause.message
-		: typeof error.cause === "string"
-			? error.cause
-			: error.message
+/**
+ * The rejected fetch's own words: the client error's message is only its fixed transport text, and
+ * the binding's failure arrives wrapped as a server error inside it, so read the innermost cause.
+ */
+const thrownMessage = (error: HttpClientError.HttpClientError): string => {
+	const messageOf = (value: unknown, depth: number): string | undefined =>
+		depth < 8 && Predicate.hasProperty(value, "cause") && value.cause !== undefined
+			? messageOf(value.cause, depth + 1)
+			: value instanceof Error
+				? value.message
+				: typeof value === "string"
+					? value
+					: undefined
+	return messageOf(error, 0) ?? error.message
+}
 
 /** The tick did not run in the placed handler, so the caller runs it inline. */
 export class TickDispatchUnavailable extends Schema.TaggedError<TickDispatchUnavailable>()(

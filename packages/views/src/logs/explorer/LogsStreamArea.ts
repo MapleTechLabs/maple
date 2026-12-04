@@ -6,8 +6,8 @@
  * end) or the patterns list, with their loading and error states and the footer. When nothing
  * matched, or the host asks (`showsEmpty`), it draws the toolbar over the host's `empty` slot.
  */
-import { Command, Component, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"

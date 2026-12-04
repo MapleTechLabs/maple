@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Compliance page's messages, its export and its Try again. */
 import { ComplianceFrameworkId } from "@maple/domain/compliance"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema, String as Str } from "effect"
 import { saveFile } from "../../../model/kit/save-file"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"

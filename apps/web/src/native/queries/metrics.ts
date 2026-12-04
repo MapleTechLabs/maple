@@ -4,7 +4,7 @@
  * The metrics explorer's reads: the resolved window, the catalog and table list, the type counts and
  * the grid's sparklines. Each warehouse read goes through the app's query cache, so a hovered link warms it.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getMetricSparklines, getMetricsSummary, listMetrics } from "@maple/web-data/warehouse/metrics"

@@ -3,7 +3,7 @@
 import "./dotmatrix-loader.css"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 
 // A 3×3 matrix of 4 px square dots breathing out from its centre. Each dot carries the animation

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The builder's preview beside the form, its publish bar, and the coding agent setup. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import {
 	StatusPageComponentId,
 	StatusPageComponentStatus,

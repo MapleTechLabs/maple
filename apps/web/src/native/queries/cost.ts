@@ -4,7 +4,7 @@
 import { AlertRuleId, CostBudget, CostBudgetListResponse, CostSourceSummary } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import { getCostBreakdown, getCostTotals } from "@maple/web-data/warehouse/cost"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { perDimension } from "../pages/cost/shared/derive"

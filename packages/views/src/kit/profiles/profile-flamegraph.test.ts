@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference, baselineHtml } from "../../parity/baseline"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Layer, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { componentHtml, firstDifference } from "../../parity/render"

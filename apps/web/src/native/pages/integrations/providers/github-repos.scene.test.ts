@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // GitHub's card: audit categories, refresh, tracked branch changes and the backfill poll, repository
 // deletes, the 3 s status poll and the 10 s window after a branch change.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { VcsRepositoryId } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema, String as Str } from "effect"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The usage band's two panels, as `view-gcp-workloads`: workloads by health, resources by type. */
 import { EMPTY_LINE } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { GCP_INFRA_SERVICES } from "@maple/domain/gcp-infra"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

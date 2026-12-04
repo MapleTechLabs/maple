@@ -4,7 +4,7 @@
  * The coding-agent prompt's hand-off (Effect UI), as `page/kit/agent-handoff`: Copy mints a single-use
  * code into the prompt (a new run), and the run's stages are read back on a poll while it is open.
  */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { V2OnboardingAgentHandoff, V2OnboardingAgentRun } from "@maple/domain/http/v2"
 import { OnboardingHandoffArm } from "@maple/domain/onboarding-agent-run"
 import { openPendingClipboardWrite, writeClipboard } from "@maple/ui/lib/clipboard"

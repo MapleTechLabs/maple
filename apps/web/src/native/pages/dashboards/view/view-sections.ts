@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The board's groups: a header with its tabs and options, then the active tab's grid. */
 import type { DashboardDocument } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { EmptyMessage } from "@maple/views/kit/Empty"

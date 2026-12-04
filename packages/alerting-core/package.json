@@ -8,6 +8,8 @@
 		"./hysteresis": "./src/hysteresis.ts",
 		"./tiers": "./src/tiers.ts",
 		"./oncall": "./src/oncall.ts",
+		"./flows": "./src/flows.ts",
+		"./flow-backtest": "./src/flow-backtest.ts",
 		"./oncall-ics": "./src/oncall-ics.ts"
 	},
 	"scripts": {

@@ -3,9 +3,9 @@
 // Cloudflare's card hearing the page's connect flow (start, closed popup, connect, disconnect), its
 // settling re-reads, and grants. Ports the Cloudflare hooks of `provider-modules.test.ts` and
 // `cloudflare.scene.test.ts`'s ingest poll.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { MEMBER } from "../detail/piece-states"

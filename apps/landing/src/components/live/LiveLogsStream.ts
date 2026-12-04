@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { LogsStream, type LogsStreamProps } from "@maple/views/kit/logs/LogsStream"
 import { logTimeFormat, toLogRowView, type LogRowLinks } from "@maple/views/ui/logs/log-row-view"
 import { COMPACT_ROW_HEIGHT } from "@maple/views/ui/logs/log-row.helpers"

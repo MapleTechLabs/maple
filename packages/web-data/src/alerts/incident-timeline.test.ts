@@ -239,6 +239,29 @@ describe("buildIncidentTimeline", () => {
 		expect(entries.at(-1)).toMatchObject({ title: "Resolved", detail: "After 38m" })
 	})
 
+	it("puts Maple's reason for a resolve on the one Resolved row, with no second entry", () => {
+		const entries = build(
+			makeIncident({
+				status: "resolved",
+				resolvedAt: "2026-10-15T14:52:00.000Z",
+				lastDeliveredEventType: "resolve",
+			}),
+			[],
+			[
+				makeActivity({
+					type: "resolved",
+					actor: null,
+					source: null,
+					detail: "Handed to alert flow Checkout, confirmed",
+					created_at: "2026-10-15T14:52:00.000Z",
+				}),
+			],
+		)
+		expect(Arr.filter(entries, (entry) => entry.title === "Resolved")).toEqual([
+			expect.objectContaining({ detail: "Handed to alert flow Checkout, confirmed · after 38m" }),
+		])
+	})
+
 	it("places acknowledgements in order and pauses the reminder note while acknowledged", () => {
 		const entries = build(
 			makeIncident({

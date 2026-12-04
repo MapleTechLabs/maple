@@ -3,7 +3,7 @@
 /** The audit log's filters (Effect UI): platform, category, outcome and actor, and the detection they make. */
 import { AuditTrailCategory } from "@maple/domain/audit-trail"
 import type { AuditTrailSourcesResponse } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Icon } from "@maple/views/kit/Icon"

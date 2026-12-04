@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Shared steps for the builder's story and scene tests: entering the page, reading what it issued. */
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Story } from "@effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Story } from "effect/ui/testing"
 import type { V2UptimeMonitor } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import { statusPageOrgKey } from "@maple/domain/status-page"

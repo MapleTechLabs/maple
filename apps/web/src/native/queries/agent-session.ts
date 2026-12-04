@@ -5,7 +5,7 @@
  * the background pages past it, the totals of a
  * session larger than a page, the eval scores on its traces and the clock its header reads.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { MarkdownDocument } from "@/native/model/kit/markdown-document"
 import {
 	AiEvaluationScore,

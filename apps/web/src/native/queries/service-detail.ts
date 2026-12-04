@@ -6,7 +6,7 @@
  * Reload invalidates `ServiceDetailTag`; the open issues and the throughput refinement re-read only
  * when their key moves, as the Foldkit page read them.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { V2ErrorIssueListQuery, V2UptimeMonitor } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

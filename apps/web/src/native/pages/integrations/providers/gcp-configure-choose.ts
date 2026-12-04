@@ -11,8 +11,8 @@ import {
 	TITLE_MARK,
 	WARN_MARK,
 } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
 import { AnswerTrail } from "@maple/views/kit/AnswerTrail"

@@ -5,7 +5,7 @@
  * presence, a refresh in place) and what the root tells the open page (the stale-data notice's Try
  * again). Pages run the Commands below; the root (`root/LocalRoot.ts`) reads `RootRequests`.
  */
-import { Command, Subscription } from "@effect/ui"
+import { Command, Subscription } from "effect/ui"
 import { Context, Effect, Layer, PubSub, Queue, Schema, Stream } from "effect"
 
 /** A page's request, as the root folds it. */

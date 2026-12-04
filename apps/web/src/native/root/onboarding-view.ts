@@ -6,8 +6,8 @@
  * and its app requests (toasts, navigation, a customer refresh) reach the root through the same
  * channels a page's do, under the screen's key.
  */
-import { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
 import { Option, String as Str } from "effect"
 import { hasLapsedPlan, hasSelectedPlan } from "../model/kit/billing/plan-gating"

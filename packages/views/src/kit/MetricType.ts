@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { metricTypeBadgeConfig } from "../ui/metric-type.helpers"
 import { Badge } from "./Display"
 

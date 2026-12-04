@@ -3,7 +3,7 @@
 /** The status pages list's messages, and the Commands that answer with them. */
 import { StatusPageId } from "@maple/domain"
 import { statusPageOrgKey } from "@maple/domain/status-page"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The support channel dialog, held to what the Foldkit shell draws (`shell/support-channel-view`) for
 // each state of its read and invite: `__parity__/support-channel-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import type { V2SupportChannel } from "@maple/domain/http/v2"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Dialog } from "@maple/views/kit/Dialog"

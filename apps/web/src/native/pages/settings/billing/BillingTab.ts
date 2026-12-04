@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Billing tab: this cycle's spend, usage and caps, the plan, invoices, details and who pays. */
-import { Component, Subscription } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"

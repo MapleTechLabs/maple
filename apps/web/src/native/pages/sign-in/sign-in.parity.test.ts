@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML is held to the baseline the Foldkit sign-in view draws (`__parity__/<state>.html`):
 // the Foldkit view writes or matches it, and the Effect UI form must match the same file.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Redacted } from "effect"
 import { describe, expect, it } from "vitest"

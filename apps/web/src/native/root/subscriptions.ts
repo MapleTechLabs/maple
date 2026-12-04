@@ -5,7 +5,7 @@
  * and in-app links), the session, the shell's streams, the page guard's unload
  * prompt, and every hosted page's reports.
  */
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import { eventsFilterMap, eventsFilterMapPreventDefault } from "@maple/views/lib/dom-events"
 import { Array as Arr, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { pollTicks } from "../../data/poll"

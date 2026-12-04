@@ -4,7 +4,7 @@
  * `/product-analytics`' reads: the rail's options, the event names, a funnel (and its previous window
  * and breakdown), the property keys, the pages and the paths, plus the resolved window.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { ProductEventsFunnelWidgetParams, ProductEventsPathsWidgetParams } from "@maple/query-model"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import {

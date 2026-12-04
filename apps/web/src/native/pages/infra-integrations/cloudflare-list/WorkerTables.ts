@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cloudflare Worker and queue tables (Effect UI), as the Foldkit `view-tables`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { errorRateClass } from "@maple/ui/lib/error-rate"
 import { EMPTY_VALUE, formatBytes, formatErrorRate, formatLatency, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

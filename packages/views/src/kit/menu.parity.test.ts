@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference, baselineHtml } from "../parity/baseline"
-import { type Html as EffectHtml, Html } from "@effect/ui/html"
-import type { View } from "@effect/ui"
+import { type Html as EffectHtml, Html } from "effect/ui/html"
+import type { View } from "effect/ui"
 import { Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { componentHtml, firstDifference } from "../parity/render"

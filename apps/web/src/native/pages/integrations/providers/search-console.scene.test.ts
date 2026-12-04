@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Search Console's card: its connect, Google's property list, the picker and its save, and who may use them.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { SearchConsoleIntegrationStatus } from "@maple/domain/http"
 import { Array as Arr, String as Str, Effect, Option, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
@@ -216,7 +216,9 @@ describe("Search Console card", () => {
 					s.keepPending("sites")
 					// The kept properties import now, so they drop the old grant's error before the cron tick.
 					expect(
-						Arr.filter(s.subscriptions, (key) => Str.startsWith("search-console-connected:")(key)),
+						Arr.filter(s.subscriptions, (key) =>
+							Str.startsWith("search-console-connected:")(key),
+						),
 					).toEqual(["search-console-connected:1"])
 					s.send(Msg.Connected({ version: 1 })).expectExact(PrimeSearchConsole)
 					s.resolve(PrimeSearchConsole, undefined)

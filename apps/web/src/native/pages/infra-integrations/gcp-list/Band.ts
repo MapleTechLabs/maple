@@ -11,7 +11,7 @@ import {
 } from "../../../model/infra-integrations/gcp/list-model"
 import { TONE_FILL, type Tone } from "@maple/ui/lib/tone"
 import { Array as Arr } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { FLEET_BAND_BOXED, FleetBand, FleetBandLoading } from "../../../kit/InfraListParts"
 

@@ -130,7 +130,7 @@ export const planGateOf = (model: RootModel): Option.Option<Gate> =>
 export const isWrongRegion = (model: RootModel): boolean =>
 	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
 
-const flagOf = (model: RootModel, flag: "profiling" | "securityPosture" | "llmEvals") =>
+const flagOf = (model: RootModel, flag: "profiling" | "securityPosture" | "llmEvals" | "alertFlows") =>
 	!isClerkAuthEnabled ||
 	isLabMode() ||
 	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
@@ -153,6 +153,7 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		hasProfiling: false,
 		hasLlmEvals: false,
 		hasSecurityPosture: false,
+		hasAlertFlows: false,
 		aiCardGate: null,
 		requiresSession: isClerkAuthEnabled,
 	})
@@ -178,6 +179,7 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 			hasProfiling: flagOf(model, "profiling"),
 			hasLlmEvals: flagOf(model, "llmEvals"),
 			hasSecurityPosture: flagOf(model, "securityPosture"),
+			hasAlertFlows: flagOf(model, "alertFlows"),
 			aiCardGate:
 				isClerkAuthEnabled && !isLabMode()
 					? (getAiCardGate(customerOf(model.customer)) ?? null)

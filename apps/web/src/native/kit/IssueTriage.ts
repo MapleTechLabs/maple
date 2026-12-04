@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { IssueSeverity, WorkflowState } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML is held to the baseline the Foldkit MCP consent view draws inside the onboarding
 // container (`__parity__/<state>.html`), with each kind of workspace card.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"

@@ -3,8 +3,8 @@
 /** `/status-pages`: every status page of the org, one card each; the builder's on-ramp when there is none. */
 import { StatusPageId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { emptyFrameClass } from "@maple/views/ui/empty.helpers"
 import { Button, LinkButton } from "@maple/views/kit/Button"

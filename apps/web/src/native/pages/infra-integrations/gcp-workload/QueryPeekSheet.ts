@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One Query Insights statement, its callers and its slowest traced calls (Effect UI), as the Foldkit `gcp/workload/view-sql-peek`. */
-import { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { LATENCY_BAR_TONE, latencyLevel, latencyToneClass } from "@maple/ui/lib/latency-tone"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

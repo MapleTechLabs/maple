@@ -3,7 +3,7 @@
 /** The schedule form's component: props, Model, reads, and the form and rights read from them. */
 import type { OnCallScheduleId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

@@ -4,8 +4,8 @@
  * The connect flow's sticky footer (Effect UI), as `page/sources/new/view-footer`: Back on the left,
  * the step's hint and its actions on the right. The page and the drawer's sheet panel pad it into place.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { ActionBar } from "@maple/views/kit/ActionBar"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"

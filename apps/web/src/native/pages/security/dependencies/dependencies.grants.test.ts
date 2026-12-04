@@ -3,7 +3,7 @@
 // Triage writes need `security:manage`: the session's grants decide whether the sheet offers the
 // reason and unlocks Dismiss and Accept risk. Reading the findings needs nothing more.
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { describe, it } from "vitest"
 import { FINDING_IDS } from "../../../../lab/security-dependencies-fixture"
 import { button, expectScene, text } from "./story-helpers"

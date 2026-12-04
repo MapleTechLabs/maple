@@ -5,8 +5,8 @@
  * state). The whole action, the diagnosis behind it and its evidence.
  */
 import type { V2Investigation } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import type { ActionNodeData } from "@maple/web-data/investigations/provenance-graph"
 import { LinkButton } from "@maple/views/kit/Button"

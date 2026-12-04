@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Worker page's parts (Effect UI), as the Foldkit `cloudflare/worker/view`: header, strips, outcomes, rail. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import {
 	EMPTY_VALUE,
 	formatErrorRate,

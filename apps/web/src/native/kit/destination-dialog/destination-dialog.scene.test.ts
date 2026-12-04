@@ -3,9 +3,9 @@
 // The destination dialog's behaviour, as the Foldkit dialog's scene tests held it.
 import { AlertDestinationId } from "@maple/domain/http"
 import type { V2TelegramChat } from "@maple/domain/http/v2"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
 import { Select, SelectEvents } from "@maple/views/kit/Select"
 import { defaultDestinationForm } from "@maple/web-data/alerts/form-utils"

@@ -4,7 +4,7 @@
 import { allowedTransitionsForAll, type ErrorIssueDocument } from "@maple/domain/http"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Checkbox } from "@maple/views/kit/Checkbox"
 import { ContextMenu } from "@maple/views/kit/ContextMenu"
 import { type ContextMenuEntry, ContextMenuView } from "@maple/views/kit/ContextMenuView"

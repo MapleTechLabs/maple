@@ -5,8 +5,8 @@
  * a team token, the drains it creates and the configure dialog (connect, Configure, a new token).
  * While a fresh connection settles the status is re-read every 15 s.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { VercelConnectRequest, VercelDiscoverRequest, VercelSettingsRequest } from "@maple/domain/http"
 import * as Field from "@maple/views/kit/Field"
 import { focusRadio } from "@maple/views/kit/RadioGroup"

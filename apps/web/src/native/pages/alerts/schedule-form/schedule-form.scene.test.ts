@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { OnCallScheduleId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { Array as Arr, Effect, Option, Predicate, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import {

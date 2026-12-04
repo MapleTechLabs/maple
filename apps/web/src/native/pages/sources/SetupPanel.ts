@@ -5,8 +5,8 @@
  * collector platform's install, and the platform's snippets behind tabs. The token shows only right
  * after a create or roll; the snippet tab and the install's picks are the panel's own.
  */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { SourcePlatform } from "@maple/primitives"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"

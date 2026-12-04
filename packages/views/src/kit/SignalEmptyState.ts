@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { PresenceState, TelemetrySignalKind } from "../data/signal-presence"
 import { SIGNAL_COPY } from "../ui/signal-empty-state.helpers"
 import { Button } from "./Button"

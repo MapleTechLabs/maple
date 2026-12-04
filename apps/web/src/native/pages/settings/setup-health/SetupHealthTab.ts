@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Setup health tab: the instrumentation and setup audit, its findings most severe first, and what passes. */
-import { Query, UiSchema, type View } from "@effect/ui"
-import { Command } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Query, UiSchema, type View } from "effect/ui"
+import { Command } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { V2SetupAudit, type V2SetupAuditCheck } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import { TONE_FILL, TONE_TEXT } from "@maple/ui/lib/tone"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/incidents/$incidentId`: one alert incident, its signal, timeline and the actions on it. */
 import { V2AlertIncident } from "@maple/domain/http/v2"
-import { Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
 import { Clock, Duration, Effect, Option, Schema, Stream } from "effect"

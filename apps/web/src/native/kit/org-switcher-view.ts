@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Clerk org switcher's menu entries and create dialog, drawn as `shell/clerk-org-switcher-view`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { MAPLE_REGION_LABELS, MapleRegion } from "@maple/domain/organization-regions"
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { cn } from "@maple/ui/lib/utils"

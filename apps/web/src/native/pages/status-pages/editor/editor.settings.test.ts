@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Settings > Basic settings, Appearance and Advanced: the form, its save bar, the theme, branding
 // images and the page previews, as the Foldkit editor's scene tests drove them.
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { DEFAULT_STATUS_PAGE_THEME } from "@maple/domain/status-page"
 import { TrackColorPicker } from "@maple/views/kit/ColorPicker"
 import { Array as Arr, Effect, Option } from "effect"

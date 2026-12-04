@@ -6,8 +6,8 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
-import { TraceSource } from "@maple/views/traces/trace-source"
-import { Array as Arr, Effect, Layer, Result, Schema, String as Str } from "effect"
+import { type SpanDetail, type SpanDetailRequest, TraceSource } from "@maple/views/traces/trace-source"
+import { Array as Arr, Effect, Layer, type Option, Result, Schema, String as Str } from "effect"
 import type { SavedView } from "../../model/kit/saved-views/model"
 import type { TraceSearch, TracesSearch } from "../../../route/search"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
@@ -119,6 +119,8 @@ export type TraceFixture = Readonly<{
 	logsCount?: Answer<number> | undefined
 	productEvents?: Answer<ReadonlyArray<ProductEvent>> | undefined
 	replay?: Answer<string | null> | undefined
+	/** Answers the span panel's detail read; left out, the panel stays on its first paint. */
+	spanDetail?: ((request: SpanDetailRequest) => Option.Option<SpanDetail>) | undefined
 }>
 
 /** A trace source that never answers: the span panel stays on its first paint. */
@@ -127,6 +129,14 @@ const quietTraceSource = Layer.succeed(TraceSource, {
 	spanLogs: () => Effect.never,
 	spanProfile: () => Effect.never,
 })
+
+/** A trace source whose detail read answers from the fixture; logs and profiles stay pending. */
+const answeringTraceSource = (spanDetail: NonNullable<TraceFixture["spanDetail"]>) =>
+	Layer.succeed(TraceSource, {
+		spanDetail: (request) => Effect.succeed(spanDetail(request)),
+		spanLogs: () => Effect.never,
+		spanProfile: () => Effect.never,
+	})
 
 /** One trace's reads, answered from `fixture` (the hierarchy loaded by default, the rest pending). */
 export const traceFixtureData = (fixture: TraceFixture = {}) =>
@@ -140,7 +150,13 @@ export const traceFixtureData = (fixture: TraceFixture = {}) =>
 		RefreshTraces.toLayer(() => Effect.void),
 		ResolveCorrelationWindow.toLayer(() => Effect.never),
 		ReadCorrelationSeries.toLayer(() => Effect.never),
-		SpanQueriesLayer.pipe(Layer.provide(quietTraceSource)),
+		SpanQueriesLayer.pipe(
+			Layer.provide(
+				fixture.spanDetail === undefined
+					? quietTraceSource
+					: answeringTraceSource(fixture.spanDetail),
+			),
+		),
 	)
 
 /** The app requests, dropped: no root answers them in a test. */

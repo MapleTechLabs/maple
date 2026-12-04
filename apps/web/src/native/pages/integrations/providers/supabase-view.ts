@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Supabase's card view, as `view-supabase`: connect, then the organization's projects and switches. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { INTEGRATION_FEATURES, type IntegrationFeatureId } from "@maple/domain/integration-features"
 import { countLabel } from "@maple/ui/lib/format"

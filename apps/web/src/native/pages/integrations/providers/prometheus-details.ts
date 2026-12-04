@@ -4,8 +4,8 @@
  * The selected target's panel, as `page/integrations/view-prometheus-details`: header and actions,
  * the error diagnosis, scheduled scrape, target facts and check history.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
 import { EMPTY_VALUE, formatDuration, formatNumber } from "@maple/ui/lib/format"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

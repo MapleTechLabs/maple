@@ -278,21 +278,55 @@ describe("routes", () => {
 
 	test("every org opens /product-analytics, with no rollout flag on", () => {
 		for (const path of ["/product-analytics", "/product-analytics?tab=funnels&timePreset=7d"]) {
-			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
-				Option.none(),
-			)
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+				}),
+			).toEqual(Option.none())
 		}
 	})
 
 	test("an org outside the llmEvals rollout is sent home from the Evals pages", () => {
 		for (const path of ["/agent-sessions/evals", "/agent-sessions/evals/faithfulness?failing=true"]) {
-			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+				}),
+			).toEqual(Option.some({ url: "/", isReplace: true }))
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: true,
+					securityPosture: false,
+					alertFlows: false,
+				}),
+			).toEqual(Option.none())
+		}
+	})
+
+	test("an org outside the alertFlows rollout is sent home from every Flows page", () => {
+		const flags = { llmEvals: true, securityPosture: true }
+		for (const path of [
+			"/alerts/flows",
+			"/alerts/flows/new?template=correlated-outage",
+			"/alerts/flows/aflow_5hJ2kVtQm8nXcR3yLpWz9A",
+			"/alerts/flows/runs/afrun_Bq7cN1vXk2mJ8sRtYw4LpE",
+		]) {
+			expect(flaggedRouteRedirect(parse(path), { ...flags, alertFlows: false })).toEqual(
 				Option.some({ url: "/", isReplace: true }),
 			)
-			expect(flaggedRouteRedirect(parse(path), { llmEvals: true, securityPosture: false })).toEqual(
-				Option.none(),
-			)
+			expect(flaggedRouteRedirect(parse(path), { ...flags, alertFlows: true })).toEqual(Option.none())
 		}
+	})
+
+	test("the Flows pages each parse to their own route, not an Alerts section", () => {
+		expect(parse("/alerts/flows")._tag).toBe("AlertFlows")
+		expect(parse("/alerts/flows/new")._tag).toBe("AlertFlowNew")
+		expect(parse("/alerts/flows/runs/afrun_1")).toMatchObject({ _tag: "AlertFlowRun", runId: "afrun_1" })
+		expect(parse("/alerts/flows/aflow_1")).toMatchObject({ _tag: "AlertFlow", flowId: "aflow_1" })
 	})
 
 	test("the Evals list and an evaluator have their own paths under /agent-sessions", () => {
@@ -315,7 +349,7 @@ describe("routes", () => {
 	})
 
 	test("every org opens the cost pages, with no rollout flag on", () => {
-		const off = { llmEvals: false, securityPosture: false }
+		const off = { llmEvals: false, securityPosture: false, alertFlows: false }
 		for (const path of ["/cost", "/cost?groupBy=region", "/cost/budgets", "/cost/budgets/new"]) {
 			expect(flaggedRouteRedirect(parse(path), off)).toEqual(Option.none())
 		}
@@ -323,20 +357,32 @@ describe("routes", () => {
 
 	test("the Secrets and Infrastructure as code pages need securityPosture, else open the code audit", () => {
 		for (const path of ["/security/secrets", "/security/iac"]) {
-			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
-				Option.some({ url: "/security/code", isReplace: true }),
-			)
-			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: true })).toEqual(
-				Option.none(),
-			)
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+				}),
+			).toEqual(Option.some({ url: "/security/code", isReplace: true }))
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: true,
+					alertFlows: false,
+				}),
+			).toEqual(Option.none())
 		}
 	})
 
 	test("every org opens the Cloud findings and their detail, with no rollout flag on", () => {
 		for (const path of ["/security/cloud?severity=critical", "/security/cloud/finding?id=f-1"]) {
-			expect(flaggedRouteRedirect(parse(path), { llmEvals: false, securityPosture: false })).toEqual(
-				Option.none(),
-			)
+			expect(
+				flaggedRouteRedirect(parse(path), {
+					llmEvals: false,
+					securityPosture: false,
+					alertFlows: false,
+				}),
+			).toEqual(Option.none())
 		}
 	})
 
@@ -532,7 +578,7 @@ describe("routes", () => {
 	})
 
 	test("/security opens All findings with the securityPosture rollout, the code audit without it", () => {
-		const on = { llmEvals: false, securityPosture: true }
+		const on = { llmEvals: false, securityPosture: true, alertFlows: false }
 		const off = { ...on, securityPosture: false }
 		const urlOf = (path: string, flags: typeof on) =>
 			Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)
@@ -553,7 +599,7 @@ describe("routes", () => {
 	})
 
 	test("/security/compliance holds the framework and needs the securityPosture rollout", () => {
-		const on = { llmEvals: false, securityPosture: true }
+		const on = { llmEvals: false, securityPosture: true, alertFlows: false }
 		const off = { ...on, securityPosture: false }
 		const urlOf = (path: string, flags: typeof on) =>
 			Option.map(flaggedRouteRedirect(parse(path), flags), ({ url }) => url)

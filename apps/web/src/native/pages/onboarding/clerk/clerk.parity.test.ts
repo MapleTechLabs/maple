@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Clerk-mode `/sign-in` (each preview state), `/sign-up` and the session task cards, held to the
 // baselines the Foldkit onboarding container drew (`__parity__/<state>.html`).
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"

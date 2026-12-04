@@ -5,8 +5,8 @@
  * resumed from localStorage, then the app. The root draws it outside the shell and fills the
  * `account` slot.
  */
-import { Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { connectPollTicks } from "../../../model/onboarding/quick-start-connect"
@@ -74,6 +74,9 @@ import type { ScreenStep } from "./Shell"
 import { PlanStep } from "./PlanStep"
 import { QuickStartScreen } from "./QuickStartView"
 
+/** The flow's key: one instance per Set up that starts a flow. */
+const flowKeyOf = (drawer: ConnectDrawer) => `connect-flow-${drawer.instance}`
+
 const QuickStartDef = Html.component({
 	name: "QuickStartPage",
 	props: QuickStartProps,
@@ -88,6 +91,30 @@ const QuickStartDef = Html.component({
 				isConnecting(stepOf(model, props)) ? { orgId: props.orgId } : undefined,
 		},
 	},
+	// The flow lives until it is left or replaced, open sheet or not: a dismissed one still takes
+	// its create's answer and its OAuth popup's return.
+	children: ({ model: { drawer }, props: { connectContext: context } }) => ({
+		flow:
+			drawer !== null &&
+			!drawer.isExited &&
+			context !== null &&
+			Component.child(ConnectDrawerFlow, {
+				key: flowKeyOf(drawer),
+				props: {
+					search: flowSearchOf(drawer.platform),
+					host: "drawer",
+					context,
+					// The drawer's flow stacks its rail at the sheet's width on any screen.
+					media: DESKTOP_MEDIA,
+				},
+				onEmit: {
+					Exited: (): QuickStartMessage =>
+						QuickStartMessage.ExitedConnectFlow({ instance: drawer.instance }),
+					Created: () => QuickStartMessage.CreatedInConnectFlow({ instance: drawer.instance }),
+					Connected: () => QuickStartMessage.ConnectedInConnectFlow({ instance: drawer.instance }),
+				},
+			}),
+	}),
 })
 
 /** The step on screen, or `null` while the progress or the plan is not known. */
@@ -168,9 +195,6 @@ const madeSource = ($: Step, drawer: ConnectDrawer, hasCreated: boolean) =>
 		drawer: { ...drawer, hasCreated: drawer.hasCreated || hasCreated },
 		connect: { ...$.model.connect, connected: { ...$.model.connect.connected, [drawer.platform]: true } },
 	})
-
-/** The flow's key: one instance per Set up that starts a flow. */
-const flowKeyOf = (drawer: ConnectDrawer) => `connect-flow-${drawer.instance}`
 
 /** A push source made after its sheet was dismissed: Show token reopens it. */
 const resumableOf = (drawer: ConnectDrawer | null): ReadonlyArray<StackPlatform> =>
@@ -433,36 +457,7 @@ export const QuickStartPage = QuickStartDef.make({
 			drawer: ConnectDrawerFrame(h, {
 				isOpen: model.drawer?.isOpen === true,
 				onClose: QuickStartMessage.ClosedConnectDrawer(),
-				// The flow lives until it is left or replaced, open sheet or not: a dismissed one still
-				// takes its create's answer and its OAuth popup's return.
-				flow: () =>
-					h.keepAlive(
-						({ model: current, key }) =>
-							current.drawer !== null &&
-							!current.drawer.isExited &&
-							key === flowKeyOf(current.drawer),
-						(s) => {
-							const { drawer } = model
-							const context = props.connectContext
-							if (drawer === null || drawer.isExited || context === null) return null
-							const { instance } = drawer
-							return ConnectDrawerFlow(s, {
-								key: flowKeyOf(drawer),
-								props: {
-									search: flowSearchOf(drawer.platform),
-									host: "drawer",
-									context,
-									// The drawer's flow stacks its rail at the sheet's width on any screen.
-									media: DESKTOP_MEDIA,
-								},
-								onEmit: {
-									Exited: () => QuickStartMessage.ExitedConnectFlow({ instance }),
-									Created: () => QuickStartMessage.CreatedInConnectFlow({ instance }),
-									Connected: () => QuickStartMessage.ConnectedInConnectFlow({ instance }),
-								},
-							})
-						},
-					),
+				flow: () => h.children.flow(),
 			}),
 			planStep:
 				step === "plan"

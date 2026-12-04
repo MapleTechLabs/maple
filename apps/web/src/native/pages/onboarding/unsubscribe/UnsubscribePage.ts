@@ -5,8 +5,8 @@
  * unsubscribing waits for a click (mail scanners prefetch). The root draws it outside the shell,
  * keyed by token.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"

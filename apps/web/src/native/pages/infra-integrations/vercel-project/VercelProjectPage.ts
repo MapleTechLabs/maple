@@ -4,8 +4,8 @@
  * `/infra/vercel/$projectId`: one tab at a time (`tab`), each reading only what it shows, beside the
  * rail every tab shares. Another project is another instance.
  */
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus, VercelProjectStatus } from "@maple/domain/http"
 import { formatCost } from "@maple/agent-sessions"
 import * as BarChart from "@maple/views/charts/bar-chart"

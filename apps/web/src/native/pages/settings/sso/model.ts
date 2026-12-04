@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The SSO & SCIM tab's props, Model, messages, and what its view and update derive. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import {
 	type EnterpriseSsoDocument,
 	SsoConnectionRequest,

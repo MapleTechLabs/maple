@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The rules form's selects, switches and footer (Effect UI). */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Field, FieldDescription, FieldLabel } from "@maple/views/kit/Field"
 import { LockedControl } from "@maple/views/kit/LockedControl"

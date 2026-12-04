@@ -1,7 +1,13 @@
 import { assert, describe, expect, it } from "@effect/vitest"
 import { DateTime, Effect } from "effect"
 import { compile, compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
-import { alertCheckGroupTotalsQuery, alertChecksSummaryQuery, listRuleChecksQuery } from "./alert-checks"
+import {
+	alertCheckGroupTotalsQuery,
+	alertChecksSummaryQuery,
+	flowBacktestChecksQuery,
+	flowBacktestChecksRowSchema,
+	listRuleChecksQuery,
+} from "./alert-checks"
 import { OrgId } from "@maple/domain"
 
 const utc = (iso: string) => DateTime.makeUnsafe(iso)
@@ -179,6 +185,45 @@ describe("alert check rows decode timestamps to DateTime.Utc", () => {
 			])
 			assert.isDefined(row)
 			expect(DateTime.toEpochMillis(row.bucket)).toBe(Date.UTC(2024, 0, 1, 10))
+		}),
+	)
+})
+
+describe("flowBacktestChecksQuery", () => {
+	const params = {
+		orgId: OrgId.make("org_1"),
+		since: utc("2024-01-01T00:00:00Z"),
+		until: utc("2024-01-08T00:00:00Z"),
+	}
+
+	it("reads only the org's checks of the flow's rules in the window, oldest first", () => {
+		const { sql } = compileUnsafe(flowBacktestChecksQuery({ ruleIds: ["r1", "r2"], limit: 10 }), params)
+		expect(sql).toContain("OrgId = 'org_1'")
+		expect(sql).toContain("RuleId IN ('r1', 'r2')")
+		expect(sql).toContain("Timestamp >= '2024-01-01 00:00:00'")
+		expect(sql).toContain("Timestamp <= '2024-01-08 00:00:00'")
+		expect(sql).toContain("ORDER BY timestamp ASC, ruleId ASC, groupKey ASC")
+		expect(sql).toContain("LIMIT 10")
+	})
+
+	it.effect("decodes quoted values and warehouse timestamps", () =>
+		Effect.gen(function* () {
+			const compiled = yield* compile(flowBacktestChecksQuery({ ruleIds: ["r1"] }), params, {
+				rowSchema: flowBacktestChecksRowSchema,
+			})
+			const [row] = yield* compiled.decodeRows([
+				{
+					ruleId: "r1",
+					groupKey: "checkout",
+					timestamp: "2024-01-01 10:00:00.250",
+					status: "breached",
+					level: "critical",
+					observedValue: "0.25",
+				},
+			])
+			assert.isDefined(row)
+			expect(DateTime.toEpochMillis(row.timestamp)).toBe(Date.UTC(2024, 0, 1, 10, 0, 0, 250))
+			expect(row.observedValue).toBe(0.25)
 		}),
 	)
 })

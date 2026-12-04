@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The sidebar org switcher's namespace submenu, drawn as `shell/clerk-org-switcher-view`'s `namespaceSubmenu`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import type { MenuItemEntry, MenuSubmenuEntry } from "@maple/views/kit/MenuView"

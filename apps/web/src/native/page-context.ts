@@ -4,7 +4,7 @@
  * What a page gets from the root (the page context, the media flags, the open rail) and what it
  * asks of it (`PageRequest`: navigation, toasts, pins, the shell's reads).
  */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { OrgId } from "@maple/domain"
 import type { AiCardGate } from "@maple/domain/billing"
 import { DashboardWidgetSchema, type InfraSurfaceLiteral } from "@maple/domain/http"
@@ -29,6 +29,8 @@ export interface PageContext {
 	readonly hasSecurityPosture?: boolean
 	/** The org is in the `llmEvals` rollout, so Agent sessions shows its Evals tab and session scores; absent means it is not. */
 	readonly hasLlmEvals?: boolean
+	/** The org is in the `alertFlows` rollout: multi-step alert flows; absent means it is not. */
+	readonly hasAlertFlows?: boolean
 	/** Maple AI waits on billing (`getAiCardGate`): its entry points ask for a card; absent means it runs. */
 	readonly aiCardGate?: AiCardGate
 }

@@ -5,7 +5,7 @@
  * island phase they write to the page's `Outbox`; after the root swap the same Commands are
  * answered by the root's providers. A page provides them all with `appRequestsLayer`.
  */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { NavigationToast, PageRequest } from "./page-context"
 import { NativeToast, Outbox } from "./outbox"

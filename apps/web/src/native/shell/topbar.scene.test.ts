@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The top bar's behaviour: the toggle asks the parent, the trail links earlier pages and marks the
 // current one, and a title-only trail is for screen readers.
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { Topbar } from "./Topbar"

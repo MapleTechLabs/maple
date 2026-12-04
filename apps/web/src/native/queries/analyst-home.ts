@@ -6,7 +6,7 @@
  * are the engineers' Overview's (`./overview`).
  */
 import { V2UptimeMonitor } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { getErrorsByType } from "@maple/web-data/warehouse/errors"
 import { Array as Arr, Clock, Effect, Schema } from "effect"

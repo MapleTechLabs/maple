@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { type IdKind, shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import type { CopyStatus } from "../ui/copy-button.helpers"

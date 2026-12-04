@@ -3,7 +3,7 @@
 /** The uptime monitor page's component: props, Model, reads, and what is derived from them. */
 import type { UptimeMonitorId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { LATENCY_SERIES } from "@maple/views/charts/fixed-metric-series"
 import { Array as Arr, Option, Schema } from "effect"

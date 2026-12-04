@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Schema, Array as Arr, Record as Rec } from "effect"
 import type { HealthIncident as Incident } from "../page/kit/service-health"
-import { UiSchema } from "@effect/ui"
-import { Html as EffectHtml } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html as EffectHtml } from "effect/ui/html"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { AlertFiringHero, heroSummaryOf } from "../native/pages/overview/Hero"

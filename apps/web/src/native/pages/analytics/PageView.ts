@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The web analytics page's frame: header actions, tabs, filter chips, the visible tab and the
 // expand dialog.
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { formatNumber, pluralize } from "@maple/ui/lib/format"
 import { TONE_BORDER, TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

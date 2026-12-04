@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The saved query answers: the opted-in non-telemetry reads come back after a reload, telemetry and
 // people reads are never written, and sign-out clears what was saved and stops further writes.
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Order, Schema, String as Str } from "effect"
 import { KeyValueStore } from "effect/persistence"
 import { AsyncResult } from "effect/reactivity"

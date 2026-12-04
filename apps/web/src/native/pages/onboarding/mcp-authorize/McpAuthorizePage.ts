@@ -4,8 +4,8 @@
  * `/mcp-authorize`: OAuth consent for an MCP client. The root draws it outside the shell for a
  * signed-in session with an org.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"

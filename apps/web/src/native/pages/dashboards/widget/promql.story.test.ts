@@ -3,8 +3,8 @@
 // The editor over a PromQL line chart: the tab it opens on, the preview it asks for, the parser's
 // message under the query, the autocomplete, and what Apply writes.
 import { DashboardDocument, DashboardWidgetSchema } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"

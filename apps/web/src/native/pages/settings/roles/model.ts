@@ -3,7 +3,7 @@
 /** The Roles tab's props, Model, messages and events, and what its view and update derive. */
 import type { RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

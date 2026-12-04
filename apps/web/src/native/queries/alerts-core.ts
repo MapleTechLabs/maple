@@ -24,7 +24,7 @@ import {
 	V2Slo,
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleApiV2Client } from "../../platform/api-clients"

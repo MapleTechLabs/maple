@@ -6,7 +6,7 @@ import type {
 	SecurityFindingSourceSummary,
 	SecurityFindingsListResponse,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
