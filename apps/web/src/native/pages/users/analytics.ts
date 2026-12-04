@@ -57,10 +57,22 @@ export type ActiveStats = Readonly<{
 	}>
 }>
 
-/** The last day that has ended; a day still running would read low. The last day when none has. */
-const lastWholeDay = (days: ReadonlyArray<UsersActiveDay>, nowMs: number): number =>
+/** A range picked to a day's last minute still holds the whole day. */
+const END_SLACK_MS = 60_000
+
+/**
+ * The instant the reads were counted through: the window's end, or now when it ends later. A day,
+ * a bucket or a period is whole only when it ended by then, whatever the clock says since.
+ */
+export const countedThrough = (nowMs: number, windowEndMs: number): number => Math.min(nowMs, windowEndMs)
+
+/** Whether a span ending at `endMs` was counted whole. */
+const hasEnded = (endMs: number, throughMs: number): boolean => endMs <= throughMs + END_SLACK_MS
+
+/** The last day counted whole; a day cut short would read low. The last day when none was. */
+const lastWholeDay = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): number =>
 	Option.getOrElse(
-		Arr.findLastIndex(days, (day) => dayStartMs(day.day) + DAY_MS <= nowMs),
+		Arr.findLastIndex(days, (day) => hasEnded(dayStartMs(day.day) + DAY_MS, throughMs)),
 		() => days.length - 1,
 	)
 
@@ -70,14 +82,15 @@ const mean = (values: ReadonlyArray<number>): number =>
 /** Average daily actives over the seven days ending at `index`, against that day's monthly actives. */
 const stickinessAt = (days: ReadonlyArray<UsersActiveDay>, index: number): number | null => {
 	const day = days[index]
-	if (day === undefined || day.monthly <= 0) return null
-	const week = Arr.map(days.slice(Math.max(0, index - 6), index + 1), (each) => each.daily)
+	// Fewer than seven days is not a week's average, and would not compare with one that is.
+	if (day === undefined || day.monthly <= 0 || index < 6) return null
+	const week = Arr.map(days.slice(index - 6, index + 1), (each) => each.daily)
 	return mean(week) / day.monthly
 }
 
 /** The tiles' numbers, or `null` for a window with no days in it. */
-export const activeStats = (days: ReadonlyArray<UsersActiveDay>, nowMs: number): ActiveStats | null => {
-	const index = lastWholeDay(days, nowMs)
+export const activeStats = (days: ReadonlyArray<UsersActiveDay>, throughMs: number): ActiveStats | null => {
+	const index = lastWholeDay(days, throughMs)
 	const day = days[index]
 	if (day === undefined) return null
 	const weekEarlier = days[index - 7]
@@ -149,9 +162,9 @@ const bucketLabel = (interval: RetentionInterval, startMs: number): string => {
 const bucketAxisLabel = (interval: RetentionInterval, startMs: number): string =>
 	interval === "month" ? (MONTHS[new Date(startMs).getUTCMonth()] ?? "") : dayLabel(startMs)
 
-/** Whether the bucket starting at `startMs` is still running at `nowMs`. */
-const isRunning = (interval: RetentionInterval, startMs: number, nowMs: number): boolean =>
-	intervalAfter(interval, startMs, 1) > nowMs
+/** Whether the bucket starting at `startMs` was cut short of its end by `throughMs`. */
+const isRunning = (interval: RetentionInterval, startMs: number, throughMs: number): boolean =>
+	!hasEnded(intervalAfter(interval, startMs, 1), throughMs)
 
 export const activeIn = (bucket: UsersLifecycleBucket): number =>
 	bucket.newUsers + bucket.reactivated + bucket.retained
@@ -163,7 +176,10 @@ export const churnedIn = (bucket: UsersLifecycleBucket): number =>
  * One column per bucket for the diverging chart. Both stacks run from the zero line outward:
  * retained, reactivated, new above it, and the same three as they churned under it.
  */
-export const lifecycleColumns = (data: UsersLifecycleData, nowMs: number): ReadonlyArray<DivergingColumn> =>
+export const lifecycleColumns = (
+	data: UsersLifecycleData,
+	throughMs: number,
+): ReadonlyArray<DivergingColumn> =>
 	Arr.map(data.buckets, (bucket) => {
 		const startMs = dayStartMs(bucket.bucket)
 		return {
@@ -172,7 +188,7 @@ export const lifecycleColumns = (data: UsersLifecycleData, nowMs: number): Reado
 			axisLabel: bucketAxisLabel(data.interval, startMs),
 			up: [bucket.retained, bucket.reactivated, bucket.newUsers],
 			down: [bucket.churnedRetained, bucket.churnedReactivated, bucket.churnedNew],
-			isPartial: isRunning(data.interval, startMs, nowMs),
+			isPartial: isRunning(data.interval, startMs, throughMs),
 		}
 	})
 
@@ -203,12 +219,12 @@ export type LifecycleLatest = Readonly<{
 }>
 
 /** The last whole bucket's numbers, for the figures over the chart; `null` when none has ended. */
-export const lifecycleLatest = (data: UsersLifecycleData, nowMs: number): LifecycleLatest | null =>
+export const lifecycleLatest = (data: UsersLifecycleData, throughMs: number): LifecycleLatest | null =>
 	Option.getOrNull(
 		Option.map(
 			Arr.findLast(
 				data.buckets,
-				(bucket) => !isRunning(data.interval, dayStartMs(bucket.bucket), nowMs),
+				(bucket) => !isRunning(data.interval, dayStartMs(bucket.bucket), throughMs),
 			),
 			(bucket) => ({
 				label: bucketLabel(data.interval, dayStartMs(bucket.bucket)),
@@ -323,14 +339,14 @@ const cohortCells = (
 	cohort: UsersRetentionCohort,
 	interval: RetentionInterval,
 	periods: number,
-	nowMs: number,
+	throughMs: number,
 ): ReadonlyArray<RetentionCell | null> => {
 	const startMs = dayStartMs(cohort.cohort)
 	return Arr.makeBy(periods, (index) => {
 		const count = cohort.retained[index]
 		if (count === undefined || cohort.size <= 0) return null
 		// Period `index + 1` runs until the interval after it begins.
-		const isPartial = intervalAfter(interval, startMs, index + 2) > nowMs
+		const isPartial = !hasEnded(intervalAfter(interval, startMs, index + 2), throughMs)
 		return { rate: count / cohort.size, count, isPartial }
 	})
 }
@@ -354,7 +370,7 @@ const summaryCells = (
 	})
 
 /** The grid's headings and rows; no rows when the window holds no cohort. */
-export const retentionGrid = (data: UsersRetentionData, nowMs: number): RetentionGridData => {
+export const retentionGrid = (data: UsersRetentionData, throughMs: number): RetentionGridData => {
 	const periods = periodCount(data)
 	const cohorts = Arr.map(
 		Arr.filter(data.cohorts, (cohort) => cohort.size > 0),
@@ -362,7 +378,7 @@ export const retentionGrid = (data: UsersRetentionData, nowMs: number): Retentio
 			key: cohort.cohort,
 			label: cohortLabel(data.interval, dayStartMs(cohort.cohort)),
 			size: cohort.size,
-			cells: cohortCells(cohort, data.interval, periods, nowMs),
+			cells: cohortCells(cohort, data.interval, periods, throughMs),
 		}),
 	)
 	const headings = Arr.makeBy(periods, (index) => `${PERIOD_NOUN[data.interval]} ${index + 1}`)

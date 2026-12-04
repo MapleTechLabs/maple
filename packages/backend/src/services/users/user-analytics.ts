@@ -26,7 +26,7 @@ const HISTORY_DAYS = 366
 export const ANALYTICS_MAX_WINDOW_DAYS = 400
 /** A day counts toward the 28 days ending on it and after it. */
 const TRAILING_DAYS = 28
-/** Services are resolved to namespaces over the last month: they rarely move. */
+/** Services are resolved to namespaces over the window, and never over less than a month. */
 const SCOPE_LOOKBACK_DAYS = 30
 
 /** The periods a retention grid follows a cohort for, per interval. */
@@ -101,6 +101,7 @@ export const windowDays = (window: Window): Readonly<{ startDay: number; endDay:
 // --- the scope ------------------------------------------------------------------------------------
 
 type ScopeRequest = Readonly<{
+	startTime: string
 	endTime: string
 	namespaces?: ReadonlyArray<string> | undefined
 	services?: ReadonlyArray<string> | undefined
@@ -108,20 +109,26 @@ type ScopeRequest = Readonly<{
 
 type Sources = Omit<CH.UserAnalyticsScope, "dailyRollup">
 
-/** Each service's namespaces over the month before `endTime`, the busiest first. */
+/**
+ * Each service's namespaces over the window, the busiest first. A service that emitted under a
+ * namespace early in a long window and has been quiet since still resolves to it, so its events
+ * stay in scope for the days it was live. A short window reaches back a month all the same.
+ */
 const readServiceNamespaces = Effect.fn("UsersAnalytics.serviceNamespaces")(function* (
 	tenant: TenantContext,
-	endTime: string,
+	window: Window,
 ) {
 	const warehouse = yield* WarehouseQueryService
+	const endMs = parseWarehouseDateTime(window.endTime)
+	const { startDay } = windowDays(window)
 	return yield* warehouse.compiledQuery(
 		tenant,
 		CH.compile(CH.usersServiceNamespacesQuery(), {
 			orgId: tenant.orgId,
 			startTime: formatWarehouseDateTime(
-				parseWarehouseDateTime(endTime) - SCOPE_LOOKBACK_DAYS * DAY_MS,
+				Math.min(startDay * DAY_MS, endMs - SCOPE_LOOKBACK_DAYS * DAY_MS),
 			),
-			endTime,
+			endTime: window.endTime,
 		}),
 		{ profile: "list", context: "usersServiceNamespaces" },
 	)
@@ -153,8 +160,7 @@ const resolveSources = Effect.fn("UsersAnalytics.sources")(function* (
 	const namespaces = request.namespaces ?? []
 	const services = request.services ?? []
 	// Only a namespace needs resolving: unscoped reads every event, a bare service pick names its own.
-	const serviceNamespaces =
-		namespaces.length === 0 ? [] : yield* readServiceNamespaces(tenant, request.endTime)
+	const serviceNamespaces = namespaces.length === 0 ? [] : yield* readServiceNamespaces(tenant, request)
 	const sources: Sources = {
 		namespaces,
 		services,
@@ -328,7 +334,7 @@ export const readUsersScopes = Effect.fn("UsersAnalytics.scopes")(function* (
 ) {
 	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
-	const mapped = yield* readServiceNamespaces(tenant, payload.endTime)
+	const mapped = yield* readServiceNamespaces(tenant, payload)
 	// Rows arrive busiest first, so a service is labelled with the namespace it mostly emits under.
 	const serviceNamespaces = Arr.map(
 		Arr.dedupeWith(mapped, (a, b) => a.service === b.service),

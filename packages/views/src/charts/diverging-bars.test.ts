@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import {
 	axisLabelEvery,
+	columnAfterKey,
 	columnCenter,
 	type DivergingColumn,
 	divergingScale,
@@ -69,5 +70,27 @@ describe("axisLabelEvery", () => {
 		expect(axisLabelEvery(7, 900)).toBe(1)
 		expect(axisLabelEvery(93, 1_088)).toBe(6)
 		expect(axisLabelEvery(365, 640)).toBe(37)
+	})
+})
+
+describe("columnAfterKey", () => {
+	test("steps one column and stops at the ends", () => {
+		expect(columnAfterKey("ArrowLeft", 3, 10)).toBe(2)
+		expect(columnAfterKey("ArrowRight", 3, 10)).toBe(4)
+		expect(columnAfterKey("ArrowLeft", 0, 10)).toBe(0)
+		expect(columnAfterKey("ArrowRight", 9, 10)).toBe(9)
+	})
+
+	test("starts at the newest column, and jumps to either end", () => {
+		expect(columnAfterKey("ArrowLeft", null, 10)).toBe(9)
+		expect(columnAfterKey("ArrowRight", null, 10)).toBe(9)
+		expect(columnAfterKey("Home", 5, 10)).toBe(0)
+		expect(columnAfterKey("End", 5, 10)).toBe(9)
+	})
+
+	test("leaves every other key alone, so Tab still leaves the chart", () => {
+		expect(columnAfterKey("Tab", 3, 10)).toBeNull()
+		expect(columnAfterKey("a", null, 10)).toBeNull()
+		expect(columnAfterKey("ArrowLeft", null, 0)).toBeNull()
 	})
 })

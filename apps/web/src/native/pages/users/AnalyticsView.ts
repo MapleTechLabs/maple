@@ -79,6 +79,8 @@ export type AnalyticsOptions<M> = Readonly<{
 	interval: RetentionInterval
 	env: ChartEnv | null
 	nowMs: number
+	/** The instant the reads were counted through (`countedThrough`): what "whole" is judged by. */
+	throughMs: number
 	charts: Readonly<Record<AnalyticsChart, Chart.Model>>
 	onChart: (chart: AnalyticsChart, message: Chart.Message) => M
 	onInterval: (interval: RetentionInterval) => M
@@ -218,7 +220,7 @@ const AnalyticsStatRail = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 		return StatRail(h, { columns: 4, isFlush: true, isBusy: true, isOnPageGutter: true }).children(
 			Arr.map(TILES, () => StatRailItemSkeleton(h)),
 		)
-	const stats = isFailed(activity) ? null : activeStats(activity.days, options.nowMs)
+	const stats = isFailed(activity) ? null : activeStats(activity.days, options.throughMs)
 	return StatRail(h, { columns: 4, isFlush: true, isOnPageGutter: true }).children(
 		stats === null
 			? Arr.map(TILES, (eyebrow) =>
@@ -356,7 +358,7 @@ const LifecyclePanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 				variant: "inline",
 			})
 		if (isLoading(lifecycle)) return h.div.class(LIFECYCLE_PLOT).children(ChartSkeleton(h, "bar"))
-		const latest = lifecycleLatest(lifecycle, options.nowMs)
+		const latest = lifecycleLatest(lifecycle, options.throughMs)
 		return VStack(h, { gap: "5" }).children(
 			latest !== null &&
 				HStack(h, { align: "end", wrap: true, className: "gap-x-10 gap-y-3" }).children(
@@ -372,7 +374,7 @@ const LifecyclePanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 					model: options.charts.lifecycle,
 					onMessage: (message) => options.onChart("lifecycle", message),
 					ariaLabel: `Users gained and lost per ${noun}`,
-					columns: lifecycleColumns(lifecycle, options.nowMs),
+					columns: lifecycleColumns(lifecycle, options.throughMs),
 					up: LIFECYCLE_UP,
 					down: LIFECYCLE_DOWN,
 					summary: lifecycleSummary,
@@ -466,7 +468,7 @@ const RetentionPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 			return VStack(h, { gap: "1.5" }).children(
 				Arr.makeBy(8, () => Skeleton(h, { className: "h-7 w-full" })),
 			)
-		const grid = retentionGrid(retention, options.nowMs)
+		const grid = retentionGrid(retention, options.throughMs)
 		if (grid.rows.length === 0)
 			return Quiet(
 				h,

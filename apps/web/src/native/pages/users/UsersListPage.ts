@@ -4,6 +4,7 @@
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { AREA_CHART_TOKENS } from "@maple/views/charts/area-chart"
 
 import * as Chart from "@maple/views/charts/chart"
@@ -54,7 +55,7 @@ import {
 	RefreshUsers,
 	UsersListMessage,
 } from "./list-messages"
-import { ACTIVE_SERIES, hasNoActivity } from "./analytics"
+import { ACTIVE_SERIES, countedThrough, hasNoActivity } from "./analytics"
 import { type Read, UsersAnalyticsBody, UsersAnalyticsRail } from "./AnalyticsView"
 import {
 	analyticsReads,
@@ -455,6 +456,9 @@ const AnalyticsBody = (h: H, state: BodyState) => {
 		interval: retentionIntervalOf(state.search),
 		env: theme === null ? null : { theme },
 		nowMs: state.nowMs,
+		throughMs: AsyncResult.isSuccess(state.queries.window)
+			? countedThrough(state.nowMs, toEpochMs(state.queries.window.value.window.endTime))
+			: state.nowMs,
 		charts: { active: state.model.activeChart, lifecycle: state.model.lifecycleChart },
 		onChart: (chart, message) => UsersListMessage.GotChartMessage({ chart, message }),
 		onInterval: (interval) => UsersListMessage.PickedRetentionInterval({ interval }),

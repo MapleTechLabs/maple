@@ -8,6 +8,7 @@ import { Array as Arr, Option } from "effect"
 import { Message } from "../../charts/chart"
 import {
 	axisLabelEvery,
+	columnAfterKey,
 	columnCenter,
 	columnDown,
 	columnUp,
@@ -30,7 +31,8 @@ import { MeasureChartContainer } from "./ChartMounts"
 
 // `DivergingBarChart` (Effect UI): one column per bucket, a stack rising from the zero line and
 // one hanging under it, on a shared scale, with a legend above and a hover card. The hovered
-// column is the chart Model's `activeKey`.
+// column is the chart Model's `activeKey`. The plot is one tab stop: the arrows, Home and End move
+// the card from column to column, and a table beside it holds every number for a screen reader.
 
 export type { DivergingColumn, DivergingSeries } from "../../charts/diverging-bars"
 
@@ -215,6 +217,9 @@ const Tooltip = <M>(
 	const isRight = center < 50
 	return h.div
 		.attrs({
+			// Announced as the arrows move it, so a keyboard reads each column as it is reached.
+			role: "status",
+			"aria-live": "polite",
 			class: "pointer-events-none absolute z-20 rounded-lg border bg-popover px-2.5 py-2 text-2xs shadow-popup",
 			style: styleText({
 				width: `${TIP_WIDTH}px`,
@@ -264,6 +269,34 @@ const XAxis = <M>(h: Html.H<M>, columns: ReadonlyArray<DivergingColumn>, plotWid
 	)
 }
 
+/** Every column's numbers as a table, off screen: what the bars say, for a screen reader. */
+const DataTable = <M>(h: Html.H<M>, options: DivergingBarChartInputs) => {
+	const series = [...Arr.reverse(options.up), ...options.down]
+	return h.table.class("sr-only").children(
+		h.caption.children(options.ariaLabel),
+		h.thead.children(
+			h.tr.children(
+				h.th.attr("scope", "col").children("Period"),
+				Arr.map(series, (entry) => h.th.key(entry.key).attr("scope", "col").children(entry.name)),
+			),
+		),
+		h.tbody.children(
+			Arr.map(options.columns, (column) =>
+				h.tr.key(column.key).children(
+					h.th
+						.attr("scope", "row")
+						.children(column.isPartial === true ? `${column.label} (so far)` : column.label),
+					Arr.map([...Arr.reverse(column.up), ...column.down], (value, index) =>
+						h.td
+							.key(series[index]?.key ?? String(index))
+							.children(formatNumber(Math.max(0, value))),
+					),
+				),
+			),
+		),
+	)
+}
+
 export const DivergingBarChart = <M>(
 	h: Html.H<M>,
 	options: ChartViewOptions<M> & DivergingBarChartInputs,
@@ -287,7 +320,25 @@ export const DivergingBarChart = <M>(
 			HStack(h, { align: "stretch", className: "min-h-0 flex-1" }).children(
 				YAxis(h, scale),
 				h.div
-					.attrs({ class: "relative min-w-0 flex-1", role: "img", "aria-label": options.ariaLabel })
+					.attrs({
+						class: "relative min-w-0 flex-1 rounded-sm outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
+						role: "group",
+						tabindex: "0",
+						"aria-label": `${options.ariaLabel}. Use the arrow keys to read each period.`,
+					})
+					.on(
+						"keydown",
+						({ key }) => {
+							if (key === "Escape") return onMessage(Message.LeftChart())
+							const next = columnAfterKey(key, Option.getOrNull(hoveredIndex), columns.length)
+							const column = next === null ? undefined : columns[next]
+							return column === undefined
+								? undefined
+								: onMessage(Message.EnteredLegendItem({ key: column.key }))
+						},
+						{ preventDefault: true },
+					)
+					.on("blur", onMessage(Message.LeftChart()))
 					.children(
 						Gridlines(h, scale),
 						h.div
@@ -317,5 +368,6 @@ export const DivergingBarChart = <M>(
 			h.div
 				.attrs({ style: styleText({ "padding-left": `${AXIS_WIDTH}px` }) })
 				.children(XAxis(h, columns, model.containerWidth - AXIS_WIDTH)),
+			DataTable(h, options),
 		)
 }

@@ -221,6 +221,30 @@ describe("readUsersActivitySeries", () => {
 		}),
 	)
 
+	it.effect("resolves a namespace's services over the whole window, and a month at the least", () =>
+		Effect.gen(function* () {
+			const quarter: Ran = []
+			yield* readUsersActivitySeries(
+				tenant,
+				new UsersAnalyticsRequest({
+					startTime: "2026-08-04 00:00:00",
+					endTime: WINDOW.endTime,
+					namespaces: namespacesOf(["payments"]),
+				}),
+			).pipe(Effect.provide(warehouse(rows, quarter)))
+			// A service live in August and quiet since still resolves to its namespace.
+			assert.isTrue(Str.includes("2026-08-04")(sqlOf(quarter, "usersServiceNamespaces")))
+
+			const week: Ran = []
+			yield* readUsersActivitySeries(
+				tenant,
+				new UsersAnalyticsRequest({ ...WINDOW, namespaces: namespacesOf(["payments"]) }),
+			).pipe(Effect.provide(warehouse(rows, week)))
+			// Thirty days before Nov 4, not the ten the window spans.
+			assert.isTrue(Str.includes("2026-10-05")(sqlOf(week, "usersServiceNamespaces")))
+		}),
+	)
+
 	it.effect("resolves no services when nothing is scoped to a namespace", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []

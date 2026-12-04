@@ -85,6 +85,28 @@ export const axisLabelEvery = (count: number, plotWidth: number): number => {
 	return Math.max(1, Math.ceil(count / fits))
 }
 
+/**
+ * The column a key moves the reading to: the arrows step one column and stop at the ends, Home
+ * and End jump to them. With no column read yet, either arrow starts at the newest. `null` for a
+ * key that moves nothing.
+ */
+export const columnAfterKey = (key: string, current: number | null, count: number): number | null => {
+	if (count <= 0) return null
+	const last = count - 1
+	switch (key) {
+		case "ArrowLeft":
+			return current === null ? last : Math.max(0, current - 1)
+		case "ArrowRight":
+			return current === null ? last : Math.min(last, current + 1)
+		case "Home":
+			return 0
+		case "End":
+			return last
+		default:
+			return null
+	}
+}
+
 /** A column's centre across the plot, 0..100. */
 export const columnCenter = (index: number, count: number): number =>
 	count <= 0 ? 0 : ((index + 0.5) / count) * 100

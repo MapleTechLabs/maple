@@ -4,6 +4,7 @@ import type { UsersActiveDay } from "../../queries/users"
 import {
 	activeStats,
 	changeText,
+	countedThrough,
 	engagementBands,
 	lifecycleColumns,
 	lifecycleLatest,
@@ -46,6 +47,28 @@ describe("activeStats", () => {
 
 	it("is null for a window with no days", () => {
 		expect(activeStats([], START)).toBeNull()
+	})
+
+	it("has no stickiness until seven whole days are in, and compares only weeks with weeks", () => {
+		expect(activeStats(days(5), START + 5 * DAY_MS)?.stickiness.value).toBeNull()
+		// 34 days: the day 28 earlier is the sixth, one short of a week of its own.
+		const stats = activeStats(days(34), START + 34 * DAY_MS)
+		expect(stats?.stickiness.value).not.toBeNull()
+		expect(stats?.stickiness.previous).toBeNull()
+		expect(activeStats(days(35), START + 35 * DAY_MS)?.stickiness.previous).not.toBeNull()
+	})
+
+	it("takes a day read to its last minute as whole", () => {
+		// A range picked to 23:59:59 on the 10th day.
+		expect(activeStats(days(10), START + 10 * DAY_MS - 1_000)?.asOf).toBe("2026-10-10")
+	})
+})
+
+describe("countedThrough", () => {
+	it("is the window's end once the clock has moved past it", () => {
+		const windowEnd = Date.UTC(2026, 9, 21, 12)
+		expect(countedThrough(Date.UTC(2026, 9, 26), windowEnd)).toBe(windowEnd)
+		expect(countedThrough(Date.UTC(2026, 9, 20), windowEnd)).toBe(Date.UTC(2026, 9, 20))
 	})
 })
 
@@ -170,6 +193,14 @@ describe("retentionGrid", () => {
 		// Week 1 is over for the first cohort alone; nobody has finished week 2.
 		expect(retentionAt(grid, 1)).toBe(0.4)
 		expect(retentionAt(grid, 2)).toBeNull()
+	})
+
+	it("keeps a period cut short by the window partial, however late it is viewed", () => {
+		// The window ended at noon on Oct 21; the page is open five days later.
+		const through = countedThrough(Date.UTC(2026, 9, 26), now)
+		const [, , second] = retentionGrid(data, through).rows
+		// Oct 12's first week after ran Oct 19 to 25, and only Oct 19 to 21 was counted.
+		expect(second?.cells[0]).toEqual({ rate: 0.2, count: 60, isPartial: true })
 	})
 
 	it("weights the roll-up by cohort size", () => {
