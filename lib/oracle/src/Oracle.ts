@@ -20,6 +20,7 @@
 import { describe, it } from "@effect/vitest"
 import { Arbitrary, Array as Arr, Effect, Layer, Option, Random, Schema } from "effect"
 import { firstDifference, show } from "./Diff"
+import * as Work from "./Work"
 
 /**
  * A hand-built history for an edge the generator would rarely hit: a fixed `history`, or a `build`
@@ -74,6 +75,13 @@ export interface Law<H, P, X, O, E = never, R = never> {
 	/** Names of the states this history reached, for `histories.states`. */
 	readonly reached?: (plan: P, observed: O, expected: X) => ReadonlyArray<string>
 	readonly calibrations: Arr.NonEmptyReadonlyArray<Calibration<P, O>>
+	/**
+	 * A work bound, for code with shortcuts that change no answer: under a mutation run (see `Work`),
+	 * a change doing more than `ratio` times the unmodified code's work on a judged test fails it,
+	 * so dropping a shortcut is caught. Judges the constructed, fixed-seed and reach tests; random
+	 * seeds and calibrations are never judged. `ratio` is at least 1; 1 rejects any extra work.
+	 */
+	readonly work?: { readonly ratio: number }
 }
 
 /** Where an observation breaks its law. */
@@ -172,6 +180,21 @@ const register = <H, P, X, O, E, R, F>(
 	const seed = histories.seed ?? 1
 	const runs = histories.runs ?? 100
 	const timeout = options.timeout ?? 60_000
+	/** A test the work bound judges: its work recorded under the dry run, bounded under a mutant. */
+	const judged = <E2>(name: string, effect: Effect.Effect<void, E2>) =>
+		definition.work === undefined
+			? effect
+			: Effect.flatMap(
+					Work.bounded(`${id} > ${name}`, definition.work.ratio, effect),
+					([, judgement]) =>
+						judgement._tag === "Exceeded"
+							? Effect.fail(
+									failure(
+										`work bound: ${judgement.work} site evaluations, more than ${definition.work?.ratio ?? 1} × the unmodified code's ${judgement.baseline}`,
+									),
+								)
+							: Effect.void,
+				)
 
 	const holds = (history: H) =>
 		Effect.flatMap(once(history), ({ verdict }) =>
@@ -227,7 +250,11 @@ const register = <H, P, X, O, E, R, F>(
 
 	describe(id, () => {
 		Arr.forEach(histories.constructed, (c) => {
-			it.effect(`constructed: ${c.name}`, () => Effect.flatMap(fixed(c), breaksOn(c.name)), timeout)
+			it.effect(
+				`constructed: ${c.name}`,
+				() => judged(`constructed: ${c.name}`, Effect.flatMap(fixed(c), breaksOn(c.name))),
+				timeout,
+			)
 			if ("build" in c) {
 				it.effect(
 					`constructed: ${c.name}, on sampled bases`,
@@ -244,7 +271,11 @@ const register = <H, P, X, O, E, R, F>(
 			}
 		})
 
-		it.effect(`generated: seed ${seed}`, () => generated(seed), timeout)
+		it.effect(
+			`generated: seed ${seed}`,
+			() => judged(`generated: seed ${seed}`, generated(seed)),
+			timeout,
+		)
 
 		it.effect(
 			"generated: random seed",
@@ -284,21 +315,24 @@ const register = <H, P, X, O, E, R, F>(
 			it.effect(
 				"reaches every state",
 				() =>
-					Effect.gen(function* () {
-						const sampled = yield* Arbitrary.sampleEffect(histories.arbitrary, {
-							count: runs,
-							seed,
-						})
-						const edges = yield* Effect.forEach(histories.constructed, fixed)
-						const all = [...edges, ...sampled]
-						const seen = yield* Effect.forEach(all, (history) =>
-							Effect.map(once(history), (e) => reached(e.plan, e.observed, e.expected)),
-						)
-						const missing = Arr.difference(states, Arr.flatten(seen))
-						if (Arr.isReadonlyArrayNonEmpty(missing)) {
-							return yield* failure(`no history reached ${Arr.join(missing, ", ")}`)
-						}
-					}),
+					judged(
+						"reaches every state",
+						Effect.gen(function* () {
+							const sampled = yield* Arbitrary.sampleEffect(histories.arbitrary, {
+								count: runs,
+								seed,
+							})
+							const edges = yield* Effect.forEach(histories.constructed, fixed)
+							const all = [...edges, ...sampled]
+							const seen = yield* Effect.forEach(all, (history) =>
+								Effect.map(once(history), (e) => reached(e.plan, e.observed, e.expected)),
+							)
+							const missing = Arr.difference(states, Arr.flatten(seen))
+							if (Arr.isReadonlyArrayNonEmpty(missing)) {
+								return yield* failure(`no history reached ${Arr.join(missing, ", ")}`)
+							}
+						}),
+					),
 				timeout,
 			)
 		}
