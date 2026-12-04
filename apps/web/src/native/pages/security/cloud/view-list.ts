@@ -23,6 +23,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import type { View } from "effect/ui"
+import { StatusDot } from "@maple/views/kit/StatusDot"
 import { severityOptionDot } from "../../../kit/IssueTriage"
 import { ProviderMark } from "../AuditBrands"
 import { providerBrand } from "../../../model/kit/providers"
@@ -99,7 +100,10 @@ export const Toolbar = (h: H, search: Search, searchText: string, overview: Over
 			search.severity,
 			"All severities",
 			Arr.map(CLOUD_FINDING_SEVERITIES, (severity) => [severity, SEVERITY_LABEL[severity]] as const),
-			(value) => severityOptionDot(h, value),
+			(value) =>
+				value === "info"
+					? StatusDot(h, { tone: "neutral", size: "lg" })
+					: severityOptionDot(h, value),
 		),
 		// Offered once two clouds are connected, or while the URL already filters by one.
 		...(providersOf(overview).length > 1 || search.provider !== undefined
