@@ -27,8 +27,6 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
 	/** A list the draft may wait on answered (rules, destinations, the widget's dashboard). */
 	AnsweredReads: {},
-	/** The org's alert flows answered: whether one routes the rule may have changed. */
-	AnsweredRoutingFlows: {},
 	/** The draft's preview answered: a timing that lands too slow opens "Alert when". */
 	AnsweredPreview: {},
 	ClickedReloadPage: {},

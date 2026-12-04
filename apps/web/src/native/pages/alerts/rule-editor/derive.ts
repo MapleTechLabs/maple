@@ -1,7 +1,6 @@
-import { routingFlowOf } from "../../../model/alerts/flows/routed-by"
 import { encodeJson } from "@maple/views/data/request-key"
 import { breachSideFor } from "@maple/alerting-core/tiers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, String as Str } from "effect"
 import type { AlertComparator, AlertDestinationDocument, AlertQueryTiming } from "@maple/domain/http"
 import {
 	buildRuleCreateParamsV2,
@@ -151,22 +150,14 @@ const anomalyIssues = (form: RuleForm, isDefault: boolean): ReadonlyArray<string
 	...(!isDefault && isAnomalyUnrouted(form) ? ["Who gets notified"] : []),
 ]
 
-/** Issues about who the rule notifies: a flow-routed rule hides those fields, the flow decides. */
-const NOTIFY_ROUTING_ISSUES: ReadonlyArray<string> = ["Who gets notified", "Critical destinations"]
-
 /** What blocks saving: the form's own issues and a query too slow for its interval. */
 export const saveIssues = (
 	form: RuleForm,
 	timing: AlertQueryTiming | null,
 	isDefault = false,
-	/** An enabled live alert flow routes the rule: its notifications are the flow's, not the rule's. */
-	isFlowRouted = false,
 ): ReadonlyArray<string> => {
 	const timingIssue = queryTimingIssue(form, timing)
-	const formIssues = validationIssues(form, isDefault)
-	const issues = isFlowRouted
-		? Arr.filter(formIssues, (issue) => !Arr.contains(NOTIFY_ROUTING_ISSUES, issue))
-		: formIssues
+	const issues = validationIssues(form, isDefault)
 	return timingIssue === null ? issues : [...issues, timingIssue]
 }
 
@@ -254,9 +245,3 @@ export const destinationTarget = (
 	)
 	return { primary, secondary }
 }
-
-/** Whether an enabled alert flow reads this rule. */
-export const isFlowRouted = (model: {
-	readonly routingFlows: Parameters<typeof routingFlowOf>[0]
-	readonly editingRuleId: string | null
-}): boolean => Option.isSome(routingFlowOf(model.routingFlows, model.editingRuleId))

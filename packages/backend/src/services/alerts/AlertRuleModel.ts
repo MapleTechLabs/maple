@@ -901,11 +901,7 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 	const normalizeRule = Effect.fn("AlertRuleModel.normalizeRule")(function* (
 		orgId: OrgId,
 		request: AlertRuleUpsertRequest,
-		options?: {
-			readonly forPreview?: boolean
-			/** A live flow may route the rule, so a tier may name nobody; the writer checks under its lock. */
-			readonly allowUnroutedTiers?: boolean
-		},
+		options?: { readonly forPreview?: boolean },
 	): Effect.fn.Return<NormalizedRule, AlertValidationError> {
 		if (isManagedSignalType(request.signalType)) {
 			return yield* invalidRuleError([managedRuleMessage(request.signalType)])
@@ -1002,7 +998,7 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 									? "thresholdUpper"
 									: "recoveryValue",
 					// An unrouted anomaly rule still shows its incidents in the app.
-					requireDestinations: !options?.forPreview && !options?.allowUnroutedTiers && !anomaly,
+					requireDestinations: !options?.forPreview && !anomaly,
 				}),
 			)
 			// Only the unscoped default may stay unrouted; a scoped rule exists to page someone,

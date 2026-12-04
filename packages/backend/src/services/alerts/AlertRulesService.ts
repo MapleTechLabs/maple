@@ -44,7 +44,6 @@ import {
 	type RuleEvaluationState,
 } from "./AlertRuleModel"
 import { tierConditionChanged } from "./alert-thresholds"
-import { liveFlowReadsRule } from "./alert-flow-routing"
 import { lockOrgAlertRules, makePersistenceError } from "./alert-persistence"
 import {
 	DELETED_RULE_RESOLVE_INSERT_CHUNK,
@@ -304,13 +303,8 @@ export const makeAlertRulePersistence = (options: {
 		existingId: AlertRuleId | null,
 		request: AlertRuleUpsertRequest,
 	) {
-		// An existing rule a live flow reads needs no destinations: the flow notifies for it.
-		const normalized = yield* normalizeRule(orgId, request, { allowUnroutedTiers: existingId !== null })
+		const normalized = yield* normalizeRule(orgId, request)
 		const ruleId = existingId ?? normalized.id
-		const unrouted = Arr.some(
-			normalized.thresholds,
-			(tier) => tier.destinationIds.length === 0 && tier.escalationChainId == null,
-		)
 		const timestamp = yield* runtime.now
 		const groupByJson =
 			normalized.groupBy != null
@@ -366,9 +360,6 @@ export const makeAlertRulePersistence = (options: {
 			db.transaction(
 				Effect.gen(function* () {
 					yield* lockOrgAlertRules(db, orgId)
-					// Flow writes take this lock too, so the flow read here cannot be disabled before commit.
-					if (existingId !== null && unrouted && !(yield* liveFlowReadsRule(db, orgId, existingId)))
-						yield* normalizeRule(orgId, request)
 					// Destination existence is checked INSIDE the lock: destination
 					// deletion takes the same per-org advisory lock around its reference
 					// scan, so a rule can no longer commit a reference to a destination

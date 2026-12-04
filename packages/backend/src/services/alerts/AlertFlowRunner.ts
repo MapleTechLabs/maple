@@ -64,6 +64,7 @@ import {
 	Effect,
 	Layer,
 	Option,
+	Order,
 	Record as Rec,
 	Schema,
 	String as Str,
@@ -169,8 +170,8 @@ interface RunFacts {
 }
 
 /**
- * The label a diagnosis chose: the choice its headline starts with (as the prompt asks), else the
- * first choice its headline or cause names.
+ * The label a diagnosis chose: the longest choice its headline starts with (as the prompt asks, so
+ * `network_timeout` beats `network`), else the first choice its headline or cause names.
  */
 export const classifyDiagnosis = (
 	choices: ReadonlyArray<string>,
@@ -181,7 +182,14 @@ export const classifyDiagnosis = (
 	const leading = (text: string | null): Option.Option<string> =>
 		text === null
 			? Option.none()
-			: Arr.findFirst(choices, (choice) => Str.startsWith(norm(choice))(Str.trimStart(norm(text))))
+			: Arr.head(
+					Arr.sort(
+						Arr.filter(choices, (choice) =>
+							Str.startsWith(norm(choice))(Str.trimStart(norm(text))),
+						),
+						Order.flip(Order.mapInput(Order.Number, (choice: string) => choice.length)),
+					),
+				)
 	const named = (text: string | null): Option.Option<string> =>
 		text === null
 			? Option.none()
@@ -1263,36 +1271,44 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							if (Option.isNone(claimed))
 								return { claimed: false, acted: false, ended: false, failed: false }
 							const run = claimed.value
-							// The rollout flag withdrawn: the org's runs stop and close what they opened. Flags
-							// that cannot be read (the provider away) leave the run going.
-							const known = yield* featureFlags.known(run.orgId, FLAG_READ_WITHIN)
-							if (Option.exists(known, (flags) => !flags.alertFlows)) {
-								if (run.incidentId !== null)
-									yield* alerts.flowResolve(
-										run.orgId,
-										run.incidentId,
-										"Resolved: alert flows were turned off for this organization",
+							// Anything that fails past the claim is this run's failure alone: the batch goes on.
+							const step = Effect.gen(function* () {
+								// The rollout flag withdrawn: the org's runs stop and close what they opened.
+								// Flags that cannot be read (the provider away) leave the run going.
+								const known = yield* featureFlags.known(run.orgId, FLAG_READ_WITHIN)
+								if (Option.exists(known, (flags) => !flags.alertFlows)) {
+									if (run.incidentId !== null)
+										yield* alerts.flowResolve(
+											run.orgId,
+											run.incidentId,
+											"Resolved: alert flows were turned off for this organization",
+										)
+									yield* finish(
+										run,
+										{ status: "cancelled", nextWakeAt: null, endedAt: nowMs },
+										[],
 									)
-								yield* finish(
-									run,
-									{ status: "cancelled", nextWakeAt: null, endedAt: nowMs },
-									[],
-								)
-								return { claimed: true, acted: false, ended: true, failed: false }
-							}
-							if (run.failures >= MAX_FAILURES) {
-								// A run given up on still closes what it opened, as a stopped run does.
-								if (run.incidentId !== null)
-									yield* alerts.flowResolve(
-										run.orgId,
-										run.incidentId,
-										"Resolved: the alert flow run failed to advance and was stopped",
+									return { claimed: true, acted: false, ended: true, failed: false }
+								}
+								if (run.failures >= MAX_FAILURES) {
+									// A run given up on still closes what it opened, as a stopped run does.
+									if (run.incidentId !== null)
+										yield* alerts.flowResolve(
+											run.orgId,
+											run.incidentId,
+											"Resolved: the alert flow run failed to advance and was stopped",
+										)
+									yield* finish(
+										run,
+										{ status: "failed", nextWakeAt: null, endedAt: nowMs },
+										[],
 									)
-								yield* finish(run, { status: "failed", nextWakeAt: null, endedAt: nowMs }, [])
-								return { claimed: true, acted: false, ended: true, failed: true }
-							}
-							return yield* advance(run, nowMs).pipe(
-								Effect.map((result) => ({ ...result, claimed: true, failed: false })),
+									return { claimed: true, acted: false, ended: true, failed: true }
+								}
+								const result = yield* advance(run, nowMs)
+								return { ...result, claimed: true, failed: false }
+							})
+							return yield* step.pipe(
 								Effect.catchCause((cause) =>
 									Effect.gen(function* () {
 										yield* Effect.logError("Alert flow run failed to advance").pipe(

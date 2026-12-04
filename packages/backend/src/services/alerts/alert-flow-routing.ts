@@ -43,16 +43,6 @@ export const selectRoutingFlows = (db: MapleDb, orgIds: Arr.NonEmptyReadonlyArra
 			),
 		)
 
-/** Whether an enabled live flow reads the rule: it then opens no incident and notifies for it. */
-export const liveFlowReadsRule = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId) =>
-	db
-		.run(
-			PG.from(AlertFlows)
-				.select("ruleIdsJson")
-				.where(($) => [$.orgId.eq(orgId), $.enabled.eq(true), $.mode.eq("live")]),
-		)
-		.pipe(Effect.map((rows) => Arr.some(rows, (row) => Arr.contains(row.ruleIdsJson, ruleId))))
-
 /** Flows by `${orgId}\u0000${ruleId}`, for the tick prefetch. */
 export const routingFlowsByRule = (
 	flows: ReadonlyArray<RoutingFlow>,

@@ -107,19 +107,16 @@ export const cardIssues = (
 	card: RuleCard,
 	timing: AlertQueryTiming | null,
 	isDefault = false,
-	/** An alert flow routes the rule: its notify checks are the flow's, as on Save. */
-	isFlowRouted = false,
 ): ReadonlyArray<string> =>
-	Arr.filter(saveIssues(form, timing, isDefault, isFlowRouted), (issue) => cardOfIssue(issue) === card)
+	Arr.filter(saveIssues(form, timing, isDefault), (issue) => cardOfIssue(issue) === card)
 
 /** The cards with something missing, which stay open until it is filled in. */
 export const missingCards = (
 	form: RuleForm,
 	timing: AlertQueryTiming | null,
 	isDefault = false,
-	isFlowRouted = false,
 ): ReadonlyArray<RuleCard> =>
-	Arr.filter(cardsOf(form), (card) => cardIssues(form, card, timing, isDefault, isFlowRouted).length > 0)
+	Arr.filter(cardsOf(form), (card) => cardIssues(form, card, timing, isDefault).length > 0)
 
 const capitalize = (text: string): string => Str.toUpperCase(Str.slice(0, 1)(text)) + Str.slice(1)(text)
 

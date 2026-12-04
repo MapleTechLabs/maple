@@ -148,7 +148,7 @@ type CardSpec = Readonly<{
 }>
 
 const RuleCardView = (h: H, v: EditorView, spec: CardSpec) => {
-	const issues = cardIssues(v.form, spec.card, v.timing, v.isDefault, v.isFlowRouted)
+	const issues = cardIssues(v.form, spec.card, v.timing, v.isDefault)
 	return SentenceCard(
 		h,
 		{
@@ -179,7 +179,7 @@ const AddStepsAction = (h: H, ruleId: string) =>
 			TextLink(h, { href: newFlowHref({ fromRule: ruleId }), size: "xs" }).children("Add steps"),
 		)
 
-/** Notify: the rule's own notifications, or the live alert flow that routes it (`alertFlows` only). */
+/** Notify: the rule's own notifications, under the live alert flow that routes it (`alertFlows` only). */
 const NotifyCard = (h: H, v: EditorView): CardSpec => {
 	const hasFlows = v.props.context.hasAlertFlows
 	const routedBy = hasFlows ? routingFlowOf(v.routingFlows, v.model.editingRuleId) : Option.none()
@@ -193,8 +193,9 @@ const NotifyCard = (h: H, v: EditorView): CardSpec => {
 			body: () => [
 				RoutedByLine(h, flow),
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-					"The flow decides who hears about it. This rule still checks and records breaches, and opens no incident of its own.",
+					"While the flow is live, it decides who hears about it. When the flow is off or only watching, the rule's own notifications below are used.",
 				),
+				NotificationsSection(h, v),
 			],
 		}),
 		onNone: (): CardSpec => ({

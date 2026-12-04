@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The rule editor in the alertFlows rollout: the Notify card's way into a flow, and a rule a live
-// flow routes, whose notifications are the flow's.
+// flow routes, which keeps its own notifications as the fallback.
 import { Component } from "effect/ui"
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
@@ -12,8 +12,7 @@ import { FLOW } from "../../../model/alerts/flows/test-fixtures"
 import { SHADOW_MODE } from "../../../model/alerts/flows/kinds"
 import { ruleId, ruleRow } from "../../../model/kit/alert-test-rows"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
-import { RuleEditorMessage as Msg } from "./messages"
-import { button, EDITING, edited, given, run, story, text } from "./scene"
+import { button, EDITING, given, run, story, text } from "./scene"
 import type { EditorAnswers } from "./states"
 
 const WITH_FLOWS: EditorAnswers = { ...EDITING, hasAlertFlows: true }
@@ -38,7 +37,7 @@ describe("alert rule editor, alert flows", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a rule a live flow reads shows Routed by in place of its notifications, and saves without them", () =>
+	it("a rule a live flow reads shows Routed by above its own notifications, kept as the fallback", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
@@ -46,12 +45,13 @@ describe("alert rule editor, alert flows", () => {
 					routed.expect(flowLink).toExist()
 					routed.expect(text("Routed by Checkout outage")).toExist()
 					routed.expect(text(ADD_STEPS_PROMPT)).toBeAbsent()
-					// The pickers are hidden, so a rule with no destination of its own saves.
+					routed.expect(button(/Add destination/)).toExist()
+					// With no destination of its own, the rule alerts nobody once the flow stops: Save is blocked.
 					const bare = { ...WITH_FLOWS, rules: [ruleRow(2, { destination_ids_json: [] })] }
-					const unrouted = yield* given({ ...bare, flows: [] }, NOTIFY_OPEN)
-					unrouted.expect(text("Fix before saving:")).toExist()
 					const routedBare = yield* given({ ...bare, flows: [FLOW] }, NOTIFY_OPEN)
-					routedBare.expect(text("Fix before saving:")).toBeAbsent()
+					routedBare.expect(text("Routed by Checkout outage")).toExist()
+					routedBare.expect(button(/Add destination/)).toExist()
+					routedBare.expect(text("Fix before saving:")).toExist()
 					// A disabled flow routes nothing: the rule keeps its own notifications.
 					const off = yield* given(
 						{ ...WITH_FLOWS, flows: [{ ...FLOW, enabled: false }] },
@@ -96,27 +96,17 @@ describe("alert rule editor, alert flows", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a flow-routed rule with no destinations of its own leaves Notify closed, on opening and on edits", () =>
+	it("a flow-routed rule with no destinations of its own opens Notify as missing, like any rule", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const bare = { ...WITH_FLOWS, rules: [ruleRow(2, { destination_ids_json: [] })] }
-					// Read before the draft opens: Notify is not missing, so it stays closed.
 					const read = yield* story({ ...bare, flows: [FLOW] })
-					expect(read.model.expandedCards).not.toContain("notify")
-					edited(read, () => read.send(Msg.ChangedField({ field: "name", value: "Payments" })))
-					expect(read.model.expandedCards).not.toContain("notify")
-					// Read after: Notify opened as missing closes once the flow is known to route it.
+					expect(read.model.expandedCards).toContain("notify")
+					// The flows answering after the draft opened leave Notify open.
 					const late = yield* story(bare)
-					expect(late.model.expandedCards).toContain("notify")
 					late.loaded("flows", [FLOW])
-					expect(late.model.isFlowRouted).toBe(true)
-					expect(late.model.expandedCards).not.toContain("notify")
-					edited(late, () => late.send(Msg.ChangedField({ field: "name", value: "Payments" })))
-					expect(late.model.expandedCards).not.toContain("notify")
-					// Without a routing flow the same rule keeps Notify open as missing.
-					const unrouted = yield* story({ ...bare, flows: [] })
-					expect(unrouted.model.expandedCards).toContain("notify")
+					expect(late.model.expandedCards).toContain("notify")
 				}),
 			),
 		).resolves.toBeUndefined())

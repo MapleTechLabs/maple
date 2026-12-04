@@ -18,6 +18,16 @@ describe("classifyDiagnosis", () => {
 		).toBe("our_code")
 	})
 
+	test("prefers the longest choice the headline starts with", () => {
+		expect(
+			classifyDiagnosis(
+				["network", "network_timeout"],
+				"network_timeout: upstream stopped responding",
+				null,
+			),
+		).toBe("network_timeout")
+	})
+
 	test("falls back to the suspected cause when the headline names no choice", () => {
 		expect(classifyDiagnosis(choices, "Checkout is failing", "An upstream provider returns 502s")).toBe(
 			"upstream_provider",

@@ -18,7 +18,7 @@ import { Navigate, ShowToast } from "../../../app-requests"
 import { reportBreadcrumbs } from "../../../chrome"
 import { RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../../kit/SentenceCard"
-import { inputsOf, type RuleEditorDef, routingFlowsOf, timingOf } from "./def"
+import { inputsOf, type RuleEditorDef, timingOf } from "./def"
 import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import {
 	FocusById,
@@ -34,7 +34,7 @@ import {
 	TrackRuleCreated,
 } from "./messages"
 import { ENTRY_MODEL } from "./model"
-import { editForm, followRouting, followRows, touched, withMissingCardsOpen, switchKind } from "./state"
+import { editForm, followRows, touched, withMissingCardsOpen, switchKind } from "./state"
 import {
 	changeChips,
 	commitTagDraft,
@@ -89,7 +89,6 @@ export const ruleEditorUpdate: Handlers = {
 	GeneratedDraftId: ($, { id }) => $.set(followRows({ ...$.model, draftId: id }, inputsOf($))),
 	ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
 	AnsweredReads: ($) => $.set(followRows($.model, inputsOf($))),
-	AnsweredRoutingFlows: ($) => $.set(followRouting($.model, routingFlowsOf($))),
 	// A timing that lands as too slow opens "Alert when", where the interval is picked.
 	AnsweredPreview: ($) => $.set(withMissingCardsOpen($.model, timing($))),
 	ClickedReloadPage: ($) => $.run(ReloadPage.make({})),

@@ -284,12 +284,6 @@ describe("card issues", () => {
 		])
 	})
 
-	it("leaves Notify complete for a rule an alert flow routes: the flow decides who hears", () => {
-		const unrouted = form({ destinationIds: [], escalation: criticalTier() })
-		expect(missingCards(unrouted, null, false, true)).toEqual([])
-		expect(cardIssues(unrouted, "notify", null, false, true)).toEqual([])
-	})
-
 	it("puts a query too slow for its interval on Alert when, as a save blocker", () => {
 		const sql = form({ signalType: "raw_query" })
 		expect(missingCards(sql, null)).toEqual([])

@@ -11,7 +11,7 @@ import { type AlertRuleRow, rowsToAlertDestinationDocuments } from "@maple/web-d
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeWindow } from "../../../../data/time-range"
-import { isFlowRouted, isProtectedDefault, saveIssues } from "./derive"
+import { isProtectedDefault, saveIssues } from "./derive"
 import type { RoutingFlows } from "../../../model/alerts/flows/routed-by"
 import type { RuleForm } from "./form"
 import { revealedInvalidFields } from "./summary"
@@ -43,8 +43,6 @@ export type EditorView = Readonly<{
 	isDefault: boolean
 	/** The org's alert flows; `null` until read. */
 	routingFlows: RoutingFlows | null
-	/** A live alert flow reads the rule: the flow decides who hears about it. */
-	isFlowRouted: boolean
 	rules: ReadonlyArray<AlertRuleRow> | null
 	/** The synced destinations, `null` until they arrive. */
 	destinationRows: ReadonlyArray<AlertDestinationDocument> | null
@@ -74,7 +72,6 @@ export const viewOf = (
 	const timing = timingOf(queries)
 	const isDefault = isProtectedDefault(model)
 	const routingFlows = routingFlowsOf(source)
-	const isRouted = isFlowRouted({ routingFlows, editingRuleId: model.editingRuleId })
 	const destinationRows =
 		inputs.destinations === null ? null : rowsToAlertDestinationDocuments(inputs.destinations)
 	const previewWindow = previewWindowOf(model, props.context.timeZone)
@@ -87,7 +84,6 @@ export const viewOf = (
 		timing,
 		isDefault,
 		routingFlows,
-		isFlowRouted: isRouted,
 		rules: inputs.rules,
 		destinationRows,
 		destinations: destinationRows ?? [],
@@ -105,7 +101,7 @@ export const viewOf = (
 					},
 		invalid: new Set(
 			revealedInvalidFields(
-				saveIssues(form, timing, isDefault, isRouted),
+				saveIssues(form, timing, isDefault),
 				model.touchedFields,
 				model.hasAttemptedSave,
 			),

@@ -165,8 +165,7 @@ export type SaveStep =
 export const pressSave = (model: Model, timing: Timing): SaveStep => {
 	const form = model.form
 	if (form === null || model.isSaving) return { _tag: "Ignored" }
-	// A rule a live alert flow routes notifies through the flow: who it notifies blocks nothing.
-	const first = saveIssues(form, timing, isProtectedDefault(model), model.isFlowRouted)[0]
+	const first = saveIssues(form, timing, isProtectedDefault(model))[0]
 	if (first !== undefined) {
 		const card = cardOfIssue(first)
 		return {

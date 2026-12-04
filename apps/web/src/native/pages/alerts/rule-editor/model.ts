@@ -28,11 +28,6 @@ export const RuleEditorModel = Schema.Struct({
 	mountedForm: Schema.NullOr(RuleForm),
 	notices: Schema.Array(Notice),
 	isDefaultDestinationApplied: Schema.Boolean,
-	/**
-	 * A live alert flow reads the rule (`isFlowRouted` over the flows read), kept here so the
-	 * card steps that see only the Model leave Notify alone, as Save does.
-	 */
-	isFlowRouted: Schema.Boolean,
 	/** The destination the editor pre-selected for a new rule, until the user picks or removes one. */
 	autoDestinationId: Schema.NullOr(AlertDestinationId),
 	/** What the metric picker searched. */
@@ -79,7 +74,6 @@ export const ENTRY_MODEL: RuleEditorModel = {
 	mountedForm: null,
 	notices: [],
 	isDefaultDestinationApplied: false,
-	isFlowRouted: false,
 	autoDestinationId: null,
 	metricSearch: "",
 	dryRun: null,

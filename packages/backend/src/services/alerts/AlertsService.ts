@@ -753,7 +753,7 @@ export interface AlertsServiceApi {
 		input: AlertFlowActInput,
 		action: AlertFlowAction,
 	) => Effect.Effect<
-		/** `queued` counts deliveries, chains and status page writes; null when the node acted on an earlier attempt. */
+		/** `queued` counts deliveries, chains and status page writes; on a retry, a notify's first count, else null. */
 		{
 			readonly incidentId: AlertIncidentId
 			readonly queued: number | null
@@ -2146,8 +2146,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					return yield* makeValidationError(managedRuleMessage(oldRow.signalType))
 				}
 				const oldNormalized = yield* normalizeRuleRow(oldRow)
-				// The write validates destinations against the flows that read the rule.
-				const newNormalized = yield* normalizeRule(orgId, request, { allowUnroutedTiers: true })
+				const newNormalized = yield* normalizeRule(orgId, request)
 				const result = yield* upsertRuleRow(orgId, userId, ruleId, request)
 
 				const startsFresh =
@@ -4289,6 +4288,27 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						severity: lifecycle.severity,
 					}
 
+					// Someone resolved this group's incident by hand while it still breached: it opens
+					// nothing (no incident, no flow episode) until a check that is well, or reads nothing, lifts that.
+					const holdsQuiet = Effect.gen(function* () {
+						const quietIds =
+							openIncident == null ? prefetch.quietFor(row.orgId, row.id, groupKey) : []
+						if (!Arr.isReadonlyArrayNonEmpty(quietIds)) return false
+						if (endsQuiet(evaluation)) {
+							yield* writeUnderClaim(claim, (db) =>
+								db.run(
+									PG.update(AlertIncidents)
+										.set({ quietSince: null })
+										.where(($) => [$.orgId.eq(row.orgId), $.id.in_(...quietIds)]),
+								),
+							)
+							return false
+						}
+						if (lifecycle.transition !== "opened") return false
+						yield* Effect.annotateCurrentSpan("maple.alert.quiet_after_manual_resolve", true)
+						return true
+					})
+
 					// A live flow took a rule whose own incident is still open (a shadow flow switched to
 					// live, or a flow saved mid-breach): the rule's incident ends and the flow's runs take
 					// its episode from the start. The next tick sees a routed group.
@@ -4342,6 +4362,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							"maple.alert_flow.routed": true,
 							"maple.alert_flow.signal_transition": lifecycle.transition,
 						})
+						if (yield* holdsQuiet) return routedResult
 						if (lifecycle.transition === "opened")
 							yield* writeUnderClaim(claim, (db) =>
 								openSignalEpisode(db, episode, flows, () =>
@@ -4428,31 +4449,15 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						)
 					}
 
-					// Someone resolved this group's incident by hand while it still breached: it opens
-					// nothing until a check that is well, or reads nothing, lifts that.
-					const quietIds =
-						openIncident == null ? prefetch.quietFor(row.orgId, row.id, groupKey) : []
-					if (Arr.isReadonlyArrayNonEmpty(quietIds)) {
-						if (endsQuiet(evaluation)) {
-							yield* writeUnderClaim(claim, (db) =>
-								db.run(
-									PG.update(AlertIncidents)
-										.set({ quietSince: null })
-										.where(($) => [$.orgId.eq(row.orgId), $.id.in_(...quietIds)]),
-								),
-							)
-						} else if (lifecycle.transition === "opened") {
-							yield* Effect.annotateCurrentSpan("maple.alert.quiet_after_manual_resolve", true)
-							return {
-								transition: "none" as const,
-								incidentId: null,
-								openedIncidentId: null,
-								consecutiveBreaches: lifecycle.state.consecutiveBreaches,
-								consecutiveHealthy: lifecycle.state.consecutiveHealthy,
-								severity: lifecycle.severity,
-							}
+					if (yield* holdsQuiet)
+						return {
+							transition: "none" as const,
+							incidentId: null,
+							openedIncidentId: null,
+							consecutiveBreaches: lifecycle.state.consecutiveBreaches,
+							consecutiveHealthy: lifecycle.state.consecutiveHealthy,
+							severity: lifecycle.severity,
 						}
-					}
 
 					// Ask the persistence adapter for flap history only when the pure core
 					// has decided that a new incident is otherwise ready to open.
@@ -8078,7 +8083,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							// destination each send.
 							const acted = yield* db.run(
 								PG.from(AlertFlowRunSteps)
-									.select("nodeId")
+									.select("outputJson")
 									.where(($) => [
 										$.runId.eq(input.runId),
 										$.nodeId.eq(input.nodeId),
@@ -8086,7 +8091,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									])
 									.limit(1),
 							)
-							if (acted.length > 0) return null
+							// A retried notify reports what its first attempt queued, so "reached nobody" holds.
+							const prior = acted[0]
+							if (prior !== undefined) {
+								const queued = prior.outputJson?.["queued"]
+								return typeof queued === "number" ? { count: queued, statusPage: null } : null
+							}
 							if (isNew)
 								yield* db.run(
 									PG.insertInto(AlertIncidents).values(incident).onConflictDoNothing(),
@@ -8118,6 +8128,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 											at: input.nowMs,
 										})
 									: null
+							const wrote = shown === "created" || shown === "attached" ? 1 : 0
+							const count = deliveries.length + (chain === null ? 0 : 1) + wrote
 							// The marker the check above reads, in the act's own transaction.
 							yield* db.run(
 								PG.insertInto(AlertFlowRunSteps)
@@ -8128,20 +8140,21 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										port: "out",
 										outcome: "sent",
 										detail: null,
-										outputJson: null,
+										outputJson: action.kind === "notify" ? { queued: count } : null,
 										startedAt: input.nowMs,
 										endedAt: input.nowMs,
 									})
 									.onConflictDoUpdate({
 										target: ["runId", "nodeId"],
-										set: { port: "out", outcome: "sent", endedAt: input.nowMs },
+										set: {
+											port: "out",
+											outcome: "sent",
+											outputJson: action.kind === "notify" ? { queued: count } : null,
+											endedAt: input.nowMs,
+										},
 									}),
 							)
-							const wrote = shown === "created" || shown === "attached" ? 1 : 0
-							return {
-								count: deliveries.length + (chain === null ? 0 : 1) + wrote,
-								statusPage: shown,
-							}
+							return { count, statusPage: shown }
 						}),
 					),
 				)

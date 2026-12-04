@@ -18,8 +18,7 @@ import {
 } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option, String as Str } from "effect"
 import { resolveWindow, type TimeWindow } from "../../../../data/time-range"
-import { isFlowRouted, isProtectedDefault, previewIdentityKey } from "./derive"
-import type { RoutingFlows } from "../../../model/alerts/flows/routed-by"
+import { isProtectedDefault, previewIdentityKey } from "./derive"
 import { baseForm, decodeChartParam } from "./form"
 import { fromFormState, type RuleForm } from "./form"
 import * as F from "./form-steps"
@@ -45,8 +44,6 @@ export type EditorInputs = Readonly<{
 	/** The widget's dashboard for the id lookup, `null` until it answers. */
 	dashboards: ReadonlyArray<DashboardDocument> | null
 	isDashboardsLoadFailed: boolean
-	/** The org's alert flows; `null` until read. */
-	routingFlows: RoutingFlows | null
 }>
 
 type Initialization =
@@ -215,17 +212,11 @@ export const initialize = (model: Model, inputs: EditorInputs): Model => {
 		isNotesOpen: Str.trim(form.notes).length > 0,
 		isMessageTemplateOpen: form.notificationTitle.length > 0 || form.notificationBody.length > 0,
 		isTemplatesOpen: draft.isShowingTemplates,
-		isFlowRouted: isFlowRouted({
-			routingFlows: inputs.routingFlows,
-			editingRuleId: draft.editingRule?.id ?? null,
-		}),
 	}
 	// A new rule opens every card; a saved one opens on its summaries, with any gap left open.
 	const withCards: Model = {
 		...opened,
-		expandedCards: isEditing
-			? missingCards(form, null, isProtectedDefault(opened), opened.isFlowRouted)
-			: RULE_CARDS,
+		expandedCards: isEditing ? missingCards(form, null, isProtectedDefault(opened)) : RULE_CARDS,
 	}
 	return applyDefaultDestination(withCards, inputs)
 }
@@ -243,24 +234,6 @@ export const followRows = (model: Model, inputs: EditorInputs): Model => {
 	return applyDefaultDestination(model, inputs)
 }
 
-/**
- * The flows read answered. A rule that turns out flow-routed before any edit closes Notify, which
- * opened only as missing; once edited, the cards stay as the viewer left them.
- */
-export const followRouting = (model: Model, routingFlows: RoutingFlows | null): Model => {
-	const routed = isFlowRouted({ routingFlows, editingRuleId: model.editingRuleId })
-	if (routed === model.isFlowRouted) return model
-	const isUnedited = model.form !== null && model.form === model.savedForm
-	return {
-		...model,
-		isFlowRouted: routed,
-		expandedCards:
-			routed && isUnedited
-				? Arr.filter(model.expandedCards, (card) => card !== "notify")
-				: model.expandedCards,
-	}
-}
-
 /** Marks a control as left (by element id), so it shows its error from now on. */
 export const touched = (model: Model, id: string): Model =>
 	model.touchedFields.includes(id) ? model : { ...model, touchedFields: [...model.touchedFields, id] }
@@ -273,7 +246,7 @@ export const withMissingCardsOpen = (model: Model, timing: AlertQueryTiming | nu
 				...model,
 				expandedCards: Arr.union(
 					model.expandedCards,
-					missingCards(model.form, timing, isProtectedDefault(model), model.isFlowRouted),
+					missingCards(model.form, timing, isProtectedDefault(model)),
 				),
 			}
 
