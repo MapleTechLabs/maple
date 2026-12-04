@@ -273,7 +273,11 @@ export const QuickStartPage = QuickStartDef.make({
 		},
 		// Only while nothing has arrived: with data, Continue is the way on.
 		ClickedDeferConnect: ($) => {
-			if ($.model.state === null || hasConnectArrived($.model.connect, $.model.live)) return $.model
+			if (
+				$.model.state === null ||
+				hasConnectArrived($.model.connect, $.model.live, $.model.state.stack.platforms)
+			)
+				return $.model
 			const state = deferConnect($.model.state)
 			const save = SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state })
 			// Back from the team step and "later" again is the same deferral, counted once.
@@ -336,7 +340,7 @@ export const QuickStartPage = QuickStartDef.make({
 			}
 			// Only the connect step waits on it; the live step reads its findings itself.
 			return stepOf({ ...$.model, connect }, $.props) === "connect" &&
-				needsOwnServices(connect, $.model.live)
+				needsOwnServices(connect, $.model.live, $.model.state?.stack.platforms ?? [])
 				? $.evolve({ connect }).run(LoadLiveFindings.make({ timeZone: "UTC" }))
 				: $.evolve({ connect })
 		},

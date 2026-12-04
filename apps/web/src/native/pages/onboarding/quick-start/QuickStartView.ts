@@ -78,7 +78,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 					agentPrompt: inputs.agentPrompt,
 					resumable: inputs.resumable,
 					setupLink: inputs.setupLink,
-					hasArrived: hasConnectArrived(inputs.connect, inputs.live),
+					hasArrived: hasConnectArrived(inputs.connect, inputs.live, inputs.state.stack.platforms),
 					isPending: isConnectPending(inputs.connect, inputs.live),
 				}),
 			)

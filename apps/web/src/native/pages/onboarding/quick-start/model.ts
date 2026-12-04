@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s props and Model, and the progress rules its update follows. */
-import { Array as Arr, Record as Rec, Schema } from "effect"
+import { Array as Arr, Schema } from "effect"
 import {
 	isQuickStartFinished,
 	QuickStartState,
@@ -111,7 +111,11 @@ const isTracing = (connect: ConnectData): boolean =>
  * The connect step has something to show: the org's own telemetry arriving, or a picked provider
  * connected. Onboarding's test trace is a trace too, so traces count once a service of the org's own sends them.
  */
-export const hasConnectArrived = (connect: ConnectData, live: LiveData): boolean => {
+export const hasConnectArrived = (
+	connect: ConnectData,
+	live: LiveData,
+	platforms: ReadonlyArray<string>,
+): boolean => {
 	const isPresent = (signal: "logs" | "metrics" | "sessions") =>
 		presenceOf(connect.presence, signal).status === "present"
 	return (
@@ -119,13 +123,17 @@ export const hasConnectArrived = (connect: ConnectData, live: LiveData): boolean
 		isPresent("logs") ||
 		isPresent("metrics") ||
 		isPresent("sessions") ||
-		Arr.some(Rec.values(connect.connected), (isConnected) => isConnected)
+		// A provider unpicked on the stack step keeps its entry for the visit: only picked ones count.
+		Arr.some(platforms, (platform) => connect.connected[platform] === true)
 	)
 }
 
 /** Traces arrive and whose they are is not known yet: the services behind them are read. */
-export const needsOwnServices = (connect: ConnectData, live: LiveData): boolean =>
-	isTracing(connect) && !hasConnectArrived(connect, live)
+export const needsOwnServices = (
+	connect: ConnectData,
+	live: LiveData,
+	platforms: ReadonlyArray<string>,
+): boolean => isTracing(connect) && !hasConnectArrived(connect, live, platforms)
 
 /** Polls a first read may take before the step stops waiting on it (about ten seconds). */
 const PENDING_POLLS = 3
