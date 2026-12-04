@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { Array as Arr, Option, Record as Rec, Schema } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { DeploymentSnapshot, diffSnapshots, snapshotFromAlchemyState } from "./deployments"
 
 const SECRETS = {
@@ -222,7 +222,7 @@ describe("diffSnapshots", () => {
 	})
 
 	it("ignores a --map service name too long to record", () => {
-		const { snapshot } = snapshotFromAlchemyState(state(), new Map([["api", "x".repeat(300)]]))
+		const { snapshot } = snapshotFromAlchemyState(state(), new Map([["api", Str.repeat(300)("x")]]))
 		expect(
 			Arr.findFirst(snapshot.resources, (r) => r.fqn === "api").pipe(Option.map((r) => r.service)),
 		).toEqual(Option.some("api"))
