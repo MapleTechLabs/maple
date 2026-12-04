@@ -7,11 +7,7 @@ import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
-import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
-import { HStack } from "@maple/views/kit/Stack"
-import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { CATEGORY_LABEL, labelIn, OUTCOME_FILTERS, OUTCOME_LABEL, providerLabel } from "../kit/audit-labels"
@@ -24,7 +20,7 @@ type H = Html.H<Msg>
 
 const PROVIDER_SELECT_ID = "security-audit-log-provider"
 
-/** One filter as a native select: "All …" clears it. The URL holds the value it shows. */
+/** One filter as a select: "All …" clears it. The URL holds the value it shows. */
 const FilterSelect = (
 	h: H,
 	filter: SelectFilter,
@@ -35,57 +31,40 @@ const FilterSelect = (
 	labels: Readonly<Record<string, string>>,
 	values: ReadonlyArray<string>,
 ) =>
-	NativeSelect(h, { size: "sm", value: value ?? "" }, [
-		nativeOption("", all),
-		...Arr.map(values, (option) => nativeOption(option, labelIn(labels, option))),
-	])
-		.attr("aria-label", name)
-		.on("change", ({ value: next }) => Msg.ChangedFilter({ filter, value: next }))
+	SelectControl(h, {
+		id: `audit-log-filter-${filter}`,
+		size: "sm",
+		value: value ?? "",
+		ariaLabel: name,
+		entries: [
+			selectOption("", all),
+			...Arr.map(values, (option) => selectOption(option, labelIn(labels, option))),
+		],
+		onChange: (next) => Msg.ChangedFilter({ filter, value: next }),
+	})
 
-/** A platform's mark beside its name, or "All platforms" alone, in the select and its list. */
-const providerChoice = (h: H, value: string) =>
-	value === ALL_PROVIDERS
-		? ["All platforms"]
-		: [
-				HStack(h, { gap: "2", align: "center" }).children(
-					ProviderMark(h, value),
-					Typography(h, { truncate: true }).children(providerLabel(value)),
-				),
-			]
-
-/** The platform filter: a Select rather than a native one, so each platform shows its mark. */
+/** The platform filter: each platform shows its mark beside its name. */
 const ProviderSelect = (
 	h: H,
 	search: Search,
 	sources: AsyncResult.AsyncResult<AuditTrailSourcesResponse, unknown>,
-) => {
-	const entries: ReadonlyArray<SelectEntry> = [
-		{ _tag: "Item", item: { value: ALL_PROVIDERS, label: "All platforms" } },
-		...Arr.map(filterProviders(sources, search), (provider): SelectEntry => ({
-			_tag: "Item",
-			item: { value: provider, label: providerLabel(provider) },
-		})),
-	]
-	return Select(h, {
-		key: PROVIDER_SELECT_ID,
-		props: { id: PROVIDER_SELECT_ID, value: search.provider ?? ALL_PROVIDERS, entries },
-		onEmit: {
-			ChangedValue: ({ value }) =>
-				Msg.ChangedFilter({ filter: "provider", value: value === ALL_PROVIDERS ? "" : value }),
-		},
-		view: (select) =>
-			h.div.class("contents").children(
-				...SelectView(h, select, {
-					entries,
-					ariaLabel: "Platform",
-					size: "sm",
-					className: "min-w-0",
-					renderValue: (value) => providerChoice(h, value),
-					renderItem: (option) => providerChoice(h, option.value),
-				}),
+) =>
+	SelectControl(h, {
+		id: PROVIDER_SELECT_ID,
+		size: "sm",
+		className: "min-w-0",
+		value: search.provider ?? ALL_PROVIDERS,
+		ariaLabel: "Platform",
+		entries: [
+			selectOption(ALL_PROVIDERS, "All platforms"),
+			...Arr.map(filterProviders(sources, search), (provider) =>
+				selectOption(provider, providerLabel(provider)),
 			),
+		],
+		optionIcon: (value) => (value === ALL_PROVIDERS ? undefined : ProviderMark(h, value)),
+		onChange: (value) =>
+			Msg.ChangedFilter({ filter: "provider", value: value === ALL_PROVIDERS ? "" : value }),
 	})
-}
 
 /**
  * The filters on screen as a detection. With an actor applied the label says the detection will

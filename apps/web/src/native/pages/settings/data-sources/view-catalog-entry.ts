@@ -12,7 +12,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Field, FieldDescription, FieldLabel } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
@@ -129,27 +129,30 @@ const curation = (
 				.on("input", ({ value }) => Msg.ChangedEntryNote({ value })),
 		),
 		Field(h, { state: stateOf(choiceValue(draft.timeField), undefined) }).children(
-			FieldLabel(h, { ids: timeIds, state: stateOf(choiceValue(draft.timeField), undefined) }).children(
-				"Time field",
-			),
-			NativeSelect(h, { defaultValue: choiceValue(draft.timeField), isDisabled: isSaving }, [
-				nativeOption(
-					DETECTED,
-					entry.detected_time_field === null
-						? "Detected (the source reports none)"
-						: `Detected (${entry.detected_time_field})`,
-				),
-				nativeOption(NONE, "None"),
-				...Arr.map(timestamps, (catalogField) =>
-					nativeOption(`${FIELD_PREFIX}${catalogField.name}`, catalogField.name),
-				),
-			])
-				.id(timeIds.control)
-				.attrs({
-					"aria-labelledby": timeIds.label,
-					"aria-describedby": describedByOf(timeIds, false),
-				})
-				.on("change", ({ value }) => Msg.ChangedEntryTimeField({ value: timeFieldOfChoice(value) })),
+			FieldLabel(h, {
+				ids: { ...timeIds, control: selectControlId(timeIds.control) },
+				state: stateOf(choiceValue(draft.timeField), undefined),
+			}).children("Time field"),
+			SelectControl(h, {
+				id: timeIds.control,
+				value: choiceValue(draft.timeField),
+				isDisabled: isSaving,
+				labelledBy: timeIds.label,
+				describedBy: describedByOf(timeIds, false),
+				entries: [
+					selectOption(
+						DETECTED,
+						entry.detected_time_field === null
+							? "Detected (the source reports none)"
+							: `Detected (${entry.detected_time_field})`,
+					),
+					selectOption(NONE, "None"),
+					...Arr.map(timestamps, (catalogField) =>
+						selectOption(`${FIELD_PREFIX}${catalogField.name}`, catalogField.name),
+					),
+				],
+				onChange: (value) => Msg.ChangedEntryTimeField({ value: timeFieldOfChoice(value) }),
+			}),
 			FieldDescription(h, {
 				ids: timeIds,
 				state: stateOf(choiceValue(draft.timeField), undefined),

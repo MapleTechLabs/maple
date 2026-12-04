@@ -12,7 +12,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"
 import { Label } from "@maple/views/kit/Label"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOptions } from "@maple/views/kit/SelectControl"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
@@ -109,15 +109,15 @@ export const SelectField = (
 	}>,
 ) =>
 	h.div.class(cn(vstackClass({ gap: "1.5" }), options.className)).children(
-		FieldLabel(h, options.id, options.label, options.isLabelHidden),
-		NativeSelect(
-			h,
+		FieldLabel(h, selectControlId(options.id), options.label, options.isLabelHidden),
+		SelectControl(h, {
+			id: options.id,
+			value: options.value,
 			// Fills its slot, so stacked rows line their controls up.
-			{ value: options.value, className: "w-full" },
-			Arr.map(options.entries, (entry) => nativeOption(entry.value, entry.label)),
-		)
-			.attr("id", options.id)
-			.on("change", ({ value }) => options.onChange(value)),
+			className: "w-full",
+			entries: selectOptions(options.entries),
+			onChange: options.onChange,
+		}),
 	)
 
 /** One row of the form card: what it is on the left, its controls on the right. */

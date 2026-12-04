@@ -21,18 +21,23 @@ import type { View } from "effect/ui"
 import { Button } from "@maple/views/kit/Button"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"
-import { nativeOptGroup, nativeOption } from "@maple/views/kit/NativeSelect"
+import { selectGroup, selectOption } from "@maple/views/kit/SelectControl"
 import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
+import {
+	type AlertDestinationRow,
+	type AlertRuleRow,
+	rowToAlertDestinationDocument,
+} from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import type { StatusPageTarget } from "../../../../model/alerts/flows/data"
 import { chainRefs, destinationRefs, ruleRefs } from "../../../../model/alerts/flows/editor-derive"
 import { isUnset, UNSET_COMPONENT, UNSET_DESTINATION } from "../../../../model/alerts/flows/graph"
+import { ProviderLogo } from "../../../../kit/ProviderLogo"
 import { FlowEditorMessage as Msg } from "./messages"
 import type { FailedList } from "./model"
 import {
@@ -124,35 +129,38 @@ const signalFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"signal">): Fie
 	return [
 		Labelled(
 			h,
-			{ id: fieldId(node.id, "rule"), text: "Rule" },
+			{ id: fieldId(node.id, "rule"), isSelect: true, text: "Rule" },
 			SelectInput(
 				h,
 				{
 					id: fieldId(node.id, "rule"),
 					value: isUnset(node.rule_id) ? "" : node.rule_id,
+					placeholder: v.rules === null ? "Loading…" : "Pick a rule…",
 					onChange: (raw) =>
 						Option.match(decodeRule(raw), {
 							onNone: () => edit(node),
 							onSome: (rule_id) => edit({ ...node, rule_id }),
 						}),
 				},
-				[
-					nativeOption("", v.rules === null ? "Loading…" : "Pick a rule…"),
-					nativeOptGroup(
-						"Rules",
-						Arr.map(
-							Arr.filter(refs, (rule) => !rule.isManaged),
-							(rule) => ({ value: rule.id, label: rule.name }),
+				Arr.filter(
+					[
+						selectGroup(
+							"Rules",
+							Arr.map(
+								Arr.filter(refs, (rule) => !rule.isManaged),
+								(rule) => ({ value: rule.id, label: rule.name }),
+							),
 						),
-					),
-					nativeOptGroup(
-						"Managed, read-only",
-						Arr.map(
-							Arr.filter(refs, (rule) => rule.isManaged),
-							(rule) => ({ value: rule.id, label: rule.name }),
+						selectGroup(
+							"Managed, read-only",
+							Arr.map(
+								Arr.filter(refs, (rule) => rule.isManaged),
+								(rule) => ({ value: rule.id, label: rule.name }),
+							),
 						),
-					),
-				],
+					],
+					(entry) => entry._tag !== "Group" || entry.items.length > 0,
+				),
 			),
 		),
 		Option.exists(picked, (rule) => rule.isManaged) &&
@@ -380,7 +388,7 @@ const gateFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"gate">): Fields 
 									},
 								),
 						},
-						Arr.map(GATE_TYPES, ([value, text]) => nativeOption(value, text)),
+						Arr.map(GATE_TYPES, ([value, text]) => selectOption(value, text)),
 					),
 				),
 				node.conditions.length > 1 &&
@@ -444,7 +452,7 @@ const gatherFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"gather">): Fie
 				h.div.class("min-w-0 grow").children(
 					Labelled(
 						h,
-						{ id: fieldId(node.id, `g${index}-type`), text: "Gather" },
+						{ id: fieldId(node.id, `g${index}-type`), isSelect: true, text: "Gather" },
 						SelectInput(
 							h,
 							{
@@ -459,7 +467,7 @@ const gatherFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"gather">): Fie
 										},
 									),
 							},
-							Arr.map(GATHER_TYPES, ([value, text]) => nativeOption(value, text)),
+							Arr.map(GATHER_TYPES, ([value, text]) => selectOption(value, text)),
 						),
 					),
 				),
@@ -693,6 +701,28 @@ const branchFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"branch">): Fie
 	]
 }
 
+/** A destination's brand mark, at the size of the select's text. */
+const DestinationLogo = (h: H, v: FieldsView, id: string, size = 30) =>
+	Option.match(
+		Option.flatMap(
+			Arr.findFirst(v.destinations ?? [], (row) => row.id === id),
+			rowToAlertDestinationDocument,
+		),
+		{
+			onNone: () => undefined,
+			onSome: (destination) =>
+				ProviderLogo(h, {
+					type: destination.type,
+					chatConnector: destination.chatConnector ?? undefined,
+					size,
+					isBare: true,
+					className: "inline-flex shrink-0",
+					isLogoBroken: Arr.contains(v.model.brokenLogos, destination.type),
+					onLogoError: Msg.FailedLoadProviderLogo({ type: destination.type }),
+				}),
+		},
+	)
+
 const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fields => {
 	const refs = destinationRefs(v)
 	const picked = Arr.filter(node.destination_ids, (id) => !isUnset(id))
@@ -707,13 +737,14 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 	return [
 		Labelled(
 			h,
-			{ id: fieldId(node.id, "destinations"), text: "Destinations" },
+			{ id: fieldId(node.id, "destinations"), isSelect: true, text: "Destinations" },
 			VStack(h, { gap: "2" }).children(
 				picked.length > 0 &&
 					HStack(h, { gap: "1", wrap: true }).children(
 						...Arr.map(picked, (id) =>
 							RemovableChip(h, {
 								label: nameOf(id),
+								leading: DestinationLogo(h, v, id, 26),
 								onRemove: edit({
 									...node,
 									destination_ids: Option.getOrElse(
@@ -731,19 +762,18 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 					{
 						id: fieldId(node.id, "destinations"),
 						value: "",
+						placeholder: v.destinations === null ? "Loading…" : "Add a destination…",
+						optionIcon: (id) => DestinationLogo(h, v, id),
 						onChange: (raw) =>
 							Option.match(decodeDestination(raw), {
 								onNone: () => edit(node),
 								onSome: (id) => edit({ ...node, destination_ids: Arr.append(picked, id) }),
 							}),
 					},
-					[
-						nativeOption("", v.destinations === null ? "Loading…" : "Add a destination…"),
-						...Arr.map(
-							Arr.filter(refs, (ref) => !Arr.some(picked, (id) => id === ref.id)),
-							(ref) => nativeOption(ref.id, ref.name),
-						),
-					],
+					Arr.map(
+						Arr.filter(refs, (ref) => !Arr.some(picked, (id) => id === ref.id)),
+						(ref) => selectOption(ref.id, ref.name),
+					),
 				),
 			),
 		),
@@ -759,29 +789,24 @@ const RetryList = (h: H, v: FieldsView, list: FailedList) =>
 const pageFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"page">): Fields => [
 	Labelled(
 		h,
-		{ id: fieldId(node.id, "chain"), text: "Escalation chain" },
+		{ id: fieldId(node.id, "chain"), isSelect: true, text: "Escalation chain" },
 		SelectInput(
 			h,
 			{
 				id: fieldId(node.id, "chain"),
 				value: isUnset(node.escalation_chain_id) ? "" : node.escalation_chain_id,
+				placeholder: Arr.contains(v.failedLists, "chains")
+					? "Couldn't load escalation chains"
+					: v.chains === null
+						? "Loading…"
+						: "Pick a chain…",
 				onChange: (raw) =>
 					Option.match(decodeChain(raw), {
 						onNone: () => edit(node),
 						onSome: (escalation_chain_id) => edit({ ...node, escalation_chain_id }),
 					}),
 			},
-			[
-				nativeOption(
-					"",
-					Arr.contains(v.failedLists, "chains")
-						? "Couldn't load escalation chains"
-						: v.chains === null
-							? "Loading…"
-							: "Pick a chain…",
-				),
-				...Arr.map(chainRefs(v), (chain) => nativeOption(chain.id, chain.name)),
-			],
+			Arr.map(chainRefs(v), (chain) => selectOption(chain.id, chain.name)),
 		),
 	),
 	RetryList(h, v, "chains"),
@@ -797,12 +822,17 @@ const statusPageFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"status_pag
 	return [
 		Labelled(
 			h,
-			{ id: fieldId(node.id, "page"), text: "Status page" },
+			{ id: fieldId(node.id, "page"), isSelect: true, text: "Status page" },
 			SelectInput(
 				h,
 				{
 					id: fieldId(node.id, "page"),
 					value: isUnset(node.status_page_id) ? "" : node.status_page_id,
+					placeholder: Arr.contains(v.failedLists, "statusPages")
+						? "Couldn't load status pages"
+						: v.statusPages === null
+							? "Loading…"
+							: "Pick a status page…",
 					onChange: (raw) =>
 						Option.match(decodeStatusPage(raw), {
 							onNone: () => edit(node),
@@ -810,27 +840,18 @@ const statusPageFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"status_pag
 								edit({ ...node, status_page_id, component_id: UNSET_COMPONENT }),
 						}),
 				},
-				[
-					nativeOption(
-						"",
-						Arr.contains(v.failedLists, "statusPages")
-							? "Couldn't load status pages"
-							: v.statusPages === null
-								? "Loading…"
-								: "Pick a status page…",
-					),
-					...Arr.map(pages, (page) => nativeOption(page.id, page.name)),
-				],
+				Arr.map(pages, (page) => selectOption(page.id, page.name)),
 			),
 		),
 		Labelled(
 			h,
-			{ id: fieldId(node.id, "component"), text: "Component" },
+			{ id: fieldId(node.id, "component"), isSelect: true, text: "Component" },
 			SelectInput(
 				h,
 				{
 					id: fieldId(node.id, "component"),
 					value: isUnset(node.component_id) ? "" : node.component_id,
+					placeholder: "Pick a component…",
 					isDisabled: isUnset(node.status_page_id),
 					onChange: (raw) =>
 						Option.match(decodeComponent(raw), {
@@ -838,10 +859,7 @@ const statusPageFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"status_pag
 							onSome: (component_id) => edit({ ...node, component_id }),
 						}),
 				},
-				[
-					nativeOption("", "Pick a component…"),
-					...Arr.map(components, (c) => nativeOption(c.id, c.name)),
-				],
+				Arr.map(components, (c) => selectOption(c.id, c.name)),
 			),
 		),
 		Captioned(
@@ -873,7 +891,7 @@ const incidentEventFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"inciden
 	return [
 		Labelled(
 			h,
-			{ id: fieldId(node.id, "event"), text: "When the incident" },
+			{ id: fieldId(node.id, "event"), isSelect: true, text: "When the incident" },
 			SelectInput(
 				h,
 				{
@@ -889,7 +907,7 @@ const incidentEventFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"inciden
 									})
 								: edit({ ...node, event: { type: "unacknowledged", after_minutes: 15 } }),
 				},
-				Arr.map(EVENT_TYPES, ([value, text]) => nativeOption(value, text)),
+				Arr.map(EVENT_TYPES, ([value, text]) => selectOption(value, text)),
 			),
 		),
 		...(event.type === "unacknowledged"

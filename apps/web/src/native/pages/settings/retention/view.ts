@@ -13,7 +13,7 @@ import { isAdjustableRetentionSignal, RETENTION_SIGNALS, type RetentionSignal } 
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOptions } from "@maple/views/kit/SelectControl"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -92,7 +92,11 @@ const SignalRow = (
 ) => {
 	const id = `retention-${signal}`
 	return SettingRow(h, {
-		ids: { control: id, label: `${id}-label`, description: `${id}-description` },
+		ids: {
+			control: isAdjustableRetentionSignal(signal) ? selectControlId(id) : id,
+			label: `${id}-label`,
+			description: `${id}-description`,
+		},
 		label: SIGNAL_LABELS[signal],
 		description: RowDescription(h, ctx, policy, draft, signal),
 		className: "p-4",
@@ -102,20 +106,17 @@ const SignalRow = (
 						.id(id)
 						.children(periodLabel(policy.organization.days[signal]))
 				: GatedControl(h, ctx.props, "retention:manage", (isDisabled) =>
-						NativeSelect(
-							h,
-							{
-								size: "sm",
-								className: "w-40",
-								value: String(draft[signal]),
-								isDisabled: isDisabled || ctx.model.isSaving,
-							},
-							Arr.map(periodOptions(policy.defaults[signal]), (option) =>
-								nativeOption(option.value, option.label),
-							),
-						)
-							.attrs({ id, "aria-describedby": `${id}-description` })
-							.on("change", ({ value }) => Msg.ChangedPeriod({ signal, value })),
+						SelectControl(h, {
+							id,
+							size: "sm",
+							className: "w-40",
+							value: String(draft[signal]),
+							isDisabled: isDisabled || ctx.model.isSaving,
+							entries: selectOptions(periodOptions(policy.defaults[signal])),
+							labelledBy: `${id}-label`,
+							describedBy: `${id}-description`,
+							onChange: (value) => Msg.ChangedPeriod({ signal, value }),
+						}),
 					),
 		],
 	})
