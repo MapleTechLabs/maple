@@ -3,12 +3,14 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
+import { hasRedaction, wholeRedaction } from "@maple/domain/attribute-redaction"
 import { Option, String as Str } from "effect"
 import { prettyJson, tryParseJson } from "../../lib/display-text"
 import { badgeVariants } from "../../ui/badge.styles"
 import { CopyButtonView } from "../CopyButton"
 import { Icon } from "../Icon"
 import { CappedCode } from "../logs/LogMessage"
+import { RedactedChip, RedactedText, RemovedChip } from "../RedactedValue"
 import {
 	type AttributeSource,
 	AttributesPanelMessage,
@@ -156,6 +158,8 @@ export type RowContext = Readonly<{
 	idPrefix: string
 	/** Renders commit SHAs as commit links; apps/local-ui has none (default true). */
 	hasCommitShaValues?: boolean | undefined
+	/** Keys `maple.redacted.keys` names: they arrived without a value. */
+	removedKeys?: ReadonlySet<string> | undefined
 }>
 
 const FILTER_ACTIONS_CLASS =
@@ -172,28 +176,40 @@ export const AttributeRow = (
 	const { model, source } = context
 	const id = `${context.idPrefix}:${attrKey}`
 	const parsed = tryParseJson(value)
-	const isFilterable = context.canFilter && Option.isNone(parsed)
+	const isRemoved = context.removedKeys?.has(attrKey) === true
+	// A hidden value is a chip, never text to filter by; a URL keeps its visible parts.
+	const hidden = isRemoved ? Option.none() : wholeRedaction(value)
+	const isFilterable = context.canFilter && Option.isNone(parsed) && !isRemoved && Option.isNone(hidden)
 	const filter = (negated: boolean) =>
 		AttributeFilterAction(h, {
 			label: `${negated ? "Exclude" : "Filter by"} ${attrKey} = ${value}`,
 			text: negated ? "Exclude" : "Filter",
 		}).on("click", AttributesPanelMessage.ClickedFilter({ source, key: attrKey, value, negated }))
-	const valueView = Option.isSome(parsed)
-		? JsonValue(h, model, id, value)
-		: COMMIT_SHA_KEYS.has(attrKey) && context.hasCommitShaValues !== false
-			? CommitShaValue(h, id, value)
-			: SelectableValue(
-					h,
-					model,
-					{
-						id: `value:${id}`,
-						value,
-						label: attrKey,
-						// A 4KB db.statement scrolls in place instead of pushing every other attribute away.
-						textClassName: value.length > 400 ? "block max-h-48 overflow-y-auto" : undefined,
-					},
-					[value === "" ? h.span.class("text-muted-foreground").children('""') : value],
-				)
+	const valueView = isRemoved
+		? RemovedChip(h)
+		: Option.isSome(hidden)
+			? RedactedChip(h, hidden.value.kind)
+			: Option.isSome(parsed)
+				? JsonValue(h, model, id, value)
+				: COMMIT_SHA_KEYS.has(attrKey) && context.hasCommitShaValues !== false
+					? CommitShaValue(h, id, value)
+					: SelectableValue(
+							h,
+							model,
+							{
+								id: `value:${id}`,
+								value,
+								label: attrKey,
+								// A 4KB db.statement scrolls in place instead of pushing every other attribute away.
+								textClassName:
+									value.length > 400 ? "block max-h-48 overflow-y-auto" : undefined,
+							},
+							value === ""
+								? [h.span.class("text-muted-foreground").children('""')]
+								: hasRedaction(value)
+									? RedactedText(h, value)
+									: [value],
+						)
 	return h.div
 		.key(attrKey)
 		.class(

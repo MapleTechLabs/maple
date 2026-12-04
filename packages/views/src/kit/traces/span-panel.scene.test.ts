@@ -152,6 +152,52 @@ describe("span panel", () => {
 			}),
 		))
 
+	it("a value the sender hid shows as redacted, its removed keys as rows, with nothing to filter by", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const redacted = {
+					"http.request.method": "GET",
+					"url.full": "https://api.github.com/[REDACTED]?q=[REDACTED]",
+					"user.email": "[REDACTED:email]",
+					"maple.redacted.keys": '["url.path","url.query"]',
+				}
+				const s = yield* pending({
+					...PROPS,
+					span: { ...SPAN, spanName: "GET", spanKind: "Client", spanAttributes: redacted },
+				})
+				s.expect(text("path redacted"))
+					.toExist()
+					.loaded(
+						"detail",
+						Option.some({
+							...DETAIL,
+							spanAttributes: redacted,
+							events: [
+								{
+									name: "cache.miss",
+									timestamp: "2026-01-01 00:00:00.001",
+									offsetMs: 1,
+									attributes: {
+										"cache.key": "[REDACTED]",
+										"maple.redacted.keys": "db.statement",
+									},
+								},
+							],
+						}),
+					)
+					.expect(Locator.attr("data-slot", "redacted-value"))
+					.toHaveCount(7)
+					.expect(text("Removed before sending"))
+					.toHaveCount(3)
+					.expect(text("url.query"))
+					.toExist()
+					.expect(text("maple.redacted.keys"))
+					.toBeAbsent()
+					.expect(role("button", { name: /^Filter by user\.email/ }))
+					.toBeAbsent()
+			}),
+		))
+
 	it("copying the span id marks it copied, then idle once the hold ends", () =>
 		expectSteps(
 			Effect.gen(function* () {

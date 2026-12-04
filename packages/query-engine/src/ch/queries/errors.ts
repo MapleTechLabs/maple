@@ -325,7 +325,10 @@ const TREE_SPAN_ATTR_KEYS = [
 	"server.address",
 	"net.peer.name",
 	"url.path",
+	"url.template",
 	"http.target",
+	// What the sender hid: the header says "path redacted" instead of showing a bare host.
+	"maple.redacted.keys",
 	"http.status_code",
 	"http.response.status_code",
 	"cache.system",

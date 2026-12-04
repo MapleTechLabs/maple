@@ -157,6 +157,8 @@ Fix: `maple-onboarding-style` "Signals" / "Metrics" sections.
 | Id     | Check                                                                                                                                                          | Severity | Feature affected                       |
 | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------- |
 | PII-01 | No emails, passwords, tokens, API keys, auth headers, or full request/response bodies in span/log attributes. Grep attribute call sites for these value sources.    | critical | Data risk: telemetry is broadly visible and retained. |
+| PII-02 | Values scrubbed before export use a marker (`[REDACTED]`, `[REDACTED:<kind>]`) instead of an empty string or a made-up value, and attributes dropped by a scrubber are listed in `maple.redacted.keys`. | info     | Hidden values read as real data, and removed attributes look like missing instrumentation. |
+| PII-03 | HTTP client spans whose path is scrubbed send `url.template` (`/repos/{owner}/{repo}`).                                                                          | info     | Every request to a host renders as a bare `GET`, with no route to group by.  |
 
 ## LLM: gen_ai conventions
 

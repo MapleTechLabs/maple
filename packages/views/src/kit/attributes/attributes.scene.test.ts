@@ -135,4 +135,33 @@ describe("attributes panel", () => {
 					.toBeAbsent()
 			}),
 		))
+
+	it("a hidden value shows as redacted with no filter, and a removed key as a row", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* HtmlScene.make(AttributesPanel, {
+					...PROPS,
+					logAttributes: {
+						"user.email": "[REDACTED:email]",
+						"http.route": "/api/checkout",
+						"maple.redacted.keys": "user.phone,maple_org_id",
+					},
+				})
+				s.expect(text(/Redacted/))
+					.toExist()
+					.expect(text("Removed before sending"))
+					.toExist()
+					.expect(text("phone"))
+					.toExist()
+					.expect(text("maple.redacted.keys"))
+					.toBeAbsent()
+					.expect(role("button", { name: /^Filter by user\.email/ }))
+					.toBeAbsent()
+					.expect(role("button", { name: "Filter by http.route = /api/checkout" }))
+					.toExist()
+					.click(role("button", { name: /^Maple internal/ }))
+					.expect(text("Removed before sending"))
+					.toHaveCount(2)
+			}),
+		))
 })

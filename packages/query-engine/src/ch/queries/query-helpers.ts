@@ -103,6 +103,9 @@ export const ROOT_SPAN_ATTR_KEYS = [
 	"http.url",
 	"url.full",
 	"url.path",
+	"url.template",
+	// What the sender hid: a hidden path labels the span by its host alone.
+	"maple.redacted.keys",
 	"server.address",
 	"net.peer.name",
 	// Mobile screen spans (`ui.screen` / `screen.load`) carry their only useful

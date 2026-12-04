@@ -1,4 +1,5 @@
 import { Match, Option, pipe, Array as Arr, String as Str } from "effect"
+import { isUrlPathRedacted, redactedAsTemplate } from "@maple/domain/attribute-redaction"
 import { currentThenDeprecated, deprecatedThenCurrent } from "@maple/domain/semconv"
 import { normalizeSpanKind } from "./span-kind"
 import { TONE_TEXT } from "./tone"
@@ -12,6 +13,8 @@ export interface HttpInfo {
 	statusCode: number | null
 	isError: boolean
 	kind: "client" | "server"
+	/** The sender hid the request's path and no route or template names it (`route` is the host). */
+	isPathRedacted: boolean
 }
 
 export interface HttpSpanInput {
@@ -44,6 +47,13 @@ const parseUrlHostPath = (raw: string): Option.Option<string> =>
 	pipe(
 		tryParseUrl(raw),
 		Option.map((u) => `${u.host}${u.pathname}`),
+	)
+
+const parseUrlHost = (raw: string): Option.Option<string> =>
+	pipe(
+		tryParseUrl(raw),
+		Option.map((u) => u.host),
+		Option.flatMap(nonEmpty),
 	)
 
 interface NameInfo {
@@ -83,20 +93,36 @@ const parseSpanName = (name: string): Option.Option<NameInfo> => {
 	)
 }
 
-const clientRouteFromAttrs = (attrs: Record<string, string>): Option.Option<string> => {
+const clientRouteFromAttrs = (
+	attrs: Record<string, string>,
+	isPathRedacted: boolean,
+): Option.Option<string> => {
+	const fullUrl = attr(attrs, ...currentThenDeprecated("http.url"))
+	const host = pipe(
+		fullUrl,
+		Option.flatMap(parseUrlHost),
+		Option.orElse(() =>
+			pipe(
+				attr(attrs, ...currentThenDeprecated("net.peer.name")),
+				Option.map((h) => Str.replace(/^https?:\/\//, "")(h)),
+				Option.flatMap(nonEmpty),
+			),
+		),
+	)
+	// `url.template` (`/repos/{owner}/{repo}`) names the route without the path's values.
+	const template = attr(attrs, "url.template")
+	if (Option.isSome(template))
+		return Option.some(
+			Option.match(host, { onNone: () => template.value, onSome: (h) => `${h}${template.value}` }),
+		)
+	// A hidden path leaves the host: `api.github.com`, not `api.github.com/%5BREDACTED%5D`.
+	if (isPathRedacted && Option.isSome(host)) return host
+
 	// Prefer parsing url.full / http.url first — new URL() reliably strips the scheme.
 	// Some emitters put a scheme into server.address, which would otherwise leak through.
-	const fromFullUrl = pipe(
-		attr(attrs, ...currentThenDeprecated("http.url")),
-		Option.flatMap(parseUrlHostPath),
-	)
+	const fromFullUrl = pipe(fullUrl, Option.flatMap(parseUrlHostPath))
 	if (Option.isSome(fromFullUrl)) return fromFullUrl
 
-	const host = pipe(
-		attr(attrs, ...currentThenDeprecated("net.peer.name")),
-		Option.map((h) => Str.replace(/^https?:\/\//, "")(h)),
-		Option.flatMap(nonEmpty),
-	)
 	const path = attr(attrs, ...currentThenDeprecated("http.target"))
 	if (Option.isSome(host) && Option.isSome(path)) return Option.some(`${host.value}${path.value}`)
 	return path
@@ -105,10 +131,16 @@ const clientRouteFromAttrs = (attrs: Record<string, string>): Option.Option<stri
 const serverRouteFromAttrs = (attrs: Record<string, string>): Option.Option<string> =>
 	attr(attrs, ...deprecatedThenCurrent("http.target"))
 
-const routeFromAttrs = (attrs: Record<string, string>, isClient: boolean): Option.Option<string> =>
+const routeFromAttrs = (
+	attrs: Record<string, string>,
+	isClient: boolean,
+	isPathRedacted: boolean,
+): Option.Option<string> =>
 	pipe(
 		attr(attrs, "http.route"),
-		Option.orElse(() => (isClient ? clientRouteFromAttrs(attrs) : serverRouteFromAttrs(attrs))),
+		Option.orElse(() =>
+			isClient ? clientRouteFromAttrs(attrs, isPathRedacted) : serverRouteFromAttrs(attrs),
+		),
 	)
 
 /**
@@ -152,8 +184,12 @@ export function getHttpInfo({ spanName, spanAttributes, spanKind }: HttpSpanInpu
 	)
 	if (Option.isNone(method)) return null
 
+	const isPathRedacted =
+		Option.isNone(attr(attrs, "http.route")) &&
+		Option.isNone(attr(attrs, "url.template")) &&
+		isUrlPathRedacted(attrs)
 	const route = pipe(
-		routeFromAttrs(attrs, useClientRoute),
+		routeFromAttrs(attrs, useClientRoute, isPathRedacted),
 		Option.orElse(() =>
 			pipe(
 				nameInfo,
@@ -161,6 +197,8 @@ export function getHttpInfo({ spanName, spanAttributes, spanKind }: HttpSpanInpu
 				Option.map((hint) => Option.getOrElse(parseUrlHostPath(hint), () => hint)),
 			),
 		),
+		// A partly hidden path keeps its visible parts: `api.x.com/users/{redacted}/repos`.
+		Option.map(redactedAsTemplate),
 		Option.getOrNull,
 	)
 
@@ -180,6 +218,7 @@ export function getHttpInfo({ spanName, spanAttributes, spanKind }: HttpSpanInpu
 		statusCode,
 		isError: statusCode != null && statusCode >= 500,
 		kind,
+		isPathRedacted,
 	}
 }
 

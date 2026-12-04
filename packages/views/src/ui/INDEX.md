@@ -108,6 +108,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/kit/Pressable.ts` `Pressable`: `Pressable` (Effect UI): a click target that draws its own look, as `../ui/pressable`.
 - `packages/views/src/kit/QrCode.ts` `QrCode`: `QrCode` (Effect UI): a value as a QR code, one `<path>` in `currentColor`, as `../ui/qr-code`.
 - `packages/views/src/kit/RadioGroup.ts` `labelId`, `RadioRef`, `focusRadio`, `RadioGroup`, `Radio`: `RadioGroup` (Effect UI): one choice from a short visible list, the checked radio its tab stop, as `../ui/radio-group`.
+- `packages/views/src/kit/RedactedValue.ts` `RedactedChip`, `RemovedChip`, `RedactedText`: Values the sender or an ingest rule hid before Maple stored them (Effect UI): a muted lock chip where the value or part of it was, so a hidden value never reads as a real one.
 - `packages/views/src/kit/RefreshButton.ts` `RefreshButton`: `RefreshButton` (Effect UI): its icon spins and it disables while the reload is pending, as `../ui/refresh-button`.
 - `packages/views/src/kit/RemovableChip.ts` `RemovableChip`: `RemovableChip` (Effect UI): an active filter as a small mono chip, its label then an x that removes it, drawn as `../ui/removable-chip` draws it.
 - `packages/views/src/kit/Resizable.ts` `TrackResizeDrag`, `Resizable`: `Resizable` (Effect UI): panels split by drag handles, sizes in percent of the group, as `../ui/resizable` draws them.
