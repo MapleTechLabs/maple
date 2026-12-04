@@ -332,7 +332,7 @@ describe("ingest rule from a suggestion", () => {
 				Effect.gen(function* () {
 					const v = yield* given({ search: { service: "checkout", level: "info", keep: 10 } })
 					v.expect(textbox("Name")).toHaveValue("Sample info and debug logs from checkout")
-					v.expect(combobox("Condition 2 operator")).toHaveValue("lt")
+					v.expect(combobox("Condition 2 operator")).toHaveText("is below")
 					v.expect(text("Ready to save")).toExist()
 				}),
 			),
@@ -345,9 +345,9 @@ describe("ingest rule from a suggestion", () => {
 				Effect.gen(function* () {
 					const v = yield* given({ search: { service: "api", span: "GET /healthz", keep: 0 } })
 					v.expect(textbox("Name")).toHaveValue("Drop GET /healthz in api")
-					v.expect(combobox("Condition 1 field")).toHaveValue("service_name")
+					v.expect(combobox("Condition 1 field")).toHaveText("service")
 					v.expect(textbox("Condition 1 value")).toHaveValue("api")
-					v.expect(combobox("Condition 2 field")).toHaveValue("name")
+					v.expect(combobox("Condition 2 field")).toHaveText("name")
 					v.expect(textbox("Condition 2 value")).toHaveValue("GET /healthz")
 					const s = yield* story({ search: { service: "api", span: "GET /healthz", keep: 0 } })
 					expect(queryArgs(s, "samples")).toMatchObject({ signal: "traces" })

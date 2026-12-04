@@ -31,7 +31,6 @@ import {
 } from "@maple/views/kit/InputGroup"
 import { Label } from "@maple/views/kit/Label"
 import { LockedControl } from "@maple/views/kit/LockedControl"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
 import * as OtpField from "@maple/views/kit/OtpField"
 import { Radio, RadioGroup } from "@maple/views/kit/RadioGroup"
 import { MultiSegmentedSelect, SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
@@ -223,18 +222,6 @@ const Choices = (h: H, model: Model) => [
 	),
 ]
 
-const NativeSelects = (h: H) =>
-	KitRow(h, undefined, [
-		NativeSelect(h, { defaultValue: "1h" }, [
-			{ _tag: "Option", option: { value: "15m", label: "Last 15 minutes" } },
-			{ _tag: "Option", option: { value: "1h", label: "Last hour" } },
-			{ _tag: "Option", option: { value: "24h", label: "Last 24 hours" } },
-		]),
-		NativeSelect(h, { size: "sm", isDisabled: true, defaultValue: "a" }, [
-			{ _tag: "Option", option: { value: "a", label: "Disabled" } },
-		]),
-	])
-
 const SERVICES = ["api", "checkout", "ingest", "worker"]
 
 const Pickers = (h: H) => [
@@ -405,7 +392,6 @@ export const KitForms = Html.component({ name: "KitFormsLab", model: Model, mess
 				KitSection(h, "Input group", [InputGroups(h)]),
 				KitSection(h, "Field", [Fields(h)]),
 				KitSection(h, "Checkbox, radio group, switch", Choices(h, model)),
-				KitSection(h, "Native select", [NativeSelects(h)]),
 				KitSection(h, "Select and combobox", Pickers(h)),
 				KitSection(h, "One-time code", [Otp(h, model)]),
 				KitSection(h, "Color picker", [ColorPickers(h, model)]),

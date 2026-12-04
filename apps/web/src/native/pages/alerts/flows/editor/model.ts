@@ -77,6 +77,8 @@ export const FlowEditorModel = Schema.Struct({
 	fieldErrors: Schema.Record(Schema.String, Schema.String),
 	/** What each inspector input shows while it is edited, by input id: `0.` or `a,` mid-typing. */
 	fieldText: Schema.Record(Schema.String, Schema.String),
+	/** Destination types whose brand image failed to load: their monogram shows instead. */
+	brokenLogos: Schema.Array(Schema.String),
 	/** "Unsaved changes": a navigation held while the draft has edits, and where it was going. */
 	isLeaveOpen: Schema.Boolean,
 	pendingLeaveUrl: Schema.NullOr(Schema.String),

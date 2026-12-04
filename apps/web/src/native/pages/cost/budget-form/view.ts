@@ -10,7 +10,7 @@ import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"
 import { Label } from "@maple/views/kit/Label"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
@@ -134,15 +134,16 @@ export const AmountSection = (h: H, v: FormView) => {
 						),
 				),
 			),
-			hasCurrencyChoice && HiddenLabel(h, "budget-currency", "Currency"),
+			hasCurrencyChoice && HiddenLabel(h, selectControlId("budget-currency"), "Currency"),
 			hasCurrencyChoice &&
-				NativeSelect(
-					h,
-					{ value: form.currency, className: "w-24", isDisabled: v.isSaving },
-					Arr.map(choices, (currency) => nativeOption(currency, currency)),
-				)
-					.attr("id", "budget-currency")
-					.on("change", ({ value }) => Msg.PickedCurrency({ currency: value })),
+				SelectControl(h, {
+					id: "budget-currency",
+					value: form.currency,
+					className: "w-24 min-w-0",
+					isDisabled: v.isSaving,
+					entries: Arr.map(choices, (currency) => selectOption(currency, currency)),
+					onChange: (value) => Msg.PickedCurrency({ currency: value }),
+				}),
 			SegmentedSelect(h, {
 				ariaLabel: "Period",
 				size: "sm",

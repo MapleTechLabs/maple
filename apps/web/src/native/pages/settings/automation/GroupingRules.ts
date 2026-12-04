@@ -22,7 +22,7 @@ import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Field, FieldError, FieldInput, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { SkeletonBlock, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -259,9 +259,9 @@ const IDLE: FieldState = {
 }
 
 const KIND_OPTIONS = [
-	nativeOption("merge", "Merge into one issue"),
-	nativeOption("library-frames", "Treat frames as library code"),
-	nativeOption("app-frames", "Treat frames as app code"),
+	selectOption("merge", "Merge into one issue"),
+	selectOption("library-frames", "Treat frames as library code"),
+	selectOption("app-frames", "Treat frames as app code"),
 ]
 
 const FIELD_COPY = {
@@ -307,13 +307,16 @@ const RuleCard = (h: H, model: GroupingRulesModel, rule: RuleDraft, canManage: b
 		.key(rule.id)
 		.children(
 			HStack(h, { gap: "2", justify: "between" }).children(
-				NativeSelect(
-					h,
-					{ size: "sm", className: "w-full max-w-64", value: rule.kind, isDisabled: isLocked },
-					KIND_OPTIONS,
-				)
-					.attr("aria-label", `Rule kind for ${rule.id}`)
-					.on("change", ({ value }) => Msg.ChangedRuleKind({ id: rule.id, value })),
+				SelectControl(h, {
+					id: `grouping-rule-${rule.id}-kind`,
+					size: "sm",
+					className: "w-full max-w-64",
+					value: rule.kind,
+					isDisabled: isLocked,
+					ariaLabel: `Rule kind for ${rule.id}`,
+					entries: KIND_OPTIONS,
+					onChange: (value) => Msg.ChangedRuleKind({ id: rule.id, value }),
+				}),
 				HStack(h, { gap: "2" }).children(
 					Typography(h, { size: "2xs", mono: true, tone: "subtle" }).children(rule.id),
 					IconButton(

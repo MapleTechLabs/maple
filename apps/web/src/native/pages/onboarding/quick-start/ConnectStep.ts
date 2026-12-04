@@ -57,6 +57,12 @@ export type ConnectInputs<R> = Readonly<{
 	resumable: ReadonlyArray<StackPlatform>
 	/** This page's address, for the phone note's Copy link. */
 	setupLink: string
+	/** A signal is arriving or a provider is connected (`hasConnectArrived`): Continue opens. */
+	hasArrived: boolean
+	/** The org's own telemetry is arriving (`hasOwnData`), not only a provider connected. */
+	hasData: boolean
+	/** The first presence read is still out (`isConnectPending`): "later" waits for it. */
+	isPending: boolean
 }>
 
 const ProviderRow = <R>(h: H, inputs: ConnectInputs<R>, platform: StackPlatform) => {
@@ -94,11 +100,14 @@ const ProviderRow = <R>(h: H, inputs: ConnectInputs<R>, platform: StackPlatform)
 	)
 }
 
+/** The footer's waiting hint, which the closed Continue is described by. */
+const LISTENING_HINT_ID = "quick-start-listening"
+
 const TEST_TRACE_NOTE = {
 	Idle: "Not ready to touch your app? Send one request from this page and watch it arrive.",
 	Sending: "Sending…",
-	// The arrival panel is hidden on narrow screens, so this points at the next screen too.
-	Sent: `Sent as ${TEST_TRACE_SERVICE}. It takes a few minutes to show in Traces, and the next screen shows it arrive.`,
+	// It proves the key and endpoint, not the app: say so, since Continue stays closed after it.
+	Sent: `Sent as ${TEST_TRACE_SERVICE}. It takes a few minutes to show in Traces. Continue opens once your own app sends data.`,
 } as const
 
 /** A bordered line of the connect step: a sentence, then its one action. */
@@ -128,6 +137,8 @@ const ComputerNote = (h: H, setupLink: string) =>
 					variant: "outline",
 					size: "sm",
 				},
+				onEmit: (event) =>
+					event._tag === "Copied" ? QuickStartMessage.CopiedSetupLink() : undefined,
 			}),
 		),
 	)
@@ -226,6 +237,7 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 				packageTab: connect.packageTab,
 				onSetupTab: (value) => QuickStartMessage.PickedSetupTab({ value }),
 				onPackageTab: (value) => QuickStartMessage.PickedPackageTab({ value }),
+				onSnippetCopy: (snippet) => QuickStartMessage.CopiedSnippet({ snippet }),
 				variant: "boxed",
 				idBases: { setup: 60, packages: 70 },
 				agentPrompt: inputs.agentPrompt,
@@ -236,13 +248,36 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 		),
 		StepFooter(
 			h,
-			[
-				StepFooterHint(h).children("We keep listening while you move on."),
-				Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
-					"click",
-					QuickStartMessage.ClickedContinue({ step: "connect" }),
-				),
-			],
+			// Continue opens once something arrives; until then the way on is an explicit "later".
+			inputs.hasArrived
+				? [
+						// A connected provider opens the step too, and it is not data yet.
+						StepFooterHint(h)
+							.attr("role", "status")
+							.children(inputs.hasData ? "Data is arriving." : "Your provider is connected."),
+						Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
+							"click",
+							QuickStartMessage.ClickedContinue({ step: "connect" }),
+						),
+					]
+				: [
+						StepFooterHint(h)
+							.attrs({ role: "status", id: LISTENING_HINT_ID })
+							.children("Listening for your first data."),
+						...(inputs.isPending
+							? []
+							: [
+									Button(h, { variant: "ghost", size: "lg" }, ["I'll do this later"]).on(
+										"click",
+										QuickStartMessage.ClickedDeferConnect(),
+									),
+								]),
+						// A phone has no room for both, and the closed one is not a way on.
+						Button(h, { size: "lg", isDisabled: true, className: "max-sm:hidden" }, [
+							"Continue",
+							Icon(h, "ArrowRightIcon", { size: 16 }),
+						]).attr("aria-describedby", LISTENING_HINT_ID),
+					],
 			"stack",
 		),
 	)
