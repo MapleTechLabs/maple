@@ -5,6 +5,8 @@
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import type { SignalPresence } from "@maple/views/data/signal-presence"
+import { CopyButton, CopyButtonEvents } from "@maple/views/kit/CopyButton"
+import { Tabs, TabsEvents } from "@maple/views/kit/Tabs"
 import { Array as Arr, Record as Rec, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import type { QuickStartState } from "../../../model/onboarding/quick-start-state"
@@ -13,7 +15,9 @@ import {
 	LoadConnectPresence,
 	LoadLiveFindings,
 	QuickStartMessage,
+	SaveQuickStartState,
 	SendTestTrace,
+	TrackConnectEvent,
 } from "./messages"
 import { atStep, entered, KEYS, PROPS, scene, type Steps } from "./scene-fixtures"
 
@@ -31,7 +35,9 @@ describe("send test trace", () => {
 						.loaded("keys", KEYS)
 						.click(HtmlLocator.role("button", { name: "Send test trace" }))
 						.expectHas(SendTestTrace.make({ apiKey: "maple_sk_test" }))
-						.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace())
+						.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace({ sentAtMs: 1_000 }))
+						.expectHas(TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} }))
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
 						.expect(
 							Locator.text(
 								"Sent as maple-test. It takes a few minutes to show in Traces, and the next screen shows it arrive.",
@@ -84,6 +90,158 @@ describe("send test trace", () => {
 
 const PRESENT: SignalPresence = { status: "present", lastSeenMs: 1 }
 
+const CONTINUE = HtmlLocator.role("button", { name: /^Continue/ })
+const LATER = HtmlLocator.role("button", { name: "I'll do this later" })
+
+/** The connect step after one presence read, for a stack with no provider picked. */
+const connectPolled = (s: Steps, presences: Readonly<Record<string, SignalPresence>>) =>
+	s
+		.loaded("keys", KEYS)
+		.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+		.resolve(LoadConnectPresence, QuickStartMessage.LoadedPresence({ result: Result.succeed(presences) }))
+
+describe("connect step holds until data arrives", () => {
+	it("with nothing arriving Continue is closed, and I'll do this later goes on to the team step", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					connectPolled(s, {})
+						.expect(CONTINUE)
+						.toBeDisabled()
+						.click(LATER)
+						.expectHas(
+							TrackConnectEvent.make({
+								event: "onboarding_step_deferred",
+								props: { step: "connect", sent_test_trace: false, setup_tab: "agent" },
+							}),
+						)
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+						.resolve(SaveQuickStartState, QuickStartMessage.Completed())
+						.expect(HtmlLocator.role("heading", { name: "Bring in your team and tools" }))
+						.toExist(),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("until the first read is back there is no way around the step yet", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					s.loaded("keys", KEYS).expect(LATER).toBeAbsent().expect(CONTINUE).toBeDisabled(),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("a signal arriving opens Continue and takes the way around it away", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					connectPolled(s, { logs: PRESENT })
+						.expect(LATER)
+						.toBeAbsent()
+						.expect(CONTINUE)
+						.toBeDisabled(false),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("a connected provider opens Continue with no telemetry yet", () =>
+		expect(
+			scene(
+				entered(
+					PROPS,
+					{ ...atConnect, stack: { languages: ["nodejs"], platforms: ["cloudflare"] } },
+					(s) =>
+						s
+							.loaded("keys", KEYS)
+							.subscription('connect-poll:"cloudflare"', QuickStartMessage.ElapsedConnectPoll())
+							.resolve(
+								LoadConnectPresence,
+								QuickStartMessage.LoadedPresence({ result: Result.succeed({}) }),
+							)
+							.resolve(
+								LoadConnected,
+								QuickStartMessage.LoadedConnected({ connected: { cloudflare: true } }),
+							)
+							.expect(CONTINUE)
+							.toBeDisabled(false),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("the test trace's own spans do not open Continue; traces that outlast it do", () => {
+		const sentAtMs = 1_800_000_000_000
+		/** The test trace sent, then a poll that finds traces last seen at `lastSeenMs`. */
+		const sentThenPolled = (s: Steps, lastSeenMs: number) =>
+			connectPolled(s, {})
+				.click(HtmlLocator.role("button", { name: "Send test trace" }))
+				.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace({ sentAtMs }))
+				.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+				.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+				.resolve(
+					LoadConnectPresence,
+					QuickStartMessage.LoadedPresence({
+						result: Result.succeed({ traces: { status: "present", lastSeenMs } }),
+					}),
+				)
+		return expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					sentThenPolled(s, sentAtMs + 2_000)
+						.expect(CONTINUE)
+						.toBeDisabled()
+						.click(LATER)
+						.expectHas(
+							TrackConnectEvent.make({
+								event: "onboarding_step_deferred",
+								props: { step: "connect", sent_test_trace: true, setup_tab: "agent" },
+							}),
+						)
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+						.resolve(SaveQuickStartState, QuickStartMessage.Completed()),
+				),
+			),
+		)
+			.resolves.toBeUndefined()
+			.then(() =>
+				expect(
+					scene(
+						entered(PROPS, atConnect, (s) =>
+							sentThenPolled(s, sentAtMs + 5 * 60_000)
+								.expect(CONTINUE)
+								.toBeDisabled(false),
+						),
+					),
+				).resolves.toBeUndefined(),
+			)
+	})
+
+	it("opening another setup tab and copying a snippet are each tracked", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					connectPolled(s, {})
+						.childEmit(Tabs, "setup-tabs", TabsEvents.Selected({ value: "install" }))
+						.expectHas(
+							TrackConnectEvent.make({
+								event: "onboarding_setup_tab_picked",
+								props: { tab: "install" },
+							}),
+						)
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+						.childEmit(CopyButton, "install:npm", CopyButtonEvents.Copied())
+						.expectHas(
+							TrackConnectEvent.make({
+								event: "onboarding_snippet_copied",
+								props: { snippet: "install" },
+							}),
+						)
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed()),
+				),
+			),
+		).resolves.toBeUndefined())
+})
+
 const atLive: QuickStartState = {
 	...atStep("live", { plan: true, stack: true, connect: true }),
 	stack: { languages: ["nodejs"], platforms: ["cloudflare", "aws"] },
@@ -116,7 +274,7 @@ describe("you're live step", () => {
 			scene(
 				entered(PROPS, atLive, (s) =>
 					polled(s, [], {})
-						.expect(HtmlLocator.role("heading", { name: "Acme is ready for its first data" }))
+						.expect(HtmlLocator.role("heading", { name: "Waiting for Acme's first data" }))
 						.toExist()
 						.expect(Locator.text("Connect Cloudflare"))
 						.toExist()
@@ -131,7 +289,7 @@ describe("you're live step", () => {
 			scene(
 				entered(PROPS, atLive, (s) =>
 					polled(s, [], { cloudflare: true })
-						.expect(HtmlLocator.role("heading", { name: "Acme is ready for its first data" }))
+						.expect(HtmlLocator.role("heading", { name: "Waiting for Acme's first data" }))
 						.toExist()
 						.expect(Locator.text("Connect Cloudflare"))
 						.toBeAbsent()

@@ -57,6 +57,10 @@ export type ConnectInputs<R> = Readonly<{
 	resumable: ReadonlyArray<StackPlatform>
 	/** This page's address, for the phone note's Copy link. */
 	setupLink: string
+	/** A signal is arriving or a provider is connected (`hasConnectArrived`): Continue opens. */
+	hasArrived: boolean
+	/** The first presence read is still out (`isConnectPending`): "later" waits for it. */
+	isPending: boolean
 }>
 
 const ProviderRow = <R>(h: H, inputs: ConnectInputs<R>, platform: StackPlatform) => {
@@ -128,6 +132,8 @@ const ComputerNote = (h: H, setupLink: string) =>
 					variant: "outline",
 					size: "sm",
 				},
+				onEmit: (event) =>
+					event._tag === "Copied" ? QuickStartMessage.CopiedSetupLink() : undefined,
 			}),
 		),
 	)
@@ -226,6 +232,7 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 				packageTab: connect.packageTab,
 				onSetupTab: (value) => QuickStartMessage.PickedSetupTab({ value }),
 				onPackageTab: (value) => QuickStartMessage.PickedPackageTab({ value }),
+				onSnippetCopy: (snippet) => QuickStartMessage.CopiedSnippet({ snippet }),
 				variant: "boxed",
 				idBases: { setup: 60, packages: 70 },
 				agentPrompt: inputs.agentPrompt,
@@ -236,13 +243,31 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 		),
 		StepFooter(
 			h,
-			[
-				StepFooterHint(h).children("We keep listening while you move on."),
-				Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
-					"click",
-					QuickStartMessage.ClickedContinue({ step: "connect" }),
-				),
-			],
+			// Continue opens once something arrives; until then the way on is an explicit "later".
+			inputs.hasArrived
+				? [
+						StepFooterHint(h).children("Data is arriving."),
+						Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
+							"click",
+							QuickStartMessage.ClickedContinue({ step: "connect" }),
+						),
+					]
+				: [
+						StepFooterHint(h).children("Listening for your first data."),
+						...(inputs.isPending
+							? []
+							: [
+									Button(h, { variant: "ghost", size: "lg" }, ["I'll do this later"]).on(
+										"click",
+										QuickStartMessage.ClickedDeferConnect(),
+									),
+								]),
+						// A phone has no room for both, and the closed one is not a way on.
+						Button(h, { size: "lg", isDisabled: true, className: "max-sm:hidden" }, [
+							"Continue",
+							Icon(h, "ArrowRightIcon", { size: 16 }),
+						]),
+					],
 			"stack",
 		),
 	)

@@ -33,6 +33,7 @@ import {
 	SendTestTrace,
 	TrackMemberInvited,
 	TrackStepCompleted,
+	TrackConnectEvent,
 } from "./messages"
 import { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"
@@ -66,6 +67,7 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		TrackConnectEvent.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		PeekOAuthReturn.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		// The region is chosen, then the step stays saving: a real one reloads the org or leaves.
 		ChooseRegion.toLayer(({ region }) =>
@@ -85,7 +87,9 @@ const layersOf = (fixture: QuickStartFixture) =>
 		LoadConnected.toLayer(() =>
 			Effect.succeed(QuickStartMessage.LoadedConnected({ connected: fixture.connected })),
 		),
-		SendTestTrace.toLayer(() => Effect.succeed(QuickStartMessage.SucceededSendTestTrace())),
+		SendTestTrace.toLayer(() =>
+			Effect.succeed(QuickStartMessage.SucceededSendTestTrace({ sentAtMs: 0 })),
+		),
 		LoadLiveFindings.toLayer(() =>
 			Effect.succeed(
 				QuickStartMessage.LoadedLiveFindings({

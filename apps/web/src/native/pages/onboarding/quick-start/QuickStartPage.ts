@@ -27,6 +27,7 @@ import { TeamPreview, TeamStep } from "./TeamStep"
 import { type StackPlatform, toggled } from "../../../model/onboarding/onboarding-stack"
 import {
 	completeStep,
+	deferConnect,
 	isQuickStartFinished,
 	type QuickStartState,
 	reopenedForPlan,
@@ -46,6 +47,7 @@ import {
 	QuickStartMessage,
 	SaveQuickStartState,
 	TrackStepCompleted,
+	TrackConnectEvent,
 	LoadConnectPresence,
 	LoadConnected,
 	SendTestTrace,
@@ -60,6 +62,7 @@ import { DESKTOP_MEDIA } from "../../../context"
 import { ConnectDrawerFlow } from "../../sources/connect/ConnectPage"
 import {
 	arrivedState,
+	hasConnectArrived,
 	initialConnect,
 	type ConnectDrawer,
 	flowSearchOf,
@@ -267,6 +270,22 @@ export const QuickStartPage = QuickStartDef.make({
 				...(isLast ? [finishOf($.props.redirectUrl)] : []),
 			)
 		},
+		// Only while nothing has arrived: with data, Continue is the way on.
+		ClickedDeferConnect: ($) => {
+			if ($.model.state === null || hasConnectArrived($.model.connect)) return $.model
+			const state = deferConnect($.model.state)
+			return $.evolve({ state }).run(
+				TrackConnectEvent.make({
+					event: "onboarding_step_deferred",
+					props: {
+						step: "connect",
+						sent_test_trace: $.model.connect.testSentAtMs !== null,
+						setup_tab: $.model.connect.setupTab,
+					},
+				}),
+				SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }),
+			)
+		},
 		ClickedBack: ($, { to }) => saved($, (state) => ({ ...state, activeStep: to })),
 		PickedRegion: ($, { region }) =>
 			$.model.region.isSaving ? $.model : $.evolve({ region: { ...$.model.region, selected: region } }),
@@ -324,12 +343,26 @@ export const QuickStartPage = QuickStartDef.make({
 						SendTestTrace.make({ apiKey }),
 					),
 		// The span takes minutes to be queryable, so the step's own poll picks it up.
-		SucceededSendTestTrace: ($) =>
-			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Sent" } } }),
+		SucceededSendTestTrace: ($, { sentAtMs }) =>
+			$.evolve({
+				connect: { ...$.model.connect, testTrace: { _tag: "Sent" }, testSentAtMs: sentAtMs },
+			}).run(TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} })),
 		FailedSendTestTrace: ($, { message }) =>
 			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Failed", message } } }),
-		PickedSetupTab: ($, { value }) => $.evolve({ connect: { ...$.model.connect, setupTab: value } }),
+		PickedSetupTab: ($, { value }) =>
+			value === $.model.connect.setupTab
+				? $.model
+				: $.evolve({ connect: { ...$.model.connect, setupTab: value } }).run(
+						TrackConnectEvent.make({
+							event: "onboarding_setup_tab_picked",
+							props: { tab: value },
+						}),
+					),
 		PickedPackageTab: ($, { value }) => $.evolve({ connect: { ...$.model.connect, packageTab: value } }),
+		CopiedSnippet: ($, { snippet }) =>
+			$.run(TrackConnectEvent.make({ event: "onboarding_snippet_copied", props: { snippet } })),
+		CopiedSetupLink: ($) =>
+			$.run(TrackConnectEvent.make({ event: "onboarding_setup_link_copied", props: {} })),
 		RequestedLiveFindings: ($) =>
 			$.evolve({ live: AsyncData.isSuccess($.model.live) ? $.model.live : AsyncData.Loading() }).run(
 				LoadLiveFindings.make({ timeZone: "UTC" }),

@@ -12,7 +12,7 @@ import type { QuickStartState } from "../../../model/onboarding/quick-start-stat
 import { type ConnectKeys, ConnectPreview, ConnectStep } from "./ConnectStep"
 import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"
-import type { ConnectData } from "./model"
+import { type ConnectData, hasConnectArrived, isConnectPending } from "./model"
 import { RegionStep } from "./RegionStep"
 import { MotionStep, type ScreenStep, Shell } from "./Shell"
 import { StackPreview, StackStep } from "./StackStep"
@@ -78,6 +78,8 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 					agentPrompt: inputs.agentPrompt,
 					resumable: inputs.resumable,
 					setupLink: inputs.setupLink,
+					hasArrived: hasConnectArrived(inputs.connect),
+					isPending: isConnectPending(inputs.connect),
 				}),
 			)
 		case "live":

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start`'s props and Model, and the progress rules its update follows. */
-import { Schema } from "effect"
+import { Array as Arr, Record as Rec, Schema } from "effect"
 import {
 	isQuickStartFinished,
 	QuickStartState,
@@ -10,7 +10,7 @@ import {
 	storageKeyOf,
 } from "../../../model/onboarding/quick-start-state"
 import { Option } from "effect"
-import { SignalPresenceData } from "@maple/views/data/signal-presence"
+import { presenceOf, SignalPresenceData } from "@maple/views/data/signal-presence"
 import * as AsyncData from "@maple/views/data/async-data"
 import { TestTrace } from "../../../model/onboarding/quick-start-connect"
 import { LiveData } from "../../../model/onboarding/quick-start-live"
@@ -81,6 +81,8 @@ export const ConnectKeys = Schema.Union([
 /** The connect and live steps' state: the test trace, what is arriving, which providers are connected. */
 export const ConnectData = Schema.Struct({
 	testTrace: TestTrace,
+	/** When this visit's test trace was sent: traces count as the app's own only once they outlast it. */
+	testSentAtMs: Schema.NullOr(Schema.Finite),
 	presence: SignalPresenceData.schema,
 	/** Connected stays connected for the visit: a list read before a fresh create cannot untick it. */
 	connected: Schema.Record(Schema.String, Schema.Boolean),
@@ -91,11 +93,40 @@ export type ConnectData = typeof ConnectData.Type
 
 export const initialConnect: ConnectData = {
 	testTrace: { _tag: "Idle" },
+	testSentAtMs: null,
 	presence: AsyncData.Idle(),
 	connected: {},
 	setupTab: "agent",
 	packageTab: "npm",
 }
+
+/** How long after the test trace a trace still reads as the test's own. */
+const TEST_TRACE_GRACE_MS = 60_000
+
+/**
+ * The connect step has something to show: a signal arriving, or a picked provider connected. Traces
+ * seen right after this visit's test trace are the test's own, so they do not count.
+ */
+export const hasConnectArrived = (connect: ConnectData): boolean => {
+	const isPresent = (signal: "traces" | "logs" | "metrics" | "sessions") =>
+		presenceOf(connect.presence, signal).status === "present"
+	const tracesSeenMs = presenceOf(connect.presence, "traces").lastSeenMs
+	const hasOwnTraces =
+		isPresent("traces") &&
+		(connect.testSentAtMs === null ||
+			(tracesSeenMs !== null && tracesSeenMs > connect.testSentAtMs + TEST_TRACE_GRACE_MS))
+	return (
+		hasOwnTraces ||
+		isPresent("logs") ||
+		isPresent("metrics") ||
+		isPresent("sessions") ||
+		Arr.some(Rec.values(connect.connected), (isConnected) => isConnected)
+	)
+}
+
+/** The first presence read is still out: nothing is known yet, so the step offers no way around it. */
+export const isConnectPending = (connect: ConnectData): boolean =>
+	Option.isNone(AsyncData.getData(connect.presence)) && !AsyncData.isFailure(connect.presence)
 
 export const QuickStartModel = Schema.Struct({
 	/** `null` until the saved progress is read. */
