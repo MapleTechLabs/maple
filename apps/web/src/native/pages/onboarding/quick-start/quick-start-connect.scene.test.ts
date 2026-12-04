@@ -4,6 +4,7 @@
 // (`quick-start-test-trace`, `quick-start-live`).
 import { HtmlLocator } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresence } from "@maple/views/data/signal-presence"
 import { CopyButton, CopyButtonEvents } from "@maple/views/kit/CopyButton"
 import { Tabs, TabsEvents } from "@maple/views/kit/Tabs"
@@ -249,20 +250,47 @@ describe("connect step holds until data arrives", () => {
 			QuickStartMessage.LoadedLiveFindings({
 				result: Result.succeed({ serviceCount: 1, ownServiceCount, slowest: null, mostErrors: null }),
 			})
+		// The first read is still out through five more polls; the sixth starts a second one.
+		const poll = (s: Steps) =>
+			s
+				.keepPending(LoadLiveFindings)
+				.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+				.resolve(
+					LoadConnectPresence,
+					QuickStartMessage.LoadedPresence({ result: Result.succeed({ traces: PRESENT }) }),
+				)
 		return expect(
 			scene(
 				entered(PROPS, atConnect, (s) =>
-					connectPolled(s, { traces: PRESENT })
-						.keepPending(LoadLiveFindings)
-						.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
-						.resolve(
-							LoadConnectPresence,
-							QuickStartMessage.LoadedPresence({ result: Result.succeed({ traces: PRESENT }) }),
-						)
+					poll(poll(poll(poll(poll(connectPolled(s, { traces: PRESENT }))))))
 						.resolve(LoadLiveFindings, findings(1))
 						.resolve(LoadLiveFindings, findings(0))
 						.expect(CONTINUE)
 						.toBeDisabled(false),
+				),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a services read that fails is not retried on every poll", () => {
+		const poll = (s: Steps) =>
+			s
+				.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+				.resolve(
+					LoadConnectPresence,
+					QuickStartMessage.LoadedPresence({ result: Result.succeed({ traces: PRESENT }) }),
+				)
+		return expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					poll(
+						connectPolled(s, { traces: PRESENT }).resolve(
+							LoadLiveFindings,
+							QuickStartMessage.LoadedLiveFindings({
+								result: Result.fail(toLoadFailure("warehouse down")),
+							}),
+						),
+					).expectNone(),
 				),
 			),
 		).resolves.toBeUndefined()

@@ -342,7 +342,10 @@ export const QuickStartPage = QuickStartDef.make({
 			// Only the connect step waits on it; the live step reads its findings itself.
 			return stepOf({ ...$.model, connect }, $.props) === "connect" &&
 				needsOwnServices(connect, $.model.live, $.model.state?.stack.platforms ?? [])
-				? $.evolve({ connect }).run(LoadLiveFindings.make({ timeZone: "UTC" }))
+				? $.evolve({
+						connect,
+						live: AsyncData.isIdle($.model.live) ? AsyncData.Loading() : $.model.live,
+					}).run(LoadLiveFindings.make({ timeZone: "UTC" }))
 				: $.evolve({ connect })
 		},
 		// Connected stays connected for the visit: a list read before a fresh create cannot untick it.

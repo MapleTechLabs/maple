@@ -146,7 +146,8 @@ export const needsOwnServices = (
 ): boolean =>
 	isTracing(connect) &&
 	!hasConnectArrived(connect, live, platforms) &&
-	(!AsyncData.isSuccess(live) || connect.polls % OWN_SERVICES_EVERY === 0)
+	// Only the first read skips the interval: one in flight or failed waits its turn like any other.
+	(AsyncData.isIdle(live) || connect.polls % OWN_SERVICES_EVERY === 0)
 
 /** Polls a first read may take before the step stops waiting on it (about ten seconds). */
 const PENDING_POLLS = 3
