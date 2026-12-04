@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The editor's update over its real Commands: seeding, the preview's staging, Apply, and leaving.
 import type * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { LeavePage, Navigate, ShowToast } from "../../../app-requests"

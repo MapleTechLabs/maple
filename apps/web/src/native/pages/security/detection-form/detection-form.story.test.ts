@@ -9,9 +9,9 @@ import {
 	AuditTrailForbiddenError,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"

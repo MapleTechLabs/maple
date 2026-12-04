@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Array as Arr } from "effect"
 import { type DraftField, DataSourcesTabMessage as Msg } from "./model"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import {
 	Field,
 	FieldDescription,

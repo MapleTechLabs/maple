@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The chat card in an HtmlScene: the install, the account link, a workspace's own disconnect through
 // the page's dialog and its switches; and the page's chat return toast on a later search.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"

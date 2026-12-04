@@ -3,8 +3,8 @@
 /** The incident's header: its title, what it watches, its state, and the actions on it. */
 import type { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import type { V2Investigation } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { isSloBudgetIncident } from "@maple/domain/slo"
 import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { formatAlertDuration, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The preview hero: the editor's range picker over the widget as it would render. */
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Effect, Queue, Stream } from "effect"

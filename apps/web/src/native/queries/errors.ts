@@ -12,7 +12,7 @@ import {
 	getErrorsSpark,
 	getErrorsSummary,
 } from "@maple/web-data/warehouse/errors"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { resolveWindow, TimeWindow } from "../../data/time-range"
 import { MapleApiV2Client } from "../../platform/api-clients"

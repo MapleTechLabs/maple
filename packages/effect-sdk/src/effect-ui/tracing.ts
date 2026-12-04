@@ -6,7 +6,7 @@
 // - replace the runtime's raw attributes (`message`, `path`, `trigger`) with `maple.effect_ui.*` ones,
 // - drop a Command that finished without a child span (focus, scroll, timers),
 // - report failed instances and slow phases.
-import type { MessageLog, Renderer } from "@effect/ui"
+import type { MessageLog, Renderer } from "effect/ui"
 import {
 	Cause,
 	Context,

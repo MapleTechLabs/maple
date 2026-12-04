@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/rules/$ruleId`: one alert rule, its diagnosis, signal, checks and incident history. */
 import { AlertRuleId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Option } from "effect"
 import { AlertRuleSearch } from "../../../../route/search"
 import { RULE_CHART_TOKENS } from "../../../kit/RuleChart"

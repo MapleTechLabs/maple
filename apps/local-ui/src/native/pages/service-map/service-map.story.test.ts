@@ -4,8 +4,8 @@
 // in the minute's window, the graph built once the rows and the stored state are in, presence on
 // an empty map, and the declutter prefs saved when they change (a focus change saves nothing).
 // The Foldkit cache and superseded-answer tests have no counterpart: queries key reads.
-import { Command, Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Command, Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { RunElkLayout, WaitLayoutGrace } from "@maple/views/kit/service-map/MapCommands"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"

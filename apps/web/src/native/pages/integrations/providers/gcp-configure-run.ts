@@ -5,8 +5,8 @@
  * and who may run it, Maple's view of the run as it reports, and the finished setup.
  */
 import { EDIT_LINK } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"
 import { Heading } from "@maple/views/kit/Heading"

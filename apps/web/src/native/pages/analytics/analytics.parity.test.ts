@@ -4,7 +4,7 @@
 // removed (`__parity__/<state>.html`, written while both pages rendered the same markup).
 // Intended difference: `overview-bots` wraps the bot notice's text in a `display: contents`
 // Typography, since the design lint keeps type classes off a kit Panel; it draws the same.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { initFilterSections } from "@maple/views/kit/filters/FilterSections"

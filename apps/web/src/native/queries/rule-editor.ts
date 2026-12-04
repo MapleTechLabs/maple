@@ -4,7 +4,7 @@
 import { DashboardDocument } from "@maple/domain/http"
 import { V2EscalationChain } from "@maple/domain/http/v2"
 import { QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Record as Rec, Schema, Stream } from "effect"
 import { collectionLoadFailed } from "../model/kit/collection-load"

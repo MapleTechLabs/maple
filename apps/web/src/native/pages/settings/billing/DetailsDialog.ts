@@ -4,8 +4,8 @@
  * The billing details dialog: company name and address save together, tax IDs one by one as they
  * are added or removed. Mounted afresh on each "Edit", so the form starts from the profile on file.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { defaultTaxIdTypeFor, isTaxIdType, taxIdExampleFor, taxIdLabel } from "@maple/domain/billing-tax-ids"
 import {
 	AddBillingTaxIdRequest,

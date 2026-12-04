@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Analytics tab's headline and secondary stat rails (Effect UI). */
 import type { CodeReviewTotals } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Delta, relativeChange } from "@maple/views/kit/Delta"
 import { formatExactCount } from "@maple/views/lib/locale"

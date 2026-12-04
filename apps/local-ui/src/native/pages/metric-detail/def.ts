@@ -4,8 +4,8 @@
  * The Local metric detail page's Model, messages and reads (`LocalMetricDetailPage.ts` draws it):
  * one metric's entry, then its series by service and its per-service breakdown.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"

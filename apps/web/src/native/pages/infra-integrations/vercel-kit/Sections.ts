@@ -5,8 +5,8 @@
  * each draws its own failed, loading, empty and drain-off state, so the page composes them without
  * checking first. Builds and functions here; dependencies and real users in `UserSections`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelDeploymentSummary, VercelInfraFunction } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { ERROR_RATE_TEXT, errorRateLevel } from "@maple/ui/lib/error-rate"

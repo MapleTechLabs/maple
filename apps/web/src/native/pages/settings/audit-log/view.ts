@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Audit log tab: its toolbar, the entries grouped by day, and Load more. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { auditActionLabel, auditResourceLabel, isAuditAccessAction } from "@maple/domain/audit-actions"
 import type { AuditActorType } from "@maple/domain/http"
 import type { V2AuditLogEntry } from "@maple/domain/http/v2"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Resources view (Effect UI), as the Foldkit `gcp/list/view-resources`: the inventory, filtered by type and project. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { GCP_PROJECT_ASSET_TYPE } from "@maple/domain/gcp-metrics"
 import { countLabel, EMPTY_VALUE } from "@maple/ui/lib/format"
 import type { LoadFailure } from "@maple/views/data/load-failure"

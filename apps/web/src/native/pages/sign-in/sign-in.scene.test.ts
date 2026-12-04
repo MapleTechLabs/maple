@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Redacted, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { SignInEvents, SignInFailure, SignInMessage, SignInWithRootPassword } from "./messages"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Connected accounts tab: Google and GitHub as sign-in methods, linked through a provider round trip. */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Badge } from "@maple/views/kit/Display"

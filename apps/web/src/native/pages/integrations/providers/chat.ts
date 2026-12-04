@@ -6,8 +6,8 @@
  * with its switches, the viewer's own account link, and each workspace's own disconnect through
  * the page's dialog (the card runs the removal; the page only opens and closes it).
  */
-import { Command } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { V2ChatConnectorList } from "@maple/domain/http/v2"
 import type { ChatWorkspaceId } from "@maple/primitives"
 import type { Keyed } from "@maple/views/data/keyed"

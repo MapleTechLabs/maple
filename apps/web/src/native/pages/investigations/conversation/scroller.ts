@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { Effect, Schema, Stream, Array as Arr, Option } from "effect"
 
 // The message scroller's scrolling half: open at the end and follow it; a new user turn is anchored

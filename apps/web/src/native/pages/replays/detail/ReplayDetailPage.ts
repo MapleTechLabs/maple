@@ -4,8 +4,8 @@
  * `/replays/$sessionId`: one instance per session. The recording loader and the player stay on the
  * page's own Model (`update.ts`); its reads are Commands that answer into it.
  */
-import { Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Schema, Stream } from "effect"
 import { ReplaySearch } from "../../../../route/search"
 import { reportBreadcrumbs } from "../../../chrome"

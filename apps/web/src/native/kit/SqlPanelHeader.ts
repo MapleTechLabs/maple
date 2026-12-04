@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The raw SQL panel's header bar (Effect UI), as `page/kit/query-builder/sql-panel`: collapse, `sql`, the issue. */
 import type { RawSqlIssue } from "@maple/domain/raw-sql"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"

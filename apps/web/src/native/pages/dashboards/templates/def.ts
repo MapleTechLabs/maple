@@ -4,7 +4,7 @@
 import { DashboardWidgetSchema } from "@maple/domain/http"
 import type { V2DashboardTemplate } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDGET_CHART_TOKENS } from "../kit/chart-tokens"

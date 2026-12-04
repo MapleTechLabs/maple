@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Railway's card Model and messages. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Schema } from "effect"

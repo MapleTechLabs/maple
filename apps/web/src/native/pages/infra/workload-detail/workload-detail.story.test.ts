@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What `/infra/kubernetes/workloads/$kind/$workloadName` draws and asks for, ported from the Foldkit
 // workloads scene test (the aggregate series) and the page's own update branches.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { RefreshInfra } from "../../../queries/infra"

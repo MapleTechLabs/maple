@@ -5,9 +5,9 @@
  * and the open page, and mounts every registered page as a keyed child. Behind
  * `VITE_MAPLE_NATIVE_ROOT=1` until the switch (`docs/effect-ui-migration.md`, "Z1 plan").
  */
-import { Component, Head, type View } from "@effect/ui"
+import { Component, Head, type View } from "effect/ui"
 import { queryPersistenceLayer } from "../queries/persistence"
-import { BrowserHost, Html } from "@effect/ui/html"
+import { BrowserHost, Html } from "effect/ui/html"
 import * as Toast from "@maple/views/ui/toast.helpers"
 import { OrgId } from "@maple/domain"
 import { Effect, Option, Schema } from "effect"
@@ -29,7 +29,7 @@ import { readShellFlags } from "./shell/storage"
 import { settle } from "./steps"
 import { rootSubscriptions } from "./subscriptions"
 import { update } from "./update"
-import { isLivePage, rootView, titleOf } from "./view"
+import { boundPagesOf, rootView, titleOf } from "./view"
 
 /** The first Model, read before the first render (the Foldkit root's `flags` and `init`). */
 export const readInitialModel: Effect.Effect<RootModel> = Effect.gen(function* () {
@@ -75,6 +75,8 @@ export const makeRoot = (
 		props: Schema.Struct({ initial: RootModel }),
 		model: RootModel,
 		message: RootMessage,
+		// A revivable page is bound while it is open or parked, so Back finds it as it was left.
+		children: ($) => boundPagesOf($.model, entries),
 	}).make({
 		init: ($) => {
 			const model = $.props.initial
@@ -95,8 +97,10 @@ export const makeRoot = (
 			h.div.attrs({ class: "contents", "data-slot": "maple-root" }).children(
 				...rootView(h, model, {
 					entries,
-					keep: (content) =>
-						h.keepAlive(({ key, model: current }) => isLivePage(current, key), content),
+					place: (islandKey) => {
+						const placer = h.children[islandKey]
+						return placer === undefined ? null : placer()
+					},
 				}),
 				trailing(h),
 			),

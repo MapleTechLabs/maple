@@ -5,7 +5,7 @@
  * and `gcp-configure.ts`: the usage band's three reads, the setup scripts, the connector writes,
  * the removed-connection list kept in localStorage and the coding-agent prompt's copy.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { GcpResourcesResponse } from "@maple/domain/http"
 import {
 	V2GcpConnector,

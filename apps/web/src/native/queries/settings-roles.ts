@@ -3,7 +3,7 @@
 /** The organization's roles (the Roles and Members tabs) and who holds one, through the internal API. */
 import { RoleKey, RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { Array as Arr, Clock, Effect, Schema } from "effect"

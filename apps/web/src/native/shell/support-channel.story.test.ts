@@ -3,7 +3,7 @@
 // The support channel dialog's behaviour, ported from `shell/clerk-shell.test.ts` ("support channel"):
 // the channel is read when the dialog opens, one invite runs at a time, a sent invite shows the outcome
 // and refreshes the read, and closing forgets the outcome.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import type { V2SupportChannel } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, type Scope } from "effect"

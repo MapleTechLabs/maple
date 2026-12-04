@@ -4,7 +4,7 @@
 import { UptimeMonitorId } from "@maple/domain"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { getUptimeCheckStats } from "@maple/web-data/warehouse/uptime"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { CheckStats, UptimeWindow } from "../pages/alerts/uptime-monitor/stats"

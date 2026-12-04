@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import {

@@ -5,8 +5,8 @@
  * never leave, an invitation is not sent. The drawer's `/sources/new` flow reads fixture sources and
  * integration statuses, and its writes never answer.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { SignalPresence } from "@maple/views/data/signal-presence"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Record as Rec, Result, Schema } from "effect"

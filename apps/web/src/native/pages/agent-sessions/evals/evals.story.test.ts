@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The Evals tab's reads and links, as the Foldkit `evals.scene` test checked them.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import type { AiEvaluatorSummary } from "@maple/domain/http"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"

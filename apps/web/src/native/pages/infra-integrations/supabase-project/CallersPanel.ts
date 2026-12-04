@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** "Services calling this project": the org's client spans to the project's API and pooler. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { SupabaseProjectCaller, SupabaseProjectCallersResponse } from "@maple/domain/http"
 import { formatErrorRate, formatLatency, formatRate } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

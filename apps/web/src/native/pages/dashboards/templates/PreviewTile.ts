@@ -6,8 +6,8 @@
  */
 import { DashboardWidgetSchema } from "@maple/domain/http"
 import { V2DashboardVariable } from "@maple/domain/http/v2"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"

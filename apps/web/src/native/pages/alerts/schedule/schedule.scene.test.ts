@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { OnCallScheduleId } from "@maple/domain/http"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Cause, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

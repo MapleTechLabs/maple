@@ -5,7 +5,7 @@
  * header pauses, resumes, rolls and deletes; an integration source's Connection tab is the
  * integration's own card, focused on what the source stands for.
  */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"

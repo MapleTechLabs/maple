@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Array as Arr, Option } from "effect"
 import { Message, type Model } from "../../service-map/map/service-map"
 import type { Message as CanvasMessage } from "../../service-map/xyflow/canvas"

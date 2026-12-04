@@ -7,8 +7,8 @@ import {
 	type PullRequestSummary,
 	type VcsPullRequestsResponse,
 } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Combobox } from "@maple/views/kit/Combobox"

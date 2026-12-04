@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Clerk top bar's reward pill and checklist popover, held to what the Foldkit shell draws
 // (`shell/onboarding-checklist-view`): `__parity__/checklist-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Icon } from "@maple/views/kit/Icon"
 import { componentHtml } from "@maple/views/parity/render"

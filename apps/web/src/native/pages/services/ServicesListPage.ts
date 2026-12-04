@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/services`: the services list. One instance per org; search changes arrive as props. */
-import { Component, Subscription } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { MAPLE_SERVICES_NAMESPACE } from "@maple/domain/uptime"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { TONE_COLOR } from "@maple/ui/lib/tone"

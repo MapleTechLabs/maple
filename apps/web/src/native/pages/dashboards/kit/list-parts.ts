@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Shared by the dashboards list and the template gallery: section headers and the toolbar search. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { FillRule } from "@maple/views/kit/Rule"

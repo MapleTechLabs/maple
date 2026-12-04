@@ -7,8 +7,8 @@ import type { DependenciesMessage as Message } from "./messages"
 import type { ViewState as Model } from "./model"
 import { scanButton } from "./view-repositories"
 import { Placeholder } from "../Parts"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import {
 	Empty,

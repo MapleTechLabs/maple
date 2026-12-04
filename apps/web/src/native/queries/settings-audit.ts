@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Audit log tab's reads: the entries a page at a time for the URL's filters, and the org's members. */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { AuditActorType, AuditOutcome } from "@maple/domain/http"
 import { V2AuditLogEntry } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

@@ -4,7 +4,7 @@
 import { SloId, SloLatencyThresholdMs, SloWindowDays } from "@maple/domain"
 import { AlertDestinationId } from "@maple/domain/http"
 import { V2Slo } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { trackProduct } from "../../../../data/analytics"

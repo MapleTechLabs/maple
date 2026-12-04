@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/quick-start` scene fixtures: the page entered on a saved state, with the root's inputs. */
-import { HtmlScene } from "@effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Effect, type Scope } from "effect"
 import {

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Failed writes and leaving edit mode, ported from the Foldkit layout-write and persistence scene
 // tests: the banner, Try again and coming back online, the picker, the tag editor, and moves.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Effect, Result, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { BOARD, EDITOR, VIEW_NOW } from "../view-states"

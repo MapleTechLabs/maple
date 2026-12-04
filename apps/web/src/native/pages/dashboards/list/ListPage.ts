@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/dashboards`: the org's dashboards, starred first, with search, tags, scope and sort in the URL. */
 import { SnapshotBanner } from "../kit/SnapshotBanner"
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Stream } from "effect"

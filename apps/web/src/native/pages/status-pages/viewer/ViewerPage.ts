@@ -3,8 +3,8 @@
 /** `/status-pages/$pageId/view`: the page as visitors see it, for members; an internal page's only home. */
 import type { StatusPagePublicSnapshot } from "@maple/domain/status-page"
 import { pageTitle } from "@maple/status-page"
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"

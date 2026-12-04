@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The role editor's view: title, details, the permissions and members tabs, and the save bar. */
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"

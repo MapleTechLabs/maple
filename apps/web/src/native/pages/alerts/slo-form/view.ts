@@ -3,7 +3,7 @@
 /** The SLO form's sections, drawn from the form and the org's services and destinations. */
 import { SLO_BURN_TIERS, SLO_MIN_TIER_EVENTS, windowLabel } from "@maple/domain/slo"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"
 import { Label } from "@maple/views/kit/Label"

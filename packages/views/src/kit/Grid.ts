@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { gridClass, type GridBaseOptions } from "../ui/grid.helpers"
 
 // `Grid` (Effect UI): a CSS grid of equal columns on the spacing scale, as `../ui/grid`.

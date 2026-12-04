@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The workspace card with its switcher, held to what the Foldkit onboarding container draws
 // (`page/onboarding/view` `clerkWorkspace`): `__parity__/org-switcher-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { describe, expect, it } from "vitest"

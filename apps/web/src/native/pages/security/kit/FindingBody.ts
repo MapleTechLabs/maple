@@ -5,8 +5,8 @@
  * wrong, the trace, how it is exploited, how to fix it.
  */
 import type { SecurityAuditFinding } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"

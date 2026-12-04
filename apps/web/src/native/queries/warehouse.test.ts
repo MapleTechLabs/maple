@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { type QueryEngineBatchOutcome, QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { executeQueryEngine, extractCount } from "@maple/web-data/warehouse/effect-utils"

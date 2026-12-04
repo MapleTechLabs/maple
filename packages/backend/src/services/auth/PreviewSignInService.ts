@@ -112,7 +112,8 @@ const clerkPort = (api: ClerkApi): PreviewClerk => ({
 	findUserIdByEmail: (email) =>
 		api
 			.run(Clerk.getUserList({ email_address: [email], limit: 1 }))
-			.pipe(Effect.map((users) => Option.fromNullishOr(users[0]?.id))),
+			// Without `pagination: "cursor"` Clerk answers a bare array; the SDK types both shapes.
+			.pipe(Effect.map((body) => Option.fromNullishOr((Arr.isArray(body) ? body : body.data)[0]?.id))),
 	createUser: (email) =>
 		api
 			.run(
@@ -141,7 +142,10 @@ const clerkPort = (api: ClerkApi): PreviewClerk => ({
 								cause: null,
 							}),
 						)
-					: Effect.succeed(token.token),
+					: // The SDK marks the token sensitive and hands it over `Redacted`.
+						Effect.succeed(
+							Redacted.isRedacted(token.token) ? Redacted.value(token.token) : token.token,
+						),
 			),
 		),
 })

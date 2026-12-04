@@ -10,7 +10,7 @@ import type {
 	SecurityAuditRunDetail,
 	SecurityAuditUnitsResponse as UnitsResponseSchema,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { CardButton } from "@maple/views/kit/CardButton"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"

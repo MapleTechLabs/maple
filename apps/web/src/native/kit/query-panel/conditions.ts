@@ -4,8 +4,8 @@
  * The where clause as `[field] [operator] [values]` rows (Effect UI), AND-ed, each picked from the
  * query's own vocabulary, as `page/kit/query-builder/condition-builder-view`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Combobox } from "@maple/views/kit/Combobox"
 import { ComboboxPickerView } from "@maple/views/kit/ComboboxPicker"

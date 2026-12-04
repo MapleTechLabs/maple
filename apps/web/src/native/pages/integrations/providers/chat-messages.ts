@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The chat card's own messages. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { type ChatConnectorId, ChatWorkspaceId } from "@maple/primitives"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"

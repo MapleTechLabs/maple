@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cardButtonClass } from "../ui/card-button.helpers"
 
 // `CardButton` (Effect UI): a whole card as one click target, as `../ui/card-button`; chain

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The gauge dial (Effect UI). */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr } from "effect"
 import {

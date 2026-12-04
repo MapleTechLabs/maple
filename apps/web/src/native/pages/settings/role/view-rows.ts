@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The role editor's permission rows and groups, each marked against the compared role. */
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Checkbox, labelId } from "@maple/views/kit/Checkbox"
 import { CollapsibleView } from "@maple/views/kit/Collapsible"

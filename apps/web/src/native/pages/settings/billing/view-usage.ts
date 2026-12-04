@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Billing tab's usage table: included vs overage per feature, its cost and its paid overage cap. */
-import type { View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { AI_CREDITS_FEATURE_ID } from "@maple/domain/billing"
 import { formatCurrency } from "@maple/domain/format"
 import type { BillingCustomer } from "@maple/domain/http"

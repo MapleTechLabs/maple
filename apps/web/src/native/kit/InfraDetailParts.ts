@@ -4,8 +4,8 @@
  * The infra detail pages' header and rail pieces (Effect UI), as `page/infra/kit/hero-chip`,
  * `page-parts`' `pageHeroParts` and `resource-attributes`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { DetailRailGroup } from "@maple/views/kit/DetailRail"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Badge } from "@maple/views/kit/Display"

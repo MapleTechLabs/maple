@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 
 // A provider's raw error under its status line (Effect UI), as the PlanetScale card's webhook and
 // metrics error boxes: sunken, monospace, broken anywhere so a long URL wraps.

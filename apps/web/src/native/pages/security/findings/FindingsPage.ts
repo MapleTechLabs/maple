@@ -6,9 +6,9 @@
  */
 import type { SecurityArea } from "@maple/domain/mcp-outputs"
 import { UserId } from "@maple/primitives"
-import type { View } from "@effect/ui"
-import { Command, Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Command, Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { rowsToAlertDestinationDocuments } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Record as Rec, String as Str } from "effect"

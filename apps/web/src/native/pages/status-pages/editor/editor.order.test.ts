@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Components under Settings > Monitors: their order, grips and rows, as the Foldkit scene tests drove them.
-import { Component } from "@effect/ui"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Order, String as Str } from "effect"
 import { describe, expect, it } from "vitest"

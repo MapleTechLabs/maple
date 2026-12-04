@@ -7,8 +7,8 @@
  * the switcher. Not mounted yet: the Foldkit root replaces every org route with this screen until the
  * root swap (see `docs/effect-ui-migration.md`, "Onboarding screens").
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Schema } from "effect"
 import { ClerkOrganization } from "../../../../platform/clerk"

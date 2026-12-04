@@ -5,7 +5,7 @@
  * choice with its service token form, and what the grant found. Choose data and Go live are
  * `planetscale-flow-view`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2PlanetScaleDatabaseList, V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** One layer of the schedule form: its name, people, hand-off, start and weekly windows. */
 import { OnCallLocalTime } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"

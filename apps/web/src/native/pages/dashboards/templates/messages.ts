@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The template gallery's messages, and the Commands that answer with them. */
 import { DashboardTemplateId } from "@maple/domain/http"
-import { Command, Mount, UiSchema } from "@effect/ui"
+import { Command, Mount, UiSchema } from "effect/ui"
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Duration, Effect, Queue, Record as Rec, Schema, Stream } from "effect"

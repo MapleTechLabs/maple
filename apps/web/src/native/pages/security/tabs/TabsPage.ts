@@ -6,8 +6,8 @@
  */
 import * as Policy from "@maple/domain/policy"
 import type { SecurityAuditRunId } from "@maple/domain/security-audit"
-import { Command, Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Clock, Duration, Effect, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../../data/poll"

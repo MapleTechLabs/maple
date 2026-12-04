@@ -3,8 +3,8 @@
 /** What every uptime monitor panel reads, and the pieces several of them draw. */
 import type * as Policy from "@maple/domain/policy"
 import { cn } from "@maple/ui/lib/utils"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"

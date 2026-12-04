@@ -5,8 +5,8 @@
  * setup. Readiness, not an audit. The URL holds the framework; the export saves the same rows as CSV.
  */
 import { ComplianceFrameworkId } from "@maple/domain/compliance"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

@@ -5,7 +5,7 @@
  * `page/integrations/flow`. Each provider's flow answers it from its own state and reports it; the
  * page frames the steps, owns which one shows and draws the trail and footer from it.
  */
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import { Schema, Stream } from "effect"
 
 export const FlowStage = Schema.Literals(["connect", "choose", "live"])

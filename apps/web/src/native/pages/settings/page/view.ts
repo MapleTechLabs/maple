@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The `/settings` frame: the nav rail, the header, the page note and the locked or empty states. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { LinkButton } from "@maple/views/kit/Button"
 import {

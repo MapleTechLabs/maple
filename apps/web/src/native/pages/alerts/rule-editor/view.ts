@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule editor's view: loading, failed, unreadable, or the sentence cards over the live chart. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

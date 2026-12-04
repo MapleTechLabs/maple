@@ -3,7 +3,7 @@
 /** Escalation chain reads: one chain, and the on-call schedules a step can page. */
 import { EscalationChainId } from "@maple/domain/http"
 import { V2EscalationChain, V2OnCallSchedule } from "@maple/domain/http/v2"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { retrieveEscalationChain } from "../model/alerts/shared/escalation-chains"

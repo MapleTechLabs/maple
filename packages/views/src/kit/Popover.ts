@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, type Component, Mount, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, type Component, Mount, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Duration, Effect, Option, Schema, Stream } from "effect"
 import { type AnchoredEvent, anchoredPopup } from "../ui/overlay/anchored"

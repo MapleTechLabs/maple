@@ -7,7 +7,7 @@ import { defaultDestinationForm, destinationToFormState } from "@maple/web-data/
 import { rowToAlertDestinationDocument } from "@maple/web-data/collections/alerts"
 import { hubAt, NOW } from "../../../model/kit/alert-test-rows"
 import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { seededHubPage } from "./HubPage"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"

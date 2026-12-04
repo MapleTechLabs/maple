@@ -6,7 +6,7 @@
  * the resolved window. One Query per slot, each with its own tag, so a retry refetches
  * exactly the read that failed.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import {
 	SearchConsoleIntegrationStatus,
 	SearchConsoleLandingPage,

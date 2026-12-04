@@ -6,7 +6,7 @@
  * query cache, so the page that opens joins or reuses them; an unwatched one goes after its idle TTL.
  */
 import { Option, Result, Schema, Stream, Struct } from "effect"
-import type { Query } from "@effect/ui"
+import type { Query } from "effect/ui"
 import type { Resources } from "../../platform/resources"
 import { type NativePreload, runPreloads as runAll } from "../queries/define"
 

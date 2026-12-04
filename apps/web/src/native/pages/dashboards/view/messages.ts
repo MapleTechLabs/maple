@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboard view's messages, and the Commands and Mounts that only touch the browser. */
 import { DashboardVariableSchema } from "@maple/domain/http"
-import { Command, Mount, UiSchema } from "@effect/ui"
+import { Command, Mount, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Clock, Duration, Effect, Queue, Schema, Stream } from "effect"
 import { WriteSync } from "../../../model/dashboards/kit/store"

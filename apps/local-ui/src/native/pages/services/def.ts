@@ -4,8 +4,8 @@
  * The Local services page's Model, messages and reads (`LocalServicesPage.ts` draws it): the
  * service catalog in the window, filtered by environment and namespace (in SQL) and name (here).
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"

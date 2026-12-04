@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The rules form's text fields and lenses (Effect UI). */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Checkbox, labelId as checkboxLabelId } from "@maple/views/kit/Checkbox"
 import { Field, FieldDescription, FieldLabel } from "@maple/views/kit/Field"
 import { Input } from "@maple/views/kit/Input"

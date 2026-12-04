@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { AnomalyIncidentDocument } from "@maple/domain/http"
 import type { V2AnomalyIncidentTimeseries } from "@maple/domain/http/v2"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { shortIssueId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { deviation, formatSignalValue, isStaleOpenIncident } from "@maple/web-data/anomalies/format"

@@ -4,7 +4,7 @@
  * The MCP hub's reads: the resolved window, the server list, a server's overview, one tool, a
  * server's sessions and one session; a hovered link warms the one it opens.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { MCP_CLIENT_KINDS } from "@maple/domain/mcp-clients"
 import {
 	McpOverviewResponse,

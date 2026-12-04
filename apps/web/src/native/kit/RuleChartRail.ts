@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { AlertCheckDocument } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { TONE_COLOR, TONE_FILL } from "@maple/ui/lib/tone"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"

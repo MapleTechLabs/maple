@@ -4,7 +4,7 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Stream } from "effect"
 import {
 	appRequestsLayer,

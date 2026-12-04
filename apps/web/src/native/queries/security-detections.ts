@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The org's audit log detections, as a query keyed by org. */
 import { AuditDetectionListResponse } from "@maple/domain/http"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { listDetections } from "../pages/security/kit/detection-api"

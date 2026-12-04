@@ -4,7 +4,7 @@
 import * as Policy from "@maple/domain/policy"
 import { encodePublicId, PublicIdPrefixes, V2Recommendation } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer, Schema } from "effect"
 import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"

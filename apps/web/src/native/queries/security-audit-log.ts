@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Security audit log's reads: every platform's events a page at a time, and which platforms feed it. */
 import { AuditTrailListResponse, AuditTrailSourcesResponse } from "@maple/domain/http"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Option, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"

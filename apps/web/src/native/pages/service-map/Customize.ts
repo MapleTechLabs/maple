@@ -15,7 +15,7 @@ import {
 import { sceneToCell } from "../../model/service-map/factory/grid"
 import { Message, type Model } from "../../model/service-map/scene3d"
 import type { CustomLayout } from "../../model/service-map/scene-layout"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { GatedControl } from "../../kit/GatedControl"
 import { Button } from "@maple/views/kit/Button"
 import { Heading } from "@maple/views/kit/Heading"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers/$service/tools/$tool`: one MCP tool. One instance across tools; route changes arrive as props. */
-import { Component, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { Timestamp } from "@maple/views/kit/Timestamp"

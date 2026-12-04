@@ -3,8 +3,8 @@
 /** The Runs tab (Effect UI), as `page/security/tabs/view-runs`: every run, newest first, narrowed to one target. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { SecurityAuditRun, SecurityAuditRunDetail, SecurityAuditTarget } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"

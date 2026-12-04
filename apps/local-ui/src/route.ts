@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { trySync } from "@maple/ui/lib/try-sync"
 import { Option, Schema, String as Str } from "effect"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 
 // Routes live in the fragment,
 // `#/<path>?<filters>`, so every view is reload-safe and shareable.

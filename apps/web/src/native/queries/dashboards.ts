@@ -3,7 +3,7 @@
 /** The dashboards list's reads: live from the `dashboards` shape, and the HTTP snapshot while it is down. */
 import type { V2Dashboard } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"
 import { liveQueryStream } from "../../data/live-query"
 import { COLLECTION_LOAD_TIMEOUT_MS } from "../model/dashboards/kit/live-sync"

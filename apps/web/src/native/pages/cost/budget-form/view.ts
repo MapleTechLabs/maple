@@ -4,7 +4,7 @@
 import { COST_BUDGET_FORECAST_MIN_DAYS, CostBudgetPeriod } from "@maple/domain/cost-budget"
 import type { AlertSeverity } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"

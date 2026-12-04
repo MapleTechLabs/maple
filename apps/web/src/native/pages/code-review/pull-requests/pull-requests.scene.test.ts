@@ -3,9 +3,9 @@
 // The Foldkit Pull requests tab's scene and update tests, on the native page.
 import { CodeReviewListResponse } from "@maple/domain/http"
 import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"

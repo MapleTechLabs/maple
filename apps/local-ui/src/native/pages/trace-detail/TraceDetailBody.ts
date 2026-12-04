@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The loaded trace: the anatomy strip over the view tabs, the span panel beside them, the log sheet. */
-import { Component, Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component, Mount } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { TraceFlow, TraceFlowEvents } from "@maple/views/kit/flow/TraceFlow"
 import { Icon, type IconName } from "@maple/views/kit/Icon"

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 
 // A row's short id as its own link (Effect UI), above the row's stretched `RowLink`, as the
 // Foldkit traces table drew its trace id: mono, primary, underlined.

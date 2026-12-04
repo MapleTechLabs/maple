@@ -7,7 +7,7 @@ import {
 	securityAuditModelOption,
 	securityAuditPriceLevel,
 } from "@maple/domain/security-audit"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { LevelMeter } from "@maple/views/kit/Meter"
 import { Select, type SelectEntry, type SelectOption, SelectView } from "@maple/views/kit/Select"

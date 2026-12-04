@@ -219,7 +219,8 @@ describe("GcpCostProvider", () => {
 				const impersonated = Arr.findFirst(fake.calls, (call) =>
 					Str.endsWith(":generateAccessToken")(call.path),
 				)
-				assert.include(Option.getOrThrow(impersonated).path, READER)
+				// The SDK percent-encodes each path segment, `@` included.
+				assert.include(decodeURIComponent(Option.getOrThrow(impersonated).path), READER)
 				const query = Option.getOrThrow(
 					Arr.findFirst(
 						fake.calls,

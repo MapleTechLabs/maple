@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Every write on the Cost page against the permission it needs: `integrations:manage` adds,
 // replaces and removes sources and links rows to services; `slos:manage` sets budgets.
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { CostServiceLinkListResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Effect, Schema } from "effect"

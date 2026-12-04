@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { FLOW_ICONS, type FlowIconName } from "../ui/flow-icons"
 import { type IconOptions, IconTree } from "./IconTree"
 

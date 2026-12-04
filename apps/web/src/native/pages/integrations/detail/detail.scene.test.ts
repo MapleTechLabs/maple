@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The detail view's shared behaviour: the OAuth return on entry, the header's Connect and the popup
 // it opens, and the shared disconnect, on the page in an HtmlScene.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"

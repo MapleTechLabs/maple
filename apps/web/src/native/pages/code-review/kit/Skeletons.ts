@@ -4,8 +4,8 @@
  * Code Review loading states (Effect UI): drawn in the real
  * panels, headers and row geometry, so only the values swap in.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 import { Grid } from "@maple/views/kit/Grid"

@@ -4,8 +4,8 @@
  * `/errors` in Maple Local: error types grouped by fingerprint over a filter rail, each card
  * opening its recent traces. Its Model, messages and reads are in `def.ts`.
  */
-import { Command, Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { formatErrorRate } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

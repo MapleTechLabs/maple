@@ -4,7 +4,7 @@
 import { ApiKeyPublicId, V2ApiKey } from "@maple/domain/http/v2"
 import { CreatableApiKeyKind } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

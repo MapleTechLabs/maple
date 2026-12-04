@@ -10,7 +10,7 @@ import {
 } from "@maple/domain/cloud-security"
 import type { CloudFinding } from "@maple/domain/http"
 import type { Tone } from "@maple/ui/lib/tone"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Icon } from "@maple/views/kit/Icon"

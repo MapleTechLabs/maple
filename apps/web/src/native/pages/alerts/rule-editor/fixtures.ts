@@ -3,7 +3,7 @@
 /** The rule editor on fixture data, for its tests and lab entries: no API, no writes. */
 import type { AlertRulePreviewResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { encodeJson } from "@maple/views/data/request-key"

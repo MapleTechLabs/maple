@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Team tab's headline strip and highlights (Effect UI). */
 import type { CodeReviewTeamMember, CodeReviewTeamTotals } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { Array as Arr } from "effect"
 import { formatSpan } from "../../../model/code-review/kit/code-review-format"

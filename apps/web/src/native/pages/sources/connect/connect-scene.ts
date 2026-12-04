@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/sources/new` in an HtmlScene or a Story on fixture reads, for its scene and grants tests. */
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import type { V2Source } from "@maple/domain/http/v2"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One score's cells: when, verdict, value, explanation, and links to its session and trace. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { AiEvaluationScore } from "@maple/domain/http"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"

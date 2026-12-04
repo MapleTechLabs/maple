@@ -6,8 +6,8 @@
  * peek sheet frames it with its own header. The owner keeps the selection and the view in its
  * URL: the trace asks for changes (`SelectedSpan`, `ChangedView`) and follows `spanId` and `view`.
  */
-import { Command, Mount, UiSchema, View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Mount, UiSchema, View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { countLabel } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
@@ -41,7 +41,7 @@ import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import { docsUrl } from "../../model/kit/docs"
 import { getActiveInfraCorrelations } from "../../model/kit/infra-correlation/correlations"
 import { Navigate, ShowToast } from "../../app-requests"

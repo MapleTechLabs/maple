@@ -3,7 +3,7 @@
 /** The repository scan pages' Model, messages and writes (Effect UI), as `page/security/repo-scan/model`. */
 import { RepoScanFindingView, VcsRepositoryId } from "@maple/domain/http"
 import { RepoScanFindingId, RepoScanFindingTriageStatus, RepoScanId } from "@maple/domain/repo-scan"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Effect, Schema } from "effect"

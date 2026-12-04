@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Roles tab: every role, built-in first, with the create (and duplicate) and delete dialogs. */
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Option, String as Str } from "effect"
 import { findRole, type RoleEntry, roleHref } from "./roles"
 import { Navigate, ShowToast } from "../../../app-requests"

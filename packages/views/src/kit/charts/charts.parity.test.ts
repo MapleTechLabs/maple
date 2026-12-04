@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineHtml } from "../../parity/baseline"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Chart from "../../charts/chart"

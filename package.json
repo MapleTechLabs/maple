@@ -76,7 +76,7 @@
 		"@alchemy.run/test": "catalog:alchemy",
 		"@cloudflare/workers-types": "catalog:alchemy",
 		"@effect/platform-node": "catalog:effect",
-		"@effect/sql-pg": "4.1.7",
+		"@effect/sql-pg": "4.2.0",
 		"@effect/tsgo": "0.74.0",
 		"@effect/vitest": "catalog:effect",
 		"@maple-dev/changesets": "0.1.2",
@@ -102,10 +102,10 @@
 		"vitest": "catalog:"
 	},
 	"overrides": {
-		"@effect/platform-browser": "4.1.7",
-		"@effect/platform-node-shared": "4.1.7",
-		"@effect/sql-d1": "4.1.7",
-		"@effect/sql-sqlite-do": "4.1.7",
+		"@effect/platform-browser": "4.2.0",
+		"@effect/platform-node-shared": "4.2.0",
+		"@effect/sql-d1": "4.2.0",
+		"@effect/sql-sqlite-do": "4.2.0",
 		"@puppeteer/browsers": "3.2.6",
 		"basic-ftp": "6.2.5",
 		"decode-uri-component": "0.5.1",
@@ -128,26 +128,25 @@
 	"catalogs": {
 		"alchemy": {
 			"@cloudflare/workers-types": "5.20261127.1",
-			"alchemy": "2.0.0-beta.87",
-			"@alchemy.run/aws": "2.0.0-beta.87",
-			"@alchemy.run/cloudflare": "2.0.0-beta.87",
-			"@alchemy.run/neon": "2.0.0-beta.87",
-			"@alchemy.run/planetscale": "2.0.0-beta.87",
-			"@alchemy.run/cloudflare-runtime": "2.0.0-beta.87",
-			"@alchemy.run/test": "2.0.0-beta.87"
+			"alchemy": "2.0.0-beta.88",
+			"@alchemy.run/aws": "2.0.0-beta.88",
+			"@alchemy.run/cloudflare": "2.0.0-beta.88",
+			"@alchemy.run/neon": "2.0.0-beta.88",
+			"@alchemy.run/planetscale": "2.0.0-beta.88",
+			"@alchemy.run/cloudflare-runtime": "2.0.0-beta.88",
+			"@alchemy.run/test": "2.0.0-beta.88"
 		},
 		"charts": {
 			"@tanstack/charts": "1.5.0",
 			"@tanstack/charts-scales": "1.5.0"
 		},
 		"effect": {
-			"@effect/ai-openai-compat": "4.1.7",
-			"@effect/ai-openrouter": "4.1.7",
-			"@effect/platform-bun": "4.1.7",
-			"@effect/platform-node": "4.1.7",
-			"@effect/vitest": "4.1.7",
-			"effect": "4.1.7",
-			"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82"
+			"@effect/ai-openai-compat": "4.2.0",
+			"@effect/ai-openrouter": "4.2.0",
+			"@effect/platform-bun": "4.2.0",
+			"@effect/platform-node": "4.2.0",
+			"@effect/vitest": "4.2.0",
+			"effect": "4.2.0"
 		},
 		"react": {
 			"@types/react": "^19.3.3",
@@ -167,12 +166,12 @@
 		}
 	},
 	"patchedDependencies": {
-		"@effect/ai-openrouter@4.1.7": "patches/@effect%2Fai-openrouter@4.1.7.patch",
-		"@effect/vitest@4.1.7": "patches/@effect%2Fvitest@4.1.7.patch",
-		"effect@4.1.7": "patches/effect@4.1.7.patch",
+		"@effect/ai-openrouter@4.2.0": "patches/@effect%2Fai-openrouter@4.2.0.patch",
+		"@effect/vitest@4.2.0": "patches/@effect%2Fvitest@4.2.0.patch",
+		"effect@4.2.0": "patches/effect@4.2.0.patch",
 		"@cloudflare/workers-types@5.20261127.1": "patches/@cloudflare%2Fworkers-types@5.20261127.1.patch",
-		"@alchemy.run/aws@2.0.0-beta.87": "patches/@alchemy.run%2Faws@2.0.0-beta.87.patch",
-		"@alchemy.run/cloudflare@2.0.0-beta.87": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.87.patch",
+		"@alchemy.run/aws@2.0.0-beta.88": "patches/@alchemy.run%2Faws@2.0.0-beta.88.patch",
+		"@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch",
 		"@yielded/agent@0.1.0-beta.192": "patches/@yielded%2Fagent@0.1.0-beta.192.patch"
 	}
 }

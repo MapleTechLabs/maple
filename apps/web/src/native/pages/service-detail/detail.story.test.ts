@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `/services/$serviceName`, as the Foldkit `services/detail` scene tests drove it: its reads, the
 // deploy and endpoint drawers, the tabs, the tables and the URL writes.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"

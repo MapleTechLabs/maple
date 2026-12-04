@@ -4,7 +4,7 @@
 import type { AlertDestinationDocument, AlertQueryTiming } from "@maple/domain/http"
 import type { V2ChatConnector, V2EscalationChain } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { normalizeTimestampInput } from "@maple/ui/lib/timezone-format"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { type AlertRuleRow, rowsToAlertDestinationDocuments } from "@maple/web-data/collections/alerts"

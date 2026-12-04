@@ -15,7 +15,7 @@ import {
 } from "@maple/domain/http/v2"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Cause, Clock, Effect, Schema } from "effect"
 import { listDeliveries, listDeliveriesRaw } from "../model/alerts/shared/commands"

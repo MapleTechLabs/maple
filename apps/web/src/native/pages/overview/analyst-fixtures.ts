@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The analyst Overview on fixture data, for its tests and lab entry: no API, no writes. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { NOW, ORG, ruleRow } from "../../model/kit/alert-test-rows"

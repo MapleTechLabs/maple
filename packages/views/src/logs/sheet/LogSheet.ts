@@ -7,8 +7,8 @@
  * Attributes tab, another log in the same session keeps the tab. The panels read through
  * `LogSource` while they are on show. The Infrastructure tab is the app's: its `infrastructure` slot.
  */
-import { Command, UiSchema, View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema, View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Array as Arr, Effect, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** An anomaly rule's sections: the anomalies in the window, and its routing configuration. */
 import type { AlertDestinationDocument, AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatDateInTimezone, formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { ANOMALY_SIGNAL_LABELS } from "@maple/web-data/alerts/anomaly-rule"

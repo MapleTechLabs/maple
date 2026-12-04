@@ -3,7 +3,7 @@
 /** The schedule form's messages, and the writes that answer with them. */
 import { OnCallScheduleId, OnCallWeekday, UserId } from "@maple/domain/http"
 import { V2OnCallSchedule, V2OnCallScheduleCreateParams } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../../platform/api-clients"

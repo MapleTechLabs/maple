@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { overviewBenchRows } from "./tanstack/bench-data"
 import { Array as Arr } from "effect"
 import { ChartSpec } from "@maple/views/charts/chart-spec"

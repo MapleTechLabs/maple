@@ -5,7 +5,7 @@
  * makes. Each goes through the app's one Effect UI query cache (the root runtime's), so the page that
  * opens, or the next reader, joins the fetch in flight or reuses its fresh answer.
  */
-import type { Query } from "@effect/ui"
+import type { Query } from "effect/ui"
 import { Effect, Layer } from "effect"
 import type { Resources } from "../../platform/resources"
 

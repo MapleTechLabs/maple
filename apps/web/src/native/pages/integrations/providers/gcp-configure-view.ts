@@ -4,8 +4,8 @@
  * An existing connection's Edit data and Reconnect in one dialog, as `view-gcp-configure`: the data
  * step, the Method step, then the Set up step for the method; the save confirmation beside it.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"

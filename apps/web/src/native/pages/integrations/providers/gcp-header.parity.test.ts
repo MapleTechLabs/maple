@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Google Cloud header status line, drawn through `providerHeaderSlots` as the detail page does,
 // held to the Foldkit baselines (`__parity__/gcp-header-<state>.html`).
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { componentHtml } from "@maple/views/parity/render"
 import { Layer, Schema } from "effect"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { tokenFallback } from "@maple/ui/lib/colors"
 import { Effect, Queue, Schema, Stream, Array as Arr, Record as Rec, String as Str } from "effect"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 
 /**
  * Design tokens resolved to literal colours, keyed by custom property name (`--chart-1`).

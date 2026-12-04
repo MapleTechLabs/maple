@@ -26,7 +26,7 @@ import {
 	V2PlanetScaleIntegration,
 	V2ScrapeTarget,
 } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Ref, Schema } from "effect"
 import { BillingCustomerCache } from "../../data/billing-customer"

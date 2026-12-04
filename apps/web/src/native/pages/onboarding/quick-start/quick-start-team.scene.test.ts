@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The team step's invitations, once an admin's team is read: a sent invitation is the
 // `member_invited` product event, a refused one is not (from the Foldkit `analytics-events` test).
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import {

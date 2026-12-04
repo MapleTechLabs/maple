@@ -2,10 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `/services`, as the Foldkit `services/list` scene tests drove it: its reads, the rail, the table,
 // the row keys, the sparkline hover, the commit lookups and the copy badge.
-import { Component } from "@effect/ui"
-import { HtmlCommand } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlCommand } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { formatErrorRate, formatThroughput } from "@maple/ui/lib/format"
 import * as Chart from "@maple/views/charts/chart"
 import { hoveredPointLabel } from "@maple/views/charts/sparkline"

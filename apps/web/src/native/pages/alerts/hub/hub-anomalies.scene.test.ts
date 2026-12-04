@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { AlertRuleId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { UNTAGGED_KEY } from "@maple/web-data/alerts/tag-grouping"
 import type { AlertIncidentRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
 import { Effect, Schema } from "effect"

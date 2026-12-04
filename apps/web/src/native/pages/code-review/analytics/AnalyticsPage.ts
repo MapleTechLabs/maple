@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review`: AI review analytics over a window, by repository and author. */
 import { type CodeReviewAnalytics, VcsRepositoryId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { presetSpanLabel } from "@maple/ui/lib/time-preset"
 import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

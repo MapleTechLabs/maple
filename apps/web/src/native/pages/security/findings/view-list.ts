@@ -9,7 +9,7 @@ import type {
 	SecurityFindingSourceSummary,
 } from "@maple/domain/http"
 import type { SecuritySeverity } from "@maple/domain/mcp-outputs"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Badge } from "@maple/views/kit/Display"

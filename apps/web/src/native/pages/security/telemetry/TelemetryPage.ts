@@ -5,9 +5,9 @@
  * sends, so no code-audit plan gates them. Each tab reads its own endpoint the first time it shows,
  * and a tab change keeps what either has read.
  */
-import type { View } from "@effect/ui"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Schema } from "effect"

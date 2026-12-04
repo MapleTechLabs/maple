@@ -7,7 +7,7 @@ import {
 	SecurityAuditFindingTriageStatus,
 } from "@maple/domain/http"
 import { SecurityAuditTargetId } from "@maple/domain/security-audit"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Clock, Effect, Option, Schema, String as Str } from "effect"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Clerk sidebar header (the org switcher row over search), held to what the Foldkit shell draws
 // (`shell/view-sidebar` `shellSidebarHeader` with a Clerk session): `__parity__/clerk-header-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"

@@ -5,7 +5,7 @@
  * band, the connections worst first, and the removal dialogs and configure wizard beside them.
  */
 import { CLEANUP_PANEL, SMALL } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector, V2GcpIntegration, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"

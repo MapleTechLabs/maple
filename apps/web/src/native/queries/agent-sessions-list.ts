@@ -5,7 +5,7 @@
  * rail's distributions and the model catalog's answers. The first page, details and distributions go
  * through the app's query cache, so link intent warms them.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { AiSessionDetailsItem, DetectAiModelsRequest } from "@maple/domain/http"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {

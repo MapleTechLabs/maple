@@ -5,8 +5,8 @@
  * Not mounted yet: the Foldkit root draws these screens outside the shell until the root swap, which
  * mounts `ClerkCardPage` on them (see `docs/effect-ui-migration.md`, "Onboarding screens").
  */
-import { Component, Mount } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Mount } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { ClerkComponent, mountClerkComponent, unmountClerkComponent } from "./clerk-mount"
 import { AccountLayout } from "../../../kit/AccountLayout"

@@ -18,7 +18,7 @@ import {
 	V2UptimeMonitor,
 } from "@maple/domain/http/v2"
 import { UptimeMonitorKind } from "@maple/primitives"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 

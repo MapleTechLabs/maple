@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The Prometheus card: selection and its refreshes, the edit form, probes, deletes, and grants.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Story } from "effect/ui/testing"
 import type * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { ProviderCardEvents } from "../detail/provider-card"

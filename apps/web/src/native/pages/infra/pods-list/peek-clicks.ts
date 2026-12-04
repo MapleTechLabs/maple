@@ -4,7 +4,7 @@
  * A plain click on a pod row peeks instead of following its link; a modified or middle click still
  * navigates. The listener prevents the click and reports the row's `data-peek-key` (`podKey`).
  */
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { Effect, Queue, Stream } from "effect"
 
 export const TrackPodPeekClicks = Mount.makeStream("TrackPodPeekClicks", {}, (element: HTMLElement) =>

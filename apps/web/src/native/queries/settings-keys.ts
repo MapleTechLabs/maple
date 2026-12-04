@@ -3,7 +3,7 @@
 /** The Keys tab's read: the org's API keys, live from the `api_keys` shape. */
 import { V2ApiKey } from "@maple/domain/http/v2"
 import { rowsToV2ApiKeys } from "@maple/web-data/collections/api-keys"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Schema, Stream } from "effect"
 import { liveQueryStream } from "../../data/live-query"
 import { collectionLoadFailed } from "../model/kit/collection-load"

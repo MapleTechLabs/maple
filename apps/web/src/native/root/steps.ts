@@ -324,18 +324,27 @@ const loadPage =
 					? stay(model)
 					: stay({ ...model, page: null, parked: parkedAfter(model, entries, null) }),
 			onSome: ({ entry, islandKey, orgId }) => {
-				if (model.page?.islandKey === islandKey) return stay(model)
+				if (model.page?.islandKey === islandKey)
+					return stay(
+						model.page.route === model.route
+							? model
+							: { ...model, page: { ...model.page, route: model.route } },
+					)
 				const isNewOrg = model.page === null || !Str.endsWith(`|${orgId}`)(model.page.islandKey)
 				const revived = Arr.findFirst(model.parked, (parked) => parked.islandKey === islandKey)
-				const page = Option.getOrElse(revived, () => ({
-					id: entry.id,
-					islandKey,
-					breadcrumbs: entry.breadcrumbs,
-					isBlocking: false,
-					source: null,
-					topbar: null,
-					rails: NO_RAILS,
-				}))
+				const page = Option.getOrElse(
+					Option.map(revived, (found) => ({ ...found, route: model.route })),
+					() => ({
+						id: entry.id,
+						islandKey,
+						route: model.route,
+						breadcrumbs: entry.breadcrumbs,
+						isBlocking: false,
+						source: null,
+						topbar: null,
+						rails: NO_RAILS,
+					}),
+				)
 				const next: RootModel = { ...model, page, parked: parkedAfter(model, entries, islandKey) }
 				const sourced: Step =
 					entry.hasSource && model.shell.sources._tag === "Idle"

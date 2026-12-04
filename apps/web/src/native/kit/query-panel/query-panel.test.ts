@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The query panel's behaviour, as the Foldkit panel and condition builder tests held it: every
 // builder edit is the where-clause text the host applies.
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { createQueryDraft, resetQueryForDataSource } from "@maple/query-engine/query-builder"
 import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
 import { Select, SelectEvents } from "@maple/views/kit/Select"

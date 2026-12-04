@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Tool page's reads, links and error modal, as the Foldkit `tool.scene` and `error-modal.scene`
 // tests checked them.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"

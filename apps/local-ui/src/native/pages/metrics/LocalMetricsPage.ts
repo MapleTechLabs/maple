@@ -4,8 +4,8 @@
  * `/metrics` in Maple Local: the metric catalog as a grid of sparkline cards over a filter rail.
  * Its Model, messages and reads are in `def.ts`; the grid is `MetricGrid.ts`.
  */
-import { Command, Component, Subscription } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component, Subscription } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"

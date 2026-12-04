@@ -13,7 +13,7 @@ import {
 	PrReviewRepositoryConfig,
 	VcsRepositoryId,
 } from "@maple/domain/http"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"

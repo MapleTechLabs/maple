@@ -3,9 +3,9 @@
 // The Foldkit Dependencies scene tests, on the Effect UI page (part 4): the finding's sheet and
 // its triage.
 import { DependencyScanForbiddenError } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { formatRelativeTimeOrDate } from "@maple/ui/lib/time-format"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, String as Str } from "effect"

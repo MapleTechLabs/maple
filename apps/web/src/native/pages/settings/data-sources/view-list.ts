@@ -15,7 +15,7 @@ import {
 	kindLogo,
 	statusLine,
 } from "./view-parts"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CardButton } from "@maple/views/kit/CardButton"
 import {

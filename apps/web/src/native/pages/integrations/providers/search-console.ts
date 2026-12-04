@@ -5,8 +5,8 @@
  * `page/integrations/view-search-console` and `update-search-console`: the Google grant, and the
  * properties it imports picked from Google's live list.
  */
-import { Command, Subscription, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import {
 	searchConsoleSiteLabel,
 	type SearchConsoleIntegrationStatus,

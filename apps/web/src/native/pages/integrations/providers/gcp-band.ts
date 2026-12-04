@@ -5,7 +5,7 @@
  * resource tiles over 24 hours, the workloads by health and the resource inventory by type. It shows
  * once a connection has delivered logs or metrics.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { GcpResourcesResponse } from "@maple/domain/http"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"

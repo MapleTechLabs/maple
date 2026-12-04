@@ -4,7 +4,7 @@
  * The infra correlation panel's reads: its window around the record, and each chart's series
  * through the app's query cache, so a reopened panel reuses them.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { TimeWindow } from "../../data/time-range"

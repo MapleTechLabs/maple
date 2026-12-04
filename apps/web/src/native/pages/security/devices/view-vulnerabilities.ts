@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Devices page's vulnerable software (Effect UI): a row per CVE with the software it is in. */
 import type { DeviceVulnerabilityFinding } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { Badge } from "@maple/views/kit/Display"
 import { Panel } from "@maple/views/kit/Panel"

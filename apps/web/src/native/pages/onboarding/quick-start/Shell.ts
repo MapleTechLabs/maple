@@ -5,8 +5,8 @@
  * column with its pinned footer, and the preview card over the dithered backdrop. As
  * `page/onboarding/quick-start-view`'s `shell`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { ActionBar } from "@maple/views/kit/ActionBar"
 import { AnswerTrail } from "@maple/views/kit/AnswerTrail"

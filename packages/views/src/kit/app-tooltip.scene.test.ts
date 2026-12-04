@@ -1,8 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The app tooltip (Effect UI): one host serves every `tooltipTrigger` on the page, as the Foldkit
 // host's scene tests (`../ui/tooltip-host.scene.test.ts`) check it.
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, it } from "vitest"
 import { AppTooltip, WaitCloseGrace, WaitOpenDelay, WaitWarmWindow } from "./AppTooltip"

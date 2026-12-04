@@ -4,7 +4,7 @@
  * PlanetScale's Edit data dialog, as `view-planetscale-picker`: the organizations the grant covers,
  * one to pick, and the include and exclude globs with how many inventory branches they keep.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2PlanetScaleDatabaseList, V2PlanetScaleOrganizationList } from "@maple/domain/http/v2"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `/service-map`, as the Foldkit `service-map` scene tests drove it: its reads, the environment
 // default, Reload, the map's focus and the URL, the view switch.
-import { Command, Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Command, Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"

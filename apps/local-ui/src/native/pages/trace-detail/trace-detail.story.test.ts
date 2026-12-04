@@ -3,9 +3,9 @@
 // The Local trace detail page's own behaviour, ported from the Foldkit page's scene tests: the
 // trace read, Escape and the tabs in the hash, a Logs-tab row opening the log sheet (and a log
 // that can no longer be read refreshing the panel), and the sheet closing once the hash moves on.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { SpanId } from "@maple/domain"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { FIXTURE_TRACE_ID, SMALL_TRACE, spanIdOf } from "@maple/views/fixtures/trace-fixture"
 import type { LogRecord } from "@maple/views/ui/logs/log-row-view"
 import { Effect, Option, Schema, type Scope } from "effect"

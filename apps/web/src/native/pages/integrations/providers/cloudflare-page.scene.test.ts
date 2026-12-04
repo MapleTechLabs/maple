@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Cloudflare on the detail page: its header actions, the multi-account disconnect, and the popup
 // attempt and close the card hears through its props.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

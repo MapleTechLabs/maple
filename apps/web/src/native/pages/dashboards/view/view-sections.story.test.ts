@@ -3,8 +3,8 @@
 // Dashboard groups, ported from the Foldkit sections scene test: moves across groups, the viewer's
 // collapse and tab in the URL, renames, the group's own picker, and what each structural edit writes.
 import { DashboardDocument, ROOT_CONTAINER_KEY } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { applySectionEdit, SectionEdit } from "./lib/section-edit"

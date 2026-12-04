@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { OrgId } from "@maple/domain"
 import { Schema } from "effect"
-import { Html as EffectHtml } from "@effect/ui/html"
+import { Html as EffectHtml } from "effect/ui/html"
 import { LoadIndicator } from "../../native/pages/agent-sessions/session/Frames"
 import { SessionMessage } from "../../native/pages/agent-sessions/session/messages"
 import { DividerBlock } from "../../native/pages/agent-sessions/session/TranscriptLanes"
