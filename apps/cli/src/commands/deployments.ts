@@ -174,19 +174,36 @@ const ListRow = Schema.Struct({
 	resource_count: Schema.Number,
 	created_at: Schema.String,
 })
-const ListBody = Schema.Struct({ data: Schema.Array(ListRow) })
+const ListBody = Schema.Struct({
+	data: Schema.Array(ListRow),
+	has_more: Schema.optionalKey(Schema.Boolean),
+	next_cursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
 
 const list = Command.make("list", {
 	stack: Flag.optional(Flag.String("stack")),
 	stage: Flag.optional(Flag.String("stage")),
+	limit: Flag.Int("limit").pipe(
+		Flag.withDescription("Deploys per page (1 to 100)"),
+		Flag.withDefault(20),
+		Flag.filter(
+			(n) => n >= 1 && n <= 100,
+			() => "a whole number from 1 to 100",
+		),
+	),
+	cursor: Flag.optional(Flag.String("cursor")).pipe(
+		Flag.withDescription("The cursor a previous page printed, for the page after it"),
+	),
 }).pipe(
 	Command.withDescription("List recorded deploys, newest first"),
-	Command.withHandler(({ stack, stage }) =>
+	Command.withHandler(({ stack, stage, limit, cursor }) =>
 		Effect.gen(function* () {
 			const { apiUrl, token } = yield* remoteTarget
 			const params = new URLSearchParams([
 				...Option.toArray(Option.map(stack, (s) => ["stack", s] as [string, string])),
 				...Option.toArray(Option.map(stage, (s) => ["stage", s] as [string, string])),
+				["limit", String(limit)],
+				...Option.toArray(Option.map(cursor, (s) => ["cursor", s] as [string, string])),
 			])
 			const body = yield* deploymentsRequest({
 				apiUrl,
@@ -208,6 +225,8 @@ const list = Command.make("list", {
 					),
 				{ discard: true },
 			)
+			if (rows.has_more === true && typeof rows.next_cursor === "string")
+				yield* Console.error(`more deploys available: rerun with --cursor ${rows.next_cursor}`)
 		}),
 	),
 )
