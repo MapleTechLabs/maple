@@ -95,6 +95,13 @@ describe("buildRecord", () => {
 		expect(a.idempotency_key?.length).toBeLessThanOrEqual(256)
 		expect(a.idempotency_key).toEndWith(":succeeded")
 		expect(a.idempotency_key).not.toBe(b.idempotency_key)
+
+		// Two long run keys that differ only at the end stay apart.
+		const runKey = (tail: string) =>
+			Result.getOrThrow(
+				buildRecord(input({ idempotencyKey: Option.some(`${Str.repeat(250)("r")}${tail}`) })),
+			).body.idempotency_key
+		expect(runKey("1")).not.toBe(runKey("2"))
 	})
 
 	test("lets flags win over CI and merges --service with declared services", () => {
