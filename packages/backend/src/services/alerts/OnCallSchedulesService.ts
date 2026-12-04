@@ -484,10 +484,43 @@ export class OnCallSchedulesService extends Context.Service<
 
 		const nowWindow = (nowMs: number) =>
 			[nowMs - ONCALL_LOOKAROUND_MS, nowMs + ONCALL_LOOKAROUND_MS] as const
-		// One schedule's reads of who is on call: a long override that holds the instant can be cut by a
-		// newer one anywhere in its span, so `onCallAt` needs every override within its longest span.
-		const overrideReach = (atMs: number) =>
-			[atMs - MAX_ONCALL_OVERRIDE_MS, atMs + MAX_ONCALL_OVERRIDE_MS] as const
+		/**
+		 * One schedule's overrides that decide who is on call at `atMs`: those near it (capped), every
+		 * one holding it, and when one of those reaches past the lookaround, every override made since
+		 * that overlaps it, since only a newer one can cut it (`onCallAt` reads the real handoffs).
+		 */
+		const decidingOverrides = (db: MapleDb, orgId: OrgId, scheduleId: OnCallScheduleId, atMs: number) =>
+			Effect.gen(function* () {
+				const [from, to] = nowWindow(atMs)
+				const [nearby, active] = yield* Effect.all([
+					overlappingOverrides(db, orgId, from, to, scheduleId),
+					db.run(
+						PG.from(OnCallOverrides)
+							.select()
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.scheduleId.eq(scheduleId),
+								$.startsAt.lte(atMs),
+								$.endsAt.gt(atMs),
+							]),
+					),
+				])
+				const long = Arr.filter(active, (o) => o.startsAt < from || o.endsAt > to)
+				const cutters = Arr.isArrayNonEmpty(long)
+					? yield* db.run(
+							PG.from(OnCallOverrides)
+								.select()
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.scheduleId.eq(scheduleId),
+									$.startsAt.lt(Math.max(...Arr.map(long, (o) => o.endsAt))),
+									$.endsAt.gt(Math.min(...Arr.map(long, (o) => o.startsAt))),
+									$.createdAt.gte(Math.min(...Arr.map(long, (o) => o.createdAt))),
+								]),
+						)
+					: []
+				return Arr.dedupeWith([...active, ...cutters, ...nearby], (a, b) => a.id === b.id)
+			})
 
 		const list = Effect.fn("OnCallSchedulesService.list")(function* (orgId: OrgId) {
 			const nowMs = yield* runtime.now
@@ -658,10 +691,9 @@ export class OnCallSchedulesService extends Context.Service<
 			nowMs: number,
 			members: MemberIds,
 		) => {
-			const [from, to] = overrideReach(nowMs)
 			return Effect.all([
 				findRow(db, orgId, scheduleId),
-				overlappingOverrides(db, orgId, from, to, scheduleId),
+				decidingOverrides(db, orgId, scheduleId, nowMs),
 				chainIdsBySchedule(db, orgId),
 			]).pipe(
 				Effect.map(([row, overrides, chains]) =>
@@ -985,12 +1017,8 @@ export class OnCallSchedulesService extends Context.Service<
 			atMs: number,
 		) {
 			yield* annotate(scheduleId)
-			const [from, to] = overrideReach(atMs)
 			const [row, overrides] = yield* dbExecute((db) =>
-				Effect.all([
-					findRow(db, orgId, scheduleId),
-					overlappingOverrides(db, orgId, from, to, scheduleId),
-				]),
+				Effect.all([findRow(db, orgId, scheduleId), decidingOverrides(db, orgId, scheduleId, atMs)]),
 			)
 			const members = yield* memberIdsOf(orgId)
 			const shift = resolveOnCallAt(
