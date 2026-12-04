@@ -74,6 +74,24 @@ const Charts = Html.component({
 	view: (h) => h.div("charts"),
 })
 
+// Emits once, then closes 500ms later: long after the page load let go of it.
+class ThemeOnce extends Query.StreamService<ThemeOnce>()("ThemeOnce", { success: Schema.String }) {
+	static readonly layer = this.toLayer(() =>
+		Stream.concat(Stream.make("dark"), Stream.drain(Stream.fromEffect(Effect.sleep(500)))),
+	)
+}
+
+const ThemePage = Html.component({
+	name: "ThemePage",
+	model: Schema.Struct({}),
+	message: PageMessage,
+	queries: { theme: { query: ThemeOnce, args: () => ({}) } },
+}).make({
+	init: () => ({}),
+	update: { ClickedLoad: ($) => $.model, LoadedBoard: ($) => $.model },
+	view: (h) => h.div("theme"),
+})
+
 const setup = (slowPhases: false | { readonly View: number } = false) => {
 	vi.stubGlobal("window", { location: { pathname: "/boards/b_1" } })
 	const bodies: Array<OtlpBody> = []
@@ -248,5 +266,25 @@ describe("MapleEffectUi.make navigations", () => {
 				expect(Arr.some(exported, (span) => span.name === "FollowTheme")).toBe(false)
 				yield* Effect.promise(() => maple.dispose())
 			}).pipe(Effect.scoped, Effect.provide([FollowTheme.layer, ListRows.layer, TestHost.layer()])),
+	)
+
+	// Letting go of the navigation must not drop the stream's span: it still exports when the stream closes.
+	it.live("a released stream query span still exports under the page load when its stream closes", () =>
+		Effect.gen(function* () {
+			const { maple, spans } = setup()
+			yield* TestHost.mount(ThemePage, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			// Past the stream's close at 500ms and the quiet period.
+			yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 900)))
+			yield* Effect.promise(() => maple.flush())
+
+			const exported = spans()
+			const pageload = byName(exported, "pageload Board")
+			const theme = byName(exported, "ThemeOnce")
+			expect(theme.parentSpanId).toBe(pageload.spanId)
+			// The page load ended at the quiet timer after the first value; the stream ran on past it.
+			expect(BigInt(theme.endTimeUnixNano)).toBeGreaterThan(BigInt(pageload.endTimeUnixNano))
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide([ThemeOnce.layer, TestHost.layer()])),
 	)
 })
