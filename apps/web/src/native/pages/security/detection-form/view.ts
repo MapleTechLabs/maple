@@ -8,8 +8,8 @@ import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"
 import { Label } from "@maple/views/kit/Label"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Typography } from "@maple/views/kit/Typography"
@@ -32,26 +32,34 @@ const DESTINATION_MENU_ID = "security-detection-destinations"
 
 const fieldId = (field: TextField | SelectField | "template") => `detection-${field}`
 
-const SmallLabel = (h: H, field: TextField | SelectField | "template", text: string) =>
+/** A select's label points at its trigger. */
+const labelFor = (field: TextField | SelectField | "template", isSelect: boolean) =>
+	isSelect ? selectControlId(fieldId(field)) : fieldId(field)
+
+const SmallLabel = (h: H, field: TextField | SelectField | "template", text: string, isSelect = false) =>
 	Label(h, { className: typographyClass({ size: "xs", tone: "muted" }) })
-		.attr("for", fieldId(field))
+		.attr("for", labelFor(field, isSelect))
 		.children(text)
 
-const HiddenLabel = (h: H, field: TextField | SelectField | "template", text: string) =>
-	Label(h, { className: "sr-only" }).attr("for", fieldId(field)).children(text)
+const HiddenLabel = (h: H, field: TextField | SelectField | "template", text: string, isSelect = false) =>
+	Label(h, { className: "sr-only" }).attr("for", labelFor(field, isSelect)).children(text)
 
 const Hint = (h: H) => Typography(h, { size: "xs", tone: "muted", as: "p" })
 
 /** The ready-made detections, in the editor too: a pick fills the form and saves nothing. */
 export const TemplateSection = (h: H, templateId: string) =>
 	FormSection(h, { title: "Start from", hint: "A ready-made one", isCompact: true }, [
-		HiddenLabel(h, "template", "Start from"),
-		NativeSelect(h, { value: templateId, className: "w-full max-w-sm" }, [
-			nativeOption("", "A blank detection"),
-			...Arr.map(DETECTION_TEMPLATES, (template) => nativeOption(template.id, template.title)),
-		])
-			.attr("id", fieldId("template"))
-			.on("change", ({ value }) => Msg.PickedTemplate({ id: value })),
+		HiddenLabel(h, "template", "Start from", true),
+		SelectControl(h, {
+			id: fieldId("template"),
+			value: templateId,
+			className: "w-full max-w-sm",
+			entries: [
+				selectOption("", "A blank detection"),
+				...Arr.map(DETECTION_TEMPLATES, (template) => selectOption(template.id, template.title)),
+			],
+			onChange: (value) => Msg.PickedTemplate({ id: value }),
+		}),
 	])
 
 export const NameSection = (h: H, form: Form) =>
@@ -74,13 +82,17 @@ const FilterSelect = (
 ) => {
 	const listed = value === "" || values.includes(value) ? values : [...values, value]
 	return VStack(h, { gap: "1.5", className: "min-w-36 flex-1" }).children(
-		SmallLabel(h, field, name),
-		NativeSelect(h, { value, className: "w-full" }, [
-			nativeOption("", "Any"),
-			...Arr.map(listed, (option) => nativeOption(option, labelIn(labels, option))),
-		])
-			.attr("id", fieldId(field))
-			.on("change", ({ value: next }) => Msg.ChangedSelect({ field, value: next })),
+		SmallLabel(h, field, name, true),
+		SelectControl(h, {
+			id: fieldId(field),
+			value,
+			className: "w-full",
+			entries: [
+				selectOption("", "Any"),
+				...Arr.map(listed, (option) => selectOption(option, labelIn(labels, option))),
+			],
+			onChange: (next) => Msg.ChangedSelect({ field, value: next }),
+		}),
 	)
 }
 

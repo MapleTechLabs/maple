@@ -12,7 +12,7 @@ import { FormDialog } from "@maple/views/kit/FormDialog"
 import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
 import { Label } from "@maple/views/kit/Label"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
@@ -115,29 +115,19 @@ export const OverrideDialog = (h: H, v: ScheduleView) => {
 		fields: [
 			DialogField(
 				h,
-				`${id}-person`,
+				selectControlId(`${id}-person`),
 				"Who covers",
-				NativeSelect(
-					h,
-					{
-						defaultValue: model.overrideDraft.userId,
-						className: "w-full",
-						isDisabled: v.isMembersFailed,
-					},
-					[
-						nativeOption(
-							"",
-							v.isMembersFailed
-								? "Couldn't load members, try reloading the page"
-								: "Pick a person",
-						),
-						...Arr.map(v.members ?? [], (member) => nativeOption(member.userId, member.name)),
-					],
-				)
-					// A new opening, or the members landing, draws the select afresh on its default.
-					.key(`${id}-person-${model.overrideOpenCount}-${(v.members ?? []).length}`)
-					.attr("id", `${id}-person`)
-					.on("change", ({ value }) => Msg.ChangedOverrideUser({ value })),
+				SelectControl(h, {
+					id: `${id}-person`,
+					value: model.overrideDraft.userId,
+					className: "w-full",
+					isDisabled: v.isMembersFailed,
+					placeholder: v.isMembersFailed
+						? "Couldn't load members, try reloading the page"
+						: "Pick a person",
+					entries: Arr.map(v.members ?? [], (member) => selectOption(member.userId, member.name)),
+					onChange: (value) => Msg.ChangedOverrideUser({ value }),
+				}),
 			),
 			HStack(h, { gap: "3", wrap: true }).children(
 				DialogField(

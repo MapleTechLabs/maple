@@ -16,7 +16,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@maple/views/kit/Field"
 import { Grid } from "@maple/views/kit/Grid"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
@@ -61,14 +61,19 @@ const environmentField = (h: H, ctx: DsCtx) => {
 	const fieldIds = ids("environment")
 	return Field(h, { state }).children(
 		FieldLabel(h, { ids: fieldIds, state }).children("Environment"),
-		NativeSelect(h, { defaultValue: ctx.model.draft.environment, isDisabled: ctx.model.isSaving }, [
-			nativeOption("production", ENVIRONMENT_LABEL.production),
-			nativeOption("staging", ENVIRONMENT_LABEL.staging),
-			nativeOption("development", ENVIRONMENT_LABEL.development),
-			nativeOption("other", ENVIRONMENT_LABEL.other),
-		])
-			.id(fieldIds.control)
-			.on("change", ({ value }) => Msg.ChangedEnvironment({ value })),
+		SelectControl(h, {
+			id: fieldIds.control,
+			value: ctx.model.draft.environment,
+			isDisabled: ctx.model.isSaving,
+			labelledBy: fieldIds.label,
+			entries: [
+				selectOption("production", ENVIRONMENT_LABEL.production),
+				selectOption("staging", ENVIRONMENT_LABEL.staging),
+				selectOption("development", ENVIRONMENT_LABEL.development),
+				selectOption("other", ENVIRONMENT_LABEL.other),
+			],
+			onChange: (value) => Msg.ChangedEnvironment({ value }),
+		}),
 	)
 }
 

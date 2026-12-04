@@ -14,13 +14,12 @@ import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { providerBrand } from "../../../model/kit/providers"
@@ -66,12 +65,17 @@ const filterSelect = (
 	all: string,
 	options: ReadonlyArray<readonly [string, string]>,
 ) =>
-	NativeSelect(h, { size: "sm", value: value ?? "" }, [
-		...(all === "" ? [] : [nativeOption("", all)]),
-		...Arr.map(options, ([option, label]) => nativeOption(option, label)),
-	])
-		.attr("aria-label", name)
-		.on("change", ({ value: next }) => Message.ChangedFilter({ filter, value: next }))
+	SelectControl(h, {
+		id: `cloud-findings-filter-${filter}`,
+		size: "sm",
+		value: value ?? "",
+		ariaLabel: name,
+		entries: [
+			...(all === "" ? [] : [selectOption("", all)]),
+			...Arr.map(options, ([option, label]) => selectOption(option, label)),
+		],
+		onChange: (next) => Message.ChangedFilter({ filter, value: next }),
+	})
 
 export const Toolbar = (h: H, search: Search, searchText: string, overview: Overview) =>
 	PanelToolbar(h).children(

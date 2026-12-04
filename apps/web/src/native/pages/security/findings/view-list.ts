@@ -15,13 +15,12 @@ import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Input } from "@maple/views/kit/Input"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -78,13 +77,14 @@ const FilterSelect = (
 	value: string,
 	options: ReadonlyArray<readonly [string, string]>,
 ) =>
-	NativeSelect(
-		h,
-		{ size: "sm", value },
-		Arr.map(options, ([option, label]) => nativeOption(option, label)),
-	)
-		.attr("aria-label", name)
-		.on("change", ({ value: next }) => Msg.ChangedFilter({ filter, value: next }))
+	SelectControl(h, {
+		id: `security-findings-filter-${filter}`,
+		size: "sm",
+		value,
+		ariaLabel: name,
+		entries: Arr.map(options, ([option, label]) => selectOption(option, label)),
+		onChange: (next) => Msg.ChangedFilter({ filter, value: next }),
+	})
 
 export const Toolbar = (h: H, view: FindingsView, sources: ReadonlyArray<SecurityFindingSourceSummary>) => {
 	const { search } = view
@@ -173,19 +173,20 @@ const OwnerCell = (h: H, view: FindingsView, entry: SecurityFindingEntry, triage
 	const members = view.owners ?? []
 	// An owner who left the org stays visible until someone reassigns the finding.
 	const isFormer = current !== "" && !Arr.some(members, (owner) => owner.userId === current)
-	return NativeSelect(
-		h,
-		{ size: "sm", className: "w-32", value: current, isDisabled: isSaving(view, entry) },
-		[
-			nativeOption("", "Unassigned"),
-			...(isFormer ? [nativeOption(current, ownerLabel(current, members))] : []),
-			...Arr.map(members, (owner) => nativeOption(owner.userId, owner.name ?? owner.email)),
+	return SelectControl(h, {
+		id: `owner-${rowKeyOf(entry)}`,
+		size: "sm",
+		className: "w-32 min-w-0",
+		value: current,
+		isDisabled: isSaving(view, entry),
+		ariaLabel: `Owner of ${entry.title}`,
+		entries: [
+			selectOption("", "Unassigned"),
+			...(isFormer ? [selectOption(current, ownerLabel(current, members))] : []),
+			...Arr.map(members, (owner) => selectOption(owner.userId, owner.name ?? owner.email)),
 		],
-	)
-		.attr("aria-label", `Owner of ${entry.title}`)
-		.on("change", ({ value }) =>
-			Msg.ChangedOwner({ source: entry.source, findingKey: entry.findingKey, value }),
-		)
+		onChange: (value) => Msg.ChangedOwner({ source: entry.source, findingKey: entry.findingKey, value }),
+	})
 }
 
 const DueCell = (h: H, view: FindingsView, entry: SecurityFindingEntry, triage: Triage) => {

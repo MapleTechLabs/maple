@@ -7,11 +7,10 @@ import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { CompactSearchInput } from "@maple/views/kit/CompactSearchInput"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { CATEGORY_LABEL, labelIn, OUTCOME_FILTERS, OUTCOME_LABEL, providerLabel } from "../kit/audit-labels"
@@ -24,7 +23,7 @@ type H = Html.H<Msg>
 
 const PROVIDER_SELECT_ID = "security-audit-log-provider"
 
-/** One filter as a native select: "All …" clears it. The URL holds the value it shows. */
+/** One filter as a select: "All …" clears it. The URL holds the value it shows. */
 const FilterSelect = (
 	h: H,
 	filter: SelectFilter,
@@ -35,12 +34,17 @@ const FilterSelect = (
 	labels: Readonly<Record<string, string>>,
 	values: ReadonlyArray<string>,
 ) =>
-	NativeSelect(h, { size: "sm", value: value ?? "" }, [
-		nativeOption("", all),
-		...Arr.map(values, (option) => nativeOption(option, labelIn(labels, option))),
-	])
-		.attr("aria-label", name)
-		.on("change", ({ value: next }) => Msg.ChangedFilter({ filter, value: next }))
+	SelectControl(h, {
+		id: `audit-log-filter-${filter}`,
+		size: "sm",
+		value: value ?? "",
+		ariaLabel: name,
+		entries: [
+			selectOption("", all),
+			...Arr.map(values, (option) => selectOption(option, labelIn(labels, option))),
+		],
+		onChange: (next) => Msg.ChangedFilter({ filter, value: next }),
+	})
 
 /** A platform's mark beside its name, or "All platforms" alone, in the select and its list. */
 const providerChoice = (h: H, value: string) =>
