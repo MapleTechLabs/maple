@@ -164,7 +164,12 @@ describe("connect step holds until data arrives", () => {
 								QuickStartMessage.LoadedConnected({ connected: { cloudflare: true } }),
 							)
 							.expect(CONTINUE)
-							.toBeDisabled(false),
+							.toBeDisabled(false)
+							// The footer does not call a connection data.
+							.expect(Locator.text("Your provider is connected."))
+							.toExist()
+							.expect(Locator.text("Data is arriving."))
+							.toBeAbsent(),
 				),
 			),
 		).resolves.toBeUndefined())

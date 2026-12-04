@@ -59,6 +59,8 @@ export type ConnectInputs<R> = Readonly<{
 	setupLink: string
 	/** A signal is arriving or a provider is connected (`hasConnectArrived`): Continue opens. */
 	hasArrived: boolean
+	/** The org's own telemetry is arriving (`hasOwnData`), not only a provider connected. */
+	hasData: boolean
 	/** The first presence read is still out (`isConnectPending`): "later" waits for it. */
 	isPending: boolean
 }>
@@ -249,7 +251,10 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 			// Continue opens once something arrives; until then the way on is an explicit "later".
 			inputs.hasArrived
 				? [
-						StepFooterHint(h).attr("role", "status").children("Data is arriving."),
+						// A connected provider opens the step too, and it is not data yet.
+						StepFooterHint(h)
+							.attr("role", "status")
+							.children(inputs.hasData ? "Data is arriving." : "Your provider is connected."),
 						Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
 							"click",
 							QuickStartMessage.ClickedContinue({ step: "connect" }),

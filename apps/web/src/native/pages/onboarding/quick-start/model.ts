@@ -108,25 +108,29 @@ const isTracing = (connect: ConnectData): boolean =>
 	presenceOf(connect.presence, "traces").status === "present"
 
 /**
- * The connect step has something to show: the org's own telemetry arriving, or a picked provider
- * connected. Onboarding's test trace is a trace too, so traces count once a service of the org's own sends them.
+ * The org's own telemetry is arriving. Onboarding's test trace is a trace too, so traces count once
+ * a service of the org's own sends them.
  */
-export const hasConnectArrived = (
-	connect: ConnectData,
-	live: LiveData,
-	platforms: ReadonlyArray<string>,
-): boolean => {
+export const hasOwnData = (connect: ConnectData, live: LiveData): boolean => {
 	const isPresent = (signal: "logs" | "metrics" | "sessions") =>
 		presenceOf(connect.presence, signal).status === "present"
 	return (
 		(isTracing(connect) && ownServiceCountOf(live) > 0) ||
 		isPresent("logs") ||
 		isPresent("metrics") ||
-		isPresent("sessions") ||
-		// A provider unpicked on the stack step keeps its entry for the visit: only picked ones count.
-		Arr.some(platforms, (platform) => connect.connected[platform] === true)
+		isPresent("sessions")
 	)
 }
+
+/** The connect step has something to show: the org's own telemetry, or a picked provider connected. */
+export const hasConnectArrived = (
+	connect: ConnectData,
+	live: LiveData,
+	platforms: ReadonlyArray<string>,
+): boolean =>
+	hasOwnData(connect, live) ||
+	// A provider unpicked on the stack step keeps its entry for the visit: only picked ones count.
+	Arr.some(platforms, (platform) => connect.connected[platform] === true)
 
 /** Traces arrive and whose they are is not known yet: the services behind them are read. */
 export const needsOwnServices = (
