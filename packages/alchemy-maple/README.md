@@ -246,6 +246,38 @@ deterministic.
 The plugin runs in Node and needs `@effect/platform-node`. `dir` can also be any build output where
 each JS file has its map beside it, as `maple sourcemaps upload` reads it.
 
+## Deployments
+
+`Maple.recordDeploys` wraps your stack's state store so each deploy is recorded on Maple's
+Deployments page: the release, whether it succeeded, what changed, which resources report as which
+service, and how they are wired. There is no CI step to add.
+
+```typescript
+export default Alchemy.Stack(
+	"shop",
+	{
+		providers: Cloudflare.providers(),
+		state: Maple.recordDeploys(Cloudflare.state(), {
+			environment: (stage) => (stage === "prd" ? "production" : undefined),
+		}),
+	},
+	program,
+)
+```
+
+- Your store stays the only place your state lives. Writes reach it unchanged. Maple receives
+  resource identity (names and ids) and wiring, never props, outputs or secrets, plus the CI run's
+  commit, actor and URL when it runs in GitHub Actions.
+- A deploy that stopped part way, or a run that failed, is recorded as failed. A run that creates,
+  updates or replaces nothing is not recorded: `alchemy dev`, `plan`, destroys, state commands, and
+  a deploy with no changes. Run `maple deployments record` in CI if every release needs a marker.
+- `environment` is a name for every stage, or a function of the stage.
+- Needs `MAPLE_API_KEY` with the `deployments:write` scope (and `MAPLE_API_URL` for a self-hosted Maple).
+  Without a key, or when Maple cannot be reached, the deploy carries on with a warning.
+- The release defaults to the CI commit (`GITHUB_SHA`); pass `release` to set it. Resources that do
+  not declare a `service.name` (Workers with `Maple.Telemetry` do) can be named with
+  `services: { "<fqn>": "<service>" }`. `stages` limits recording to the stages you list.
+
 ## Local development
 
 `Local` runs Maple Local inside `alchemy dev`: an embedded OTLP collector, query API and
