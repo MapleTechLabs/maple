@@ -73,9 +73,19 @@ import {
 	type OraclePropertyOptions,
 } from "@tanstack/oracles"
 import { foldObservation } from "./hysteresis"
-import { appendTick, countersFromHistory, encodeTick, resolveActiveSeverity, seedHistory } from "./tiers"
 import {
+	appendTick,
+	classifyTier,
+	countersFromHistory,
+	encodeTick,
+	resolveActiveSeverity,
+	seedHistory,
+} from "./tiers"
+import {
+	expectedClassify,
 	expectedFold,
+	type ClassifyCase,
+	type Comparator,
 	expectedTiers,
 	severityRank,
 	statusOf,
@@ -985,6 +995,179 @@ oracleProperty({
 						? { ...o, value: [...o.value, ...o.value] }
 						: o,
 				),
+		},
+	],
+})
+
+// ---- one tier's verdict ----
+
+interface ClassifyHistory {
+	readonly cases: ReadonlyArray<{
+		readonly value: number
+		readonly comparator: Comparator
+		readonly threshold: number
+		readonly upper: number | null
+		readonly recoveryValue: number | null
+	}>
+}
+
+const COMPARATORS: ReadonlyArray<Comparator> = [
+	"gt",
+	"gte",
+	"lt",
+	"lte",
+	"eq",
+	"neq",
+	"between",
+	"not_between",
+]
+/** A small grid, so values land exactly on thresholds and recovery values often. */
+const grid = fc.integer({ min: -4, max: 4 })
+
+const classifyArbitrary: fc.Arbitrary<ClassifyHistory> = fc.record({
+	cases: fc.array(
+		fc.record({
+			value: grid,
+			comparator: fc.constantFrom(...COMPARATORS),
+			threshold: grid,
+			upper: fc.option(grid, { nil: null }),
+			recoveryValue: fc.option(grid, { nil: null }),
+		}),
+		{ minLength: 1, maxLength: 20 },
+	),
+})
+
+const BANDED: ReadonlyArray<Comparator> = ["gt", "gte", "lt", "lte"]
+
+/** A recovery value exists on above and below conditions only; a range reads its upper end. */
+const resolveClassify = (h: ClassifyHistory): ReadonlyArray<ClassifyCase> =>
+	Arr.map(h.cases, (c) => ({
+		...c,
+		upper: c.comparator === "between" || c.comparator === "not_between" ? c.upper : null,
+		recoveryValue: BANDED.includes(c.comparator) ? c.recoveryValue : null,
+	}))
+
+const classifyDriver: OraclePropertyOptions<
+	ClassifyHistory,
+	ReadonlyArray<TierStatus>,
+	ReadonlyArray<ClassifyCase>
+>["driver"] = (plan, observe) => {
+	for (const c of plan) {
+		try {
+			observe(
+				"check",
+				classifyTier(c.value, c.comparator, {
+					severity: "warning",
+					value: c.threshold,
+					upper: c.upper,
+					recoveryValue: c.recoveryValue,
+				}),
+			)
+		} catch (error) {
+			observe("check", { error: String(error) })
+			return
+		}
+	}
+}
+
+const classifyReached = (
+	plan: ReadonlyArray<ClassifyCase>,
+	_trace: ReadonlyArray<Observation>,
+	expected: ReadonlyArray<TierStatus>,
+) => {
+	const states: Array<string> = []
+	const any = (f: (c: ClassifyCase, status: TierStatus | undefined) => boolean) =>
+		Arr.some(plan, (c, i) => f(c, expected[i]))
+	if (any((_c, s) => s === "breach")) states.push("breach")
+	if (any((c, s) => s === "hold" && c.value === c.recoveryValue)) states.push("hold at the recovery value")
+	if (any((c, s) => s === "hold" && c.value !== c.recoveryValue)) states.push("hold inside the band")
+	if (any((c, s) => s === "clear" && c.recoveryValue !== null)) states.push("clear past the recovery value")
+	if (any((c, s) => s === "clear" && c.recoveryValue === null)) states.push("clear with no recovery value")
+	if (any((c) => c.value === c.threshold)) states.push("value at the threshold")
+	if (any((c, s) => (c.comparator === "lt" || c.comparator === "lte") && s === "hold"))
+		states.push("below condition holds")
+	if (any((c) => c.comparator === "between" || c.comparator === "not_between"))
+		states.push("range condition")
+	return states
+}
+
+const edge = (
+	comparator: Comparator,
+	value: number,
+	threshold: number,
+	recoveryValue: number | null,
+	upper: number | null = null,
+) => ({ value, comparator, threshold, upper, recoveryValue })
+
+const classifyConstructed = [
+	{
+		// "Above 2, recovers below 0": 0 itself holds under gt and gte alike, and so for below conditions.
+		name: "recovery edges",
+		enters: [
+			"breach",
+			"hold at the recovery value",
+			"hold inside the band",
+			"clear past the recovery value",
+			"clear with no recovery value",
+			"value at the threshold",
+			"below condition holds",
+			"range condition",
+		],
+		build: (_h: ClassifyHistory): ClassifyHistory => ({
+			cases: [
+				edge("gt", 0, 2, 0),
+				edge("gte", 0, 2, 0),
+				edge("lt", 0, -2, 0),
+				edge("lte", 0, -2, 0),
+				edge("gt", -1, 2, 0),
+				edge("gt", 1, 2, 0),
+				edge("gt", 2, 2, 0),
+				edge("gte", 2, 2, 0),
+				edge("between", 1, -1, null, 1),
+				edge("not_between", 1, -1, null, 1),
+				edge("eq", 1, 2, null),
+			],
+		}),
+	},
+]
+
+oracleProperty({
+	id: "tiers-classify",
+	law: {
+		statement:
+			"For every value, comparator and tier, classifyTier is breach when the value meets the tier's condition (a range needs its upper end); otherwise, on an above or below condition with a recovery value, hold until the value is strictly past the recovery value (a value exactly at it holds), and clear once past it; clear when there is no recovery value.",
+		authority:
+			'alert-rules.md ("The above and below conditions also take an optional recovery value (Recovers below or Recovers above). With a recovery value set, the incident clears only once the signal crosses back over that value. A value exactly at the recovery value has not recovered yet."); maintainer decision on #3266 (a value at the recovery value is not recovered, under every comparator); tiers.test.ts recovery band tests.',
+		limits: "Integer values, thresholds and recovery values from -4 to 4; recovery values only on above and below conditions, as the editor offers them.",
+	},
+	owns: ["src/tiers.ts#classifyTier", "src/tiers.ts#compareAlertThreshold"],
+	histories: {
+		arbitrary: classifyArbitrary,
+		runs: 150,
+		fixedSeeds: [1],
+		states: [
+			"breach",
+			"hold at the recovery value",
+			"hold inside the band",
+			"clear past the recovery value",
+			"clear with no recovery value",
+			"value at the threshold",
+			"below condition holds",
+			"range condition",
+		],
+		constructed: classifyConstructed,
+	},
+	resolve: resolveClassify,
+	model: (plan) => Arr.map(plan, expectedClassify),
+	reached: classifyReached,
+	driver: classifyDriver,
+	check: (_plan, trace, expected) => differs("check", "status", checks(trace), expected) ?? pass,
+	calibrations: [
+		{
+			name: "the recovery edge counted as recovered under gt",
+			law: "status",
+			history: { constructed: "recovery edges" },
+			corrupt: (trace) => Arr.map(trace, (o, i) => (i === 0 ? { ...o, value: "clear" } : o)),
 		},
 	],
 })

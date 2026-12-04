@@ -185,6 +185,32 @@ describe("severity tiers", () => {
 		})
 	})
 
+	it("keeps an open incident through a started-over pre-history row until R clear checks", () => {
+		const tiers = [warnAt(10), critAt(20)]
+		const step = (state: AlertLifecycleInput["state"], value: number) =>
+			plan({
+				policy: {
+					consecutiveBreachesRequired: 2,
+					breachWindow: 2,
+					consecutiveHealthyRequired: 2,
+					renotifyIntervalMinutes: 10,
+					severities: ["warning", "critical"],
+				},
+				evaluation: evaluate(tiers, value),
+				state,
+				openIncident: {
+					severity: "critical",
+					firstTriggeredAtMs: 0,
+					lastNotifiedAtMs: 0,
+					lastDeliveredEventType: "trigger",
+				},
+				nowMs: 1_000,
+			})
+		const first = step({ consecutiveBreaches: 0, consecutiveHealthy: 1, history: null }, 5)
+		expect(first).toMatchObject({ transition: "none", state: { consecutiveHealthy: 1, history: [0] } })
+		expect(step(first.state, 5)).toMatchObject({ transition: "resolved" })
+	})
+
 	it("does not re-open from inside the recovery band", () => {
 		const { plans } = replay([warnAt(10, 8)], [9, 9, 9], { n: 1, r: 1 })
 		expect(Arr.every(plans, (p) => p.transition === "none")).toBe(true)

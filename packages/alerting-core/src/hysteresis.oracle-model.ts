@@ -238,3 +238,49 @@ export const expectedSeededHistory = (
 		kept,
 	)
 }
+
+// ---- one tier's verdict on one value ----
+
+export type Comparator = "gt" | "gte" | "lt" | "lte" | "eq" | "neq" | "between" | "not_between"
+
+export interface ClassifyCase {
+	readonly value: number
+	readonly comparator: Comparator
+	readonly threshold: number
+	/** The range's other end, for between and not_between. */
+	readonly upper: number | null
+	/** Above and below conditions only. */
+	readonly recoveryValue: number | null
+}
+
+const triggers = (c: ClassifyCase): boolean => {
+	switch (c.comparator) {
+		case "gt":
+			return c.value > c.threshold
+		case "gte":
+			return c.value >= c.threshold
+		case "lt":
+			return c.value < c.threshold
+		case "lte":
+			return c.value <= c.threshold
+		case "eq":
+			return c.value === c.threshold
+		case "neq":
+			return c.value !== c.threshold
+		case "between":
+			return c.upper !== null && c.threshold <= c.value && c.value <= c.upper
+		case "not_between":
+			return c.upper !== null && (c.value < c.threshold || c.upper < c.value)
+	}
+}
+
+/**
+ * Breach when the condition holds. Otherwise "Recovers below R" (above conditions) and "Recovers
+ * above R" (below conditions): only a value strictly past R has recovered, R itself still holds.
+ */
+export const expectedClassify = (c: ClassifyCase): TierStatus => {
+	if (triggers(c)) return "breach"
+	if (c.recoveryValue === null) return "clear"
+	const above = c.comparator === "gt" || c.comparator === "gte"
+	return (above ? c.value >= c.recoveryValue : c.value <= c.recoveryValue) ? "hold" : "clear"
+}
