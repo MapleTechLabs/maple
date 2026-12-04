@@ -144,7 +144,12 @@ export const V2AlertFlowCreateParams = Schema.Struct({
 	name: AlertFlowName,
 	description: Schema.optionalKey(Schema.NullOr(AlertFlowDescription)),
 	enabled: Schema.optionalKey(Schema.Boolean),
-	mode: Schema.optionalKey(AlertFlowMode.annotate({ description: "Defaults to `live`." })),
+	mode: Schema.optionalKey(
+		AlertFlowMode.annotate({
+			description:
+				"Defaults to `shadow`: the flow records what it would send until switched to `live`.",
+		}),
+	),
 	graph: V2AlertFlowGraph,
 }).annotate({
 	identifier: "AlertFlowCreateParams",

@@ -35,7 +35,7 @@ const BACKTEST_DAYS = { default: 7, max: 14 } as const
 const decodeGraph = Schema.decodeUnknownResult(AlertFlowGraph)
 
 const shadowNote =
-	"mode=shadow runs every node but records what each action would have sent instead of sending; live (the default) notifies and pages."
+	"mode=shadow runs every node but records what each action would have sent instead of sending; live notifies and pages. A new flow starts in shadow."
 
 export function registerListAlertFlowsTool(server: McpToolRegistrar) {
 	server.define({
@@ -303,7 +303,7 @@ export function registerUpsertAlertFlowTool(server: McpToolRegistrar) {
 				"alertRule",
 				"Create the flow from this rule (from list_alert_rules) instead of a graph",
 			),
-			mode: P.optionalOneOf(["live", "shadow"], `Default live. ${shadowNote}`),
+			mode: P.optionalOneOf(["live", "shadow"], `Default shadow. ${shadowNote}`),
 			enabled: P.optionalFlag("Whether the flow starts runs (default true)"),
 		}),
 		hints: { readOnly: false, destructive: false, idempotent: false },

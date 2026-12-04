@@ -138,7 +138,7 @@ const openEpisode = (ruleId: AlertRuleId) =>
 	})
 
 describe("AlertFlowsService", () => {
-	it.effect("creates a flow with its rules, a sentence summary and version 1", () =>
+	it.effect("creates a flow with its rules, a sentence summary and version 1, starting in shadow", () =>
 		Effect.gen(function* () {
 			const { rule, destination, flows } = yield* setup
 			const flow = yield* flows.create(
@@ -148,7 +148,7 @@ describe("AlertFlowsService", () => {
 				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
 			)
 			assert.strictEqual(flow.version, 1)
-			assert.strictEqual(flow.mode, "live")
+			assert.strictEqual(flow.mode, "shadow")
 			assert.deepStrictEqual(flow.ruleIds, [rule.id])
 			assert.strictEqual(
 				flow.summary,

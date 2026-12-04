@@ -324,7 +324,7 @@ describe("alert flow MCP tools, driven like an agent", () => {
 			})
 			const upgraded = asUpsert(created.output)
 			assert.deepInclude(upgraded, { created: true, fromRuleId: rule.id })
-			assert.deepInclude(upgraded.flow, { name: "Checkout error rate", mode: "live" })
+			assert.deepInclude(upgraded.flow, { name: "Checkout error rate", mode: "shadow" })
 			assert.include(
 				created.text,
 				"signal: Checkout error rate breaches\n  notify: notify Primary webhook at critical",

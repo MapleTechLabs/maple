@@ -119,7 +119,11 @@ describe("rules routed by an alert flow", () => {
 				orgId,
 				userId,
 				adminGrants,
-				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+				new AlertFlowUpsertRequest({
+					mode: "live",
+					name: "Checkout",
+					graph: graphFor(rule.id, destination.id),
+				}),
 			)
 
 			// The rule needs two breaching checks; four ticks keep breaching.
@@ -160,6 +164,7 @@ describe("rules routed by an alert flow", () => {
 				userId,
 				adminGrants,
 				new AlertFlowUpsertRequest({
+					mode: "live",
 					name: "Checkout",
 					enabled: false,
 					graph: graphFor(rule.id, destination.id),
@@ -611,6 +616,7 @@ describe("alert flow investigate, branch and lifecycle", () => {
 					userId,
 					adminGrants,
 					new AlertFlowUpsertRequest({
+						mode: "live",
 						name: "Investigate, then route",
 						graph: decodeGraph({
 							nodes: [
@@ -862,6 +868,7 @@ describe("stopping and repeating flows (review findings)", () => {
 				userId,
 				adminGrants,
 				new AlertFlowUpsertRequest({
+					mode: "live",
 					name: "Heads-up, then confirmed",
 					graph: decodeGraph({
 						nodes: [
@@ -963,6 +970,7 @@ describe("second review (Devin on the engine PR)", () => {
 				userId,
 				adminGrants,
 				new AlertFlowUpsertRequest({
+					mode: "live",
 					name: "Fan out",
 					graph: fanOut(rule.id, destination.id, [CHAIN_ID, second]),
 				}),
@@ -999,6 +1007,7 @@ describe("second review (Devin on the engine PR)", () => {
 				userId,
 				adminGrants,
 				new AlertFlowUpsertRequest({
+					mode: "live",
 					name: "Long confirm",
 					graph: decodeGraph({
 						nodes: [

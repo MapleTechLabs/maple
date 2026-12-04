@@ -3,6 +3,7 @@
  * The runner that advances runs is `AlertFlowRunner`. Design: docs/multi-step-alerts-plan.md.
  */
 import { flowRuleIds, summarizeFlow, validateFlowGraph } from "@maple/alerting-core/flows"
+import { ALERT_FLOW_SHADOW_MODE } from "@maple/domain/alert-flows"
 import {
 	AlertFlowDocument,
 	AlertFlowId as AlertFlowIdSchema,
@@ -523,7 +524,7 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 										name: request.name,
 										description: request.description ?? null,
 										enabled: request.enabled ?? true,
-										mode: request.mode ?? "live",
+										mode: request.mode ?? ALERT_FLOW_SHADOW_MODE,
 										version: 1,
 										graphJson: request.graph,
 										ruleIdsJson: flowRuleIds(request.graph),
