@@ -9,7 +9,7 @@ import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AlertFlowNewSearch } from "../../../../../route/search"
 import { flowIdFromUrl, flowsHref } from "../../../../model/alerts/flows/data"
-import type { EditorState } from "../../../../model/alerts/flows/editor-derive"
+import { type EditorState, sameGraph } from "../../../../model/alerts/flows/editor-derive"
 import type { BreadcrumbEntry } from "../../../../breadcrumb"
 import { nativePageProps } from "../../../../context"
 import { AlertDestinationRows } from "../../../../queries/alerts"
@@ -18,7 +18,7 @@ import { AlertRuleRows } from "../../../../queries/overview"
 import { ListEscalationChains } from "../../../../queries/rule-editor"
 import { ReadSessionGrants } from "../../../../queries/session-grants"
 import { FlowEditorMessage as Msg } from "./messages"
-import { type FailedList, FlowEditorModel } from "./model"
+import { type Draft, type FailedList, FlowEditorModel } from "./model"
 
 /** `flowId` is the URL's raw id (`null` creates a flow); `search` seeds a new one. */
 export const FlowEditorProps = nativePageProps({
@@ -124,6 +124,22 @@ export const grantsOf = (props: FlowEditorProps, grants: Queries["grants"]) =>
 
 export const canManage = (props: FlowEditorProps, grants: Queries["grants"]) =>
 	Policy.can(grantsOf(props, grants), "alerts:manage")
+
+/** A new flow's create is out: the draft is locked, since the page it opens reads the saved flow. */
+export const isCreatingOf = (model: FlowEditorModel, props: FlowEditorProps): boolean =>
+	model.isSaving && editingIdOf(props) === null
+
+/** The viewer may change flows and no create is out; every edit is refused otherwise. */
+export const mayEditOf = ({ model, props, queries }: Context): boolean =>
+	canManage(props, queries.grants) && !isCreatingOf(model, props)
+
+/** The draft is still what the Save in flight sent. */
+export const sameDraft = (model: FlowEditorModel, sent: Draft | null): boolean =>
+	sent !== null &&
+	model.name === sent.name &&
+	model.mode === sent.mode &&
+	model.enabled === sent.enabled &&
+	sameGraph(model.graph, sent.graph)
 
 /** The draft is open: an edited flow has been read, and no seed waits for its reads. */
 export const isReadyOf = (model: FlowEditorModel): boolean => model.isOpened && !model.isSeedPending

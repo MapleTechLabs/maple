@@ -2,13 +2,15 @@ import {
 	AlertFlowGraph,
 	AlertFlowPatchRequest,
 	AlertFlowUpsertRequest,
+	AlertRuleUpsertRequest,
 	AiTriageResult,
+	AlertFlowRunId,
 	EscalationChainId,
 	type AlertDestinationId,
 	type AlertRuleId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Duration, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -23,7 +25,8 @@ import {
 	Investigations,
 } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
+import { closeSignalEpisode } from "./alert-flow-routing"
 import { AlertFlowRunner } from "./AlertFlowRunner"
 import { AlertFlowsService } from "./AlertFlowsService"
 import {
@@ -140,15 +143,20 @@ describe("rules routed by an alert flow", () => {
 			)
 			assert.isNotNull(breached.states[0]?.signalSince ?? null)
 
+			// Two healthy checks end the episode; the second wakes the waiting run at that moment.
 			state.tracesAggregateRows = errorRateRows(0)
-			yield* Effect.forEach(
-				Arr.range(1, 3),
-				() => Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick()),
-				{ discard: true },
-			)
+			yield* Effect.andThen(TestClock.adjust(Duration.minutes(1)), alerts.runSchedulerTick())
+			const holding = yield* snapshot
+			assert.isNotNull(holding.states[0]?.signalSince ?? null)
+			yield* TestClock.adjust(Duration.minutes(1))
+			const recoveredAt = yield* Clock.currentTimeMillis
+			yield* alerts.runSchedulerTick()
 			const recovered = yield* snapshot
 			assert.isNull(recovered.states[0]?.signalSince ?? null)
-			assert.strictEqual(recovered.runs.length, 1)
+			assert.deepStrictEqual(
+				Arr.map(recovered.runs, (run) => run.nextWakeAt),
+				[recoveredAt],
+			)
 		}).pipe(Effect.provide(setup(state)))
 	})
 
@@ -237,6 +245,69 @@ const createFlow = (mode: "live" | "shadow") =>
 			}),
 		)
 	})
+
+describe("saving a rule a flow routes", () => {
+	it.effect(
+		"a rule a live flow reads saves with nobody to notify; unrouted again, it needs someone",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(0) }
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				const unrouted = new AlertRuleUpsertRequest({
+					name: "Checkout error rate",
+					enabled: true,
+					serviceNames: ["checkout"],
+					signalType: "error_rate",
+					comparator: "gt",
+					windowMinutes: 5,
+					minimumSampleCount: 10,
+					consecutiveBreachesRequired: 2,
+					consecutiveHealthyRequired: 2,
+					renotifyIntervalMinutes: 30,
+					thresholds: [
+						{
+							severity: "critical",
+							value: 5,
+							upper: null,
+							recoveryValue: null,
+							destinationIds: [],
+						},
+					],
+				})
+				const save = alerts.updateRule(orgId, userId, adminGrants, rule.id, unrouted)
+				// No flow reads it yet: the rule must notify someone itself.
+				assert.strictEqual((yield* Effect.flip(save))._tag, "@maple/http/errors/AlertValidationError")
+				const flow = yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Checkout",
+						graph: graphFor(rule.id, destination.id),
+					}),
+				)
+				const saved = yield* save
+				assert.deepStrictEqual(
+					Arr.map(saved.thresholds ?? [], (tier) => tier.destinationIds),
+					[[]],
+				)
+				// A shadow flow leaves the rule alerting on its own, so it needs a destination again.
+				yield* flows.update(
+					orgId,
+					userId,
+					adminGrants,
+					flow.id,
+					new AlertFlowPatchRequest({ mode: "shadow" }),
+				)
+				assert.strictEqual((yield* Effect.flip(save))._tag, "@maple/http/errors/AlertValidationError")
+			}).pipe(Effect.provide(setup(state)))
+		},
+	)
+})
 
 describe("alert flow runs", () => {
 	it.effect(
@@ -436,6 +507,193 @@ describe("alert flow runs", () => {
 			assert.deepStrictEqual(
 				Arr.map(after.incidents, (incident) => incident.flowId),
 				[null],
+			)
+		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("a shadow flow whose run cannot be written still lets the rule open its own incident", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			yield* createFlow("shadow")
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE FUNCTION refuse_flow_runs() RETURNS trigger AS $$
+					 BEGIN RAISE EXCEPTION 'flow run refused'; END $$ LANGUAGE plpgsql`,
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE TRIGGER refuse_flow_runs BEFORE INSERT ON alert_flow_runs
+					 FOR EACH ROW EXECUTE FUNCTION refuse_flow_runs()`,
+				),
+			)
+			yield* minutes(4)
+			const after = yield* snapshot
+			assert.deepStrictEqual(after.runs, [])
+			assert.deepStrictEqual(
+				Arr.map(after.incidents, (incident) => incident.flowId),
+				[null],
+			)
+		}).pipe(Effect.provide(Layer.merge(makeLayer(testDb, makeWarehouseStub(state)), testDb.layer)))
+	})
+
+	it.effect("closing an episode fenced to its start leaves a newer episode and its run alone", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		return Effect.gen(function* () {
+			const flow = yield* createFlow("live")
+			yield* minutes(3)
+			const before = yield* snapshot
+			const since = before.states[0]?.signalSince ?? null
+			if (since === null) return yield* Effect.die("expected an open episode")
+			const ruleId = flow.ruleIds[0]
+			if (ruleId === undefined) return yield* Effect.die("expected the flow's rule")
+			const database = yield* Database
+			const close = (fence: number) =>
+				database.execute((db) =>
+					closeSignalEpisode(
+						db,
+						{
+							orgId,
+							ruleId,
+							groupKey: "__total__",
+							severity: "critical",
+							value: null,
+							labels: {},
+							nowMs: since + 10 * 60_000,
+						},
+						fence,
+					),
+				)
+			// A probe that read an older episode closes nothing.
+			yield* close(since - 60_000)
+			assert.deepStrictEqual(yield* snapshot, before)
+			yield* close(since)
+			const after = yield* snapshot
+			assert.isNull(after.states[0]?.signalSince ?? null)
+			assert.deepStrictEqual(
+				Arr.map(after.runs, (run) => run.nextWakeAt),
+				[since + 10 * 60_000],
+			)
+		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("a correlation across groups records the value of the group whose breach met it", () => {
+		const state = { tracesAggregateRows: errorRateRows(0) }
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const flows = yield* AlertFlowsService
+			const runner = yield* AlertFlowRunner
+			const destination = yield* createWebhookDestination(alerts, orgId, userId)
+			const errors = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+			const latency = yield* createErrorRateRule(alerts, orgId, userId, destination.id, "Latency")
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({
+					mode: "live",
+					name: "Correlated",
+					graph: decodeGraph({
+						nodes: [
+							{ id: "errors", kind: "signal", rule_id: errors.id },
+							{ id: "latency", kind: "signal", rule_id: latency.id },
+							{
+								id: "both",
+								kind: "correlate",
+								mode: "all",
+								within_minutes: 10,
+								match_groups_on: [],
+							},
+							{
+								id: "route",
+								kind: "branch",
+								paths: [
+									{
+										id: "slow",
+										when: [{ field: "signal.latency.value", op: "gt", value: 5 }],
+									},
+								],
+							},
+							{ id: "stop", kind: "end", outcome: "suppressed" },
+							{
+								id: "tell",
+								kind: "notify",
+								destination_ids: [destination.id],
+								severity: "critical",
+							},
+						],
+						edges: [
+							{ from: "errors", to: "both" },
+							{ from: "latency", to: "both" },
+							{ from: "both.met", to: "route" },
+							{ from: "route.slow", to: "stop" },
+							{ from: "route.otherwise", to: "tell" },
+						],
+					}),
+				}),
+			)
+			const nowMs = yield* Clock.currentTimeMillis
+			const breach = (ruleId: AlertRuleId, groupKey: string, lastValue: number) =>
+				PG.insertInto(AlertRuleStates).values({
+					orgId,
+					ruleId,
+					groupKey,
+					consecutiveBreaches: 2,
+					consecutiveHealthy: 0,
+					historyJson: null,
+					lastStatus: "breached",
+					lastValue,
+					lastSampleCount: 200,
+					lastEvaluatedAt: nowMs,
+					lastError: null,
+					lastErrorKind: null,
+					signalSince: nowMs,
+					signalSeverity: "critical",
+					updatedAt: nowMs,
+				})
+			// The run's group is the total; the latency rule breaches only for payments.
+			const database = yield* Database
+			yield* database.execute((db) =>
+				Effect.all([
+					db.run(breach(errors.id, "__total__", 10)),
+					db.run(breach(latency.id, "payments", 7)),
+					db.run(
+						PG.insertInto(AlertFlowRuns).values({
+							id: Schema.decodeSync(AlertFlowRunId)("0199b000-0000-7000-8000-000000000071"),
+							orgId,
+							flowId: flow.id,
+							version: 1,
+							mode: "live",
+							groupKey: "__total__",
+							triggerRuleId: errors.id,
+							triggerNodeId: "errors",
+							status: "running",
+							tokensJson: {
+								tokens: [{ nodeId: "both", enteredAtMs: nowMs, wakeAtMs: nowMs }],
+								visited: ["errors"],
+							},
+							contextJson: {},
+							incidentId: null,
+							investigationId: null,
+							nextWakeAt: nowMs,
+							claimedAt: null,
+							attempt: 0,
+							acted: false,
+							startedAt: nowMs,
+							endedAt: null,
+							updatedAt: nowMs,
+						}),
+					),
+				]),
+			)
+			yield* runner.runTick
+			const steps = yield* runSteps
+			assert.deepStrictEqual(
+				Arr.flatMap(steps, (step) => (step.nodeId === "route" ? [step.port] : [])),
+				["slow"],
 			)
 		}).pipe(Effect.provide(setup(state)))
 	})
@@ -735,6 +993,76 @@ describe("alert flow investigate, branch and lifecycle", () => {
 				assert.deepInclude(later, ["unacked", "passed"])
 				assert.deepInclude(later, ["page_again", "sent"])
 			}).pipe(Effect.provide(setup(state)))
+		},
+	)
+})
+
+describe("alert flow investigation retries", () => {
+	it.effect(
+		"a tick whose run write fails after starting an investigation leaves the next tick polling it",
+		() => {
+			const state = { tracesAggregateRows: errorRateRows(10) }
+			const testDb = createTestDb(trackedDbs)
+			return Effect.gen(function* () {
+				const alerts = yield* alertServices
+				const flows = yield* AlertFlowsService
+				const destination = yield* createWebhookDestination(alerts, orgId, userId)
+				const rule = yield* createErrorRateRule(alerts, orgId, userId, destination.id)
+				yield* flows.create(
+					orgId,
+					userId,
+					adminGrants,
+					new AlertFlowUpsertRequest({
+						mode: "live",
+						name: "Investigate",
+						graph: decodeGraph({
+							nodes: [
+								{ id: "errors", kind: "signal", rule_id: rule.id },
+								{ id: "inv", kind: "investigate", timeout_minutes: 30 },
+								{ id: "stop", kind: "end", outcome: "suppressed" },
+							],
+							edges: [
+								{ from: "errors", to: "inv" },
+								{ from: "inv.diagnosis", to: "stop" },
+								{ from: "inv.timeout", to: "stop" },
+							],
+						}),
+					}),
+				)
+				// The first write that releases a run carrying an investigation fails, once.
+				yield* Effect.promise(() => executeSql(testDb, "CREATE SEQUENCE run_write_refusals"))
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE FUNCTION refuse_run_write() RETURNS trigger AS $$
+					 BEGIN
+					   IF OLD.claimed_at IS NOT NULL AND NEW.claimed_at IS NULL
+					      AND NEW.investigation_id IS NOT NULL
+					      AND nextval('run_write_refusals') = 1 THEN
+					     RAISE EXCEPTION 'run write refused';
+					   END IF;
+					   RETURN NEW;
+					 END $$ LANGUAGE plpgsql`,
+					),
+				)
+				yield* Effect.promise(() =>
+					executeSql(
+						testDb,
+						`CREATE TRIGGER refuse_run_write BEFORE UPDATE ON alert_flow_runs
+					 FOR EACH ROW EXECUTE FUNCTION refuse_run_write()`,
+					),
+				)
+				yield* minutes(8)
+				const database = yield* Database
+				const investigations = yield* database.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("id")
+							.where(($) => [$.orgId.eq(orgId)]),
+					),
+				)
+				assert.strictEqual(investigations.length, 1)
+			}).pipe(Effect.provide(Layer.merge(makeLayer(testDb, makeWarehouseStub(state)), testDb.layer)))
 		},
 	)
 })

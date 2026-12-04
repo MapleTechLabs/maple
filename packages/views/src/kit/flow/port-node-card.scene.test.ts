@@ -6,7 +6,7 @@ import { Locator } from "@effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { FlowNode } from "./FlowCanvas"
-import { EdgeAddButton, PortNodeCard } from "./PortNodeCard"
+import { EdgeAddButton, EdgeLabel, PortNodeCard } from "./PortNodeCard"
 
 /** Runs a scene; its `expect` steps throw on a failed check, so a resolved run is a passed one. */
 const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -51,6 +51,7 @@ const Host = Html.component({
 				label: "Add a step here",
 				onClick: Message.Inserted(),
 			}),
+			EdgeLabel(h, { key: "count", x: 30, y: 40, text: "12 runs", isTaken: true }),
 			h.output.children(model.last),
 		),
 })
@@ -77,6 +78,8 @@ describe("port node card", () => {
 						.click(HtmlLocator.role("button", { name: "Add a step here" }))
 						.expect(Locator.text("inserted"))
 						.toExist()
+						.expect(Locator.text("12 runs"))
+						.toHaveStyle({ transform: "translate(-50%, -50%) translate(30px, 40px)" })
 				}),
 			),
 		).resolves.toBeUndefined()

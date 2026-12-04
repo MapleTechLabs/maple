@@ -13,9 +13,9 @@ import {
 	type FlowToken,
 	type FlowTokenState,
 	type SignalState,
-	decideBranch,
 	decideCorrelate,
 	decideWait,
+	evaluateCondition,
 	firstHoldingGate,
 	nodeById,
 	parseEdge,
@@ -233,8 +233,7 @@ const NOTES = {
 	gather: "Gather nodes were not run; branches reading gather counts saw no value.",
 	investigate:
 		"Investigations were not run: every run reaching an investigate node took its diagnosis output.",
-	diagnosisBranch:
-		"Branches reading diagnosis fields took their otherwise path, since no investigation ran.",
+	diagnosisBranch: "Branch paths reading diagnosis fields never matched, since no investigation ran.",
 	deployUnknown: "Deploys could not be read, so deploy gates passed every run.",
 	maintenance: "Maintenance windows are not replayed: maintenance gates passed every run.",
 	silence: "Silences are not replayed: silence gates passed every run.",
@@ -248,8 +247,8 @@ const incompleteNote = (count: number) =>
 
 const DIAGNOSIS_FIELD = /^diagnosis\./u
 
-const readsDiagnosis = (node: AlertFlowNodeOf<"branch">): boolean =>
-	Arr.some(node.paths, (path) => Arr.some(path.when, (condition) => DIAGNOSIS_FIELD.test(condition.field)))
+const readsDiagnosis = (path: AlertFlowNodeOf<"branch">["paths"][number]): boolean =>
+	Arr.some(path.when, (condition) => DIAGNOSIS_FIELD.test(condition.field))
 
 const edgeIndexesFrom = (graph: AlertFlowGraph, nodeId: string, port: string): ReadonlyArray<number> =>
 	Arr.flatMap(graph.edges, (edge, index) => {
@@ -434,12 +433,19 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 			case "investigate":
 				env.note(NOTES.investigate)
 				return { port: "diagnosis", atMs: at }
-			case "branch":
-				if (readsDiagnosis(node)) {
+			case "branch": {
+				// Paths in order: one that needs the (unsimulated) diagnosis never matches.
+				const taken = Arr.findFirst(node.paths, (path) => {
+					if (!readsDiagnosis(path))
+						return Arr.every(path.when, (condition) => evaluateCondition(context, condition))
 					env.note(NOTES.diagnosisBranch)
-					return { port: "otherwise", atMs: at }
+					return false
+				})
+				return {
+					port: Option.match(taken, { onNone: () => "otherwise", onSome: (path) => path.id }),
+					atMs: at,
 				}
-				return { port: decideBranch(node, context), atMs: at }
+			}
 			case "notify":
 			case "page":
 			case "status_page":

@@ -168,19 +168,31 @@ interface RunFacts {
 	readonly stopReason: string | null
 }
 
-/** The label a diagnosis chose: the first classify choice its headline or cause names. */
+/**
+ * The label a diagnosis chose: the choice its headline starts with (as the prompt asks), else the
+ * first choice its headline or cause names.
+ */
 export const classifyDiagnosis = (
 	choices: ReadonlyArray<string>,
 	headline: string | null,
 	suspectedCause: string | null,
 ): string | null => {
 	const norm = (text: string) => Str.replaceAll("_", " ")(Str.toLowerCase(text))
+	const leading = (text: string | null): Option.Option<string> =>
+		text === null
+			? Option.none()
+			: Arr.findFirst(choices, (choice) => Str.startsWith(norm(choice))(Str.trimStart(norm(text))))
 	const named = (text: string | null): Option.Option<string> =>
 		text === null
 			? Option.none()
 			: Arr.findFirst(choices, (choice) => Str.includes(norm(choice))(norm(text)))
 	// The headline first; the suspected cause when the headline names no choice.
-	return Option.getOrNull(Option.orElse(named(headline), () => named(suspectedCause)))
+	return Option.getOrNull(
+		Option.orElse(
+			Option.orElse(leading(headline), () => named(headline)),
+			() => named(suspectedCause),
+		),
+	)
 }
 
 const signalKey = (ruleId: string, groupKey: string) => `${ruleId}\u0000${groupKey}`
@@ -329,20 +341,26 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 					}),
 				)
 
-			/** When the signal's breach began for the run's group, or for any group when it has none. */
-			const breachedSince = (
+			/**
+			 * The breach the signal counts for the run's group, or the earliest of any group when it has
+			 * none: when it began, and the state key of the group it came from.
+			 */
+			const breachOf = (
 				facts: RunFacts,
 				ruleId: AlertRuleId,
 				groupKey: string,
 				sameGroup: boolean,
-			) => {
-				const exact = facts.signals.get(signalKey(ruleId, groupKey))
-				if (exact !== undefined && exact !== null) return exact
+			): { readonly since: number; readonly key: string } | null => {
+				const key = signalKey(ruleId, groupKey)
+				const exact = facts.signals.get(key)
+				if (exact !== undefined && exact !== null) return { since: exact, key }
 				if (sameGroup) return null
-				const starts = Arr.flatMap([...facts.signals.entries()], ([key, since]) =>
-					Str.startsWith(`${ruleId}\u0000`)(key) && since !== null ? [since] : [],
+				const starts = Arr.flatMap([...facts.signals.entries()], ([other, since]) =>
+					Str.startsWith(`${ruleId}\u0000`)(other) && since !== null ? [{ since, key: other }] : [],
 				)
-				return Arr.isReadonlyArrayNonEmpty(starts) ? Math.min(...starts) : null
+				return Arr.reduce(starts, null, (earliest: { since: number; key: string } | null, start) =>
+					earliest === null || start.since < earliest.since ? start : earliest,
+				)
 			}
 
 			const deployedWithin = Effect.fn("AlertFlowRunner.deployedWithin")(function* (
@@ -510,6 +528,12 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									createdAt: nowMs,
 									updatedAt: nowMs,
 								}),
+							)
+							// On the run at once: a tick whose later write fails polls this one, not a second.
+							yield* db.run(
+								PG.update(AlertFlowRuns)
+									.set({ investigationId })
+									.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)]),
 							)
 							return true
 						}),
@@ -854,12 +878,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											? [
 													{
 														nodeId: id,
-														breachedSinceMs: breachedSince(
-															facts,
-															input.rule_id,
-															run.groupKey,
-															sameGroup,
-														),
+														breachedSinceMs:
+															breachOf(
+																facts,
+																input.rule_id,
+																run.groupKey,
+																sameGroup,
+															)?.since ?? null,
 													},
 												]
 											: []
@@ -871,10 +896,19 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 									const values = Arr.flatMap(predecessors(facts.graph, node.id), (id) => {
 										const input = nodeById(facts.graph, id)
 										if (input?.kind !== "signal") return []
-										const exact = facts.values.get(signalKey(input.rule_id, run.groupKey))
-										return exact === undefined
-											? []
-											: [[id, { value: exact.value }] as const]
+										// The value of the group whose breach met the correlation, not the run's own; null
+										// when none breaches, unless the run already holds one (its trigger's).
+										const breach = breachOf(facts, input.rule_id, run.groupKey, sameGroup)
+										if (breach === null)
+											return context.signals[id] === undefined
+												? [[id, { value: null }] as const]
+												: []
+										return [
+											[
+												id,
+												{ value: facts.values.get(breach.key)?.value ?? null },
+											] as const,
+										]
 									})
 									context = {
 										...context,

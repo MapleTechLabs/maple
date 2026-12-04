@@ -47,6 +47,8 @@ export type InspectorView = FieldsView &
 		isLastRunLoaded: boolean
 		/** The viewer may change flows; otherwise the form is drawn disabled. */
 		mayManage: boolean
+		/** The viewer may change flows and no create is out; otherwise the form is drawn disabled. */
+		mayEdit: boolean
 	}>
 
 const Section = (h: H, title: string, children: ReadonlyArray<View.Content<Msg> | false>) =>
@@ -200,13 +202,13 @@ const RunStep = (h: H, v: InspectorView, node: AlertFlowNode): ReadonlyArray<Vie
 	]
 }
 
-/** A viewer who may not change flows sees the form disabled. */
+/** A viewer who may not change flows, or a new flow being created, shows the form disabled. */
 const Settings = (h: H, v: InspectorView, node: AlertFlowNode) => {
 	const fields = nodeFields(h, v, node)
 	return Section(
 		h,
 		"Settings",
-		v.mayManage ? fields : [h.fieldset.attrs({ class: "contents", disabled: "" }).children(...fields)],
+		v.mayEdit ? fields : [h.fieldset.attrs({ class: "contents", disabled: "" }).children(...fields)],
 	)
 }
 
@@ -229,7 +231,7 @@ const NodeInspector = (
 						.key(node.id)
 						.class("contents")
 						.children(Settings(h, v, node)),
-					v.mayManage &&
+					v.mayEdit &&
 						VStack(h, { className: "px-4 py-3" }).children(
 							Button(h, { variant: "destructive-ghost", size: "xs", className: "self-start" }, [
 								Icon(h, "TrashIcon"),

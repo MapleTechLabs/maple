@@ -41,7 +41,9 @@ import {
 	isReadyOf,
 	isSessionLoaded,
 	lastRunOf,
+	mayEditOf,
 	type Queries,
+	sameDraft,
 	stateOf,
 	valueOf,
 } from "./def"
@@ -72,9 +74,13 @@ export const hasEditor = ($: Context): boolean => {
 	return editingIdOf($.props) === null ? canManage($.props, $.queries.grants) : $.model.isOpened
 }
 
-/** Leaving with unsaved edits asks first; a save in flight is on its way already. */
+/** What a save in flight carries is on its way; edits made after it started still ask first. */
+const isCarriedBySave = ($: Context): boolean =>
+	$.model.isSaving && (editingIdOf($.props) === null || sameDraft($.model, $.model.pendingSave))
+
+/** Leaving with unsaved edits asks first. */
 export const isBlocking = ($: Context): boolean =>
-	!$.model.isSaving && $.model.isOpened && canManage($.props, $.queries.grants) && isDirty(stateOf($))
+	!isCarriedBySave($) && $.model.isOpened && canManage($.props, $.queries.grants) && isDirty(stateOf($))
 
 type EditorView = InspectorView
 
@@ -96,7 +102,7 @@ const TitleOf = (h: H, v: EditorView) =>
 				kind: [v.state.editingId === null ? "New alert flow" : "Alert flow"],
 				title: [v.model.name],
 				adornment: [
-					...(v.mayManage
+					...(v.mayEdit
 						? [
 								IconButton(h, { label: "Rename", size: "icon-xs", variant: "ghost-muted" }, [
 									Icon(h, "PencilIcon"),
@@ -121,7 +127,7 @@ const HeaderActions = (h: H, v: EditorView) => {
 			ariaLabel: "Mode",
 			size: "sm",
 			value: v.model.mode,
-			isDisabled: !v.mayManage,
+			isDisabled: !v.mayEdit,
 			options: [
 				{ value: SHADOW_MODE, label: "Shadow" },
 				{ value: "live", label: "Live" },
@@ -133,7 +139,7 @@ const HeaderActions = (h: H, v: EditorView) => {
 				id: "alert-flow-enabled",
 				inputId: "alert-flow-enabled-input",
 				isChecked: v.model.enabled,
-				isDisabled: !v.mayManage,
+				isDisabled: !v.mayEdit,
 				ariaLabel: "Enabled",
 				onToggle: Msg.ToggledEnabled(),
 			}),
@@ -203,7 +209,7 @@ const Toolbar = (h: H, v: EditorView) => {
 					onChange: (overlay) => Msg.ChangedOverlay({ overlay }),
 				}),
 				v.model.overlay === "edit" &&
-					v.mayManage &&
+					v.mayEdit &&
 					v.state.graph.nodes.length > 0 &&
 					Button(h, { variant: "outline", size: "sm" }, [
 						Icon(h, "PlusIcon"),
@@ -352,6 +358,7 @@ export const FlowEditorView = (h: H, $: Context) => {
 			lastRun: lastRunOf(queries.lastRun),
 			isLastRunLoaded: AsyncResult.isSuccess(queries.lastRun),
 			mayManage,
+			mayEdit: mayEditOf($),
 			rules: state.rules,
 			destinations: state.destinations,
 			chains: state.chains,

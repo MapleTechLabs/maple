@@ -12,7 +12,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AlertFlowVersions, AlertRuleStates } from "@maple/db/tables"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AlertFlowsService } from "./AlertFlowsService"
 import {
 	adminGrants,
@@ -63,7 +63,7 @@ const setup = Effect.gen(function* () {
 	return { rule, destination, flows: yield* AlertFlowsService }
 })
 
-const insertRun = (flowId: AlertFlowId, ruleId: AlertRuleId, id: string) =>
+const insertRun = (flowId: AlertFlowId, ruleId: AlertRuleId, id: string, startedAt = 0) =>
 	Effect.gen(function* () {
 		const database = yield* Database
 		yield* database.execute((db) =>
@@ -89,7 +89,7 @@ const insertRun = (flowId: AlertFlowId, ruleId: AlertRuleId, id: string) =>
 					claimedAt: null,
 					attempt: 0,
 					acted: false,
-					startedAt: 0,
+					startedAt,
 					endedAt: null,
 					updatedAt: 0,
 				}),
@@ -392,27 +392,34 @@ describe("AlertFlowsService", () => {
 				adminGrants,
 				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
 			)
-			// One active run per group: each ends before the next starts.
-			const ids = yield* Effect.forEach(["1", "2", "3"], (n) =>
-				insertRun(flow.id, rule.id, `0199b000-0000-7000-8000-00000000001${n}`).pipe(
-					Effect.tap((id) => flows.cancelRun(orgId, adminGrants, id)),
-				),
+			// One active run per group: each ends before the next starts. The lowest id started last;
+			// the other two tie on startedAt, so the id breaks the tie.
+			const ids = yield* Effect.forEach(
+				[
+					["1", 120_000],
+					["2", 0],
+					["3", 0],
+				] as const,
+				([n, startedAt]) =>
+					insertRun(flow.id, rule.id, `0199b000-0000-7000-8000-00000000001${n}`, startedAt).pipe(
+						Effect.tap((id) => flows.cancelRun(orgId, adminGrants, id)),
+					),
 			)
 			const first = yield* flows.listRuns(orgId, flow.id, { limit: 2, offset: 0 })
 			const second = yield* flows.listRuns(orgId, flow.id, { limit: 2, offset: 2 })
 			assert.deepStrictEqual(
 				Arr.map(first, (run) => run.id),
-				[ids[2], ids[1]],
+				[ids[0], ids[2]],
 			)
 			assert.deepStrictEqual(
 				Arr.map(second, (run) => run.id),
-				[ids[0]],
+				[ids[1]],
 			)
 			// The flow list carries each flow's latest run, read once for the whole list.
 			const [listed] = yield* flows.list(orgId)
 			assert.deepStrictEqual(
 				{ id: listed?.lastRun?.id, status: listed?.lastRun?.status },
-				{ id: ids[2], status: "cancelled" },
+				{ id: ids[0], status: "cancelled" },
 			)
 			const missing = yield* Effect.flip(flows.listRuns(otherOrgId, flow.id, { limit: 2, offset: 0 }))
 			assert.strictEqual(missing._tag, "@maple/http/errors/AlertFlowNotFoundError")
@@ -479,6 +486,47 @@ describe("AlertFlowsService", () => {
 			assert.deepStrictEqual(yield* signalSinceOf(rule.id), [60_000])
 		}).pipe(Effect.provide(layer())),
 	)
+
+	it.effect("deleting a flow takes the org's flow lock, as create and update do", () => {
+		const testDb = createTestDb(trackedDbs)
+		return Effect.gen(function* () {
+			const { rule, destination, flows } = yield* setup
+			const flow = yield* flows.create(
+				orgId,
+				userId,
+				adminGrants,
+				new AlertFlowUpsertRequest({ name: "Checkout", graph: graphFor(rule.id, destination.id) }),
+			)
+			// PGlite runs one transaction at a time, so the race itself cannot happen here: the delete
+			// must hold the org lock, which serializes it against other flow writes on real Postgres.
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE FUNCTION require_org_lock() RETURNS trigger AS $$
+					 BEGIN
+					   IF NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'
+					                  AND pid = pg_backend_pid() AND granted) THEN
+					     RAISE EXCEPTION 'flow delete without the org lock';
+					   END IF;
+					   RETURN OLD;
+					 END $$ LANGUAGE plpgsql`,
+				),
+			)
+			yield* Effect.promise(() =>
+				executeSql(
+					testDb,
+					`CREATE TRIGGER require_org_lock BEFORE DELETE ON alert_flows
+					 FOR EACH ROW EXECUTE FUNCTION require_org_lock()`,
+				),
+			)
+			yield* flows.delete(orgId, adminGrants, flow.id)
+			assert.deepStrictEqual(yield* flows.list(orgId), [])
+		}).pipe(
+			Effect.provide(
+				Layer.merge(makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: [] })), testDb.layer),
+			),
+		)
+	})
 
 	it.effect("writes need alerts:manage", () =>
 		Effect.gen(function* () {

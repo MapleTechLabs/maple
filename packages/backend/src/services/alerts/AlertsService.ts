@@ -2146,7 +2146,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					return yield* makeValidationError(managedRuleMessage(oldRow.signalType))
 				}
 				const oldNormalized = yield* normalizeRuleRow(oldRow)
-				const newNormalized = yield* normalizeRule(orgId, request)
+				// The write validates destinations against the flows that read the rule.
+				const newNormalized = yield* normalizeRule(orgId, request, { allowUnroutedTiers: true })
 				const result = yield* upsertRuleRow(orgId, userId, ruleId, request)
 
 				const startsFresh =
@@ -4379,34 +4380,52 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							labels: episodeLabels,
 							nowMs: timestamp,
 						}
-						if (lifecycle.transition === "opened")
-							yield* writeUnderClaim(claim, (db) =>
-								openSignalEpisode(db, episode, shadowFlows, () =>
-									decodeAlertFlowRunIdSync(makeUuid()),
-								),
+						// A shadow flow only watches: a failed write of its own must not stop the rule's alert below.
+						yield* Effect.gen(function* () {
+							if (lifecycle.transition === "opened")
+								yield* writeUnderClaim(claim, (db) =>
+									openSignalEpisode(db, episode, shadowFlows, () =>
+										decodeAlertFlowRunIdSync(makeUuid()),
+									),
+								)
+							else if (
+								lifecycle.transition === "escalated" ||
+								lifecycle.transition === "deescalated"
 							)
-						else if (
-							lifecycle.transition === "escalated" ||
-							lifecycle.transition === "deescalated"
+								yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
+							else if (lifecycle.transition === "resolved")
+								yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+							// A shadow flow saved while the rule's incident was already open watches that
+							// episode from its start, as a live flow taking it over would.
+							else if (openIncident != null && state?.signalSince == null)
+								yield* writeUnderClaim(claim, (db) =>
+									openSignalEpisode(
+										db,
+										{
+											...episode,
+											severity: decodeAlertSeveritySync(openIncident.severity),
+											nowMs: openIncident.firstTriggeredAt,
+										},
+										shadowFlows,
+										() => decodeAlertFlowRunIdSync(makeUuid()),
+									),
+								)
+						}).pipe(
+							Effect.catchIf(
+								(error) => !Schema.is(AlertRuleClaimLostError)(error),
+								(error) =>
+									Effect.annotateCurrentSpan({
+										"maple.alert_flow.shadow_write_failed": true,
+									}).pipe(
+										Effect.andThen(Effect.logWarning("Shadow flow episode write failed")),
+										Effect.annotateLogs({
+											orgId: row.orgId,
+											"maple.alert.rule_id": row.id,
+											"error.message": error.message,
+										}),
+									),
+							),
 						)
-							yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
-						else if (lifecycle.transition === "resolved")
-							yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
-						// A shadow flow saved while the rule's incident was already open watches that
-						// episode from its start, as a live flow taking it over would.
-						else if (openIncident != null && state?.signalSince == null)
-							yield* writeUnderClaim(claim, (db) =>
-								openSignalEpisode(
-									db,
-									{
-										...episode,
-										severity: decodeAlertSeveritySync(openIncident.severity),
-										nowMs: openIncident.firstTriggeredAt,
-									},
-									shadowFlows,
-									() => decodeAlertFlowRunIdSync(makeUuid()),
-								),
-							)
 					}
 
 					// Someone resolved this group's incident by hand while it still breached: it opens
@@ -7200,16 +7219,23 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								).pipe(
 									Effect.flatMap((ended) =>
 										ended
-											? dbExecute((db) =>
-													closeSignalEpisode(db, {
-														orgId: row.orgId,
-														ruleId: row.id,
-														groupKey: quiet.groupKey,
-														severity: normalized.severity,
-														value: null,
-														labels: {},
-														nowMs: timestamp,
-													}),
+											? // Fenced to the episode the probe read: a newer one for the group stays.
+												dbExecute((db) =>
+													db.transaction(
+														closeSignalEpisode(
+															db,
+															{
+																orgId: row.orgId,
+																ruleId: row.id,
+																groupKey: quiet.groupKey,
+																severity: normalized.severity,
+																value: null,
+																labels: {},
+																nowMs: timestamp,
+															},
+															quiet.signalSince,
+														),
+													),
 												)
 											: Effect.void,
 									),

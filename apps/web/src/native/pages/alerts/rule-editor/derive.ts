@@ -151,15 +151,15 @@ const anomalyIssues = (form: RuleForm, isDefault: boolean): ReadonlyArray<string
 	...(!isDefault && isAnomalyUnrouted(form) ? ["Who gets notified"] : []),
 ]
 
-/** What blocks saving: the form's own issues and a query too slow for its interval. */
 /** Issues about who the rule notifies: a flow-routed rule hides those fields, the flow decides. */
 const NOTIFY_ROUTING_ISSUES: ReadonlyArray<string> = ["Who gets notified", "Critical destinations"]
 
+/** What blocks saving: the form's own issues and a query too slow for its interval. */
 export const saveIssues = (
 	form: RuleForm,
 	timing: AlertQueryTiming | null,
 	isDefault = false,
-	/** An enabled alert flow routes the rule: its notifications are the flow's, not the rule's. */
+	/** An enabled live alert flow routes the rule: its notifications are the flow's, not the rule's. */
 	isFlowRouted = false,
 ): ReadonlyArray<string> => {
 	const timingIssue = queryTimingIssue(form, timing)

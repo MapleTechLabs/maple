@@ -432,6 +432,49 @@ describe("alert flow editor steps", () => {
 			}),
 		).resolves.toBeUndefined())
 
+	it("a new flow's draft is locked while its create is out, and opens again when it fails", () =>
+		expect(
+			steps((s) => {
+				send(s, Msg.ClickedAddNode({ kind: "signal" }))
+				send(
+					s,
+					Msg.EditedNode({
+						node: { id: "signal", kind: "signal", rule_id: FLOW.rule_ids[0] ?? UNSET_RULE },
+					}),
+				)
+				send(s, Msg.ClickedAddNode({ kind: "end" }))
+				send(s, connected("signal", null, "end"))
+				s.send(Msg.ClickedSave()).keepPending(SaveFlow)
+				const sent = s.model
+				// The page the create opens reads the saved flow, so nothing typed meanwhile would reach it.
+				send(s, Msg.ChangedName({ value: "Typed while saving" }))
+				send(s, Msg.ChangedMode({ mode: "live" }))
+				send(s, Msg.ToggledEnabled())
+				send(s, Msg.ClickedAddNode({ kind: "wait" }))
+				send(s, Msg.ClickedDeleteNode({ nodeId: "end" }))
+				send(s, Msg.EditedNode({ node: { id: "signal", kind: "signal", rule_id: UNSET_RULE } }))
+				send(
+					s,
+					Msg.GotCanvasMessage({
+						message: CanvasMessage.DraggedNode({ id: "signal", position: { x: 400, y: 400 } }),
+					}),
+				)
+				send(s, Msg.PressedCanvasKey({ key: "Delete" }))
+				expect(s.model).toMatchObject({
+					name: sent.name,
+					mode: sent.mode,
+					enabled: sent.enabled,
+					graph: sent.graph,
+				})
+				// A second click sends nothing while the first is out.
+				s.send(Msg.ClickedSave())
+				s.resolve(SaveFlow, Msg.FailedSave({ failure: toLoadFailure(new globalThis.Error("down")) }))
+				expect(s.pending).toHaveLength(0)
+				send(s, Msg.ChangedName({ value: "After the failure" }))
+				expect(s.model.name).toBe("After the failure")
+			}),
+		).resolves.toBeUndefined())
+
 	it("a saved flow's Save stays off until something changes, and saving a change says so", () =>
 		expect(
 			steps((s) => {
@@ -515,7 +558,7 @@ describe("alert flow editor steps", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("the guard holds a navigation only for an edited draft that is not saving, for a viewer who may edit", async () => {
+	it("the guard holds a navigation for edits no save carries, for a viewer who may edit", async () => {
 		const blocking = (s: StoryS) => s.subscriptions.includes("blocking:true")
 		await expect(
 			steps((s) => {
@@ -528,6 +571,40 @@ describe("alert flow editor steps", () => {
 				s.resolve(ShowToast, Component.noop)
 				expect(blocking(s)).toBe(false)
 			}, editing()),
+		).resolves.toBeUndefined()
+		// An edit made while the save is out is not in it: leaving would drop it, so the guard holds.
+		await expect(
+			steps((s) => {
+				send(s, Msg.ChangedName({ value: "Checkout, paged" }))
+				s.send(Msg.ClickedSave()).keepPending(SaveFlow)
+				expect(blocking(s)).toBe(false)
+				send(s, Msg.ChangedName({ value: "Checkout, paged twice" }))
+				expect(blocking(s)).toBe(true)
+				s.resolve(SaveFlow, Msg.SucceededSave({ flow: { ...FLOW, name: "Checkout, paged" } }))
+				s.resolve(ShowToast, Component.noop)
+				expect(s.model.name).toBe("Checkout, paged twice")
+				expect(blocking(s)).toBe(true)
+			}, editing()),
+		).resolves.toBeUndefined()
+		// A new flow's create carries the whole draft, and it stays carried on the way to its address.
+		await expect(
+			steps((s) => {
+				send(s, Msg.ClickedAddNode({ kind: "signal" }))
+				send(
+					s,
+					Msg.EditedNode({
+						node: { id: "signal", kind: "signal", rule_id: FLOW.rule_ids[0] ?? UNSET_RULE },
+					}),
+				)
+				send(s, Msg.ClickedAddNode({ kind: "end" }))
+				send(s, connected("signal", null, "end"))
+				expect(blocking(s)).toBe(true)
+				s.send(Msg.ClickedSave()).keepPending(SaveFlow)
+				expect(blocking(s)).toBe(false)
+				s.resolve(SaveFlow, Msg.SucceededSave({ flow: FLOW }))
+				s.resolve(Navigate, Component.noop)
+				expect(blocking(s)).toBe(false)
+			}),
 		).resolves.toBeUndefined()
 		// A viewer who may not edit has nothing to lose, even over a draft that differs.
 		await expect(

@@ -172,7 +172,7 @@ describe("replayFlow", () => {
 		expect(outcome.stopped).toEqual([])
 		expect(outcome.notes).toEqual([
 			"Investigations were not run: every run reaching an investigate node took its diagnosis output.",
-			"Branches reading diagnosis fields took their otherwise path, since no investigation ran.",
+			"Branch paths reading diagnosis fields never matched, since no investigation ran.",
 			"Acknowledgements are not replayed, so unacknowledged-incident paths never started.",
 		])
 	})
@@ -345,6 +345,49 @@ describe("replayFlow", () => {
 		})
 		expect(reached(outcome, "page")).toBe(1)
 		expect(reached(outcome, "tell")).toBe(0)
+	})
+
+	test("a branch takes an earlier path that needs no diagnosis; a diagnosis path never matches", () => {
+		const graph = decode({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: RULE_A },
+				{
+					id: "route",
+					kind: "branch",
+					paths: [
+						{ id: "high", when: [{ field: "trigger.value", op: "gt", value: 10 }] },
+						{ id: "ours", when: [{ field: "diagnosis.classification", op: "neq", value: "x" }] },
+					],
+				},
+				{ id: "page", kind: "page", escalation_chain_id: CHAIN, severity: "critical" },
+				{ id: "tell", kind: "notify", destination_ids: [DEST], severity: "warning" },
+				{ id: "other", kind: "notify", destination_ids: [DEST], severity: "warning" },
+			],
+			edges: [
+				{ from: "errors", to: "route" },
+				{ from: "route.high", to: "page" },
+				{ from: "route.ours", to: "tell" },
+				{ from: "route.otherwise", to: "other" },
+			],
+		})
+		const high = replayFlow({
+			graph,
+			episodes: [{ ...episode(RULE_A, 0, 20), openValue: 12 }],
+			deploys: [],
+			observedThroughMs: END,
+		})
+		expect(reached(high, "page")).toBe(1)
+		expect(high.notes).toEqual([])
+		const low = replayFlow({
+			graph,
+			episodes: [{ ...episode(RULE_A, 0, 20), openValue: 3 }],
+			deploys: [],
+			observedThroughMs: END,
+		})
+		expect([reached(low, "page"), reached(low, "tell"), reached(low, "other")]).toEqual([0, 0, 1])
+		expect(low.notes).toEqual([
+			"Branch paths reading diagnosis fields never matched, since no investigation ran.",
+		])
 	})
 
 	test("a rule grouped by one attribute labels the run's group with it", () => {

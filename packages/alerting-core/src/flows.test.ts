@@ -488,6 +488,31 @@ describe("validation (review)", () => {
 		expect(evaluateCondition(context(), { field: "trigger.value", op: "gt", value: [] })).toBe(false)
 	})
 
+	test("eq and neq against a list are refused, and never match; in takes the list", () => {
+		const graph = decode({
+			nodes: [
+				{ id: "s", kind: "signal", rule_id: RULE_A },
+				{
+					id: "b",
+					kind: "branch",
+					paths: [
+						{ id: "calm", when: [{ field: "trigger.severity", op: "neq", value: ["critical"] }] },
+						{ id: "hot", when: [{ field: "trigger.severity", op: "eq", value: ["critical"] }] },
+						{
+							id: "listed",
+							when: [{ field: "trigger.severity", op: "in", value: ["critical"] }],
+						},
+					],
+				},
+			],
+			edges: [{ from: "s", to: "b" }],
+		})
+		expect(codes(graph)).toEqual(["bad_condition_value", "bad_condition_value"])
+		expect(
+			evaluateCondition(context(), { field: "trigger.severity", op: "neq", value: ["critical"] }),
+		).toBe(false)
+	})
+
 	test("a group label lookup reads only the labels the trigger stored", () => {
 		expect(resolveField(context(), "group.constructor")).toBeNull()
 		const stored = context()

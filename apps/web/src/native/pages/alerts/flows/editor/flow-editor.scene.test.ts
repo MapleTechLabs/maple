@@ -11,7 +11,8 @@ import { Message as CanvasMessage } from "@maple/views/service-map/xyflow/canvas
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { FLOW_NOT_FOUND_CODE } from "../../../../model/alerts/flows/data"
-import { BACKTEST, BROKEN_GRAPH, CHAINS, RUN } from "../../../../model/alerts/flows/test-fixtures"
+import { SHADOW_MODE } from "../../../../model/alerts/flows/kinds"
+import { BACKTEST, BROKEN_GRAPH, CHAINS, FLOW, RUN } from "../../../../model/alerts/flows/test-fixtures"
 import { LeavePage } from "../../../../app-requests"
 import { RIGHT_SHEET_ID } from "../../../../root/shell/state"
 import { BacktestFlowGraph, FlowEditorMessage as Msg, RefreshFlowChains, RefreshFlowReads } from "./messages"
@@ -317,6 +318,39 @@ describe("alert flow canvas editor", () => {
 					s.expect(field("Wait minutes")).toExist()
 					s.childEmit(Dialog, RIGHT_SHEET_ID, DialogEvents.RequestedClose())
 					s.expect(field("Wait minutes")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("while a new flow is being created its draft reads as locked and Save shows it is working", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* given(NEW, {
+						name: "Checkout outage",
+						graph: FLOW.graph,
+						isSaving: true,
+						pendingSave: {
+							name: "Checkout outage",
+							mode: SHADOW_MODE,
+							enabled: true,
+							graph: FLOW.graph,
+						},
+					})
+					s.expect(button("Create flow")).toHaveAttribute("aria-busy", "true")
+					s.expect(button("Add step")).toBeAbsent()
+					s.expect(button(/^Add a step/u)).toBeAbsent()
+					s.expect(button("Rename")).toBeAbsent()
+					s.expect(HtmlLocator.role("switch", { name: "Enabled" })).toHaveAttribute(
+						"aria-disabled",
+						"true",
+					)
+					s.expect(button("Live")).toBeDisabled()
+					s.click(card("confirm"))
+					s.expect(field("Wait minutes")).toBeDisabled()
+					s.expect(button("Delete step")).toBeAbsent()
+					s.expect(text("Your role can't change this")).toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined()

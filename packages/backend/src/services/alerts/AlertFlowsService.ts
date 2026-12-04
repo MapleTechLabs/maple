@@ -647,6 +647,8 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 				yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							// As create/update: two deletes sharing a rule must not each see the other still reading it.
+							yield* lockOrgAlertRules(db, orgId)
 							const current = yield* findRow(db, orgId, flowId)
 							yield* stopActiveRuns(db, orgId, flowId, nowMs)
 							yield* releaseRules(db, orgId, flowId, current.ruleIdsJson)

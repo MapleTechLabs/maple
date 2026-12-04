@@ -9,6 +9,7 @@ import { Icon, type IconName } from "../Icon"
 import { Pressable } from "../Pressable"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
+import { typographyClass } from "../../ui/typography.helpers"
 import { Typography } from "../Typography"
 import { FlowHandle } from "./FlowCanvas"
 
@@ -129,6 +130,27 @@ export const EdgeAddButton = <M>(
 				.on("click", options.onClick)
 				.children(Icon(h, "PlusIcon", { size: 10 })),
 		)
+
+/** A short note on an edge (a run count), placed in flow space; `isTaken` marks the path a run took. */
+export const EdgeLabel = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ key: string; x: number; y: number; text: string; isTaken?: boolean | undefined }>,
+) =>
+	h.span
+		.key(options.key)
+		.attrs({
+			class: typographyClass({
+				size: "2xs",
+				tone: options.isTaken === true ? "primary" : "muted",
+				className:
+					"pointer-events-none absolute whitespace-nowrap rounded-sm border border-border-subtle bg-surface-float px-1 backdrop-blur-sm",
+			}),
+			"data-slot": "flow-edge-label",
+			style: styleText({
+				transform: `translate(-50%, -50%) translate(${options.x}px, ${options.y}px)`,
+			}),
+		})
+		.children(options.text)
 
 const ProblemLine = <M>(h: Html.H<M>, problem: NonNullable<PortNodeCardOptions<M>["problem"]>) =>
 	Typography(h, {

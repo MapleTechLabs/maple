@@ -15,7 +15,12 @@ import {
 	FlowNode,
 	NodesLayer,
 } from "@maple/views/kit/flow/FlowCanvas"
-import { EdgeAddButton, type PortNodeCardOptions, PortNodeCard } from "@maple/views/kit/flow/PortNodeCard"
+import {
+	EdgeAddButton,
+	EdgeLabel,
+	type PortNodeCardOptions,
+	PortNodeCard,
+} from "@maple/views/kit/flow/PortNodeCard"
 import { Grid } from "@maple/views/kit/Grid"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -49,8 +54,8 @@ export type CanvasView = Readonly<{
 	state: EditorState
 	problems: ReadonlyArray<FlowProblem>
 	lastRun: V2AlertFlowRun | null
-	/** The viewer may change flows: cards drag and connect, and the "+" buttons show. */
-	mayManage: boolean
+	/** The viewer may change flows and no create is out: cards drag and connect, "+" buttons show. */
+	mayEdit: boolean
 }>
 
 /** The card's tag: a severity for actions, the mode for correlate, a managed rule's owner. */
@@ -160,7 +165,7 @@ const NodeCards = (h: H, v: CanvasView) => {
 	const counts = backtestOf(v.model)
 	const positions = placedNodes(v.state)
 	const wired = wiredPorts(v.state.graph)
-	const isEditing = v.model.overlay === "edit" && v.mayManage
+	const isEditing = v.model.overlay === "edit" && v.mayEdit
 	return NodesLayer(h).children(
 		...Arr.map(v.state.graph.nodes, (node, index) => {
 			const meta = KIND_META[node.kind]
@@ -336,20 +341,13 @@ const EdgeLabels = (h: H, edges: ReadonlyArray<DrawnEdge>) =>
 	Arr.flatMap(edges, (edge) =>
 		Option.toArray(
 			Option.map(edge.label, (label) =>
-				Typography(h, {
-					size: "2xs",
-					tone: edge.state === "taken" ? "primary" : "muted",
-					className:
-						"pointer-events-none absolute whitespace-nowrap rounded-sm border border-border-subtle bg-surface-float px-1 backdrop-blur-sm",
-				})
-					.key(edge.id)
-					.attr(
-						"style",
-						styleText({
-							transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
-						}),
-					)
-					.children(label.text),
+				EdgeLabel(h, {
+					key: edge.id,
+					x: label.x,
+					y: label.y,
+					text: label.text,
+					isTaken: edge.state === "taken",
+				}),
 			),
 		),
 	)
@@ -416,7 +414,7 @@ const toCanvas = (message: Canvas.Message) => Msg.GotCanvasMessage({ message })
 
 export const FlowCanvasView = (h: H, v: CanvasView) => {
 	const edges = drawnEdges(v)
-	const isEditing = v.model.overlay === "edit" && v.mayManage
+	const isEditing = v.model.overlay === "edit" && v.mayEdit
 	const isEmpty = v.state.graph.nodes.length === 0
 	return h.div
 		.attrs({ class: "relative h-full min-h-0 outline-none", tabindex: "-1", "aria-label": "Flow canvas" })

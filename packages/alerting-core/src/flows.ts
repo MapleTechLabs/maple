@@ -254,6 +254,12 @@ export const validateFlowGraph = (graph: AlertFlowGraph): FlowValidation => {
 					nodeId: node.id,
 					message: `"${node.id}" compares ${condition.field} ${condition.op} against a list; give a number.`,
 				})
+			else if ((condition.op === "eq" || condition.op === "neq") && typeof condition.value === "object")
+				issues.push({
+					code: "bad_condition_value",
+					nodeId: node.id,
+					message: `"${node.id}" compares ${condition.field} ${condition.op} against a list; give one value, or use "in" for a list.`,
+				})
 		for (const field of Arr.map(conditionsOf(node), (condition) => condition.field)) {
 			const match = FIELD_NODE_REF.exec(field)
 			const kind = match?.[1]
@@ -381,6 +387,8 @@ export const evaluateCondition = (context: FlowRunContext, condition: AlertFlowC
 		case "eq":
 			return typeof expected === "number" ? Number(actual) === expected : String(actual) === expected
 		case "neq":
+			// A list compares as nothing here too; validation refuses it.
+			if (typeof expected === "object") return false
 			return typeof expected === "number" ? Number(actual) !== expected : String(actual) !== expected
 		case "gt":
 		case "gte":

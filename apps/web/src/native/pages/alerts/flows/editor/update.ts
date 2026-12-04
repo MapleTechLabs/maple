@@ -18,7 +18,6 @@ import {
 	isGraphChanged,
 	placedNodes,
 	positionOf,
-	sameGraph,
 	saveBlock,
 } from "../../../../model/alerts/flows/editor-derive"
 import {
@@ -41,7 +40,7 @@ import {
 import { SHADOW_MODE } from "../../../../model/alerts/flows/kinds"
 import { graphFromRule, templateById } from "../../../../model/alerts/flows/templates"
 import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../../../app-requests"
-import { canManage, type FlowEditorDef, isRulesUnavailable, rulesOf, stateOf } from "./def"
+import { type FlowEditorDef, isRulesUnavailable, mayEditOf, rulesOf, sameDraft, stateOf } from "./def"
 import {
 	BacktestFlowGraph,
 	CARD_SIZE,
@@ -53,7 +52,7 @@ import {
 	SaveFlow,
 	ValidateFlowGraph,
 } from "./messages"
-import { type Draft, type FlowEditorModel, NEW_NAME } from "./model"
+import { type FlowEditorModel, NEW_NAME } from "./model"
 
 type Impl = Parameters<typeof FlowEditorDef.make>[0]
 type Handlers = Extract<Impl["update"], { readonly ClickedPane: unknown }>
@@ -191,14 +190,6 @@ export const openedFrom = (
 	enabled: flow.enabled,
 	graph: flow.graph,
 })
-
-/** The draft is still what the Save in flight sent. */
-const sameDraft = (model: FlowEditorModel, sent: Draft | null): boolean =>
-	sent !== null &&
-	model.name === sent.name &&
-	model.mode === sent.mode &&
-	model.enabled === sent.enabled &&
-	sameGraph(model.graph, sent.graph)
 
 const canvasMessage = (model: FlowEditorModel, message: Canvas.Message, mayEdit: boolean): Step => {
 	switch (message._tag) {
@@ -493,10 +484,7 @@ const settled = (before: FlowEditorModel, after: FlowEditorModel): FlowEditorMod
 
 const apply = ($: $Step, step: Step) => $.set(settled($.model, step.model)).run(...step.commands)
 
-/** The viewer may change flows; every edit is dropped otherwise. */
-const mayEditOf = ($: $Step): boolean => canManage($.props, $.queries.grants)
-
-/** An edit, applied only for a viewer who may change flows. */
+/** An edit, applied only for a viewer who may change flows, and never during a new flow's create. */
 const editing = ($: $Step, edit: (model: FlowEditorModel) => Step) =>
 	mayEditOf($) ? apply($, edit($.model)) : $.model
 
@@ -536,7 +524,7 @@ const seededFromRule = ($: $Step): Step => {
 
 const saved = ($: $Step, flow: NonNullable<FlowEditorModel["saved"]>) => {
 	const model = $.model
-	// Edits made while the save was out stay on top of the saved flow, to save next.
+	// Edits made while an edited flow's save was out stay on top of it, to save next.
 	const next: FlowEditorModel = sameDraft(model, model.pendingSave)
 		? { ...openedFrom(model, flow), isSaving: false, pendingSave: null }
 		: { ...model, isOpened: true, saved: flow, isSaving: false, pendingSave: null }

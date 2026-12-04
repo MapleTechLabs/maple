@@ -43,6 +43,16 @@ export const selectRoutingFlows = (db: MapleDb, orgIds: Arr.NonEmptyReadonlyArra
 			),
 		)
 
+/** Whether an enabled live flow reads the rule: it then opens no incident and notifies for it. */
+export const liveFlowReadsRule = (db: MapleDb, orgId: OrgId, ruleId: AlertRuleId) =>
+	db
+		.run(
+			PG.from(AlertFlows)
+				.select("ruleIdsJson")
+				.where(($) => [$.orgId.eq(orgId), $.enabled.eq(true), $.mode.eq("live")]),
+		)
+		.pipe(Effect.map((rows) => Arr.some(rows, (row) => Arr.contains(row.ruleIdsJson, ruleId))))
+
 /** Flows by `${orgId}\u0000${ruleId}`, for the tick prefetch. */
 export const routingFlowsByRule = (
 	flows: ReadonlyArray<RoutingFlow>,
@@ -172,19 +182,25 @@ export const setSignalSeverity = (db: MapleDb, episode: SignalEpisode) =>
 			]),
 	)
 
-/** Episode ended: clear it and wake the runs it started, which resolve their incidents. */
-export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode) =>
-	Effect.andThen(
-		db.run(
+/**
+ * Episode ended: clear it and wake the runs it started, which resolve their incidents. With
+ * `since`, only the episode that began then: a newer one for the group is left alone.
+ */
+export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode, since: number | null = null) =>
+	Effect.gen(function* () {
+		const closed = yield* db.run(
 			PG.update(AlertRuleStates)
 				.set({ signalSince: null, signalSeverity: null })
 				.where(($) => [
 					$.orgId.eq(episode.orgId),
 					$.ruleId.eq(episode.ruleId),
 					$.groupKey.eq(episode.groupKey),
-				]),
-		),
-		db.run(
+					since === null ? undefined : $.signalSince.eq(since),
+				])
+				.returning("groupKey"),
+		)
+		if (since !== null && Arr.isReadonlyArrayEmpty(closed)) return
+		yield* db.run(
 			PG.update(AlertFlowRuns)
 				.set({ nextWakeAt: episode.nowMs })
 				.where(($) => [
@@ -193,8 +209,8 @@ export const closeSignalEpisode = (db: MapleDb, episode: SignalEpisode) =>
 					$.groupKey.eq(episode.groupKey),
 					$.status.in_("running", "incident_open"),
 				]),
-		),
-	)
+		)
+	})
 
 /**
  * A rule edit dropped these groups (or every group): their episodes end, so the flow runs they
