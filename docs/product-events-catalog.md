@@ -45,12 +45,19 @@ share the prod ingest key, so filter on it.
 
 ### Account and team
 
-| Event              | Source | Fires when                                                                   | Attributes                                                      | Identity   |
-| ------------------ | ------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------- |
-| `signup_completed` | server | Clerk `user.created` webhook                                                 | `sign_up_source` (`email`, `google`, `github`…), `email_domain` | user       |
-| `member_joined`    | server | Clerk `organizationMembership.created` webhook                               | `role`                                                          | user + org |
-| `member_removed`   | server | Clerk `organizationMembership.deleted`, after the revocation sweep succeeded | `role` (when sent)                                              | user + org |
-| `member_invited`   | web    | An invite is sent from Settings › Members or the onboarding team step        | `role`                                                          | user + org |
+| Event              | Source | Fires when                                                                   | Attributes                                                                                          | Identity   |
+| ------------------ | ------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------- |
+| `signup_completed` | server | Clerk `user.created` webhook                                                 | `sign_up_source` (`email`, `google`, `github`…), `email_domain`, `email_class` (`work`, `personal`) | user       |
+| `member_joined`    | server | Clerk `organizationMembership.created` webhook                               | `role`; the creator's join also sets the account property `signup_email_class`                      | user + org |
+| `member_removed`   | server | Clerk `organizationMembership.deleted`, after the revocation sweep succeeded | `role` (when sent)                                                                                  | user + org |
+| `member_invited`   | web    | An invite is sent from Settings › Members or the onboarding team step        | `role`                                                                                              | user + org |
+
+`signup_email_class` (`work` or `personal`) is an account property of the org, written once
+(`group_set_once`) when its creator joins, from the creator's mailbox: `personal` is a free-mail,
+relay or throwaway inbox, `work` any other domain (`classifyEmailDomain`,
+`packages/backend/src/platform/email-class.ts`). Break any event of the org down by it, server or
+browser: `group_property` with key `signup_email_class` on an events query, `group:signup_email_class`
+on a funnel.
 
 ### Onboarding
 
@@ -109,6 +116,9 @@ see live progress, `control` orgs get the same prompt without one. It is `onboar
 - **Clerk events before 2026-11-14.** `POST /webhooks/clerk` was registered in Clerk on that day,
   so `signup_completed`, `member_joined` and `member_removed` have no rows before it, and a member
   removed earlier was never swept by the membership revocation.
+- **`signup_email_class` on orgs created before it shipped (2026-12).** Not backfilled: those orgs
+  have no value and fall in the empty group of a breakdown. An org whose creator signed up without
+  an address has none either.
 - **Daily ingest volume per org.** Not a product event: it lives in billing usage
   (`DailySpendService`), and there is no per-org daily hook to emit it from without a new job.
 - **iOS identity**, see above.

@@ -52,6 +52,25 @@ describe("ProductEventsService", () => {
 		})
 	})
 
+	it("sends account properties as group_set_once, and only with an account to write them on", () => {
+		const event = {
+			name: "member_joined",
+			userId: "user_1",
+			groupSetOnce: { signup_email_class: "work", empty: "" },
+		} as const
+		assert.deepStrictEqual(toProductEventLine({ ...event, groupId: "org_1" }, NOW), {
+			name: "member_joined",
+			timestamp: "2026-08-17T12:00:00.000Z",
+			source: "server",
+			service_name: "maple-api",
+			user_id: "user_1",
+			group_id: "org_1",
+			group_set_once: { signup_email_class: "work" },
+		})
+		assert.isUndefined(toProductEventLine(event, NOW).group_set_once)
+		assert.isUndefined(toProductEventLine({ ...event, groupId: "" }, NOW).group_set_once)
+	})
+
 	it("caps attributes at 32 keys and 1024-char values, and omits empty ids", () => {
 		const attributes: Record<string, string> = {}
 		for (let i = 0; i < 40; i++) attributes[`k${i}`] = Str.repeat(2000)("x")
