@@ -5,7 +5,7 @@
  * The server cannot see the raw state, so the schema here is closed: an identity key outside
  * {@link IDENTITY_KEYS} is a decode failure, not a stored value.
  */
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str, type Types } from "effect"
 
 export const DEPLOYMENT_SNAPSHOT_VERSION = 1
 /** Bumped whenever {@link snapshotFromAlchemyState} reads state differently. */
@@ -340,4 +340,82 @@ export const diffSnapshots = (
 		edgesAdded: Arr.filter(next.edges, (e) => !beforeEdges.has(edgeKey(e))),
 		edgesRemoved: Arr.filter(previous?.edges ?? [], (e) => !afterEdges.has(edgeKey(e))),
 	}
+}
+
+// --- The record a deploy sends ---------------------------------------------------------------
+
+/** The body `POST /v2/deployments` takes. */
+export interface DeploymentRecordBody {
+	readonly stack: string
+	readonly stage: string
+	readonly environment?: string
+	readonly release?: string
+	readonly services?: ReadonlyArray<string>
+	readonly outcome?: DeploymentOutcome
+	readonly ci_url?: string
+	readonly actor?: string
+	readonly idempotency_key?: string
+	readonly snapshot?: DeploymentSnapshot
+}
+
+export interface CiContext {
+	readonly ciUrl?: string
+	readonly actor?: string
+	readonly release?: string
+	readonly runKey?: string
+}
+
+/** What a CI run says about itself, from its standard variables. GitHub Actions first. */
+export const ciContext = (env: Readonly<Record<string, string | undefined>>): CiContext => {
+	const server = env.GITHUB_SERVER_URL
+	const repo = env.GITHUB_REPOSITORY
+	const run = env.GITHUB_RUN_ID
+	const attempt = env.GITHUB_RUN_ATTEMPT ?? "1"
+	const ci: Types.Mutable<CiContext> = {}
+	if (server !== undefined && repo !== undefined && run !== undefined)
+		ci.ciUrl = `${server}/${repo}/actions/runs/${run}/attempts/${attempt}`
+	if (env.GITHUB_ACTOR !== undefined) ci.actor = env.GITHUB_ACTOR
+	if (env.GITHUB_SHA !== undefined) ci.release = env.GITHUB_SHA
+	if (run !== undefined) ci.runKey = `github:${repo ?? ""}:${run}:${attempt}`
+	return ci
+}
+
+export interface DeploymentRecordInput {
+	readonly stack: string
+	readonly stage: string
+	readonly outcome: DeploymentOutcome
+	readonly snapshot: Option.Option<DeploymentSnapshot>
+	/** Services named by hand; the snapshot's declared services are added to them. */
+	readonly services: ReadonlyArray<string>
+	readonly release: Option.Option<string>
+	readonly environment: Option.Option<string>
+	readonly idempotencyKey: Option.Option<string>
+	readonly env: Readonly<Record<string, string | undefined>>
+}
+
+/** The record to send, with CI context filling what the caller left out. */
+export const deploymentRecordBody = (input: DeploymentRecordInput): DeploymentRecordBody => {
+	const ci = ciContext(input.env)
+	const declared = Option.match(input.snapshot, {
+		onNone: () => [],
+		onSome: (s) => Arr.flatMap(s.resources, (r) => (r.service === undefined ? [] : [r.service])),
+	})
+	const services = Arr.dedupe([...input.services, ...declared])
+	const release = Option.orElse(input.release, () => Option.fromNullishOr(ci.release))
+	const key = Option.orElse(input.idempotencyKey, () => Option.fromNullishOr(ci.runKey))
+	const body: Types.Mutable<DeploymentRecordBody> = {
+		stack: input.stack,
+		stage: input.stage,
+		outcome: input.outcome,
+	}
+	if (services.length > 0) body.services = services
+	if (Option.isSome(release)) body.release = release.value
+	if (Option.isSome(input.environment)) body.environment = input.environment.value
+	if (ci.ciUrl !== undefined) body.ci_url = ci.ciUrl
+	if (ci.actor !== undefined) body.actor = ci.actor
+	// A failed attempt and its successful retry are different records.
+	if (Option.isSome(key))
+		body.idempotency_key = `${key.value}:${input.stack}/${input.stage}:${input.outcome}`
+	if (Option.isSome(input.snapshot)) body.snapshot = input.snapshot.value
+	return body
 }

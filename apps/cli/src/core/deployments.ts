@@ -1,27 +1,14 @@
-import { Array as Arr, Effect, Option, Result, Schema, String as Str, type Types } from "effect"
+import { Array as Arr, Effect, Option, Result, Schema, String as Str } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import {
 	type DeploymentOutcome,
-	type DeploymentSnapshot,
+	type DeploymentRecordBody,
+	deploymentRecordBody,
 	snapshotFromAlchemyState,
 } from "@maple/domain/deployments"
 import { sendTraced } from "../commands/api"
 import { CliUsageError } from "../lib/errors"
 import { errorMessageOf, parseJson } from "./api-request"
-
-/** The body `POST /v2/deployments` takes. */
-export interface DeploymentRecordBody {
-	readonly stack: string
-	readonly stage: string
-	readonly environment?: string
-	readonly release?: string
-	readonly services?: ReadonlyArray<string>
-	readonly outcome?: DeploymentOutcome
-	readonly ci_url?: string
-	readonly actor?: string
-	readonly idempotency_key?: string
-	readonly snapshot?: DeploymentSnapshot
-}
 
 /**
  * Parses `alchemy state read --recursive` output. Alchemy may print a warning line (an update
@@ -56,28 +43,6 @@ export const parseServiceMap = (
 		(pairs) => new Map(pairs),
 	)
 
-export interface CiContext {
-	readonly ciUrl?: string
-	readonly actor?: string
-	readonly release?: string
-	readonly runKey?: string
-}
-
-/** What a CI run says about itself, from its standard variables. GitHub Actions first. */
-export const ciContext = (env: Readonly<Record<string, string | undefined>>): CiContext => {
-	const server = env.GITHUB_SERVER_URL
-	const repo = env.GITHUB_REPOSITORY
-	const run = env.GITHUB_RUN_ID
-	const attempt = env.GITHUB_RUN_ATTEMPT ?? "1"
-	const ci: Types.Mutable<CiContext> = {}
-	if (server !== undefined && repo !== undefined && run !== undefined)
-		ci.ciUrl = `${server}/${repo}/actions/runs/${run}/attempts/${attempt}`
-	if (env.GITHUB_ACTOR !== undefined) ci.actor = env.GITHUB_ACTOR
-	if (env.GITHUB_SHA !== undefined) ci.release = env.GITHUB_SHA
-	if (run !== undefined) ci.runKey = `github:${repo ?? ""}:${run}:${attempt}`
-	return ci
-}
-
 export interface BuildRecordInput {
 	readonly stack: string
 	readonly stage: string
@@ -101,7 +66,6 @@ export interface BuiltRecord {
  * to recording the release alone, which needs `--service`, rather than an empty graph.
  */
 export const buildRecord = (input: BuildRecordInput): Result.Result<BuiltRecord, CliUsageError> => {
-	const ci = ciContext(input.env)
 	const built = Option.map(input.state, (state) => snapshotFromAlchemyState(state, input.serviceMap))
 	const snapshot = Option.filter(
 		Option.map(built, (b) => b.snapshot),
@@ -111,34 +75,24 @@ export const buildRecord = (input: BuildRecordInput): Result.Result<BuiltRecord,
 		Option.isSome(built) && Option.isNone(snapshot)
 			? ["the Alchemy state held no resources this CLI can read; recording the release only"]
 			: []
-	const declared = Option.match(snapshot, {
-		onNone: () => [],
-		onSome: (s) => Arr.flatMap(s.resources, (r) => (r.service === undefined ? [] : [r.service])),
+	const body = deploymentRecordBody({
+		stack: input.stack,
+		stage: input.stage,
+		outcome: input.outcome,
+		snapshot,
+		services: input.services,
+		release: input.release,
+		environment: input.environment,
+		idempotencyKey: input.idempotencyKey,
+		env: input.env,
 	})
-	const services = Arr.dedupe([...input.services, ...declared])
-	if (Option.isNone(snapshot) && services.length === 0)
+	if (Option.isNone(snapshot) && (body.services ?? []).length === 0)
 		return Result.fail(
 			new CliUsageError({
 				message: "nothing to record: no readable Alchemy state and no --service",
 				hint: "pass --from alchemy --file <state.json>, or name what shipped with --service",
 			}),
 		)
-	const release = Option.orElse(input.release, () => Option.fromNullishOr(ci.release))
-	const key = Option.orElse(input.idempotencyKey, () => Option.fromNullishOr(ci.runKey))
-	const body: Types.Mutable<DeploymentRecordBody> = {
-		stack: input.stack,
-		stage: input.stage,
-		outcome: input.outcome,
-	}
-	if (services.length > 0) body.services = services
-	if (Option.isSome(release)) body.release = release.value
-	if (Option.isSome(input.environment)) body.environment = input.environment.value
-	if (ci.ciUrl !== undefined) body.ci_url = ci.ciUrl
-	if (ci.actor !== undefined) body.actor = ci.actor
-	// A failed attempt and its successful retry are different records.
-	if (Option.isSome(key))
-		body.idempotency_key = `${key.value}:${input.stack}/${input.stage}:${input.outcome}`
-	if (Option.isSome(snapshot)) body.snapshot = snapshot.value
 	return Result.succeed({ warnings, body })
 }
 

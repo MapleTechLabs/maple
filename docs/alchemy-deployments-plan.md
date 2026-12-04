@@ -60,21 +60,30 @@ Maple user**, not only Alchemy users.
 
 CI metadata (run URL, actor, branch) is read from the standard CI env vars when present.
 
-### 2. Alchemy resource (second)
+### 2. Wrapped state store (built)
 
 ```typescript
-yield* Maple.Deployment("deployment", { release: process.env.GITHUB_SHA })
+state: Maple.recordDeploys(Cloudflare.state(), { environment: "production" })
 ```
 
-Open problem: Alchemy has no "after every resource" hook (an `Action` only waits on the outputs
-it captures). Options, in order of preference:
+A resource could not run after every other resource, but the state store sees the whole deploy.
+`recordDeploys` wraps the stack's store: every call goes to the real store unchanged, and the
+wrapper notes which stacks and stages were written. When the store's scope closes (the end of the
+run) it reads those stages back, builds the snapshot with the same allowlist the CLI uses, and posts
+it. The outcome is `failed` when the run failed or any resource is left part way.
 
-1. Ask Alchemy for a post-apply stack hook (cleanest, and we have a channel to them).
-2. The resource reads `State` for its own stack and stage, and records resources still mid-apply
-   with that status; the next deploy corrects them.
-3. The user passes `after: [...]` with the outputs it should wait for (fragile).
+- `setOutput` is not the success signal: Alchemy only calls it for stacks that declare outputs.
+- Not recorded: runs that only read (plan, state commands), `alchemy dev` (`AlchemyContext.dev`),
+  rows written in local provider mode, and destroys (`deleteStack`).
+- A run that changes nothing writes nothing, so it is not recorded. Use the CLI for a release
+  marker on a deploy with no infrastructure change.
+- Maple is never in the deploy's path: no key, a timeout (15s) or an API error is a warning.
+- Checked end to end with the real `alchemy deploy` against the local sandbox: a succeeded deploy,
+  a failed one (a provider that fails on purpose, recorded with the resource left `creating`), and
+  a destroy (not recorded); the stored record held neither of the stack's two random secrets.
 
-Ship the CLI first. The resource follows when one of the options above holds.
+A hosted state store (Maple as the store itself) was considered and rejected: Maple would sit in
+every deploy's path and hold full state, props and outputs included.
 
 ### Telemetry stamp (independent, small)
 
