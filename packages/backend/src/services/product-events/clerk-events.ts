@@ -173,8 +173,8 @@ export const signupCompletedEvent = (
 export const SIGNUP_EMAIL_CLASS_PROPERTY = "signup_email_class"
 
 /**
- * The creator's mailbox class, only on the creator's own join: a later member, or
- * anyone joining an org that predates the property, must not decide it.
+ * The creator's mailbox class, only on the creator's own join: a later member must not
+ * decide it. A creator who rejoins an org that has no value yet still writes their own.
  */
 const signupEmailClass = (
 	event: ClerkMembershipEventType,

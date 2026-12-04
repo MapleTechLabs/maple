@@ -54,7 +54,8 @@ share the prod ingest key, so filter on it.
 
 `signup_email_class` (`work` or `personal`) is an account property of the org, written once
 (`group_set_once`) when its creator joins, from the creator's mailbox: `personal` is a free-mail,
-relay or throwaway inbox, `work` any other domain (`classifyEmailDomain`,
+relay or throwaway inbox, `work` any other domain; a creator with no address, or one whose domain has
+no dot, leaves it unset (`classifyEmailDomain`,
 `packages/backend/src/platform/email-class.ts`). Break any event of the org down by it, server or
 browser: `group_property` with key `signup_email_class` on an events query, `group:signup_email_class`
 on a funnel.
