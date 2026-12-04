@@ -8,6 +8,13 @@ import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Result } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import {
+	fixtureActivity,
+	fixtureLifecycle,
+	fixtureNoActivity,
+	fixtureRetention,
+	fixtureScopes,
+} from "./fixture-analytics"
+import {
 	fixtureFacets,
 	fixtureGroups,
 	fixtureUser,
@@ -44,6 +51,10 @@ type ListAnswers = Readonly<{
 	groups?: Answer<Readonly<{ groups: ReturnType<typeof fixtureGroups>; truncated: boolean }>>
 	facets?: Answer<ReturnType<typeof fixtureFacets>>
 	presence?: typeof PRESENT | typeof NOTHING | null
+	activity?: Answer<ReturnType<typeof fixtureActivity>>
+	retention?: Answer<ReturnType<typeof fixtureRetention>>
+	lifecycle?: Answer<ReturnType<typeof fixtureLifecycle>>
+	scopes?: Answer<ReturnType<typeof fixtureScopes>>
 }>
 
 /** A read answered as given, failed, or still out. */
@@ -62,6 +73,10 @@ const nativeListHtml = (search: ListSearch, answers: ListAnswers, pinned: string
 				answers.presence === undefined || answers.presence === null
 					? Effect.never
 					: Effect.succeed(answers.presence),
+			activity: () => effectOf(answers.activity),
+			retention: () => effectOf(answers.retention),
+			lifecycle: () => effectOf(answers.lifecycle),
+			scopes: () => effectOf(answers.scopes),
 		}),
 	)
 
@@ -81,8 +96,75 @@ const loadedList = (search: ListSearch, pinned: string | null = null): ListAnswe
 
 const CUSTOM = { startTime: "2026-11-01 00:00:00", endTime: "2026-11-02 00:00:00" }
 
+/** The quarter the analytics view opens on, as the fixture clock resolves it. */
+const QUARTER = { startTime: "2026-08-04 00:00:00", endTime: "2026-11-04 13:04:00" }
+const MONTH = { startTime: "2026-10-05 00:00:00", endTime: "2026-11-04 13:04:00" }
+
+type Scope = Readonly<{ namespaces?: ReadonlyArray<string>; services?: ReadonlyArray<string> }>
+
+const analytics = (
+	interval: "day" | "week" | "month",
+	range = QUARTER,
+	scope: Scope = {},
+	pinned: string | null = null,
+): ListAnswers => {
+	const window = { ...range, ...scope }
+	return {
+		scopes: ok(fixtureScopes({ ...range, namespaces: pinned === null ? [] : [pinned] })),
+		activity: ok(fixtureActivity(window)),
+		retention: ok(fixtureRetention(window, interval)),
+		lifecycle: ok(fixtureLifecycle(window, interval === "week" ? "day" : interval)),
+		presence: PRESENT,
+	}
+}
+
 /** Each list state: its search, its answers and its org pin. */
 const LIST_STATES: ReadonlyArray<readonly [string, ListSearch, ListAnswers, string | null]> = [
+	["analytics-loading", { view: "analytics" }, { presence: PRESENT }, null],
+	["analytics-loaded", { view: "analytics" }, analytics("week"), null],
+	[
+		"analytics-scoped",
+		{ view: "analytics", namespaces: ["payments"], services: ["checkout-api"] },
+		analytics("week", QUARTER, { namespaces: ["payments"], services: ["checkout-api"] }),
+		null,
+	],
+	[
+		"analytics-pinned",
+		{ view: "analytics", namespaces: ["payments"] },
+		analytics("week", QUARTER, { namespaces: ["storefront"] }, "storefront"),
+		"storefront",
+	],
+	[
+		"analytics-scope-empty",
+		{ view: "analytics", services: ["export-service"] },
+		{ ...analytics("week"), activity: ok(fixtureNoActivity(QUARTER)) },
+		null,
+	],
+	["analytics-scopes-failed", { view: "analytics" }, { ...analytics("week"), scopes: failed }, null],
+	["analytics-daily", { view: "analytics", retention: "day", ...MONTH }, analytics("day", MONTH), null],
+	[
+		"analytics-monthly",
+		{ view: "analytics", retention: "month", lifecycle: "month" },
+		analytics("month"),
+		null,
+	],
+	[
+		"analytics-failed",
+		{ view: "analytics" },
+		{ activity: failed, retention: failed, lifecycle: failed, presence: PRESENT },
+		null,
+	],
+	["analytics-retention-failed", { view: "analytics" }, { ...analytics("week"), retention: failed }, null],
+	[
+		"analytics-nobody",
+		{ view: "analytics" },
+		{
+			activity: ok(fixtureNoActivity(QUARTER)),
+			retention: ok(fixtureRetention(QUARTER, "week")),
+			presence: PRESENT,
+		},
+		null,
+	],
 	["list-loading", {}, {}, null],
 	["list-facets-loading", {}, { users: ok(usersOf({})), presence: PRESENT }, null],
 	["list-facets-failed", {}, { users: ok(usersOf({})), facets: failed, presence: PRESENT }, null],

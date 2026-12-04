@@ -57,6 +57,19 @@ const runCompile = <A>(compiled: Effect.Effect<A, QueryBuilderError>): A => Effe
 /** The same window for builders whose bounds are `DateTime.Utc`. */
 const START_UTC = DateTime.makeUnsafe("2026-01-01T10:30:00Z")
 const END_UTC = DateTime.makeUnsafe("2026-01-03T14:15:00Z")
+
+// User analytics fixtures: a quarter of days ending on the fixture window's last day, read over the
+// year both sources keep.
+const USER_ANALYTICS_SCOPE = { namespaces: [], services: [], dailyRollup: true } as const
+const USER_ANALYTICS_SERVICE_SCOPE = {
+	namespaces: ["storefront"],
+	services: ["storefront-web"],
+	eventServices: ["storefront-web"],
+	dailyRollup: true,
+} as const
+const userAnalyticsWindow = { orgId: ORG_ID, historyStart: START_TIME, endTime: END_TIME }
+const FIXTURE_END_DAY = Math.floor(DateTime.toEpochMillis(END_UTC) / 86_400_000)
+const USER_ANALYTICS_DAYS = { startDay: FIXTURE_END_DAY - 90, endDay: FIXTURE_END_DAY }
 const SESSION_ID = "sess_0af7651916cd43dd"
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 const SPAN_ID = "b7ad6b7169203331"
@@ -3878,6 +3891,113 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.activeOrgsByLogsQuery(), { startTime: START_TIME }),
 		sampleValues: { orgId: ORG_ID },
+	},
+
+	// User analytics (`/users?view=analytics`): each read once over both sources and once narrowed
+	// to a namespace and a service, which adds the scope predicates to both branches of the union.
+	{
+		module: "user-analytics",
+		name: "usersActiveSeriesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveSeriesQuery(USER_ANALYTICS_SCOPE, USER_ANALYTICS_DAYS),
+				userAnalyticsWindow,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersActiveSeriesQuery",
+		label: "scoped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveSeriesQuery(USER_ANALYTICS_SERVICE_SCOPE, USER_ANALYTICS_DAYS),
+				userAnalyticsWindow,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersEngagementQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.usersEngagementQuery(USER_ANALYTICS_SCOPE), userAnalyticsWindow),
+	},
+	{
+		module: "user-analytics",
+		name: "usersLifecycleQuery",
+		label: "daily",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersLifecycleQuery(USER_ANALYTICS_SCOPE, { interval: "day", ...USER_ANALYTICS_DAYS }),
+				userAnalyticsWindow,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersLifecycleQuery",
+		label: "monthly-scoped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersLifecycleQuery(USER_ANALYTICS_SERVICE_SCOPE, {
+					interval: "month",
+					...USER_ANALYTICS_DAYS,
+				}),
+				userAnalyticsWindow,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersRetentionQuery",
+		label: "weekly",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersRetentionQuery(USER_ANALYTICS_SCOPE, {
+					interval: "week",
+					periods: 12,
+					...USER_ANALYTICS_DAYS,
+				}),
+				userAnalyticsWindow,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersRetentionQuery",
+		label: "daily-events-only",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersRetentionQuery(
+					{ ...USER_ANALYTICS_SCOPE, dailyRollup: false },
+					{ interval: "day", periods: 14, ...USER_ANALYTICS_DAYS },
+				),
+				userAnalyticsWindow,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersScopesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnionUnsafe(
+				CH.usersScopesQuery({
+					namespaces: [],
+					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
+					dailyRollup: true,
+				}),
+				window,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersScopesQuery",
+		label: "pinned",
+		compile: () =>
+			CH.compileUnionUnsafe(
+				CH.usersScopesQuery({
+					namespaces: ["storefront"],
+					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
+					dailyRollup: true,
+				}),
+				window,
+			),
 	},
 
 	...alertingFixtures,

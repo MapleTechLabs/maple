@@ -3,6 +3,10 @@
 /** `/users`: the end users the SDKs identified. One instance per org; search changes arrive as props. */
 import { Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
+import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
+import { AREA_CHART_TOKENS } from "@maple/views/charts/area-chart"
+
+import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { type PresenceState, presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -13,7 +17,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { VStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Option, Schema, Stream } from "effect"
+import { Array as Arr, Option, Record as Rec, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { docsUrl } from "../../model/kit/docs"
@@ -23,11 +27,18 @@ import { reportRails } from "../../chrome"
 import { FILTER_RAIL } from "../../outbox"
 import { nativePageProps } from "../../context"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { LinkTabStrip } from "../../kit/LinkTabStrip"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
 import { TimeControls } from "../../kit/TimeControls"
 import { rejectedRangeTitle, TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
+import { DAY_RANGE_PRESET_VALUES } from "../../model/kit/time-controls"
+import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
+	GetUsersActivity,
 	GetUsersFacets,
+	GetUsersLifecycle,
+	GetUsersRetention,
+	GetUsersScopes,
 	ListUserGroups,
 	ListUsers,
 	LoadHighlighter,
@@ -43,19 +54,27 @@ import {
 	RefreshUsers,
 	UsersListMessage,
 } from "./list-messages"
+import { ACTIVE_SERIES, hasNoActivity } from "./analytics"
+import { type Read, UsersAnalyticsBody, UsersAnalyticsRail } from "./AnalyticsView"
 import {
+	analyticsReads,
 	clearedFilters,
-	DEFAULT_PRESET,
+	defaultPresetOf,
 	directoryReads,
 	groupUsersHref,
+	isAnalytics,
 	isGrouped,
 	pickedGroup,
+	lifecycleIntervalOf,
 	pinScope,
+	retentionIntervalOf,
 	type Search,
+	serviceScope,
 	searchHref,
 	textValue,
 	toggled,
 	userHref,
+	viewHref,
 	WIDE_PRESET,
 } from "./list-search"
 import {
@@ -76,6 +95,9 @@ import { USERS_PRESETS, usersSearch } from "./window"
 export const UsersListProps = nativePageProps({ search: UsersSearch })
 type UsersListProps = typeof UsersListProps.Type
 
+/** The warehouse keeps a year of days per user, so that is the widest cohort window. */
+const ANALYTICS_MAX_RANGE_SECONDS = 366 * 24 * 3600
+
 const DESCRIPTION =
 	"People your SDKs identified with identify() or a user.id attribute: their sessions, errors, requests and events."
 
@@ -87,13 +109,32 @@ const UsersListModel = Schema.Struct({
 	/** Reload's count: the window re-reads up to now on each. */
 	refreshVersion: Schema.Number,
 	isReloading: Schema.Boolean,
+	/** The analytics view's plots. */
+	activeChart: Chart.Model,
+	lifecycleChart: Chart.Model,
 })
 type Model = typeof UsersListModel.Type
 
-/** The directory's reads once the window resolved; none before. */
+/** The colours the active users chart's series resolve to, plus the chart's own. */
+const THEME_TOKENS: ReadonlyArray<string> = [
+	...new Set([...AREA_CHART_TOKENS, ...resolveSeriesColors(Rec.values(ACTIVE_SERIES)).values()]),
+]
+
+/** The directory's reads once the window resolved; none before, none on the analytics view. */
 const readsOf = (props: UsersListProps, window: AsyncResult.AsyncResult<ResolvedWindow>) =>
-	AsyncResult.isSuccess(window)
+	AsyncResult.isSuccess(window) && !isAnalytics(props.search)
 		? directoryReads(
+				usersSearch(props.search),
+				window.value.window,
+				props.context.orgId,
+				props.context.pinnedNamespace,
+			)
+		: undefined
+
+/** The analytics view's reads once the window resolved; none before, none on the directory. */
+const analyticsReadsOf = (props: UsersListProps, window: AsyncResult.AsyncResult<ResolvedWindow>) =>
+	AsyncResult.isSuccess(window)
+		? analyticsReads(
 				usersSearch(props.search),
 				window.value.window,
 				props.context.orgId,
@@ -114,7 +155,7 @@ const UsersListDef = Html.component({
 				return {
 					startTime: search.startTime,
 					endTime: search.endTime,
-					preset: search.timePreset ?? DEFAULT_PRESET,
+					preset: search.timePreset ?? defaultPresetOf(search),
 					timeZone: props.context.timeZone,
 					refreshVersion: model.refreshVersion,
 				}
@@ -132,6 +173,31 @@ const UsersListDef = Html.component({
 		presence: { query: ReadSignalPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		// The empty directory's code sample is coloured once the highlighter loads.
 		highlighter: { query: LoadHighlighter, args: () => ({}) },
+		activity: {
+			query: GetUsersActivity,
+			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.activity,
+		},
+		retention: {
+			query: GetUsersRetention,
+			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.retention,
+		},
+		scopes: {
+			query: GetUsersScopes,
+			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.scopes,
+		},
+		lifecycle: {
+			query: GetUsersLifecycle,
+			args: ({ props, queries }) => analyticsReadsOf(props, queries.window)?.lifecycle,
+		},
+		// The charts' host and colours load only where there are charts.
+		chartRuntime: {
+			query: LoadChartRuntime,
+			args: ({ props }) => (isAnalytics(props.search) ? {} : undefined),
+		},
+		themeColors: {
+			query: ReadThemeColors,
+			args: ({ props }) => (isAnalytics(props.search) ? { tokens: THEME_TOKENS } : undefined),
+		},
 	},
 })
 
@@ -223,7 +289,8 @@ const isFiltered = (search: Search, query: string): boolean => {
 		filters.hasErrors ||
 		filters.hasReplay ||
 		filters.namespaces.length > 0 ||
-		filters.groups.length > 0
+		filters.groups.length > 0 ||
+		serviceScope(search).length > 0
 	)
 }
 
@@ -345,6 +412,60 @@ const ListBody = (h: H, state: BodyState) =>
 					}),
 	})
 
+/** A read as the analytics view takes it. */
+const readOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): Read<A> =>
+	matchRead<A, Read<A>>(result, {
+		onEmpty: () => "loading",
+		onFailure: (failure) => ({ failure }),
+		onData: (value) => value,
+	})
+
+const AnalyticsBody = (h: H, state: BodyState) => {
+	const activity = readOf(state.queries.activity)
+	// Nobody identified yet: the same on-ramp the empty directory shows, not a page of zeros.
+	if (typeof activity === "object" && "days" in activity && hasNoActivity(activity))
+		// A scope nobody was active in says so and offers to clear it; no scope is the on-ramp.
+		return isFiltered(state.search, "") ? SignalEmpty(h, state) : EmptyBody(h, state)
+	const theme =
+		AsyncResult.isSuccess(state.queries.chartRuntime) && AsyncResult.isSuccess(state.queries.themeColors)
+			? state.queries.themeColors.value
+			: null
+	return UsersAnalyticsBody(h, {
+		activity,
+		retention: readOf(state.queries.retention),
+		lifecycle: readOf(state.queries.lifecycle),
+		lifecycleInterval: lifecycleIntervalOf(state.search),
+		onLifecycleInterval: (interval) => UsersListMessage.PickedLifecycleInterval({ interval }),
+		interval: retentionIntervalOf(state.search),
+		env: theme === null ? null : { theme },
+		nowMs: state.nowMs,
+		charts: { active: state.model.activeChart, lifecycle: state.model.lifecycleChart },
+		onChart: (chart, message) => UsersListMessage.GotChartMessage({ chart, message }),
+		onInterval: (interval) => UsersListMessage.PickedRetentionInterval({ interval }),
+		onRetry: UsersListMessage.ClickedRetry(),
+	})
+}
+
+const VIEW_TABS = [
+	{ key: "directory", label: "Directory" },
+	{ key: "analytics", label: "Analytics" },
+] as const
+
+const ViewTabs = (h: H, search: Search) => {
+	const active = isAnalytics(search) ? "analytics" : "directory"
+	return LinkTabStrip(
+		h,
+		"Users views",
+		Arr.map(VIEW_TABS, (tab) => ({
+			key: tab.key,
+			href: viewHref(tab.key, search),
+			label: tab.label,
+			isCurrent: tab.key === active,
+			isRouteActive: tab.key === active,
+		})),
+	)
+}
+
 /** Navigates to `search` with the typed query committed, so a pending debounce never loses it. */
 const navigateTo = (search: Search, query: string) =>
 	Navigate.make({ url: searchHref({ ...search, q: textValue(query) }), isReplace: false })
@@ -366,6 +487,8 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			filterSections: initFilterSections(),
 			refreshVersion: 0,
 			isReloading: false,
+			activeChart: Chart.init(),
+			lifecycleChart: Chart.init(),
 		}).run(ReadUsersFilterSections()),
 	update: {
 		ChangedQuery: ($, { value }) => {
@@ -412,6 +535,10 @@ export const UsersListPageNoDeps = UsersListDef.make({
 				navigateTo({ ...search, namespaces: toggled(search.namespaces, name) }, $.model.query),
 			)
 		},
+		ToggledService: ($, { name }) => {
+			const search = usersSearch($.props.search)
+			return $.run(navigateTo({ ...search, services: toggled(search.services, name) }, $.model.query))
+		},
 		ToggledGroup: ($, { name }) => {
 			const search = usersSearch($.props.search)
 			return $.run(navigateTo({ ...search, groups: toggled(search.groups, name) }, $.model.query))
@@ -430,7 +557,7 @@ export const UsersListPageNoDeps = UsersListDef.make({
 						...usersSearch($.props.search),
 						startTime: undefined,
 						endTime: undefined,
-						timePreset: DEFAULT_PRESET,
+						timePreset: defaultPresetOf($.props.search),
 					},
 					$.model.query,
 				),
@@ -474,6 +601,30 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		ReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
+		GotChartMessage: ($, { chart, message }) =>
+			chart === "active"
+				? $.evolve({ activeChart: Chart.update($.model.activeChart, message) })
+				: $.evolve({ lifecycleChart: Chart.update($.model.lifecycleChart, message) }),
+		PickedLifecycleInterval: ($, { interval }) =>
+			$.run(
+				navigateTo(
+					{
+						...usersSearch($.props.search),
+						lifecycle: interval === "day" ? undefined : interval,
+					},
+					$.model.query,
+				),
+			),
+		PickedRetentionInterval: ($, { interval }) =>
+			$.run(
+				navigateTo(
+					{
+						...usersSearch($.props.search),
+						retention: interval === "week" ? undefined : interval,
+					},
+					$.model.query,
+				),
+			),
 	},
 	subscriptions: ($) => [
 		Subscription.make("users-url-query", $.props.search.q ?? "", (q) =>
@@ -485,6 +636,8 @@ export const UsersListPageNoDeps = UsersListDef.make({
 		const props = h.props
 		const search = usersSearch(props.search)
 		const queries = h.queries
+		const analytics = isAnalytics(search)
+		const defaultPreset = defaultPresetOf(search)
 		const window = AsyncResult.isSuccess(queries.window) ? queries.window.value.window : null
 		const state: BodyState = {
 			search,
@@ -499,23 +652,38 @@ export const UsersListPageNoDeps = UsersListDef.make({
 			{
 				title: "Users",
 				description: DESCRIPTION,
-				filters: UsersFilterRail(h, {
-					filters: filtersOf(search, model.query),
-					facets: railFacetsStateOf(queries.facets),
-					onRetry: UsersListMessage.ClickedRetry(),
-					pinnedNamespace: props.context.pinnedNamespace,
-					sections: model.filterSections,
-					toSectionsMessage: (message) => UsersListMessage.GotFilterSections({ message }),
-					onToggleErrors: UsersListMessage.ToggledErrors(),
-					onToggleReplay: UsersListMessage.ToggledReplay(),
-					onToggleNamespace: (name) => UsersListMessage.ToggledNamespace({ name }),
-					onToggleGroup: (name) => UsersListMessage.ToggledGroup({ name }),
-					onClearNamespacePin: UsersListMessage.ClickedClearNamespacePin(),
-					onClearAll: UsersListMessage.ClickedClearFilters(),
-				}),
+				tabs: ViewTabs(h, search),
+				filters: analytics
+					? UsersAnalyticsRail(h, {
+							scopes: readOf(queries.scopes),
+							namespaces: search.namespaces ?? [],
+							services: serviceScope(search),
+							pinnedNamespace: props.context.pinnedNamespace,
+							sections: model.filterSections,
+							toSectionsMessage: (message) => UsersListMessage.GotFilterSections({ message }),
+							onToggleNamespace: (name) => UsersListMessage.ToggledNamespace({ name }),
+							onToggleService: (name) => UsersListMessage.ToggledService({ name }),
+							onClearNamespacePin: UsersListMessage.ClickedClearNamespacePin(),
+							onClearAll: UsersListMessage.ClickedClearFilters(),
+							onRetry: UsersListMessage.ClickedRetry(),
+						})
+					: UsersFilterRail(h, {
+							filters: filtersOf(search, model.query),
+							facets: railFacetsStateOf(queries.facets),
+							onRetry: UsersListMessage.ClickedRetry(),
+							pinnedNamespace: props.context.pinnedNamespace,
+							sections: model.filterSections,
+							toSectionsMessage: (message) => UsersListMessage.GotFilterSections({ message }),
+							onToggleErrors: UsersListMessage.ToggledErrors(),
+							onToggleReplay: UsersListMessage.ToggledReplay(),
+							onToggleNamespace: (name) => UsersListMessage.ToggledNamespace({ name }),
+							onToggleGroup: (name) => UsersListMessage.ToggledGroup({ name }),
+							onClearNamespacePin: UsersListMessage.ClickedClearNamespacePin(),
+							onClearAll: UsersListMessage.ClickedClearFilters(),
+						}),
 				actions: TimeControls(h, {
 					search,
-					defaultPreset: DEFAULT_PRESET,
+					defaultPreset,
 					window,
 					onReset: UsersListMessage.ClickedResetTimeRange(),
 					onReload: UsersListMessage.ClickedReload(),
@@ -527,8 +695,9 @@ export const UsersListPageNoDeps = UsersListDef.make({
 								label,
 								selectedPreset:
 									search.timePreset ??
-									(search.startTime === undefined ? DEFAULT_PRESET : undefined),
-								presets: USERS_PRESETS,
+									(search.startTime === undefined ? defaultPreset : undefined),
+								presets: analytics ? DAY_RANGE_PRESET_VALUES : USERS_PRESETS,
+								maxRangeSeconds: analytics ? ANALYTICS_MAX_RANGE_SECONDS : undefined,
 							},
 							onEmit: (event) =>
 								TimeRangePickerEvents.match(event, {
@@ -541,7 +710,13 @@ export const UsersListPageNoDeps = UsersListDef.make({
 				scrollClassName: "p-0",
 				rails: railSheetsOf(props, UsersListMessage.ClosedRailSheet()),
 			},
-			[isGrouped(search) ? GroupsBody(h, state) : ListBody(h, state)],
+			[
+				analytics
+					? AnalyticsBody(h, state)
+					: isGrouped(search)
+						? GroupsBody(h, state)
+						: ListBody(h, state),
+			],
 		)
 	},
 })
@@ -554,6 +729,12 @@ export const UsersListPage = UsersListPageNoDeps.pipe(
 		GetUsersFacets.layer,
 		ReadSignalPresence.layer,
 		LoadHighlighter.layer,
+		GetUsersActivity.layer,
+		GetUsersRetention.layer,
+		GetUsersLifecycle.layer,
+		GetUsersScopes.layer,
+		LoadChartRuntime.layer,
+		ReadThemeColors.layer,
 		RefreshUsers.layer,
 		...appRequestsLayer,
 	]),

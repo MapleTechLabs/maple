@@ -802,6 +802,14 @@ export const UsersSearch = Schema.Struct({
 	groups: OptionalStringArrayParam,
 	/** `group`: one row per `identify()` group instead of per user. */
 	groupBy: Schema.optional(Schema.Literal("group")),
+	/** The services the analytics view is narrowed to, under the namespaces in effect. */
+	services: OptionalStringArrayParam,
+	/** `analytics`: active users, retention and engagement instead of the directory. */
+	view: Schema.optional(Schema.Literal("analytics")),
+	/** The retention grid's cohort interval on the analytics view; absent is `week`. */
+	retention: Schema.optional(Schema.Literals(["day", "week", "month"])),
+	/** The lifecycle chart's bucket on the analytics view; absent is `day`. */
+	lifecycle: Schema.optional(Schema.Literals(["day", "week", "month"])),
 	...TimeRangeSearchFields,
 })
 

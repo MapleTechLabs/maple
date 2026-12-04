@@ -1,6 +1,16 @@
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { directoryReads, facetsInputs, groupUsersHref, listInputs, userHref } from "./list-search"
+import {
+	analyticsReads,
+	clearedFilters,
+	directoryReads,
+	facetsInputs,
+	groupUsersHref,
+	listInputs,
+	searchHref,
+	userHref,
+	viewHref,
+} from "./list-search"
 
 const window = { startTime: "2026-06-24 04:00:00", endTime: "2026-06-25 04:00:00" }
 
@@ -97,5 +107,40 @@ describe("links", () => {
 		expect(params.get("groups")).toContain("grp_acme")
 		expect(params.get("hasErrors")).toBe("true")
 		expect(params.get("timePreset")).toBe("1w")
+	})
+})
+
+describe("the analytics view's reads", () => {
+	const window = { startTime: "2026-08-04 00:00:00", endTime: "2026-11-04 13:00:00" }
+	const reads = (search: Parameters<typeof analyticsReads>[0], pin: string | null = null) =>
+		analyticsReads({ view: "analytics", ...search }, window, "org_1", pin)
+
+	it("reads nothing on the directory", () => {
+		expect(analyticsReads({}, window, "org_1", null).activity).toBeUndefined()
+	})
+
+	it("narrows the numbers to the picked namespaces and services", () => {
+		const picked = reads({ namespaces: ["payments"], services: ["checkout-api"] })
+		expect(picked.activity).toMatchObject({ namespaces: ["payments"], services: ["checkout-api"] })
+		expect(picked.retention).toMatchObject({ services: ["checkout-api"], interval: "week" })
+		expect(picked.lifecycle).toMatchObject({ services: ["checkout-api"], interval: "day" })
+	})
+
+	it("keeps the rail's own counts on the pin alone, so a pick never empties its list", () => {
+		expect(reads({ namespaces: ["payments"], services: ["checkout-api"] }).scopes).toEqual(
+			reads({}).scopes,
+		)
+		expect(reads({}, "shop").scopes?.namespaces).toEqual(["shop"])
+	})
+
+	it("lets the org pin override the namespace picks", () => {
+		expect(reads({ namespaces: ["payments"] }, "shop").activity?.namespaces).toEqual(["shop"])
+	})
+
+	it("carries the namespace picks across the views and clears the services with the rest", () => {
+		const search = { view: "analytics", namespaces: ["payments"], services: ["checkout-api"] } as const
+		expect(viewHref("directory", search)).toBe(searchHref({ namespaces: ["payments"] }))
+		expect(viewHref("analytics", {})).toBe(searchHref({ view: "analytics" }))
+		expect(clearedFilters(search)).toMatchObject({ namespaces: undefined, services: undefined })
 	})
 })

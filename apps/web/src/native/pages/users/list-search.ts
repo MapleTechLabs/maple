@@ -8,12 +8,30 @@ import type { TimeWindow } from "../../../data/time-range"
 import type { PresetValue } from "../../model/kit/time-controls"
 import { AppRoute, hrefOf } from "../../../route"
 import type { UsersSearch } from "../../../route/search"
+import type { RetentionInterval } from "../../queries/users"
+import { DEFAULT_LIFECYCLE_INTERVAL, DEFAULT_RETENTION_INTERVAL } from "./analytics"
 
 export type Search = typeof UsersSearch.Type
 
 export const DEFAULT_PRESET: PresetValue = "1w"
 /** The window the empty directory offers when the selected one holds no users. */
 export const WIDE_PRESET: PresetValue = "1mo"
+
+/** Retention needs weeks of cohorts, so the analytics view opens on a quarter. */
+export const ANALYTICS_PRESET: PresetValue = "3mo"
+
+/** Whether the page shows analytics instead of the directory. */
+export const isAnalytics = (search: Search): boolean => search.view === "analytics"
+
+/** The range a view opens on when the URL names none. */
+export const defaultPresetOf = (search: Search): PresetValue =>
+	isAnalytics(search) ? ANALYTICS_PRESET : DEFAULT_PRESET
+
+export const retentionIntervalOf = (search: Search): RetentionInterval =>
+	search.retention ?? DEFAULT_RETENTION_INTERVAL
+
+export const lifecycleIntervalOf = (search: Search): RetentionInterval =>
+	search.lifecycle ?? DEFAULT_LIFECYCLE_INTERVAL
 
 /** Users the directory reads in one go. */
 export const USERS_LIMIT = 200
@@ -113,6 +131,48 @@ export const directoryReads = (
 	facets: { orgId, ...facetsInputs(window, pinnedNamespace) },
 })
 
+/** The services the analytics view is narrowed to; a hand-edited URL's extra picks are dropped. */
+export const serviceScope = (search: Search): ReadonlyArray<string> =>
+	Arr.take(
+		Arr.filter(search.services ?? [], (service) => service.length > 0),
+		USERS_PICKS_MAX,
+	)
+
+/**
+ * The analytics view's reads under `window`; none on the directory. The numbers follow the
+ * namespaces in effect and the picked services; the rail's own counts follow the pin alone, so a
+ * pick never empties the list it was made from.
+ */
+export const analyticsReads = (
+	search: Search,
+	window: TimeWindow,
+	orgId: string,
+	pinnedNamespace: string | null,
+) => {
+	if (!isAnalytics(search))
+		return { activity: undefined, retention: undefined, lifecycle: undefined, scopes: undefined }
+	const inputs = {
+		orgId,
+		startTime: window.startTime,
+		endTime: window.endTime,
+		namespaces: Arr.take(namespaceScope(search, pinnedNamespace), USERS_PICKS_MAX),
+		services: serviceScope(search),
+	}
+	return {
+		scopes: { orgId, ...facetsInputs(window, pinnedNamespace) },
+		activity: inputs,
+		retention: { ...inputs, interval: retentionIntervalOf(search) },
+		lifecycle: { ...inputs, interval: lifecycleIntervalOf(search) },
+	}
+}
+
+/**
+ * The other view's link. Each view opens on its own range (a week of people, a quarter of
+ * cohorts), so the range stays behind; the namespace picks mean the same on both and carry over.
+ */
+export const viewHref = (view: "directory" | "analytics", search: Search): string =>
+	searchHref({ view: view === "analytics" ? "analytics" : undefined, namespaces: search.namespaces })
+
 export const searchHref = (search: Search): string => hrefOf(AppRoute.Users({ search }))
 
 /** The directory listing one group's users: the group view's filters, that group picked. */
@@ -161,4 +221,5 @@ export const clearedFilters = (search: Search): Search => ({
 	hasReplay: undefined,
 	namespaces: undefined,
 	groups: undefined,
+	services: undefined,
 })

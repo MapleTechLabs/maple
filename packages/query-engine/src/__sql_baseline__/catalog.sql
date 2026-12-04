@@ -12697,6 +12697,411 @@ SELECT
         LIMIT 100
         FORMAT JSON
 
+-- builder:user-analytics:usersActiveSeriesQuery:default  [5c14978a]
+SELECT
+          toString(countedOn) AS day,
+          uniqIf(userId, ago = 0) AS daily,
+          uniqIf(userId, ago < 7) AS weekly,
+          uniq(userId) AS monthly
+        FROM (SELECT
+          active_days.userId AS userId,
+          arrayJoin(range(28)) AS ago,
+          day + ago AS countedOn
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toDate(Day, 'UTC') AS day
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, day
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toDate(Timestamp, 'UTC') AS day
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+        GROUP BY userId, day
+) AS active_days) AS spread
+        WHERE countedOn >= toDate(20366) AND countedOn <= toDate(20456)
+        GROUP BY day
+        ORDER BY day ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersActiveSeriesQuery:scoped  [0526145d]
+SELECT
+          toString(countedOn) AS day,
+          uniqIf(userId, ago = 0) AS daily,
+          uniqIf(userId, ago < 7) AS weekly,
+          uniq(userId) AS monthly
+        FROM (SELECT
+          active_days.userId AS userId,
+          arrayJoin(range(28)) AS ago,
+          day + ago AS countedOn
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toDate(Day, 'UTC') AS day
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+          AND user_activity_daily.ServiceNamespace IN ('storefront')
+          AND user_activity_daily.ServiceName IN ('storefront-web')
+        GROUP BY userId, day
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toDate(Timestamp, 'UTC') AS day
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+          AND product_events.ServiceName IN ('storefront-web')
+        GROUP BY userId, day
+) AS active_days) AS spread
+        WHERE countedOn >= toDate(20366) AND countedOn <= toDate(20456)
+        GROUP BY day
+        ORDER BY day ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersEngagementQuery:default  [0ce00d08]
+SELECT
+          per_user.days AS days,
+          count() AS users
+        FROM (SELECT
+          active_days.userId AS userId,
+          uniqExact(day) AS days
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toDate(Day, 'UTC') AS day
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, day
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toDate(Timestamp, 'UTC') AS day
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+        GROUP BY userId, day
+) AS active_days
+        GROUP BY userId) AS per_user
+        GROUP BY days
+        ORDER BY days ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersLifecycleQuery:daily  [bbbfa0fe]
+SELECT
+          toString(entry.1) AS bucket,
+          entry.2 AS kind,
+          count() AS users
+        FROM (SELECT
+          firstDay AS bornIn,
+          arrayPushFront(arrayPopBack(buckets), toDate('1970-01-01')) AS before,
+          arrayPushBack(arrayPopFront(buckets), toDate('2149-06-06')) AS after,
+          arrayMap((b, p) -> multiIf(b = bornIn, 'new', p = (b + -1), 'retained', 'reactivated'), buckets, before) AS kinds,
+          arrayJoin(arrayConcat(arrayZip(buckets, kinds), arrayFilter(t -> t.2 != '', arrayMap((b, k, n) -> if(n = (b + 1), (b, ''), ((b + 1), concat('churned_', k))), buckets, kinds, after)))) AS entry
+        FROM (SELECT
+          active_days.userId AS userId,
+          min(day) AS firstDay,
+          arraySort(groupUniqArrayIf(day, day >= (toDate(20366) + -2))) AS buckets
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toDate(Day, 'UTC') AS day
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, day
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toDate(Timestamp, 'UTC') AS day
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+        GROUP BY userId, day
+) AS active_days
+        GROUP BY userId
+        HAVING notEmpty(buckets)) AS per_user) AS entries
+        WHERE entry.1 >= toDate(20366) AND entry.1 <= toDate(20456)
+        GROUP BY bucket, kind
+        ORDER BY bucket ASC, kind ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersLifecycleQuery:monthly-scoped  [f256b636]
+SELECT
+          toString(entry.1) AS bucket,
+          entry.2 AS kind,
+          count() AS users
+        FROM (SELECT
+          toStartOfMonth(firstDay) AS bornIn,
+          arrayPushFront(arrayPopBack(buckets), toDate('1970-01-01')) AS before,
+          arrayPushBack(arrayPopFront(buckets), toDate('2149-06-06')) AS after,
+          arrayMap((b, p) -> multiIf(b = bornIn, 'new', p = addMonths(b, -1), 'retained', 'reactivated'), buckets, before) AS kinds,
+          arrayJoin(arrayConcat(arrayZip(buckets, kinds), arrayFilter(t -> t.2 != '', arrayMap((b, k, n) -> if(n = addMonths(b, 1), (b, ''), (addMonths(b, 1), concat('churned_', k))), buckets, kinds, after)))) AS entry
+        FROM (SELECT
+          active_days.userId AS userId,
+          min(day) AS firstDay,
+          arraySort(groupUniqArrayIf(toStartOfMonth(day), day >= addMonths(toStartOfMonth(toDate(20366)), -2))) AS buckets
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toDate(Day, 'UTC') AS day
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+          AND user_activity_daily.ServiceNamespace IN ('storefront')
+          AND user_activity_daily.ServiceName IN ('storefront-web')
+        GROUP BY userId, day
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toDate(Timestamp, 'UTC') AS day
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+          AND product_events.ServiceName IN ('storefront-web')
+        GROUP BY userId, day
+) AS active_days
+        GROUP BY userId
+        HAVING notEmpty(buckets)) AS per_user) AS entries
+        WHERE entry.1 >= toStartOfMonth(toDate(20366)) AND entry.1 <= toStartOfMonth(toDate(20456))
+        GROUP BY bucket, kind
+        ORDER BY bucket ASC, kind ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersRetentionQuery:daily-events-only  [592fb45f]
+SELECT
+          toString(cohortDay) AS cohort,
+          cohorted.period AS period,
+          count() AS users
+        FROM (SELECT
+          firstDay AS cohortDay,
+          arrayJoin(arrayConcat([0], arrayDistinct(arrayFilter(p -> p >= 1 AND p <= 14, arrayMap(b -> dateDiff('day', cohortDay, b), buckets))))) AS period
+        FROM (SELECT
+          active_days.userId AS userId,
+          min(day) AS firstDay,
+          groupUniqArrayIf(day, day >= toDate(20366)) AS buckets
+        FROM (SELECT
+          product_events.UserId AS userId,
+          toDate(Timestamp, 'UTC') AS day
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+        GROUP BY userId, day) AS active_days
+        GROUP BY userId) AS per_user
+        WHERE cohortDay >= toDate(20366) AND cohortDay <= toDate(20456)) AS cohorted
+        GROUP BY cohort, period
+        ORDER BY cohort ASC, period ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersRetentionQuery:weekly  [c3963d4a]
+SELECT
+          toString(cohortDay) AS cohort,
+          cohorted.period AS period,
+          count() AS users
+        FROM (SELECT
+          toStartOfWeek(firstDay, 1) AS cohortDay,
+          arrayJoin(arrayConcat([0], arrayDistinct(arrayFilter(p -> p >= 1 AND p <= 12, arrayMap(b -> intDiv(dateDiff('day', cohortDay, b), 7), buckets))))) AS period
+        FROM (SELECT
+          active_days.userId AS userId,
+          min(day) AS firstDay,
+          groupUniqArrayIf(toStartOfWeek(day, 1), day >= toStartOfWeek(toDate(20366), 1)) AS buckets
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toDate(Day, 'UTC') AS day
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, day
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toDate(Timestamp, 'UTC') AS day
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+        GROUP BY userId, day
+) AS active_days
+        GROUP BY userId) AS per_user
+        WHERE cohortDay >= toStartOfWeek(toDate(20366), 1) AND cohortDay <= toStartOfWeek(toDate(20456), 1)) AS cohorted
+        GROUP BY cohort, period
+        ORDER BY cohort ASC, period ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersScopesQuery:default  [ba1cfffd]
+SELECT
+          'namespace' AS kind,
+          places.namespace AS name,
+          '' AS namespace,
+          uniq(places.userId) AS users
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toString(user_activity_daily.ServiceName) AS service,
+          toString(user_activity_daily.ServiceNamespace) AS namespace
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, service, namespace
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toString(product_events.ServiceName) AS service,
+          transform(product_events.ServiceName, ['storefront-web', 'maple-ai'], ['storefront', 'platform'], '') AS namespace
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+          AND product_events.ServiceName != ''
+        GROUP BY userId, service, namespace
+) AS places
+        WHERE places.namespace != ''
+        GROUP BY name
+        ORDER BY users DESC
+        LIMIT 200
+UNION ALL
+SELECT
+          'service' AS kind,
+          places.service AS name,
+          places.namespace AS namespace,
+          uniq(places.userId) AS users
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toString(user_activity_daily.ServiceName) AS service,
+          toString(user_activity_daily.ServiceNamespace) AS namespace
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, service, namespace
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toString(product_events.ServiceName) AS service,
+          transform(product_events.ServiceName, ['storefront-web', 'maple-ai'], ['storefront', 'platform'], '') AS namespace
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+          AND product_events.ServiceName != ''
+        GROUP BY userId, service, namespace
+) AS places
+        WHERE places.service != ''
+        GROUP BY name, namespace
+        ORDER BY users DESC
+        LIMIT 200
+FORMAT JSON
+
+-- builder:user-analytics:usersScopesQuery:pinned  [c9317d09]
+SELECT
+          'namespace' AS kind,
+          places.namespace AS name,
+          '' AS namespace,
+          uniq(places.userId) AS users
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toString(user_activity_daily.ServiceName) AS service,
+          toString(user_activity_daily.ServiceNamespace) AS namespace
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, service, namespace
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toString(product_events.ServiceName) AS service,
+          transform(product_events.ServiceName, ['storefront-web', 'maple-ai'], ['storefront', 'platform'], '') AS namespace
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+          AND product_events.ServiceName != ''
+        GROUP BY userId, service, namespace
+) AS places
+        WHERE places.namespace != ''
+          AND places.namespace IN ('storefront')
+        GROUP BY name
+        ORDER BY users DESC
+        LIMIT 200
+UNION ALL
+SELECT
+          'service' AS kind,
+          places.service AS name,
+          places.namespace AS namespace,
+          uniq(places.userId) AS users
+        FROM (
+SELECT
+          user_activity_daily.UserId AS userId,
+          toString(user_activity_daily.ServiceName) AS service,
+          toString(user_activity_daily.ServiceNamespace) AS namespace
+        FROM user_activity_daily
+        WHERE user_activity_daily.OrgId = 'org_sql_catalog'
+          AND user_activity_daily.Day >= toStartOfDay(toDateTime('2026-01-01 10:30:00'))
+          AND user_activity_daily.Day <= toStartOfDay(toDateTime('2026-01-03 14:15:00'))
+          AND user_activity_daily.UserId != ''
+        GROUP BY userId, service, namespace
+UNION ALL
+SELECT
+          product_events.UserId AS userId,
+          toString(product_events.ServiceName) AS service,
+          transform(product_events.ServiceName, ['storefront-web', 'maple-ai'], ['storefront', 'platform'], '') AS namespace
+        FROM product_events
+        WHERE product_events.OrgId = 'org_sql_catalog'
+          AND product_events.Timestamp >= '2026-01-01 10:30:00'
+          AND product_events.Timestamp <= '2026-01-03 14:15:00'
+          AND product_events.UserId != ''
+          AND product_events.ServiceName != ''
+        GROUP BY userId, service, namespace
+) AS places
+        WHERE places.service != ''
+          AND places.namespace IN ('storefront')
+        GROUP BY name, namespace
+        ORDER BY users DESC
+        LIMIT 200
+FORMAT JSON
+
 -- builder:users:userDevicesQuery:default  [6079ff37]
 SELECT
           sessions.browser AS browser,
