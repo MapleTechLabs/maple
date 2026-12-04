@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The step picker, in the inspector's place: a search over the step kinds its anchor takes. */
 import { type AlertFlowGraph, alertFlowOutputPorts } from "@maple/domain/alert-flows"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { PortNodeMark } from "@maple/views/kit/flow/PortNodeCard"
 import { Icon } from "@maple/views/kit/Icon"

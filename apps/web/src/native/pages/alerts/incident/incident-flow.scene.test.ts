@@ -4,8 +4,8 @@
 // alertFlows rollout, and to its rule once the rollout is withdrawn.
 import { AlertRulePreviewResponse } from "@maple/domain/http"
 import { V2AlertIncidentEvent } from "@maple/domain/http/v2"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { describe, expect, it } from "vitest"

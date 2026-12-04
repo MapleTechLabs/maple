@@ -3,7 +3,7 @@
 /** Alert flow reads: the org's flows, one flow, its runs, one run, and the status pages a step can open. */
 import { AlertFlowId, AlertFlowRunId } from "@maple/domain/http"
 import { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {

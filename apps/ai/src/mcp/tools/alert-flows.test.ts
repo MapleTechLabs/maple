@@ -274,7 +274,7 @@ describe("alert flow MCP tools, driven like an agent", () => {
 			})
 			assert.include(backtest.text, "Incidents the flow opens")
 			assert.include(backtest.text, "route.otherwise")
-			assert.include(backtest.text, "Branches reading diagnosis fields took their otherwise path")
+			assert.include(backtest.text, "Branch paths reading diagnosis fields never matched")
 
 			// 4. A save with a mistake is refused with every issue listed.
 			const refused = yield* Effect.flip(

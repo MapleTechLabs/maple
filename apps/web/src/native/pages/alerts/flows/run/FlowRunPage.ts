@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/flows/runs/:runId`: one run's steps, in order, and the context its branches read. */
 import type { V2AlertFlow, V2AlertFlowRun } from "@maple/domain/http/v2"
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { portNodeToneClass } from "@maple/views/kit/flow/PortNodeCard"
 import { Alert, AlertAction, AlertDescription } from "@maple/views/kit/Alert"

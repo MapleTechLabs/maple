@@ -7,8 +7,8 @@ import {
 	AlertFlowFieldRef,
 	type AlertFlowNode,
 } from "@maple/domain/alert-flows"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { FieldErrorText, FieldGroupLabel } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"

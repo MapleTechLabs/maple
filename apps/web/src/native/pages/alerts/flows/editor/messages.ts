@@ -11,7 +11,7 @@ import {
 } from "@maple/domain/alert-flows"
 import { AlertFlowId } from "@maple/domain/http"
 import { V2AlertFlow, V2AlertFlowBacktest, V2AlertFlowValidation } from "@maple/domain/http/v2"
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import { layoutTopDown } from "@maple/views/service-map/xyflow/layout"

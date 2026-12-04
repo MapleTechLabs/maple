@@ -17,7 +17,7 @@ import {
 	StatusPageId,
 } from "@maple/domain/http"
 import type { V2EscalationChain } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { Button } from "@maple/views/kit/Button"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"

@@ -3,9 +3,9 @@
 // In the alertFlows rollout the rule page names the live flow that routes the rule in place of its
 // destinations, and says so when the flows could not be read.
 import type { V2AlertFlow } from "@maple/domain/http/v2"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"

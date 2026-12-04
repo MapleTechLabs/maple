@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The rule editor in the alertFlows rollout: the Notify card's way into a flow, and a rule a live
 // flow routes, whose notifications are the flow's.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { newFlowHref } from "../../../model/alerts/flows/data"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/flows/new` and `/alerts/flows/:flowId`: the alert flow canvas editor. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { appRequestsLayer } from "../../../../app-requests"
 import { onIslandEvents, reportBlocking, reportBreadcrumbs, reportRails } from "../../../../chrome"
 import { CONTEXT_RAIL, NO_RAILS } from "../../../../outbox"

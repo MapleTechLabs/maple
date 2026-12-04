@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/flows`: every alert flow in one table, or the templates to start one from. */
 import type { V2AlertFlow } from "@maple/domain/http/v2"
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { CardLink } from "@maple/views/kit/CardButton"

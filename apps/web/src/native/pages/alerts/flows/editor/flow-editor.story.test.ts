@@ -3,7 +3,7 @@
 // The alert flow editor's steps and requests (Story), as the Foldkit editor's update tests held them.
 import { parseEdge } from "@maple/alerting-core/flows"
 import type { AlertFlowNode } from "@maple/domain/alert-flows"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Message as CanvasMessage } from "@maple/views/service-map/xyflow/canvas"
 import { Array as Arr, Effect, Option, Order } from "effect"

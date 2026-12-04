@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The alert flow canvas editor as a viewer drives it (HtmlScene), as the Foldkit editor's scene tests held it.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Dialog, DialogEvents } from "@maple/views/kit/Dialog"
 import { AttachConnectableFlowCanvas } from "@maple/views/kit/flow/FlowCanvas"
 import { toLoadFailure } from "@maple/views/data/load-failure"

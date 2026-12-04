@@ -8,7 +8,7 @@ import {
 	type V2EscalationChain,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
 import { Effect, Layer, Schema, Stream } from "effect"

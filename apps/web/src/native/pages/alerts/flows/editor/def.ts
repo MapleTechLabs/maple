@@ -4,7 +4,7 @@
 import type { AlertFlowId } from "@maple/domain/http"
 import type { V2AlertFlowRun } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AlertFlowNewSearch } from "../../../../../route/search"

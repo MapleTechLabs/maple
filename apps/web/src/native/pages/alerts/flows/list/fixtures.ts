@@ -3,7 +3,7 @@
 /** The flows list on fixture data, for its tests and lab entries: no API. */
 import type { V2AlertFlow } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../../context"

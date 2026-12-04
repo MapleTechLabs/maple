@@ -3,7 +3,7 @@
 /** The inspector: the step picker while it is open, the selected step's form, or the flow's steps and problems. */
 import type { AlertFlowNode } from "@maple/domain/alert-flows"
 import type { V2AlertFlowRun } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
