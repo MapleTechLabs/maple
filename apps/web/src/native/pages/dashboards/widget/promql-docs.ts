@@ -98,10 +98,6 @@ const FUNCTION_DOCS = {
 		"histogram_sum(instant-vector) → instant-vector",
 		"Sum of the observations in each native histogram.",
 	],
-	holt_winters: [
-		"holt_winters(range-vector, scalar, scalar) → instant-vector",
-		"Smoothed value by double exponential smoothing (older name).",
-	],
 	double_exponential_smoothing: [
 		"double_exponential_smoothing(range-vector, scalar, scalar) → instant-vector",
 		"Smoothed value by double exponential smoothing.",

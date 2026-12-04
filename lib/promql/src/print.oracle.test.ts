@@ -54,7 +54,7 @@
  * Limits: a string holding a lone surrogate is left out (no UTF-8 query carries one); function names
  * as metric names are generated in lower case only; `parseDurationMs`' plain-number form is checked
  * on integers, three-digit fractions below 2^20 seconds, hex, octal and exponents, where the exact
- * decimal and Go's float reading agree; `holt_winters`, which `parse` cannot read, is left out.
+ * decimal and Go's float reading agree.
  */
 import fc from "fast-check"
 import { Result } from "effect"
@@ -287,8 +287,7 @@ const LABEL_ARGS = new Map<string, (index: number) => boolean>([
 	["sort_by_label", (i) => i >= 1],
 	["sort_by_label_desc", (i) => i >= 1],
 ])
-// `holt_winters` is in FUNCTIONS, but the grammar `parse` uses has no such function.
-const CALLS = Object.entries(FUNCTIONS).filter(([name]) => name !== "holt_winters")
+const CALLS = Object.entries(FUNCTIONS)
 const arity = (s: FunctionSignature) => ({
 	min: s.optional === -1 ? s.args.length - 1 : s.args.length - s.optional,
 	max: s.optional === -1 ? s.args.length + 1 : s.args.length,
@@ -864,7 +863,7 @@ oracleProperty({
 			"For every expression tree parse can produce, parse(print(e)) succeeds with e exactly (matcher order, -0, NaN and every parenthesis included), and printing that reparse gives print(e) again.",
 		authority:
 			'print.ts print JSDoc: "Print an expression as PromQL. Parsing the output yields the same AST."; parser.test.ts "round-trips through print"; parser.ts at(): "timestamp.FromFloatSeconds: whole milliseconds, halves away from zero".',
-		limits: "Trees of depth three; strings without lone surrogates; @ times are those some float of seconds rounds to; holt_winters left out.",
+		limits: "Trees of depth three; strings without lone surrogates; @ times are those some float of seconds rounds to.",
 	},
 	owns: ["src/print.ts"],
 	histories,
