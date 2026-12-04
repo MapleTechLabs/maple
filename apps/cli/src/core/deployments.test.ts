@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Option, Result } from "effect"
+import { Option, Result, String as Str } from "effect"
 import { type BuildRecordInput, buildRecord, parseAlchemyState, parseServiceMap } from "./deployments"
 
 const STATE = {
@@ -85,6 +85,16 @@ describe("buildRecord", () => {
 		})
 		expect(body.idempotency_key).toEndWith(":shop/prd:failed")
 		expect(JSON.stringify(body)).not.toContain("sk_live_never_sent")
+	})
+
+	test("keeps the idempotency key within the server's 256 characters for long names", () => {
+		const long = Str.repeat(250)("s")
+		const env = { GITHUB_REPOSITORY: "acme/shop", GITHUB_RUN_ID: "42" }
+		const a = Result.getOrThrow(buildRecord(input({ stack: long, stage: "prd", env }))).body
+		const b = Result.getOrThrow(buildRecord(input({ stack: long, stage: "stg", env }))).body
+		expect(a.idempotency_key?.length).toBeLessThanOrEqual(256)
+		expect(a.idempotency_key).toEndWith(":succeeded")
+		expect(a.idempotency_key).not.toBe(b.idempotency_key)
 	})
 
 	test("lets flags win over CI and merges --service with declared services", () => {

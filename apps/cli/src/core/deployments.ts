@@ -3,6 +3,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import {
 	type DeploymentOutcome,
 	type DeploymentSnapshot,
+	idempotencyKeyOf,
 	snapshotFromAlchemyState,
 } from "@maple/domain/deployments"
 import { sendTraced } from "../commands/api"
@@ -137,7 +138,7 @@ export const buildRecord = (input: BuildRecordInput): Result.Result<BuiltRecord,
 	if (ci.actor !== undefined) body.actor = ci.actor
 	// A failed attempt and its successful retry are different records.
 	if (Option.isSome(key))
-		body.idempotency_key = `${key.value}:${input.stack}/${input.stage}:${input.outcome}`
+		body.idempotency_key = idempotencyKeyOf(key.value, input.stack, input.stage, input.outcome)
 	if (Option.isSome(snapshot)) body.snapshot = snapshot.value
 	return Result.succeed({ warnings, body })
 }
