@@ -161,6 +161,8 @@ truthiness.
   ban constant-vs-literal pins, existence-only/does-not-throw tests, Tailwind class pins and tests that
   read source files. Import and architecture boundaries are `no-restricted-imports` overrides in
   `.oxlintrc.json`, not tests.
+- **Oracle tests** (`@tanstack/oracles`, `*.oracle.test.ts`): on-call resolution in `packages/alerting-core`
+  has one. Read `packages/alerting-core/AGENTS.md` before touching `oncall.ts` or an oracle file.
 
 ## MCP tools
 

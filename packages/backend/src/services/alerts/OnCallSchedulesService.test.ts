@@ -125,6 +125,43 @@ describe("OnCallSchedulesService", () => {
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 
+	it.effect("ends a long override where a newer one cuts it, even weeks past the instant", () => {
+		const testDb = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(at("2026-11-10T00:00:00Z"))
+			const schedules = yield* OnCallSchedulesService
+			const schedule = yield* schedules.create(ORG, ana, ADMIN, weekly)
+			// Ben covers 40 days; Chen, added later, takes two days 24 days in.
+			yield* schedules.createOverride(
+				ORG,
+				ana,
+				ADMIN,
+				schedule.id,
+				new OnCallOverrideCreateRequest({
+					userId: ben,
+					startsAt: at("2026-11-11T00:00:00Z"),
+					endsAt: at("2026-12-21T00:00:00Z"),
+				}),
+			)
+			yield* TestClock.adjust("1 second")
+			yield* schedules.createOverride(
+				ORG,
+				ana,
+				ADMIN,
+				schedule.id,
+				new OnCallOverrideCreateRequest({
+					userId: chen,
+					startsAt: at("2026-12-05T00:00:00Z"),
+					endsAt: at("2026-12-07T00:00:00Z"),
+				}),
+			)
+			const now = yield* schedules.onCallAt(ORG, schedule.id, at("2026-11-15T12:00:00Z"))
+			assert.strictEqual(now.shift?.userId, ben)
+			assert.strictEqual(now.shift?.startsAt, "2026-11-11T00:00:00.000Z")
+			assert.strictEqual(now.shift?.endsAt, "2026-12-05T00:00:00.000Z")
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
 	it.effect("reports the next two weeks' coverage gaps, earliest first", () => {
 		const testDb = createTestDb(createdDbs)
 		// Tuesday 2026-11-10 00:00 UTC.

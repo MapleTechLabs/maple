@@ -484,6 +484,10 @@ export class OnCallSchedulesService extends Context.Service<
 
 		const nowWindow = (nowMs: number) =>
 			[nowMs - ONCALL_LOOKAROUND_MS, nowMs + ONCALL_LOOKAROUND_MS] as const
+		// One schedule's reads of who is on call: a long override that holds the instant can be cut by a
+		// newer one anywhere in its span, so `onCallAt` needs every override within its longest span.
+		const overrideReach = (atMs: number) =>
+			[atMs - MAX_ONCALL_OVERRIDE_MS, atMs + MAX_ONCALL_OVERRIDE_MS] as const
 
 		const list = Effect.fn("OnCallSchedulesService.list")(function* (orgId: OrgId) {
 			const nowMs = yield* runtime.now
@@ -654,7 +658,7 @@ export class OnCallSchedulesService extends Context.Service<
 			nowMs: number,
 			members: MemberIds,
 		) => {
-			const [from, to] = nowWindow(nowMs)
+			const [from, to] = overrideReach(nowMs)
 			return Effect.all([
 				findRow(db, orgId, scheduleId),
 				overlappingOverrides(db, orgId, from, to, scheduleId),
@@ -981,7 +985,7 @@ export class OnCallSchedulesService extends Context.Service<
 			atMs: number,
 		) {
 			yield* annotate(scheduleId)
-			const [from, to] = nowWindow(atMs)
+			const [from, to] = overrideReach(atMs)
 			const [row, overrides] = yield* dbExecute((db) =>
 				Effect.all([
 					findRow(db, orgId, scheduleId),
