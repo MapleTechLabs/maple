@@ -39,12 +39,66 @@ export interface EffectUiTracingOptions {
 	/** Command args to span attributes (see `CommandArgsPolicy`). */
 	readonly scrubArgs: (args: Readonly<Record<string, unknown>> | undefined) => Record<string, unknown>
 	readonly captureException: (cause: unknown, options: CaptureExceptionOptions) => void
+	/**
+	 * A message no open Command sent, as an event for the navigation open now; false when none is.
+	 */
+	readonly onMessage?:
+		| ((name: string, time: bigint, attributes: Record<string, unknown>) => boolean)
+		| undefined
 }
 
 interface IssuedCommand {
 	readonly message: string
 	readonly args: Readonly<Record<string, unknown>> | undefined
+	readonly source: SourceInfo
 }
+
+/** Where a message came from: the runtime's source tag and its name (`click`, a Command, a query). */
+interface SourceInfo {
+	readonly kind: string
+	readonly name: string | undefined
+}
+
+const sourceInfo = (source: MessageLog.Source): SourceInfo => {
+	switch (source._tag) {
+		case "DomEvent":
+		case "Command":
+		case "Subscription":
+		case "Query":
+		case "Shared":
+		case "Mount":
+			return { kind: source._tag, name: source.name }
+		default:
+			return { kind: source._tag, name: undefined }
+	}
+}
+
+/** How a Command ended, from the runtime's end entry. */
+type Outcome =
+	| {
+			readonly _tag: "Completed"
+			readonly wait: string | undefined
+			readonly outstanding: ReadonlyArray<string>
+	  }
+	| { readonly _tag: "Interrupted"; readonly reason: string }
+	| { readonly _tag: "Failed" }
+
+/** At most this many message events on one span. */
+const MAX_EVENTS = 50
+/** A Command span waits at most this long for the runtime to log how it ended. */
+const HOLD_MS = 15_000
+
+export const messageEventAttributes = (
+	tag: string,
+	source: SourceInfo,
+	component: string,
+): Record<string, unknown> => ({
+	"maple.effect_ui.event": "message",
+	"maple.effect_ui.message": tag,
+	"maple.effect_ui.source": source.kind,
+	...(source.name === undefined ? undefined : { "maple.effect_ui.source_name": source.name }),
+	"maple.effect_ui.component": component,
+})
 
 /**
  * An instance path without its keys: `/Page[org_1]/Row[42]` is `/Page/Row`.
@@ -84,12 +138,18 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 
 	const issuedKey = (session: string, seq: number, index: number) => `${session}:${seq}:${index}`
 
-	const issue = (session: string, seq: number, message: string, commands: ReadonlyArray<unknown>): void => {
+	const issue = (
+		session: string,
+		seq: number,
+		message: string,
+		source: SourceInfo,
+		commands: ReadonlyArray<unknown>,
+	): void => {
 		Arr.forEach(commands, (command, index) => {
 			const name = commandName(command)
 			if (name === undefined) return
 			commandNames.add(name)
-			issued.set(issuedKey(session, seq, index), { message, args: commandArgs(command) })
+			issued.set(issuedKey(session, seq, index), { message, args: commandArgs(command), source })
 		})
 		// A run that never logs its end (a disposed app) must not keep its entry forever.
 		const overflow = issued.size - MAX_ISSUED
@@ -102,6 +162,28 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 		const command = issued.get(key)
 		issued.delete(key)
 		return command
+	}
+
+	/** Command spans by the `issued` entry that made them, until their end entry. */
+	const startedSpans = new Map<string, EffectUiSpan>()
+
+	const settleIssued = (session: string, entry: MessageLog.Issued, outcome: Outcome): void => {
+		const key = issuedKey(session, entry.seq, entry.index)
+		const span = startedSpans.get(key)
+		startedSpans.delete(key)
+		span?.settle(outcome)
+	}
+
+	/** A message sent by an open Command goes on its span; any other on the open navigation. */
+	const messageEvent = (entry: MessageLog.Update, tag: string, source: SourceInfo): void => {
+		const attributes = messageEventAttributes(tag, source, componentName(entry))
+		const time = nowNanos()
+		const from =
+			entry.source._tag === "Command" && entry.source.spanId !== undefined
+				? runs.get(entry.source.spanId)
+				: undefined
+		if (from !== undefined) return from.message(time, attributes)
+		options.onMessage?.(tag, time, attributes)
 	}
 
 	const takeFetch = (name: string): MessageLog.FetchStarted | undefined => {
@@ -155,11 +237,58 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			this.hasChildren = true
 		}
 
-		/** What the runtime's `CommandStarted` entry adds: the issuing message and the args. */
+		/** What the runtime's `CommandStarted` entry adds: the issuing message, where it came from, the args. */
 		describe(command: IssuedCommand): void {
 			this.real.attribute("maple.effect_ui.message", command.message)
+			this.real.attribute("maple.effect_ui.source", command.source.kind)
+			if (command.source.name !== undefined)
+				this.real.attribute("maple.effect_ui.source_name", command.source.name)
 			const args = options.scrubArgs(command.args)
 			Arr.forEach(Rec.keys(args), (key) => this.real.attribute(`${ARG_PREFIX}${key}`, args[key]))
+		}
+
+		private events = 0
+		/** A message this Command sent, as an event; the last one is its result. */
+		message(time: bigint, attributes: Record<string, unknown>): void {
+			if (this.isExported || this.events >= MAX_EVENTS) return
+			this.events += 1
+			this.result = attributes["maple.effect_ui.message"]
+			this.real.event(String(this.result), time, attributes)
+		}
+		private result: unknown = undefined
+
+		/** Set when the span ended before the runtime logged how: the end, held until then. */
+		private held: { readonly endTime: bigint; readonly exit: Exit.Exit<unknown, unknown> } | undefined
+		private outcome: Outcome | undefined
+		private holdTimer: ReturnType<typeof setTimeout> | undefined
+		private isExported = false
+
+		/** The runtime's end entry for this Command: written, then the held span exports. */
+		settle(outcome: Outcome): void {
+			if (this.outcome !== undefined) return
+			this.outcome = outcome
+			if (this.held !== undefined) this.export(this.held.endTime, this.held.exit)
+		}
+
+		private export(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
+			if (this.isExported) return
+			this.isExported = true
+			clearTimeout(this.holdTimer)
+			runs.delete(this.real.spanId)
+			const outcome = this.outcome
+			if (outcome !== undefined) {
+				this.real.attribute("maple.effect_ui.command.outcome", outcome._tag)
+				if (outcome._tag === "Interrupted")
+					this.real.attribute("maple.effect_ui.command.interrupt_reason", outcome.reason)
+				if (outcome._tag === "Completed" && outcome.wait !== undefined) {
+					this.real.attribute("maple.effect_ui.command.wait", outcome.wait)
+					if (outcome.outstanding.length > 0)
+						this.real.attribute("maple.effect_ui.command.outstanding", outcome.outstanding)
+				}
+			}
+			if (typeof this.result === "string")
+				this.real.attribute("maple.effect_ui.command.result", this.result)
+			this.real.end(endTime, exit)
 		}
 
 		attribute(key: string, value: unknown): void {
@@ -181,16 +310,19 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			this.real.addLinks(links)
 		}
 		end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
-			runs.delete(this.real.spanId)
+			if (this.role === "query") return this.real.end(endTime, exit)
 			// UI work that called nothing traced: never ended, so never exported.
-			const isUiOnly =
-				this.role === "command" &&
-				!this.hasChildren &&
-				isQuiet(exit) &&
-				!options.keepCommands.has(this.real.name)
-			// A navigation's child still stops holding it open.
-			if (isUiOnly) return discardSpan(this.real)
-			this.real.end(endTime, exit)
+			const isUiOnly = !this.hasChildren && isQuiet(exit) && !options.keepCommands.has(this.real.name)
+			if (isUiOnly) {
+				runs.delete(this.real.spanId)
+				// A navigation's child still stops holding it open.
+				return discardSpan(this.real)
+			}
+			// The runtime logs how the Command ended (its result, a wait on refetches) after its span
+			// ended: hold the export, at its own end time, until then.
+			if (this.outcome !== undefined) return this.export(endTime, exit)
+			this.held = { endTime, exit }
+			this.holdTimer = setTimeout(() => this.export(endTime, exit), HOLD_MS)
 		}
 	}
 
@@ -221,7 +353,10 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 	}
 
 	const reportFailure = (entry: MessageLog.Failed): void => {
-		if (entry.issued !== undefined) takeIssued({ session: entry.session, issued: entry.issued })
+		if (entry.issued !== undefined) {
+			takeIssued({ session: entry.session, issued: entry.issued })
+			settleIssued(entry.session, entry.issued, { _tag: "Failed" })
+		}
 		// An instance stopped on purpose (unmount, switch) did not fail.
 		if (Cause.hasInterruptsOnly(entry.cause)) return
 		const message = entry.update === undefined ? undefined : messageTag(entry.update.message)
@@ -242,20 +377,48 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 	const record = (entry: MessageLog.Entry): void => {
 		switch (entry._tag) {
 			case "Mounted":
-				return issue(entry.session, entry.seq, "init", entry.commands)
+				return issue(
+					entry.session,
+					entry.seq,
+					"init",
+					{ kind: "Mount", name: undefined },
+					entry.commands,
+				)
 			case "Update": {
 				const tag = messageTag(entry.message)
+				const source = sourceInfo(entry.source)
 				recent.push(tag)
-				return issue(entry.session, entry.seq, tag, entry.commands)
+				messageEvent(entry, tag, source)
+				return issue(entry.session, entry.seq, tag, source, entry.commands)
 			}
 			case "CommandStarted": {
 				const command = takeIssued(entry)
 				const span = runs.get(entry.spanId)
+				if (span !== undefined) {
+					startedSpans.set(issuedKey(entry.session, entry.issued.seq, entry.issued.index), span)
+					// A run whose end is never logged (a disposed app) must not keep its entry forever.
+					const overflow = startedSpans.size - MAX_ISSUED
+					if (overflow > 0)
+						Arr.forEach(Arr.take(Array.from(startedSpans.keys()), overflow), (key) =>
+							startedSpans.delete(key),
+						)
+				}
 				if (command !== undefined && span !== undefined) span.describe(command)
 				return
 			}
 			case "CommandEnded":
+				takeIssued(entry)
+				return settleIssued(entry.session, entry.issued, {
+					_tag: "Completed",
+					wait: entry.waitEnded,
+					outstanding: Arr.dedupe(Arr.map(entry.outstanding ?? [], (awaited) => awaited.query)),
+				})
 			case "CommandInterrupted":
+				takeIssued(entry)
+				return settleIssued(entry.session, entry.issued, {
+					_tag: "Interrupted",
+					reason: entry.reason,
+				})
 			case "CommandDropped":
 				takeIssued(entry)
 				return

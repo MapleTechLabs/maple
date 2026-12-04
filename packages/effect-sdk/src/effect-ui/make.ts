@@ -99,6 +99,7 @@ export const observe = (options: MapleEffectUiObserveOptions): Layer.Layer<never
 		keepCommands: new Set(options.keepCommands ?? []),
 		scrubArgs: makeArgsScrubber(options.commandArgs),
 		captureException: options.captureException,
+		onMessage: options.navigations?.event,
 	})
 	const thresholds = options.slowPhases === false ? undefined : { ...DEFAULT_SLOW, ...options.slowPhases }
 	const slow =

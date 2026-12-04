@@ -15,6 +15,7 @@ interface ExportedSpan {
 	readonly parentSpanId?: string
 	readonly startTimeUnixNano: string
 	readonly endTimeUnixNano: string
+	readonly events?: ReadonlyArray<{ readonly name: string }>
 }
 
 interface OtlpBody {
@@ -118,6 +119,33 @@ describe("MapleEffectUi.make navigations", () => {
 			expect(durationNanos(navigate)).toBeGreaterThan(0n)
 			expect(endsAfterChildren(exported, pageload)).toBe(true)
 			expect(endsAfterChildren(exported, navigate)).toBe(true)
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+	)
+
+	it.live("records a message no Command sent as an event on the navigation open then", () =>
+		Effect.gen(function* () {
+			const { maple, spans } = setup()
+			const root = yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			yield* quiet
+
+			maple.navigated("/services")
+			root.send(PageMessage.ClickedLoad())
+			yield* TestHost.settle
+			yield* quiet
+			yield* Effect.promise(() => maple.flush())
+
+			const exported = spans()
+			const names = (span: ExportedSpan) => Arr.map(span.events ?? [], (event) => event.name)
+			expect(names(byName(exported, "navigate Services"))).toEqual(["ClickedLoad"])
+			// LoadBoard sent LoadedBoard, so it sits on the Command's span, not the navigation's.
+			expect(
+				Arr.flatMap(
+					Arr.filter(exported, (span) => span.name === "LoadBoard"),
+					names,
+				),
+			).toContain("LoadedBoard")
 			yield* Effect.promise(() => maple.dispose())
 		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
 	)

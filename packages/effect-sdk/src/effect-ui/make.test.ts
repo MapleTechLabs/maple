@@ -12,6 +12,8 @@ const BoardMessage = UiSchema.TaggedEnum({
 	ClickedLoad: { boardId: Schema.String, search: Schema.String },
 	ClickedFocus: {},
 	ClickedBreak: {},
+	ClickedSearch: {},
+	Searched: {},
 	LoadedBoard: {},
 	FocusedRow: {},
 	Broke: {},
@@ -19,6 +21,10 @@ const BoardMessage = UiSchema.TaggedEnum({
 
 const LoadBoard = Command.make("LoadBoard", { args: { boardId: Schema.String, search: Schema.String } }, () =>
 	Effect.as(Effect.withSpan(Effect.void, "RpcClient.board.get"), BoardMessage.LoadedBoard()),
+)
+// Never finishes on its own: a newer run replaces it (`switch`).
+const Search = Command.make("Search", { args: {}, mode: "switch" }, () =>
+	Effect.as(Effect.withSpan(Effect.never, "RpcClient.board.search"), BoardMessage.Searched()),
 )
 const FocusRow = Command.make("FocusRow", { args: {} }, () => Effect.succeed(BoardMessage.FocusedRow()))
 const Break = Command.make("Break", { args: {} }, () =>
@@ -43,6 +49,8 @@ const Board = Html.component({
 		ClickedLoad: ($, { boardId, search }) => $.run(LoadBoard.make({ boardId, search })),
 		ClickedFocus: ($) => $.run(FocusRow.make({})),
 		ClickedBreak: ($) => $.run(Break.make({})),
+		ClickedSearch: ($) => $.run(Search.make({})),
+		Searched: ($) => $.model,
 		LoadedBoard: ($) => $.evolve({ loads: $.model.loads + 1 }),
 		FocusedRow: ($) => $.model,
 		Broke: ($) => $.model,
@@ -105,6 +113,55 @@ describe("Effect UI telemetry", () => {
 				expect(attribute(command, "maple.effect_ui.command.mode")).toBeDefined()
 				// The runtime's raw attributes never leave: a message can hold what a user typed.
 				expect(Arr.intersection(keys(command), ["message", "path", "mode"])).toEqual([])
+			}),
+		)
+
+		it.effect("records how a Command ended, with the message it sent back as an event", () =>
+			Effect.gen(function* () {
+				const { buffer, mount } = setup()
+				const root = yield* mount
+				yield* TestHost.settle
+				buffer.drain()
+				root.send(BoardMessage.ClickedLoad({ boardId: "b_1", search: "" }))
+				yield* TestHost.settle
+				const command = byName(buffer.drain(), "LoadBoard")
+				expect(attribute(command, "maple.effect_ui.command.outcome")).toEqual({
+					stringValue: "Completed",
+				})
+				expect(attribute(command, "maple.effect_ui.command.result")).toEqual({
+					stringValue: "LoadedBoard",
+				})
+				expect(attribute(command, "maple.effect_ui.source")).toBeDefined()
+				const result = Arr.findFirst(command?.events ?? [], (event) => event.name === "LoadedBoard")
+				expect(Option.map(result, (event) => event.attributes)).toEqual(
+					Option.some(
+						expect.arrayContaining([
+							{ key: "maple.effect_ui.source", value: { stringValue: "Command" } },
+							{ key: "maple.effect_ui.source_name", value: { stringValue: "LoadBoard" } },
+							{ key: "maple.effect_ui.component", value: { stringValue: "Board" } },
+						]),
+					),
+				)
+			}),
+		)
+
+		it.effect("a Command a newer run replaced exports as interrupted by the switch", () =>
+			Effect.gen(function* () {
+				const { buffer, mount } = setup()
+				const root = yield* mount
+				yield* TestHost.settle
+				buffer.drain()
+				root.send(BoardMessage.ClickedSearch())
+				yield* TestHost.settle
+				root.send(BoardMessage.ClickedSearch())
+				yield* TestHost.settle
+				const searches = Arr.filter(buffer.drain(), (span) => span.name === "Search")
+				expect(
+					Arr.map(searches, (span) => attribute(span, "maple.effect_ui.command.interrupt_reason")),
+				).toEqual([{ stringValue: "switch" }])
+				expect(attribute(searches[0], "maple.effect_ui.command.outcome")).toEqual({
+					stringValue: "Interrupted",
+				})
 			}),
 		)
 
