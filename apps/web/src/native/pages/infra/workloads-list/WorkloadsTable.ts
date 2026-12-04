@@ -23,7 +23,8 @@ import {
 	ROW_LINK_CLASS,
 	SkeletonRows,
 } from "../../../kit/DataTable"
-import { HostStatusBadge, MetaLine, MeterRows } from "../../../kit/InfraRowParts"
+import { CaptionedMeter, HostStatusBadge, MetaLine } from "../../../kit/InfraRowParts"
+import { formatBytesUsedOfTotal, formatCoresUsedOfLimit, formatShareOfLimit } from "../kit/format"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import type { WorkloadKind, WorkloadRow } from "../../../queries/kubernetes"
 
@@ -177,15 +178,28 @@ const WorkloadLink = <M>(h: Html.H<M>, wl: WorkloadRow, inputs: WorkloadsTableIn
 						? Typography(h, { size: "2xs", tone: "muted" }).children(wl.lastTerminatedReason)
 						: null,
 				),
+			// The figure reads under the meter, so the peak columns keep their width.
 			h.div
 				.class("hidden w-36 md:block")
 				.children(
-					MeterRows(h, [{ label: "CPU", fraction: wl.peakCpuLimitPct }], { hideLabels: true }),
+					CaptionedMeter(
+						h,
+						wl.peakCpuLimitPct,
+						formatShareOfLimit(wl.peakCpuLimitPct, wl.cpuLimitCores, formatCoresUsedOfLimit),
+					),
 				),
 			h.div
 				.class("hidden w-36 lg:block")
 				.children(
-					MeterRows(h, [{ label: "MEM", fraction: wl.peakMemoryLimitPct }], { hideLabels: true }),
+					CaptionedMeter(
+						h,
+						wl.peakMemoryLimitPct,
+						formatShareOfLimit(
+							wl.peakMemoryLimitPct,
+							wl.memoryLimitBytes,
+							formatBytesUsedOfTotal,
+						),
+					),
 				),
 			h.div.class("w-24 text-right").children(
 				ListRelativeTime(h, {

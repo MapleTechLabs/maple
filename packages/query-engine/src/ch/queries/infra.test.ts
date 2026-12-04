@@ -8,6 +8,7 @@ import {
 	hostGaugeTimeseriesQuery,
 	hostFilesystemTimeseriesQuery,
 	hostFilesystemsQuery,
+	hostFilesystemTotalsQuery,
 	hostNetworkTimeseriesQuery,
 	listPodsQuery,
 	listPodsSummaryQuery,
@@ -44,45 +45,119 @@ describe("listHostsQuery", () => {
 
 	it("derives cpuPct from the idle share", () => {
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
-		expect(sql).toContain("Attributes['state'] = 'idle'")
-		expect(sql).not.toContain("Attributes['state'] != 'idle'")
-		expect(sql).toMatch(/greatest\(1 - ifNotFinite\(avgIf\(/)
+		expect(sql).toContain("arrayElement(host_partials.Point, 'state') = 'idle'")
+		expect(sql).not.toContain("'state') != 'idle'")
+		expect(sql).toMatch(/greatest\(1 - ifNotFinite\(sumIf\(host_partials\.Total, /)
 	})
 
 	// The receiver sends usage bytes by default; utilization is opt-in.
 	it("reads disk from usage bytes split by either state key, and from utilization", () => {
 		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
-		expect(sql).toContain("MetricName = 'system.filesystem.usage'")
+		expect(sql).toContain("metrics_sum.MetricName IN ('system.filesystem.usage')")
 		expect(sql).toContain(
 			"coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) IN ('used', 'free')",
 		)
-		expect(sql).toContain("MetricName = 'system.filesystem.utilization'")
+		expect(sql).toContain(
+			"coalesce(nullIf(infra_metrics_hourly.Point['system.filesystem.state'], ''), infra_metrics_hourly.Point['state']) IN ('used', 'free')",
+		)
+		expect(sql).toContain("metrics_gauge.MetricName IN ('system.filesystem.utilization')")
 		expect(sql).toContain(
 			"coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.state'], ''), metrics_gauge.Attributes['state']) IN ('used', '')",
 		)
-		expect(Arr.fromIterable(Str.matchAll(/NOT IN \('squashfs'/g)(sql))).toHaveLength(2)
+		// A raw and a rollup branch for each of the two metrics.
+		expect(Arr.fromIterable(Str.matchAll(/NOT IN \('squashfs'/g)(sql))).toHaveLength(4)
 	})
 
 	it("scopes every branch to the org and the host search", () => {
 		const { sql } = compileUnsafe(listHostsQuery({ search: "web" }), baseParams)
-		// The hosts page, plus each disk branch and the page subquery it reads its hosts from.
-		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(5)
-		expect(
-			Arr.fromIterable(Str.matchAll(/positionCaseInsensitive\([^)]*'host\.name'\], 'web'\) > 0/g)(sql)),
-		).toHaveLength(3)
+		const branches = Arr.fromIterable(
+			Str.matchAll(/\bFROM (metrics_sum|metrics_gauge|infra_metrics_hourly)\b/g)(sql),
+		)
+		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(branches.length)
+		// The hosts page reads the search in its raw and rollup branches, and again wherever disk reads it.
+		expect(sql).toContain(
+			"positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'web') > 0",
+		)
+		expect(sql).toContain(
+			"positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'web') > 0",
+		)
+	})
+
+	// The receiver emits cores and memory bytes as sums, a Prometheus-shaped shipper as gauges, and
+	// neither sends a memory total: it is average used bytes ÷ average used share, one row per host.
+	it("reads cores and used memory bytes from both metric tables, aggregated per host", () => {
+		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
+		for (const table of ["metrics_sum", "metrics_gauge"]) {
+			expect(sql).toContain(
+				`${table}.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')`,
+			)
+		}
+		expect(sql).toContain("infra_metrics_hourly.MetricType IN ('sum', 'gauge')")
+		expect(sql).toContain(
+			"sumIf(absolute_partials.Total, (absolute_partials.MetricName = 'system.memory.utilization' AND arrayElement(absolute_partials.Point, 'state') = 'used'))",
+		)
+		expect(sql).toContain("ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes")
 	})
 
 	it("reads disk only for the page's hosts, one latest value per mount", () => {
 		const { sql } = compileUnsafe(listHostsQuery({ limit: 10, offset: 20 }), baseParams)
+		expect(Arr.fromIterable(Str.matchAll(/\['host\.name'\] IN \(SELECT/g)(sql))).toHaveLength(4)
+		expect(Arr.fromIterable(Str.matchAll(/LIMIT 10\s+OFFSET 20/g)(sql))).toHaveLength(5)
+		expect(sql).toContain("argMax(usage_partials.Latest, usage_partials.LastSeen) AS bytes")
+		expect(sql).toContain(
+			"argMax(utilization_partials.Latest, utilization_partials.LastSeen) AS usedFraction",
+		)
+	})
+
+	// Bytes stand beside a percent only from the reading it came from: a newer utilization reading
+	// (no bytes), a used/free pair from two scrapes, or one state alone leaves the percent alone; on a
+	// timestamp tie the reading with bytes gives the percent.
+	it("gives disk bytes only from the reading the percent comes from", () => {
+		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
+		expect(sql).toContain(
+			"argMaxIf(mount_readings.sampleTime, mount_readings.sampleTime, mount_readings.totalBytes > 0) AS bytesTime",
+		)
+		for (const column of ["usedBytes", "totalBytes"]) {
+			expect(sql).toContain(
+				`if(current_mounts.bytesTime = current_mounts.sampleTime, current_mounts.${column}, 0)`,
+			)
+		}
+		expect(sql).toContain(
+			"if((min(latest_usage.sampleTime) = max(latest_usage.sampleTime) AND count() = 2), ifNull(ifNotFinite(sum(latest_usage.bytes), 0), 0), 0) AS totalBytes",
+		)
+		expect(sql).toContain(
+			"argMax(mount_readings.usedFraction, tuple(mount_readings.sampleTime, mount_readings.totalBytes)) AS usedFraction",
+		)
+	})
+})
+
+describe("hostFilesystemTotalsQuery", () => {
+	// The chart's per-mount size: one value per state per scrape (a scrape stored twice reads once),
+	// a scrape with both states, and only a size that held still.
+	it("gives a mount's used + free only while it held still", () => {
+		const { sql } = compileUnsafe(hostFilesystemTotalsQuery({ hostName: "h1" }), baseParams)
+		expect(sql).toContain("max(metrics_sum.Value) AS bytes")
+		expect(sql).toContain("GROUP BY hostName, mountpoint, device, state, sampleTime")
+		expect(sql).toContain("metrics_sum.ResourceAttributes['host.name'] = 'h1'")
+		expect(sql).toContain(
+			"if(ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0) = ifNotFinite(minIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), 0) AS totalBytes",
+		)
+	})
+})
+
+describe("hostDetailSummaryQuery", () => {
+	// One host's page reads one host: the host row, both disk branches and both absolute-figure branches.
+	it("scopes every branch, the absolute figures included, to the host", () => {
+		const { sql } = compileUnsafe(hostDetailSummaryQuery({ hostName: "h1" }), baseParams)
+		// The host row, both disk metrics and the absolute figures (both tables), raw and rollup each.
 		expect(
-			Arr.fromIterable(Str.matchAll(/ResourceAttributes\['host\.name'\] IN \(SELECT/g)(sql)),
-		).toHaveLength(2)
-		expect(Arr.fromIterable(Str.matchAll(/LIMIT 10\s+OFFSET 20/g)(sql))).toHaveLength(3)
-		expect(
-			Arr.fromIterable(
-				Str.matchAll(/argMax\(metrics_(sum|gauge)\.Value, metrics_(sum|gauge)\.TimeUnix\)/g)(sql),
-			),
-		).toHaveLength(2)
+			Arr.fromIterable(Str.matchAll(/(ResourceAttributes|Resource)\['host\.name'\] = 'h1'/g)(sql)),
+		).toHaveLength(9)
+		for (const table of ["metrics_sum", "metrics_gauge"]) {
+			expect(sql).toContain(
+				`${table}.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')`,
+			)
+		}
 	})
 })
 
@@ -143,19 +218,45 @@ describe("listPodsQuery", () => {
 	it("defaults to worst-first: peak saturation, then peak CPU for unlimited pods", () => {
 		const { sql } = compileUnsafe(listPodsQuery({}), baseParams)
 		expect(sql).toContain(
-			"greatest(ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.memory_limit_utilization'), 0)) AS saturation",
+			"greatest(ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu_limit_utilization'), 0), 0), ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.memory_limit_utilization'), 0), 0)) AS saturation",
 		)
 		expect(sql).toContain("ORDER BY saturation DESC, cpuUsagePeak DESC, podName ASC")
 		expect(sql).not.toContain("ORDER BY lastSeen")
 	})
 
+	// The kubelet sends the share, not the limit: under one limit usage ÷ share agrees at the highest
+	// sample, the lowest and the total, and every usage sample has its share. Same pass as the row.
+	it("derives each limit from usage ÷ share, only while the highest, lowest and total agree", () => {
+		const { sql } = compileUnsafe(listPodsQuery({}), baseParams)
+		expect(sql).not.toContain("JOIN")
+		for (const [usage, share] of [
+			["k8s.pod.memory.usage", "k8s.pod.memory_limit_utilization"],
+			["k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization"],
+		] as const) {
+			const u = `pod_partials.MetricName = '${usage}'`
+			const s = `pod_partials.MetricName = '${share}'`
+			expect(sql).toContain(
+				`ifNotFinite(sumIf(pod_partials.PositiveTotal, ${u}) / sumIf(pod_partials.PositiveTotal, ${s}), 0)`,
+			)
+			expect(sql).toContain(
+				`ifNotFinite(minIf(pod_partials.PositiveFloor, ${u}) / minIf(pod_partials.PositiveFloor, ${s}), 0)`,
+			)
+			expect(sql).toContain(
+				`sumIf(pod_partials.PositiveSamples, ${u}) = sumIf(pod_partials.PositiveSamples, ${s})`,
+			)
+		}
+		expect(sql).toContain(
+			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')",
+		)
+	})
+
 	it("selects peaks alongside averages so a row can show avg → peak", () => {
 		const { sql } = compileUnsafe(listPodsQuery({}), baseParams)
 		expect(sql).toContain(
-			"ifNull(ifNotFinite(avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage",
+			"ifNull(ifNotFinite(sumIf(pod_partials.Total, pod_partials.MetricName = 'k8s.pod.cpu.usage') / sumIf(pod_partials.Samples, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsage",
 		)
 		expect(sql).toContain(
-			"ifNotFinite(maxIf(metrics_gauge.Value, metrics_gauge.MetricName = 'k8s.pod.cpu.usage'), 0) AS cpuUsagePeak",
+			"ifNull(ifNotFinite(maxIf(pod_partials.Peak, pod_partials.MetricName = 'k8s.pod.cpu.usage'), 0), 0) AS cpuUsagePeak",
 		)
 	})
 
@@ -290,6 +391,14 @@ describe("listPodsSummaryQuery", () => {
 		)
 		expect(sql).not.toContain("uniq(")
 		expect(sql).not.toMatch(/__PARAM_\w+__/)
+	})
+
+	// A pod that sends only memory bytes is a row in the list, so the band counts it too.
+	it("reads the same metric set as the list", () => {
+		const { sql } = compileUnsafe(listPodsSummaryQuery({}), baseParams)
+		expect(sql).toContain(
+			"MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')",
+		)
 	})
 
 	// The band's buckets are the list's denominator, so they have to count the
@@ -661,10 +770,20 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 					memoryPct: 0.5,
 					diskPct: 0.5,
 					load15: 1,
+					cpuCores: 8,
+					memoryUsedBytes: 4 * 1024 ** 3,
+					memoryTotalBytes: 8 * 1024 ** 3,
+					diskUsedBytes: 50 * 1024 ** 3,
+					diskTotalBytes: 100 * 1024 ** 3,
 				},
 			])
 			assert.isDefined(row)
 			expect(DateTime.formatIso(row.lastSeen)).toBe("2024-01-01T10:00:00.123Z")
+			// The figures ride through the derived row schema beside the percents.
+			expect(row.cpuCores).toBe(8)
+			expect(row.memoryTotalBytes).toBe(8 * 1024 ** 3)
+			expect(row.diskUsedBytes).toBe(50 * 1024 ** 3)
+			expect(row.diskTotalBytes).toBe(100 * 1024 ** 3)
 		}),
 	)
 
@@ -681,4 +800,35 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 			expect(DateTime.toEpochMillis(row.bucket)).toBe(Date.UTC(2024, 0, 1, 10))
 		}),
 	)
+})
+
+// Whole hours come from the rollup and the partial hours at each end from raw points; a cluster without
+// the rollup reads raw points only. Pinned per builder: a parity check would pass if both read raw.
+describe("infra rollup routing", () => {
+	const builders = {
+		listHostsQuery: (tier) => compileUnsafe(listHostsQuery({ tier }), baseParams).sql,
+		hostDetailSummaryQuery: (tier) =>
+			compileUnsafe(hostDetailSummaryQuery({ hostName: "h1", tier }), baseParams).sql,
+		listPodsQuery: (tier) => compileUnsafe(listPodsQuery({ tier }), baseParams).sql,
+		listPodsSummaryQuery: (tier) => compileUnsafe(listPodsSummaryQuery({ tier }), baseParams).sql,
+		podDetailSummaryQuery: (tier) =>
+			compileUnsafe(podDetailSummaryQuery({ podName: "p1", tier }), baseParams).sql,
+		listWorkloadsQuery: (tier) =>
+			compileUnsafe(listWorkloadsQuery({ kind: "deployment", tier }), baseParams).sql,
+		workloadDetailSummaryQuery: (tier) =>
+			compileUnsafe(
+				workloadDetailSummaryQuery({ kind: "deployment", workloadName: "w1", tier }),
+				baseParams,
+			).sql,
+	} satisfies Readonly<Record<string, (tier?: "raw") => string>>
+	for (const [name, build] of Rec.toEntries(builders)) {
+		it(`${name} reads whole hours from infra_metrics_hourly, and raw points only on the raw tier`, () => {
+			const hourly = build(undefined)
+			expect(hourly).toContain("FROM infra_metrics_hourly")
+			expect(hourly).toContain("TimeUnix < if(")
+			const raw = build("raw")
+			expect(raw).not.toContain("infra_metrics_hourly")
+			expect(raw).not.toContain("TimeUnix < if(")
+		})
+	}
 })

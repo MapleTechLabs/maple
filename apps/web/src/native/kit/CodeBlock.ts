@@ -29,6 +29,8 @@ export type CodeBlockOptions<M = never> = Readonly<{
 	isPlain?: boolean | undefined
 	/** The header's copy button, under this key among its siblings; without one the block is read-only. */
 	copyKey?: string | undefined
+	/** Sent when the copy button wrote the clipboard (a page counts its copies). */
+	onCopy?: M | undefined
 	/** Controls in the header, before the copy button (a line count). */
 	actions?: ReadonlyArray<View.Content<M>> | undefined
 	/** The scrolling body's classes: a height cap for a long file. */
@@ -100,6 +102,10 @@ export const CodeBlock = <M>(h: Html.H<M>, options: CodeBlockOptions<M>) => {
 										label: "Code",
 										...(options.actions === undefined && { className: "ml-auto" }),
 									},
+									...(options.onCopy !== undefined && {
+										onEmit: (event) =>
+											event._tag === "Copied" ? options.onCopy : undefined,
+									}),
 								}),
 					)
 				: null,

@@ -12,6 +12,7 @@ export type HostMetric = "cpu" | "memory" | "filesystem" | "network" | "load15"
 export type SeriesData = Readonly<{
 	rows: ReadonlyArray<Readonly<{ bucket: string; attributeValue: string; value: number }>>
 	unit: string
+	totals?: Readonly<Record<string, number>>
 }>
 
 export const HOST_NAME = "api-prod-1.us-east-1.compute.internal"
@@ -28,6 +29,11 @@ export const SUMMARY: NonNullable<HostSummary> = {
 	memoryPct: 0.62,
 	diskPct: 0.35,
 	load15: 3.2,
+	cpuCores: 8,
+	memoryUsedBytes: 0.62 * 16 * 1024 ** 3,
+	memoryTotalBytes: 16 * 1024 ** 3,
+	diskUsedBytes: 0.35 * 200 * 1024 ** 3,
+	diskTotalBytes: 200 * 1024 ** 3,
 }
 
 const series = (names: ReadonlyArray<string>, unit: string): SeriesData => ({
@@ -44,7 +50,10 @@ const series = (names: ReadonlyArray<string>, unit: string): SeriesData => ({
 export const SERIES = {
 	cpu: series(["user", "system", "iowait"], "percent"),
 	memory: series(["used", "cached", "free"], "bytes"),
-	filesystem: series(["/", "/var/lib/docker"], "percent"),
+	filesystem: {
+		...series(["/", "/var/lib/docker"], "percent"),
+		totals: { "/": 200 * 1024 ** 3, "/var/lib/docker": 500 * 1024 ** 3 },
+	},
 	network: series(["in", "out"], "bytes_per_second"),
 	load15: series(["load15"], "number"),
 } satisfies Readonly<Record<HostMetric, SeriesData>>

@@ -455,7 +455,6 @@ class Evaluator {
 							values.map((v) => Math.abs(v - median)),
 						)
 					})
-				case "holt_winters":
 				case "double_exponential_smoothing": {
 					for (const [step] of gridTimes(grid).entries()) {
 						const sf = param(0, step)

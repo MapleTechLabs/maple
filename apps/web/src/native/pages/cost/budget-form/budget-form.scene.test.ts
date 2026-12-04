@@ -56,9 +56,9 @@ describe("cost budget editor", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* given({ options: euros })
-					s.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveValue("EUR")
+					s.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("EUR")
 					const e = yield* given({ search: editSearch, existing: edited, options: euros })
-					e.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveValue("USD")
+					e.expect(HtmlLocator.role("combobox", { name: "Currency" })).toHaveText("USD")
 				}),
 			),
 		).resolves.toBeUndefined()

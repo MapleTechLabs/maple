@@ -20,7 +20,7 @@ import {
 } from "@maple/views/kit/DialogView"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { Radio, RadioGroup, type RadioGroupConfig } from "@maple/views/kit/RadioGroup"
 import { Spaced } from "@maple/views/kit/Spaced"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -124,21 +124,19 @@ const ExpiryRow = (h: H, board: ShareRow, options: ShareDialogOptions) => {
 						: `Stops working ${when}.`,
 			),
 		),
-		NativeSelect(
-			h,
-			{
-				size: "sm",
-				className: "w-36 shrink-0",
-				value: expiresAt === undefined ? "never" : "current",
-				isDisabled: options.isBusy,
-			},
-			[
-				...(when === null ? [] : [nativeOption("current", expired ? "Expired" : "Scheduled")]),
-				...Arr.map(EXPIRY_PRESETS, (preset) => nativeOption(preset.value, preset.label)),
+		SelectControl(h, {
+			id: "dashboard-share-expiry",
+			size: "sm",
+			className: "w-36 shrink-0",
+			value: expiresAt === undefined ? "never" : "current",
+			isDisabled: options.isBusy,
+			ariaLabel: "Link expires",
+			entries: [
+				...(when === null ? [] : [selectOption("current", expired ? "Expired" : "Scheduled")]),
+				...Arr.map(EXPIRY_PRESETS, (preset) => selectOption(preset.value, preset.label)),
 			],
-		)
-			.attr("aria-label", "Link expires")
-			.on("change", ({ value }) => ViewMessage.PickedShareExpiry({ value })),
+			onChange: (value) => ViewMessage.PickedShareExpiry({ value }),
+		}),
 	)
 }
 

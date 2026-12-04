@@ -18,8 +18,12 @@
 		"re2js": "2.10.0"
 	},
 	"devDependencies": {
+		"@tanstack/oracles": "0.0.1",
 		"@types/node": "catalog:tooling",
+		"esbuild": "^0.28.0",
+		"fast-check": "^4.11.0",
 		"typescript": "catalog:tooling",
+		"vite": "catalog:",
 		"vitest": "catalog:"
 	}
 }

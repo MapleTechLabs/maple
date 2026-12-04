@@ -59,7 +59,6 @@ export const FUNCTIONS = {
 	histogram_stddev: vectorMath,
 	histogram_stdvar: vectorMath,
 	histogram_sum: vectorMath,
-	holt_winters: sig([M, S, S], V),
 	double_exponential_smoothing: sig([M, S, S], V),
 	hour: dateFn,
 	idelta: overTime,

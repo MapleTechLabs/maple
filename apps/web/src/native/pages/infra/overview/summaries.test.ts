@@ -90,6 +90,30 @@ describe("summarizeHosts", () => {
 			expect.objectContaining({ tone: "stale", title: "1 host stopped reporting" }),
 		])
 	})
+
+	it("a finding names the figures the percents are of, where the host reported them", () => {
+		const GIB = 1024 ** 3
+		const { findings } = summarizeHosts(
+			[
+				{
+					...host("sized", 0.95),
+					cpuCores: 8,
+					memoryUsedBytes: 0.2 * 16 * GIB,
+					memoryTotalBytes: 16 * GIB,
+					diskUsedBytes: 0.1 * 100 * GIB,
+					diskTotalBytes: 100 * GIB,
+				},
+			],
+			END,
+		)
+		expect(findings[0]?.detail).toBe(
+			"CPU 95% (7.6 / 8 cores), memory 20% (3.2 GB / 16.0 GB), disk 10% (10.0 GB / 100 GB)",
+		)
+		// Nothing reported, nothing invented: the detail reads as before.
+		expect(summarizeHosts([host("bare", 0.95)], END).findings[0]?.detail).toBe(
+			"CPU 95%, memory 20%, disk 10%",
+		)
+	})
 })
 
 describe("summarizeCloudflare", () => {

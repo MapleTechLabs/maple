@@ -50,6 +50,10 @@ export type SaveEntry = typeof SaveEntry.Type
 export const Platform = Schema.Literals(STACK_PLATFORM_IDS)
 export const Language = Schema.Literals(STACK_LANGUAGE_IDS)
 
+/** Which setup snippet a copy took: the install command, or an instrument block. */
+export const SetupSnippet = Schema.Literals(["install", "instrument"])
+export type SetupSnippet = typeof SetupSnippet.Type
+
 export const QuickStartMessage = UiSchema.TaggedEnum({
 	LoadedQuickStartState: { state: QuickStartState },
 	/** The root's `hasPlan` arrived: a save that loaded before it is settled now. */
@@ -59,6 +63,8 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	ChangedLanguageQuery: { query: Schema.String },
 	ClickedContinue: { step: StepIdSchema },
 	ClickedBack: { to: StepIdSchema },
+	/** "I'll do this later" on the connect step, with nothing arriving yet. */
+	ClickedDeferConnect: {},
 	PickedRegion: { region: MapleRegion },
 	ClickedRegionContinue: {},
 	SucceededChooseRegion: { region: MapleRegion },
@@ -75,6 +81,10 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	FailedSendTestTrace: { message: Schema.String },
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
+	/** A setup snippet's copy button wrote the clipboard. */
+	CopiedSnippet: { snippet: SetupSnippet },
+	/** The phone note's Copy link wrote the clipboard. */
+	CopiedSetupLink: {},
 	/** The live step showed, or a signal arrived while it shows: its findings are read again. */
 	RequestedLiveFindings: {},
 	LoadedLiveFindings: { result: Schema.Result(LiveFindings, LoadFailure) },
@@ -128,6 +138,25 @@ export class TrackStepCompleted extends Command.Service<TrackStepCompleted>()(
 ) {
 	static readonly layer = this.toLayer(({ step }) =>
 		trackProduct("onboarding_step_completed", { step }).pipe(Effect.as(QuickStartMessage.Completed())),
+	)
+}
+
+/** What someone did on the connect step short of finishing it: a deferral, a tab, a copy, the test trace. */
+export class TrackConnectEvent extends Command.Service<TrackConnectEvent>()("onboarding/TrackConnectEvent", {
+	args: {
+		event: Schema.Literals([
+			"onboarding_step_deferred",
+			"onboarding_setup_tab_picked",
+			"onboarding_snippet_copied",
+			"onboarding_test_trace_sent",
+			"onboarding_setup_link_copied",
+		]),
+		props: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])),
+	},
+	success: QuickStartMessage,
+}) {
+	static readonly layer = this.toLayer(({ event, props }) =>
+		trackProduct(event, props).pipe(Effect.as(QuickStartMessage.Completed())),
 	)
 }
 

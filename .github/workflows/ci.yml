@@ -123,6 +123,8 @@ jobs:
                         - 'packages/domain/src/tinybird/**'
                         - 'packages/domain/src/generated/**'
                         - 'scripts/*clickhouse*'
+                        # The oracle library the metrics aggregation laws run on.
+                        - 'lib/oracle/**'
                       # What decides the number a product analytics tool shows: the tools,
                       # the queries they compile, and the schema those run on.
                       product-scenarios:
@@ -545,13 +547,13 @@ jobs:
                   src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
                   src/services/errors/error-tick-fingerprint.clickhouse.e2e.test.ts
 
-            # The metrics builder's two aggregation stages (per series in time, then
-            # across series) against a TS reference: seeded gauges and counters,
-            # random queries through the real engine. Replay with METRICS_FUZZ_SEED.
-            - name: Metrics aggregation differential fuzz
+            # Oracle laws for the metrics builder's two aggregation stages (per series in
+            # time, then across series) against a TS reference: seeded gauges and counters,
+            # random queries through the real engine. Replay the world with METRICS_FUZZ_SEED.
+            - name: Metrics aggregation oracle
               run: >-
                   bun run --filter=@maple/backend test --
-                  src/services/warehouse/metrics-aggregation-fuzz.clickhouse.e2e.test.ts
+                  src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts
 
             # Every SQL shape the product emits, against the real analyzer: unit tests
             # only compare SQL text, which is how a NO_COMMON_TYPE reached production.
@@ -620,7 +622,7 @@ jobs:
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
               run: |
-                  for file in tenant-isolation scoped-delete ai-evaluations local-service-map-rollup checkpoint-merge-freeze local-store-traces-rekey local-query-guard local-query-guard.fuzz funnel-scenarios retention-scenarios person-properties users-identity user-analytics histogram-metrics exponential-histogram-metrics metric-distribution-exemplars release-verification profile-sample-types audit-trail-action-family profile-hotspots service-usage-profiles search-traces-filters cloud-resources traces-numeric-aggregation search-console-reads ingest-rule-preview service-identity cost-service-links span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention local-store-trace-index-retention self-managed-retention-sorting-key; do
+                  for file in tenant-isolation scoped-delete ai-evaluations local-service-map-rollup checkpoint-merge-freeze local-store-traces-rekey local-query-guard local-query-guard.fuzz funnel-scenarios retention-scenarios person-properties users-identity user-analytics histogram-metrics exponential-histogram-metrics metric-distribution-exemplars release-verification profile-sample-types audit-trail-action-family profile-hotspots service-usage-profiles search-traces-filters cloud-resources traces-numeric-aggregation search-console-reads ingest-rule-preview service-identity cost-service-links span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention local-store-trace-index-retention self-managed-retention-sorting-key infra-metrics-hourly; do
                       bun test --timeout 30000 "test/$file.test.ts"
                   done
 

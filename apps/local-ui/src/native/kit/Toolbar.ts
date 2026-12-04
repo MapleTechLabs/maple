@@ -6,9 +6,9 @@ import { presetLabel } from "@maple/ui/lib/time-preset"
 import { TONE_TEXT, type Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
 import { RefreshButton as KitRefreshButton } from "@maple/views/kit/RefreshButton"
 import { SearchInput } from "@maple/views/kit/SearchInput"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { HStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
@@ -88,13 +88,14 @@ export const RefreshButton = <M>(
 export const TimeRangeSelect = <M>(h: Html.H<M>, value: string, onChange: (next: string) => M) =>
 	HStack(h, { gap: "1.5" }).children(
 		Icon(h, "ClockIcon", { className: "size-3.5 text-muted-foreground" }).attr("stroke-width", "2"),
-		NativeSelect(
-			h,
-			{ size: "sm", defaultValue: value },
-			Arr.map(TIME_RANGES, (range) => nativeOption(range.key, presetLabel(range.key))),
-		)
-			.attr("aria-label", "Time range")
-			.on("change", ({ value: next }) => onChange(next)),
+		SelectControl(h, {
+			id: "local-time-range",
+			size: "sm",
+			value,
+			entries: Arr.map(TIME_RANGES, (range) => selectOption(range.key, presetLabel(range.key))),
+			ariaLabel: "Time range",
+			onChange,
+		}),
 	)
 
 /** The toolbar's search box, at the toolbar's control size. */

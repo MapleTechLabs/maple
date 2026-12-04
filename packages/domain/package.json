@@ -32,6 +32,7 @@
 		"./security-telemetry": "./src/security-telemetry.ts",
 		"./service-runtimes": "./src/service-runtimes.ts",
 		"./aws-infra": "./src/aws-infra.ts",
+		"./infra-rollup": "./src/infra-rollup.ts",
 		"./gcp-metrics": "./src/gcp-metrics.ts",
 		"./gen-ai": "./src/gen-ai.ts",
 		"./gen-ai-evaluation": "./src/gen-ai-evaluation.ts",

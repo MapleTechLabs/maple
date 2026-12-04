@@ -16,7 +16,14 @@ import { HStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { severityLevel } from "../kit/format"
+import {
+	absoluteOf,
+	formatBytesUsedOfTotal,
+	formatCoresUsedOfLimit,
+	formatShareOfLimit,
+	severityLevel,
+} from "../kit/format"
+import type { ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import type { TimeSearch } from "../../../model/kit/view-tabs"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
 import {
@@ -74,12 +81,24 @@ const Stats = <M>(h: Html.H<M>, summary: Summary) =>
 			eyebrow: "Avg CPU vs limit",
 			value: formatPercent(summary.avgCpuLimitPct),
 			tone: severityLevel(summary.avgCpuLimitPct),
+			subline: formatShareOfLimit(
+				summary.avgCpuLimitPct,
+				summary.cpuLimitCores,
+				formatCoresUsedOfLimit,
+				summary.avgCpuUsage,
+			),
 			compact: true,
 		}),
 		StatRailItem(h, {
 			eyebrow: "Avg memory vs limit",
 			value: formatPercent(summary.avgMemoryLimitPct),
 			tone: severityLevel(summary.avgMemoryLimitPct),
+			subline: formatShareOfLimit(
+				summary.avgMemoryLimitPct,
+				summary.memoryLimitBytes,
+				formatBytesUsedOfTotal,
+				summary.avgMemoryUsage,
+			),
 			compact: true,
 		}),
 		StatRailItem(h, {
@@ -97,8 +116,22 @@ export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead, onRetry: M) =
 	return summary.value === null ? NoMetricsMessage(h, "workload") : Stats(h, summary.value)
 }
 
+/** The pods' one limit behind a share chart, in cores or bytes; none when they disagree or for usage. */
+const workloadAbsolute = (metric: WorkloadMetric, summary: Summary | null): ChartAbsolute | undefined => {
+	switch (metric) {
+		case "cpu_limit":
+			return absoluteOf("cores", summary?.cpuLimitCores)
+		case "memory_limit":
+			return absoluteOf("bytes", summary?.memoryLimitBytes)
+		case "cpu_usage":
+			return undefined
+	}
+}
+
 export type ChartAreaInputs<M> = Readonly<{
 	metric: WorkloadMetric
+	/** The workload's summary, for the one limit a share chart divides by. */
+	summary: Summary | null
 	groupByPod: boolean
 	series: SeriesRead
 	chart: Chart.Model
@@ -141,6 +174,7 @@ export const ChartArea = <M>(h: Html.H<M>, inputs: ChartAreaInputs<M>) =>
 			series: inputs.series,
 			chartId: `workload-${inputs.metric}`,
 			seriesLabel: METRIC_LABELS.get(inputs.metric) ?? inputs.metric,
+			absolute: workloadAbsolute(inputs.metric, inputs.summary),
 			showThreshold: inputs.metric === "cpu_limit" || inputs.metric === "memory_limit",
 			theme: inputs.theme,
 			runtime: inputs.runtime,

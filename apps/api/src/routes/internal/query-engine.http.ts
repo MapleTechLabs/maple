@@ -151,10 +151,11 @@ import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import { GCP_INFRA_SERVICE_IDS, gcpInfraMetrics } from "@maple/domain/gcp-infra"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { isAiContentFormat } from "@maple/domain/ai-traffic"
-import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr } from "effect"
+import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr, Record as Rec } from "effect"
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import {
 	isMissingAwsMetricsHourly,
+	isMissingInfraMetricsHourly,
 	isMissingProductEvents,
 	isMissingServiceEndpointDetails,
 	isMissingServiceIdentityColumns,
@@ -224,6 +225,11 @@ const withProductEventsFallback = makeRollupFallback(
 const withAwsMetricsHourlyFallback = makeRollupFallback(
 	isMissingAwsMetricsHourly,
 	"aws_metrics_hourly is absent on this cluster; reading raw AWS metric points. Apply ClickHouse schema to restore the fast path.",
+)
+
+const withInfraMetricsHourlyFallback = makeRollupFallback(
+	isMissingInfraMetricsHourly,
+	"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
 )
 
 const withServiceIdentityFallback = makeRollupFallback(
@@ -1844,10 +1850,23 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
-				.handle("listHosts", serve.rows(Queries.listHosts, ListHostsResponse))
+				.handle(
+					"listHosts",
+					serve.fallbackRows(
+						withInfraMetricsHourlyFallback,
+						Queries.listHosts,
+						Queries.listHostsRaw,
+						ListHostsResponse,
+					),
+				)
 				.handle(
 					"hostDetailSummary",
-					serve.first(Queries.hostDetailSummary, HostDetailSummaryResponse),
+					serve.fallbackFirst(
+						withInfraMetricsHourlyFallback,
+						Queries.hostDetailSummary,
+						Queries.hostDetailSummaryRaw,
+						HostDetailSummaryResponse,
+					),
 				)
 				.handle("hostInfraTimeseries", ({ payload }) =>
 					Effect.gen(function* () {
@@ -1868,7 +1887,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							})
 						}
 
-						const rows = yield* runQuery(Queries.hostInfraGaugeTimeseries, tenant, payload)
+						const [rows, totals] = yield* Effect.all(
+							[
+								runQuery(Queries.hostInfraGaugeTimeseries, tenant, payload),
+								spec.family === "filesystem"
+									? runQuery(Queries.hostInfraFilesystemTotals, tenant, payload)
+									: Effect.succeed([]),
+							],
+							{ concurrency: 2 },
+						)
 						return new HostInfraTimeseriesResponse({
 							data: Arr.map(rows, (row) => ({
 								bucket: DateTime.formatIso(row.bucket),
@@ -1877,6 +1904,17 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 							})),
 							groupByAttributeKey: spec.groupByAttributeKey,
 							unit: spec.unit,
+							...(spec.family === "filesystem"
+								? {
+										totals: Rec.fromEntries(
+											Arr.flatMap(totals, (row) =>
+												row.totalBytes > 0
+													? [[row.mountpoint, row.totalBytes] as const]
+													: [],
+											),
+										),
+									}
+								: undefined),
 						})
 					}),
 				)
@@ -1886,8 +1924,18 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						yield* warehouse.warmRoute(tenant)
 						const [rows, countRow] = yield* Effect.all(
 							[
-								runQuery(Queries.listPods, tenant, payload),
-								runQueryFirst(Queries.listPodsCount, tenant, payload),
+								withInfraMetricsHourlyFallback(
+									(t, p: typeof payload) => runQuery(Queries.listPods, t, p),
+									(t, p: typeof payload) => runQuery(Queries.listPodsRaw, t, p),
+									tenant,
+									payload,
+								),
+								withInfraMetricsHourlyFallback(
+									(t, p: typeof payload) => runQueryFirst(Queries.listPodsCount, t, p),
+									(t, p: typeof payload) => runQueryFirst(Queries.listPodsCountRaw, t, p),
+									tenant,
+									payload,
+								),
 							],
 							{ concurrency: 2 },
 						)
@@ -1915,6 +1963,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitPctPeak: row.cpuLimitPctPeak,
 								memoryLimitPctPeak: row.memoryLimitPctPeak,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
+								cpuLimitCores: row.cpuLimitCores,
 							})),
 							// The denominator has to match the predicate the list ran, or a scoped
 							// view reads "Top 17 of 541". The scope counts are already computed
@@ -1941,7 +1992,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("podsSummary", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.podsSummary, tenant, payload)
+						const row = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQueryFirst(Queries.podsSummary, t, p),
+							(t, p: typeof payload) => runQueryFirst(Queries.podsSummaryRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new PodsSummaryResponse({
 							livePods: row?.livePods ?? 0,
 							endedPods: row?.endedPods ?? 0,
@@ -1951,7 +2007,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
-				.handle("podDetailSummary", serve.first(Queries.podDetailSummary, PodDetailSummaryResponse))
+				.handle(
+					"podDetailSummary",
+					serve.fallbackFirst(
+						withInfraMetricsHourlyFallback,
+						Queries.podDetailSummary,
+						Queries.podDetailSummaryRaw,
+						PodDetailSummaryResponse,
+					),
+				)
 				.handle("podRestarts", serve.rows(Queries.podRestarts, PodRestartsResponse))
 				.handle("podInfraTimeseries", ({ payload }) =>
 					Effect.gen(function* () {
@@ -1997,6 +2061,8 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitCores: row.cpuLimitCores,
 								uptimeSeconds: row.uptimeSeconds,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
 							})),
 							// The denominator has to match the predicate the list ran (see listPods).
 							totalCount: countOrRowCount(
@@ -2153,7 +2219,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("listWorkloads", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const rows = yield* runQuery(Queries.listWorkloads, tenant, payload)
+						const rows = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQuery(Queries.listWorkloads, t, p),
+							(t, p: typeof payload) => runQuery(Queries.listWorkloadsRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new ListWorkloadsResponse({
 							data: Arr.map(rows, (row) => ({
 								workloadName: row.workloadName,
@@ -2170,6 +2241,8 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								peakCpuLimitPct: row.peakCpuLimitPct,
 								peakMemoryLimitPct: row.peakMemoryLimitPct,
 								cpuUsage: row.cpuUsage,
+								cpuLimitCores: row.cpuLimitCores,
+								memoryLimitBytes: row.memoryLimitBytes,
 							})),
 						})
 					}),
@@ -2177,7 +2250,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("workloadDetailSummary", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.workloadDetailSummary, tenant, payload)
+						const row = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQueryFirst(Queries.workloadDetailSummary, t, p),
+							(t, p: typeof payload) => runQueryFirst(Queries.workloadDetailSummaryRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new WorkloadDetailSummaryResponse({
 							data: row
 								? {
@@ -2191,6 +2269,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 										avgCpuLimitPct: row.avgCpuLimitPct,
 										avgMemoryLimitPct: row.avgMemoryLimitPct,
 										avgCpuUsage: row.avgCpuUsage,
+										avgMemoryUsage: row.avgMemoryUsage,
+										cpuLimitCores: row.cpuLimitCores,
+										memoryLimitBytes: row.memoryLimitBytes,
 									}
 								: null,
 						})

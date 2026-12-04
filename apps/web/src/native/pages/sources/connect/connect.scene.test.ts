@@ -198,7 +198,7 @@ describe("connect a source", () => {
 					s.keepPending("created")
 					s.expect(step("Send data", true)).toExist()
 					// The default name is the platform's label, so the trail does not say it twice.
-					s.expect(step("Named (done)")).toExist()
+					s.expect(step("Name (done)")).toExist()
 					s.expect(HtmlLocator.role("textbox", { name: "Name" })).toBeDisabled()
 					s.expect(button("Create source")).toBeAbsent()
 					s.expect(text("Token")).toExist()
@@ -314,7 +314,7 @@ describe("connect a source", () => {
 					s.childEmit(ConnectFlowHost, "connect-flow-aws", reported({ ...live, live: "attention" }))
 					s.expect(step("Go live: needs attention", true)).toExist()
 					s.childEmit(ConnectFlowHost, "connect-flow-aws", reported({ ...live, live: "healthy" }))
-					s.expect(step("Live (done)")).toExist()
+					s.expect(step("Go live (done)")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined()

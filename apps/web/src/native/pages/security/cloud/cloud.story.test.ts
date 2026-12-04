@@ -14,6 +14,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
+import { Select } from "@maple/views/kit/Select"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import {
@@ -270,6 +271,16 @@ describe("security cloud findings: the list", () => {
 						accountId: "acme-prod",
 					})
 					const s = yield* listed(mixedOverview(NOW), mixedFindingsOf(NOW), { provider: "gcp" })
+					// The source list, drawn open.
+					s.givenChild(Select, "cloud-findings-filter-source", {
+						phase: "open",
+						generation: 0,
+						side: "bottom",
+						align: "start",
+						highlighted: null,
+						isAlignedWithTrigger: true,
+						scrollArrows: { up: false, down: false },
+					})
 					s.expect(HtmlLocator.role("option", { name: "Security Command Center" })).toExist()
 					s.expect(HtmlLocator.role("option", { name: "GuardDuty" })).toBeAbsent()
 				}),

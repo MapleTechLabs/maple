@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { Select, SelectEvents } from "@maple/views/kit/Select"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
@@ -83,7 +84,7 @@ describe("uptime monitor form", () => {
 					s.expect(text("Add a name.")).toBeAbsent()
 					s.click(button(/DNS record/u))
 					s.type(textbox("Hostname"), "example.com")
-					s.change(HtmlLocator.role("combobox", { name: "Record type" }), "MX")
+					s.childEmit(Select, "uptime-record-type", SelectEvents.ChangedValue({ value: "MX" }))
 					s.expect(textbox("Name")).toHaveValue("MX example.com")
 				}),
 			),
@@ -144,7 +145,7 @@ describe("uptime monitor form", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* given({ search: { serviceName: "checkout-api" } })
-					s.expect(HtmlLocator.role("combobox", { name: "Service" })).toHaveValue("checkout-api")
+					s.expect(HtmlLocator.role("combobox", { name: "Service" })).toHaveText("checkout-api")
 				}),
 			),
 		).resolves.toBeUndefined()
