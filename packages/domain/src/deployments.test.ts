@@ -221,6 +221,26 @@ describe("diffSnapshots", () => {
 		expect(diff.changed).toEqual([])
 	})
 
+	it("reads a service name alchemy bound JSON-encoded as the Worker sees it", () => {
+		const { snapshot } = snapshotFromAlchemyState({
+			"app/prd/api": {
+				resourceType: "Cloudflare.Worker",
+				fqn: "api",
+				status: "created",
+				attr: { workerName: "app-api" },
+				bindings: [
+					{
+						sid: "s",
+						data: {
+							bindings: [{ type: "plain_text", name: "MAPLE_SERVICE_NAME", text: '"2048"' }],
+						},
+					},
+				],
+			},
+		})
+		expect(snapshot.resources[0]?.service).toBe("2048")
+	})
+
 	it("ignores a --map service name too long to record", () => {
 		const { snapshot } = snapshotFromAlchemyState(state(), new Map([["api", Str.repeat(300)("x")]]))
 		expect(

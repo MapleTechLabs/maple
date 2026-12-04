@@ -124,12 +124,14 @@ describe("unpackBoundEnv", () => {
 				MAPLE_INGEST_KEY: Redacted.isRedacted(secret) ? Redacted.value(secret) : secret,
 				MAPLE_ENDPOINT: packEnvValue("https://ingest.test"),
 				MAPLE_ENVIRONMENT: "production",
+				MAPLE_SERVICE_NAME: packEnvValue("2048"),
 				OTHER: '{"_tag":"Redacted","value":"untouched"}',
 			}),
 			{
 				MAPLE_INGEST_KEY: "maple_sk_bound",
 				MAPLE_ENDPOINT: "https://ingest.test",
 				MAPLE_ENVIRONMENT: "production",
+				MAPLE_SERVICE_NAME: "2048",
 				OTHER: '{"_tag":"Redacted","value":"untouched"}',
 			},
 		)

@@ -111,6 +111,11 @@ const record = Command.make("record", {
 					message: "--from alchemy needs --file",
 					hint: "alchemy state read <stack>/<stage> --recursive > state.json, then --file state.json",
 				})
+			if (Option.isNone(args.from) && Option.isSome(args.file))
+				return yield* new CliUsageError({
+					message: "--file needs --from alchemy",
+					hint: "add --from alchemy so the state is read as an Alchemy stack's",
+				})
 			const state =
 				Option.isSome(args.from) && Option.isSome(args.file)
 					? yield* Effect.flatMap(readState(args.file.value), (text) =>
@@ -226,7 +231,19 @@ const list = Command.make("list", {
 				{ discard: true },
 			)
 			if (rows.has_more === true && typeof rows.next_cursor === "string")
-				yield* Console.error(`more deploys available: rerun with --cursor ${rows.next_cursor}`)
+				// The cursor pages the filtered list, so the hint repeats the filters.
+				yield* Console.error(
+					`more deploys available: rerun with ${Arr.join(
+						[
+							"maple deployments list",
+							...Option.toArray(Option.map(stack, (s) => `--stack ${s}`)),
+							...Option.toArray(Option.map(stage, (s) => `--stage ${s}`)),
+							`--limit ${limit}`,
+							`--cursor ${rows.next_cursor}`,
+						],
+						" ",
+					)}`,
+				)
 		}),
 	),
 )
