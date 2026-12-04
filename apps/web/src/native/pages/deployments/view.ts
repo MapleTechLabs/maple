@@ -3,7 +3,7 @@
 /** The Deployments page's pieces: the deploy list, a deploy's header, its changes and its wiring. */
 import type { DeploymentDiff } from "@maple/domain/deployments"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { Badge } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"

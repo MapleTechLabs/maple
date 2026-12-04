@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page's messages. Recording happens from CI, so the page only reads. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { DeploymentsTag } from "../../queries/deployments"
 

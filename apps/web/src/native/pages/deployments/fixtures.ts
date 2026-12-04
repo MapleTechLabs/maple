@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Deployments page on fixture data, for its tests and lab entries: no API. */
 import type { V2Deployment } from "@maple/domain/http/v2"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { DeploymentStorageError } from "@maple/domain/http"
 import { Effect, Layer } from "effect"
