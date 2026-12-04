@@ -5,7 +5,7 @@
  * The server cannot see the raw state, so the schema here is closed: an identity key outside
  * {@link IDENTITY_KEYS} is a decode failure, not a stored value.
  */
-import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str, type Types } from "effect"
+import { Array as Arr, Hash, Option, Order, Record as Rec, Schema, String as Str, type Types } from "effect"
 
 export const DEPLOYMENT_SNAPSHOT_VERSION = 1
 /** Bumped whenever {@link snapshotFromAlchemyState} reads state differently. */
@@ -321,6 +321,19 @@ export const snapshotFromAlchemyState = (
 	}
 }
 
+const IDEMPOTENCY_KEY_MAX = 256
+
+/**
+ * `<run>:<stack>/<stage>:<outcome>`, within the server's 256 characters: a stack and stage too long
+ * to fit are replaced by a stable hash of them, and an oversized run key is cut.
+ */
+export const idempotencyKeyOf = (run: string, stack: string, stage: string, outcome: string): string => {
+	const full = `${run}:${stack}/${stage}:${outcome}`
+	if (full.length <= IDEMPOTENCY_KEY_MAX) return full
+	const target = `h${(Hash.string(`${stack}/${stage}`) >>> 0).toString(36)}${stack.length}x${stage.length}`
+	return `${Str.slice(0, IDEMPOTENCY_KEY_MAX - target.length - outcome.length - 2)(run)}:${target}:${outcome}`
+}
+
 // --- diff -------------------------------------------------------------------------------------
 
 const edgeKey = (e: DeploymentEdge) => `${e.from}|${e.kind}|${e.to}|${e.via ?? ""}`
@@ -434,7 +447,7 @@ export const deploymentRecordBody = (input: DeploymentRecordInput): DeploymentRe
 	if (ci.actor !== undefined) body.actor = ci.actor
 	// A failed attempt and its successful retry are different records.
 	if (Option.isSome(key))
-		body.idempotency_key = `${key.value}:${input.stack}/${input.stage}:${input.outcome}`
+		body.idempotency_key = idempotencyKeyOf(key.value, input.stack, input.stage, input.outcome)
 	if (Option.isSome(input.snapshot)) body.snapshot = input.snapshot.value
 	return body
 }
