@@ -328,14 +328,15 @@ export const snapshotFromAlchemyState = (
 const IDEMPOTENCY_KEY_MAX = 256
 
 /**
- * `<run>:<stack>/<stage>:<outcome>`, within the server's 256 characters: a stack and stage too long
- * to fit are replaced by a stable hash of them, and an oversized run key is cut.
+ * `<run>:<stack>/<stage>:<outcome>`, within the server's 256 characters. One too long keeps a
+ * readable prefix of the run and ends in a stable hash of the whole key and its length, so keys
+ * that differ anywhere stay apart.
  */
 export const idempotencyKeyOf = (run: string, stack: string, stage: string, outcome: string): string => {
 	const full = `${run}:${stack}/${stage}:${outcome}`
 	if (full.length <= IDEMPOTENCY_KEY_MAX) return full
-	const target = `h${(Hash.string(`${stack}/${stage}`) >>> 0).toString(36)}${stack.length}x${stage.length}`
-	return `${Str.slice(0, IDEMPOTENCY_KEY_MAX - target.length - outcome.length - 2)(run)}:${target}:${outcome}`
+	const digest = `h${(Hash.string(full) >>> 0).toString(36)}x${full.length}`
+	return `${Str.slice(0, IDEMPOTENCY_KEY_MAX - digest.length - outcome.length - 2)(run)}:${digest}:${outcome}`
 }
 
 // --- diff -------------------------------------------------------------------------------------
