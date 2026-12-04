@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The workload page's header, trace-gap callout and loading grid (Effect UI), as the Foldkit `gcp/workload/view`. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { GCP_INFRA_SERVICES, type GcpInfraServiceId } from "@maple/domain/gcp-infra"
 import { formatWarehouseDateTime } from "@maple/query-engine/datetime"
 import type { ErrorRateLevel } from "@maple/ui/lib/error-rate"

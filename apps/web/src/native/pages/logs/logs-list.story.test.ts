@@ -3,8 +3,8 @@
 // `/logs`' own behaviour, ported from the Foldkit page's scene tests: the window, the URL each
 // action writes, Reload, the sheet, the live tail and the advanced filter. The explorer pieces'
 // own behaviour (rail, stream, volume) is in `packages/views/src/logs/explorer`.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { RefreshLogs } from "@maple/views/logs/queries"
 import { FIXTURE_ERROR_LOG, FIXTURE_NOW_MS, FIXTURE_WINDOW, fixtureLog } from "@maple/views/logs/fixtures"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"

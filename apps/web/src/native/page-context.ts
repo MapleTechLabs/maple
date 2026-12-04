@@ -4,7 +4,7 @@
  * What a page gets from the root (the page context, the media flags, the open rail) and what it
  * asks of it (`PageRequest`: navigation, toasts, pins, the shell's reads).
  */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { OrgId } from "@maple/domain"
 import type { AiCardGate } from "@maple/domain/billing"
 import { DashboardWidgetSchema, type InfraSurfaceLiteral } from "@maple/domain/http"

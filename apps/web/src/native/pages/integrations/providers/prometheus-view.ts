@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The scrape-target card's list, as `page/integrations/view-prometheus`: intro, rows, empty state. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2ScrapeTarget } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { cn } from "@maple/ui/lib/utils"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, Mount, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Mount, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { ContextMenu, ContextMenuEvents } from "@maple/views/kit/ContextMenu"

@@ -3,8 +3,8 @@
 /** The investigation page's view: loading, missing, stalled, or the investigation and its tabs. */
 import type { AiCardGate } from "@maple/domain/billing"
 import type { V2Investigation } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"

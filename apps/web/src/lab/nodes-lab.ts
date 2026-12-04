@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command } from "@effect/ui"
-import { Html as EffectHtml } from "@effect/ui/html"
+import { Command } from "effect/ui"
+import { Html as EffectHtml } from "effect/ui/html"
 import { EdgesLayer, FlowCanvas, FlowNode, NodesLayer } from "@maple/views/kit/flow/FlowCanvas"
 import { styleText } from "@maple/views/kit/style-text"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"

@@ -6,7 +6,7 @@
  * keys it per opening, holds `open`, and hears `Closed` and `Saved`.
  */
 import { AlertRuleId } from "@maple/domain/http"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { FormDialog } from "@maple/views/kit/FormDialog"
 import { Icon } from "@maple/views/kit/Icon"

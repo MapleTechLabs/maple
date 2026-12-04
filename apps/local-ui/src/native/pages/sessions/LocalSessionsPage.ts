@@ -4,8 +4,8 @@
  * `/sessions` in Maple Local: browser sessions as cards over a filter rail, with Local's range,
  * Refresh and setup guide. Its Model, messages and reads are in `def.ts`.
  */
-import { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -18,7 +18,7 @@ import {
 import { ListFooter } from "@maple/views/kit/ListFooter"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { Array as Arr, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../../lib/time"

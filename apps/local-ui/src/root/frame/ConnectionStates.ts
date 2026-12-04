@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The screens shown in place of the views when the server is unreachable or refuses this page. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { Separator } from "@maple/views/kit/Display"

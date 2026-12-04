@@ -1,6 +1,7 @@
 import * as Clerk from "@distilled.cloud/clerk"
 import { TelemetryHooks } from "@distilled.cloud/core/telemetry-hooks"
-import { Duration, Effect, Layer, Option, Predicate, type Redacted, Schema } from "effect"
+import { getErrorMatchers } from "@distilled.cloud/core/trait"
+import { Array as Arr, Duration, Effect, Layer, Option, Predicate, type Redacted, Schema } from "effect"
 import { FetchHttpClient, type HttpClient } from "effect/http"
 
 export class ClerkRequestError extends Schema.TaggedError<ClerkRequestError>()(
@@ -43,8 +44,21 @@ const STATUS_BY_TAG: ReadonlyMap<string, number> = new Map([
 	["GatewayTimeout", 504],
 ])
 
+// A per-code error class (e.g. `FormIdentifierExists`) names its status only in its wire matchers.
+const matcherStatus = (cause: unknown): number | null => {
+	if (!Predicate.hasProperty(cause, "constructor")) return null
+	const statuses = Arr.dedupe(
+		Arr.flatMap(getErrorMatchers(cause.constructor) ?? [], (matcher) =>
+			matcher.status === undefined ? [] : [matcher.status],
+		),
+	)
+	return statuses.length === 1 ? (statuses[0] ?? null) : null
+}
+
 const responseStatus = (cause: unknown): number | null => {
 	if (Predicate.hasProperty(cause, "status") && Predicate.isNumber(cause.status)) return cause.status
+	const matched = matcherStatus(cause)
+	if (matched !== null) return matched
 	if (!Predicate.hasProperty(cause, "_tag") || !Predicate.isString(cause._tag)) return null
 	return STATUS_BY_TAG.get(cause._tag) ?? null
 }

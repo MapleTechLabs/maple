@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { normalizeTags, TagEditor, TagEditorEvents, TagEditorMessage as Msg } from "./TagEditor"

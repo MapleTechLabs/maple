@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import type { AlertIncidentRow } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Effect } from "effect"
 import { describe, expect, it } from "vitest"

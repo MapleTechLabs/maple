@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The thread's live turn as a Subscription, while one runs. */
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import { Clock, Effect, Stream } from "effect"
 import { tailEvents } from "./chat-api"
 import { ChatMessage, type ChatModel } from "./chat-model"

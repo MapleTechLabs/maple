@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Settings tab's update tests, on the native page.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

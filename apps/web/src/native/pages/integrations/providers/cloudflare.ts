@@ -5,8 +5,8 @@
  * the OAuth grant and its accounts, the prime after a connect, the zone board and Workers card,
  * "Manage zones", the feature switches, and the 30 s re-reads while a fresh connection settles.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { CloudflareFeatureSwitches } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { focusToggleGroupItem, toggledValues } from "@maple/views/kit/ToggleGroup"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { encodePublicId, PublicIdPrefixes, V2AttributeMapping, V2Recommendation } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ShowToast } from "../../app-requests"

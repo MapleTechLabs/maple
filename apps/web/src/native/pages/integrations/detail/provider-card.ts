@@ -5,7 +5,7 @@
  * the same props and hears the same events, and mounts each from `PROVIDER_CARDS` by module id, so
  * adding a provider stays one module. A card reads its own status query (shared with the page's).
  */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { GithubInstallationSelection } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Schema } from "effect"

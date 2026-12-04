@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { VercelCostStatus } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"

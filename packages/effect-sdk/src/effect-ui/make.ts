@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { MessageLog, Renderer } from "@effect/ui"
+import { MessageLog, Renderer } from "effect/ui"
 import { scrubUrl } from "@maple/browser-session"
 import { Duration, Effect, Layer, Tracer } from "effect"
 import {

@@ -5,8 +5,8 @@
  * the bound organization, Edit data (organization and branch globs), webhook health, the feature
  * switches, and the watch that re-reads the status until the first branch metrics land.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { V2PlanetScaleIntegration } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import * as Field from "@maple/views/kit/Field"

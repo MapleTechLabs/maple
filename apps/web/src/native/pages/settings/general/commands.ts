@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The General tab's writes: Clerk for the name, logo and membership, the API for deletion. */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"

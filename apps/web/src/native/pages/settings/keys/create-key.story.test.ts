@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"

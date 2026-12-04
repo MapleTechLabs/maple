@@ -4,7 +4,7 @@
 import { SloId, UptimeMonitorId } from "@maple/domain"
 import { V2Slo, V2UptimeMonitor } from "@maple/domain/http/v2"
 import { AlertDestinationRowSchema } from "@maple/web-data/collections/alerts"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { readRecentServiceNames } from "../model/alerts/shared/services"

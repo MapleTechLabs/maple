@@ -4,7 +4,7 @@
 import type * as Policy from "@maple/domain/policy"
 import type { V2OnCallOverride, V2OnCallSchedule } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import type { OrgMember } from "../../../model/alerts/shared/org-members"
 import type { AlertsScheduleNewSearch } from "../../../../route/search"

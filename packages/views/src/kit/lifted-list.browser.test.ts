@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount } from "@effect/ui"
-import { BrowserHost, Html } from "@effect/ui/html"
+import { Mount } from "effect/ui"
+import { BrowserHost, Html } from "effect/ui/html"
 import { Effect, Fiber, Layer, Schema, Stream } from "effect"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { liftPlacedToTopLayer } from "../ui/overlay/top-layer"

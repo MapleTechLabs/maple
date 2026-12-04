@@ -4,8 +4,8 @@
  * The functions tab's charts (Effect UI), as the Foldkit project page's `view-functions`:
  * invocations, cold starts, duration and init time per bucket, for every route or the picked one.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelInfraFunctionBucket } from "@maple/domain/http"
 import { EMPTY_VALUE, formatLatency, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"

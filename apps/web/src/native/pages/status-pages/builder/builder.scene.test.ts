@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // What the builder draws, as the Foldkit builder's scene tests read it.
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import {

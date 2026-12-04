@@ -3,7 +3,7 @@
 /** Marks and states the Security Center's pages share (Effect UI), as `page/security/kit/parts`. */
 import type { AdvisorySeverity } from "@maple/domain/runtime-advisories"
 import type { SecurityAuditSeverity } from "@maple/domain/security-audit"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 import { cn } from "@maple/ui/lib/utils"
 import { VStack } from "@maple/views/kit/Stack"

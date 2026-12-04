@@ -4,7 +4,7 @@
  * The Ingestion tab's reads: the last hour's services (the connection check), the ingest key pair,
  * the ingest rules with their 24h stats and suggestions, and the attribute keys the mapping dialog offers.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { IngestMappingSourceContext } from "@maple/domain/http"
 import { V2IngestKeys, V2IngestRule, V2IngestRuleStats, V2IngestRuleSuggestions } from "@maple/domain/http/v2"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

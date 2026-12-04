@@ -3,7 +3,7 @@
 /** The connected repositories (Effect UI), each with its latest scan, open findings of the page's kind and Scan now. */
 import type { RepoScanRepository, RepoScanSummary } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"

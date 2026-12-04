@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/metrics/$metricName`'s messages, and the Commands that answer with them. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { defaultWidgetLayout, TimeRangeSchema } from "@maple/domain/http"
 import { MetricsQueryDraftSchema } from "@maple/query-model"
 import { writeClipboard } from "@maple/ui/lib/clipboard"

@@ -3,7 +3,7 @@
 import { DashboardWidgetSchema } from "@maple/domain/http"
 import { V2DashboardTemplatePreview } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { READER } from "../list-states"

@@ -5,15 +5,15 @@
  * context, and the hooks the root reads (trail, revive, source, top bar, preload). The root mounts
  * each as a keyed child (`root/pages.ts`); `Outbox` and `Inbox` are its channels to the root.
  */
-import type { Component, View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema } from "effect"
 import type { Resources } from "../platform/resources"
 import { AppRoute, type RouteTag } from "../route"
 import type { BreadcrumbEntry } from "./breadcrumb"
 import type { NativePageEnvelope } from "./context"
 import type { Inbox, IslandEvent, Outbox } from "./outbox"
-import type { Query } from "@effect/ui"
+import type { Query } from "effect/ui"
 import type { NativePreload } from "./queries/define"
 import { makePageHost, type NativePageEntry } from "./root/pages"
 // Dev only (its body sits behind `import.meta.hot`): keeps native pages' state across reloads.
@@ -135,6 +135,13 @@ export const defineNativePage = <
 		view: (h, islandKey, route, envelope) =>
 			ownsRoute(route)
 				? Host(h, { key: islandKey, props: { islandKey, page: spec.props(route, envelope) } })
+				: null,
+		bind: (islandKey, route, envelope) =>
+			ownsRoute(route)
+				? Component.child(Host, {
+						key: islandKey,
+						props: { islandKey, page: spec.props(route, envelope) },
+					})
 				: null,
 		topbar: (h, islandKey, json, onEmit) =>
 			topbar === undefined ? null : topbar.render(h, `${islandKey}:topbar`, json, onEmit),

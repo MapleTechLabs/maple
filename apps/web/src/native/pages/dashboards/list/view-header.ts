@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's header: its actions, the counts readout, the outage banners and error. */
 import type * as Policy from "@maple/domain/policy"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { formatRelativeTimeOrDate, toEpochMs } from "@maple/ui/lib/time-format"

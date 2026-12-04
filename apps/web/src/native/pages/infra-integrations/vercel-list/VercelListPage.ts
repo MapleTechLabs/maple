@@ -4,8 +4,8 @@
  * `/infra/vercel`: health first, then traffic against deploys, the projects, AI Gateway and real
  * users; the connect prompt while not connected.
  */
-import { Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus } from "@maple/domain/http"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"

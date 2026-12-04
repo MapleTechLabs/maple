@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Array as Arr, type Option } from "effect"
 import type { EffectiveGraph } from "../../service-map/map/graph"
 import { drawableEdges, miniMapNodes, nodeData, particleTracks } from "../../service-map/map/layers"

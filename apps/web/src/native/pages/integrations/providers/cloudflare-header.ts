@@ -5,7 +5,7 @@
  * screen again, where accounts are added or removed) and Disconnect, or "Disconnect all" with the
  * matching confirmation when the grant covers several accounts.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { CloudflareIntegrationStatus } from "@maple/domain/http"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"

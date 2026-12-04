@@ -9,7 +9,7 @@ import {
 	AlertRuleId,
 } from "@maple/domain/http"
 import { publicError } from "@maple/domain/http/v2"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"

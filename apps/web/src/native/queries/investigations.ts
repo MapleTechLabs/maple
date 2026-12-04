@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The org's investigations: the list's pages and the triage budget, as queries keyed by org. */
 import { V2Investigation } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleApiV2Client, MapleInternalApiClient } from "../../platform/api-clients"

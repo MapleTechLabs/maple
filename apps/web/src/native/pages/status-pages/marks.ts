@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Small status page marks (Effect UI) shared by the list and the editor. */
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 

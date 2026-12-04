@@ -7,7 +7,7 @@ import type {
 	AlertRulePreviewResponse,
 	AlertSignalType,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatBucketLabel } from "@maple/ui/lib/format"
 import { resolveSeriesColors } from "@maple/ui/lib/semantic-series-colors"
 import { toEpochMs } from "@maple/ui/lib/time-format"

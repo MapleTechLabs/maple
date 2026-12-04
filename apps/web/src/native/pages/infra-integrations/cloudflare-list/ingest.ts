@@ -4,7 +4,7 @@
  * The Cloudflare pages' ingest states (Effect UI), as the Foldkit `cloudflare/ingest`: the banner
  * while data is still arriving, the empty state before any did, and the missing-scopes notice.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import {
 	Empty,

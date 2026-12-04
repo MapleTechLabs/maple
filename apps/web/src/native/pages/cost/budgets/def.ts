@@ -3,7 +3,7 @@
 /** The Budgets page's component: props, Model, reads, and what is derived from them. */
 import { AlertRuleId, type CostBudgetStatus } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { BreadcrumbEntry } from "../../../breadcrumb"

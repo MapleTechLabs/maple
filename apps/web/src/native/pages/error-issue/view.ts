@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The loaded error issue page: its header, the tab's body, the rail and the dialogs. */
 import type { ErrorIssueDetailResponse } from "@maple/domain/http"
-import { Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { AlertAction, Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"

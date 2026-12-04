@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { WorldDocument, WorldEntityRecord } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Result, Schema } from "effect"

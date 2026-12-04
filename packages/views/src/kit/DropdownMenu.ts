@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Component, Mount, View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { Component, Mount, View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Option } from "effect"
 import type { Align, PopupPosition, Side } from "../ui/anchor"

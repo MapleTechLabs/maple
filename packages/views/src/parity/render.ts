@@ -5,8 +5,8 @@
  * markup the Foldkit original drew, `./baseline`): equal markup under the same stylesheet is an
  * equal page. Test-only.
  */
-import type { View } from "@effect/ui"
-import { Html, HtmlServer } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Html, HtmlServer } from "effect/ui/html"
 import { Array as Arr, Effect, type Layer, Option, Record as Rec, Schema, String as Str } from "effect"
 
 /** Render bookkeeping: only comment markers (no attributes). */

@@ -7,7 +7,7 @@ import {
 	type CloudSecurityOverviewResponse,
 	CloudSecurityPersistenceError,
 } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option } from "effect"
 import {

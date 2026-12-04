@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's Retention section (Effect UI), as the Foldkit source page's `view-retention`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2RetentionPolicy, V2Source } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { isAdjustableRetentionSignal, type RetentionSignal } from "@maple/domain/retention"

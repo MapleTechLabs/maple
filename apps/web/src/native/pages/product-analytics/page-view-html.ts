@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // For the tests: the page's view rendered on the server, outside the page's own mount.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Layer, Schema } from "effect"
 import { ProductAnalyticsMessage } from "./messages"

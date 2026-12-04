@@ -15,7 +15,7 @@ import {
 	IssueSeverity,
 } from "@maple/domain/http"
 import { V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"

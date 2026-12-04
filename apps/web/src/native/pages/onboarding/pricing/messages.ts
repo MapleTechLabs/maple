@@ -4,7 +4,7 @@
  * Onboarding's pricing cards: a planless org's catalog, a plan's trial or subscribe button (attach,
  * then Autumn's checkout link to Stripe), and the wait on the Autumn sync after a Stripe return.
  */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { AttachRequest } from "@maple/domain/http"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { Duration, Effect, Schema } from "effect"

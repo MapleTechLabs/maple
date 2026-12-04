@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Vercel overview's header, fleet band and states (Effect UI), as the Foldkit list's `view`. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus } from "@maple/domain/http"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { Icon } from "@maple/views/kit/Icon"

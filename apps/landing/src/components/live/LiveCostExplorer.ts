@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, Mount, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Mount, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { currencyUnit, formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { BAR_CHART_TOKENS, BarChart } from "@maple/views/kit/charts/BarChart"

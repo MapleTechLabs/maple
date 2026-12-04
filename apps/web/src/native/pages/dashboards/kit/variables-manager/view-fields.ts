@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The form's text and select fields, as the Foldkit `variables-manager/view-fields`. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import {
 	Field,
 	FieldDescription,

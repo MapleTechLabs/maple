@@ -4,7 +4,7 @@
  * `/cost`'s reads: the org's sources, the window, its totals, daily series, breakdown and the rail's
  * facets, the service links, and what the add-source steps read of each connection.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { CostFilters } from "@maple/domain/cost"
 import {
 	CostBreakdownResponse,

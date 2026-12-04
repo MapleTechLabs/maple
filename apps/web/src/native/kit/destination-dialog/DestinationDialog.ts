@@ -5,7 +5,7 @@
  * pick a provider (or a linked chat workspace, or link one in a popup), fill its connection, and
  * save. The opener keys it per opening, holds `open`, and hears `Closed`, `Created` and `Toast`.
  */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { destinationDataLayers } from "./data"
 import { DestinationDialogDef, entryModel } from "./def"
 import { destinationWriteLayers } from "./messages"

@@ -4,8 +4,8 @@
  * `/quick-start`'s screen for its step: the frame (`Shell`) and the step drawn in it. Each step's data
  * arrives as plain inputs, so parity probes and labs draw any state without the page's reads.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { StackPlatform } from "../../../model/onboarding/onboarding-stack"
 import type { LiveData } from "../../../model/onboarding/quick-start-live"
 import type { QuickStartState } from "../../../model/onboarding/quick-start-state"

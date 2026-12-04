@@ -3,7 +3,7 @@
 /** The /settings page on fixture data, for its tests and lab entries: no API, no writes. */
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import type { RoleListResponse } from "@maple/domain/http"

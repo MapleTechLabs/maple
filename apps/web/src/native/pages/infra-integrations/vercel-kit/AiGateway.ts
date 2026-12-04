@@ -4,8 +4,8 @@
  * `VercelAiGatewayPanel` (Effect UI), as `page/infra-integrations/vercel/view-parts`: summary,
  * spend and request charts, then usage by model and by project; its empty and loading states.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelAiGatewayBucket, VercelAiGatewayResponse } from "@maple/domain/http"
 import { formatCost } from "@maple/agent-sessions"
 import { ERROR_RATE_TEXT, errorRateLevel } from "@maple/ui/lib/error-rate"

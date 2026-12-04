@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // /account's one gate: Clerk mode. The page holds no permission check (every tab is the signed-in
 // user's own state), so its access test is the self-hosted redirect.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"

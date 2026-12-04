@@ -6,7 +6,7 @@
  */
 import type { StatusPageComponentStatus } from "@maple/domain"
 import type { V2StatusPage } from "@maple/domain/http/v2"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"

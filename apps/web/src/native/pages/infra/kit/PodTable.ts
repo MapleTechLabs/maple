@@ -4,7 +4,7 @@
  * The pods table (Effect UI), as `page/infra/kubernetes/pod-table`: shared by the pods list, a
  * node's and a workload's pods, and the worst-case lab.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Column, columnClass } from "@maple/views/kit/Column"

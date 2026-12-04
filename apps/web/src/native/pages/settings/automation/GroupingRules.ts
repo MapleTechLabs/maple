@@ -4,8 +4,8 @@
  * Settings > Automation's "Error grouping rules": one card per rule, its kind and patterns, then
  * Save. A refused save puts each problem under the rule it names.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { GroupingConfigDocument, GroupingRulesUpdateRequest } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import {

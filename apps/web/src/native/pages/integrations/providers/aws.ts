@@ -6,8 +6,8 @@
  * left behind. While an open setup waits for its stack every waiting connection is checked each
  * 10 s; while a connection streams, its status and ingest are read again every minute.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { V2AwsConnection } from "@maple/domain/http/v2"
 import type { AwsConnectionId } from "@maple/primitives"
 import { Array as Arr, Clock, Option, Stream } from "effect"

@@ -6,8 +6,8 @@
  * `PROVIDER_CARDS` with `flow` props. A provider whose card draws no flow of its own is the generic
  * one: its card to connect, then its overview as Go live. The page hears where the flow stands.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

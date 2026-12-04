@@ -4,8 +4,8 @@
 // the dashboard page's editable header.
 import { cn } from "@maple/ui/lib/utils"
 import type { DashboardSection } from "@maple/widgets/dashboard"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"

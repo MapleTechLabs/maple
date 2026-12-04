@@ -9,7 +9,7 @@ import {
 	V2TelegramChat,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { displayError } from "@maple/web-data/lib/error-messages"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schedule, Schema } from "effect"

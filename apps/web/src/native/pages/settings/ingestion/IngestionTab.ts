@@ -4,8 +4,8 @@
  * The Ingestion tab: the connection check, the OTLP endpoint and ingest keys, install steps,
  * recommendations, ingest rules and attribute mappings.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { AttributeMappingPublicId, RecommendationPublicId, V2IngestRule } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream } from "effect"

@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The error issue page's behaviour, as the Foldkit page's scene tests held it: its reads, its
 // window and tabs, the chart's zoom, and the rail's writes with their toasts and re-reads.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { populatedGrouping, populatedSimilar } from "../../../lab/error-grouping-fixture"

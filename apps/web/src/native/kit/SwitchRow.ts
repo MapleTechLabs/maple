@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { LockedControl } from "@maple/views/kit/LockedControl"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { SwitchControl } from "@maple/views/kit/Switch"

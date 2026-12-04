@@ -3,7 +3,7 @@
 /** The widget editor's props, Model, queries and what the view and update read from them. */
 import { DashboardId, DashboardVariableSchema, TimeRangeSchema } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDGET_CHART_TOKENS } from "../kit/chart-tokens"

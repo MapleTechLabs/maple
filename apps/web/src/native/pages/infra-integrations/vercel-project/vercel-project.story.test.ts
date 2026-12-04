@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // What `/infra/vercel/$projectId` draws and asks for, ported from the Foldkit page's scene tests.
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { VercelIntegrationStatus } from "@maple/domain/http"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"

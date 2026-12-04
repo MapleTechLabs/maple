@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers`: every service that answers MCP requests. One instance per org; search changes arrive as props. */
-import { Component, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { resolveColor } from "@maple/views/charts/theme-colors"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Schema } from "effect"

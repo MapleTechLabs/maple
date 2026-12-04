@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule page's init, update and subscriptions. */
 import { type AlertRuleId, IsoDateTimeString } from "@maple/domain/http"
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Clock, Duration, Effect, Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"

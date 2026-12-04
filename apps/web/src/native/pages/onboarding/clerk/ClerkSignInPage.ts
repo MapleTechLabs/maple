@@ -4,8 +4,8 @@
  * Clerk-mode `/sign-in`: Clerk's card, and on PR previews the access-key form that buys a sign-in
  * ticket for the shared reviewer. The root draws it for a signed-out visitor.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Field, FieldError, type FieldIds, FieldInput, type FieldState } from "@maple/views/kit/Field"
 import { Typography } from "@maple/views/kit/Typography"

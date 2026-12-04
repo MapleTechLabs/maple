@@ -16,7 +16,7 @@ import type {
 } from "@maple/domain/http"
 import type { V2AnomalyIncident, V2ErrorIssueDetail, V2Investigation } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"

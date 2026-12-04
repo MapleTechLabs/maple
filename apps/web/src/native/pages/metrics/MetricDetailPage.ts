@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/metrics/$metricName`: one metric's explorer. One instance per metric; search changes arrive as props. */
-import { Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { AREA_CHART_TOKENS } from "@maple/views/charts/area-chart"
 import { HEATMAP_TOKENS } from "@maple/views/charts/heatmap-chart"
 import { encodeJson } from "@maple/views/data/request-key"

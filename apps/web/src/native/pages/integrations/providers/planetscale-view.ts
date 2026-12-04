@@ -5,8 +5,8 @@
  * Disconnect, metrics health once live (Go live's checklist until then), webhook health, the feature
  * switches and the Edit data dialog.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type {
 	V2PlanetScaleDatabaseList,
 	V2PlanetScaleIntegration,

@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Local `/sessions`' own behaviour, ported from the Foldkit page's scene tests: the window around
 // the clock, presence on an empty list, the hash each filter writes, search debounce and Refresh.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { boundsForRange, snapToMinute } from "../../../lib/time"

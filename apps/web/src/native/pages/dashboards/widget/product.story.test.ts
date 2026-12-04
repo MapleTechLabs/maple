@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The list, funnel and paths panels: what their edits write, and what blocks Apply.
 import { dataSourceEndpoint } from "@maple/widgets/dashboard"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Combobox, ComboboxEvents } from "@maple/views/kit/Combobox"
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

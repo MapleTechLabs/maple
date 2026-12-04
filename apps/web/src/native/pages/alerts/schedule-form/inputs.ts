@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The schedule form's inputs: a labelled text input, a field label and a field's error. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { FieldErrorText } from "@maple/views/kit/Field"
 import { Input } from "@maple/views/kit/Input"
 import { Label } from "@maple/views/kit/Label"

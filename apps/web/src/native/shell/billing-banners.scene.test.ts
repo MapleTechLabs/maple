@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The billing banners' behaviour, ported from `shell/clerk-shell.test.ts` ("billing banners",
 // "no-card trial banners"): what each banner says, where its links go, and what its buttons ask for.
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The incident page's view: loading, not found, unavailable, or the incident with its dialogs. */
 import * as Policy from "@maple/domain/policy"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { ruleToFormState } from "@maple/web-data/alerts/form-utils"
 import { buildIncidentTimeline } from "@maple/web-data/alerts/incident-timeline"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"

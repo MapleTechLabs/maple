@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What the replay detail page asks for, how its loader and player move, and what its rail draws,
 // ported from the Foldkit page's scene tests.
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { OrgId } from "@maple/domain"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import {

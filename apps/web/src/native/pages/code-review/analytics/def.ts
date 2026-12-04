@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review` (Analytics): props, Model, messages, reads, and the Commands that answer. */
 import { CodeReviewAnalyticsQuery } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"

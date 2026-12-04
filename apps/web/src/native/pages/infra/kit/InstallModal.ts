@@ -5,8 +5,8 @@
  * Host snippets carrying the org's private ingest key, masked until revealed. The parent owns `open`
  * and hears `RequestedClose`; the key is read when the modal mounts, open or not.
  */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"

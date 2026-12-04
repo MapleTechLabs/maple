@@ -5,8 +5,8 @@
  * `page/kit/view-tabs`: the fleet band with its scope cells, the search toolbar, the setup empty
  * state and the sibling-view tabs.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatNumber, pluralize } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import type { Tone } from "@maple/ui/lib/tone"

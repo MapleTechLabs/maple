@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Vercel project page's Story and HtmlScene set-up, shared by its story tests. */
-import { Component } from "@effect/ui"
-import { HtmlScene } from "@effect/ui/html/testing"
-import { type Steps, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlScene } from "effect/ui/html/testing"
+import { type Steps, Story } from "effect/ui/testing"
 import type { VercelDeploymentSummary, VercelIntegrationStatus } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { toEpochMs } from "@maple/ui/lib/time-format"

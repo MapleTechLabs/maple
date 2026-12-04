@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // What `/infra/supabase/$projectRef` draws and asks for, ported from the Foldkit page's scene tests.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { SupabaseLogIssuesResponse, SupabaseProjectCallersResponse } from "@maple/domain/http"
 import { chartBucketSeconds } from "@maple/views/charts/infra-metric-series"
 import { toLoadFailure } from "@maple/views/data/load-failure"

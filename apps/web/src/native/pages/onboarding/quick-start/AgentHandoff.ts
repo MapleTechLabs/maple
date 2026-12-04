@@ -5,8 +5,8 @@
  * code masked, a Copy prompt that mints the code, and the agent's progress once a run exists. The
  * component owns its copy and the run it follows.
  */
-import { Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { V2OnboardingAgentRun, V2OnboardingAgentStage } from "@maple/domain/http/v2"
 import { CopyButtonView } from "@maple/views/kit/CopyButton"
 import { VStack } from "@maple/views/kit/Stack"

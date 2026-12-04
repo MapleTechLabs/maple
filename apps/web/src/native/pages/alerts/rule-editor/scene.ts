@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule editor in an HtmlScene on fixture reads, for its behaviour tests. */
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { encodeJson } from "@maple/views/data/request-key"
 import { definedFields } from "@maple/views/parity/render"

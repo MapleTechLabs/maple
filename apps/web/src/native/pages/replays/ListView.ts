@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The `/replays` page view: header, toolbar, rail, the identity banners and the sessions list. */
-import { Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

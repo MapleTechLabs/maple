@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/lab/kit/forms`: the Effect UI kit's form controls, in their sizes and states. */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { BareInput } from "@maple/views/kit/BareInput"
 import { Checkbox } from "@maple/views/kit/Checkbox"
 import { ChoiceCard } from "@maple/views/kit/ChoiceCard"

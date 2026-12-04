@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/org-required`'s phases and messages, and the Clerk and API requests that answer them. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { MapleRegion } from "@maple/domain/organization-regions"
 import { Effect, Schema } from "effect"
 import { createFailureMessage } from "../../../model/onboarding/create-org"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cost page's messages, and the Commands that answer with them. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { CostBreakdownSortBy, CostSourceSummary } from "@maple/domain/http"
 import { VcsInstallationId } from "@maple/domain/vcs"
 import { CostSourceId } from "@maple/primitives"

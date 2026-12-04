@@ -1,9 +1,9 @@
 // SAFETY-FILE: JSON in this test is the OTLP body the SDK under test posted, parsed before its fields are asserted.
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { TestHost } from "@effect/ui/testing"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { TestHost } from "effect/ui/testing"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { afterEach, vi } from "vitest"

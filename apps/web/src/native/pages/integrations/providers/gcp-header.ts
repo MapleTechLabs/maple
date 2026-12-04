@@ -4,7 +4,7 @@
  * Google Cloud's status line in the integration header, as `view-gcp`'s `gcpHeaderStatus`: the worst
  * connection's state, how many connections share it, and how many projects send data.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2GcpIntegration } from "@maple/domain/http/v2"
 import { countLabel } from "@maple/ui/lib/format"
 import { StatusDot } from "@maple/views/kit/StatusDot"

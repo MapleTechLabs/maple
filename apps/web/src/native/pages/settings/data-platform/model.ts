@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Data platform tab's props, model and messages, and the reads its views share. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { OrgClickHouseApplySchemaStatus, OrgClickHouseSettingsResponse } from "@maple/domain/http"
 import { Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

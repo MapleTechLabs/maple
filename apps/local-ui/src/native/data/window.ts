@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The window a Local list page reads: its range around the clock, re-read on each Refresh. */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { boundsForRange, snapToMinute } from "../../lib/time"
 

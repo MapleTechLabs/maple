@@ -5,8 +5,8 @@
  * for each node a caller does not replace.
  */
 import type * as Markdown from "@/native/model/kit/markdown-document"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, Option } from "effect"
 

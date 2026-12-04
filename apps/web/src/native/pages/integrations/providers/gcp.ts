@@ -5,8 +5,8 @@
  * its connections with the usage band, their removal and cleanup scripts, and the configure wizard
  * (Edit data, Method, Set up). The status is read every 10 s while something waits on Google Cloud.
  */
-import { Command, Subscription } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Clock, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { resolveWindow } from "../../../../data/time-range"

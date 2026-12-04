@@ -4,18 +4,12 @@
 import type { RoleListResponse } from "@maple/domain/http"
 import { RoleRef } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { orgRoleKeys, toOrgRole } from "./org-membership"
-import {
-	builtInEntries,
-	builtInKeyOf,
-	findRole,
-	type RoleEntry,
-	roleEntries,
-} from "../roles/roles"
+import { builtInEntries, builtInKeyOf, findRole, type RoleEntry, roleEntries } from "../roles/roles"
 import type { AdminsInfo, OrgInfo } from "../../../queries/settings-general"
 import {
 	InvitationRow,

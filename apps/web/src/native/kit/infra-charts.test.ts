@@ -4,7 +4,7 @@
 // `page/kit/series-legend`, `page/kit/series-legend`), and the correlation panel's
 // reads: one per chart, keyed by its request, a failure shown in its card.
 import { baselineDifference, baselineHtml } from "@maple/views/parity/baseline"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { infraMetricModel } from "@maple/views/charts/infra-metric-chart"
 import { asChartUnit } from "@maple/views/charts/definitions/infra-metric"

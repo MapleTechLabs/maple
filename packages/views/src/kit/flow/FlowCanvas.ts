@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import "../../service-map/xyflow/react-flow.css"
-import { Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { Array as Arr, Effect, Option, Queue, Stream } from "effect"
 import {
@@ -215,7 +215,9 @@ export const FlowCanvas = <
 								canvas.edges,
 								canvas.edgeLabels === undefined
 									? h.div.class("react-flow__edgelabel-renderer")
-									: h.div.class("react-flow__edgelabel-renderer").children(canvas.edgeLabels),
+									: h.div
+											.class("react-flow__edgelabel-renderer")
+											.children(canvas.edgeLabels),
 								canvas.nodes,
 								h.div.attrs({
 									class: "react-flow__viewport-portal",

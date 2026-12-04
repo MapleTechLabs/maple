@@ -4,7 +4,7 @@
  * The grid's DOM side: presses and keys on its grips and resize corners (one Mount per grid), and a
  * gesture's window listeners with the per-frame pointer step. As the Foldkit view's, with neutral events.
  */
-import { Mount } from "@effect/ui"
+import { Mount } from "effect/ui"
 import { Effect, Queue, Stream } from "effect"
 import { installGridFlip } from "./lib/grid-flip"
 

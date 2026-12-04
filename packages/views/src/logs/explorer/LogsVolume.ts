@@ -5,8 +5,8 @@
  * window, its total and legend, and with `canSelectRange` a drag across the bars that asks the
  * host for that window (`ChoseTimeRange`).
  */
-import { Mount, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Mount, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"

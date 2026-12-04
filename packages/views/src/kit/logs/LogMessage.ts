@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../../lib/display-text"
 import { type LogMessage, TRUNCATION_NOTE_CLASS, truncationNoteText } from "../../ui/logs/log-message.helpers"

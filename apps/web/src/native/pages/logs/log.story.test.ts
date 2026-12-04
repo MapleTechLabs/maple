@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { encodeLogKey } from "@maple/views/lib/log-key"
 import { FIXTURE_ERROR_LOG, fixtureLog } from "@maple/views/logs/fixtures"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"

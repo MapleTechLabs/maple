@@ -6,7 +6,7 @@
  * (`integrations.ts`). Reload invalidates `CloudflareInfraTag`; the ingest poll invalidates the
  * status and the usage, so the status reads past its shared cache.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import {
 	getCloudflarePlatformResources,

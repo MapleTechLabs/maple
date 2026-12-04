@@ -7,7 +7,7 @@ import type {
 	AlertRuleDocument,
 	AlertRulePreviewResponse,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { isSloBudgetIncident } from "@maple/domain/slo"
 import { isUptimeCertificateIncident } from "@maple/domain/uptime"
 import {

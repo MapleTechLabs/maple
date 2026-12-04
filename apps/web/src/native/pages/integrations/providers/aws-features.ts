@@ -4,8 +4,8 @@
  * What an AWS connection collects, as `view-aws`'s feature list and `view-aws-choose`: the metric
  * stream with its Edit data panel (regions and services), then each module the org is offered.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { IntegrationFeatureSignal } from "@maple/domain/integration-features"
 import type { V2AwsConnection, V2AwsIntegration } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES, type AwsConnectionId } from "@maple/primitives"

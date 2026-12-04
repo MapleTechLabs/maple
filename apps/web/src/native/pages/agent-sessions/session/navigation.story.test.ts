@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The span cursor, the `?span=` landing and the popover, as the Foldkit `navigation.scene` test checked them.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { type SessionData, sessionDataOf } from "./data"

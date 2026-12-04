@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The session page's title block (Effect UI): the framework's mark, the agent, and the started,
  *  service and id meta, the id copying itself. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { SessionSummary } from "@maple/agent-sessions"
 import { traceSessionTraceId } from "@maple/domain/gen-ai"
 import { shortId } from "@maple/ui/lib/ids"

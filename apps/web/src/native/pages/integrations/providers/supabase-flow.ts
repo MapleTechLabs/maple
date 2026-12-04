@@ -4,7 +4,7 @@
  * Supabase in `/sources/new`'s flow (Effect UI), as `supabase/integration/flow-supabase` and the
  * Connect step of `view-flow-supabase`: authorize an organization, pick projects, watch data land.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { SupabaseIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"

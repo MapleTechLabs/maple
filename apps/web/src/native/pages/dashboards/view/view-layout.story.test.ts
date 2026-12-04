@@ -3,7 +3,7 @@
 // A drop's layout write and the grid gestures, ported from the Foldkit layout-write and view scene
 // tests: what the grid draws while a drop saves or fails, late results, drags, taps and keyboard moves.
 import { DashboardDocument } from "@maple/domain/http"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { EDITOR, VIEW_NOW } from "../view-states"

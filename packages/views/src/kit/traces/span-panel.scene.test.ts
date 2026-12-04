@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope, Stream } from "effect"
 import { describe, expect, it } from "vitest"
 import { toLoadFailure } from "../../data/load-failure"

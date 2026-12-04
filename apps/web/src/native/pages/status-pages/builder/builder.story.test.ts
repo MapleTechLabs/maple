@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The builder's update, as the Foldkit builder's scene tests drove it: the list it starts with,
 // the order, groups, the Add sheet, the create and the preview's debounce.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { StatusPageSlugTakenError } from "@maple/domain/http"
 import { StatusPagePreviewParams } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"

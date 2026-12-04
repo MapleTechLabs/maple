@@ -3,7 +3,7 @@
 /** The anomaly page's messages, and the writes that answer with them. */
 import { AnomalyIncidentId, ErrorIssueId } from "@maple/domain/http"
 import { V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import * as Chart from "@maple/views/charts/chart"
 import { ThemeColors } from "@maple/views/charts/theme-colors"

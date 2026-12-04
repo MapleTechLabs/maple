@@ -18,9 +18,9 @@ const elementOf = (node) =>
 		? node.property.name
 		: undefined
 
-const EFFECT_UI_SOURCE = /^@effect\/ui(?:\/|$)/
+const EFFECT_UI_SOURCE = /^effect\/ui(?:\/|$)/
 
-/** A file is an Effect UI view when it imports `@effect/ui` (types included). */
+/** A file is an Effect UI view when it imports `effect/ui` (types included). */
 export const isEffectUiFile = (context) =>
 	context.sourceCode.ast.body.some(
 		(statement) =>
@@ -96,7 +96,7 @@ export const chainAfter = (start) => {
 
 /**
  * The element rooted at `member` (`h.<tag>`), or undefined when it is not one. A bare `h.input`
- * counts only in a file that imports `@effect/ui`, where `h` is surely the view builder.
+ * counts only in a file that imports `effect/ui`, where `h` is surely the view builder.
  */
 export const elementSite = (member, effect) => {
 	const element = elementOf(member)

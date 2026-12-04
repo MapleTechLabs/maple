@@ -12,7 +12,7 @@ import {
 	OnCallScheduleId,
 } from "@maple/domain/http"
 import { V2AlertDestinationUpdateParams } from "@maple/domain/http/v2"
-import { Command, Component } from "@effect/ui"
+import { Command, Component } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
 import { MapleApiV2Client } from "../../../../platform/api-clients"

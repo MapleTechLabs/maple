@@ -4,8 +4,8 @@
  * One error type's card on the Local errors page: the header toggles a panel of its most recently
  * errored traces, read while the card is open. The card owns its open state and that read.
  */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { formatDuration, formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"

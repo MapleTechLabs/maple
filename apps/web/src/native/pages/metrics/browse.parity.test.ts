@@ -4,7 +4,7 @@
 // (`__parity__/browse-<state>.html`, from `metrics.baseline.test.ts`).
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Effect, Layer, Result, Schema, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { MetricsSearch } from "../../../route/search"

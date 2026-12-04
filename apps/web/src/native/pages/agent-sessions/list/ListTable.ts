@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The sessions table (Effect UI): sortable heads, the virtual window's rows, and the Mounts that
  *  report its paint, its window, its row clicks and the end of the list. */
-import { Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { AiSessionSortKey } from "@maple/domain/http"
 import { formatNumber } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"

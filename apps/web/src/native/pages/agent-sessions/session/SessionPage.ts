@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions/$sessionId`: one session's Overview, Traces, Flow and Transcript views. */
-import { Command, Component, Subscription } from "@effect/ui"
-import { Html, HtmlSubscription } from "@effect/ui/html"
+import { Command, Component, Subscription } from "effect/ui"
+import { Html, HtmlSubscription } from "effect/ui/html"
 import { breadcrumbSessionId, buildBackToSessionsHref, resolveWindow } from "@maple/agent-sessions"
 import { AI_EVALUATION_SESSION_MAX_TRACES, AI_EVALUATION_SESSION_SCORES_TAIL_MS } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"

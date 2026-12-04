@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The traces table keeps its virtual window: a scroll stays in it, and only the window nearing the
 // end of the loaded rows, or a row's click, reaches the page.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { fixtureRow } from "./fixtures"

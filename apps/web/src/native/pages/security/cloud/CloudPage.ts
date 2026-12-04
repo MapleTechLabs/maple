@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/security/cloud` and `/security/cloud/finding` (Effect UI) as one page: the findings list and one finding. */
 import { CLOUD_FINDING_SOURCES, cloudFindingProvider } from "@maple/domain/cloud-security"
-import type { View } from "@effect/ui"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { ListFooter } from "@maple/views/kit/ListFooter"

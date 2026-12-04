@@ -3,7 +3,7 @@
 /** `/errors/issues/$issueId`: the component, its reads, and what its update and view derive from them. */
 import { type ErrorIssueDetailResponse, ErrorIssueId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"

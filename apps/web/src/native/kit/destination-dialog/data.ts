@@ -3,7 +3,7 @@
 /** The destination dialog's reads: chat connectors and channels, and the org's Linear connection and teams. */
 import { V2ChatConnector, V2ChatDestination } from "@maple/domain/http/v2"
 import { ChatWorkspaceId } from "@maple/primitives"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
 import { listChatConnectors } from "../../model/alerts/shared/commands"

@@ -4,8 +4,8 @@
  * A metrics query's body (Effect UI), as `page/kit/query-builder/metrics-body`: the metric picker,
  * the where clause, and the two aggregation stages.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { defaultSpaceAggregation, MetricsMetric } from "@maple/domain/query-engine"
 import { getMetricsAggregations } from "@maple/query-engine/query-builder"
 import { QUERY_BUILDER_SPACE_AGGREGATIONS } from "@maple/query-model"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Duration, Effect, Schema, String as Str } from "effect"
 import { SEARCH_DEBOUNCE } from "../data/timing.helpers"
 import { SearchInput } from "./SearchInput"

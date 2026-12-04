@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The SSO & SCIM tab: verified domains, the identity provider, break-glass members and SCIM. */
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { SsoMappedRole, SsoProvider } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
 import { Array as Arr, Option, Schema } from "effect"

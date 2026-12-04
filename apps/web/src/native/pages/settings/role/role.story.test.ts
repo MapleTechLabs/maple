@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Foldkit role editor's custom, built-in and members scene tests, on the native page.
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

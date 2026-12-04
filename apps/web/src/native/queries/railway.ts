@@ -4,7 +4,7 @@
  * The Railway pages' warehouse reads: the services in a window and one service's buckets. The
  * integration status is `RailwayStatus` (`./integrations`), shared with the hub.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getRailwayServices, getRailwayServiceTimeseries } from "@maple/web-data/warehouse/railway-infra"
 import { getServiceOverview } from "@maple/web-data/warehouse/services"

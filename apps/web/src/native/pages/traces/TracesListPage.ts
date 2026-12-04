@@ -6,8 +6,8 @@
  * runs the trace page (`TraceView`) over the `peek*` params. One instance per org; search changes
  * arrive as props.
  */
-import { Command, Component, Subscription, UiSchema, View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Subscription, UiSchema, View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { MAX_TRACES_LIST_OFFSET } from "@maple/domain/query-engine"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"

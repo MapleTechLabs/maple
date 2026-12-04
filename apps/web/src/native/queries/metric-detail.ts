@@ -5,7 +5,7 @@
  * breakdown bars, the exemplars (all, or one heatmap cell's), a histogram's bucket counts, and the
  * org's dashboards for the add-to-dashboard dialog (live).
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { MetricDistributionRow, MetricExemplarRow } from "@maple/domain/http"
 import { MetricsQueryDraftSchema, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { LoadFailure } from "@maple/views/data/load-failure"

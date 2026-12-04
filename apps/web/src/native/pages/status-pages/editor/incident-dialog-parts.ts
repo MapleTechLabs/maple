@@ -6,7 +6,7 @@
  */
 import type { StatusPageComponentId, StatusPageIncidentStatus } from "@maple/domain"
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { INCIDENT_STATUS_LABEL } from "@maple/status-page"
 import type { Tone } from "@maple/ui/lib/tone"
 import { AccentCard } from "@maple/views/kit/AccentCard"

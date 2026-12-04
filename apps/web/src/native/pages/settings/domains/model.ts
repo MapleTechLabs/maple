@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Domains tab's props, Model, messages and events, and what its view and update derive. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, pipe, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"

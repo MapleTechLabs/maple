@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The escalation chain editor on fixture data, for its tests and lab entries: no API, no writes. */
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { routingTabHref } from "../../../model/alerts/shared/escalation-chains"
 import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-requests"

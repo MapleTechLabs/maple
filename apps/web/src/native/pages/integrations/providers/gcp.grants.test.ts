@@ -3,8 +3,8 @@
 // Google Cloud's card for a member without `integrations:manage`: switches locked with the reason,
 // no run or reconnect button, no Edit data or Disconnect in the menu, and messages sent anyway
 // write nothing. The Foldkit card drew every control for everyone (intended: a real fix).
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

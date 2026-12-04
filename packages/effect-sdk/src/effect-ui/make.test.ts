@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { TestHost } from "@effect/ui/testing"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { TestHost } from "effect/ui/testing"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { makeSpanBuffer, type OtlpSpan } from "../shared/flushable-tracer.js"

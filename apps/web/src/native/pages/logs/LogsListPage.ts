@@ -5,8 +5,8 @@
  * the dashboard's header (time range, live tail, saved views, the advanced filter) and the
  * sheet's Infrastructure tab. One instance per org; search changes arrive as props.
  */
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Subscription, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { isSameFailure, type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

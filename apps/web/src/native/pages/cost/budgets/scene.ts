@@ -3,8 +3,8 @@
 /** The Budgets page in an HtmlScene on fixture reads, for its scene and grants tests. */
 import type { CostBudgetListResponse, CostBudgetStatus, CostSourceSummary } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { budgetsFixtureProps } from "./fixtures"

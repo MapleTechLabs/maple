@@ -6,7 +6,7 @@ import {
 	SECURITY_DUE_DAYS_MAX,
 	type SecurityFindingLinearResponse,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Field, type FieldState, FieldLabel } from "@maple/views/kit/Field"
 import { FormDialog } from "@maple/views/kit/FormDialog"
 import { Grid } from "@maple/views/kit/Grid"

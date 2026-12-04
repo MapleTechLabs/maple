@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, it } from "vitest"
 import { RICH_TRACE, spanIdOf } from "../../fixtures/trace-fixture"

@@ -4,8 +4,8 @@
  * The sessions list: the column header and the virtual window's rows, absolutely placed, its
  * loading skeleton, and the Mounts that report the window and the end of the list.
  */
-import { Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"

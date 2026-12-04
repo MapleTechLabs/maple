@@ -3,7 +3,7 @@
 /** The finding page's pieces (Effect UI), as `page/security/finding/view`: the title, triage and facts. */
 import type { SecurityAuditFinding, SecurityAuditTarget } from "@maple/domain/http"
 import type { SecurityAuditRunId } from "@maple/domain/security-audit"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { DetailRailGroup, DetailRailRow } from "@maple/views/kit/DetailRail"

@@ -5,15 +5,15 @@
  * host whose `Component.provide` gives that instance its `Outbox` and `Inbox` over the root's one
  * `PageChannels`. Every page shares the root's query cache; no Mount, no props attribute.
  */
-import { Component, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Context, Effect, Layer, Option, PubSub, Schema, Stream } from "effect"
 import type { Resources } from "../../platform/resources"
 import type { AppRoute, RouteTag } from "../../route"
 import type { BreadcrumbEntry } from "../breadcrumb"
 import type { NativePageEnvelope } from "../context"
 import { Inbox, type IslandEvent, type IslandReport, Outbox } from "../outbox"
-import type { Query } from "@effect/ui"
+import type { Query } from "effect/ui"
 import type { NativePreload } from "../queries/define"
 
 /** A report from the page instance named `islandKey`. */
@@ -93,6 +93,15 @@ export interface NativePageEntry {
 		route: AppRoute,
 		envelope: NativePageEnvelope,
 	) => View.Content<M, HostedServices> | null
+	/**
+	 * The page under `islandKey` bound to the root for `route`, so it keeps its Model, queries and
+	 * Commands while the view leaves it out (parked); nothing for a route it does not own.
+	 */
+	readonly bind: (
+		islandKey: string,
+		route: AppRoute,
+		envelope: NativePageEnvelope,
+	) => Component.Bound<never, HostedServices> | null
 	/** Its top bar actions from the props JSON it reported, their events handed to `onEmit`. */
 	readonly topbar: <M>(
 		h: Html.H<M>,

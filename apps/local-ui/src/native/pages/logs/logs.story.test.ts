@@ -4,8 +4,8 @@
 // clock, the hash each action writes, Refresh, presence and the sheet. The explorer pieces' own
 // behaviour (rail search box, stream rows and keys, patterns toggle) is tested in
 // `packages/views/src/logs/explorer` and `packages/views/src/kit/logs`.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { SpanId, TraceId } from "@maple/domain"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { FIXTURE_ERROR_LOG } from "@maple/views/logs/fixtures"

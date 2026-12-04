@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/analytics`' messages, and the Commands that answer with them. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { SearchConsoleSortKey } from "@maple/domain/http"
 import * as Chart from "@maple/views/charts/chart"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"

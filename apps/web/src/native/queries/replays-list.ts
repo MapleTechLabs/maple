@@ -4,7 +4,7 @@
  * The `/replays` list's reads: the window, its sessions a page at a time and the rail's facets. The
  * first page and the facets go through the app's query cache, so link intent warms them.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getReplaysFacets, listReplays } from "@maple/web-data/warehouse/replays"
 import { Array as Arr, Clock, Effect, Option, Schema } from "effect"

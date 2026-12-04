@@ -3,7 +3,7 @@
 /** The Secrets and Infrastructure as code pages' reads: the connected repositories and one kind's findings. */
 import { RepoScanFindingsResponse, RepoScanRepositoriesResponse } from "@maple/domain/http"
 import { RepoScanFindingKind } from "@maple/domain/repo-scan"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"

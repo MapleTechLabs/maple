@@ -13,7 +13,7 @@ import type { ToolSeriesPoint } from "../../../kit/tools/model"
 import type { ToolPlotInputs } from "../../../kit/tools/plot"
 import { ToolMessage as Message } from "./messages"
 import { vstackClass } from "@maple/views/ui/stack.helpers"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { ChartEmpty } from "@maple/views/kit/ChartState"
 import { PanelHeader } from "@maple/views/kit/Panel"
 

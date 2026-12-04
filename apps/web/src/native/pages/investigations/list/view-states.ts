@@ -3,7 +3,7 @@
 /** The investigations list's first-run hero, its empty states and the triage budget notice. */
 import type { AiCardGate } from "@maple/domain/billing"
 import * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

@@ -4,7 +4,7 @@
  * `/integrations?integration=<id>` on fixture data for the shell lab: one item per provider in a
  * state its card's parity test draws, the header reading the same status as the card.
  */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Array as Arr, Layer, Option } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { hubFixtureData } from "../hub-fixtures"

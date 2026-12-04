@@ -5,8 +5,8 @@
  * for and hears `RequestedClose` and `FailedRoll`; it starts over each time it closes.
  */
 import { ApiKeyPublicId, V2ApiKey } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
 import {

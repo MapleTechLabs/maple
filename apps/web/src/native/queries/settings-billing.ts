@@ -13,7 +13,7 @@ import {
 	DailySpendResponse,
 } from "@maple/domain/http"
 import { V2IngestRuleStats } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Cause, Clock, DateTime, Duration, Effect, Schema, String as Str } from "effect"

@@ -7,7 +7,7 @@
  * a refetch shows through unless it was edited after Save.
  */
 import { PrReviewCategory, PrReviewRepositoryConfig } from "@maple/domain/http"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Array as Arr, Option, Schema } from "effect"
 import { ALL_CATEGORIES, configFromState, FormState, Mode, sameState, stateFromConfig } from "./state"
 

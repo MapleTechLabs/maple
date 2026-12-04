@@ -9,7 +9,7 @@ import {
 	PLANNED_COST_SOURCES,
 	type PlannedCostSource,
 } from "../../lib/cost-sources"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 
 // The cost sources Maple reads, one tile each, and under them the planned ones by mark and name.

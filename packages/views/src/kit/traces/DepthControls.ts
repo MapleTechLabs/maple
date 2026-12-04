@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { IconName } from "../../ui/icon.helpers"
 import { Button } from "../Button"
 import { Separator } from "../Display"

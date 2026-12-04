@@ -4,8 +4,8 @@
  * The connect step (providers, the SDK guide with the agent hand-off, the test trace) and its preview
  * of what has reached Maple so far. As `page/onboarding/quick-start-view`'s `connectStep`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { Badge } from "@maple/views/kit/Display"

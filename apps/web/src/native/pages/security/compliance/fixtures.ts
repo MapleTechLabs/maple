@@ -9,7 +9,7 @@ import {
 	IntegrationsForbiddenError,
 } from "@maple/domain/http"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import {
 	cisEarlierVersionsPage,

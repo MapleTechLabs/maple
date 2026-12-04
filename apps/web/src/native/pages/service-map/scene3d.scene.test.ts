@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The 3D viewport drawn, as the Foldkit `scene3d` scene tests clicked it: its signs, the labels
 // waiting for the saved world, the save status, the Customize panel and the analyst's lock.
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { ApplyWorldOpsResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
