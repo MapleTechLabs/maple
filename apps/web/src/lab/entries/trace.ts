@@ -86,10 +86,11 @@ const failed = (node: SpanNodeData, message: string): SpanNodeData => ({
 	statusCode: "Error",
 	statusMessage: message,
 })
+/** Sets each node's depth and parents every child to its node, inline children included. */
 const nest = (node: SpanNodeData, depth: number): SpanNodeData => ({
 	...node,
 	depth,
-	children: Arr.map(node.children, (child) => nest(child, depth + 1)),
+	children: Arr.map(node.children, (child) => nest({ ...child, parentSpanId: node.spanId }, depth + 1)),
 })
 const http = (
 	id: string,

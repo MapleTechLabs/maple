@@ -301,4 +301,34 @@ describe("waterfall Effect UI spans", () => {
 					.toBeAbsent()
 			}),
 		))
+
+	it("a Command another Command or a mount started leads with its source, without repeating init", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const command = (id: string, name: string, attrs: Record<string, string>) =>
+					spanNode(id, 0, [], {
+						spanName: name,
+						spanKind: "Internal",
+						spanAttributes: { "maple.effect_ui.command.mode": "concurrent", ...attrs },
+					})
+				const trace = traceOf([
+					command("chain", "RefreshTotals", {
+						"maple.effect_ui.message": "SavedOrder",
+						"maple.effect_ui.source": "Command",
+						"maple.effect_ui.source_name": "SaveOrder",
+					}),
+					command("init", "PollStock", {
+						"maple.effect_ui.message": "init",
+						"maple.effect_ui.source": "Mount",
+					}),
+				])
+				const s = yield* waterfallAt(propsOf(trace), 2)
+				s.expect(text("SaveOrder · "))
+					.toExist()
+					.expect(text("init → "))
+					.toExist()
+					.expect(text("mount · "))
+					.toBeAbsent()
+			}),
+		))
 })

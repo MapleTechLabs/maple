@@ -11,7 +11,13 @@ import { spanStartMs } from "@maple/ui/lib/span-tree"
 import { severityTone, TONE_COLOR, TONE_FILL, TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, String as Str } from "effect"
-import { commandEnding, type EffectUiSpan, effectUiSpan, phaseLabel } from "../../traces/effect-ui"
+import {
+	commandEnding,
+	type EffectUiSpan,
+	effectUiSpan,
+	phaseLabel,
+	sourceMark,
+} from "../../traces/effect-ui"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { rowPlatform } from "../../traces/waterfall/platform"
 import type { RowContext } from "../../traces/waterfall/row"
@@ -293,7 +299,11 @@ const LedName = <M>(h: Html.H<M>, title: string, lead: string, name: string) =>
  */
 const CommandName = <M>(h: Html.H<M>, name: string, command: Extract<EffectUiSpan, { kind: "command" }>) => {
 	const ending = commandEnding(command)
-	const trigger = command.source === "DomEvent" ? command.sourceName : null
+	// A mount's message is already `init`, so only other sources lead.
+	const trigger =
+		command.source === null || command.source === "Mount"
+			? null
+			: sourceMark(command.source, command.sourceName).text
 	const title = Arr.join(
 		Arr.filter(
 			[trigger, command.message, name, ending === null ? command.result : null],
