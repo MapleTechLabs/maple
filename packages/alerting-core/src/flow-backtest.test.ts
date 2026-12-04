@@ -315,6 +315,38 @@ describe("replayFlow", () => {
 		expect(reached(outcome, "tell")).toBe(1)
 	})
 
+	test("a branch on the other correlated signal reads that signal's opening value", () => {
+		const graph = decode({
+			nodes: [
+				{ id: "errors", kind: "signal", rule_id: RULE_A },
+				{ id: "latency", kind: "signal", rule_id: RULE_B },
+				{ id: "both", kind: "correlate", mode: "all", within_minutes: 10, match_groups_on: [] },
+				{
+					id: "route",
+					kind: "branch",
+					paths: [{ id: "slow", when: [{ field: "signal.latency.value", op: "gt", value: 1 }] }],
+				},
+				{ id: "page", kind: "page", escalation_chain_id: CHAIN, severity: "critical" },
+				{ id: "tell", kind: "notify", destination_ids: [DEST], severity: "warning" },
+			],
+			edges: [
+				{ from: "errors", to: "both" },
+				{ from: "latency", to: "both" },
+				{ from: "both.met", to: "route" },
+				{ from: "route.slow", to: "page" },
+				{ from: "route.otherwise", to: "tell" },
+			],
+		})
+		const outcome = replayFlow({
+			graph,
+			episodes: [episode(RULE_A, 0, 20), { ...episode(RULE_B, 1, 30), openValue: 1.4 }],
+			deploys: [],
+			observedThroughMs: END,
+		})
+		expect(reached(outcome, "page")).toBe(1)
+		expect(reached(outcome, "tell")).toBe(0)
+	})
+
 	test("a rule grouped by one attribute labels the run's group with it", () => {
 		const graph = routed("group.service.name", "eq", "checkout")
 		const replay = (groupBy: ReadonlyArray<string>) =>

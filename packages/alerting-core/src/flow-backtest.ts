@@ -311,7 +311,7 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 	const { graph, cutoffMs } = env
 	let state: FlowTokenState = startTokens(signalNodeId, trigger.startMs)
 	// Live runs snapshot the opening check, not what the episode later peaked at.
-	const context: FlowRunContext = {
+	let context: FlowRunContext = {
 		trigger: {
 			signalNodeId,
 			value: trigger.openValue,
@@ -372,7 +372,28 @@ const replayRun = (env: ReplayEnv, signalNodeId: string, trigger: BreachEpisode)
 					const decision = decideCorrelate(node, states, trigger.startMs, t)
 					return decision.kind === "take" ? [{ port: decision.port, atMs: t }] : []
 				})
-				return Option.getOrElse(Arr.head(decisions), (): Decision => PENDING)
+				const first = Arr.head(decisions)
+				if (Option.isSome(first) && first.value.port === "met") {
+					// Branches read each correlated signal's value, as a live run records them when met.
+					const met = first.value.atMs
+					const values = Arr.flatMap(inputs, (input) =>
+						Option.match(
+							Arr.findFirst(
+								env.episodes,
+								(e) =>
+									e.ruleId === input.rule_id &&
+									e.groupKey === trigger.groupKey &&
+									activeAt(e, met),
+							),
+							{
+								onNone: () => [],
+								onSome: (e) => [[input.id, { value: e.openValue }] as const],
+							},
+						),
+					)
+					context = { ...context, signals: { ...context.signals, ...Rec.fromEntries(values) } }
+				}
+				return Option.getOrElse(first, (): Decision => PENDING)
 			}
 			case "gate": {
 				for (const condition of node.conditions) {

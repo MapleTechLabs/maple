@@ -329,6 +329,9 @@ export const toRunDocument = (row: AlertFlowRunRow, steps: ReadonlyArray<AlertFl
 		endedAt: isoOrNull(row.endedAt),
 	})
 
+/** How often a cancel re-reads a run a tick claimed between its read and its write. */
+const CANCEL_TRIES = 3
+
 export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertFlowsServiceApi>()(
 	"@maple/backend/services/alerts/AlertFlowsService",
 	{
@@ -744,11 +747,13 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 			) {
 				yield* requireManage(permissions)
 				const nowMs = yield* runtime.now
-				return yield* dbExecute((db) =>
-					Effect.gen(function* () {
+				return yield* dbExecute((db) => {
+					// The attempt bump fences out a tick that holds the run: its act and its write both stop.
+					// A tick that claimed it between the read and the write moved `attempt`, so read again.
+					const cancelOnce = Effect.gen(function* () {
 						const before = yield* findRun(db, orgId, runId)
-						// The attempt bump fences out a tick that holds the run: its act and its write both stop.
-						yield* db.run(
+						if (before.status !== "running" && before.status !== "incident_open") return true
+						const rows = yield* db.run(
 							PG.update(AlertFlowRuns)
 								.set({
 									status: "cancelled",
@@ -763,13 +768,20 @@ export class AlertFlowsService extends Context.Service<AlertFlowsService, AlertF
 									$.id.eq(runId),
 									$.attempt.eq(before.attempt),
 									$.status.in_("running", "incident_open"),
-								]),
+								])
+								.returning(),
+						)
+						return rows.length > 0
+					})
+					return Effect.gen(function* () {
+						yield* cancelOnce.pipe(
+							Effect.repeat({ until: (done) => done, times: CANCEL_TRIES - 1 }),
 						)
 						const run = yield* findRun(db, orgId, runId)
 						const steps = yield* stepsOf(db, orgId, [runId])
 						return toRunDocument(run, steps)
-					}),
-				)
+					})
+				})
 			})
 
 			return {
