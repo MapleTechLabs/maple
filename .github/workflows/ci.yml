@@ -123,6 +123,8 @@ jobs:
                         - 'packages/domain/src/tinybird/**'
                         - 'packages/domain/src/generated/**'
                         - 'scripts/*clickhouse*'
+                        # The oracle library the metrics aggregation laws run on.
+                        - 'lib/oracle/**'
                       # What decides the number a product analytics tool shows: the tools,
                       # the queries they compile, and the schema those run on.
                       product-scenarios:
@@ -545,13 +547,13 @@ jobs:
                   src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
                   src/services/errors/error-tick-fingerprint.clickhouse.e2e.test.ts
 
-            # The metrics builder's two aggregation stages (per series in time, then
-            # across series) against a TS reference: seeded gauges and counters,
-            # random queries through the real engine. Replay with METRICS_FUZZ_SEED.
-            - name: Metrics aggregation differential fuzz
+            # Oracle laws for the metrics builder's two aggregation stages (per series in
+            # time, then across series) against a TS reference: seeded gauges and counters,
+            # random queries through the real engine. Replay the world with METRICS_FUZZ_SEED.
+            - name: Metrics aggregation oracle
               run: >-
                   bun run --filter=@maple/backend test --
-                  src/services/warehouse/metrics-aggregation-fuzz.clickhouse.e2e.test.ts
+                  src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts
 
             # Every SQL shape the product emits, against the real analyzer: unit tests
             # only compare SQL text, which is how a NO_COMMON_TYPE reached production.
