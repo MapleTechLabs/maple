@@ -13,10 +13,16 @@ import {
 	parseServiceMap,
 } from "../core/deployments"
 import { CliUsageError } from "../lib/errors"
-import { printJson } from "../lib/output"
+import { printJson, resolveFormat } from "../lib/output"
 import { ApiResponseError, ApiTransportError } from "./api"
 
+/** The logged-in workspace; deployments are never recorded on or read from a local server. */
 const remoteTarget = Effect.gen(function* () {
+	if (Arr.some(process.argv, (arg) => arg === "--local" || /^--local=(?!false$)/.test(arg)))
+		return yield* new CliUsageError({
+			message: "deployments live in a remote workspace; --local is not supported",
+			hint: "drop --local",
+		})
 	const config = yield* MapleConfig
 	const target = Option.all({ apiUrl: config.apiUrl, token: config.token })
 	if (Option.isNone(target))
@@ -110,6 +116,11 @@ const record = Command.make("record", {
 				return yield* new CliUsageError({
 					message: "--from alchemy needs --file",
 					hint: "alchemy state read <stack>/<stage> --recursive > state.json, then --file state.json",
+				})
+			if (Option.isNone(args.from) && args.map.length > 0)
+				return yield* new CliUsageError({
+					message: "--map needs --from alchemy",
+					hint: "--map names resources in the Alchemy state; without it, name what shipped with --service",
 				})
 			if (Option.isNone(args.from) && Option.isSome(args.file))
 				return yield* new CliUsageError({
@@ -221,15 +232,18 @@ const list = Command.make("list", {
 					() => new CliUsageError({ message: "unexpected response from the workspace" }),
 				),
 			)
-			if (rows.data.length === 0) return yield* Console.log("no deployments recorded")
-			yield* Effect.forEach(
-				rows.data,
-				(d) =>
-					Console.log(
-						`${d.id}  ${d.created_at}  ${d.stack}/${d.stage}  ${d.release ?? "-"}  ${d.outcome}  ${d.resource_count} resources`,
-					),
-				{ discard: true },
-			)
+			const format = yield* resolveFormat
+			if (format === "json") yield* printJson(body)
+			else if (rows.data.length === 0) yield* Console.error("no deployments recorded")
+			else
+				yield* Effect.forEach(
+					rows.data,
+					(d) =>
+						Console.log(
+							`${d.id}  ${d.created_at}  ${d.stack}/${d.stage}  ${d.release ?? "-"}  ${d.outcome}  ${d.resource_count} resources`,
+						),
+					{ discard: true },
+				)
 			if (rows.has_more === true && typeof rows.next_cursor === "string")
 				// The cursor pages the filtered list, so the hint repeats the filters.
 				yield* Console.error(
@@ -317,6 +331,10 @@ const show = Command.make("show", {
 					() => new CliUsageError({ message: "unexpected response from the workspace" }),
 				),
 			)
+			if ((yield* resolveFormat) === "json") {
+				yield* printJson(body)
+				return
+			}
 			yield* Console.log(
 				`${d.id}  ${d.stack}/${d.stage}  ${d.outcome}  release ${d.release ?? "-"}  ${d.created_at}`,
 			)
