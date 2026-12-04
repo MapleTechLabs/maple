@@ -32,6 +32,8 @@ export const FlowEditorMessage = UiSchema.TaggedEnum({
 	AnsweredRules: {},
 	ClickedRetry: {},
 	ClickedRetryList: { list: FailedList },
+	/** A destination's brand image failed to load: draw its monogram from now on. */
+	FailedLoadProviderLogo: { type: Schema.String },
 	/** `fit` frames the flow afterwards: on load, not when a step is added to a flow in view. */
 	CompletedLayout: { positions: Schema.Record(Schema.String, AlertFlowPosition), fit: Schema.Boolean },
 	GotCanvasMessage: { message: Canvas.Message },

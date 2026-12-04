@@ -23,6 +23,8 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
+import type { View } from "effect/ui"
+import { severityOptionDot } from "../../../kit/IssueTriage"
 import { AppRoute, hrefOf } from "../../../../route"
 import type { SecurityAllFindingsSearch } from "../../../../route/search"
 import { PanelToolbar } from "../../../kit/PanelToolbar"
@@ -76,9 +78,11 @@ const FilterSelect = (
 	name: string,
 	value: string,
 	options: ReadonlyArray<readonly [string, string]>,
+	optionIcon?: (value: string) => View.Content<Msg> | undefined,
 ) =>
 	SelectControl(h, {
 		id: `security-findings-filter-${filter}`,
+		optionIcon,
 		size: "sm",
 		value,
 		ariaLabel: name,
@@ -93,10 +97,17 @@ export const Toolbar = (h: H, view: FindingsView, sources: ReadonlyArray<Securit
 			["", "All sources"],
 			...Arr.map(SOURCES, (source) => [source, sourceOptionLabel(source, sources)] as const),
 		]),
-		FilterSelect(h, "severity", "Severity", search.severity ?? "", [
-			["", "All severities"],
-			...Arr.map(SEVERITY_FLOORS, (floor) => [floor, SEVERITY_FLOOR_LABEL[floor]] as const),
-		]),
+		FilterSelect(
+			h,
+			"severity",
+			"Severity",
+			search.severity ?? "",
+			[
+				["", "All severities"],
+				...Arr.map(SEVERITY_FLOORS, (floor) => [floor, SEVERITY_FLOOR_LABEL[floor]] as const),
+			],
+			(value) => severityOptionDot(h, value),
+		),
 		FilterSelect(
 			h,
 			"status",

@@ -28,11 +28,16 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import type { AlertDestinationRow, AlertRuleRow } from "@maple/web-data/collections/alerts"
+import {
+	type AlertDestinationRow,
+	type AlertRuleRow,
+	rowToAlertDestinationDocument,
+} from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import type { StatusPageTarget } from "../../../../model/alerts/flows/data"
 import { chainRefs, destinationRefs, ruleRefs } from "../../../../model/alerts/flows/editor-derive"
 import { isUnset, UNSET_COMPONENT, UNSET_DESTINATION } from "../../../../model/alerts/flows/graph"
+import { ProviderLogo } from "../../../../kit/ProviderLogo"
 import { FlowEditorMessage as Msg } from "./messages"
 import type { FailedList } from "./model"
 import {
@@ -696,6 +701,28 @@ const branchFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"branch">): Fie
 	]
 }
 
+/** A destination's brand mark, at the size of the select's text. */
+const DestinationLogo = (h: H, v: FieldsView, id: string, size = 30) =>
+	Option.match(
+		Option.flatMap(
+			Arr.findFirst(v.destinations ?? [], (row) => row.id === id),
+			rowToAlertDestinationDocument,
+		),
+		{
+			onNone: () => undefined,
+			onSome: (destination) =>
+				ProviderLogo(h, {
+					type: destination.type,
+					chatConnector: destination.chatConnector ?? undefined,
+					size,
+					isBare: true,
+					className: "inline-flex shrink-0",
+					isLogoBroken: Arr.contains(v.model.brokenLogos, destination.type),
+					onLogoError: Msg.FailedLoadProviderLogo({ type: destination.type }),
+				}),
+		},
+	)
+
 const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fields => {
 	const refs = destinationRefs(v)
 	const picked = Arr.filter(node.destination_ids, (id) => !isUnset(id))
@@ -717,6 +744,7 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 						...Arr.map(picked, (id) =>
 							RemovableChip(h, {
 								label: nameOf(id),
+								leading: DestinationLogo(h, v, id, 26),
 								onRemove: edit({
 									...node,
 									destination_ids: Option.getOrElse(
@@ -735,6 +763,7 @@ const notifyFields = (h: H, v: FieldsView, node: AlertFlowNodeOf<"notify">): Fie
 						id: fieldId(node.id, "destinations"),
 						value: "",
 						placeholder: v.destinations === null ? "Loading…" : "Add a destination…",
+						optionIcon: (id) => DestinationLogo(h, v, id),
 						onChange: (raw) =>
 							Option.match(decodeDestination(raw), {
 								onNone: () => edit(node),

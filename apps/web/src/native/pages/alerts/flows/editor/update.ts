@@ -140,6 +140,7 @@ export const ENTRY_MODEL: FlowEditorModel = {
 	notice: null,
 	fieldErrors: {},
 	fieldText: {},
+	brokenLogos: [],
 	isLeaveOpen: false,
 	pendingLeaveUrl: null,
 }
@@ -569,6 +570,10 @@ export const flowEditorUpdate: Handlers = {
 	},
 	AnsweredRules: ($) => (awaitsSeed($.model) ? apply($, seededFromRule($)) : $.model),
 	ClickedRetry: ($) => $.run(RefreshFlowReads.make({})),
+	FailedLoadProviderLogo: ($, { type }) =>
+		Arr.contains($.model.brokenLogos, type)
+			? $.model
+			: $.evolve({ brokenLogos: (logos) => [...logos, type] }),
 	ClickedRetryList: ($, { list }) =>
 		$.run(
 			list === "chains"

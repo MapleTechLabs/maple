@@ -27,7 +27,7 @@ export type H = Html.H<Msg>
 export { fieldId }
 
 /** What the fields read off the Model: the errors and the text typed so far. */
-export type FieldModel = Pick<FlowEditorModel, "fieldErrors" | "fieldText">
+export type FieldModel = Pick<FlowEditorModel, "fieldErrors" | "fieldText" | "brokenLogos">
 
 /** A label over its control, with the field's error under it. `isSelect`: the control is a `SelectInput`. */
 export const Labelled = (
@@ -149,6 +149,8 @@ export const SelectInput = (
 		ariaLabel?: string | undefined
 		/** Shown while the value matches no entry (nothing picked yet). */
 		placeholder?: string | undefined
+		/** A mark before each option's label (a destination's logo). */
+		optionIcon?: ((value: string) => View.Content<Msg> | undefined) | undefined
 		onChange: (value: string) => Msg
 	}>,
 	entries: ReadonlyArray<SelectEntry>,
@@ -162,6 +164,7 @@ export const SelectInput = (
 		isDisabled: options.isDisabled ?? false,
 		ariaLabel: options.ariaLabel,
 		placeholder: options.placeholder,
+		optionIcon: options.optionIcon,
 		onChange: options.onChange,
 	})
 

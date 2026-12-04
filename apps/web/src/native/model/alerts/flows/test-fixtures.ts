@@ -32,8 +32,18 @@ export const DESTINATION_IDS = {
 } as const
 
 export const DESTINATIONS = [
-	destinationRow({ id: DESTINATION_IDS.payments, name: "Slack #payments", type: "chat" }),
-	destinationRow({ id: DESTINATION_IDS.checkout, name: "Slack #checkout", type: "chat" }),
+	destinationRow({
+		id: DESTINATION_IDS.payments,
+		name: "Slack #payments",
+		type: "chat",
+		config_json: { summary: "#payments", channelLabel: "#payments", chatConnector: "slack" },
+	}),
+	destinationRow({
+		id: DESTINATION_IDS.checkout,
+		name: "Slack #checkout",
+		type: "chat",
+		config_json: { summary: "#checkout", channelLabel: "#checkout", chatConnector: "slack" },
+	}),
 ]
 
 export const CHAINS: ReadonlyArray<V2EscalationChain> = [

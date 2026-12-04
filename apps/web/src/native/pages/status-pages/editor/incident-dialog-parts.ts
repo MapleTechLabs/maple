@@ -4,8 +4,11 @@
  * The incident dialogs' shared parts: the two-step frame (Write, then Review), the end-of-window
  * choice, the component checklist, and the review's preview card and list of status changes.
  */
-import type { StatusPageComponentId, StatusPageIncidentStatus } from "@maple/domain"
-import type { V2StatusPageIncident } from "@maple/domain/http/v2"
+import {
+	type StatusPageComponentId,
+	StatusPageIncidentImpact,
+	type StatusPageIncidentStatus,
+} from "@maple/domain"
 import type { View } from "effect/ui"
 import { INCIDENT_STATUS_LABEL } from "@maple/status-page"
 import type { Tone } from "@maple/ui/lib/tone"
@@ -31,7 +34,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { vstackClass } from "@maple/views/ui/stack.helpers"
-import { Array as Arr } from "effect"
+import { Array as Arr, Schema } from "effect"
 import {
 	COMPONENT_STATUS_LABEL,
 	COMPONENT_STATUS_TONE,
@@ -116,8 +119,11 @@ export const affectsLine = (c: Ctx, ids: ReadonlyArray<StatusPageComponentId>): 
 export const joined = (parts: ReadonlyArray<ReadonlyArray<Run>>): ReadonlyArray<Run> =>
 	Arr.flatMap(parts, (part, index) => (index === 0 ? part : [" · ", ...part]))
 
-export const ImpactDot = (h: H, impact: V2StatusPageIncident["impact"]) =>
-	StatusDot(h, { tone: IMPACT_TONE[impact], size: "lg" })
+const isImpact = Schema.is(StatusPageIncidentImpact)
+
+/** An impact option's dot in the Impact select. */
+export const impactOptionDot = (h: H, value: string) =>
+	isImpact(value) ? StatusDot(h, { tone: IMPACT_TONE[value], size: "lg" }) : undefined
 
 const END_CHOICES = [
 	{

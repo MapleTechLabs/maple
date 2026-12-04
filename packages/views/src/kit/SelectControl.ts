@@ -7,8 +7,10 @@
  */
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { triggerId } from "../ui/overlay/popup-state.helpers"
+import { HStack } from "./Stack"
+import { Typography } from "./Typography"
 import { optionsOf, Select, type SelectEntry, type SelectOption, SelectView } from "./Select"
 
 export type SelectControlOptions<M> = Readonly<{
@@ -30,6 +32,11 @@ export type SelectControlOptions<M> = Readonly<{
 	placeholder?: string | undefined
 	/** Before the value in the trigger (a status dot). */
 	leading?: View.Children<M, never> | undefined
+	/**
+	 * A mark before an option's label, in the list and in the trigger once picked (a provider's
+	 * logo, a status dot). `undefined` draws the label alone ("All platforms").
+	 */
+	optionIcon?: ((value: string) => View.Content<M> | undefined) | undefined
 	/**
 	 * `false`: the list opens below the trigger instead of over it. Defaults to over it while an
 	 * option is picked, below it while the placeholder shows (nothing to line up with the trigger).
@@ -59,9 +66,21 @@ export const selectOptions = (
 ): ReadonlyArray<SelectEntry> => Arr.map(options, (option) => selectOption(option.value, option.label))
 
 export const SelectControl = <M>(h: Html.H<M>, options: SelectControlOptions<M>): View.Content<M> => {
-	const alignItemWithTrigger =
-		options.alignItemWithTrigger ??
-		Arr.some(optionsOf(options.entries), (option) => option.value === options.value)
+	const listed = optionsOf(options.entries)
+	const picked = Arr.findFirst(listed, (option) => option.value === options.value)
+	const alignItemWithTrigger = options.alignItemWithTrigger ?? Option.isSome(picked)
+	const optionIcon = options.optionIcon
+	const withIcon = (value: string, label: string): View.Children<M, never> => {
+		const icon = optionIcon?.(value)
+		return icon === undefined
+			? [label]
+			: [
+					HStack(h, { gap: "2", align: "center", as: "span", className: "min-w-0" }).children(
+						icon,
+						Typography(h, { truncate: true }).children(label),
+					),
+				]
+	}
 	return Select(h, {
 		key: options.id,
 		props: {
@@ -85,6 +104,17 @@ export const SelectControl = <M>(h: Html.H<M>, options: SelectControlOptions<M>)
 					placeholder: options.placeholder,
 					leading: options.leading,
 					alignItemWithTrigger,
+					renderItem:
+						optionIcon === undefined
+							? undefined
+							: (option) => withIcon(option.value, option.label),
+					renderValue:
+						optionIcon === undefined
+							? undefined
+							: Option.match(picked, {
+									onNone: () => undefined,
+									onSome: (option) => () => withIcon(option.value, option.label),
+								}),
 				}),
 			),
 	})
