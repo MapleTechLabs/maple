@@ -15,6 +15,10 @@
 	// errors never enforces (`debugger`, duplicate keys, unreachable code).
 	"categories": { "correctness": "error" },
 	"rules": {
+		"no-restricted-imports": [
+			"error",
+			{ "paths": [{ "name": "zod", "message": "Use Effect Schema." }] }
+		],
 		"anti-slop/no-chained-type-assertions": "error",
 		"anti-slop/no-conditional-empty-object-spread": "error",
 		"anti-slop/no-known-value-widening": "error",
@@ -503,6 +507,12 @@
 					}
 				]
 			}
+		},
+		// ClickHouse row schemas: numbers arrive quoted, so fields decode with `CH.CHNumber`.
+		{
+			"files": ["packages/query-engine/src/ch/**/*.ts", "packages/query-engine-integrations/src/**/*.ts"],
+			"excludeFiles": ["**/*.test.ts"],
+			"rules": { "maple/ch-row-number": "error" }
 		},
 		// Replaces a source-grepping test: MCP-capable tracers must list the anticipated MCP errors.
 		{
