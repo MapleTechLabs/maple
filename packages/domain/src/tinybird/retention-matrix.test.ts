@@ -35,6 +35,7 @@ const RETENTION_DAYS = {
 	metric_catalog: 90,
 	// As long as the raw metrics it rolls up.
 	aws_metrics_hourly: 90,
+	infra_metrics_hourly: 90,
 	metrics_exponential_histogram: 90,
 	metrics_gauge: 90,
 	metrics_histogram: 90,
