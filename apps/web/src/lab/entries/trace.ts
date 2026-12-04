@@ -16,6 +16,7 @@ import { AppRoute } from "../../route"
 import type { TraceSearch } from "../../route/search"
 import type { LabData } from "../lab-state"
 import { nativeShellLab } from "../native-shell-lab"
+import { RICH_TRACE } from "@maple/views/fixtures/trace-fixture"
 
 // `/lab/trace?item=<state>`: one trace's page (Effect UI) inside the real shell, over fixtures.
 
@@ -71,9 +72,14 @@ export const lab = nativeShellLab("Trace", {
 	orgId: "org_lab_trace",
 	page: (item, data) => {
 		const state = stateOf(item, data)
+		// The worst case: every kind of row the waterfall draws, twelve levels deep.
+		const fixture: TraceFixture =
+			data === "worst" && state.fixture.hierarchy === undefined
+				? { ...state.fixture, hierarchy: { ok: RICH_TRACE } }
+				: state.fixture
 		return defineNativePage(
 			"TraceDetail",
-			TracePageNoDeps.pipe(Component.provide([...traceIslandLayers(state.fixture)])),
+			TracePageNoDeps.pipe(Component.provide([...traceIslandLayers(fixture)])),
 			{
 				...tracePageSpec,
 				props: (_route, envelope) => ({ traceId: state.id, search: state.search, ...envelope }),
