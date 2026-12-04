@@ -206,6 +206,28 @@ describe("diffSnapshots", () => {
 		])
 	})
 
+	it("shows a resource swapped for another type as removed and added", () => {
+		const resource = (type: string) => ({ fqn: "blobs", type, status: "updated", ids: {} })
+		const snap = (type: string) => ({
+			v: 1 as const,
+			source: "alchemy" as const,
+			parser: 1,
+			resources: [resource(type)],
+			edges: [],
+		})
+		const diff = diffSnapshots(snap("Cloudflare.R2Bucket"), snap("AWS.S3.Bucket"))
+		expect(diff.added).toEqual([{ fqn: "blobs", type: "AWS.S3.Bucket" }])
+		expect(diff.removed).toEqual([{ fqn: "blobs", type: "Cloudflare.R2Bucket" }])
+		expect(diff.changed).toEqual([])
+	})
+
+	it("ignores a --map service name too long to record", () => {
+		const { snapshot } = snapshotFromAlchemyState(state(), new Map([["api", "x".repeat(300)]]))
+		expect(
+			Arr.findFirst(snapshot.resources, (r) => r.fqn === "api").pipe(Option.map((r) => r.service)),
+		).toEqual(Option.some("api"))
+	})
+
 	it("treats a first deploy as all added", () => {
 		const snapshot = snapshotFromAlchemyState(state()).snapshot
 		expect(diffSnapshots(undefined, snapshot).added).toHaveLength(snapshot.resources.length)
