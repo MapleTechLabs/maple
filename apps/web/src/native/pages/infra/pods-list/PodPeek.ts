@@ -26,7 +26,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Effect, Queue, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { severityLevel } from "../kit/format"
+import { podAbsolute, podShareFigures, severityLevel } from "../kit/format"
 import { peekStepFor } from "../../../model/kit/peek-keys"
 import type { TimeSearch } from "../../../model/kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -92,11 +92,12 @@ export type PeekInputs<M> = Readonly<{
 	onChart: (metric: PodMetric, message: Chart.Message) => M
 }>
 
-const CompactItem = <M>(h: Html.H<M>, eyebrow: string, value: number, isToned: boolean) =>
+const CompactItem = <M>(h: Html.H<M>, eyebrow: string, value: number, isToned: boolean, figure?: string) =>
 	StatRailItem(h, {
 		eyebrow,
 		value: formatPercent(value),
 		tone: isToned ? severityLevel(value) : undefined,
+		subline: figure,
 		compact: true,
 		className: "px-4 py-3",
 		valueClassName: "text-xl",
@@ -109,14 +110,15 @@ const Summary = <M>(h: Html.H<M>, inputs: PeekInputs<M>) => {
 		return ErrorState(h, { failure, title: "Couldn't load pod metrics", onRetry: inputs.onRetrySummary })
 	if (!AsyncResult.isSuccess(inputs.summary))
 		return Skeleton(h, { className: "h-[88px] w-full rounded-md" })
-	return summary === null
-		? EmptyMessage(h, { dashed: true }).children("No metrics arrived for this pod in this window")
-		: StatRail(h, { className: refreshingClass(inputs.summary.waiting) }).children(
-				CompactItem(h, "CPU vs limit", summary.cpuLimitPct, true),
-				CompactItem(h, "CPU vs request", summary.cpuRequestPct, false),
-				CompactItem(h, "Mem vs limit", summary.memoryLimitPct, true),
-				CompactItem(h, "Mem vs request", summary.memoryRequestPct, false),
-			)
+	if (summary === null)
+		return EmptyMessage(h, { dashed: true }).children("No metrics arrived for this pod in this window")
+	const figures = podShareFigures(summary)
+	return StatRail(h, { className: refreshingClass(inputs.summary.waiting) }).children(
+		CompactItem(h, "CPU vs limit", summary.cpuLimitPct, true, figures.cpuLimit),
+		CompactItem(h, "CPU vs request", summary.cpuRequestPct, false, figures.cpuRequest),
+		CompactItem(h, "Mem vs limit", summary.memoryLimitPct, true, figures.memoryLimit),
+		CompactItem(h, "Mem vs request", summary.memoryRequestPct, false, figures.memoryRequest),
+	)
 }
 
 const Charts = <M>(h: Html.H<M>, inputs: PeekInputs<M>) =>
@@ -128,6 +130,7 @@ const Charts = <M>(h: Html.H<M>, inputs: PeekInputs<M>) =>
 				series: inputs.series(metric),
 				chartId: `pod-${metric}`,
 				seriesLabel: POD_METRIC_LABELS.get(metric) ?? metric,
+				absolute: podAbsolute(metric, valueOf(inputs.summary)),
 				showThreshold: Str.startsWith("cpu_")(metric) || Str.startsWith("memory_")(metric),
 				height: PEEK_CHART_HEIGHT,
 				theme: inputs.theme,

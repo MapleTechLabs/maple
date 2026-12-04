@@ -1001,6 +1001,15 @@ const hostInfraGaugeTimeseries = defineQuery({
 	},
 })
 
+// The filesystem strip's per-mount sizes, beside its percents ("62% · 120 GB").
+const hostInfraFilesystemTotals = defineQuery({
+	id: "hostInfraFilesystemTotals",
+	profile: "aggregation",
+	cache: 15,
+	compile: (payload: HostInfraTimeseriesRequest, orgId: OrgId) =>
+		CH.compile(CH.hostFilesystemTotalsQuery(payload), windowParams(payload, orgId)),
+})
+
 // Same split as the host defs: sum metrics (network, block IO, memory bytes)
 // read metrics_sum, everything else the gauge family. Both keep the id
 // "containerInfraTimeseries" for span continuity.
@@ -1363,6 +1372,7 @@ export const Queries = {
 	cloudflareInfraZoneFacets,
 	hostInfraNetworkTimeseries,
 	hostInfraGaugeTimeseries,
+	hostInfraFilesystemTotals,
 	containerInfraSumTimeseries,
 	containerInfraGaugeTimeseries,
 	cloudflareInfraZoneBreakdownTotals,
