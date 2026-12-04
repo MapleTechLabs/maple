@@ -4,9 +4,11 @@ import {
 	AlertDeliveryError,
 	AlertDeliveryRejectedError,
 	ChatAlertDestinationConfig,
+	DiscordAlertDestinationConfig,
 	PagerDutyAlertDestinationConfig,
 	WebhookAlertDestinationConfig,
 } from "@maple/domain/http"
+import { ProductId } from "@maple/domain/product"
 import { ChatAlertPoster } from "./ChatAlertPoster"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Clock, Duration, Effect, Layer, Schema, String as Str, DateTime, Option } from "effect"
@@ -823,6 +825,64 @@ describe("AlertsService chat destination test", () => {
 					undefined,
 					poster,
 				),
+			),
+		)
+	})
+})
+
+describe("alert delivery for a product org", () => {
+	it.effect("a product org's webhook and chat messages link to its app and carry its name", () => {
+		const testDb = createTestDb(trackedDbs)
+		const bodies: Array<{ readonly url: string; readonly body: string }> = []
+		const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			bodies.push({
+				url: String(input instanceof Request ? input.url : input),
+				body: requestBodyText(init?.body),
+			})
+			return new Response("ok", { status: 200 })
+		}) as typeof fetch
+		return Effect.gen(function* () {
+			const alerts = yield* alertServices
+			const orgId = asOrgId("org_product_delivery")
+			const userId = asUserId("user_product_delivery")
+			const webhook = yield* createWebhookDestination(alerts, orgId, userId)
+			const discord = yield* alerts.createDestination(
+				orgId,
+				userId,
+				adminGrants,
+				new DiscordAlertDestinationConfig({
+					type: "discord",
+					name: "Alerts channel",
+					webhookUrl: "https://discord.com/api/webhooks/1/token",
+				}),
+			)
+			yield* alerts.testDestination(orgId, userId, adminGrants, webhook.id)
+			yield* alerts.testDestination(orgId, userId, adminGrants, discord.id)
+
+			const sentTo = (host: string) =>
+				Arr.findFirst(bodies, (sent) => Str.includes(host)(sent.url)).pipe(
+					Option.map((sent) => sent.body),
+					Option.getOrElse(() => ""),
+				)
+			const payload: { readonly linkUrl?: string; readonly product?: { readonly name: string } } =
+				JSON.parse(sentTo("example.com"))
+			assert.match(payload.linkUrl ?? "", /^https:\/\/app\.acme\.test\//)
+			assert.deepStrictEqual(payload.product, { name: "Acme" })
+			const discordBody = sentTo("discord.com")
+			assert.include(discordBody, "Open in Acme")
+			assert.include(discordBody, "https://app.acme.test/")
+			assert.notInclude(discordBody, "Open in Maple")
+		}).pipe(
+			Effect.provide(
+				makeLayer(testDb, makeWarehouseStub({ tracesAggregateRows: emptyWarehouseRows }), {
+					fetch: fetchImpl,
+					orgLinks: {
+						productId: Schema.decodeSync(ProductId)("acme"),
+						name: "Acme",
+						baseUrl: "https://app.acme.test",
+						fromName: "Acme",
+					},
+				}),
 			),
 		)
 	})

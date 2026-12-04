@@ -3,7 +3,7 @@
 /** The Budgets page's rows, list body and delete dialog. */
 import { COST_BUDGET_FORECAST_MIN_DAYS } from "@maple/domain/cost-budget"
 import type { CostBudgetStatus, CostSourceSummary } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"

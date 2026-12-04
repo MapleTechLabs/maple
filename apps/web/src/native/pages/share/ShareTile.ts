@@ -6,8 +6,8 @@
  * batches of four.
  */
 import { ALL_VALUE, type VariableValues } from "@maple/query-engine"
-import { Mount, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Mount, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Menu } from "@maple/views/kit/Menu"

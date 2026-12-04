@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The General tab's props, Model, messages and the reads its view and update share. */
 import * as Policy from "@maple/domain/policy"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

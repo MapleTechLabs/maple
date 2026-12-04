@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Basic settings: who can view, the page password, the address, one bar for both, the token and
 // deleting the page, as the Foldkit editor's scene tests drove them.
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { StatusPageSlugTakenError } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"

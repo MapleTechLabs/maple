@@ -3,8 +3,8 @@
 /** The uptime monitor page in an HtmlScene on fixture reads, for its scene tests. */
 import type * as Policy from "@maple/domain/policy"
 import type { AlertDestinationRow, AlertIncidentRow } from "@maple/web-data/collections/alerts"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { NOW, ORG } from "../../../model/kit/alert-test-rows"

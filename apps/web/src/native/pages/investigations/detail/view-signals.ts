@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Overview's impact strip and signals card, as the Foldkit page's `view-sections` drew them. */
 import type { V2Investigation } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatDuration, formatErrorRate, formatLatency, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
 import { toEpochMs } from "@maple/ui/lib/time-format"

@@ -3,7 +3,7 @@
 import { Array as Arr, Schema } from "effect"
 import { makeStaticIsland } from "../../effect-island/island"
 import { formatMoney } from "./live-cost-data"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 import { Meter } from "@maple/views/kit/Meter"
 import { HStack, VStack } from "@maple/views/kit/Stack"

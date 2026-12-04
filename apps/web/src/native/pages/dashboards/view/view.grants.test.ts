@@ -3,7 +3,7 @@
 // A custom role reads every board, but edits and shares only with the permission the API checks.
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { VIEW_NOW } from "../view-states"

@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Schema } from "effect"
 import { makeIsland } from "../effect-island/island"
 import { type Message, type Model, TraceExplorerMessage, TraceExplorerModel } from "./trace-explorer/model"

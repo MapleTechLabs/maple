@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // PlanetScale's card in a Story and an HtmlScene: Edit data, webhook and metrics health, the feature
 // switches, the first-metrics watch, connects and grants. Ports `planetscale.scene.test.ts`.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

@@ -19,6 +19,9 @@ import * as AlertsSloNew from "../pages/alerts/slo-form"
 import * as AlertsSchedule from "../pages/alerts/schedule"
 import * as AlertsScheduleNew from "../pages/alerts/schedule-form"
 import * as AlertsEscalationChain from "../pages/alerts/escalation-chain"
+import * as AlertFlowEditor from "../pages/alerts/flows/editor"
+import * as AlertFlows from "../pages/alerts/flows/list"
+import * as AlertFlowRun from "../pages/alerts/flows/run"
 import * as IngestRuleEditor from "../pages/settings/ingest-rule"
 import * as BillingAiCredits from "../pages/settings/ai-credits"
 import * as RoleEditor from "../pages/settings/role"
@@ -128,6 +131,9 @@ export const nativeEntries: ReadonlyArray<NativePageEntry> = [
 	AlertsSchedule.page.native,
 	AlertsScheduleNew.page.native,
 	AlertsEscalationChain.page.native,
+	AlertFlows.page.native,
+	AlertFlowEditor.page.native,
+	AlertFlowRun.page.native,
 	StatusPagesList.page.native,
 	StatusPageBuilder.page.native,
 	StatusPageEditor.page.native,

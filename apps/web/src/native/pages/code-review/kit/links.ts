@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Authors and repositories anywhere in Code Review (Effect UI): avatars, labels, and links to their pull requests. */
 import type { VcsRepositoryId } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { AvatarFallback } from "@maple/views/kit/Display"
 import { TextLink } from "@maple/views/kit/TextLink"

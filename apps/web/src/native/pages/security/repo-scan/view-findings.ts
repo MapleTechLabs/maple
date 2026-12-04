@@ -5,7 +5,7 @@
  * server sorts them, under a status and a repository filter.
  */
 import type { RepoScanFindingView, RepoScanRepository } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Badge } from "@maple/views/kit/Display"

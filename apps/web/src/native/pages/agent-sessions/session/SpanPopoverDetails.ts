@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The span popover's Details, Logs and Tool calls tabs and its meta strip, over the trace span panel's parts. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { AiSessionSpan } from "@maple/domain/http"
 import {
 	classifyAiSpan,

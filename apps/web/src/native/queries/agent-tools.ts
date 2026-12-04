@@ -5,7 +5,7 @@
  * presence. Each goes through the app's query cache, so a hovered link
  * warms it and the tab counts share the page's own read when no filter is set.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SignalPresences } from "@maple/views/data/signal-presence"
 import { getAiSessionsFacets } from "@maple/web-data/warehouse/ai-sessions"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/code-review/team`: how the team ships, by person, with a year of activity. */
 import { type CodeReviewTeam, type GithubIntegrationStatus, VcsRepositoryId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"

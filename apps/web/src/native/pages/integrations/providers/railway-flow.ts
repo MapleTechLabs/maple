@@ -4,7 +4,7 @@
  * Railway in `/sources/new`'s flow (Effect UI), as `railway/integration/flow-railway` and
  * `view-flow-railway`: paste a token, then watch the first sync land. No project filter yet.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { RailwayIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"

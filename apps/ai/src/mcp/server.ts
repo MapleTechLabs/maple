@@ -8,7 +8,13 @@ import {
 	McpToolsUnavailableError,
 } from "./executor-loader"
 import { CurrentMcpRequestTenant } from "./tenant"
-import { DATA_SOURCE_TOOLS, LLM_EVALS_TOOLS, refusalFor, type McpToolResult } from "./tools/types"
+import {
+	ALERT_FLOWS_TOOLS,
+	DATA_SOURCE_TOOLS,
+	LLM_EVALS_TOOLS,
+	refusalFor,
+	type McpToolResult,
+} from "./tools/types"
 import type { McpToolModule } from "./tools/registry-core"
 import { MCP_TOOL_MODULES } from "./tool-modules.generated"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
@@ -97,7 +103,7 @@ const toolsByName: ReadonlyMap<string, McpToolModule> = new Map(
  * Hides a tool from the `tools/list` of a caller the registry would refuse (a permission they lack,
  * a read-only key on a tool that changes data), and answers a call to it as unknown: a listed tool
  * invites the call. The data source and LLM evaluation tools are also hidden from an org outside the
- * `dataSources` / `llmEvals` rollout; flags that cannot be read in time hide nothing, since those
+ * `dataSources` / `llmEvals` / `alertFlows` rollout; flags that cannot be read in time hide nothing, since those
  * tools still refuse such an org.
  */
 const HiddenFromRefusedCallers = EffectMcpServer.visibility(
@@ -119,7 +125,9 @@ const HiddenFromRefusedCallers = EffectMcpServer.visibility(
 						? "dataSources"
 						: LLM_EVALS_TOOLS.has(target)
 							? "llmEvals"
-							: undefined
+							: ALERT_FLOWS_TOOLS.has(target)
+								? "alertFlows"
+								: undefined
 					if (flag === undefined) return true
 					if (tenant === undefined) return false
 					const flags = yield* flagsInTime(featureFlags, tenant.orgId)

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, Mount, UiSchema } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Command, Component, Mount, UiSchema } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { Array as Arr, Duration, Effect, Option, Schema, Stream, String as Str } from "effect"
 import { ItemRef, itemId, Submenu, subPopupId, subPortalId } from "../ui/menu.helpers"
 import { popupId, triggerId } from "../ui/overlay/popup-state.helpers"

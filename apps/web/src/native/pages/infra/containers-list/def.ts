@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The containers list's component definition: props, Model, messages and the reads. */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import {
 	FilterSectionsMessage,

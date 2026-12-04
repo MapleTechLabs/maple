@@ -3,8 +3,8 @@
 /** The Settings tab's test helpers: the page headless and drawn, over fixture answers. */
 import { GithubPrReviewSettingsResponse, type GithubIntegrationStatus } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { ORG } from "../fixture-data"
 import { ENTRY_MODEL, type SettingsModel } from "./def"

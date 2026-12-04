@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One of the editor's selects, as `page/alerts/editor/view-select`: its value is always the form's. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { Array as Arr } from "effect"
 import { RuleEditorMessage as Msg } from "./messages"

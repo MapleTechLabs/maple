@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One of the query panel's selects (Effect UI), as `page/kit/query-builder/panel-select`. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { Array as Arr } from "effect"
 import type { QueryPanelMessage as Msg } from "./messages"

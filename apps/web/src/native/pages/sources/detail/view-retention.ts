@@ -1,14 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's Retention section (Effect UI), as the Foldkit source page's `view-retention`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2RetentionPolicy, V2Source } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { isAdjustableRetentionSignal, type RetentionSignal } from "@maple/domain/retention"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
@@ -80,7 +80,11 @@ const SignalRow = (
 	const id = `source-retention-${signal}`
 	const own = draft[signal]
 	return SettingRow(h, {
-		ids: { control: id, label: `${id}-label`, description: `${id}-description` },
+		ids: {
+			control: isAdjustableRetentionSignal(signal) ? selectControlId(id) : id,
+			label: `${id}-label`,
+			description: `${id}-description`,
+		},
 		label: SIGNAL_LABELS[signal],
 		description: RowDescription(h, policy, stored, draft, signal, inputs),
 		className: "p-4",
@@ -90,26 +94,25 @@ const SignalRow = (
 						.id(id)
 						.children(periodLabel(policy.organization.days[signal]))
 				: GatedControl(h, { grants: inputs.grants }, "retention:manage", (isDisabled) =>
-						NativeSelect(
-							h,
-							{
-								size: "sm",
-								className: "w-48",
-								value: own === null ? INHERIT : String(own),
-								isDisabled: isDisabled || inputs.edit.isSaving,
-							},
-							[
-								nativeOption(
+						SelectControl(h, {
+							id,
+							size: "sm",
+							className: "w-48",
+							value: own === null ? INHERIT : String(own),
+							isDisabled: isDisabled || inputs.edit.isSaving,
+							labelledBy: `${id}-label`,
+							describedBy: `${id}-description`,
+							entries: [
+								selectOption(
 									INHERIT,
 									`Organization (${periodLabel(policy.organization.days[signal])})`,
 								),
 								...Arr.map(periodOptions(), (option) =>
-									nativeOption(option.value, option.label),
+									selectOption(option.value, option.label),
 								),
 							],
-						)
-							.attrs({ id, "aria-describedby": `${id}-description` })
-							.on("change", ({ value }) => Msg.ChangedRetentionPeriod({ signal, value })),
+							onChange: (value) => Msg.ChangedRetentionPeriod({ signal, value }),
+						}),
 					),
 		],
 	})

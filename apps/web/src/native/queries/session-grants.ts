@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The viewer's permissions in an org, as a query keyed by org. */
 import * as Policy from "@maple/domain/policy"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { readSessionGrants, SessionTenant } from "../../data/session-tenant"
 

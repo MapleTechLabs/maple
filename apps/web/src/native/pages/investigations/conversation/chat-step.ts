@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `chatUpdate`: one chat message folded into the chat's Model, as the Foldkit chat's update. */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import type { ChatEvent } from "@maple/domain/chat-session"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
 import {

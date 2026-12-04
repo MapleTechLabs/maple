@@ -14,8 +14,8 @@ import {
 	kindBadge,
 	statusLine,
 } from "./view-parts"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"

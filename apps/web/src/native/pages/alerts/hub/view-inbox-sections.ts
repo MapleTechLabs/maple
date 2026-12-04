@@ -21,7 +21,7 @@ import { HEADROOM_FILL, HEADROOM_TEXT } from "../../../model/alerts/shared/headr
 import { ruleHref } from "../../../model/kit/alert-links"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"

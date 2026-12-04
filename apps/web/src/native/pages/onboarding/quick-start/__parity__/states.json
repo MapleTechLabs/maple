@@ -41,7 +41,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -121,7 +122,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -201,7 +203,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -279,7 +282,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -357,7 +361,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -492,7 +497,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -629,7 +635,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -715,7 +722,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -801,7 +809,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -887,7 +896,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -973,7 +983,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1061,7 +1072,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Failed"
@@ -1145,7 +1157,8 @@
 					"nodejs": true
 				},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1233,7 +1246,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1373,7 +1387,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1515,7 +1530,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1658,7 +1674,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1798,7 +1815,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1886,7 +1904,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -1972,7 +1991,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -1993,6 +2013,7 @@
 				"_tag": "Success",
 				"data": {
 					"serviceCount": 3,
+					"ownServiceCount": 3,
 					"slowest": {
 						"serviceName": "checkout",
 						"p95LatencyMs": 812
@@ -2069,7 +2090,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2149,7 +2171,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2229,7 +2252,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2309,7 +2333,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2392,7 +2417,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"

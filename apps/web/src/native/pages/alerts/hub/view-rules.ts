@@ -10,6 +10,8 @@ import { ruleBucket, ruleRibbon } from "@maple/web-data/alerts/overview-derive"
 import { worstState } from "@maple/web-data/alerts/rule-status"
 import { groupByTag, type TagGroup, UNTAGGED_KEY } from "@maple/web-data/alerts/tag-grouping"
 import { HubMessage as Message, type RuleBucket } from "./messages"
+import { isRoutingUnknown } from "../../../model/alerts/flows/routed-by"
+import { RoutingUnknownLine } from "../flows/routed-by-view"
 import { ruleMenuId } from "./def"
 import type { HubState } from "./state"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
@@ -17,8 +19,8 @@ import { stripClass } from "@maple/views/ui/rule.helpers"
 import { Array as Arr, String as Str } from "effect"
 import { GatedMenuEntries } from "../../../kit/GatedControl"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
@@ -132,6 +134,8 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 	}
 
 	return h.div.class("space-y-4").children(
+		// Unread flows leave "notifies nobody" unsaid for every rule, so say why.
+		isRoutingUnknown(s.routingFlows) ? [RoutingUnknownLine(h, Message.ClickedRetryRoutingFlows())] : [],
 		ListToolbar(h, {
 			className: "pb-0",
 			leading: HStack(h, { gap: "2", wrap: true }).children(

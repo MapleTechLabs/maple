@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The span popover: one span inspected over the whole page, from the Overview, the waterfall and the flow. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { AiSessionSpan } from "@maple/domain/http"
 import {
 	classifyAiSpan,

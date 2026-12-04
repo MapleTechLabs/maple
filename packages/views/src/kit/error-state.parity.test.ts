@@ -1,8 +1,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference } from "../parity/baseline"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { Scene } from "@effect/ui/testing"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { Scene } from "effect/ui/testing"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { type LoadFailure, toLoadFailure } from "../data/load-failure"

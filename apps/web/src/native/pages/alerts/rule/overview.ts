@@ -17,6 +17,8 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { previewIssue } from "../../../model/alerts/shared/preview"
+import { isRoutingUnknown, routingFlowOf, routingFlowsOfRead } from "../../../model/alerts/flows/routed-by"
+import { RoutingUnknownLine } from "../flows/routed-by-view"
 import { RuleChart } from "../../../kit/RuleChart"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { previewResultState } from "../shared-preview"
@@ -170,6 +172,7 @@ export const OverviewTab = (h: ViewH, model: RuleModel, state: PageState, rule: 
 	const timeZone = h.props.context.timeZone
 	const isAnomaly = rule.signalType === "anomaly"
 	const checks = state.page?.checks ?? []
+	const routingFlows = routingFlowsOfRead(h.props.context.hasAlertFlows, h.queries.flows)
 	return h.div.class("space-y-6").children(
 		DiagnosisPanel(h, model, {
 			rule,
@@ -193,7 +196,10 @@ export const OverviewTab = (h: ViewH, model: RuleModel, state: PageState, rule: 
 				]
 			: [QueryTimeCard(h, rule, checks, timeZone), SignalSection(h, model, state, rule)]),
 		InvestigationCard(h, state),
-		isAnomaly ? AnomalyConfiguration(h, rule, state.destinations) : Configuration(h, rule),
+		isAnomaly
+			? AnomalyConfiguration(h, rule, state.destinations)
+			: Configuration(h, rule, routingFlowOf(routingFlows, rule.id)),
+		isRoutingUnknown(routingFlows) ? RoutingUnknownLine(h, Msg.ClickedRetryRoutingFlows()) : null,
 		ChecksSection(h, model, state, rule),
 	)
 }

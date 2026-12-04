@@ -4,8 +4,8 @@
 // `investigations:run`, silencing `alerts:manage`, and the audit log link `audit_log:read`.
 import { AlertRulePreviewResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { incidentRow, NOW, ORG, ruleRow } from "../../../model/kit/alert-test-rows"

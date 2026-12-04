@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The rule templates picker held to the Foldkit picker's HTML, and what each tile asks for.
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { Dialog, DialogEvents } from "@maple/views/kit/Dialog"
 import { Array as Arr, Effect, Layer, Schema, type Scope, String as Str } from "effect"

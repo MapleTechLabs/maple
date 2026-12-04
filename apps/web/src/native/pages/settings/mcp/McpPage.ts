@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/mcp`: the same MCP tab as `/settings/mcp`, standalone, beside the settings nav. */
 import * as Policy from "@maple/domain/policy"
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Clock, Effect, Schema } from "effect"
 import { absurd } from "effect/Function"
 import { AsyncResult } from "effect/reactivity"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlCommand } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlCommand } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { nativeWorkspace } from "../parity-workspace"
@@ -184,15 +184,13 @@ describe("CLI login", () => {
 						CliLoginMessage.FailedInspectCliDevice({ userCode: "WDJB-MJHT", message: "Gone" }),
 					)
 					const unknown = yield* entered({ userCode: "WDJB-MJHT", region: "mars" })
-					unknown
-						.expectExact(InspectCliDevice.make({ userCode: "WDJB-MJHT" }))
-						.resolve(
-							InspectCliDevice,
-							CliLoginMessage.FailedInspectCliDevice({
-								userCode: "WDJB-MJHT",
-								message: "Gone",
-							}),
-						)
+					unknown.expectExact(InspectCliDevice.make({ userCode: "WDJB-MJHT" })).resolve(
+						InspectCliDevice,
+						CliLoginMessage.FailedInspectCliDevice({
+							userCode: "WDJB-MJHT",
+							message: "Gone",
+						}),
+					)
 				}),
 			),
 		).resolves.toBeUndefined())

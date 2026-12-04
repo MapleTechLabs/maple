@@ -4,8 +4,8 @@
  * `VercelProjectRail` (Effect UI): the project's facts, its slowest functions, the hosts it calls and
  * its recent build times, on every tab.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type {
 	VercelDeploymentSummary,
 	VercelInfraDependency,

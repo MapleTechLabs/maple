@@ -3,9 +3,9 @@
 // Writes off and back on, ported from the Foldkit write-blocked, persistence and import-report scene
 // tests: history while blocked, sharing on a snapshot, dialogs behind a failed write, the import notice.
 import { DashboardDocument } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Effect, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { ReconnectOrgCollections } from "../../../app-requests"

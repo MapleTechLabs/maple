@@ -6,7 +6,7 @@ import type {
 	SecurityAuditEventsResponse as EventsResponse,
 	SecurityAuditUnitsResponse as UnitsResponse,
 } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"

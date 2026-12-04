@@ -5,8 +5,8 @@
  * or replacing the credential of the one that exists. The secret stays in this component's Model
  * and the save's args; no event carries it (`docs/secret-encryption.md`: the API encrypts it).
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import {
 	AnthropicCostKeyRequest,
 	CloudflareCostTokenRequest,

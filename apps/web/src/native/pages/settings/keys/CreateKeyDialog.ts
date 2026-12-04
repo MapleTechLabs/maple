@@ -4,7 +4,7 @@
  * The create-key dialog: name, description, expiration and (for an API key) its access. The owner
  * holds `open` and hears `RequestedClose`, `CreatedKey` and `FailedCreate`; the form resets on close.
  */
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import {

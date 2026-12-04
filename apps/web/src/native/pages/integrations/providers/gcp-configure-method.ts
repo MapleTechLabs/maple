@@ -5,8 +5,8 @@
  * `-method-choice`: how to apply (script, console, Terraform or Alchemy), then the console steps
  * or the file, what to delete by hand, and what Maple has confirmed.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { gcpSetupPlan } from "@maple/domain/gcp"
 import type { V2GcpConnector, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"

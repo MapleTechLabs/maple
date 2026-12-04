@@ -5,7 +5,7 @@ import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
 import { readLocale } from "@maple/views/lib/locale"
 import { SelectionCause } from "@maple/views/kit/Combobox"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Option, Schema } from "effect"
 import { WriteSync } from "../../../model/dashboards/kit/store"
 import {

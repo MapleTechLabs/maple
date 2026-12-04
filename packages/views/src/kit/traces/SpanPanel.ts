@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { warehouseDateTimeToIso } from "@maple/query-engine"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cacheResultStyles, getCacheInfo } from "@maple/ui/lib/cache"
@@ -14,6 +14,7 @@ import { AsyncResult } from "effect/reactivity"
 import type { LoadFailure } from "../../data/load-failure"
 import { formatProfileValue } from "../../profiles/profile-flamegraph-view.helpers"
 import { FrameScope } from "../../profiles/profile-tree"
+import { effectUiSpan, effectUiStory, hasStory, isStoryEvent } from "../../traces/effect-ui"
 import { AttributeScope } from "../../traces/span-panel/message"
 import { CopyState } from "../../traces/span-panel/model"
 import { getCloudPlatform, outcomeBadgeStyle, type PlatformInfo } from "../../traces/span-panel/platform"
@@ -45,6 +46,7 @@ import { TextLinkButton } from "../TextLink"
 import { Timestamp } from "../Timestamp"
 import { TruncatedText } from "../TruncatedText"
 import { Typography } from "../Typography"
+import { CommandFlow, StorySection } from "./EffectUiStory"
 import {
 	AttributesSection,
 	CopyableValue,
@@ -347,7 +349,12 @@ const CacheSummary = (h: H, span: SpanNodeData) => {
 }
 
 /** The cloud platform / database block (Cloudflare, PostgreSQL, ...). */
-const PlatformSummary = (h: H, platform: PlatformInfo, state: SpanPanelViewState) =>
+const PlatformSummary = (
+	h: H,
+	platform: PlatformInfo,
+	state: SpanPanelViewState,
+	lead: View.Content<SpanPanelMessage> | null = null,
+) =>
 	h.div.class("@container/platform border-b px-3 py-2 text-xs shrink-0 space-y-1.5").children(
 		HStack(h, { gap: "1.5" }).children(
 			Icon(h, platform.icon, { size: 12, className: cn("shrink-0", platform.accentClassName) }),
@@ -356,9 +363,10 @@ const PlatformSummary = (h: H, platform: PlatformInfo, state: SpanPanelViewState
 				Badge(h, {
 					variant: "outline",
 					size: "xs",
-					className: cn("ml-auto", outcomeBadgeStyle(platform.outcome.bad)),
+					className: cn("ml-auto", outcomeBadgeStyle(platform.outcome)),
 				}).children(platform.outcome.value),
 		),
+		lead,
 		KeyValueList(h, {
 			className: "grid grid-cols-1 gap-x-4 gap-y-1 text-2xs @min-[22rem]/platform:grid-cols-2",
 		}).children(
@@ -505,8 +513,21 @@ const AttributesBody = (
 			],
 			onData: (found) => {
 				const full = detailOr(span, found)
+				const ui = effectUiSpan(span.spanName, full.spanAttributes)
+				// A Command's or navigation's messages are its story; the Events list keeps the rest.
+				const isStory = hasStory(ui)
 				return [
-					SpanEventsSection(h, state, VIEW_EVENTS, full.events),
+					isStory &&
+						StorySection(h, effectUiStory(full.events), {
+							command: ui !== null && ui.kind === "command" ? ui : null,
+							spanName: span.spanName,
+						}),
+					SpanEventsSection(
+						h,
+						state,
+						VIEW_EVENTS,
+						isStory ? Arr.filter(full.events, (event) => !isStoryEvent(event)) : full.events,
+					),
 					section("span", full.spanAttributes, "Span attributes"),
 					section("resource", full.resourceAttributes, "Resource attributes"),
 				]
@@ -681,7 +702,8 @@ export const SpanPanel = SpanPanelDef.make({
 			onNone: () => span.spanAttributes,
 			onSome: (found) => detailOr(span, found).spanAttributes,
 		})
-		const platform = getCloudPlatform(spanAttrs)
+		const platform = getCloudPlatform(spanAttrs, span.spanName)
+		const ui = effectUiSpan(span.spanName, spanAttrs)
 		// Shown when the span has samples, and when the read failed: a failure is not "no samples".
 		const hasProfileTab = matchRead(profile, {
 			onEmpty: () => false,
@@ -741,7 +763,13 @@ export const SpanPanel = SpanPanelDef.make({
 			ScrollArea(h, { className: "min-h-0 flex-1", idPrefix: "span-panel-scroll" }).children(
 				SummaryStats(h, props, state),
 				CacheSummary(h, span),
-				platform !== null && PlatformSummary(h, platform, state),
+				platform !== null &&
+					PlatformSummary(
+						h,
+						platform,
+						state,
+						ui !== null && ui.kind === "command" ? CommandFlow(h, span.spanName, ui) : null,
+					),
 				span.statusCode === "Error" &&
 					span.statusMessage !== "" &&
 					SpanErrorSection(h, state, VIEW_EVENTS, {

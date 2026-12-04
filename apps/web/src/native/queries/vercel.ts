@@ -18,7 +18,7 @@ import {
 	VercelSpeedInsightsResponse,
 	VercelWebAnalyticsResponse,
 } from "@maple/domain/http"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import {
 	getVercelAiGateway,

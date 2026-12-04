@@ -5,8 +5,8 @@
  * list. A query variable reads its own options and reports them, so the page plans tiles with them.
  */
 import { DashboardVariableSchema } from "@maple/widgets/dashboard"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ALL_VALUE } from "@maple/query-engine"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"

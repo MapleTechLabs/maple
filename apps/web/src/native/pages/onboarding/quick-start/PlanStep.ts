@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The plan step: the trial (or, for a lapsed org, the subscribe) pitch over the pricing cards. First step, so no Back. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { TRIAL_DURATION_DAYS, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import { Heading } from "@maple/views/kit/Heading"
 import { Panel } from "@maple/views/kit/Panel"

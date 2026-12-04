@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { V2StatusPage, V2StatusPageIncident } from "@maple/domain/http/v2"
 import { makeComponent, makeSnapshot } from "@maple/status-page/fixtures"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { docsUrl } from "../../../model/kit/docs"

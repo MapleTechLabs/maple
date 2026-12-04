@@ -4,15 +4,15 @@
  * `/quick-start`'s screen for its step: the frame (`Shell`) and the step drawn in it. Each step's data
  * arrives as plain inputs, so parity probes and labs draw any state without the page's reads.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { StackPlatform } from "../../../model/onboarding/onboarding-stack"
 import type { LiveData } from "../../../model/onboarding/quick-start-live"
 import type { QuickStartState } from "../../../model/onboarding/quick-start-state"
 import { type ConnectKeys, ConnectPreview, ConnectStep } from "./ConnectStep"
 import { LiveStep } from "./LiveStep"
 import type { QuickStartMessage, RegionChoice } from "./messages"
-import type { ConnectData } from "./model"
+import { type ConnectData, hasConnectArrived, hasOwnData, isConnectPending } from "./model"
 import { RegionStep } from "./RegionStep"
 import { MotionStep, type ScreenStep, Shell } from "./Shell"
 import { StackPreview, StackStep } from "./StackStep"
@@ -78,6 +78,9 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 					agentPrompt: inputs.agentPrompt,
 					resumable: inputs.resumable,
 					setupLink: inputs.setupLink,
+					hasArrived: hasConnectArrived(inputs.connect, inputs.live, inputs.state.stack.platforms),
+					hasData: hasOwnData(inputs.connect, inputs.live),
+					isPending: isConnectPending(inputs.connect, inputs.live),
 				}),
 			)
 		case "live":

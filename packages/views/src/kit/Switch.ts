@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { switchStyles, switchThumbStyles } from "../ui/switch.styles"
 import { HiddenInput, labelIdOf, spaceKey } from "./Choice"

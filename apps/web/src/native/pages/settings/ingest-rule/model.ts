@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The ingest rule editor's props, Model, messages, and the draft as it derives from the rule. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { IngestRuleId } from "@maple/domain"
 import type { V2IngestRule, V2IngestRulePreview, V2IngestRuleStats } from "@maple/domain/http/v2"
 import {

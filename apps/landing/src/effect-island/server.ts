@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlServer } from "@effect/ui/html"
+import { HtmlServer } from "effect/ui/html"
 import { Array as Arr, Effect, Option, Predicate, Schema, String as Str } from "effect"
 import { isIsland, STATE_ATTRIBUTE } from "./island"
 

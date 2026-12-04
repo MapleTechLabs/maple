@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The database page's filter rail: branch, state and role. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { FilterSection } from "@maple/views/kit/filters/FilterSection"
 import type { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
 import {

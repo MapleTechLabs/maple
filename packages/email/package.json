@@ -7,7 +7,8 @@
 		"./weekly-digest-core": "./src/weekly-digest-core.ts",
 		"./alert-notification": "./src/alert-notification.ts",
 		"./web-analytics-digest": "./src/web-analytics-digest.ts",
-		"./web-analytics-digest-core": "./src/web-analytics-digest-core.ts"
+		"./web-analytics-digest-core": "./src/web-analytics-digest-core.ts",
+		"./brand": "./src/brand.ts"
 	},
 	"scripts": {
 		"build": "bun run ./scripts/build.ts",
@@ -22,7 +23,6 @@
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {
-		"@effect/ui": "catalog:effect",
 		"@types/bun": "^1.4.5",
 		"tailwindcss": "^4.3.5",
 		"typescript": "catalog:tooling",

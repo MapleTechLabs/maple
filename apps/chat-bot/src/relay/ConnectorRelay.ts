@@ -588,7 +588,11 @@ export const activateConnectorRelay = Effect.map(
 				deliver: (event) => relay.deliver(event),
 				remember: (conversationKey) => relay.remember(conversationKey),
 			} satisfies ConnectorRelayApi
-		}),
+		}).pipe(
+			// The per-instance activation is this object's entry point; jobs live in its SQLite and alarm.
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- alchemy's documented DO callbacks wiring
+			Effect.provide(Cloudflare.DurableObjectCallbacks),
+		),
 )
 
 /** The Durable Object: one per conversation, hosted by this Worker. */

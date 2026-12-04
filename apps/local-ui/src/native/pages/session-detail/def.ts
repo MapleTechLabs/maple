@@ -4,8 +4,8 @@
  * The Local session page's Model, messages and reads (`LocalSessionDetailPage.ts` draws it): one
  * browser session's metadata, its distilled event transcript and its correlated backend traces.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { CH } from "@maple/query-engine"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { LoadFailure } from "@maple/views/data/load-failure"

@@ -3,8 +3,8 @@
 // Local's root, ported from the Foldkit root's update tests (`update-page.test.ts`,
 // `shell/mobile.test.ts`): the probe and the signed-out redirect, refresh in place, the shared
 // presence read, the pages' navigation requests and the mobile sheet.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import type { RootRequest } from "../native/requests"

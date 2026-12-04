@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { LogsStream, LogsStreamEvents, LogsStreamMessage } from "@maple/views/kit/logs/LogsStream"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import renderer from "../../effect-island/server"

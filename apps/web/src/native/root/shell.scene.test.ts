@@ -3,10 +3,10 @@
 // The shell as the native root runs it, ported from `shell/shell.scene.test.ts`: the root's own
 // `update` folds every shell message and the native `ShellView` draws the result. Each step's work
 // is recorded by name; its answer is sent back as the message it would bring.
-import { Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import type { InfraSurfaceLiteral } from "@maple/domain/http"
 import { OrgId } from "@maple/domain"
 import * as Toast from "@maple/views/ui/toast.helpers"
@@ -386,6 +386,7 @@ const withRails = (model: RootModel, rails: PageRails): RootModel => ({
 	page: {
 		id: "UsersList",
 		islandKey: `UsersList|users|${ORG}`,
+		route: model.route,
 		breadcrumbs: [],
 		isBlocking: false,
 		source: null,

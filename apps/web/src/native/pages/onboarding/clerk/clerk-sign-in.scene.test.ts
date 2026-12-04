@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { LeaveForUrl } from "../workspace"
@@ -19,7 +19,7 @@ const clerkCard = Locator.attr("data-clerk-component", "SignIn")
 /** Entered for `/traces`, the probe answered. */
 const entered = (isEnabled: boolean) =>
 	Effect.gen(function* () {
-		const s = yield* HtmlScene.make(ClerkSignInPageNoDeps, { target: "/traces" })
+		const s = yield* HtmlScene.make(ClerkSignInPageNoDeps, { target: "/traces", brand: null })
 		s.expectExact(CheckPreviewSignIn.make())
 			.expect(clerkCard)
 			.toBeAbsent()
@@ -109,6 +109,34 @@ describe("Clerk sign-in", () => {
 							RequestPreviewTicket,
 							ClerkSignInMessage.FailedRequestPreviewTicket({ message: "Down" }),
 						)
+				}),
+			),
+		).resolves.toBeUndefined())
+})
+
+describe("Clerk sign-in for another product's app", () => {
+	it("carries that product's name, links back to its app, and lands there once signed in", () =>
+		expect(
+			scene(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(ClerkSignInPageNoDeps, {
+						target: "https://app.acme.test/traces",
+						brand: { name: "Acme", appUrl: "https://app.acme.test", markUrl: null },
+					})
+					s.resolve(
+						CheckPreviewSignIn,
+						ClerkSignInMessage.CheckedPreviewSignIn({ isEnabled: false }),
+					)
+						.expectMount(
+							MountClerkCard({
+								component: "SignIn",
+								forceRedirectUrl: "https://app.acme.test/traces",
+							}),
+						)
+						.expect(HtmlLocator.role("link", { name: "Back to Acme" }))
+						.toHaveAttribute("href", "https://app.acme.test")
+						.expect(HtmlLocator.role("link", { name: "Maple home" }))
+						.toBeAbsent()
 				}),
 			),
 		).resolves.toBeUndefined())

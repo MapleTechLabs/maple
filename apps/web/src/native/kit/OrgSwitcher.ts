@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { parseMapleRegion } from "@maple/domain/organization-regions"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"

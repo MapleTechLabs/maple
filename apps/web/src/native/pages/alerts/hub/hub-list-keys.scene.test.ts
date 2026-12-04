@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Locator } from "effect/ui/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { type HubAt, incidentRow, NOW, ruleRow, stateRow } from "../../../model/kit/alert-test-rows"

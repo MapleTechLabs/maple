@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The General tab: the organization's logo and name, its data region and the danger zone. */
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as Draft from "../shared/draft"

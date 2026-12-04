@@ -7,8 +7,8 @@
  * patterns, sheet) over `LogSource`, in Local's page shell with its range, Refresh and setup guide.
  * The dashboard composes the same pieces in its own frame (`apps/web/src/native/pages/logs`).
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LOCAL_ORG_ID } from "@maple/query-engine/local"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { type ExplorerInput, facetsArgs, listArgs } from "@maple/views/logs/explorer/input"

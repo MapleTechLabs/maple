@@ -1,6 +1,6 @@
 {
 	"name": "@maple-dev/oxlint-config",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Strict oxlint presets for Effect + TypeScript codebases: @effect/tsgo at error, type-aware TS bug rules, anti-slop and test-slop plugins.",
 	"license": "MIT",
 	"files": [

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/cli-login`'s card, drawn from its Model as `page/onboarding/cli-login-view`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Label } from "@maple/views/kit/Label"
 import * as OtpField from "@maple/views/kit/OtpField"

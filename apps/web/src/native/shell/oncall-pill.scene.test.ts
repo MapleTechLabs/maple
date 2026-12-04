@@ -3,9 +3,9 @@
 // The footer's on-call pill, ported from `shell/oncall.scene.test.ts` ("on-call pill"): what it says
 // for the schedules' answer. The two frame-level cases there (the nav row keeps `aria-current`, the
 // rail's shared tooltip) port with the frame; the read schedule stays in `shell/oncall`'s own tests.
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { type OnCallShift, OnCallSnapshot, onCallStatusOf } from "../root/shell/oncall"

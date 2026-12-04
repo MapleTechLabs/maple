@@ -7,7 +7,7 @@ import { machineBadge } from "../../page/service-map/badge"
 import { Lab3dMessage as Message } from "./model"
 import { healthDot, topology } from "./view-inventory"
 import { Array as Arr, String as Str } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
 import { Button } from "@maple/views/kit/Button"
 

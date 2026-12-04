@@ -20,7 +20,7 @@ import {
 	UsersGroupOption,
 	UserTraceItem,
 } from "@maple/domain/http"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { awaitHighlighter } from "@maple/views/lib/highlight"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { SignalPresences } from "@maple/views/data/signal-presence"

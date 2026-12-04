@@ -5,7 +5,7 @@
  * and resource attributes. The caller holds the draft (`page/sources/kit/rules`' `Model`) and folds
  * its edits with the helpers below.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { CheckboxCard } from "@maple/views/kit/ControlCard"

@@ -4,8 +4,8 @@
  * `/lab/time-range`: the header time range picker (Effect UI) over plain state, and a strip printing
  * the window and two fixed instants in the effective zone.
  */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { resolveRelativeRangeToWarehouse } from "@maple/query-engine"
 import { presetLabel } from "@maple/ui/lib/time-preset"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"

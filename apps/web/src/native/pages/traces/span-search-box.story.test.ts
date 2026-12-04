@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The span name search keeps its typing: only the text standing when the pause after the last
 // keystroke ends reaches the page, and a filter picked elsewhere meanwhile drops it.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import {

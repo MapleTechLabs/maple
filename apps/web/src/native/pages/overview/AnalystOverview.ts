@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/` for an analyst: is the product working, and what is worth knowing. */
 import type { AlertIncidentDocument } from "@maple/domain/http"
-import { Command, Component, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
 import { formatRelativeTime } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"

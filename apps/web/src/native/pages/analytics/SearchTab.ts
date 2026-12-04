@@ -16,7 +16,6 @@ import { Option, Array as Arr, Order, Record as Rec, String as Str } from "effec
 import * as AsyncData from "@maple/views/data/async-data"
 import { AppRoute, hrefOf } from "../../../route"
 
-import { nativeOption } from "@maple/views/ui/native-select.helpers"
 import { stripClass } from "@maple/views/ui/rule.helpers"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { columnClass } from "@maple/views/ui/column.helpers"
@@ -44,8 +43,8 @@ import { SearchTrendChart, searchTrendHeading, type SearchTrendInputs } from "./
 import { ChartCard } from "../../kit/ChartCard"
 import * as Keyed from "@maple/views/data/keyed"
 import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { SectionHeading } from "@/native/kit/SectionHeading"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button, LinkButton } from "@maple/views/kit/Button"
@@ -62,7 +61,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { RevealIcon } from "@maple/views/kit/RevealIcon"
 import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
@@ -189,15 +188,16 @@ const propertyHeading = (
 	const enabled = Arr.filter(status.sites, (candidate) => candidate.enabled)
 	if (enabled.length < 2) return SectionHeading(h, { title: searchConsoleSiteLabel(site.siteUrl), hint })
 	return HStack(h, { gap: "3", wrap: true, className: "gap-y-2" }).children(
-		NativeSelect(
-			h,
-			{ size: "sm", defaultValue: site.siteUrl },
-			Arr.map(enabled, (candidate) =>
-				nativeOption(candidate.siteUrl, searchConsoleSiteLabel(candidate.siteUrl)),
+		SelectControl(h, {
+			id: "search-console-property",
+			size: "sm",
+			value: site.siteUrl,
+			ariaLabel: "Search Console property",
+			entries: Arr.map(enabled, (candidate) =>
+				selectOption(candidate.siteUrl, searchConsoleSiteLabel(candidate.siteUrl)),
 			),
-		)
-			.attr("aria-label", "Search Console property")
-			.on("change", ({ value: siteUrl }) => Message.PickedSearchSite({ siteUrl })),
+			onChange: (siteUrl) => Message.PickedSearchSite({ siteUrl }),
+		}),
 		Typography(h, { size: "xs", tone: "muted" }).children(hint),
 	)
 }

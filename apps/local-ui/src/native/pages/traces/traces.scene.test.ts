@@ -3,9 +3,9 @@
 // The Local traces list, as the Foldkit `page/traces/traces.scene.test.ts` drove it: the list and
 // facets in the minute's window, rows and the Has error filter, presence on an empty list, and
 // Load more. The Foldkit cache and superseded-answer tests have no counterpart: queries key reads.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

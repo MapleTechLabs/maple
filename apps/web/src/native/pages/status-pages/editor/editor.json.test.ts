@@ -3,8 +3,8 @@
 // The JSON editor under Advanced, as the Foldkit editor's scene tests drove it. The re-reads after
 // an apply are the write's `invalidates`; a superseded read never reaches the page (the query cache
 // keeps only the newest answer).
-import { Component } from "@effect/ui"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Locator } from "effect/ui/testing"
 import { StatusPageComponentPublicId } from "@maple/domain/http/v2"
 import { DEFAULT_STATUS_PAGE_THEME } from "@maple/domain/status-page"
 import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"

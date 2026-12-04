@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Small pieces both Cloud screens draw (Effect UI), as the Foldkit page had them. */
 import type { CloudFindingSeverity } from "@maple/domain/cloud-security"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { SecuritySeverityBadge } from "../Parts"
 
 const AS_SECURITY_SEVERITY = {

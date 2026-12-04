@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/metrics`: the metric explorer. One instance per org; search changes arrive as props. */
-import { Component, Subscription } from "@effect/ui"
-import { Html, HtmlCommand } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { toQueryBuilderMetricType } from "@maple/query-model"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

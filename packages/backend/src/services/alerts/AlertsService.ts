@@ -1,3 +1,16 @@
+import type { AlertFlowId, EscalationChainId, StatusPageComponentId, StatusPageId } from "@maple/primitives"
+import {
+	closeSignalEpisode,
+	closeSignalEpisodes,
+	openSignalEpisode,
+	routingFlowsByRule,
+	selectRoutingFlows,
+	setSignalSeverity,
+	virtualSignalIncident,
+	type RoutingFlow,
+	type SignalEpisode,
+} from "./alert-flow-routing"
+import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
 import {
 	alertDeliveryRetryDelayMs,
 	canRetryAlertDelivery,
@@ -37,6 +50,7 @@ import {
 	AlertIncidentDocument,
 	AlertIncidentEventId,
 	AlertEscalationRunId,
+	AlertFlowRunId,
 	AlertIncidentHoldReason,
 	AlertIncidentNotFoundError,
 	AlertIncidentResolvedError,
@@ -79,6 +93,8 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import * as Orm from "@maple-dev/effect-orm/database"
 import {
 	AlertDeliveryEvents,
+	AlertFlowRuns,
+	AlertFlowRunSteps,
 	type AlertDeliveryEventRow,
 	AlertDestinations,
 	type AlertDestinationRow,
@@ -235,6 +251,8 @@ import {
 import { SLO_BUDGET_GROUP_KEY, SLO_LIVENESS_WINDOW_MINUTES } from "@maple/domain/slo"
 import {
 	openForAlertIncident,
+	type FlowComponentOutcome,
+	openForFlowComponent,
 	resolveForAlertIncident,
 } from "@maple/backend/services/status-pages/auto-incidents"
 import {
@@ -258,6 +276,10 @@ import { incidentAcknowledgedBy } from "./delivery/transports/chat"
 import type { WithinLease } from "./delivery/Transport"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { AlertMemberNotifier } from "./AlertMemberNotifier"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+
+/** How long a tick waits on an org's flags before leaving its flows as they are. */
+const FLAG_READ_WITHIN = Duration.seconds(2)
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))
 
@@ -354,6 +376,8 @@ interface PreparedIncidentDelivery {
 	readonly scheduledAt: number
 	/** Set when a silence holds this delivery back: it is written `silenced` and never sent. */
 	readonly silenceId: AlertSilenceId | null
+	/** An alert flow node's id: two nodes telling one destination in the same tick keep both rows. */
+	readonly keySuffix?: string
 }
 
 /**
@@ -532,6 +556,7 @@ const decodeAlertRuleIdSync = Schema.decodeUnknownSync(AlertRuleDocument.fields.
 const decodeAlertIncidentIdSync = Schema.decodeUnknownSync(AlertIncidentDocument.fields.id)
 const decodeAlertIncidentEventIdSync = Schema.decodeUnknownSync(AlertIncidentEventId)
 const decodeAlertEscalationRunIdSync = Schema.decodeUnknownSync(AlertEscalationRunId)
+const decodeAlertFlowRunIdSync = Schema.decodeUnknownSync(AlertFlowRunId)
 
 /** An incident that leaves `open` stops being acknowledged; its history stays in `alert_incident_events`. */
 const clearedAcknowledgement = {
@@ -629,6 +654,34 @@ const parseDeliveryPayload = (
 	)
 
 /** The alert operations that span rules, destinations and evaluation; the rest live on the narrow services. */
+export interface AlertFlowActInput {
+	readonly orgId: OrgId
+	readonly flowId: AlertFlowId
+	readonly flowName: string
+	readonly runId: AlertFlowRunId
+	/** The node acting: each node acts at most once per run, however often its tick is retried. */
+	readonly nodeId: string
+	/** The runner's claim on the run: the act commits only while it still holds it. */
+	readonly attempt: number
+	readonly triggerRuleId: AlertRuleId
+	readonly groupKey: string
+	readonly severity: AlertSeverity
+	readonly value: number | null
+	/** One line for the notification: the diagnosis headline, or what the flow saw. */
+	readonly detail: string | null
+	readonly nowMs: number
+}
+
+export type AlertFlowAction =
+	| { readonly kind: "notify"; readonly destinationIds: ReadonlyArray<AlertDestinationId> }
+	| { readonly kind: "page"; readonly chainId: EscalationChainId }
+	| {
+			readonly kind: "status_page"
+			readonly pageId: StatusPageId
+			readonly componentId: StatusPageComponentId
+			readonly status: "degraded" | "down"
+	  }
+
 export interface AlertsServiceApi {
 	readonly updateRule: (
 		orgId: OrgId,
@@ -692,6 +745,36 @@ export interface AlertsServiceApi {
 		AlertIncidentDocument,
 		AlertIncidentNotFoundError | AlertIncidentResolvedError | AlertPersistenceError
 	>
+	/**
+	 * An alert flow's action: opens the run's incident if it has none (one per run), then queues
+	 * the notification or starts the chain. Idempotent per run, so a retried tick acts once.
+	 */
+	readonly flowAct: (
+		input: AlertFlowActInput,
+		action: AlertFlowAction,
+	) => Effect.Effect<
+		/** `queued` counts deliveries, chains and status page writes; on a retry, a notify's first count, else null. */
+		{
+			readonly incidentId: AlertIncidentId
+			readonly queued: number | null
+			/** A status_page node's outcome; null for other actions. */
+			readonly statusPage: FlowComponentOutcome | null
+		},
+		AlertPersistenceError
+	>
+	/** Resolves a flow's incident and its status page incidents; already resolved is fine. */
+	readonly flowResolve: (
+		orgId: OrgId,
+		incidentId: AlertIncidentId,
+		note: string,
+	) => Effect.Effect<void, AlertPersistenceError>
+	/** Whether a silence covers the rule's group now: a flow gate's `silence` condition. */
+	readonly flowSilenced: (
+		orgId: OrgId,
+		ruleId: AlertRuleId,
+		groupKey: string,
+		atMs: number,
+	) => Effect.Effect<{ readonly silenced: boolean; readonly maintenance: boolean }, AlertPersistenceError>
 	readonly runSchedulerTick: (lane?: AlertSchedulerLane) => Effect.Effect<
 		{
 			readonly evaluatedCount: number
@@ -793,6 +876,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			const chatAlertPoster = yield* ChatAlertPoster
 			const memberNotifier = yield* AlertMemberNotifier
 			const orgMembers = yield* OrgMembersService
+			const featureFlags = yield* OrganizationFeatureFlagsService
 			const chatConnectors = yield* ChatConnectorRegistry
 			// Connectors a page can reach a person through; the rest are not paged at all.
 			const directMessageConnectors = new Set(
@@ -810,6 +894,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				email,
 				postChatAlert: chatAlertPoster.post,
 				linear: yield* LinearIssueTracker,
+				orgProduct: yield* OrgProductService,
 			})
 			const {
 				hydrateDestination,
@@ -1182,6 +1267,35 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				}
 				return { kind: "hold", reason, heldSinceMs, ceilingMs: ceiling }
 			}
+
+			/**
+			 * A routed group's episode with no data this tick: the same liveness gate as an incident,
+			 * with no hold clock (an episode has none), so it ends once its telemetry is seen flowing
+			 * and stays open for as long as that telemetry is gone too.
+			 */
+			const signalEpisodeQuietEnded = Effect.fn("AlertsService.signalEpisodeQuietEnded")(function* (
+				orgId: OrgId,
+				normalized: NormalizedRule,
+				groupKey: string,
+				signalSince: number,
+				timestamp: number,
+			) {
+				const liveness = yield* telemetryStillFlowing(
+					orgId,
+					normalized,
+					signalSince,
+					timestamp,
+					livenessServicesForIncident(normalized, groupKey),
+				)
+				const gate = decideLivenessGate(
+					{ holdReason: null, heldSince: null },
+					liveness,
+					livenessWindowMinutes(normalized),
+					timestamp,
+				)
+				yield* Effect.annotateCurrentSpan("maple.alert_flow.quiet_episode", gate.kind)
+				return gate.kind === "resolve"
+			})
 
 			/**
 			 * Persist a hold on an open incident. Idempotent: an incident already held
@@ -1913,12 +2027,19 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							delivery.eventType,
 							delivery.payload,
 							delivery.scheduledAt,
-							buildDeliveryKey(
-								delivery.incidentId,
-								delivery.destinationId,
-								delivery.eventType,
-								delivery.scheduledAt,
-							),
+							delivery.keySuffix === undefined
+								? buildDeliveryKey(
+										delivery.incidentId,
+										delivery.destinationId,
+										delivery.eventType,
+										delivery.scheduledAt,
+									)
+								: `${buildDeliveryKey(
+										delivery.incidentId,
+										delivery.destinationId,
+										delivery.eventType,
+										delivery.scheduledAt,
+									)}:${delivery.keySuffix}`,
 							1,
 							delivery.silenceId,
 						),
@@ -4015,6 +4136,11 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					// (orgId, ruleId, status, groupKey) combination. Composite group
 					// keys make serviceName ambiguous, so groupKey is authoritative.
 					const openIncident = prefetch.openIncidentFor(row.orgId, row.id, groupKey)
+					// A rule a live flow reads opens no incident: its episodes start flow runs. A shadow
+					// flow only watches: the rule alerts as before and its episodes start shadow runs.
+					const flows = prefetch.flowsFor(row.orgId, row.id)
+					const routedFlows = Arr.filter(flows, (flow) => flow.mode === "live")
+					const shadowFlows = Arr.filter(flows, (flow) => flow.mode === "shadow")
 
 					// Default for check-history ingest: carry open-incident linkage (if any),
 					// transition remains "none" unless a branch below overrides it.
@@ -4062,6 +4188,9 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							lastEvaluatedAt: timestamp,
 							lastError: null,
 							lastErrorKind: null,
+							// Kept by the upserts below, which never set them; flow routing writes them.
+							signalSince: state?.signalSince ?? null,
+							signalSeverity: state?.signalSeverity ?? null,
 							updatedAt: timestamp,
 						}
 						if (deferred)
@@ -4106,7 +4235,13 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									},
 						openIncident:
 							openIncident == null
-								? null
+								? routedFlows.length > 0
+									? virtualSignalIncident(
+											state,
+											decodeAlertSeveritySync,
+											normalized.severity,
+										)
+									: null
 								: {
 										severity: decodeAlertSeveritySync(openIncident.severity),
 										firstTriggeredAtMs: openIncident.firstTriggeredAt,
@@ -4141,11 +4276,24 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						lifecycle.transition === "none" && lifecycle.hold === null,
 					)
 
+					const groupBy = normalized.groupBy ?? []
+					const episodeLabels: Readonly<Record<string, string>> =
+						groupBy.length === 1 && groupBy[0] !== undefined ? { [groupBy[0]]: groupKey } : {}
+					const routedResult = {
+						transition: "none" as const,
+						incidentId: null,
+						openedIncidentId: null,
+						consecutiveBreaches: lifecycle.state.consecutiveBreaches,
+						consecutiveHealthy: lifecycle.state.consecutiveHealthy,
+						severity: lifecycle.severity,
+					}
+
 					// Someone resolved this group's incident by hand while it still breached: it opens
-					// nothing until a check that is well, or reads nothing, lifts that.
-					const quietIds =
-						openIncident == null ? prefetch.quietFor(row.orgId, row.id, groupKey) : []
-					if (Arr.isReadonlyArrayNonEmpty(quietIds)) {
+					// nothing (no incident, no flow episode) until a check that is well, or reads nothing, lifts that.
+					const holdsQuiet = Effect.gen(function* () {
+						const quietIds =
+							openIncident == null ? prefetch.quietFor(row.orgId, row.id, groupKey) : []
+						if (!Arr.isReadonlyArrayNonEmpty(quietIds)) return false
 						if (endsQuiet(evaluation)) {
 							yield* writeUnderClaim(claim, (db) =>
 								db.run(
@@ -4154,18 +4302,162 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										.where(($) => [$.orgId.eq(row.orgId), $.id.in_(...quietIds)]),
 								),
 							)
-						} else if (lifecycle.transition === "opened") {
-							yield* Effect.annotateCurrentSpan("maple.alert.quiet_after_manual_resolve", true)
-							return {
-								transition: "none" as const,
-								incidentId: null,
-								openedIncidentId: null,
-								consecutiveBreaches: lifecycle.state.consecutiveBreaches,
-								consecutiveHealthy: lifecycle.state.consecutiveHealthy,
-								severity: lifecycle.severity,
-							}
+							return false
 						}
+						if (lifecycle.transition !== "opened") return false
+						yield* Effect.annotateCurrentSpan("maple.alert.quiet_after_manual_resolve", true)
+						return true
+					})
+
+					// A live flow took a rule whose own incident is still open (a shadow flow switched to
+					// live, or a flow saved mid-breach): the rule's incident ends and the flow's runs take
+					// its episode from the start. The next tick sees a routed group.
+					if (Arr.isReadonlyArrayNonEmpty(routedFlows) && openIncident != null) {
+						yield* Effect.annotateCurrentSpan({ "maple.alert_flow.handover": true })
+						yield* closeIncident(row.orgId, openIncident.id, {
+							actor: null,
+							note: `Handed to alert flow ${Arr.join(
+								Arr.map(routedFlows, (flow) => flow.name),
+								", ",
+							)}`,
+						}).pipe(
+							Effect.catchTags({
+								"@maple/http/errors/AlertIncidentResolvedError": () => Effect.void,
+								"@maple/http/errors/AlertIncidentNotFoundError": () => Effect.void,
+							}),
+						)
+						// A group the rule has already resolved (by its own hysteresis) hands over nothing:
+						// its next breach starts a run. One healthy check still holds the episode.
+						if (lifecycle.transition !== "resolved")
+							yield* writeUnderClaim(claim, (db) =>
+								openSignalEpisode(
+									db,
+									{
+										orgId: row.orgId,
+										ruleId: row.id,
+										groupKey,
+										severity: decodeAlertSeveritySync(openIncident.severity),
+										value: evaluation.value,
+										labels: episodeLabels,
+										nowMs: openIncident.firstTriggeredAt,
+									},
+									flows,
+									() => decodeAlertFlowRunIdSync(makeUuid()),
+								),
+							)
+						return routedResult
 					}
+
+					if (Arr.isReadonlyArrayNonEmpty(routedFlows) && openIncident == null) {
+						const episode: SignalEpisode = {
+							orgId: row.orgId,
+							ruleId: row.id,
+							groupKey,
+							severity: lifecycle.severity ?? normalized.severity,
+							value: evaluation.value,
+							labels: episodeLabels,
+							nowMs: timestamp,
+						}
+						yield* Effect.annotateCurrentSpan({
+							"maple.alert_flow.routed": true,
+							"maple.alert_flow.signal_transition": lifecycle.transition,
+						})
+						if (yield* holdsQuiet) return routedResult
+						if (lifecycle.transition === "opened")
+							yield* writeUnderClaim(claim, (db) =>
+								openSignalEpisode(db, episode, flows, () =>
+									decodeAlertFlowRunIdSync(makeUuid()),
+								),
+							)
+						else if (
+							lifecycle.transition === "escalated" ||
+							lifecycle.transition === "deescalated"
+						)
+							yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
+						else if (lifecycle.transition === "resolved")
+							yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+						else if (lifecycle.hold === "missing_telemetry" && state?.signalSince != null) {
+							// The group read no data: end the episode only if telemetry it needs still flows.
+							const ended = yield* signalEpisodeQuietEnded(
+								row.orgId,
+								normalized,
+								groupKey,
+								state.signalSince,
+								timestamp,
+							)
+							if (ended) yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+						}
+						return routedResult
+					}
+
+					// Shadow flows watch the rule's own episodes, which go on to alert below.
+					if (Arr.isReadonlyArrayNonEmpty(shadowFlows)) {
+						const episode: SignalEpisode = {
+							orgId: row.orgId,
+							ruleId: row.id,
+							groupKey,
+							severity: lifecycle.severity ?? normalized.severity,
+							value: evaluation.value,
+							labels: episodeLabels,
+							nowMs: timestamp,
+						}
+						// A shadow flow only watches: a failed write of its own must not stop the rule's alert below.
+						yield* Effect.gen(function* () {
+							if (lifecycle.transition === "opened")
+								yield* writeUnderClaim(claim, (db) =>
+									openSignalEpisode(db, episode, shadowFlows, () =>
+										decodeAlertFlowRunIdSync(makeUuid()),
+									),
+								)
+							else if (
+								lifecycle.transition === "escalated" ||
+								lifecycle.transition === "deescalated"
+							)
+								yield* writeUnderClaim(claim, (db) => setSignalSeverity(db, episode))
+							else if (lifecycle.transition === "resolved")
+								yield* writeUnderClaim(claim, (db) => closeSignalEpisode(db, episode))
+							// A shadow flow saved while the rule's incident was already open watches that
+							// episode from its start, as a live flow taking it over would.
+							else if (openIncident != null && state?.signalSince == null)
+								yield* writeUnderClaim(claim, (db) =>
+									openSignalEpisode(
+										db,
+										{
+											...episode,
+											severity: decodeAlertSeveritySync(openIncident.severity),
+											nowMs: openIncident.firstTriggeredAt,
+										},
+										shadowFlows,
+										() => decodeAlertFlowRunIdSync(makeUuid()),
+									),
+								)
+						}).pipe(
+							Effect.catchIf(
+								(error) => !Schema.is(AlertRuleClaimLostError)(error),
+								(error) =>
+									Effect.annotateCurrentSpan({
+										"maple.alert_flow.shadow_write_failed": true,
+									}).pipe(
+										Effect.andThen(Effect.logWarning("Shadow flow episode write failed")),
+										Effect.annotateLogs({
+											orgId: row.orgId,
+											"maple.alert.rule_id": row.id,
+											"error.message": error.message,
+										}),
+									),
+							),
+						)
+					}
+
+					if (yield* holdsQuiet)
+						return {
+							transition: "none" as const,
+							incidentId: null,
+							openedIncidentId: null,
+							consecutiveBreaches: lifecycle.state.consecutiveBreaches,
+							consecutiveHealthy: lifecycle.state.consecutiveHealthy,
+							severity: lifecycle.severity,
+						}
 
 					// Ask the persistence adapter for flap history only when the pure core
 					// has decided that a new incident is otherwise ready to open.
@@ -4343,6 +4635,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 							labelsJson: labels,
 							silenceId: silence?.id ?? null,
 							silencedAt: silence === null ? null : timestamp,
+							flowId: null,
+							flowRunId: null,
 							createdAt: timestamp,
 							updatedAt: timestamp,
 						}
@@ -4382,7 +4676,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									)
 								: null
 
-						// `alert_incidents_open_group_idx` allows one open incident per
+						// `alert_incidents_rule_open_group_idx` allows one open incident per
 						// (org, rule, group). `writeUnderClaim` stops a tick whose claim
 						// expired; this is the backstop for the tick that re-claimed it,
 						// whose tick-head prefetch can predate the open. The loser lands
@@ -5270,15 +5564,23 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				)
 			})
 
-			const resolveIncident = Effect.fn("AlertsService.resolveIncident")(function* (
+			const resolveIncident = (orgId: OrgId, incidentId: AlertIncidentId, actor: AlertIncidentActor) =>
+				closeIncident(orgId, incidentId, { actor, note: manualResolveNote(actor.name) })
+
+			/**
+			 * Resolves an open incident and sends its all-clear. A person's resolve (`actor`) is recorded
+			 * and keeps the group quiet until it has been well; an alert flow's resolve is neither.
+			 */
+			const closeIncident = Effect.fn("AlertsService.closeIncident")(function* (
 				orgId: OrgId,
 				incidentId: AlertIncidentId,
-				actor: AlertIncidentActor,
+				options: { readonly actor: AlertIncidentActor | null; readonly note: string },
 			) {
+				const actor = options.actor
 				yield* Effect.annotateCurrentSpan({
 					orgId,
 					"maple.alert.incident_id": incidentId,
-					"maple.alert.resolve_source": actor.source,
+					"maple.alert.resolve_source": actor?.source ?? "alert_flow",
 				})
 				const found = yield* dbExecute((db) =>
 					db.run(
@@ -5301,7 +5603,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				})
 				if (incident.status !== "open") return yield* alreadyResolved
 				const timestamp = yield* now
-				const note = manualResolveNote(actor.name)
+				const note = options.note
 				// The all-clear is prepared before anything changes and written with the resolve, so an
 				// incident is never left resolved here and still firing in a pager.
 				const allClear = yield* Effect.gen(function* () {
@@ -5312,8 +5614,13 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						resolutionNote: note,
 					}
 					// Prepared even for an incident that told nobody: a page may land before the resolve
-					// commits, and the transaction decides from what it then holds.
-					const resolveRule = ruleForResolve(normalized, incident)
+					// commits, and the transaction decides from what it then holds. A flow's incident
+					// owes its all-clear only to the destinations its run told.
+					const atSeverity = ruleForResolve(normalized, incident)
+					const resolveRule =
+						incident.flowId === null
+							? atSeverity
+							: { ...atSeverity, name: incident.ruleName, destinationIds: [] }
 					const silence = yield* findActiveSilence(
 						orgId,
 						resolveRule,
@@ -5362,7 +5669,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										heldSince: null,
 										silencedAt: null,
 										// The rule may still breach: nothing reopens until it has been well once.
-										quietSince: timestamp,
+										quietSince: actor === null ? null : timestamp,
 										...clearedAcknowledgement,
 										updatedAt: timestamp,
 									})
@@ -5374,16 +5681,18 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									.returning(),
 							)
 							if (rows.length > 0) {
+								// A person's resolve names them; the engine's (a handover, a flow's end) keeps its
+								// reason on the timeline, since the all-clear carrying it may not be delivered.
 								yield* db.run(
 									PG.insertInto(AlertIncidentEvents).values({
 										id: decodeAlertIncidentEventIdSync(makeUuid()),
 										orgId,
 										incidentId,
 										type: "resolved",
-										actorUserId: actor.userId,
-										actorName: actor.name,
-										source: actor.source,
-										detail: null,
+										actorUserId: actor === null ? null : actor.userId,
+										actorName: actor === null ? null : actor.name,
+										source: actor === null ? null : actor.source,
+										detail: actor === null ? note : null,
 										createdAt: timestamp,
 									}),
 								)
@@ -5437,7 +5746,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					db.run(
 						PG.from(AlertIncidents)
 							.select()
-							.where(($) => [$.orgId.eq(orgId), $.ruleId.eq(ruleId), $.status.eq("open")]),
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.ruleId.eq(ruleId),
+								$.status.eq("open"),
+								$.flowId.isNull(),
+							]),
 					),
 				)
 
@@ -5449,6 +5763,15 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								i.groupKey != null &&
 								(opts.staleGroupKeys ? HashSet.has(opts.staleGroupKeys, i.groupKey) : false),
 						)
+
+				// Routed groups have no incident of their own: end their episodes so flows resolve theirs.
+				const staleKeys = opts.resolveAll
+					? ("all" as const)
+					: opts.staleGroupKeys === undefined
+						? []
+						: Arr.fromIterable(opts.staleGroupKeys)
+				const closedAt = yield* now
+				yield* dbExecute((db) => closeSignalEpisodes(db, orgId, ruleId, staleKeys, closedAt))
 
 				if (toResolve.length === 0) return
 
@@ -5944,6 +6267,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					ruleId: AlertRuleId,
 					groupKey: string,
 				) => ReadonlyArray<AlertIncidentRow["id"]>
+				/** Enabled alert flows that read the rule: its breaches start their runs instead of incidents. */
+				readonly flowsFor: (orgId: OrgId, ruleId: AlertRuleId) => ReadonlyArray<RoutingFlow>
 				/** Every group of the rule that is quiet after a resolve by hand, with those incidents. */
 				readonly quietGroupsForRule: (
 					orgId: OrgId,
@@ -5975,15 +6300,19 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						stateKeysForRule: () => [],
 						quietFor: () => [],
 						quietGroupsForRule: () => [],
+						flowsFor: () => [],
 					} satisfies TickPrefetch
 				}
 
 				const ruleIds = Arr.map(rows, (row) => row.id)
 				const orgIds = Arr.dedupe(Arr.map(rows, (row) => row.orgId))
 
-				const { stateRows, incidentRows, quietRows } = yield* dbExecute((db) =>
+				const { stateRows, incidentRows, quietRows, flowRows } = yield* dbExecute((db) =>
 					Effect.all(
 						{
+							flowRows: Arr.isReadonlyArrayNonEmpty(orgIds)
+								? selectRoutingFlows(db, orgIds)
+								: Effect.succeed<ReadonlyArray<RoutingFlow>>([]),
 							stateRows: db.run(
 								PG.from(AlertRuleStates)
 									.select()
@@ -5996,6 +6325,8 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										$.orgId.in_(...orgIds),
 										$.ruleId.in_(...ruleIds),
 										$.status.eq("open"),
+										// A flow's incident names its trigger rule but belongs to the flow's run.
+										$.flowId.isNull(),
 									]),
 							),
 							// Almost always empty, and read off its own partial index.
@@ -6006,6 +6337,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 										$.orgId.in_(...orgIds),
 										$.ruleId.in_(...ruleIds),
 										$.quietSince.isNotNull(),
+										$.flowId.isNull(),
 									]),
 							),
 						},
@@ -6063,7 +6395,26 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					ruleCacheKey(state.orgId, state.ruleId),
 				)
 
+				// The rollout flag gates the engine too: an org whose flag reads off keeps its rules' own
+				// incidents. Flags that cannot be read leave its flows as they are.
+				const flowOrgs = Arr.dedupe(Arr.map(flowRows, (flow) => flow.orgId))
+				const withdrawnOrgs = yield* Effect.forEach(
+					flowOrgs,
+					(orgId) =>
+						featureFlags
+							.known(orgId, FLAG_READ_WITHIN)
+							.pipe(
+								Effect.map((known) =>
+									Option.exists(known, (flags) => !flags.alertFlows) ? [orgId] : [],
+								),
+							),
+					{ concurrency: 8 },
+				).pipe(Effect.map((orgs) => new Set(Arr.flatten(orgs))))
+				const flowsByRule = routingFlowsByRule(
+					Arr.filter(flowRows, (flow) => !withdrawnOrgs.has(flow.orgId)),
+				)
 				return {
+					flowsFor: (orgId, ruleId) => flowsByRule.get(ruleCacheKey(orgId, ruleId)) ?? [],
 					stateFor: (orgId, ruleId, groupKey) =>
 						Option.getOrNull(
 							MutableHashMap.get(stateByGroup, groupCacheKey(orgId, ruleId, groupKey)),
@@ -6849,6 +7200,53 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						}
 						// An anomaly rule's source reports every open incident it still owns, so a missing
 						// group was closed elsewhere; never probe the warehouse for it.
+						// A routed rule's group that left the results holds its episode the same way an
+						// orphaned incident would; end it when the liveness gate believes the absence.
+						const routedQuiet = Arr.isReadonlyArrayNonEmpty(prefetch.flowsFor(row.orgId, row.id))
+							? Arr.flatMap(prefetch.stateKeysForRule(row.orgId, row.id), (key) => {
+									const quiet = prefetch.stateFor(row.orgId, row.id, key)
+									return quiet !== null &&
+										quiet.signalSince !== null &&
+										!HashSet.has(evaluatedGroups, key)
+										? [{ groupKey: key, signalSince: quiet.signalSince }]
+										: []
+								})
+							: []
+						yield* Effect.forEach(
+							routedQuiet,
+							(quiet) =>
+								signalEpisodeQuietEnded(
+									row.orgId,
+									normalized,
+									quiet.groupKey,
+									quiet.signalSince,
+									timestamp,
+								).pipe(
+									Effect.flatMap((ended) =>
+										ended
+											? // Fenced to the episode the probe read: a newer one for the group stays.
+												dbExecute((db) =>
+													db.transaction(
+														closeSignalEpisode(
+															db,
+															{
+																orgId: row.orgId,
+																ruleId: row.id,
+																groupKey: quiet.groupKey,
+																severity: normalized.severity,
+																value: null,
+																labels: {},
+																nowMs: timestamp,
+															},
+															quiet.signalSince,
+														),
+													),
+												)
+											: Effect.void,
+									),
+								),
+							{ discard: true },
+						)
 						if (normalized.signalType !== "anomaly") {
 							yield* resolveOrphanedGroupIncidents(
 								row.orgId,
@@ -7166,7 +7564,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									incident.ruleId.eq(rule.id).and(incident.orgId.eq(rule.orgId)),
 								)
 								.select(($) => ({ ruleId: $.ruleId, orgId: $.orgId }))
-								.where(($) => [$.status.eq("open"), $.r.enabled.eq(false)])
+								.where(($) => [$.status.eq("open"), $.flowId.isNull(), $.r.enabled.eq(false)])
 								.distinct(),
 						),
 					)
@@ -7550,6 +7948,273 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				}
 			}, withAlertEvaluationScope)
 
+			/** The run's incident, or a new one the caller inserts with its first action. */
+			const flowIncident = Effect.fn("AlertsService.flowIncident")(function* (
+				input: AlertFlowActInput,
+				normalized: NormalizedRule,
+			) {
+				const existing = yield* dbExecute((db) =>
+					db.run(
+						PG.from(AlertIncidents)
+							.select()
+							.where(($) => [$.orgId.eq(input.orgId), $.flowRunId.eq(input.runId)])
+							.limit(1),
+					),
+				)
+				const found = existing[0]
+				if (found !== undefined) return { incident: found, isNew: false }
+				const incidentId = decodeAlertIncidentIdSync(makeUuid())
+				const opened = ruleAtSeverity(normalized, input.severity)
+				const incident: AlertIncidentRow = {
+					id: incidentId,
+					orgId: input.orgId,
+					ruleId: input.triggerRuleId,
+					incidentKey: incidentId,
+					ruleName: input.flowName,
+					groupKey: input.groupKey,
+					signalType: normalized.signalType,
+					severity: input.severity,
+					peakSeverity: input.severity,
+					status: "open",
+					comparator: normalized.comparator,
+					threshold: opened.threshold,
+					thresholdUpper: opened.thresholdUpper,
+					firstTriggeredAt: input.nowMs,
+					lastTriggeredAt: input.nowMs,
+					resolvedAt: null,
+					lastObservedValue: input.value,
+					lastSampleCount: null,
+					lastEvaluatedAt: input.nowMs,
+					dedupeKey: `${input.orgId}:flow:${input.flowId}:${input.runId}`,
+					lastDeliveredEventType: null,
+					lastNotifiedAt: null,
+					holdReason: null,
+					heldSince: null,
+					...clearedAcknowledgement,
+					firstAcknowledgedAt: null,
+					quietSince: null,
+					errorIssueId: null,
+					anomalyIncidentId: null,
+					groupLabel: null,
+					labelsJson: null,
+					silenceId: null,
+					silencedAt: null,
+					flowId: input.flowId,
+					flowRunId: input.runId,
+					createdAt: input.nowMs,
+					updatedAt: input.nowMs,
+				}
+				return { incident, isNew: true }
+			})
+
+			const toFlowPersistenceError = (error: { readonly message: string }) =>
+				Schema.is(AlertPersistenceError)(error)
+					? error
+					: new AlertPersistenceError({
+							message: "An alert flow action failed",
+							cause: error.message,
+						})
+
+			const flowAct = Effect.fn("AlertsService.flowAct")(function* (
+				input: AlertFlowActInput,
+				action: AlertFlowAction,
+			) {
+				yield* Effect.annotateCurrentSpan({
+					orgId: input.orgId,
+					"maple.alert_flow.id": input.flowId,
+					"maple.alert_flow.run_id": input.runId,
+					"maple.alert_flow.action": action.kind,
+				})
+				const ruleRow = yield* requireRuleRow(input.orgId, input.triggerRuleId)
+				const normalized = yield* normalizeRuleRow(ruleRow)
+				const { incident, isNew } = yield* flowIncident(input, normalized)
+				// A path off a resolved incident (an on-resolve notify) tells destinations it resolved,
+				// and starts no chain.
+				const isResolved = incident.status !== "open"
+				const rule: NormalizedRule = {
+					...ruleAtSeverity(normalized, input.severity),
+					name: input.flowName,
+					destinationIds: action.kind === "notify" ? action.destinationIds : [],
+				}
+				const evaluation: EvaluatedRule = {
+					...makeSyntheticResolveEvaluation(normalized, input.detail ?? ""),
+					status: "breached",
+					value: input.value,
+				}
+				const silence = yield* findActiveSilence(input.orgId, rule, input.groupKey, null, input.nowMs)
+				const prepared =
+					action.kind === "status_page"
+						? null
+						: yield* prepareIncidentNotification(
+								input.orgId,
+								rule,
+								incident,
+								evaluation,
+								isResolved ? "resolve" : "trigger",
+								input.nowMs,
+								silence?.id ?? null,
+								action.kind === "page",
+							)
+				const chain =
+					action.kind === "page" && !isResolved
+						? yield* dbExecute((db) => loadEscalationChain(db, input.orgId, action.chainId))
+						: null
+				const deliveries = prepared?.deliveries ?? []
+				const outcome = yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							// Locks the run: a tick whose claim lapsed acts on a run another tick now holds
+							// at most after that tick commits, and then finds the attempt moved and stops.
+							const held = yield* db.run(
+								PG.from(AlertFlowRuns)
+									.select("id")
+									.where(($) => [
+										$.id.eq(input.runId),
+										$.attempt.eq(input.attempt),
+										$.status.in_("running", "incident_open"),
+									])
+									.forUpdate(),
+							)
+							if (held.length === 0)
+								return yield* new AlertPersistenceError({
+									message: "The alert flow run's claim lapsed",
+								})
+							// A node that already acted (a retried tick) acts no more; two notify nodes to one
+							// destination each send.
+							const acted = yield* db.run(
+								PG.from(AlertFlowRunSteps)
+									.select("outputJson")
+									.where(($) => [
+										$.runId.eq(input.runId),
+										$.nodeId.eq(input.nodeId),
+										$.outcome.eq("sent"),
+									])
+									.limit(1),
+							)
+							// A retried notify reports what its first attempt queued, so "reached nobody" holds.
+							const prior = acted[0]
+							if (prior !== undefined) {
+								const queued = prior.outputJson?.["queued"]
+								return typeof queued === "number" ? { count: queued, statusPage: null } : null
+							}
+							if (isNew)
+								yield* db.run(
+									PG.insertInto(AlertIncidents).values(incident).onConflictDoNothing(),
+								)
+							yield* insertIncidentDeliveries(
+								db,
+								Arr.map(deliveries, (delivery) => ({ ...delivery, keySuffix: input.nodeId })),
+							)
+							if (chain !== null && prepared?.payload != null)
+								yield* startEscalationRun(db, {
+									// Two Page nodes in one run each page their own chain.
+									supersede: false,
+									id: decodeAlertEscalationRunIdSync(makeUuid()),
+									orgId: input.orgId,
+									incidentId: incident.id,
+									chain,
+									severity: input.severity,
+									payload: prepared.payload,
+									nowMs: input.nowMs,
+								})
+							const shown =
+								action.kind === "status_page"
+									? yield* openForFlowComponent(db, {
+											orgId: input.orgId,
+											alertIncidentId: incident.id,
+											pageId: action.pageId,
+											componentId: action.componentId,
+											status: action.status,
+											at: input.nowMs,
+										})
+									: null
+							const wrote = shown === "created" || shown === "attached" ? 1 : 0
+							const count = deliveries.length + (chain === null ? 0 : 1) + wrote
+							// The marker the check above reads, in the act's own transaction.
+							yield* db.run(
+								PG.insertInto(AlertFlowRunSteps)
+									.values({
+										orgId: input.orgId,
+										runId: input.runId,
+										nodeId: input.nodeId,
+										port: "out",
+										outcome: "sent",
+										detail: null,
+										outputJson: action.kind === "notify" ? { queued: count } : null,
+										startedAt: input.nowMs,
+										endedAt: input.nowMs,
+									})
+									.onConflictDoUpdate({
+										target: ["runId", "nodeId"],
+										set: {
+											port: "out",
+											outcome: "sent",
+											outputJson: action.kind === "notify" ? { queued: count } : null,
+											endedAt: input.nowMs,
+										},
+									}),
+							)
+							return { count, statusPage: shown }
+						}),
+					),
+				)
+				if (isNew) yield* Metric.update(AlertingMetrics.incidentsOpenedTotal, 1)
+				return {
+					incidentId: incident.id,
+					queued: outcome === null ? null : outcome.count,
+					statusPage: outcome === null ? null : outcome.statusPage,
+				}
+			}, Effect.mapError(toFlowPersistenceError))
+
+			const flowResolve = Effect.fn("AlertsService.flowResolve")(function* (
+				orgId: OrgId,
+				incidentId: AlertIncidentId,
+				note: string,
+			) {
+				yield* closeIncident(orgId, incidentId, { actor: null, note }).pipe(
+					Effect.asVoid,
+					Effect.catchTags({
+						"@maple/http/errors/AlertIncidentResolvedError": () => Effect.void,
+						"@maple/http/errors/AlertIncidentNotFoundError": () => Effect.void,
+					}),
+				)
+				const timestamp = yield* now
+				yield* dbExecute((db) =>
+					db.transaction(
+						resolveForAlertIncident(db, { orgId, alertIncidentId: incidentId, at: timestamp }),
+					),
+				)
+			}, Effect.mapError(toFlowPersistenceError))
+
+			/** A gate's silence facts: any matching silence, and one written by a maintenance window. */
+			const flowSilenced = Effect.fn("AlertsService.flowSilenced")(function* (
+				orgId: OrgId,
+				ruleId: AlertRuleId,
+				groupKey: string,
+				atMs: number,
+			) {
+				const ruleRow = yield* requireRuleRow(orgId, ruleId)
+				const normalized = yield* normalizeRuleRow(ruleRow)
+				const rows = yield* dbExecute((db) => selectActiveSilences(db, orgId, atMs))
+				const scope = {
+					ruleId: normalized.id,
+					tags: normalized.tags,
+					serviceNames: normalized.serviceNames,
+					environments: normalized.environments,
+					groupBy: alertSilenceGroupBy(normalized),
+					groupKey,
+					labels: null,
+				}
+				return {
+					silenced: firstMatchingSilence(rows, scope) !== null,
+					maintenance:
+						firstMatchingSilence(
+							Arr.filter(rows, (row) => row.maintenanceWindowId !== null),
+							scope,
+						) !== null,
+				}
+			}, Effect.mapError(toFlowPersistenceError))
+
 			// `AlertsService.of(...)` can't be used here — referencing the class inside
 			// its own `make` is a TS2506 circular base-expression error.
 			return {
@@ -7557,6 +8222,9 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				testRule,
 				previewRule,
 				resolveIncident,
+				flowAct,
+				flowResolve,
+				flowSilenced,
 				runSchedulerTick,
 			} satisfies AlertsServiceApi
 		}),
@@ -7567,7 +8235,9 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			Layer.mergeAll(
 				InvestigationStarter.layer,
 				AlertMemberNotifier.layer,
+				OrgProductService.layer,
 				OrgMembersService.layer,
+				OrganizationFeatureFlagsService.layer,
 				ChatAlertPoster.layer,
 				LinearIssueTracker.layer,
 				MobilePushService.layer,

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { HTTP_METHOD_COLORS } from "@maple/ui/lib/http"
 import { cn } from "@maple/ui/lib/utils"
 import { HTTP_METHOD_BADGE } from "../ui/http-method-badge.helpers"

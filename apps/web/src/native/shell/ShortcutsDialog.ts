@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
+import { APP } from "@/app"
 import { Dialog } from "@maple/views/kit/Dialog"
 import {
 	DialogDescription,
@@ -65,7 +66,7 @@ export const ShortcutsDialog = <M>(h: Html.H<M>, inputs: ShortcutsInputs<M>) =>
 				DialogHeader(h, "dialog").children(
 					DialogTitle(h, "dialog", SHORTCUTS_DIALOG_ID).children("Keyboard shortcuts"),
 					DialogDescription(h, "dialog", SHORTCUTS_DIALOG_ID).children(
-						"Available across Maple. Press ? anywhere to open this list.",
+						`Available across ${APP.name}. Press ? anywhere to open this list.`,
 					),
 				),
 				DialogPanel(h, "dialog", SHORTCUTS_DIALOG_ID, { isMeasured: true }).children(

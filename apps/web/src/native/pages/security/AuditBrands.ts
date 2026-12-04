@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Each audit platform's mark (Effect UI), the sources panel's, the list's and the detection editor's. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { AuditTrailProvider } from "@maple/domain/audit-trail"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"

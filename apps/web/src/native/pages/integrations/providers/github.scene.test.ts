@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // GitHub's card, as `page/integrations/github.scene.test`: discovery notices, the picker, the
 // switches (optimistic, one save at a time, back on failure), refresh, branch changes and deletes.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

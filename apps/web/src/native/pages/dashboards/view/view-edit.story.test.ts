@@ -3,9 +3,9 @@
 // Edit-mode flows from the Foldkit view scene test that the main story leaves out: a deleted tile's
 // Undo, the picker's add from edit mode or a ranged view, and the tag editor's one write.
 import { DashboardDocument } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Scene, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Scene, Story } from "effect/ui/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

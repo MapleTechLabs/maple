@@ -5,8 +5,8 @@
  * `submit_diagnosis`; this page reads it, resolves or restarts it, and hosts its thread.
  */
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { InvestigationSearch } from "../../../../route/search"

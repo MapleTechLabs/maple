@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { cn } from "@maple/ui/lib/utils"
 import type { FixedMetricSeries } from "@maple/views/charts/fixed-metric-series"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Card, CardHeader, CardPanel } from "@maple/views/kit/Card"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon } from "@maple/views/kit/Icon"

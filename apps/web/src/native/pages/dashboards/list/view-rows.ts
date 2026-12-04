@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's rows, section headers and loading skeleton. */
 import type { MenuEntry } from "@maple/views/kit/MenuView"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Icon } from "@maple/views/kit/Icon"

@@ -9,9 +9,9 @@ import {
 	type AuditDetection,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
 import { Array as Arr, Effect, Option, type Scope } from "effect"

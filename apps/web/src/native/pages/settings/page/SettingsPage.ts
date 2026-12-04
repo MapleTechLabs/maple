@@ -1,15 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** `/settings?tab=`: the nav rail and the active tab, each tab a component kept while the page lives. */
-import { Command, Component, Subscription, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+/** `/settings?tab=`: the nav rail and the active tab, each tab a child bound once opened. */
+import { Command, Component, Subscription, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Clock, Effect, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { CreatableApiKeyKind } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { SettingsSearch, SettingsTab } from "../../../../route/search"
 import { AppRoute, hrefOf } from "../../../../route"
-import { settingsTabLabels, visibleSections } from "./nav"
+import { type SettingsTab as SettingsTabId, settingsTabLabels, visibleSections } from "./nav"
 import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
 import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
@@ -75,6 +75,8 @@ export const SettingsPageModel = Schema.Struct({
 	isDomainsAddOpen: Schema.Boolean,
 	/** The Data sources tab's view; `null` until it moves, so a link's source or kind opens first. */
 	dataSourcesScreen: Schema.NullOr(DataSourcesScreen),
+	/** The tabs opened this visit: each stays bound, so coming back shows it as it was left. */
+	openedTabs: Schema.Array(SettingsTab),
 })
 export type SettingsPageModel = typeof SettingsPageModel.Type
 
@@ -87,11 +89,14 @@ export const SETTINGS_PAGE_ENTRY: SettingsPageModel = {
 	isRolesCreateOpen: false,
 	isDomainsAddOpen: false,
 	dataSourcesScreen: null,
+	openedTabs: [],
 }
 
 export const SettingsPageMessage = UiSchema.TaggedEnum({
 	ReadClock: { nowMs: Schema.Number },
 	ClickedTab: { tab: SettingsTab },
+	/** A tab showed for the first time (a click, a link, Back or Forward). */
+	OpenedTab: { tab: SettingsTab },
 	/** The URL names a tab the viewer cannot open, now that the nav can tell. */
 	DeniedTab: { tab: SettingsTab },
 	ClosedRailSheet: {},
@@ -138,6 +143,26 @@ const readsOf = ($: {
 	customer: $.queries.customer,
 })
 
+/** The tab whose content shows: none while loading, empty, or on a locked Data platform. */
+const shownTabOf = (reads: SettingsReads): SettingsTabId | null => {
+	if (isSettingsLoading(reads) || isEmpty(reads)) return null
+	const active = activeTabOf(reads)
+	return active === "data-platform" && visibilityOf(reads).isDataPlatformLocked === true ? null : active
+}
+
+/** The Data sources tab's view: connecting is admin-only, so a shared connect link opens the list for members. */
+const dataSourcesScreenOf = (
+	model: SettingsPageModel,
+	props: SettingsPageProps,
+	grants: ReturnType<typeof grantsOf>,
+) =>
+	model.dataSourcesScreen ??
+	screenOf(
+		Policy.can(grants, "data_sources:manage")
+			? { source: props.search.source, connect: props.search.connect }
+			: { source: props.search.source },
+	)
+
 /**
  * The page around given tab components (seeded ones in tests and labs), its clock at `entryNowMs`
  * until read, its Model entered with `seed`.
@@ -169,6 +194,188 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					props.search.tab === "domains" ? { orgId: props.context.orgId } : undefined,
 			},
 		},
+		// Each tab is bound once opened, so coming back shows it as it was left (a draft, an open
+		// dialog) while its reads refresh, as the Foldkit page's kept tabs did.
+		children: ({ model, props, queries }) => {
+			const reads = readsOf({ props, queries })
+			const shown = shownTabOf(reads)
+			const isBound = (tab: SettingsTabId) => tab === shown || model.openedTabs.includes(tab)
+			const orgId = props.context.orgId
+			const grants = grantsOf(reads)
+			const timeZone = props.context.timeZone
+			const visibility = visibilityOf(reads)
+			const userId = AsyncResult.isSuccess(reads.session) ? reads.session.value.userId : null
+			return {
+				general:
+					isBound("general") &&
+					Component.child(tabs.general, {
+						key: "general",
+						props: { orgId, grants, isKnownMember: isKnownMember(reads) },
+					}),
+				members:
+					isBound("members") &&
+					Component.child(tabs.members, {
+						key: "members",
+						props: {
+							orgId,
+							grants,
+							isKnownMember: isKnownMember(reads),
+							nowMs: model.nowMs,
+							timeZone,
+							isInviteOpen: model.isMembersInviteOpen,
+						},
+						onEmit: { ClosedInvite: () => SettingsPageMessage.ClosedMembersInvite() },
+					}),
+				roles:
+					isBound("roles") &&
+					Component.child(tabs.roles, {
+						key: "roles",
+						props: { orgId, grants, isCreateOpen: model.isRolesCreateOpen },
+						onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedRolesCreate() },
+					}),
+				domains:
+					isBound("domains") &&
+					Component.child(tabs.domains, {
+						key: "domains",
+						props: { orgId, isAddOpen: model.isDomainsAddOpen },
+						onEmit: { ClosedAdd: () => SettingsPageMessage.ClosedDomainsAdd() },
+					}),
+				mcp:
+					isBound("mcp") &&
+					Component.child(tabs.mcp, {
+						key: "mcp",
+						props: { orgId, grants, nowMs: model.nowMs, timeZone },
+					}),
+				keys:
+					isBound("keys") &&
+					Component.child(tabs.keys, {
+						key: "keys",
+						props: {
+							orgId,
+							grants,
+							userId,
+							nowMs: model.nowMs,
+							timeZone,
+							createKind: model.keysCreate,
+						},
+						onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
+					}),
+				sso:
+					isBound("sso") &&
+					Component.child(tabs.sso, {
+						key: "sso",
+						props: { orgId, grants, isKnownMember: isKnownMember(reads) },
+					}),
+				"data-platform":
+					isBound("data-platform") &&
+					Component.child(tabs.dataPlatform, {
+						key: "data-platform",
+						props: { orgId, nowMs: model.nowMs, timeZone },
+					}),
+				ingestion:
+					isBound("ingestion") &&
+					Component.child(tabs.ingestion, {
+						key: "ingestion",
+						props: {
+							orgId,
+							// The quick-start storage key: the org in Clerk mode, `default` self-hosted.
+							orgKey: props.context.requiresSession ? orgId : "default",
+							grants,
+							timeZone,
+							pinnedNamespace: props.context.pinnedNamespace,
+							isHosted: visibility.isClerk,
+						},
+					}),
+				"data-sources":
+					isBound("data-sources") &&
+					Component.child(tabs.dataSources, {
+						key: "data-sources",
+						props: {
+							orgId,
+							canManage: Policy.can(grants, "data_sources:manage"),
+							nowMs: model.nowMs,
+							timeZone,
+							screen: dataSourcesScreenOf(model, props, grants),
+						},
+						onEmit: {
+							ChangedScreen: ({ screen }) =>
+								SettingsPageMessage.ChangedDataSourcesScreen({ screen }),
+						},
+					}),
+				automation:
+					isBound("automation") &&
+					Component.child(tabs.automation, {
+						key: "automation",
+						props: {
+							orgId,
+							grants,
+							nowMs: model.nowMs,
+							timeZone,
+							isKnownMember: isKnownMember(reads),
+						},
+					}),
+				"setup-health":
+					isBound("setup-health") &&
+					Component.child(tabs.setupHealth, {
+						key: "setup-health",
+						props: { orgId, nowMs: model.nowMs, timeZone },
+					}),
+				retention:
+					isBound("retention") &&
+					Component.child(tabs.retention, {
+						key: "retention",
+						props: {
+							orgId,
+							grants,
+							timeZone,
+							canOpenDataPlatform: visibility.canAccessDataPlatform,
+						},
+					}),
+				ai:
+					isBound("ai") &&
+					Component.child(tabs.ai, {
+						key: "ai",
+						props: {
+							orgId,
+							grants,
+							// An org in the `aiAutoTriage` rollout (self-hosted has every rollout).
+							isTriageAvailable:
+								!props.context.requiresSession ||
+								(AsyncResult.isSuccess(reads.session) && reads.session.value.hasAiAutoTriage),
+						},
+					}),
+				"audit-log":
+					isBound("audit-log") &&
+					Component.child(tabs.auditLog, {
+						key: "audit-log",
+						props: {
+							orgId,
+							search: props.search,
+							nowMs: model.nowMs,
+							timeZone,
+							isClerk: props.context.requiresSession,
+						},
+					}),
+				billing:
+					isBound("billing") &&
+					Component.child(tabs.billing, {
+						key: "billing",
+						props: {
+							orgId,
+							grants,
+							isKnownMember: isKnownMember(reads),
+							isClerk: props.context.requiresSession,
+							nowMs: model.nowMs,
+							timeZone,
+							isReturning: props.search.checkout === "complete",
+						},
+						onEmit: {
+							SettledCheckout: ({ isConfirmed }) =>
+								SettingsPageMessage.SettledCheckout({ isConfirmed }),
+						},
+					}),
+			}
+		},
 	}).make({
 		init: ($) =>
 			$.set({
@@ -178,6 +385,10 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			}).run(ReadSettingsClock.make({})),
 		update: {
 			ReadClock: ($, { nowMs }) => $.evolve({ nowMs }),
+			OpenedTab: ($, { tab }) =>
+				$.model.openedTabs.includes(tab)
+					? $.model
+					: $.evolve({ openedTabs: [...$.model.openedTabs, tab] }),
 			ClickedTab: ($, { tab }) =>
 				$.evolve({ deniedTab: null }).run(
 					Navigate.make({
@@ -226,6 +437,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 		subscriptions: ($) => {
 			const reads = readsOf($)
 			const denied = deniedRequestOf(reads)
+			const shown = shownTabOf(reads)
 			const isBare = isSettingsLoading(reads) || isEmpty(reads)
 			return [
 				reportRails(SETTINGS_RAIL),
@@ -241,6 +453,10 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					Subscription.make("denied-tab", denied, (tab) =>
 						Stream.make(SettingsPageMessage.DeniedTab({ tab })),
 					),
+				shown !== null &&
+					Subscription.make("opened-tab", shown, (tab) =>
+						Stream.make(SettingsPageMessage.OpenedTab({ tab })),
+					),
 			]
 		},
 		view: (h, model) => {
@@ -251,209 +467,45 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 			const visibility = visibilityOf(reads)
 			const note = pageNoteOf(reads, model.deniedTab)
 			const ctx = { reads, nowMs: model.nowMs, tabs }
-			const orgId = h.props.context.orgId
 			const grants = grantsOf(reads)
-			const timeZone = h.props.context.timeZone
-			const userId = AsyncResult.isSuccess(reads.session) ? reads.session.value.userId : null
-			// Connecting is admin-only, so a shared connect link opens the list for members.
-			const dataSourcesScreen =
-				model.dataSourcesScreen ??
-				screenOf(
-					Policy.can(grants, "data_sources:manage")
-						? { source: h.props.search.source, connect: h.props.search.connect }
-						: { source: h.props.search.source },
-				)
-			// Each tab is kept once opened, so coming back shows it as it was left (a draft, an open
-			// dialog) while its reads refresh, as the Foldkit page's kept tabs did.
+			const dataSourcesScreen = dataSourcesScreenOf(model, h.props, grants)
+			const shown = shownTabOf(reads)
 			const tabContent = (() => {
-				switch (active) {
+				switch (shown) {
+					case null:
+						return null
 					case "general":
-						return h.keepAlive((s) =>
-							tabs.general(s, {
-								key: "general",
-								props: { orgId, grants, isKnownMember: isKnownMember(reads) },
-							}),
-						)
+						return h.children.general()
 					case "members":
-						return h.keepAlive((s) =>
-							tabs.members(s, {
-								key: "members",
-								props: {
-									orgId,
-									grants,
-									isKnownMember: isKnownMember(reads),
-									nowMs: model.nowMs,
-									timeZone,
-									isInviteOpen: model.isMembersInviteOpen,
-								},
-								onEmit: { ClosedInvite: () => SettingsPageMessage.ClosedMembersInvite() },
-							}),
-						)
+						return h.children.members()
 					case "roles":
-						return h.keepAlive((s) =>
-							tabs.roles(s, {
-								key: "roles",
-								props: { orgId, grants, isCreateOpen: model.isRolesCreateOpen },
-								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedRolesCreate() },
-							}),
-						)
+						return h.children.roles()
 					case "domains":
-						return h.keepAlive((s) =>
-							tabs.domains(s, {
-								key: "domains",
-								props: { orgId, isAddOpen: model.isDomainsAddOpen },
-								onEmit: { ClosedAdd: () => SettingsPageMessage.ClosedDomainsAdd() },
-							}),
-						)
+						return h.children.domains()
 					case "mcp":
-						return h.keepAlive((s) =>
-							tabs.mcp(s, {
-								key: "mcp",
-								props: { orgId, grants, nowMs: model.nowMs, timeZone },
-							}),
-						)
+						return h.children.mcp()
 					case "keys":
-						return h.keepAlive((s) =>
-							tabs.keys(s, {
-								key: "keys",
-								props: {
-									orgId,
-									grants,
-									userId,
-									nowMs: model.nowMs,
-									timeZone,
-									createKind: model.keysCreate,
-								},
-								onEmit: { ClosedCreate: () => SettingsPageMessage.ClosedKeysCreate() },
-							}),
-						)
+						return h.children.keys()
 					case "sso":
-						return h.keepAlive((s) =>
-							tabs.sso(s, {
-								key: "sso",
-								props: { orgId, grants, isKnownMember: isKnownMember(reads) },
-							}),
-						)
+						return h.children.sso()
 					case "data-platform":
-						return h.keepAlive((s) =>
-							tabs.dataPlatform(s, {
-								key: "data-platform",
-								props: { orgId, nowMs: model.nowMs, timeZone },
-							}),
-						)
+						return h.children["data-platform"]()
 					case "ingestion":
-						return h.keepAlive((s) =>
-							tabs.ingestion(s, {
-								key: "ingestion",
-								props: {
-									orgId,
-									// The quick-start storage key: the org in Clerk mode, `default` self-hosted.
-									orgKey: h.props.context.requiresSession ? orgId : "default",
-									grants,
-									timeZone,
-									pinnedNamespace: h.props.context.pinnedNamespace,
-									isHosted: visibility.isClerk,
-								},
-							}),
-						)
+						return h.children.ingestion()
 					case "data-sources":
-						return h.keepAlive((s) =>
-							tabs.dataSources(s, {
-								key: "data-sources",
-								props: {
-									orgId,
-									canManage: Policy.can(grants, "data_sources:manage"),
-									nowMs: model.nowMs,
-									timeZone,
-									screen: dataSourcesScreen,
-								},
-								onEmit: {
-									ChangedScreen: ({ screen }) =>
-										SettingsPageMessage.ChangedDataSourcesScreen({ screen }),
-								},
-							}),
-						)
+						return h.children["data-sources"]()
 					case "automation":
-						return h.keepAlive((s) =>
-							tabs.automation(s, {
-								key: "automation",
-								props: {
-									orgId,
-									grants,
-									nowMs: model.nowMs,
-									timeZone,
-									isKnownMember: isKnownMember(reads),
-								},
-							}),
-						)
+						return h.children.automation()
 					case "setup-health":
-						return h.keepAlive((s) =>
-							tabs.setupHealth(s, {
-								key: "setup-health",
-								props: { orgId, nowMs: model.nowMs, timeZone },
-							}),
-						)
+						return h.children["setup-health"]()
 					case "retention":
-						return h.keepAlive((s) =>
-							tabs.retention(s, {
-								key: "retention",
-								props: {
-									orgId,
-									grants,
-									timeZone,
-									canOpenDataPlatform: visibility.canAccessDataPlatform,
-								},
-							}),
-						)
+						return h.children.retention()
 					case "ai":
-						return h.keepAlive((s) =>
-							tabs.ai(s, {
-								key: "ai",
-								props: {
-									orgId,
-									grants,
-									// An org in the `aiAutoTriage` rollout (self-hosted has every rollout).
-									isTriageAvailable:
-										!h.props.context.requiresSession ||
-										(AsyncResult.isSuccess(reads.session) &&
-											reads.session.value.hasAiAutoTriage),
-								},
-							}),
-						)
+						return h.children.ai()
 					case "audit-log":
-						return h.keepAlive((s) =>
-							tabs.auditLog(s, {
-								key: "audit-log",
-								props: {
-									orgId,
-									search: h.props.search,
-									nowMs: model.nowMs,
-									timeZone,
-									isClerk: h.props.context.requiresSession,
-								},
-							}),
-						)
+						return h.children["audit-log"]()
 					case "billing":
-						return h.keepAlive((s) =>
-							tabs.billing(s, {
-								key: "billing",
-								props: {
-									orgId,
-									grants,
-									isKnownMember: isKnownMember(reads),
-									isClerk: h.props.context.requiresSession,
-									nowMs: model.nowMs,
-									timeZone,
-									isReturning: h.props.search.checkout === "complete",
-								},
-								onEmit: {
-									SettledCheckout: ({ isConfirmed }) =>
-										SettingsPageMessage.SettledCheckout({ isConfirmed }),
-								},
-							}),
-						)
-					default:
-						return active satisfies never
+						return h.children.billing()
 				}
 			})()
 			/** A tab's "+ Label" button behind `permission`. */

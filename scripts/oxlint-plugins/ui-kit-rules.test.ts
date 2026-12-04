@@ -24,7 +24,7 @@ const RULES = [
 	"no-faded-text",
 ]
 
-const EFFECT_UI = `import type { Html } from "@effect/ui/html"\n`
+const EFFECT_UI = `import type { Html } from "effect/ui/html"\n`
 
 type Report = { readonly rule: string; readonly message: string }
 
@@ -57,7 +57,7 @@ const plain = (source: string) => lint(`${source}\n`)
 const rules = (reports: ReadonlyArray<Report>) => reports.map((report) => report.rule)
 
 describe("no-raw-control", () => {
-	test("a called button in a file without an @effect/ui import still names the kit", () => {
+	test("a called button in a file without an effect/ui import still names the kit", () => {
 		const reports = plain(`h.button("Save")`)
 		expect(rules(reports)).toEqual(["no-raw-control"])
 		expect(reports[0]?.message).toContain("`Button` / `LinkButton` (kit/Button)")

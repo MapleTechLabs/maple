@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/mcp-servers/$service/sessions/$sessionId`: one session's requests. Route changes arrive as props. */
-import { Component, UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Schema, String as Str } from "effect"

@@ -10,7 +10,7 @@ import {
 	V2StatusPageCustomDomain,
 	V2StatusPageIncident,
 } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {

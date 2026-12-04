@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra/aws/$kind/$name`: one resource's tiles and charts; another resource is a new instance. */
-import { Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { AWS_INFRA_KIND_IDS, AWS_INFRA_KINDS, type AwsInfraKindId } from "@maple/domain/aws-infra"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { chartBucketSeconds, INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"

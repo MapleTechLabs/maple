@@ -4,8 +4,8 @@
  * `/service-map` in Maple Local: the window's services and their calls as the shared map. Its
  * Model, messages and reads are in `def.ts`; the canvas and notice in `MapParts.ts`.
  */
-import { Command, Component, Subscription } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component, Subscription } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"

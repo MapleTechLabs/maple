@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Data sources tab's props, Model, messages and events: the screen lives with the page, the rest here. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { DataSourceKind } from "@maple/domain/data-sources"
 import type { V2DataSource, V2DataSourceCatalog } from "@maple/domain/http/v2"
 import { V2CatalogEntry, V2DataSource as V2DataSourceSchema, V2SavedDataSource } from "@maple/domain/http/v2"

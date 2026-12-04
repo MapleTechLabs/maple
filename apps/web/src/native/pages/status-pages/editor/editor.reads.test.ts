@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The editor's entry and reads, as the Foldkit editor's scene tests drove them.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { AsyncResult } from "effect/reactivity"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

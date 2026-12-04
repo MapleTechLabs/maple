@@ -3,8 +3,8 @@
 // Every `roles:manage` check the Foldkit role editor made, on the native page: editing, saving,
 // the namespace limit and duplicating a built-in role.
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"

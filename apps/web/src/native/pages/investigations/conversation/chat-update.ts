@@ -4,7 +4,7 @@
  * The chat's update as a pure step: the next Model, the Commands to run (answering with
  * `ChatMessage`s, or silent), and a toast for the host. The page folds it like a chart's update.
  */
-import type { Command, Component } from "@effect/ui"
+import type { Command, Component } from "effect/ui"
 import { chartFences } from "@maple/domain/chat-chart-spec"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Record as Rec, String as Str } from "effect"

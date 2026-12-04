@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Railway services table (Effect UI), as `railway/list/view-table`: rows under their environment. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { RailwayEnvironmentStatus } from "@maple/domain/http"
 import { formatBytes, pluralize } from "@maple/ui/lib/format"
 import { Skeleton } from "@maple/views/kit/Skeleton"

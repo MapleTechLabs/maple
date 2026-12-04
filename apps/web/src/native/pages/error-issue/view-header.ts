@@ -4,7 +4,7 @@
 import type { AnomalyIncidentDocument, ErrorIssueDocument, ErrorIssueId } from "@maple/domain/http"
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { AlertRuleId } from "@maple/primitives"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"

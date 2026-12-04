@@ -4,8 +4,8 @@
  * `/traces/$traceId`: one trace (`TraceView`). One instance per trace; `spanId`, `view` and `t`
  * arrive as props, and a span or tab picked on the page is written back to the URL in place.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
 import { Effect, Option, Schema } from "effect"

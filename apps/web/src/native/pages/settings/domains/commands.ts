@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Domains tab's writes through clerk-js; each one reads the domain list again. */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import {
 	ClerkActionError,

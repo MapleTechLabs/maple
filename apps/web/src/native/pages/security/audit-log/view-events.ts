@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The audit log's events table (Effect UI): a row per event grouped by day, its detail opening in place. */
 import type { AuditTrailEntry } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { KeyValue, KeyValueList } from "@maple/views/kit/KeyValue"

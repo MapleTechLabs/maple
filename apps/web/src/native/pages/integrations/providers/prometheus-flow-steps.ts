@@ -4,7 +4,7 @@
  * Prometheus and WarpStream's flow steps (Effect UI), as `page/integrations/view-flow-prometheus`:
  * the endpoint form and its probe, naming the target, and Go live's checks.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2ScrapeTarget } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"
 import { Heading } from "@maple/views/kit/Heading"

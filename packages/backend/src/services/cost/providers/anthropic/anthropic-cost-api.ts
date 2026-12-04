@@ -2,6 +2,8 @@
 // organization a key belongs to, and one page of its daily cost report. Every failure is one
 // `AnthropicCostApiError` whose `kind` says what the caller does next.
 import * as Anthropic from "@distilled.cloud/anthropic"
+import * as AnthropicOrganizations from "@distilled.cloud/anthropic/organizations"
+import * as AnthropicBetaOrganizations from "@distilled.cloud/anthropic/unstable/beta_organizations"
 import { Duration, Effect, Layer, Redacted, Schema, Array as Arr, Record as Rec } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http"
 import * as VendorHttp from "../../../integrations/vendor-http"
@@ -126,7 +128,7 @@ const Organization = Schema.Struct({ id: Schema.String, name: Schema.String })
 
 /** The organization the admin key belongs to. */
 export const getOrganization = (httpClient: HttpClient.HttpClient, key: Redacted.Redacted) =>
-	call(httpClient, key, Anthropic.organizations.getCurrentOrganization({}), Organization)
+	call(httpClient, key, AnthropicOrganizations.getCurrentOrganization({}), Organization)
 
 const nullable = Schema.optionalKey(Schema.NullOr(Schema.String))
 
@@ -182,7 +184,7 @@ export const getCostReport = (
 	call(
 		httpClient,
 		key,
-		Anthropic.betaOrganizations.getCostReport({
+		AnthropicBetaOrganizations.getCostReport({
 			starting_at: `${window.startDay}T00:00:00Z`,
 			ending_at: `${addDays(window.endDay, 1)}T00:00:00Z`,
 			bucket_width: "1d",

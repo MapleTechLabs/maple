@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The review sheet: props, messages, events, reads, and the Commands that answer. */
 import { type CodeReviewCiRunsQuery, type CodeReviewDetail, PrReviewId } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {

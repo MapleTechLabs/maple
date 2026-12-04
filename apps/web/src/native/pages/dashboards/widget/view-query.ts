@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The query editor under the preview: the source tabs, then the query panels, SQL, PromQL or a note's body. */
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import * as Policy from "@maple/domain/policy"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"

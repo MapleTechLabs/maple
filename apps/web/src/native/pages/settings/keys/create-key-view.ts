@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The create-key dialog's markup: the form step, then the created key with its one-time secret. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import * as Policy from "@maple/domain/policy"
 import { Button } from "@maple/views/kit/Button"
 import { CopyableField } from "@maple/views/kit/CopyableField"

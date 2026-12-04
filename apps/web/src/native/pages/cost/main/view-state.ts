@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** What the Cost page's view parts read: the Model, the search and every read, gathered once. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type {
 	CostBreakdownResponse,
 	CostServiceLinkListResponse,

@@ -6,7 +6,7 @@
  * switch, the edit dialog and the delete confirmation.
  */
 import { FlowSpec } from "../../sources/connect/flow"
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import { ScrapeTargetId } from "@maple/domain/http"
 import {
 	type V2ScrapeTarget,

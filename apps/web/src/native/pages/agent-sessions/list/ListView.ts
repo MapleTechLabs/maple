@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/agent-sessions`' view: the rail, the tabs, the toolbar and the sessions table, from the page's reads. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { AiEvaluatorSummary, AiSessionDetailsItem } from "@maple/domain/http"
 import { countLabel, formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"

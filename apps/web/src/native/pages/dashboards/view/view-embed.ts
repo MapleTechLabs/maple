@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** "Embed chart": the chart's public link, an iframe snippet, and the link's URL options. */
 import type { DashboardDocument } from "@maple/domain/http"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { ALL_VALUE, type VariableValues } from "@maple/query-engine"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

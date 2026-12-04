@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What `/infra/cloudflare/$zoneName` asks for and derives, ported from the Foldkit scene tests, and
 // the facets, which only draw inside the filter popover (no baseline holds them).
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { effectUiHtml } from "@maple/views/parity/render"
 import { initFilterSections, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"

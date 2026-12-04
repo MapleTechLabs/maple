@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The repository scan pages' whole-page states (Effect UI): loading, not enabled, no GitHub. */
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { LinkButton } from "@maple/views/kit/Button"
 import {
 	Empty,

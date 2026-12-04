@@ -3,7 +3,7 @@
 // Each `/select-plan` state's HTML is held to the baseline the Foldkit screen draws inside the onboarding
 // container (`__parity__/<state>.html`): the catalog loading or failed, the trial and reactivation
 // offers, a card attaching, every card scenario, and the Stripe return's wait.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { CatalogPlan } from "@maple/domain/http"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { componentHtml } from "@maple/views/parity/render"

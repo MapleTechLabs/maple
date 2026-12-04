@@ -4,9 +4,9 @@
  * `/security/dependencies` (Effect UI), in the Security frame: lockfile scans of the connected
  * repositories, so no code-audit plan gates it. A switcher scopes it to one repository or all of them.
  */
-import type { View } from "@effect/ui"
-import { Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { VStack } from "@maple/views/kit/Stack"
 import { Clock, Duration, Effect, Stream } from "effect"

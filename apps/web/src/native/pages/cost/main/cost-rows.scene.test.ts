@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { CostSourcesResponse } from "@maple/domain/http"
 import { CostSourceId } from "@maple/primitives"
 import { Array as Arr, Effect, Schema } from "effect"

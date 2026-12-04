@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The MCP tab's connected OAuth clients, with revoke behind a confirm. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2McpConnection } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"

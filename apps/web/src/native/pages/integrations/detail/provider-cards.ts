@@ -5,8 +5,8 @@
  * their writes need. Adding a provider is its module plus one line here; a provider not listed yet
  * is still the Foldkit page's (the route stays Foldkit until every one is here).
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Array as Arr, type Layer, Option, Record as Rec, String as Str } from "effect"
 import { integrationQueryLayers } from "../../../queries/integrations"
 import { ConnectWindow } from "./connect-window"

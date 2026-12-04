@@ -7,8 +7,8 @@ import {
 	SecurityAuditRepositoryNotConnectedError,
 	SecurityAuditTargetExistsError,
 } from "@maple/domain/http"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Field from "@maple/views/kit/Field"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"

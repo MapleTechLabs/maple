@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's sections (Effect UI), as the Foldkit source page's `settingsTab`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2Source } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"
 import { Field, FieldInput, FieldLabel } from "@maple/views/kit/Field"

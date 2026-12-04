@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts` (the Inbox) and `/alerts/<section>`: the incident-first alerts hub. */
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { popupId } from "@maple/views/ui/overlay/popup-state.helpers"
 import { Array as Arr, Clock, Duration, Effect, Stream } from "effect"
@@ -26,6 +26,7 @@ import {
 	RefreshHubReads,
 } from "../../../queries/alerts-hub"
 import { ListOrgMembers } from "../../../queries/oncall"
+import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
@@ -105,7 +106,9 @@ export const hubDataLayers = [
 	ListOrgMembers.layer,
 	ListHubSilences.layer,
 	ListMaintenanceWindows.layer,
+	ListAlertFlows.layer,
 	RefreshHubReads.layer,
+	RefreshAlertFlows.layer,
 	SaveSilence.layer,
 	// The dialogs' own reads and writes: they mount without their providers, so a lab can fake them.
 	...destinationDataLayers,

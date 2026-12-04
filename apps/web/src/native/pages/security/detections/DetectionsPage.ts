@@ -3,8 +3,8 @@
 /** `/security/detections` (Effect UI): the alert rules that count audit events, for org admins. */
 import { AlertRuleId, type AuditDetection } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Command, Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { ErrorState } from "@maple/views/kit/ErrorState"

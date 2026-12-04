@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { parseBucketMs } from "@maple/ui/lib/format"
 import { ChartSpec, specCache } from "@maple/views/charts/chart-spec"
 import { LATENCY_SERIES } from "@maple/views/charts/fixed-metric-series"

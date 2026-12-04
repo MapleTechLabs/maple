@@ -37,6 +37,8 @@ export const PublicIdPrefixes = {
 	alertDestination: "dest",
 	alertIncident: "inc",
 	escalationChain: "esc",
+	alertFlow: "aflow",
+	alertFlowRun: "afrun",
 	oncallSchedule: "onc",
 	oncallOverride: "ovr",
 	alertSilence: "sil",

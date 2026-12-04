@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component, Mount } from "@effect/ui"
+import { Component, Mount } from "effect/ui"
 import { Array as Arr, Effect, Schema } from "effect"
 import {
 	ChartHostName,

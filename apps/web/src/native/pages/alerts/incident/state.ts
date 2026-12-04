@@ -12,6 +12,7 @@ import { RULE_CHART_TOKENS } from "../../../kit/RuleChart"
 import { ANOMALY_CHART_TOKENS } from "../../../kit/AnomalyEvidence"
 import type { BreadcrumbEntry } from "../../../breadcrumb"
 import { ruleHref } from "../../../model/kit/alert-links"
+import { flowHref } from "../../../model/alerts/flows/data"
 import { type IncidentView, incidentViewOf, patchedRows, type RowPatch } from "./derive"
 
 /** The rule chart's tokens and the anomaly chart's, which an anomaly rule's incident draws instead. */
@@ -38,7 +39,7 @@ type Live<A> = AsyncResult.AsyncResult<
 >
 
 export type StateInputs = Readonly<{
-	props: Readonly<{ incidentId: string }>
+	props: Readonly<{ incidentId: string; context: Readonly<{ hasAlertFlows: boolean }> }>
 	model: Readonly<{ nowMs: number | null; patch: RowPatch | null }>
 	queries: Readonly<{
 		incidents: Live<AlertIncidentRow>
@@ -145,9 +146,12 @@ export const breadcrumbsOf = ($: StateInputs): ReadonlyArray<BreadcrumbEntry> =>
 						: "Not found",
 			},
 		],
-		onSome: ({ incident, rule }) => [
+		onSome: ({ incident, rule, flow }) => [
 			{ label: "Alerts", href: "/alerts" },
-			{ label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) },
+			// A flow's incident is named after the flow; once its rollout is withdrawn, the rule's.
+			flow === null || !$.props.context.hasAlertFlows
+				? { label: rule?.name ?? incident.ruleName, href: ruleHref(incident.ruleId) }
+				: { label: incident.ruleName, href: flowHref(flow.id) },
 			{ label: "Incident" },
 		],
 	})

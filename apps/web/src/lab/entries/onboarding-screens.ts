@@ -74,13 +74,20 @@ const pages = {
 		region: currentRegion === "us" ? "eu" : "us",
 		workspace: SELF_HOSTED,
 	}),
-	"clerk-sign-in": labMount("clerk-sign-in", clerkSignInFixturePage(false), { target: null }),
+	"clerk-sign-in": labMount("clerk-sign-in", clerkSignInFixturePage(false), { target: null, brand: null }),
 	"clerk-sign-in-preview": labMount("clerk-sign-in-preview", clerkSignInFixturePage(true), {
 		target: "/traces",
+		brand: null,
+	}),
+	// Another product's app signed in here (`redirect_url` on its origin): its name, not Maple's.
+	"clerk-sign-in-product": labMount("clerk-sign-in-product", clerkSignInFixturePage(false), {
+		target: "https://app.acme.example/",
+		brand: { name: "Acme", appUrl: "https://app.acme.example", markUrl: null },
 	}),
 	"clerk-sign-up": labMount("clerk-sign-up", ClerkCardPage, {
 		component: "SignUp",
 		target: "/quick-start",
+		brand: null,
 	}),
 	"wrong-region": labMount("wrong-region", wrongRegionFixturePage, {
 		region: currentRegion === "us" ? "eu" : "us",

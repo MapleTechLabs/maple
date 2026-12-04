@@ -4,7 +4,7 @@
  * One agent tool's reads (`/agent-sessions/tools/$tool`): its totals for the window alone, its error
  * groups, the sessions that ran it, and an open group's facts and sample pages.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { AI_TOOL_ERRORS_MAX, AiSessionListItem, AiToolErrorSampleCursor } from "@maple/domain/http"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { listAiSessions } from "@maple/web-data/warehouse/ai-sessions"

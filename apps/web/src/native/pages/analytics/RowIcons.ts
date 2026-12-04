@@ -7,8 +7,8 @@ import { isHostLike } from "../../model/kit/analytics-filter-rail"
 import { Favicon } from "../../kit/AnalyticsFilterRail"
 import { AnalyticsMessage as Message, type FilterKey } from "./messages"
 import type { Model } from "./Parts"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Icon } from "@maple/views/kit/Icon"
 
 type H = Html.H<Message>

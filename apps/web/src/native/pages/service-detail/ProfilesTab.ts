@@ -9,7 +9,7 @@ import { CodeBlock } from "../../kit/CodeBlock"
 import { ServiceDetailMessage as Message } from "./messages"
 import { type Detail, profileInput } from "./state"
 import type { ServiceProfile } from "./data"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import {
 	Empty,
 	EmptyContent,

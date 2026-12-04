@@ -4,6 +4,14 @@ Status: **done 2026-12-02** (Z3g, branch `eui/z3g-remove`): no file imports `fol
 and neither is a dependency. The rest of this document is the plan as it ran (first written
 2026-12-01, measured on `origin/main` `edcfec22d2`).
 
+**Since `effect` 4.2.0 (2026-12-04):** Effect UI ships inside `effect` as `effect/ui` (`effect/ui/html`,
+`effect/ui/testing`, `effect/ui/html/testing`, `effect/ui/kit`); the `@effect/ui` pkg.pr.new pin is
+gone and every import moved. 4.2.0 has no `h.keepAlive`: a child that must outlive the view is
+bound with `children` on the definition (`Component.child` / `childMany`) and placed with
+`h.children.<name>()`. The root binds revivable pages that way (`root/view.ts` `boundPagesOf`),
+Settings binds each opened tab, and the quick start binds its connect flow. The sections below
+predate this and still say `@effect/ui` and `h.keepAlive`.
+
 Foldkit is frozen ("Foldkit Joins Effect", 2026-11-19). Its successor is Effect UI (`Effect-TS/ui`,
 `@effect/ui`), which is active upstream (devtools with time travel, `ui-kit`, `ui-native`) but
 not on npm: it installs from `https://pkg.pr.new/Effect-TS/ui/@effect/ui@<sha>`. Every export is

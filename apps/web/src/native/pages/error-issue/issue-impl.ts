@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The error issue page's init, update, subscriptions and view; tests make it again over a seeded Model. */
 import { ErrorIssuePullRequestId, IssueSeverity } from "@maple/domain/http"
-import { type Component, Subscription } from "@effect/ui"
+import { type Component, Subscription } from "effect/ui"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import * as Chart from "@maple/views/charts/chart"
 import { formatWarehouseDateTime } from "@maple/query-engine"

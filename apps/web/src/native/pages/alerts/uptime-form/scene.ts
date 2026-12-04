@@ -3,8 +3,8 @@
 /** The uptime form in an HtmlScene on fixture reads, for its scene tests. */
 import { UptimeMonitorPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Schema, type Scope } from "effect"
 import { destinationRow, ORG } from "../../../model/kit/alert-test-rows"
 import type { MonitorAllowance } from "../../../model/kit/billing/uptime-allowance"

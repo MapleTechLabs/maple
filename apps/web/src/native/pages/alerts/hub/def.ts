@@ -12,7 +12,7 @@ import {
 	OnCallScheduleId,
 } from "@maple/domain/http"
 import { V2AlertIncident, V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { Option, Schema } from "effect"
 import { windowIdOfParam } from "../../../model/alerts/shared/maintenance-windows"
@@ -32,6 +32,7 @@ import {
 	ListSloRows,
 } from "../../../queries/alerts-hub"
 import { ListOrgMembers } from "../../../queries/oncall"
+import { ListAlertFlows } from "../../../queries/alert-flows"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { HubMessage as Msg, UptimeKindFilter, UptimeStatusFilter } from "./messages"
@@ -189,6 +190,11 @@ export const HubDef = Html.component({
 			onChange: (result) => (AsyncResult.isSuccess(result) ? Msg.TickedClockAgain() : undefined),
 		},
 		// Maintenance lists the windows; Silences names the windows its silences belong to.
+		// In the alertFlows rollout: a rule a live flow routes is not flagged as notifying nobody.
+		flows: {
+			query: ListAlertFlows,
+			args: ({ props }) => (props.context.hasAlertFlows ? byOrg(props) : undefined),
+		},
 		windows: {
 			query: ListMaintenanceWindows,
 			args: onTab("maintenance", "silences"),

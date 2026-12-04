@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The shell's open-menu content (user, support, the self-hosted namespace list, a rail section), held to
 // what the Foldkit shell draws (`shell/view-menus` `menuContent`): `__parity__/menu-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Layer, Option, Schema } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"

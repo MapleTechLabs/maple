@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // With a session (Clerk), connecting a source follows the session's `sources:manage`.
 import * as Policy from "@maple/domain/policy"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { button, givenPage, link, run, text } from "./connect-scene"

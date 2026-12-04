@@ -28,7 +28,7 @@ import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
 import { SandboxFetcher } from "@maple/backend/platform/bindings"
 import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository"
 import { VcsSyncQueue } from "@maple/backend/services/integrations/vcs/VcsSyncQueue"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { RepoScanStore } from "./RepoScanStore"
 
 // The Secrets and Infrastructure as code tabs' reads and writes: repositories with their latest
@@ -129,7 +129,7 @@ export interface RepoScanReaderApi {
 
 /**
  * The tabs' reads without the queue or the rollout gate, for any caller that reads findings across
- * sources. The caller owns the `securityPosture` check.
+ * sources. The caller owns the `SecurityProductAccess` check.
  */
 export class RepoScanReader extends Context.Service<RepoScanReader, RepoScanReaderApi>()(
 	"@maple/backend/services/repo-scan/RepoScanReader",
@@ -274,7 +274,7 @@ export interface RepoScanServiceApi {
 	>
 }
 
-/** The tabs' endpoints: the reader behind the `securityPosture` rollout, plus triage and scan now. */
+/** The tabs' endpoints: the reader behind `SecurityProductAccess`, plus triage and scan now. */
 export class RepoScanService extends Context.Service<RepoScanService, RepoScanServiceApi>()(
 	"@maple/backend/services/repo-scan/RepoScanService",
 	{
@@ -282,12 +282,11 @@ export class RepoScanService extends Context.Service<RepoScanService, RepoScanSe
 			const store = yield* RepoScanStore
 			const vcs = yield* VcsRepository
 			const queue = yield* VcsSyncQueue
-			const featureFlags = yield* OrganizationFeatureFlagsService
+			const securityProduct = yield* SecurityProductAccess
 			const reader = yield* RepoScanReader.make
 
 			const enabled = Effect.fn("RepoScanService.enabled")(function* (orgId: OrgId) {
-				const flags = yield* featureFlags.flags(orgId)
-				if (!flags.securityPosture)
+				if (!(yield* securityProduct.enabled(orgId)))
 					return yield* new RepoScanForbiddenError({
 						message: "Repository scans are not enabled for this organization.",
 					})

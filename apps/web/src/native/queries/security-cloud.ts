@@ -7,7 +7,7 @@ import {
 	CloudFindingsListResponse,
 	CloudSecurityOverviewResponse,
 } from "@maple/domain/http"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Option, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"

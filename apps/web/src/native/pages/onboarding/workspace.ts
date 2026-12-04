@@ -4,8 +4,8 @@
  * The workspace card of `/cli-login` and `/mcp-authorize`: the session's org id self-hosted, or in
  * Clerk mode the active org with its switcher (`OrgSwitcher`, whose two Commands the screen provides).
  */
-import { Command, UiSchema } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Effect, Schema } from "effect"

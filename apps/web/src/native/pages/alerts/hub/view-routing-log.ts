@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Routing section's delivery health strip and its delivery log. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { RoutingInputs } from "./view-routing"
 import { GatedLinkButton } from "../../../kit/GatedControl"
 import { PageDocsLink } from "../../../kit/SignalEmptyState"

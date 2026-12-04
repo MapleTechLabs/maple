@@ -5,6 +5,10 @@
  * {@link VercelApiError} whose `kind` drives the poller (auth failure, back-off, missing drain).
  */
 import * as Vercel from "@distilled.cloud/vercel"
+import * as VercelDeployments from "@distilled.cloud/vercel/deployments"
+import * as VercelDrains from "@distilled.cloud/vercel/drains"
+import * as VercelProjects from "@distilled.cloud/vercel/projects"
+import * as VercelTeams from "@distilled.cloud/vercel/teams"
 import {
 	Duration,
 	Effect,
@@ -164,7 +168,7 @@ export const listTeams = Effect.fn("VercelApi.listTeams")(function* (
 		schema: TeamsBody,
 		maxPages: MAX_TEAM_PAGES,
 		next: nextTimestampOf,
-		page: (next) => Vercel.teams.getTeams({ limit: PAGE_SIZE, ...untilOf(next) }),
+		page: (next) => VercelTeams.getTeams({ limit: PAGE_SIZE, ...untilOf(next) }),
 	})
 	return Arr.flatMap(pages, (body) =>
 		Arr.map(body.teams, (team): VercelTeamInfo => ({
@@ -221,7 +225,7 @@ export const listProjects = Effect.fn("VercelApi.listProjects")(function* (
 		next: nextOf,
 		// Projects page backwards with `until=<timestamp>`, or take a continuation token back as `from`.
 		page: (next) =>
-			Vercel.projects.getProjects({
+			VercelProjects.getProjects({
 				teamId,
 				limit: String(PAGE_SIZE),
 				...Option.match(next, {
@@ -311,7 +315,7 @@ export const listDeployments = Effect.fn("VercelApi.listDeployments")(function* 
 		maxPages,
 		next: nextTimestampOf,
 		page: (next) =>
-			Vercel.deployments.getDeployments({ teamId, limit: PAGE_SIZE, since: sinceMs, ...untilOf(next) }),
+			VercelDeployments.getDeployments({ teamId, limit: PAGE_SIZE, since: sinceMs, ...untilOf(next) }),
 	})
 	const deployments = Arr.flatMap(pages, (body) =>
 		Arr.flatMap(body.deployments, (d): Array<VercelDeploymentInfo> =>
@@ -407,7 +411,7 @@ export const createDrain = Effect.fnUntraced(
 		const drain = yield* sdk(httpClient, token).call(
 			DrainBody,
 			// A create has no list to clear: a null `projectIds` is left out.
-			Vercel.drains.createDrain({
+			VercelDrains.createDrain({
 				...sdkDrainBody(body),
 				...(body.projectIds === null || body.projectIds === undefined
 					? undefined
@@ -432,7 +436,7 @@ export const updateDrain = Effect.fn("VercelApi.updateDrain")(function* (
 ) {
 	const drain = yield* sdk(httpClient, token).call(
 		DrainBody,
-		Vercel.drains.updateDrain({
+		VercelDrains.updateDrain({
 			...sdkDrainBody(body),
 			// Null clears the list a `some` drain had.
 			...(body.projectIds === undefined
@@ -504,7 +508,7 @@ export const listDrains = Effect.fn("VercelApi.listDrains")(function* (
 	token: string,
 	teamId: string,
 ) {
-	const body = yield* sdk(httpClient, token).call(ListedDrainsBody, Vercel.drains.getDrains({ teamId }))
+	const body = yield* sdk(httpClient, token).call(ListedDrainsBody, VercelDrains.getDrains({ teamId }))
 	yield* Effect.annotateCurrentSpan("maple.vercel.drains", body.drains.length)
 	return Arr.map(body.drains, (drain): VercelListedDrain => ({
 		...toDrainInfo(drain),
@@ -524,7 +528,7 @@ export const deleteDrain = Effect.fn("VercelApi.deleteDrain")(function* (
 	drainId: string,
 ) {
 	yield* sdk(httpClient, token)
-		.call(Schema.Unknown, Vercel.drains.deleteDrain({ id: drainId, teamId }), { method: "DELETE" })
+		.call(Schema.Unknown, VercelDrains.deleteDrain({ id: drainId, teamId }), { method: "DELETE" })
 		.pipe(
 			Effect.catchIf(
 				(error) => error.kind === "not_found",

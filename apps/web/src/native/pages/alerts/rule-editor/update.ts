@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule editor's init, update and subscriptions. */
-import { Subscription } from "@effect/ui"
+import { Subscription } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { buildRuleCreateParamsV2, buildRuleTestParamsV2 } from "@maple/web-data/alerts/form-utils"
 import { Array as Arr, Option, Result, Schema, Stream } from "effect"
@@ -19,6 +19,7 @@ import { reportBreadcrumbs } from "../../../chrome"
 import { RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../../kit/SentenceCard"
 import { inputsOf, type RuleEditorDef, timingOf } from "./def"
+import { RefreshAlertFlows } from "../../../queries/alert-flows"
 import {
 	FocusById,
 	FocusSqlCaret,
@@ -251,6 +252,7 @@ export const ruleEditorUpdate: Handlers = {
 	},
 	AnsweredConnectors: ($, { connectors }) => $.set(connectorsAnswered($.model, connectors)),
 	ReturnedToTab: ($) => $.run(RefreshEditorChains.make({})),
+	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	FailedLoadProviderLogo: ($, { type }) =>
 		$.model.brokenLogos.includes(type)
 			? $.model

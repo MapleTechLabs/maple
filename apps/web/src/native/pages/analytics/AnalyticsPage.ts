@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/analytics`: web analytics (overview, AI traffic, Search). One instance per org; the URL arrives as props. */
-import { Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { SignalPresences } from "@maple/views/data/signal-presence"

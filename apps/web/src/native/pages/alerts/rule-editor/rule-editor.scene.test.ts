@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The rule editor's behaviour, as the Foldkit editor's scene and update tests held it.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Select, SelectEvents } from "@maple/views/kit/Select"
 import { Effect, Result } from "effect"

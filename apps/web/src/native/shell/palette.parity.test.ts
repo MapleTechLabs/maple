@@ -3,7 +3,7 @@
 // The command palette, held to what the Foldkit shell draws (`shell/palette/view` `paletteView`) for browse
 // mode, a search with and without results, the services read and each audience:
 // `__parity__/palette-<state>.html`.
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"

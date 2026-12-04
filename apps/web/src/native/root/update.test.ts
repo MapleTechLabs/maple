@@ -23,6 +23,7 @@ import { initPreload } from "./preload"
 import { initShell } from "./shell/state"
 import type { RootCommand } from "./steps"
 import { update } from "./update"
+import { boundPagesOf } from "./view"
 
 const entries = [defineNativePage("Recommendation", RecommendationPage, recommendationPageSpec).native]
 
@@ -316,6 +317,19 @@ describe("native root: page revive", () => {
 		expect(back.model.page?.breadcrumbs).toEqual([{ label: "Services (2)" }])
 		expect(namesOf(back.commands)).toContain("PublishRevived")
 		expect(Arr.map(back.model.parked, (page) => page.islandKey)).not.toContain(servicesKey)
+	})
+
+	test("a revivable page stays bound while open or parked, and its binding ends once it is neither", () => {
+		const onServices = go(base, "/services").model
+		const servicesKey = onServices.page?.islandKey ?? ""
+		expect(Rec.keys(boundPagesOf(onServices, withServices))).toEqual([servicesKey])
+		const away = go(onServices, "/recommendations/drop-debug-logs").model
+		expect(away.page?.islandKey).toBe(ISLAND)
+		// The recommendation page does not revive, so only the parked services page is bound.
+		expect(Rec.keys(boundPagesOf(away, withServices))).toEqual([servicesKey])
+		// Parked, it is drawn from the route it last showed, not the open one.
+		expect(Arr.map(away.parked, (page) => page.route._tag)).toEqual(["Services"])
+		expect(Rec.keys(boundPagesOf({ ...away, parked: [] }, withServices))).toEqual([])
 	})
 
 	test("a page that does not revive is not parked", () => {

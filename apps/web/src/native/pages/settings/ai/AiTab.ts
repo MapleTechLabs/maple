@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The AI tab: the model provider (Maple managed or the org's OpenRouter key) and auto-triage. */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { OPENROUTER_BYOK_ADDON_ID } from "@maple/domain/billing"
 import { AiTriageSettingsUpdateRequest, AttachRequest, OpenRouterKeyUpdateRequest } from "@maple/domain/http"
 import { focusRadio } from "@maple/views/kit/RadioGroup"

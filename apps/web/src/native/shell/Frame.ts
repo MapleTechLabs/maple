@@ -1,7 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, type View } from "effect/ui"
+import { APP } from "@/app"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { MenuPopup } from "@maple/views/kit/DropdownMenu"
 import { PageLayoutRoot } from "@maple/views/kit/PageLayout"
@@ -94,7 +95,7 @@ export const AppUpdatePill = <M>(h: Html.H<M>, onReload: M) =>
 	})
 		.attrs({ role: "status" })
 		.children(
-			Typography(h, { size: "sm", tone: "soft" }).children("Maple was updated"),
+			Typography(h, { size: "sm", tone: "soft" }).children(`${APP.name} was updated`),
 			Button(h, { shape: "pill", size: "xs" }, ["Reload"]).on("click", onReload),
 		)
 

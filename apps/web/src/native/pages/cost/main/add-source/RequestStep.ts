@@ -4,8 +4,8 @@
  * The add-source dialog's request step: the provider someone wants Maple to read cost from, and
  * why. Opened from the providers, with the search that found nothing as the provider.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import {
 	FEATURE_REQUEST_NOTE_MAX_LENGTH,
 	FEATURE_REQUEST_SUBJECT_MAX_LENGTH,

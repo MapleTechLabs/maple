@@ -4,8 +4,8 @@
  * `/metrics/<name>` in Maple Local: one metric's chart and its per-service breakdown. Its Model,
  * messages and reads are in `def.ts`; the header and body in `DetailBody.ts`.
  */
-import { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"

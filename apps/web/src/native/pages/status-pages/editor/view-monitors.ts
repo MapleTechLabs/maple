@@ -5,7 +5,7 @@
  * reordered by its grip, both saved from one bar; the page preview beside Settings shows how it reads.
  */
 import type { V2StatusPageComponent } from "@maple/domain/http/v2"
-import { Component, Mount } from "@effect/ui"
+import { Component, Mount } from "effect/ui"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack, VStack } from "@maple/views/kit/Stack"

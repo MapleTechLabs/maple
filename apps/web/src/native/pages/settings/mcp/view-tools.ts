@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The MCP tab's tool catalog: grouped by topic, searchable, the first groups open. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { McpToolCatalogEntry } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"

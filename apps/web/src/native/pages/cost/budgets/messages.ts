@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Budgets page's messages, and the writes that answer with them. */
 import { AlertRuleId, CostBudgetListResponse } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Schema } from "effect"
 import { deleteBudget, updateBudget } from "../shared/budget-api"

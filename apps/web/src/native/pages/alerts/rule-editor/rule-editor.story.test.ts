@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The rule editor's steps and requests (Story), as the Foldkit editor's update tests held them.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { AlertDestinationId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes, V2ChatConnector } from "@maple/domain/http/v2"
 import { Effect, Result, Schema } from "effect"

@@ -18,6 +18,7 @@ import {
 } from "@maple/web-data/collections/alerts"
 import { Option, Order, Array as Arr, Record as Rec, String as Str } from "effect"
 import { lastBy } from "../../../model/kit/last-by"
+import { flowRoutedRuleIds, isRoutingUnknown, type RoutingFlows } from "../../../model/alerts/flows/routed-by"
 import { sortIncidents } from "../../../model/alerts/shared/sort"
 import type { AlertsTab } from "../../../../route/search"
 import type { ScopeSuggestions } from "../silence-dialog/form"
@@ -31,15 +32,18 @@ export type OverviewInputs = Readonly<{
 	incidents: ReadonlyArray<AlertIncidentRow> | null
 	deliveries: ReadonlyArray<AlertDeliveryEventDocument>
 	nowMs: number | null
+	/** The org's alert flows; `null` until read. A rule a live flow routes notifies through it. */
+	routingFlows: RoutingFlows | null
 }>
 
 const overviewFor = lastBy(
-	([rules, states, incidents, deliveries, nowMs]: readonly [
+	([rules, states, incidents, deliveries, nowMs, routingFlows]: readonly [
 		OverviewInputs["rules"],
 		OverviewInputs["states"],
 		OverviewInputs["incidents"],
 		OverviewInputs["deliveries"],
 		OverviewInputs["nowMs"],
+		OverviewInputs["routingFlows"],
 	]): Option.Option<AlertsOverviewReady> => {
 		if (rules === null || incidents === null || nowMs === null) return Option.none()
 		return Option.some(
@@ -49,6 +53,9 @@ const overviewFor = lastBy(
 				states,
 				deliveryEvents: deliveries,
 				now: nowMs,
+				flowRoutedRuleIds: flowRoutedRuleIds(routingFlows),
+				// Not read yet, or failed: any rule may be routed, so none is flagged as notifying nobody.
+				isFlowRoutingUnknown: routingFlows === null || isRoutingUnknown(routingFlows),
 			}),
 		)
 	},
@@ -56,7 +63,14 @@ const overviewFor = lastBy(
 
 /** Rules and incidents gate the hub; states and deliveries degrade to empty while loading or failed. */
 export const overviewOf = (inputs: OverviewInputs): Option.Option<AlertsOverviewReady> =>
-	overviewFor([inputs.rules, inputs.states, inputs.incidents, inputs.deliveries, inputs.nowMs])
+	overviewFor([
+		inputs.rules,
+		inputs.states,
+		inputs.incidents,
+		inputs.deliveries,
+		inputs.nowMs,
+		inputs.routingFlows,
+	])
 
 /** An incident is about a service: its labels say so, else its stored "service (env)" label. */
 export const isAboutService = (incident: AlertIncidentDocument, serviceName: string): boolean =>
@@ -96,7 +110,7 @@ const anomalyOverviewFor = lastBy(
 
 /** The overview narrowed to anomaly rules and incidents, and to one service when the view names one. */
 export const anomalyOverviewOf = (
-	inputs: OverviewInputs,
+	inputs: Omit<OverviewInputs, "routingFlows">,
 	serviceName: string | undefined,
 ): Option.Option<AlertsOverviewReady> =>
 	anomalyOverviewFor([

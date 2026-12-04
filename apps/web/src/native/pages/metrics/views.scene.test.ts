@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The Views control on `/metrics`, as the Foldkit `metrics/saved-views.scene.test.ts` drove it.
-import { Component, type View } from "@effect/ui"
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Scene } from "@effect/ui/testing"
+import { Component, type View } from "effect/ui"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Scene } from "effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import type { SavedView } from "../../model/kit/saved-views/model"

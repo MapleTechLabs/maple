@@ -3,7 +3,7 @@
 /** The share page's token: the redacted board it resolves to, or the reason it can't be shown. */
 import * as Policy from "@maple/domain/policy"
 import { DashboardSectionSchema } from "@maple/widgets/dashboard"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { type ShareError, ShareResolve, SharedDashboard } from "../pages/share/def"

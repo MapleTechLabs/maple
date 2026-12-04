@@ -3,7 +3,7 @@
 /** What the editor's views read, and a step's target chips and picker entries. */
 import type { AlertDestinationId } from "@maple/domain/http"
 import type { V2EscalationChain, V2EscalationTarget, V2OnCallSchedule } from "@maple/domain/http/v2"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type * as Policy from "@maple/domain/policy"
 import {
 	type AlertDestinationRow,

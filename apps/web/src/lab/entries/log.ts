@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { encodeLogKey } from "@maple/views/lib/log-key"
 import { FIXTURE_ERROR_LOG } from "@maple/views/logs/fixtures"

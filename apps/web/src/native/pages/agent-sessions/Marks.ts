@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The agent session pages' small marks (Effect UI): a model's label, the "+N" chip, a failure pill. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { modelVendorColor, modelVendorIcon } from "@maple/views/lib/ai-vendor"
 import { Badge } from "@maple/views/kit/Display"

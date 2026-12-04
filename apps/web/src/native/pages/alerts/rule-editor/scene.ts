@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule editor in an HtmlScene on fixture reads, for its behaviour tests. */
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { encodeJson } from "@maple/views/data/request-key"
 import { definedFields } from "@maple/views/parity/render"
@@ -57,6 +57,7 @@ const queriesOf = (answers: EditorAnswers) => {
 		destinations: answers.destinations,
 		connectors: answers.connectors,
 		chains: answers.chains ?? undefined,
+		flows: answers.flows ?? undefined,
 		preview:
 			preview !== undefined && "ok" in preview
 				? preview.ok === "series"
@@ -81,6 +82,7 @@ const isEnabled = (s: Pick<Keeper, "queryInfo">, name: string) =>
 /** The reads that failed for `answers`, while the page asks for them. */
 const failedOf = (s: Pick<Keeper, "queryInfo">, answers: EditorAnswers) => ({
 	chains: answers.chains === null,
+	flows: answers.flows === null && isEnabled(s, "flows"),
 	preview:
 		answers.preview !== undefined && "failed" in answers.preview && isEnabled(s, "preview")
 			? answers.preview.failed
@@ -95,10 +97,12 @@ export const given = (answers: EditorAnswers, model: Partial<RuleEditorModel> = 
 		s.given({ ...ruleEditorSeed(answers), ...model }, queries)
 		const failed = failedOf(s, answers)
 		if (failed.chains) s.loadFailed("chains", toLoadFailure(new globalThis.Error("down")))
+		if (failed.flows) s.loadFailed("flows", toLoadFailure(new globalThis.Error("down")))
 		if (failed.preview !== undefined) s.loadFailed("preview", { message: failed.preview })
 		keep(s, [
 			...Arr.filter(EVERY_QUERY, (name) => name in queries),
 			...(failed.chains ? ["chains"] : []),
+			...(failed.flows ? ["flows"] : []),
 			...(failed.preview === undefined ? [] : ["preview"]),
 		])
 		return s
@@ -112,10 +116,12 @@ export const story = (answers: EditorAnswers, model: Partial<RuleEditorModel> = 
 		s.given({ ...ruleEditorSeed(answers), ...model }, queries)
 		const failed = failedOf(s, answers)
 		if (failed.chains) s.loadFailed("chains", toLoadFailure(new globalThis.Error("down")))
+		if (failed.flows) s.loadFailed("flows", toLoadFailure(new globalThis.Error("down")))
 		if (failed.preview !== undefined) s.loadFailed("preview", { message: failed.preview })
 		keep(s, [
 			...Arr.filter(EVERY_QUERY, (name) => name in queries),
 			...(failed.chains ? ["chains"] : []),
+			...(failed.flows ? ["flows"] : []),
 			...(failed.preview === undefined ? [] : ["preview"]),
 		])
 		return s
@@ -133,6 +139,7 @@ export const EVERY_QUERY = [
 	"grants",
 	"connectors",
 	"chains",
+	"flows",
 	"lookups",
 	"metricOptions",
 	"metricKeys",

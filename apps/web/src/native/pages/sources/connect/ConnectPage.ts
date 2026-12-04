@@ -4,7 +4,7 @@
  * `/sources/new` (Effect UI): pick a source, then name it and copy its token on one page, or walk a
  * data integration's steps. One instance per route: `?platform=` or `?integration=` mounts it anew.
  */
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { focusToggleGroupItem } from "@maple/views/kit/ToggleGroup"
 import { Stream, String as Str } from "effect"
 import { defaultSourceName, platformMeta } from "../../../model/sources/kit/platforms"

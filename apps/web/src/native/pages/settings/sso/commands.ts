@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The SSO & SCIM tab's writes through `/internal/enterprise-sso`; each reads the document again. */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { ENTERPRISE_SCIM_ADDON_ID, ENTERPRISE_SSO_ADDON_ID } from "@maple/domain/billing"
 import {
 	AttachRequest,

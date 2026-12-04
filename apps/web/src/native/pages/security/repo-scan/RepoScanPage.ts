@@ -11,9 +11,9 @@ import {
 	type RepoScanFindingStatus,
 	type RepoScanFindingTriageStatus,
 } from "@maple/domain/repo-scan"
-import type { View } from "@effect/ui"
-import { Command, Component, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import { Command, Component, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { blurredControl, changedValue, init as fieldInit } from "@maple/views/kit/Field"
 import { VStack } from "@maple/views/kit/Stack"

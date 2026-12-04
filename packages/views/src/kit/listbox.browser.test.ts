@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
-import { BrowserHost, Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { BrowserHost, Html } from "effect/ui/html"
 import { Effect, Schema } from "effect"
 import { afterEach, describe, expect, test } from "vitest"
 import { Combobox } from "./Combobox"

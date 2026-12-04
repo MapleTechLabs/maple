@@ -7,7 +7,7 @@ import {
 	VcsCommitShaInvalidError,
 } from "@maple/domain/http"
 import { Effect, Layer, Schema, Array as Arr, String as Str, Option, Order } from "effect"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { cleanupTestDbs, createTestDb, type TestDb, testEdgeCache } from "@maple/backend/testing/test-pglite"
 import { GithubAppClient } from "@maple/backend/services/integrations/vcs/vendor/github/GithubAppClient"
 import type { HttpClient } from "effect/http"
 import { GithubProvider } from "@maple/backend/services/integrations/vcs/vendor/github/GithubProvider"
@@ -79,7 +79,7 @@ const commitLayer = (testDb: TestDb, http: Layer.Layer<HttpClient.HttpClient>) =
 	)
 	const registry = Layer.effect(VcsProviderRegistry, VcsProviderRegistry.make).pipe(Layer.provide(provider))
 	const service = Layer.effect(VcsCommitService, VcsCommitService.make).pipe(
-		Layer.provide(Layer.mergeAll(data, registry)),
+		Layer.provide(Layer.mergeAll(data, registry, testEdgeCache(testDb))),
 	)
 	return Layer.mergeAll(service, data)
 }
@@ -186,7 +186,8 @@ describe("VcsCommitService.resolveCommitDetail", () => {
 				const svc = yield* VcsCommitService
 				const repo = yield* VcsRepository
 				const orgId = asOrgId("org_test")
-				// Two repos — the first 404s, the second resolves; the probe must continue.
+				// One repo 404s and one resolves: a 404 never ends the probe. Repos are asked
+				// concurrently and the first hit stops the rest, so the call count is not fixed.
 				yield* seed(repo, orgId, [
 					{ externalRepoId: "6", name: "other" },
 					{ externalRepoId: "7", name: "repo" },
@@ -198,7 +199,6 @@ describe("VcsCommitService.resolveCommitDetail", () => {
 				assert.strictEqual(detail.repoFullName, "octo/repo")
 				assert.strictEqual(detail.authorLogin, "octocat")
 				assert.strictEqual(Str.split("\n")(detail.message)[0], "Fix the thing")
-				assert.ok(calls.commitGets >= 2, "should have probed both repos")
 
 				// It was persisted: now stored, no further provider calls.
 				const before = calls.commitGets

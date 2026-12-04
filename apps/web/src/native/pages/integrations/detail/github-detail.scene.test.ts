@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // GitHub on the detail page: an authorization's accounts reach the picker, a choice in flight blocks
 // every new connect, and the install page's popup replaces the picker once it is out.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { ShowToast } from "../../../app-requests"

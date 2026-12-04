@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The AWS card's disconnect and its stacks, modules, a setup a status read verifies, and what each
 // connection's card shows, as the Foldkit card's scene tests had them.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import type { V2AwsConnection } from "@maple/domain/http/v2"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

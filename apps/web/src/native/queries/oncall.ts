@@ -3,7 +3,7 @@
 /** On-call reads: a schedule, its overrides, the org's members and the browser's zone. */
 import { OnCallScheduleId } from "@maple/domain/http"
 import { V2OnCallOverride, V2OnCallSchedule, V2OnCallShifts } from "@maple/domain/http/v2"
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { listOverrides, listShifts, retrieveOnCallSchedule } from "../model/alerts/shared/oncall-schedules"

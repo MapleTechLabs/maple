@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // A page's `preload` warms the cache entries its first frame watches: each preloaded read must carry
 // the args the mounted page asks for, or the page misses the cache and fetches again.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { ChartRuntimeMessage, LoadChartRuntime } from "@maple/views/kit/charts/ChartEnv"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Order, Predicate, Record as Rec, Schema } from "effect"

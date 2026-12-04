@@ -7,7 +7,7 @@ import {
 	AlertSeverity,
 	AuditDetectionCreateRequest,
 } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { createDetection, updateDetection } from "../kit/detection-api"

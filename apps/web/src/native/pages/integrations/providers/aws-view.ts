@@ -5,8 +5,8 @@
  * features and actions, and its setup when open), the stacks a disconnect left behind, Add another
  * account, and the card's own disconnect dialog.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2AwsConnection, V2AwsIngest, V2AwsIntegration, V2AwsSetup } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
 import type { Keyed } from "@maple/views/data/keyed"

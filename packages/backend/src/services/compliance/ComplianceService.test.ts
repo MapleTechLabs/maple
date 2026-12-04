@@ -21,6 +21,7 @@ import { AwsConnectionService } from "@maple/backend/services/integrations/AwsCo
 import { GcpConnectorService } from "@maple/backend/services/integrations/GcpConnectorService"
 import { MAPLE_TEST_OIDC_KEY, makeFakeAws } from "@maple/backend/services/integrations/aws/fake-aws"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { RuntimeReleaseCatalog } from "@maple/backend/services/security/RuntimeReleaseCatalog"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
@@ -55,7 +56,7 @@ const warehouseDown = makeWarehouseServiceStub({
 	compiledQuery: () => Effect.fail(new WarehouseQueryError({ message: "down", pipeName: "compliance" })),
 })
 
-const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled) => {
+const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled, plan = false) => {
 	const testDb = createTestDb(trackedDbs)
 	const layer = Layer.mergeAll(
 		Layer.effect(ComplianceService, ComplianceService.make),
@@ -63,7 +64,7 @@ const makeWorld = (flags = OrganizationFeatureFlagsService.allEnabled) => {
 		Layer.effect(GcpConnectorService, GcpConnectorService.make),
 	).pipe(
 		Layer.provideMerge(CloudSecurityStore.layer),
-		Layer.provide(flags),
+		Layer.provide(SecurityProductAccess.withPlans(() => plan).pipe(Layer.provide(flags))),
 		Layer.provide(Layer.succeed(WarehouseQueryService, warehouseDown)),
 		Layer.provide(Layer.succeed(RuntimeReleaseCatalog, { releases: () => Effect.succeed({}) })),
 		Layer.provideMerge(testDb.layer),
@@ -406,6 +407,17 @@ describe("ComplianceService", () => {
 		return Effect.gen(function* () {
 			const error = yield* Effect.flip((yield* ComplianceService).summary(tenant))
 			assert.strictEqual(error._tag, "@maple/http/errors/ComplianceDisabledError")
+		}).pipe(Effect.provide(world.layer))
+	})
+
+	it.effect("opens for an org outside the rollout that holds a security product plan", () => {
+		const world = makeWorld(
+			OrganizationFeatureFlagsService.fixed(DISABLED_ORGANIZATION_FEATURE_FLAGS),
+			true,
+		)
+		return Effect.gen(function* () {
+			const summary = yield* (yield* ComplianceService).summary(tenant)
+			assert.isAbove(summary.frameworks.length, 0)
 		}).pipe(Effect.provide(world.layer))
 	})
 })

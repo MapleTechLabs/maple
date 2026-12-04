@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatNumber } from "@maple/domain/format"
 import { FUNNEL_SESSION_DIMENSION_LABEL } from "@maple/query-model"
 import { cn } from "@maple/ui/lib/utils"

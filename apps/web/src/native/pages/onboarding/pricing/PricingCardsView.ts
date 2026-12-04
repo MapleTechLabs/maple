@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Onboarding's pricing cards: skeletons while the catalog loads, its error row, or the plan grid. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { TRIAL_DURATION_DAYS, TRIAL_PLAN_ID, TRIAL_SIGNAL_GB } from "@maple/domain/billing"
 import type { CatalogPlan } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** A `chat` destination's channel picker (Effect UI), as `page/alerts/destination/chat-fields-view`. */
 import type { V2ChatDestination } from "@maple/domain/http/v2"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Combobox, inputId } from "@maple/views/kit/Combobox"
 import { ComboboxView } from "@maple/views/kit/ComboboxView"

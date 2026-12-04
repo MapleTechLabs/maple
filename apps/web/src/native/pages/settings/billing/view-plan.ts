@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The plan section: the current plan as one row, the picker behind "Compare plans", Enterprise as one line. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { isPricingCardFeature, STARTUP_PLAN_ID, TRIAL_PLAN_ID } from "@maple/domain/billing"
 import type { BillingCustomer, CatalogPlan } from "@maple/domain/http"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"

@@ -4,7 +4,7 @@
  * GitHub in `/sources/new`'s flow (Effect UI), as `integrations/flow-github` and `view-flow-github`:
  * install the app, choose what Maple does with it, then Go live. Repositories are picked on GitHub.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { GithubIntegrationStatus, GithubRepoSummary } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"

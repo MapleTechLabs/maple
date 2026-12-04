@@ -3,11 +3,11 @@
 /** The SLO form's sections, drawn from the form and the org's services and destinations. */
 import { SLO_BURN_TIERS, SLO_MIN_TIER_EVENTS, windowLabel } from "@maple/domain/slo"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"
 import { Label } from "@maple/views/kit/Label"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { SwitchControl } from "@maple/views/kit/Switch"
@@ -83,16 +83,17 @@ export const ServiceSection = (h: H, form: Form, services: ReadonlyArray<string>
 	const names = current === "" || Arr.contains(services, current) ? services : [current, ...services]
 	return FormSection(h, { title: "Service", hint: "Its entry-point spans are counted" }, [
 		VStack(h, { gap: "1.5" }).children(
-			SrLabel(h, "serviceName", "Service"),
-			NativeSelect(h, { value: current, className: "w-full max-w-xs" }, [
-				nativeOption(
-					"",
-					names.length === 0 ? "No services traced in the last day" : "Pick a service",
-				),
-				...Arr.map(names, (name) => nativeOption(name, name)),
-			])
-				.attr("id", fieldId("serviceName"))
-				.on("change", ({ value }) => Msg.ChangedText({ field: "serviceName", value })),
+			Label(h, { className: "sr-only" })
+				.attr("for", selectControlId(fieldId("serviceName")))
+				.children("Service"),
+			SelectControl(h, {
+				id: fieldId("serviceName"),
+				value: current,
+				className: "w-full max-w-xs",
+				placeholder: names.length === 0 ? "No services traced in the last day" : "Pick a service",
+				entries: Arr.map(names, (name) => selectOption(name, name)),
+				onChange: (value) => Msg.ChangedText({ field: "serviceName", value }),
+			}),
 		),
 		TextInput(h, {
 			field: "environments",

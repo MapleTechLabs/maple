@@ -4,7 +4,7 @@
  * The fleet split by busiest resource (Effect UI), as `page/infra/hosts/list/view-band`, with
  * Saturated, Elevated and Stopped reporting as scope buttons.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { countHostScopes, type HostScope } from "./derive"
 import type { HostRow } from "../../../queries/infra"

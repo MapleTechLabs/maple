@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Html } from "@effect/ui/html"
-import { UiSchema } from "@effect/ui"
+import { Html } from "effect/ui/html"
+import { UiSchema } from "effect/ui"
 import { formatErrorRate } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"

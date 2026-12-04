@@ -9,7 +9,6 @@ import {
 	fetchHomepage,
 	homepageOf,
 	isFetchableHost,
-	isFreeMail,
 	memberNameWords,
 	peopleOf,
 	withoutPersonalNames,
@@ -96,23 +95,6 @@ describe("emailDomainsOf", () => {
 			"c.com",
 			"b.com",
 		])
-	})
-})
-
-describe("isFreeMail", () => {
-	it.each([
-		"outlook.es",
-		"yahoo.com.br",
-		"gmx.ch",
-		"mail.gmail.com",
-		"abc.privaterelay.appleid.com",
-		"foxmail.com",
-	])("treats %s as free mail", (domain) => {
-		expect(isFreeMail(domain)).toBe(true)
-	})
-
-	it.each(["live.acme.com", "outlookventures.com", "acme.io"])("treats %s as a company", (domain) => {
-		expect(isFreeMail(domain)).toBe(false)
 	})
 })
 

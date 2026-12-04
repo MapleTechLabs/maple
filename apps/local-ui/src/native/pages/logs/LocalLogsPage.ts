@@ -4,8 +4,8 @@
  * `/logs` in Maple Local: the shared logs explorer pieces in Local's page shell, with Local's own
  * range, Refresh and setup guide. Its Model, messages and reads are in `def.ts`.
  */
-import { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { addLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
 import { LogsFilterChips } from "@maple/views/logs/explorer/LogsFilterChips"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { formatErrorRate, formatLatency } from "@maple/ui/lib/format"
 import type { DeployCheck, Verdict } from "./derive-deploys"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 
 // How a deploy's verdict reads: its tone, its label and the before → after figure behind it.
