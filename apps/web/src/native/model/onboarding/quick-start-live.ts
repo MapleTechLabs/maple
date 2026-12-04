@@ -3,12 +3,15 @@ import { Effect, Schema, Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { currentWindow } from "../../../data/time-range"
+import { isOwnService } from "../kit/own-services"
 
 // The last screen, "You're live": what the org's own first day of data already shows, read once.
 
 /** The busiest finding per surface, from the last 24 hours of services. */
 export const LiveFindings = Schema.Struct({
 	serviceCount: Schema.Number,
+	/** Services the org runs itself: not onboarding's test trace, nor a seeded demo one. */
+	ownServiceCount: Schema.Number,
 	slowest: Schema.NullOr(Schema.Struct({ serviceName: Schema.String, p95LatencyMs: Schema.Number })),
 	mostErrors: Schema.NullOr(Schema.Struct({ serviceName: Schema.String, errorRate: Schema.Number })),
 })
@@ -33,6 +36,12 @@ export const findingsOf = (rows: ReadonlyArray<ServiceRow>): LiveFindings => {
 	)
 	return {
 		serviceCount: new Set(Arr.map(rows, (row) => row.serviceName)).size,
+		ownServiceCount: new Set(
+			Arr.filter(
+				Arr.map(rows, (row) => row.serviceName),
+				isOwnService,
+			),
+		).size,
 		slowest:
 			slowest === null
 				? null

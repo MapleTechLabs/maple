@@ -33,6 +33,7 @@ import {
 	SendTestTrace,
 	TrackMemberInvited,
 	TrackStepCompleted,
+	TrackConnectEvent,
 } from "./messages"
 import { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"
@@ -66,6 +67,7 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		TrackConnectEvent.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		PeekOAuthReturn.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		// The region is chosen, then the step stays saving: a real one reloads the org or leaves.
 		ChooseRegion.toLayer(({ region }) =>
@@ -91,9 +93,10 @@ const layersOf = (fixture: QuickStartFixture) =>
 				QuickStartMessage.LoadedLiveFindings({
 					result: Result.succeed(
 						fixture.present.length === 0
-							? { serviceCount: 0, slowest: null, mostErrors: null }
+							? { serviceCount: 0, ownServiceCount: 0, slowest: null, mostErrors: null }
 							: {
 									serviceCount: 3,
+									ownServiceCount: 3,
 									slowest: { serviceName: "checkout", p95LatencyMs: 812 },
 									mostErrors: { serviceName: "payments", errorRate: 0.042 },
 								},

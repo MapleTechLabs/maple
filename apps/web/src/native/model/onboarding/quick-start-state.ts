@@ -199,6 +199,13 @@ export const completeStep = (state: QuickStartState, id: StepId, hasPlan: boolea
 	}
 }
 
+/** "I'll do this later" on the connect step: on to the team step, past the live screen its data would fill. */
+export const deferConnect = (state: QuickStartState): QuickStartState => ({
+	...state,
+	completedSteps: { ...state.completedSteps, connect: true, live: true },
+	activeStep: "team",
+})
+
 /** Onboarding is over once its last step is done. */
 export const isQuickStartFinished = (state: QuickStartState): boolean =>
 	state.completedSteps[STEP_IDS[STEP_IDS.length - 1] ?? "team"] === true
