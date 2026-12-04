@@ -120,14 +120,14 @@ export const resolveActiveSeverity = (
 	current: AlertSeverity | null,
 	policy: TieredHysteresisPolicy,
 ): AlertSeverity | null => {
-	const newest = history.at(-1)
-	if (newest === undefined) return current
+	const newest = Arr.last(history)
 	const recent = history.slice(-policy.breachWindow)
 	const currentRank = current === null ? 0 : ALERT_SEVERITY_RANK[current]
 	const ordered = [...severities].sort((a, b) => ALERT_SEVERITY_RANK[b] - ALERT_SEVERITY_RANK[a])
 	for (const severity of ordered) {
 		const breaches = Arr.filter(recent, (code) => tierStatusAt(code, severity) === "breach").length
-		if (tierStatusAt(newest, severity) === "breach" && breaches >= policy.breachesToOpen) return severity
+		const newestBreaches = Option.exists(newest, (code) => tierStatusAt(code, severity) === "breach")
+		if (newestBreaches && breaches >= policy.breachesToOpen) return severity
 		if (currentRank >= ALERT_SEVERITY_RANK[severity]) {
 			const cleared = trailingRun(history, (code) => tierStatusAt(code, severity) === "clear")
 			if (cleared < policy.healthyToResolve) return severity
