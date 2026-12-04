@@ -39,7 +39,8 @@ describe("deployments page", () => {
 					s.expect(Locator.text("What changed")).toExist()
 					s.expect(Locator.text("api → search")).toExist()
 					s.expect(Locator.text("versionId changed")).toExist()
-					s.expect(HtmlLocator.role("img", { name: "5 resources bind 6 others" })).toExist()
+					s.expect(HtmlLocator.role("img", { name: /^\d+ bindings, listed below$/ })).toExist()
+					s.expect(Locator.text("api → search (SEARCH)")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
