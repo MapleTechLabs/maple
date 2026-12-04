@@ -15,7 +15,7 @@ interface ExportedSpan {
 	readonly parentSpanId?: string
 	readonly startTimeUnixNano: string
 	readonly endTimeUnixNano: string
-	readonly events?: ReadonlyArray<{ readonly name: string }>
+	readonly events?: ReadonlyArray<{ readonly name: string; readonly timeUnixNano: string }>
 }
 
 interface OtlpBody {
@@ -146,6 +146,31 @@ describe("MapleEffectUi.make navigations", () => {
 					names,
 				),
 			).toContain("LoadedBoard")
+			yield* Effect.promise(() => maple.dispose())
+		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
+	)
+
+	it.live("a navigation with only messages ends at its last message", () =>
+		Effect.gen(function* () {
+			const { maple, spans } = setup()
+			const root = yield* TestHost.mount(Page, {}).pipe(Effect.provide(maple.layer))
+			yield* TestHost.settle
+			yield* quiet
+
+			maple.navigated("/services")
+			yield* quiet
+			// No Command runs: the message is the navigation's only record, 150ms after it started.
+			root.send(PageMessage.LoadedBoard())
+			yield* TestHost.settle
+			yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 1_200)))
+			yield* Effect.promise(() => maple.flush())
+
+			const navigate = byName(spans(), "navigate Services")
+			const lastEvent = Arr.last(navigate.events ?? [])
+			expect(Option.map(lastEvent, (event) => event.name)).toEqual(Option.some("LoadedBoard"))
+			expect(Option.map(lastEvent, (event) => event.timeUnixNano)).toEqual(
+				Option.some(navigate.endTimeUnixNano),
+			)
 			yield* Effect.promise(() => maple.dispose())
 		}).pipe(Effect.scoped, Effect.provide(TestHost.layer())),
 	)

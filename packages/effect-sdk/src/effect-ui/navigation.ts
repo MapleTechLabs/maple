@@ -197,6 +197,8 @@ export const makeNavigations = () => {
 	const event = (name: string, time: bigint, attributes: Record<string, unknown>): boolean => {
 		const navigation = current
 		if (navigation === undefined || inner === undefined || !navigation.isOpen) return false
+		// The navigation ends at its last child or message, so its span covers its events.
+		if (time > navigation.lastEnd) navigation.lastEnd = time
 		if (navigation.events >= MAX_EVENTS) return true
 		navigation.events += 1
 		spanOf(navigation, inner).event(name, time, attributes)

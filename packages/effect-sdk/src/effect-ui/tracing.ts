@@ -250,9 +250,11 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 		private events = 0
 		/** A message this Command sent, as an event; the last one is its result. */
 		message(time: bigint, attributes: Record<string, unknown>): void {
-			if (this.isExported || this.events >= MAX_EVENTS) return
-			this.events += 1
+			if (this.isExported) return
+			// The result is the last message even past the event cap.
 			this.result = attributes["maple.effect_ui.message"]
+			if (this.events >= MAX_EVENTS) return
+			this.events += 1
 			this.real.event(String(this.result), time, attributes)
 		}
 		private result: unknown = undefined

@@ -4,7 +4,7 @@ import { Command, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { TestHost } from "effect/ui/testing"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { Effect, Layer, Option, Schema, Stream, Array as Arr } from "effect"
 import { makeSpanBuffer, type OtlpSpan } from "../shared/flushable-tracer.js"
 import { observe, type MapleEffectUiOptions } from "./make.js"
 
@@ -13,6 +13,9 @@ const BoardMessage = UiSchema.TaggedEnum({
 	ClickedFocus: {},
 	ClickedBreak: {},
 	ClickedSearch: {},
+	ClickedExport: {},
+	ExportProgressed: {},
+	Exported: {},
 	Searched: {},
 	LoadedBoard: {},
 	FocusedRow: {},
@@ -25,6 +28,21 @@ const LoadBoard = Command.make("LoadBoard", { args: { boardId: Schema.String, se
 // Never finishes on its own: a newer run replaces it (`switch`).
 const Search = Command.make("Search", { args: {}, mode: "switch" }, () =>
 	Effect.as(Effect.withSpan(Effect.never, "RpcClient.board.search"), BoardMessage.Searched()),
+)
+// Sends 60 progress messages, then its last one: more than a span keeps as events.
+const Export = Command.make("Export", { args: {}, stream: true }, () =>
+	Stream.concat(
+		Stream.fromEffect(
+			Effect.as(
+				Effect.withSpan(Effect.void, "RpcClient.board.export"),
+				BoardMessage.ExportProgressed(),
+			),
+		),
+		Stream.concat(
+			Stream.fromIterable(Arr.replicate(BoardMessage.ExportProgressed(), 59)),
+			Stream.make(BoardMessage.Exported()),
+		),
+	),
 )
 const FocusRow = Command.make("FocusRow", { args: {} }, () => Effect.succeed(BoardMessage.FocusedRow()))
 const Break = Command.make("Break", { args: {} }, () =>
@@ -50,6 +68,9 @@ const Board = Html.component({
 		ClickedFocus: ($) => $.run(FocusRow.make({})),
 		ClickedBreak: ($) => $.run(Break.make({})),
 		ClickedSearch: ($) => $.run(Search.make({})),
+		ClickedExport: ($) => $.run(Export.make({})),
+		ExportProgressed: ($) => $.model,
+		Exported: ($) => $.model,
 		Searched: ($) => $.model,
 		LoadedBoard: ($) => $.evolve({ loads: $.model.loads + 1 }),
 		FocusedRow: ($) => $.model,
@@ -142,6 +163,22 @@ describe("Effect UI telemetry", () => {
 						]),
 					),
 				)
+			}),
+		)
+
+		it.effect("a Command past the event cap keeps 50 events and still names its last message", () =>
+			Effect.gen(function* () {
+				const { buffer, mount } = setup()
+				const root = yield* mount
+				yield* TestHost.settle
+				buffer.drain()
+				root.send(BoardMessage.ClickedExport())
+				yield* TestHost.settle
+				const command = byName(buffer.drain(), "Export")
+				expect(command?.events.length).toBe(50)
+				expect(attribute(command, "maple.effect_ui.command.result")).toEqual({
+					stringValue: "Exported",
+				})
 			}),
 		)
 
