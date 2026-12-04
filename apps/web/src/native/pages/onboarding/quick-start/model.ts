@@ -132,12 +132,21 @@ export const hasConnectArrived = (
 	// A provider unpicked on the stack step keeps its entry for the visit: only picked ones count.
 	Arr.some(platforms, (platform) => connect.connected[platform] === true)
 
-/** Traces arrive and whose they are is not known yet: the services behind them are read. */
+/** Polls between two reads of the services behind traces that are not the org's own yet. */
+const OWN_SERVICES_EVERY = 6
+
+/**
+ * Traces arrive and whose they are is not known: the services behind them are read. At once the first
+ * time, then every `OWN_SERVICES_EVERY` polls, so a test trace left on screen is not a warehouse read per poll.
+ */
 export const needsOwnServices = (
 	connect: ConnectData,
 	live: LiveData,
 	platforms: ReadonlyArray<string>,
-): boolean => isTracing(connect) && !hasConnectArrived(connect, live, platforms)
+): boolean =>
+	isTracing(connect) &&
+	!hasConnectArrived(connect, live, platforms) &&
+	(!AsyncData.isSuccess(live) || connect.polls % OWN_SERVICES_EVERY === 0)
 
 /** Polls a first read may take before the step stops waiting on it (about ten seconds). */
 const PENDING_POLLS = 3

@@ -208,6 +208,42 @@ describe("connect step holds until data arrives", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("with only the test trace arriving the services are read again every sixth poll, not every poll", () => {
+		const poll = (s: Steps) =>
+			s
+				.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+				.resolve(
+					LoadConnectPresence,
+					QuickStartMessage.LoadedPresence({ result: Result.succeed({ traces: PRESENT }) }),
+				)
+		return expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					// Poll 1 read them and found none of the org's own; polls 2 to 5 leave the warehouse alone.
+					poll(
+						poll(
+							poll(poll(poll(tracing(s, 0)).expectNone()).expectNone()).expectNone(),
+						).expectNone(),
+					)
+						.expectHas(LoadLiveFindings.make({ timeZone: "UTC" }))
+						.resolve(
+							LoadLiveFindings,
+							QuickStartMessage.LoadedLiveFindings({
+								result: Result.succeed({
+									serviceCount: 2,
+									ownServiceCount: 1,
+									slowest: null,
+									mostErrors: null,
+								}),
+							}),
+						)
+						.expect(CONTINUE)
+						.toBeDisabled(false),
+				),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("an older services read that comes back late does not close Continue again", () => {
 		const findings = (ownServiceCount: number) =>
 			QuickStartMessage.LoadedLiveFindings({
