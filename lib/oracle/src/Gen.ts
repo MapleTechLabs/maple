@@ -12,7 +12,7 @@ export const int = (min: number, max: number): Arbitrary.Arbitrary<number> =>
 	Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max })))
 
 /** One of the given values. Shrinks toward the first. */
-export const pick = <const A extends ReadonlyArray<string | number | boolean | null>>(
+export const pick = <const A extends Arr.NonEmptyReadonlyArray<string | number | boolean | null>>(
 	values: A,
 ): Arbitrary.Arbitrary<A[number]> =>
 	Arbitrary.map(int(0, values.length - 1), (index) => pickAt(values, index))
