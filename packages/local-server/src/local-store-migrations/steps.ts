@@ -169,6 +169,13 @@ const AWS_METRICS_HOURLY_BACKFILL = [
 	"INSERT INTO aws_metrics_hourly (OrgId, MetricType, MetricName, Hour, ServiceName, Attributes, CloudRegion, CloudAccountId, Total, Samples, Peak, LastSeen) SELECT OrgId, 'gauge' AS MetricType, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, ServiceName, Attributes, ResourceAttributes['cloud.region'] AS CloudRegion, ResourceAttributes['cloud.account.id'] AS CloudAccountId, sum(Value) AS Total, count() AS Samples, max(Value) AS Peak, max(toDateTime(TimeUnix)) AS LastSeen FROM metrics_gauge WHERE startsWith(MetricName, 'aws.') GROUP BY OrgId, MetricType, MetricName, Hour, ServiceName, Attributes, CloudRegion, CloudAccountId",
 ] as const
 
+/** Rebuilds the infra series rollup from every retained infra point; the truncate makes a resumed step converge. */
+const INFRA_METRICS_HOURLY_BACKFILL = [
+	"TRUNCATE TABLE IF EXISTS infra_metrics_hourly",
+	"INSERT INTO infra_metrics_hourly (OrgId, MetricType, MetricName, Hour, Resource, Point, Total, Samples, Peak, Floor, PositiveTotal, PositiveSamples, PositiveFloor, FirstSeen, LastSeen, Earliest, Latest, PeakAt, RetentionDays) SELECT OrgId, 'sum' AS MetricType, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, mapFilter((k, v) -> has(['host.name', 'host.arch', 'os.type', 'cloud.provider', 'cloud.region', 'maple_source_id', 'deployment.environment', 'deployment.environment.name', 'k8s.cluster.name', 'k8s.namespace.name', 'k8s.node.name', 'k8s.node.uid', 'k8s.pod.name', 'k8s.pod.uid', 'k8s.pod.qos_class', 'k8s.pod.start_time', 'k8s.deployment.name', 'k8s.statefulset.name', 'k8s.daemonset.name', 'k8s.job.name', 'k8s.container.name', 'k8s.container.status.last_terminated_reason', 'eks.amazonaws.com/compute-type', 'container.id', 'container.name', 'container.image.name', 'container.runtime', 'container.runtime.name', 'compose.project', 'compose.service'], k), ResourceAttributes) AS Resource, mapFilter((k, v) -> has(['state', 'system.filesystem.state', 'mountpoint', 'system.filesystem.mountpoint', 'type', 'system.filesystem.type', 'device', 'system.device'], k), Attributes) AS Point, sum(Value) AS Total, count() AS Samples, max(Value) AS Peak, min(Value) AS Floor, sumIf(Value, Value > 0) AS PositiveTotal, countIf(Value > 0) AS PositiveSamples, min(if(Value > 0, Value, inf)) AS PositiveFloor, min(TimeUnix) AS FirstSeen, max(TimeUnix) AS LastSeen, argMinState(Value, TimeUnix) AS Earliest, argMaxState(Value, TimeUnix) AS Latest, argMaxState(TimeUnix, Value * 4294967296 - toUnixTimestamp(TimeUnix)) AS PeakAt, RetentionDays FROM metrics_sum WHERE MetricName IN ('system.cpu.utilization', 'system.cpu.load_average.15m', 'system.cpu.logical.count', 'system.memory.utilization', 'system.memory.usage', 'system.filesystem.utilization', 'system.filesystem.usage', 'k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.statefulset.desired_pods', 'k8s.statefulset.ready_pods', 'k8s.daemonset.desired_scheduled_nodes', 'k8s.daemonset.ready_nodes', 'k8s.job.desired_successful_pods', 'k8s.job.successful_pods', 'k8s.job.failed_pods', 'container.cpu.utilization', 'container.memory.percent', 'container.uptime', 'container.cpu.limit', 'container.memory.usage.total', 'container.memory.usage.limit', 'container.restarts', 'container.pids.count') GROUP BY OrgId, MetricType, MetricName, Hour, Resource, Point, RetentionDays",
+	"INSERT INTO infra_metrics_hourly (OrgId, MetricType, MetricName, Hour, Resource, Point, Total, Samples, Peak, Floor, PositiveTotal, PositiveSamples, PositiveFloor, FirstSeen, LastSeen, Earliest, Latest, PeakAt, RetentionDays) SELECT OrgId, 'gauge' AS MetricType, MetricName, toStartOfHour(toDateTime(TimeUnix)) AS Hour, mapFilter((k, v) -> has(['host.name', 'host.arch', 'os.type', 'cloud.provider', 'cloud.region', 'maple_source_id', 'deployment.environment', 'deployment.environment.name', 'k8s.cluster.name', 'k8s.namespace.name', 'k8s.node.name', 'k8s.node.uid', 'k8s.pod.name', 'k8s.pod.uid', 'k8s.pod.qos_class', 'k8s.pod.start_time', 'k8s.deployment.name', 'k8s.statefulset.name', 'k8s.daemonset.name', 'k8s.job.name', 'k8s.container.name', 'k8s.container.status.last_terminated_reason', 'eks.amazonaws.com/compute-type', 'container.id', 'container.name', 'container.image.name', 'container.runtime', 'container.runtime.name', 'compose.project', 'compose.service'], k), ResourceAttributes) AS Resource, mapFilter((k, v) -> has(['state', 'system.filesystem.state', 'mountpoint', 'system.filesystem.mountpoint', 'type', 'system.filesystem.type', 'device', 'system.device'], k), Attributes) AS Point, sum(Value) AS Total, count() AS Samples, max(Value) AS Peak, min(Value) AS Floor, sumIf(Value, Value > 0) AS PositiveTotal, countIf(Value > 0) AS PositiveSamples, min(if(Value > 0, Value, inf)) AS PositiveFloor, min(TimeUnix) AS FirstSeen, max(TimeUnix) AS LastSeen, argMinState(Value, TimeUnix) AS Earliest, argMaxState(Value, TimeUnix) AS Latest, argMaxState(TimeUnix, Value * 4294967296 - toUnixTimestamp(TimeUnix)) AS PeakAt, RetentionDays FROM metrics_gauge WHERE MetricName IN ('system.cpu.utilization', 'system.cpu.load_average.15m', 'system.cpu.logical.count', 'system.memory.utilization', 'system.memory.usage', 'system.filesystem.utilization', 'system.filesystem.usage', 'k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.node.cpu.usage', 'k8s.node.uptime', 'k8s.node.memory.working_set', 'k8s.node.allocatable_cpu', 'k8s.node.allocatable_memory', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available', 'k8s.statefulset.desired_pods', 'k8s.statefulset.ready_pods', 'k8s.daemonset.desired_scheduled_nodes', 'k8s.daemonset.ready_nodes', 'k8s.job.desired_successful_pods', 'k8s.job.successful_pods', 'k8s.job.failed_pods', 'container.cpu.utilization', 'container.memory.percent', 'container.uptime', 'container.cpu.limit', 'container.memory.usage.total', 'container.memory.usage.limit', 'container.restarts', 'container.pids.count') GROUP BY OrgId, MetricType, MetricName, Hour, Resource, Point, RetentionDays",
+] as const
+
 /** The six HTTP measures v39 adds to both service-operations rollups. */
 const SERVICE_OPERATIONS_HTTP_COLUMNS = [
 	["HttpClassifiedSpanCount", "SimpleAggregateFunction(sum, UInt64)"],
@@ -2459,6 +2466,32 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				disposition: "preserve-exact",
 				guarantee:
 					"RetentionDays joins the sorting key as a metadata-only default of 30; its TTL reads the column, capped at 30 days, so every existing row keeps its 30-day TTL.",
+			},
+		],
+	},
+	{
+		slug: "infra-metrics-hourly",
+		description:
+			"infra_metrics_hourly and its two views: hourly host, Kubernetes and container series for the infra pages",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [],
+		afterBootstrap: [backfill(...INFRA_METRICS_HOURLY_BACKFILL)],
+		plan: [
+			[
+				"create-infra-metrics-hourly",
+				"Create infra_metrics_hourly and its two views via the v70 bootstrap and backfill it from retained infra sum and gauge points",
+			],
+		],
+		dispositions: [
+			{
+				name: "infra_metrics_hourly",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Rebuilt from every infra point metrics_sum and metrics_gauge retain, then filled forward by its views.",
+				preservationInterval: "source retention horizon",
+				sourceRetentionDays: 90,
+				targetRetentionDays: 90,
 			},
 		],
 	},
