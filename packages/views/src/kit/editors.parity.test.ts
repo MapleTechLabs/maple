@@ -3,7 +3,6 @@ import type { StackFrame } from "@maple/domain/errors/js-stack"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { awaitHighlighter } from "../lib/highlight"
-import { AnswerTrail } from "./AnswerTrail"
 import { CodeEditor } from "./CodeEditor"
 import {
 	MessageScroller,
@@ -54,22 +53,6 @@ describe("trace parity", () => {
 					),
 				).toBeNull()
 			}
-		}
-	})
-})
-
-describe("answer trail parity", () => {
-	it("done (static and reopenable, with and without an answer), current, next, blocked", async () => {
-		const steps = [
-			{ label: "Region", state: "done", answer: "us-east-1", onClick: "Reopen" },
-			{ label: "Account", state: "done" },
-			{ label: "Role", state: "done", onClick: "Reopen" },
-			{ label: "Install", state: "blocked" },
-			{ label: "Verify", state: "current" },
-			{ label: "Done", state: "next" },
-		] as const
-		for (const options of [{ steps }, { steps: steps.slice(3), label: "Setup", className: "mt-2" }]) {
-			expect(await baselineDifference((h) => AnswerTrail(h, options))).toBeNull()
 		}
 	})
 })

@@ -232,6 +232,14 @@ describe("toggles the parent owns", () => {
 							answer: "us-east-1",
 							onClick: Message.Picked({ tab: "region" }),
 						},
+						// Done with no answer of its own: a checked label, reopened by its name.
+						{
+							label: "Role",
+							state: "done",
+							answer: "Role",
+							onClick: Message.Picked({ tab: "role" }),
+						},
+						{ label: "Plan", state: "done" },
 						{ label: "Verify", state: "current" },
 					],
 				}),
@@ -297,7 +305,7 @@ describe("toggles the parent owns", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("the sidebar group folds; a rail tab, a trail step and the copy badges send their messages", () =>
+	it("the sidebar group folds; a rail tab, trail steps with and without an answer and the copy badges send their messages", () =>
 		expect(
 			scene(
 				Effect.gen(function* () {
@@ -314,6 +322,11 @@ describe("toggles the parent owns", () => {
 						.click(role("button", { name: "us-east-1, go to Region" }))
 						.expect(status)
 						.toHaveText("picked region")
+						.click(role("button", { name: "Go to Role" }))
+						.expect(status)
+						.toHaveText("picked role")
+						.expect(Locator.text("Plan (done)"))
+						.toExist()
 						.click(role("button", { name: "Copy trace ID" }))
 						.expect(status)
 						.toHaveText("copied trace")
