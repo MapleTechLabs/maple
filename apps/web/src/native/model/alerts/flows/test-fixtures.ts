@@ -13,9 +13,9 @@ import type {
 	V2EscalationChain,
 } from "@maple/domain/http/v2"
 import { Array as Arr, Schema, String as Str } from "effect"
-import { destinationRow, INCIDENT_ID, ruleId, ruleRow } from "../../../kit/alert-test-rows"
-import { chainOf, chainUuid } from "../../shared/escalation-test-fixtures"
-import type { StatusPageTarget } from "../editor/model"
+import { destinationRow, INCIDENT_ID, ruleId, ruleRow } from "../../kit/alert-test-rows"
+import { chainOf, chainUuid } from "../shared/escalation-test-fixtures"
+import type { StatusPageTarget } from "./data"
 
 // Fixtures for the alert flow pages: the approved mockup's flow over a small org, one run of it,
 // and a broken copy. Shared by the scene tests and the lab.

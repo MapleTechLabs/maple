@@ -6,7 +6,7 @@ import {
 } from "@maple/domain/alert-flows"
 import { DateTime, Option } from "effect"
 import type { PortNodeTone } from "@maple/views/service-map/xyflow/port-node"
-import type { IconName } from "@maple/views/ui/icon"
+import type { IconName } from "@maple/views/ui/icons.generated"
 import { String as Str } from "effect"
 
 /** The mode that records what it would send instead of sending (new flows start in it). */

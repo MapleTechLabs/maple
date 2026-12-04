@@ -1,12 +1,7 @@
 import { AlertFlowId } from "@maple/domain/http"
 import { AlertFlowMode } from "@maple/domain/alert-flows"
-import { button } from "@maple/views/ui/button"
-import { hstack } from "@maple/views/ui/stack"
-import { textLink } from "@maple/views/ui/text-link"
-import { typography } from "@maple/views/ui/typography"
 import { Array as Arr, Effect, Option, Schema } from "effect"
-import type { Html, HtmlBuilder } from "foldkit/html"
-import { flowHref, listFlows } from "./data"
+import { listFlows } from "./data"
 
 // Which flow routes a rule: a rule read by an enabled flow opens no incident of its own, so the
 // rule's pages point at the flow in place of the rule's own notifications.
@@ -63,19 +58,3 @@ export const flowRoutedRuleIds = (routing: RoutingFlows | null): ReadonlySet<str
 					flow.enabled && flow.mode === "live" ? flow.ruleIds : [],
 				),
 	)
-
-/** Said where "Routed by" would be when the flows could not be read. */
-export const routingUnknownLine = <M>(h: HtmlBuilder<M>, onRetry: M): Html =>
-	hstack(h, { gap: "2", wrap: true }, [
-		typography(h, { size: "xs", tone: "warning", as: "p" }, [
-			"Couldn't load alert flows, so whether one routes this rule is unknown.",
-		]),
-		button(h, { size: "sm", variant: "outline", attributes: [h.OnClick(onRetry)] }, ["Try again"]),
-	])
-
-/** "Routed by <flow>", the flow a link. */
-export const routedByLine = <M>(h: HtmlBuilder<M>, flow: FlowRef): Html =>
-	typography(h, { size: "sm", as: "p", attributes: [h.DataAttribute("slot", "routed-by")] }, [
-		"Routed by ",
-		textLink(h, { href: flowHref(flow.id) }, [flow.name]),
-	])

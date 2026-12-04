@@ -1,4 +1,4 @@
-import { routingFlowOf } from "../flows/shared/routed-by"
+import { routingFlowOf } from "../../../model/alerts/flows/routed-by"
 import { encodeJson } from "@maple/views/data/request-key"
 import { breachSideFor } from "@maple/alerting-core/tiers"
 import { Array as Arr, Option, String as Str } from "effect"

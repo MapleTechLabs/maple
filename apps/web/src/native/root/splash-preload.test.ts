@@ -38,6 +38,7 @@ const snapshot: ClerkSnapshot = {
 		isRegionOpen: false,
 		flags: {
 			aiAutoTriage: false,
+			alertFlows: false,
 			dataSources: false,
 			llmEvals: false,
 			profiling: false,

@@ -65,6 +65,14 @@ export const retrieveFlowRun = (id: AlertFlowRunId) =>
 		return yield* client.alertFlowRuns.retrieve({ params: { id } })
 	}).pipe(Effect.mapError(toLoadFailure))
 
+/** A status page and its components, as the status page node's pickers list them. */
+export const StatusPageTarget = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	components: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+})
+export type StatusPageTarget = typeof StatusPageTarget.Type
+
 /** Each status page with its components, for the status page node's pickers. */
 export const listStatusPageTargets = Effect.gen(function* () {
 	const client = yield* MapleApiV2Client

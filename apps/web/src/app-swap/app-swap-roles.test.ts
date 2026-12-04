@@ -52,6 +52,7 @@ describe("a dashboard app's redirect under role checks", () => {
 					isRegionOpen: false,
 					flags: {
 						aiAutoTriage: false,
+						alertFlows: false,
 						dataSources: false,
 						llmEvals: false,
 						profiling: false,

@@ -17,8 +17,8 @@ import {
 	type NamedRef,
 	structuralProblems,
 	unsetProblems,
-} from "../shared/graph"
-import { isoMs, KIND_META, STEP_GROUPS } from "../shared/kinds"
+} from "./graph"
+import { isoMs, KIND_META, STEP_GROUPS } from "./kinds"
 import type { Model, StepPicker } from "./model"
 
 /** A node with no stored position and no layout yet sits on a plain grid. */

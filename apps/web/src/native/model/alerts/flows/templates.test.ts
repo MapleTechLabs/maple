@@ -1,7 +1,7 @@
 import { rowToAlertRuleDocument } from "@maple/web-data/collections/alerts"
 import { Array as Arr, Option } from "effect"
 import { describe, expect, test } from "vitest"
-import { ruleRow } from "../../../kit/alert-test-rows"
+import { ruleRow } from "../../kit/alert-test-rows"
 import { graphFromRule } from "./templates"
 
 const SLACK = "0199a001-0000-7000-8000-000000000001"
