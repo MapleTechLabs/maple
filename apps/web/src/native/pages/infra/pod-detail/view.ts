@@ -16,7 +16,7 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack } from "@maple/views/kit/Stack"
 import { Array as Arr, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { severityLevel } from "../kit/format"
+import { podAbsolute, podShareFigures, severityLevel } from "../kit/format"
 import { restartTone, summarizePodRestarts } from "../../../model/infra/kubernetes/pod-restarts"
 import { ColumnHead, DataTable } from "../../../kit/DataTable"
 import { K8sChart, type SeriesRead } from "../../../kit/InfraCharts"
@@ -95,32 +95,38 @@ const RestartsStat = <M>(h: Html.H<M>, restarts: RestartsRead) => {
 	})
 }
 
-const Stats = <M>(h: Html.H<M>, summary: Summary, restarts: RestartsRead) =>
-	StatRail(h, { columns: 5 }).children(
+const Stats = <M>(h: Html.H<M>, summary: Summary, restarts: RestartsRead) => {
+	const figures = podShareFigures(summary)
+	return StatRail(h, { columns: 5 }).children(
 		StatRailItem(h, {
 			eyebrow: "CPU vs limit",
 			value: formatPercent(summary.cpuLimitPct),
 			tone: severityLevel(summary.cpuLimitPct),
+			subline: figures.cpuLimit,
 			compact: true,
 		}),
 		StatRailItem(h, {
 			eyebrow: "CPU vs request",
 			value: formatPercent(summary.cpuRequestPct),
+			subline: figures.cpuRequest,
 			compact: true,
 		}),
 		StatRailItem(h, {
 			eyebrow: "Memory vs limit",
 			value: formatPercent(summary.memoryLimitPct),
 			tone: severityLevel(summary.memoryLimitPct),
+			subline: figures.memoryLimit,
 			compact: true,
 		}),
 		StatRailItem(h, {
 			eyebrow: "Memory vs request",
 			value: formatPercent(summary.memoryRequestPct),
+			subline: figures.memoryRequest,
 			compact: true,
 		}),
 		RestartsStat(h, restarts),
 	)
+}
 
 /** The stat rail, its skeleton, the no-metrics line or the failure card. */
 export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead, restarts: RestartsRead, onRetry: M) => {
@@ -133,6 +139,8 @@ export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead, restarts: Res
 export type MetricAreaInputs<M> = Readonly<{
 	metric: PodMetric
 	series: SeriesRead
+	/** The pod's summary, for the limit or request a share chart divides by. */
+	summary: Summary | null
 	chart: Chart.Model
 	theme: ThemeColors | null
 	runtime: ChartRuntime
@@ -157,6 +165,7 @@ export const MetricArea = <M>(h: Html.H<M>, inputs: MetricAreaInputs<M>) =>
 			series: inputs.series,
 			chartId: `pod-${inputs.metric}`,
 			seriesLabel: POD_METRIC_LABELS.get(inputs.metric) ?? inputs.metric,
+			absolute: podAbsolute(inputs.metric, inputs.summary),
 			showThreshold: Str.startsWith("cpu_")(inputs.metric) || Str.startsWith("memory_")(inputs.metric),
 			theme: inputs.theme,
 			runtime: inputs.runtime,

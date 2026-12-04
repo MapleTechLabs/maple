@@ -105,7 +105,7 @@ The **Alert when** card has three parts:
 
 - **Thresholds** reads as a sentence: the **Severity** (Warning or Critical), then **when the value**, the condition and the value.
     - The condition is one of: is above, is at or above, is below, is at or below, equals, is not, is between or is outside. The last two use **From** and **To**.
-    - The above and below conditions also take an optional recovery value (**Recovers below** or **Recovers above**). With a recovery value set, the incident clears only once the signal crosses back over that value.
+    - The above and below conditions also take an optional recovery value (**Recovers below** or **Recovers above**). With a recovery value set, the incident clears only once the signal crosses back over that value. A value exactly at the recovery value has not recovered yet.
 - **How it is checked** sets the window, how many breaches open an incident, the sample floor and the check interval.
 - **After it fires** sets when the incident resolves, how often it reminds, and what an empty window means.
 

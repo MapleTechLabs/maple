@@ -29,6 +29,9 @@ export const SUMMARY: NonNullable<WorkloadSummary> = {
 	avgCpuLimitPct: 0.92,
 	avgMemoryLimitPct: 0.4,
 	avgCpuUsage: 1.234_567,
+	cpuLimitCores: 1.234_567 / 0.92,
+	memoryLimitBytes: 2 * 1024 ** 3,
+	avgMemoryUsage: 0.4 * 2 * 1024 ** 3,
 }
 
 export const SERIES: SeriesData = seriesOf(WORKLOAD_NAME)

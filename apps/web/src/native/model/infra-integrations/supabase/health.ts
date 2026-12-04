@@ -2,6 +2,7 @@ import { formatPercent } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { SupabaseProjectRow } from "./model"
+import { formatBytesOfAllocatable } from "../../../pages/infra/kit/format"
 import { Array as Arr, String as Str } from "effect"
 
 // One verdict per project, shared by the overview, the project page and the integration card.
@@ -48,6 +49,10 @@ export type ProjectHealth =
 	| { readonly _tag: "Paused" }
 	| { readonly _tag: "Lifecycle"; readonly label: string; readonly tone: "warn" | "crit" }
 
+/** " (7.4 GB / 8 GB)" after a share of a known size; nothing without one. */
+export const ofSize = (share: number, size: number): string =>
+	size > 0 && Number.isFinite(share) ? ` (${formatBytesOfAllocatable(share * size, size)})` : ""
+
 /** Why a running project is degraded, worst signal first; `null` when nothing crosses a limit. */
 export const degradedReason = (row: SupabaseProjectRow): string | null => {
 	const limit = row.maxConnections
@@ -55,8 +60,10 @@ export const degradedReason = (row: SupabaseProjectRow): string | null => {
 	if (row.requests >= MIN_REQUESTS && row.errors5xx / row.requests >= ERROR_RATE_LIMIT)
 		return `${formatPercent(row.errors5xx / row.requests)} of API requests fail with 5xx`
 	if (row.cpuMax >= SATURATION) return `CPU peaked at ${formatPercent(row.cpuMax)}`
-	if (row.memoryMax >= SATURATION) return `memory peaked at ${formatPercent(row.memoryMax)}`
-	if (row.diskUsedMax >= SATURATION) return `disk ${formatPercent(row.diskUsedMax)} full`
+	if (row.memoryMax >= SATURATION)
+		return `memory peaked at ${formatPercent(row.memoryMax)}${ofSize(row.memoryMax, row.memoryTotal)}`
+	if (row.diskUsedMax >= SATURATION)
+		return `disk ${formatPercent(row.diskUsedMax)} full${ofSize(row.diskUsedMax, row.diskSize)}`
 	return null
 }
 

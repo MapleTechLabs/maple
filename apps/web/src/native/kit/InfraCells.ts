@@ -100,14 +100,38 @@ export const OffsetPager = <M>(h: Html.H<M>, options: OffsetPagerOptions<M>) => 
 	})
 }
 
-/** An `AvgPeak` in a list's right-aligned column, shown from `lg`. */
-export const AvgPeakColumn = <M>(h: Html.H<M>, options: AvgPeakOptions) =>
-	h.div.class("hidden w-32 text-right lg:block").children(AvgPeak(h, options))
+/**
+ * A fleet list's lanes key on the page column, which the sidebar narrows: each shows once the row holds
+ * it (padding 32 + name 256 + 16 per gap + the lanes before it + last seen 96) plus 56 of slack for the
+ * page gutter and a classic scrollbar. Without the meter lane the meters read under the name; a phone
+ * shows the status badge, not the age (needs 400).
+ */
+export const FLEET_LANES = {
+	meters: "hidden w-82 @min-[800px]/page:block",
+	metersHead: "hidden @min-[800px]/page:flex",
+	metersUnderName: "mt-2 @min-[800px]/page:hidden",
+	first: "hidden w-32 text-right @min-[944px]/page:block",
+	firstHead: "hidden @min-[944px]/page:flex",
+	second: "hidden w-32 text-right @min-[1088px]/page:block",
+	secondHead: "hidden @min-[1088px]/page:flex",
+	lastSeen: "hidden w-24 text-right @min-[456px]/page:block",
+	lastSeenHead: "hidden @min-[456px]/page:flex",
+} as const
 
-/** A fleet row's loading cells: the meta line under the name, and the two peak meters from `md`. */
-export const RowMetaSkeleton = <M>(h: Html.H<M>) => Skeleton(h, { className: "mt-1.5 h-3 w-40" })
+/** An `AvgPeak` in a list's right-aligned column: the first or second lane after the meters. */
+export const AvgPeakColumn = <M>(h: Html.H<M>, options: AvgPeakOptions, lane: "first" | "second") =>
+	h.div.class(FLEET_LANES[lane]).children(AvgPeak(h, options))
 
-export const PeakMetersSkeleton = <M>(h: Html.H<M>) =>
-	h.div
-		.class("hidden w-44 space-y-1.5 md:block")
-		.children(Skeleton(h, { className: "h-2.5 w-44" }), Skeleton(h, { className: "h-2.5 w-44" }))
+/** A fleet row's loading cells: the meta line under the name (with the meters on a narrow page). */
+export const RowMetaSkeleton = <M>(h: Html.H<M>) => [
+	Skeleton(h, { className: "mt-1.5 h-3 w-40" }),
+	Skeleton(h, { className: "mt-2 h-6 w-48 @min-[800px]/page:hidden" }),
+]
+
+/** The rest of a fleet row's loading cells: the meter lane, the two avg/peak lanes, last seen. */
+export const LaneSkeletons = <M>(h: Html.H<M>) => [
+	Skeleton(h, { className: "hidden h-6 w-82 @min-[800px]/page:block" }),
+	Skeleton(h, { className: "hidden h-3 w-32 @min-[944px]/page:block" }),
+	Skeleton(h, { className: "hidden h-3 w-32 @min-[1088px]/page:block" }),
+	Skeleton(h, { className: "hidden h-3 w-24 @min-[456px]/page:block" }),
+]

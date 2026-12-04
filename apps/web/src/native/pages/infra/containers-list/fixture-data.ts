@@ -36,6 +36,9 @@ export const container = (
 	cpuPctPeak: saturation,
 	memoryPctPeak: 0.3,
 	cpuLimitCores: 1,
+	// A 512 MiB limit: the peak bytes are the peak share of it.
+	memoryLimitBytes: 512 * 1024 ** 2,
+	memoryBytesPeak: (overrides.memoryPctPeak ?? 0.3) * 512 * 1024 ** 2,
 	uptimeSeconds: 600,
 	saturation,
 	...overrides,

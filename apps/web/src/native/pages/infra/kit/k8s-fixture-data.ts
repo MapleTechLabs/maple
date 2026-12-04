@@ -37,6 +37,10 @@ export const pod = (podName: string, saturation: number, overrides: Partial<PodR
 	cpuLimitPctPeak: saturation,
 	memoryLimitPctPeak: 0.45,
 	saturation,
+	// A 2-core, 1 GiB limit: usage over it is the share beside it.
+	cpuLimitCores: 2,
+	memoryLimitBytes: 1024 ** 3,
+	memoryBytesPeak: 0.45 * 1024 ** 3,
 	...overrides,
 })
 

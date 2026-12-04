@@ -216,6 +216,13 @@ export const ChartSpec = UiSchema.TaggedEnum({
 			"count",
 		]),
 		seriesLabel: Nullable(Schema.String),
+		/** What the shares are of (`ChartAbsolute`), for "45% · 7.2 GB" tooltips; absent for a share alone. */
+		absolute: Schema.optionalKey(
+			Schema.Struct({
+				unit: Schema.Literals(["cores", "bytes"]),
+				totals: Schema.Record(Schema.String, Schema.Number),
+			}),
+		),
 		stacked: Schema.Boolean,
 		showThreshold: Schema.Boolean,
 		/** Bucket ISO strings the x axis spans (siblings sharing one axis); `null` domains over the rows. */

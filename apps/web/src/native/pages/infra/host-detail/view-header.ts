@@ -8,7 +8,7 @@ import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr, Predicate } from "effect"
-import { severityLevel } from "../kit/format"
+import { formatBusyCores, formatBytesUsedOfTotal, severityLevel } from "../kit/format"
 import { AppRoute, hrefOf } from "../../../../route"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { HostStatusBadge, PlatformLabel } from "../../../kit/InfraRowParts"
@@ -86,12 +86,13 @@ export const HostDetailHeader = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): Host
 		],
 		Predicate.isNotNull,
 	)
-	const percentItem = (eyebrow: string, value: number) =>
+	// A tile with a figure says of what ("19.2 GB / 35.4 GB"); without one it explains its tone.
+	const percentItem = (eyebrow: string, value: number, detail: string | undefined) =>
 		StatRailItem(h, {
 			eyebrow,
 			value: formatPercent(value),
 			tone: severityLevel(value),
-			subline: "warn ≥ 80%",
+			subline: detail ?? "warn ≥ 80%",
 			compact: true,
 		})
 	const hero = PageHeroParts(h, {
@@ -110,9 +111,17 @@ export const HostDetailHeader = <M>(h: Html.H<M>, inputs: HeaderInputs<M>): Host
 		body: h.div.class("space-y-6").children(
 			hero.body,
 			StatRail(h).children(
-				percentItem("CPU", summary.cpuPct),
-				percentItem("Memory", summary.memoryPct),
-				percentItem("Disk", summary.diskPct),
+				percentItem("CPU", summary.cpuPct, formatBusyCores(summary.cpuPct, summary.cpuCores)),
+				percentItem(
+					"Memory",
+					summary.memoryPct,
+					formatBytesUsedOfTotal(summary.memoryUsedBytes, summary.memoryTotalBytes),
+				),
+				percentItem(
+					"Disk",
+					summary.diskPct,
+					formatBytesUsedOfTotal(summary.diskUsedBytes, summary.diskTotalBytes),
+				),
 				StatRailItem(h, {
 					eyebrow: "Load 15m",
 					value: formatLoad(summary.load15),

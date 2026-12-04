@@ -251,6 +251,7 @@ const podStats = (p: Pod) => {
 	const memoryLimitPct = p.unbounded ? 0 : avgOf(p.memory)
 	const memoryLimitPctPeak = p.unbounded ? 0 : peakOf(p.memory)
 	return {
+		memoryUsage: avgOf(workingSet(p)),
 		cpuUsage,
 		cpuUsagePeak,
 		cpuLimitPct: ofLimit(cpuUsage),
@@ -280,6 +281,14 @@ const podListRow = (sql: string, p: Pod) => {
 		...stats,
 		cpuRequestPct: stats.cpuLimitPct * 2,
 		memoryRequestPct: stats.memoryLimitPct * 1.5,
+		// The working-set curve's peak, limited or not, over the limit that curve uses.
+		memoryBytesPeak: peakOf(workingSet(p)),
+		memoryLimitBytes: p.unbounded ? 0 : memoryLimitOf(p),
+		cpuLimitCores: p.cpuLimitCores,
+		memoryUsage: avgOf(workingSet(p)),
+		// The request shares above are 2× and 1.5× the limit shares: requests of ½ and ⅔ the limit.
+		cpuRequestCores: p.cpuLimitCores / 2,
+		memoryRequestBytes: p.unbounded ? 0 : (memoryLimitOf(p) * 2) / 3,
 	}
 }
 
@@ -550,10 +559,11 @@ const MEMORY_LIMIT_BYTES = new Map([
 	["postgres", 4 * 2 ** 30],
 	["api-gateway", 2 ** 30],
 ])
+const memoryLimitOf = (p: Pod) => MEMORY_LIMIT_BYTES.get(p.owner[1]) ?? 2 ** 30
 const workingSet =
 	(p: Pod): Curve =>
 	(t) =>
-		p.unbounded ? 150 * 2 ** 20 : p.memory(t) * (MEMORY_LIMIT_BYTES.get(p.owner[1]) ?? 2 ** 30)
+		p.unbounded ? 150 * 2 ** 20 : p.memory(t) * memoryLimitOf(p)
 
 /** Container restarts: the OOM-killed checkout pod restarted once in the window. */
 const RESTARTS = new Map<string, number>([[INFRA_WORLD.oomPod, 1]])
@@ -585,10 +595,20 @@ const workloadRows = (sql: string) => {
 			avgCpuLimitPct: mean((s) => s.cpuLimitPct),
 			avgMemoryLimitPct: mean((s) => s.memoryLimitPct),
 			avgCpuUsage: mean((s) => s.cpuUsage),
+			avgMemoryUsage: mean((s) => s.memoryUsage),
 			peakCpuLimitPct: Math.max(...Arr.map(stats, (s) => s.cpuLimitPctPeak)),
 			peakMemoryLimitPct: Math.max(...Arr.map(stats, (s) => s.memoryLimitPctPeak)),
 			saturation: Math.max(...Arr.map(stats, (s) => Math.max(s.cpuLimitPctPeak, s.memoryLimitPctPeak))),
 			cpuUsage: Arr.reduce(stats, 0, (sum, s) => sum + s.cpuUsage),
+			// One limit across the pods, else none (`steadyDivisor`).
+			cpuLimitCores:
+				new Set(Arr.map(pods, (p) => p.cpuLimitCores)).size === 1 ? (pods[0]?.cpuLimitCores ?? 0) : 0,
+			memoryLimitBytes:
+				new Set(Arr.map(pods, (p) => (p.unbounded ? 0 : memoryLimitOf(p)))).size === 1 &&
+				pods[0] !== undefined &&
+				!pods[0].unbounded
+					? memoryLimitOf(pods[0])
+					: 0,
 			desiredReplicas: pods.length,
 			readyReplicas: pods.length,
 			replicaSamples: 1,
@@ -599,6 +619,9 @@ const workloadRows = (sql: string) => {
 		}
 	})
 }
+
+/** Every container runs under a 2 GiB limit; list and detail derive their bytes from it. */
+const CONTAINER_MEMORY_LIMIT_BYTES = 2 * 1024 ** 3
 
 const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	containerName: c.containerName,
@@ -619,6 +642,9 @@ const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	cpuLimitCores: c.cpuLimitCores,
 	uptimeSeconds: 5_400,
 	saturation: Math.max(peakOf(c.cpu), peakOf(c.memory)),
+	// The limit the detail counters report; the bytes are its share.
+	memoryBytesPeak: peakOf(c.memory) * CONTAINER_MEMORY_LIMIT_BYTES,
+	memoryLimitBytes: CONTAINER_MEMORY_LIMIT_BYTES,
 })
 
 export const infraFixtureRules = (): FixtureRule[] => [
@@ -755,8 +781,8 @@ export const infraFixtureRules = (): FixtureRule[] => [
 			Arr.map(
 				Arr.filter(CONTAINERS, (c) => matches(sql, "container.name", c.containerName)),
 				(c) => ({
-					memoryBytesAvg: 1_200_000_000,
-					memoryLimitBytes: 2_147_483_648,
+					memoryBytesAvg: avgOf(c.memory) * CONTAINER_MEMORY_LIMIT_BYTES,
+					memoryLimitBytes: CONTAINER_MEMORY_LIMIT_BYTES,
 					restartsDelta: c.restarts,
 					pidsAvg: 48,
 				}),
@@ -805,6 +831,13 @@ export const infraFixtureRules = (): FixtureRule[] => [
 					memoryPct: avgOf(h.memory),
 					diskPct: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)),
 					load15: avgOf(h.load15),
+					// Every world host has 8 cores and 16 GiB.
+					cpuCores: 8,
+					memoryUsedBytes: avgOf(h.memory) * 16 * GIB,
+					memoryTotalBytes: 16 * GIB,
+					// and a 100 GiB root disk.
+					diskUsedBytes: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)) * 100 * GIB,
+					diskTotalBytes: 100 * GIB,
 					cloudProvider: "aws",
 					cloudRegion: "eu-central-1",
 					sourceId: "src_infra_world",

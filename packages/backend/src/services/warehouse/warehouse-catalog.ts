@@ -88,6 +88,11 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Aggregate state columns: merge `DurationQuantiles` with `quantilesTDigestMerge(0.5, 0.95, 0.99)` (NANOSECONDS), `BodySizeQuantiles` with `quantilesTDigestIfMerge(0.5, 0.95, 0.99)` (bytes), `UserAgents` with `approx_top_kMerge(10)`, and `SlowestTraceId`/`SlowestTimestamp`/`SlowestBodySize` with `argMaxMerge` (`SlowestBodySize` -1 = no body size). Sum `SpanCount`/`EstimatedSpanCount`/`BodyCount`.",
 		"Keeps 90 days at hour grain. Sorting key: `(OrgId, ServiceName, Hour, DeploymentEnv, SpanName, HttpStatusCode, ErrorType)`.",
 	],
+	infra_metrics_hourly: [
+		"One row per infra series (`MetricType` 'sum' or 'gauge', `MetricName`, `Resource`, `Point`) and `Hour` of the host (`system.*`), Kubernetes (`k8s.*`) and docker (`container.*`) metrics the infra pages read. `Resource` and `Point` are `ResourceAttributes` and `Attributes` cut to the keys those pages use (`host.name`, `k8s.pod.name`, `state`, `mountpoint`...); the per-core `cpu` attribute is dropped. ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for these metrics over more than a few hours.",
+		"Sum `Total` and `Samples` (a mean is `sum(Total) / sum(Samples)`), `max(Peak)`, `min(Floor)`, `min(FirstSeen)`, `max(LastSeen)`; `argMaxMerge(Latest)` / `argMinMerge(Earliest)` give a series' last and first value.",
+		"Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricName, Hour, MetricType, Resource, Point)`.",
+	],
 	aws_metrics_hourly: [
 		"One row per AWS series (`MetricType` 'sum' or 'gauge', `MetricName`, `ServiceName`, `Attributes`, `CloudRegion`, `CloudAccountId`) and `Hour` of the CloudWatch stream's `aws.*` metrics. ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for `aws.*` metrics over more than a few hours.",
 		"Sum `Total` and `Samples` (a gauge's mean is `sum(Total) / sum(Samples)`), `max(Peak)`, `max(LastSeen)`.",

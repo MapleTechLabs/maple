@@ -48,3 +48,4 @@ Checks cannot catch these; they guard production and credentials.
 ## Docs
 
 Area docs live in `docs/` (index: `docs/README.md`). UI work starts at `apps/web/CLAUDE.md`.
+Oracle tests (`@maple/oracle`, `*.oracle.test.ts`): read `packages/alerting-core/AGENTS.md` first.

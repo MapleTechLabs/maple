@@ -170,7 +170,7 @@ describe("planAlertLifecycle", () => {
 			planAlertLifecycle({
 				policy: tiered,
 				evaluation: critical,
-				state: { consecutiveBreaches: 1, consecutiveHealthy: 0 },
+				state: { consecutiveBreaches: 1, consecutiveHealthy: 0, history: [10] },
 				openIncident: null,
 				nowMs: 600_000,
 				previousNotificationAtMs: 300_000,

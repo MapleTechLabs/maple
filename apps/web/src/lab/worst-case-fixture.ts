@@ -33,6 +33,13 @@ const host = (hostName: string, cpuPct: number, memoryPct: number, diskPct: numb
 	memoryPct,
 	diskPct,
 	load15: cpuPct * 8,
+	// 8 cores, 16 GiB, a 2 TiB disk: the widest figures the lane has to hold ("11.36 / 8 cores",
+	// "15.8 GB / 16.0 GB", "2.0 TB / 2.0 TB").
+	cpuCores: 8,
+	memoryUsedBytes: Math.round(memoryPct * 16 * 1024 ** 3),
+	memoryTotalBytes: 16 * 1024 ** 3,
+	diskUsedBytes: Math.round(diskPct * 2 * 1024 ** 4),
+	diskTotalBytes: 2 * 1024 ** 4,
 })
 
 export function hosts(mode: WorstCaseMode): ReadonlyArray<HostRow> {
