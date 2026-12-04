@@ -43,16 +43,17 @@ const CELL_BOX = "flex h-7 min-w-11 items-center justify-center rounded-cell px-
 /** A period still running: the number can rise, so its edge is dashed. */
 const PARTIAL = "outline-dashed outline-1 -outline-offset-1 outline-foreground/40"
 
+/** What the percentage is of, and whether it can still rise: `45 of 109 users, period still running`. */
+const cellDetail = (row: RetentionRow, cell: RetentionCell, noun: string): string =>
+	`${formatNumber(cell.count)} of ${formatNumber(cell.of ?? row.size)} ${noun}${cell.isPartial === true ? ", period still running" : ""}`
+
 const cellTooltip = (
 	row: RetentionRow,
 	cell: RetentionCell,
 	heading: string,
 	noun: string,
 ): Readonly<Record<string, string | undefined>> =>
-	tooltipTrigger(
-		`${formatNumber(cell.count)} of ${formatNumber(cell.of ?? row.size)} ${noun}${cell.isPartial === true ? ", period still running" : ""}`,
-		{ title: `${row.label} · ${heading}`, isGrouped: true },
-	)
+	tooltipTrigger(cellDetail(row, cell, noun), { title: `${row.label} · ${heading}`, isGrouped: true })
 
 const Swatch = <M>(h: Html.H<M>, color: string, className?: string) =>
 	h.div.attrs({
@@ -89,13 +90,18 @@ export const RetentionGrid = <M>(h: Html.H<M>, options: RetentionGridOptions) =>
 				color: entry.count <= 0 ? "var(--muted-foreground)" : retentionInk(level),
 			}),
 		}
+		// The hover card's line as text too: the dashed edge and the card say nothing to a screen
+		// reader, which would otherwise hear a percentage that can still rise as a final one.
+		const spoken = h.span.class("sr-only").children(`, ${cellDetail(row, entry, noun)}`)
 		return h.td
 			.key(`${row.key}-${index}`)
 			.class("p-px")
 			.children(
 				entry.href === undefined
-					? h.div.attrs(attributes).children(retentionPercent(entry.rate))
-					: h.a.attrs({ ...attributes, href: entry.href }).children(retentionPercent(entry.rate)),
+					? h.div.attrs(attributes).children(retentionPercent(entry.rate), spoken)
+					: h.a
+							.attrs({ ...attributes, href: entry.href })
+							.children(retentionPercent(entry.rate), spoken),
 			)
 	}
 	return VStack(h, { gap: "3", className: cn("min-w-0", options.className) }).children(
