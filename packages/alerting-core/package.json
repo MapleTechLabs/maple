@@ -10,7 +10,8 @@
 		"./oncall": "./src/oncall.ts",
 		"./flows": "./src/flows.ts",
 		"./flow-backtest": "./src/flow-backtest.ts",
-		"./oncall-ics": "./src/oncall-ics.ts"
+		"./oncall-ics": "./src/oncall-ics.ts",
+		"./oncall-oracle-model": "./src/oncall.oracle-model.ts"
 	},
 	"scripts": {
 		"test": "vitest run",
@@ -23,6 +24,7 @@
 		"effect": "catalog:effect"
 	},
 	"devDependencies": {
+		"@maple/oracle": "workspace:*",
 		"@tanstack/oracles": "0.0.1",
 		"@types/node": "catalog:tooling",
 		"esbuild": "^0.28.0",

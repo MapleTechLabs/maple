@@ -163,6 +163,8 @@ truthiness.
   `.oxlintrc.json`, not tests.
 - **Oracle tests** (`@tanstack/oracles`, `*.oracle.test.ts`): on-call resolution in `packages/alerting-core`
   has one. Read `packages/alerting-core/AGENTS.md` before touching `oncall.ts` or an oracle file.
+  `@maple/oracle` (`lib/oracle`, `*.effect-oracle.test.ts`) is the Effect-first version, which also
+  covers services: see its README.
 
 ## MCP tools
 
