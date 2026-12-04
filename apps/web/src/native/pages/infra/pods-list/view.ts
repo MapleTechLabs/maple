@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The pods list's body (Effect UI), as `page/infra/kubernetes/pods/view`: band, toolbar, chips, table. */
-import type { View } from "@effect/ui"
-import { Mount } from "@effect/ui"
+import type { View } from "effect/ui"
+import { Mount } from "effect/ui"
 import { formatNumber } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_FILL } from "@maple/ui/lib/tone"

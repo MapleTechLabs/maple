@@ -4,8 +4,8 @@
  * AWS's Connect step (Effect UI), as `view-flow-aws`: the account form with what to collect, then the
  * role stack's script while Maple watches for the role, then the deployed role.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { V2AwsConnection, V2AwsIntegration, V2AwsSetup } from "@maple/domain/http/v2"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"

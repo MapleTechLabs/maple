@@ -3,7 +3,7 @@
 /** The Dependencies page's messages. */
 import { DependencyFindingId, DependencyFindingTriageStatus } from "@maple/domain/dependency-scan"
 import { DependencyFindingView, VcsRepositoryId } from "@maple/domain/http"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 

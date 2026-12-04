@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { indicatorPath } from "../ui/checkbox.helpers"
 import { checkboxIconStyles, checkboxIndicatorStyles, checkboxStyles } from "../ui/checkbox.styles"

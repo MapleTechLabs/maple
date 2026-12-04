@@ -18,7 +18,7 @@ import {
 	VcsPullRequestsResponse,
 } from "@maple/domain/http"
 import { V2AnomalyIncident, V2ErrorIssueDetail, V2Investigation } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Clock, Effect, Schema, Stream } from "effect"
 import { resolveWindow, TimeWindow } from "../../data/time-range"

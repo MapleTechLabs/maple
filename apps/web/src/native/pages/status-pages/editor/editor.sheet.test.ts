@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The side sheet, the previews and the reads they wait on, and an analyst's view of incidents, as
 // the Foldkit editor's scene tests (`editor.scene.test.ts`, `analyst.scene.test.ts`) drove them.
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { TrackColorPicker } from "@maple/views/kit/ColorPicker"
 import { Array as Arr, Effect } from "effect"

@@ -5,8 +5,8 @@
  * their email), picks its region, or joins an organization that already invited them. The root draws
  * it outside the shell.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon, type IconName } from "@maple/views/kit/Icon"

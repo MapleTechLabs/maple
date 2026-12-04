@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The AWS card's Story and HtmlScene on a case, shared by its behaviour and grants tests. */
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Record as Rec, type Scope } from "effect"
 import { awsProps, seededAwsCard } from "./aws-fixtures"
 import type { AwsIngestAnswer } from "./aws-model"

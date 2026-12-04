@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/cost/budgets`: the org's cost budgets and where each stands in its current period. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { ErrorState } from "@maple/views/kit/ErrorState"

@@ -5,8 +5,8 @@
  * interaction state and its table sort, so the editor holds neither.
  */
 import { DashboardWidgetSchema } from "@maple/domain/http"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import { ThemeColors } from "@maple/views/charts/theme-colors"

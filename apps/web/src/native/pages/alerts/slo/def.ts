@@ -3,7 +3,7 @@
 /** The SLO page's component: props, Model, reads, and what is derived from them. */
 import type { SloId } from "@maple/domain"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { AREA_CHART_TOKENS } from "@maple/views/kit/charts/AreaChart"
 import { Option, Schema } from "effect"

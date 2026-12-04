@@ -8,7 +8,7 @@ import { DashboardDocument, DashboardId, DashboardVersionId } from "@maple/domai
 import { DashboardVariableSchema } from "@maple/widgets/dashboard"
 import type { WarehouseServices } from "@maple/web-data/warehouse/warehouse-services"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Array as Arr, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { rowToDocument } from "../../data/collections/dashboards"
 import { liveQueryStream } from "../../data/live-query"

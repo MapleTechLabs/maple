@@ -3,8 +3,8 @@
 /** A threshold rule's configuration panel: its scope, tiers, cadence, query and destinations. */
 import type { AlertRuleDocument } from "@maple/domain/http"
 import { breachSideFor } from "@maple/alerting-core/tiers"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { comparatorLabels, formatSignalValue, signalLabels } from "@maple/web-data/alerts/form-utils"
 import { Badge } from "@maple/views/kit/Display"

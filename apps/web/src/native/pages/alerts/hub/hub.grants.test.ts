@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { populatedChains } from "../../../model/alerts/shared/escalation-test-fixtures"

@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount, type View } from "@effect/ui"
+import { Mount, type View } from "effect/ui"
 import { APP } from "@/app"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { MenuPopup } from "@maple/views/kit/DropdownMenu"
 import { PageLayoutRoot } from "@maple/views/kit/PageLayout"

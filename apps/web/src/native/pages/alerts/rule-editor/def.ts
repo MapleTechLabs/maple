@@ -3,7 +3,7 @@
 /** The rule editor's component: props, Model and reads, and what the steps read off them. */
 import type { AlertQueryTiming } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isEvaluationChanged } from "./state"

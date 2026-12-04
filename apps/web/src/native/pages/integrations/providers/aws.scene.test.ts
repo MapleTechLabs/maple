@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // The AWS card's Edit data and checks, as the Foldkit card's scene tests had them.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { V2AwsConnection } from "@maple/domain/http/v2"
 import { AWS_METRIC_NAMESPACES } from "@maple/primitives"
 import { AwsMetricStream } from "@maple/domain/aws"

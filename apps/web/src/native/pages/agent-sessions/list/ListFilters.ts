@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The sessions list's filter rail (Effect UI): the counted lists, the evaluation scores and the ranges. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { AiEvaluatorSummary, AiSessionDistribution } from "@maple/domain/http"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"

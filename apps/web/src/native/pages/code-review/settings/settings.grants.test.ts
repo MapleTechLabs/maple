@@ -5,7 +5,7 @@
 // only where a save could turn it on.
 import { GithubPrReviewSettingsResponse } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { denialReason } from "../../../model/kit/session-grants"

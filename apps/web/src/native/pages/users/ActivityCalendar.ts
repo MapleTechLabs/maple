@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { ContributionCalendar } from "@maple/views/kit/ContributionCalendar"
 import { ErrorState } from "@maple/views/kit/ErrorState"

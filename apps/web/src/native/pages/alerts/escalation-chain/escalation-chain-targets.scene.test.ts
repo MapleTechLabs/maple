@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import { Menu, MenuEvents } from "@maple/views/kit/Menu"
 import type { MenuEntry } from "@maple/views/kit/MenuView"
 import { effectUiHtml } from "@maple/views/parity/render"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/uptime/new`: creates an uptime monitor, or edits the one `?monitorId=` names. */
 import { cn } from "@maple/ui/lib/utils"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"

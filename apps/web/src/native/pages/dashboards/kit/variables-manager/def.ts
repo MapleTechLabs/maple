@@ -5,8 +5,8 @@
  * variables each time it mounts (the owner remounts it per opening), one draft's form open at a time.
  */
 import { DashboardVariableSchema } from "@maple/domain/http"
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import * as Field from "@maple/views/kit/Field"
 import { Schema } from "effect"
 

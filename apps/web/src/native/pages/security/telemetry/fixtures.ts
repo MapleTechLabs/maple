@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Exposure and Runtimes tabs on fixture data, for their tests and lab entries: no API. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import { emptyExposureOf, exposureOf, runtimesOf } from "../../../../lab/security-telemetry-fixture"

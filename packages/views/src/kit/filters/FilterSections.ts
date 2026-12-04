@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, UiSchema } from "effect/ui"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { Effect, Option, Record as Rec, Schema } from "effect"
 import { Model, type SectionState, sectionOf } from "../../ui/filters/filter-sections.helpers"

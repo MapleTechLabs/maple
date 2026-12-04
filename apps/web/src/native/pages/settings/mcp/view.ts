@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The MCP tab's markup: connect a client, the connected clients and the tool catalog. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { McpToolCatalogEntry } from "@maple/domain/http"
 import type { V2McpConnection } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"

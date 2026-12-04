@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Railway's card view, as `view-railway` and `view-railway-token`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { RailwayConnectRequest, type RailwayIntegrationStatus } from "@maple/domain/http"
 import { countLabel } from "@maple/ui/lib/format"
 import type { Keyed } from "@maple/views/data/keyed"

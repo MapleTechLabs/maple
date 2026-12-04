@@ -4,8 +4,8 @@
  * The Local query console's Model, messages and reads (`LocalQueryPage.ts` draws it): read-only
  * SQL over the local chDB tables, the SQL kept in the hash, a sidebar of tables and examples.
  */
-import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { executeLocalQuery } from "@maple/query-engine/local"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Duration, Effect, Schema } from "effect"

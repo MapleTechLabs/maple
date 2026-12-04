@@ -17,7 +17,7 @@ import { barCell, headLabel, rangeNote, sortColumnHead, tableSkeletonHead, table
 import { vstackClass } from "@maple/views/ui/stack.helpers"
 import { stripClass } from "@maple/views/ui/rule.helpers"
 import { Array as Arr } from "effect"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Panel } from "@maple/views/kit/Panel"

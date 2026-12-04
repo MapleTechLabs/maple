@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** An integration's detail header and its Connect button, as `page/integrations/view-header` and `view`. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type * as Policy from "@maple/domain/policy"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"

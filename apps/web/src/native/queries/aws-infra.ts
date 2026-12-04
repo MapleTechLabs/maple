@@ -5,7 +5,7 @@
  * traced services. The connections come from `AwsStatus` (`integrations.ts`). Reload invalidates
  * `AwsInfraTag` and the status tag; Try again invalidates only the read it retries.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	getAwsInfraFleet,

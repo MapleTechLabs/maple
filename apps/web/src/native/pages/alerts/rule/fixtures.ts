@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The rule page on fixture data, for its tests and lab entries: no API, no writes. */
 import { AlertRuleId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Schema, Stream } from "effect"

@@ -5,7 +5,7 @@
  * page's filters, the stored breakdown and the live long-tail lookup. Reload invalidates them all
  * (`CloudflareInfraTag`); a breakdown or live Try again retries its read alone.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	CLOUDFLARE_BREAKDOWN_DIMENSIONS,

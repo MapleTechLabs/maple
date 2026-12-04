@@ -3,8 +3,8 @@
 /** `/sources`: every source the org sends from, grouped by what needs doing. */
 import type { V2SourceUsageSummary } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

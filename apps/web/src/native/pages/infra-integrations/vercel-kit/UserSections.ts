@@ -4,8 +4,8 @@
  * The Vercel project page's dependencies, Speed Insights and Web Analytics sections (Effect UI), as
  * `page/infra-integrations/vercel/sections`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type {
 	VercelInfraDependency,
 	VercelSpeedInsightsResponse,

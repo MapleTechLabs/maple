@@ -5,8 +5,8 @@
  * shows what visitors read. Foldkit set the markup as `innerHTML`; Effect UI has no raw HTML, so the
  * renderer's small tag set (paragraphs, lists, bold, italic, code, links) is read back into nodes.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { renderUpdateBody } from "@maple/status-page"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Record as Rec, String as Str } from "effect"

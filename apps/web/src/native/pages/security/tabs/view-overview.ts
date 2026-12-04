@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Overview tab (Effect UI), as `page/security/tabs/view-overview`: totals, targets, open leads, recent runs. */
 import type { SecurityAuditFinding, SecurityAuditTarget } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { EmptyMessage } from "@maple/views/kit/Empty"

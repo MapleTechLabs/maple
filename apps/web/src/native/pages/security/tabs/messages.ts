@@ -4,7 +4,7 @@
 import type * as Policy from "@maple/domain/policy"
 import { SecurityAuditRun, SecurityAuditSettings, SecurityAuditTarget } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Clock, Effect, Schema } from "effect"
 import { SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"

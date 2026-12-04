@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The chat's reads and writes, each answering with a `ChatMessage`. */
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { ChatApplyRequest } from "@maple/domain/http"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { awaitHighlighter, isHighlighterReady } from "@maple/views/lib/highlight"

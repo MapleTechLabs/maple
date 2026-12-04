@@ -4,7 +4,7 @@
  * The Set up step as code, and what to delete by hand, as `view-gcp-configure-method`'s `codeBody`
  * and `removalSection`: a file removes only what it created.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { gcpSetupPlan } from "@maple/domain/gcp"
 import type { V2GcpConnector } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"

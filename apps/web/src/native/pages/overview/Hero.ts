@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The one-line alert strip above the health rail; nothing when all is clear. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { pluralize } from "@maple/ui/lib/format"
 import { Card, CardPanel } from "@maple/views/kit/Card"
 import { HStack } from "@maple/views/kit/Stack"

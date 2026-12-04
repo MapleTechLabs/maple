@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts/create`: a new rule, a template, a chart's prefill, or `?ruleId=` to edit one. */
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { appRequestsLayer } from "../../../app-requests"
 import { ListChatConnectors, RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { RulePreview } from "../../../queries/alerts-core"

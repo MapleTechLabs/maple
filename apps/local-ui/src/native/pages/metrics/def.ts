@@ -4,8 +4,8 @@
  * The Local metrics page's Model, messages and reads (`LocalMetricsPage.ts` draws it): the metric
  * catalog as a grid of sparkline cards, filtered by type and search (in SQL) and service (here).
  */
-import { Command, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LoadChartRuntime, ReadThemeColors } from "@maple/views/kit/charts/ChartQueries"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"

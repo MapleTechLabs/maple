@@ -9,9 +9,9 @@ import {
 	type CloudSecurityOverviewResponse,
 	CloudSecurityPersistenceError,
 } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { NetworkAutoRetry } from "@maple/views/kit/ErrorState"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"

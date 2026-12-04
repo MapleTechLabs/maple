@@ -4,7 +4,7 @@
  * A detail page's grid of bucketed metric charts (Effect UI), as
  * `page/infra-integrations/kit/metric-charts`: one card per chart, two columns from `lg`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { ChartLoading } from "@maple/views/kit/ChartState"

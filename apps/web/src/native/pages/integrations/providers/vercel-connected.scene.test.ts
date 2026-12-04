@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The connected Vercel card: what it shows, the issue fixes, disconnect, the settle re-reads, the
 // header's Sync now, and who may use any of it.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { VercelSettingsRequest } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, type Scope, String as Str } from "effect"

@@ -8,7 +8,7 @@ import {
 	type PrReviewFinding,
 	type PrReviewMergeStep,
 } from "@maple/domain/http"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"

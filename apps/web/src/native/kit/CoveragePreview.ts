@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component, Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component, Mount } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { Effect } from "effect"
 import { animate, TRACKS_ATTRIBUTE } from "../../service-map/map/particles"
 import { styleText } from "../style-text"

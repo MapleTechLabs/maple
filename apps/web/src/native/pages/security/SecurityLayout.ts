@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The frame of each Security source's page (Effect UI), as `page/security/kit/layout`. */
 import type { AiCardGate } from "@maple/domain/billing"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { VStack } from "@maple/views/kit/Stack"
 import { Array as Arr } from "effect"
 import { AiCardNotice } from "../../kit/AiCardGate"

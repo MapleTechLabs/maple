@@ -4,8 +4,8 @@
  * `/services/<name>` in Maple Local: one service's stats, golden signals, operations and profile.
  * Its Model, messages and reads are in `def.ts`; the sections in `Sections.ts` and `GoldenSignals.ts`.
  */
-import { Component } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { Button } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"

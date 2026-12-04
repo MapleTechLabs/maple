@@ -6,7 +6,7 @@
  * summary and branches, and the stored prefs. Reload invalidates `ServiceMapTag`, as the Foldkit page
  * refreshed those reads; the inventories are not page-refreshable.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { readStored, Stored, type StoredKeys } from "@maple/views/service-map/map/state"

@@ -4,7 +4,7 @@
  * The ingest rule editor's reads: the rule, attribute keys and services for its pickers, recent
  * logs or spans its preview runs the draft over, the saved rule's impact and the draft's 24 hour count.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { IngestRuleId } from "@maple/domain"
 import {
 	V2IngestRule,

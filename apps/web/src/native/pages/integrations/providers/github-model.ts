@@ -6,7 +6,7 @@
  * repositories' delete and the tracked branch picker with its confirmation.
  */
 import { FlowSpec } from "../../sources/connect/flow"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { GITHUB_AUDIT_CATEGORIES, GithubAuditCategoryId } from "@maple/domain/github-audit"
 import {
 	type GithubIntegrationStatus,

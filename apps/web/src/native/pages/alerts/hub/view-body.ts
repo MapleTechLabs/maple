@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The open section's body: the Inbox and Rules over the live overview, every other tab over its own read. */
 import type { AlertIncidentId } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { AlertsOverviewReady } from "@maple/web-data/alerts/overview"
 import { makeClientErrorBody } from "@maple/web-data/lib/error-messages"
 import { ErrorState } from "@maple/views/kit/ErrorState"

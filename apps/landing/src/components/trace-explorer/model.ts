@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import type { FlamegraphProps } from "@maple/views/kit/traces/Flamegraph"
 import type { TraceFlowProps } from "@maple/views/kit/flow/TraceFlow"
 import { Schema } from "effect"

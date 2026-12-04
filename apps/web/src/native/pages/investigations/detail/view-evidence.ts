@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Evidence tab, its trace chips, the audit trail under the finding and the follow-up button. */
 import type { V2Investigation } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatNumber } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { EmptyMessage } from "@maple/views/kit/Empty"

@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference } from "../parity/baseline"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { describe, expect, it } from "vitest"
 import * as DialogState from "../ui/dialog.helpers"
 import { Dialog, type DialogProps } from "./Dialog"

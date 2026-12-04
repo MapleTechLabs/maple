@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** One query's builder panel (Effect UI): its props, Model, messages and events. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { Operator } from "@maple/domain/where-clause"
 import { Predicate, Schema } from "effect"
 import { AddOnKey, QueryChange, QueryTextField } from "../../model/kit/query-builder/change"

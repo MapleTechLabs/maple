@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The workload detail's body (Effect UI), as `page/infra/kubernetes/workload/view`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"
 import type { LoadFailure } from "@maple/views/data/load-failure"

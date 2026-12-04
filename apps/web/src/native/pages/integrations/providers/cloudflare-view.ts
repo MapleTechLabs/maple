@@ -5,7 +5,7 @@
  * the way back for a removed grant, and the connected board (accounts, stats, zones, Workers,
  * feature switches, "Manage zones").
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { CloudflareIntegrationStatus, CloudflareUsageResponse } from "@maple/domain/http"
 import { INTEGRATION_FEATURES } from "@maple/domain/integration-features"
 import type { Keyed } from "@maple/views/data/keyed"

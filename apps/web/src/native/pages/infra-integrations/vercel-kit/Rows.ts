@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Vercel tables' rows (Effect UI), as `page/infra-integrations/vercel/view-parts`' `pickableRow`. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { ROW_CLASS } from "../../../model/infra-integrations/vercel/view-parts"

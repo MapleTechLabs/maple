@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Array as Arr, Option, Order } from "effect"
 import type { FindableSide, Found } from "../../lib/findable.helpers"
 import { styleText } from "../style-text"

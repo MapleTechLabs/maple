@@ -21,8 +21,8 @@ import {
 import { CloudMessage as Message } from "./messages"
 import { CloudSeverityBadge } from "./parts"
 import { EXTERNAL } from "./view-setup"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { DetailTitle } from "../../../kit/DetailHeader"
 import { LinkButton } from "@maple/views/kit/Button"
 import {

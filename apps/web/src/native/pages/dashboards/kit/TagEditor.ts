@@ -4,8 +4,8 @@
  * One dashboard's tags, added by typing or from the org's other tags, removed by chip; Save reports
  * them. The parent owns `open` and keys the editor by dashboard, so each opening starts on its tags.
  */
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import {

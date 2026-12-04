@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Locator } from "effect/ui/testing"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
 import { LIMIT_REACHED_CODE, monitorHref } from "../../../model/kit/uptime/commands"

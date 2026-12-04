@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Automation tab: severity escalation routing, its simulator, recent deliveries and grouping rules. */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import {
 	EscalationConfidence,
 	EscalationPolicyEvaluationDocument,

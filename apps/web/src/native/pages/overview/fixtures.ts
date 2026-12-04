@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The engineers' Overview on fixture data, for its tests and lab entry: no API, no writes. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { FixedMetricRow } from "@maple/views/charts/chart-spec"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"

@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Foldkit Team tab's scene and update tests, on the native page.
 import type { CodeReviewTeam, CodeReviewTeamQuery } from "@maple/domain/http"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { Effect, Layer, type Scope, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"

@@ -4,7 +4,7 @@
  * The golden signals: the four charts the dashboard's service page opens with (latency,
  * throughput, Apdex, error rate), from the service's entry spans.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
 import { LATENCY_SERIES } from "@maple/views/charts/fixed-metric-series"

@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The sidebar switcher's namespace submenu, ported from the Foldkit shell's clerk switcher handling: a pick
 // pins the namespace (or all of them), and each opening empties the search and asks for the namespaces.
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { OrgSwitcherLayout, OrgSwitcherNoDeps } from "./OrgSwitcher"

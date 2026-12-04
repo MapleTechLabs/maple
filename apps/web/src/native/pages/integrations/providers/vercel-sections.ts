@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The connected Vercel card's sections, as `view-vercel`: what Maple receives, the projects, the token. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus, VercelProjectStatus } from "@maple/domain/http"
 import { Button } from "@maple/views/kit/Button"
 import { choiceCheckClass } from "@maple/views/kit/ChoiceCard"

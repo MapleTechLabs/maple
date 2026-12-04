@@ -4,7 +4,7 @@
  * A repository's tracked branch picker (one popover open at a time) and the card's two
  * confirmations, as `page/integrations/view-github-repos`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { GithubIntegrationStatus, GithubRepoSummary } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { Button } from "@maple/views/kit/Button"

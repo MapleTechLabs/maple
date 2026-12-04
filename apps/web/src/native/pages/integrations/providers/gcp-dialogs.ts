@@ -6,7 +6,7 @@
  * connection's cleanup script.
  */
 import { FACTS } from "../../../model/infra-integrations/gcp/integration/gcp-classes"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { V2GcpConnector, V2GcpSetupScripts } from "@maple/domain/http/v2"
 import { cn } from "@maple/ui/lib/utils"
 import type { Keyed } from "@maple/views/data/keyed"

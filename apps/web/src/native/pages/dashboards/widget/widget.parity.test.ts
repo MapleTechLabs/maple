@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // Each state's HTML (its top bar actions, then the page) is held to the baseline the Foldkit widget
 // editor drew (`../__parity__/widget-<state>.html`).
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { componentHtml } from "@maple/views/parity/render"
 import { Schema, String as Str } from "effect"
 import { beforeEach, describe, expect, it, vi } from "vitest"

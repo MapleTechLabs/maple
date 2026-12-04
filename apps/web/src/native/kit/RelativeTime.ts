@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { TimeInput } from "@maple/ui/lib/time-format"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import type { TriggerAttributes } from "@maple/views/kit/TooltipTrigger"

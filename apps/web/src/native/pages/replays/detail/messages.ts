@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/replays/$sessionId`'s messages. */
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Schema } from "effect"
 import { ReplaySearch } from "../../../../route/search"

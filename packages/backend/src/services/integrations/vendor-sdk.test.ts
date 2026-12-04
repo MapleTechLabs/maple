@@ -1,4 +1,5 @@
 import * as Vercel from "@distilled.cloud/vercel"
+import * as VercelDrains from "@distilled.cloud/vercel/drains"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Layer, Redacted, Schema, Tracer, Array as Arr, Record as Rec, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -35,12 +36,12 @@ const make = (httpClient: HttpClient.HttpClient, rateLimitResetHeader?: string) 
 	})
 
 const listDrains = (client: ReturnType<typeof make>) =>
-	client.call(Drains, Vercel.drains.getDrains({ teamId: "team_1" }), { operation: "listing drains" })
+	client.call(Drains, VercelDrains.getDrains({ teamId: "team_1" }), { operation: "listing drains" })
 
 const createDrain = (client: ReturnType<typeof make>) =>
 	client.call(
 		Drain,
-		Vercel.drains.createDrain({
+		VercelDrains.createDrain({
 			teamId: "team_1",
 			name: "maple",
 			projects: "all",
@@ -205,7 +206,7 @@ describe("VendorSdk", () => {
 		})
 		return withClient(fake, (client) =>
 			Effect.gen(function* () {
-				const list = client.call(Listing, Vercel.drains.getDrains({ teamId: "team_1" }), {
+				const list = client.call(Listing, VercelDrains.getDrains({ teamId: "team_1" }), {
 					retry: false,
 				})
 				assert.strictEqual((yield* Effect.flip(list)).kind, "invalid_response")

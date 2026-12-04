@@ -3,7 +3,7 @@
 /** The role editor on fixture data, for its tests and lab entries: no API, no writes. */
 import type { RoleListResponse, RoleMembersResponse } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option } from "effect"
 import { appRequestsLayer, ShowToast } from "../../../app-requests"

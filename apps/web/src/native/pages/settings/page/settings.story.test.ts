@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Scene, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Scene, Story } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
@@ -38,6 +38,22 @@ describe("/settings page", () => {
 				expect(s.model.nowMs).toBe(42)
 				s.loaded("session", sessionOf(ADMIN))
 				s.loaded("customer", PLAIN)
+			}),
+		))
+
+	it("a tab stays bound once opened, so coming back finds it as it was left", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(seededSettingsPage(), settingsFixtureProps({ tab: "members" }))
+				s.expectExact(ReadSettingsClock)
+				s.resolve(ReadSettingsClock, SettingsPageMessage.ReadClock({ nowMs: 0 }))
+				s.loaded("session", sessionOf(ADMIN))
+				s.loaded("customer", PLAIN)
+				s.expectBound({ members: { key: "members" } })
+				s.subscription('opened-tab:"members"', SettingsPageMessage.OpenedTab({ tab: "members" }))
+				s.props(settingsFixtureProps({ tab: "roles" }))
+				s.expectBound({ members: { key: "members" }, roles: { key: "roles" } })
+				expect(s.subscriptions).toContain('opened-tab:"roles"')
 			}),
 		))
 

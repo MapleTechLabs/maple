@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Code Review's small shared parts (Effect UI). */
 import type { CodeReviewCiRun } from "@maple/domain/http"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { SearchInput } from "@maple/views/kit/SearchInput"

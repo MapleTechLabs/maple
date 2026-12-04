@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Query, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { shortId } from "@maple/ui/lib/ids"
 import { cn } from "@maple/ui/lib/utils"
 import { Skeleton } from "@maple/views/kit/Skeleton"

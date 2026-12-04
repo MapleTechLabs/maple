@@ -3,7 +3,7 @@
 /** The side sheet: one incident or maintenance with its actions and updates, or Add monitors. */
 import type { StatusPageIncidentImpact } from "@maple/domain"
 import type { V2StatusPageIncident } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { INCIDENT_STATUS_LABEL } from "@maple/status-page"
 import { failureMessage, type LoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference, baselineHtml } from "@maple/views/parity/baseline"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { componentHtml, firstDifference } from "@maple/views/parity/render"
 import { Effect, type Scope } from "effect"
 import { AsyncResult } from "effect/reactivity"

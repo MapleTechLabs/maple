@@ -4,7 +4,7 @@
  * The last screen before team, "You're live": what arrived, where to look first in the org's own data,
  * and what is still being waited on. As `page/onboarding/quick-start-view`'s `liveStep`.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Crossfade } from "@maple/views/kit/Crossfade"

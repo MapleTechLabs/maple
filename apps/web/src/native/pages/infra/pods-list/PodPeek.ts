@@ -4,8 +4,8 @@
  * A pod's page in a sheet over the pods list (Effect UI), as `page/infra/kubernetes/peek/view`:
  * the four limit ratios, five charts, and steps through the page on screen.
  */
-import { Mount, View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import type { ChartRuntime } from "@maple/views/charts/chart-runtime"

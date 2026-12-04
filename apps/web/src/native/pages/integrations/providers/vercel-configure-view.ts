@@ -5,8 +5,8 @@
  * (connect, its settings, a new token), as steps in one dialog, and "Forward less from Vercel?"
  * beside it. Every primary button says what it does on Vercel, and when.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus, VercelTeam } from "@maple/domain/http"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"

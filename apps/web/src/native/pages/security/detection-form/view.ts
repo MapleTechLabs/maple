@@ -3,7 +3,7 @@
 /** The detection editor's sections (Effect UI): start from, name, matches, fires on, severity, notify, enabled. */
 import { AuditTrailCategory, AuditTrailProvider } from "@maple/domain/audit-trail"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Input } from "@maple/views/kit/Input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@maple/views/kit/InputGroup"

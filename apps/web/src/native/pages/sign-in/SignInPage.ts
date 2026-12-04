@@ -4,8 +4,8 @@
  * `/sign-in` in self-hosted mode: the root password form. The root owns the session and handles
  * `SignedIn`.
  */
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Redacted, Schema } from "effect"
 import { SignInEvents, SignInMessage, SignInWithRootPassword, Submission } from "./messages"
 import { SignInForm } from "./view"

@@ -4,9 +4,9 @@
 // rail, the empty and loading states, the exposure panels and their floors, the runtimes table and
 // its advisories, and Try again.
 import type { AttackStage } from "@maple/domain/security-telemetry"
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Story } from "effect/ui/testing"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"

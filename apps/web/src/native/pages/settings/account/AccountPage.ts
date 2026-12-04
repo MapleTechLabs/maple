@@ -4,8 +4,8 @@
  * `/account`: the account nav rail and the active tab. Clerk only; self-hosted has a single root
  * pseudo-user and is sent on to `/settings`. A tab switch drops the old tab's state.
  */
-import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Component, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Clock, Effect, Schema } from "effect"
 import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
 import { AccountSearch } from "../../../../route/search"

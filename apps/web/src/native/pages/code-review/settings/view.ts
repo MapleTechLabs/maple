@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Settings tab's view (Effect UI): reviewer, default rules, repositories and the repository dialog. */
 import type { AiCardGate } from "@maple/domain/billing"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Dialog } from "@maple/views/kit/Dialog"
 import {

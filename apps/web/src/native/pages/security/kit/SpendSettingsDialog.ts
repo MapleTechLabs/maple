@@ -10,8 +10,8 @@ import {
 	SecurityAuditUpdateSettingsRequest,
 } from "@maple/domain/http"
 import { SecurityAuditDiscoveryModel, SecurityAuditValidationModel } from "@maple/domain/security-audit"
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import * as Field from "@maple/views/kit/Field"

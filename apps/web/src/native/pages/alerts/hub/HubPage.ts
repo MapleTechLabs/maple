@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/alerts` (the Inbox) and `/alerts/<section>`: the incident-first alerts hub. */
-import { Component, Subscription } from "@effect/ui"
+import { Component, Subscription } from "effect/ui"
 import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { popupId } from "@maple/views/ui/overlay/popup-state.helpers"
 import { Array as Arr, Clock, Duration, Effect, Stream } from "effect"

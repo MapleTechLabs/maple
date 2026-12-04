@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { McpClientKind } from "@maple/domain/mcp-clients"
 import { cn } from "@maple/ui/lib/utils"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"

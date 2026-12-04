@@ -4,8 +4,8 @@
  * Fleet's card on `/integrations?integration=fleet`, as `page/integrations/fleet`: a URL and token
  * form, then the server's identity and sync state, with Update token and Disconnect.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { FleetConnectRequest, type FleetIntegrationStatus } from "@maple/domain/http"
 import { displayError, isUnexpectedError } from "@maple/web-data/lib/error-messages"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"

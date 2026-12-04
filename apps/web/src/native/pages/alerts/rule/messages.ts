@@ -3,7 +3,7 @@
 /** The rule page's messages, and the writes and one-off reads that answer with them. */
 import { AlertCheckDocument, AlertRuleId, IsoDateTimeString } from "@maple/domain/http"
 import { V2AlertSilence, V2InvestigationCreateParams } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"

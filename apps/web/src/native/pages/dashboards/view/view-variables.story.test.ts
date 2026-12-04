@@ -3,7 +3,7 @@
 // Variables, ported from the Foldkit variables scene test: tiles waiting on or failing with a
 // variable's options, and the variables manager from opening to its one write.
 import { DashboardDocument } from "@maple/domain/http"
-import { Story } from "@effect/ui/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { dataStateOf } from "../../../model/dashboards/kit/data-state"

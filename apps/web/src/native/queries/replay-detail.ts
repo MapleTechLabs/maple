@@ -5,7 +5,7 @@
  * reads them by its request key (which names the org), so a hovered link's preload and the page
  * share one entry each.
  */
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { getReplay, getReplayManifest, getSessionTranscript } from "@maple/web-data/warehouse/replays"
 import { Effect, Schema } from "effect"

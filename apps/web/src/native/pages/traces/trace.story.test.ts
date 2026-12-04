@@ -3,8 +3,8 @@
 // The trace page's behaviour, ported from the Foldkit page's scene tests: the reads a trace asks
 // for, the selection and the view written to the URL, Escape and the mobile span sheet. What
 // Foldkit tested of its own request bookkeeping (superseded keys) is the query cache's now.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { shortId } from "@maple/ui/lib/ids"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"

@@ -3,9 +3,9 @@
 // The Foldkit Dependencies scene tests, on the Effect UI page (part 1): reads, the whole-tab
 // states, production coverage and what counts as clean.
 import type { DependencyScanRepository } from "@maple/domain/http"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Story } from "@effect/ui/testing"
-import { Component } from "@effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Story } from "effect/ui/testing"
+import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { describe, expect, it } from "vitest"

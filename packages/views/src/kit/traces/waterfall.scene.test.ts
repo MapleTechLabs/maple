@@ -1,6 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, it } from "vitest"
 import { SMALL_TRACE, spanIdOf, spanNode, traceOf } from "../../fixtures/trace-fixture"

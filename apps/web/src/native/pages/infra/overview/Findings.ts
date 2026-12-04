@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** "Needs attention" (Effect UI), as `page/infra/overview/view-findings`: every source's findings, worst first. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { isSameFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { EmptyMessage } from "@maple/views/kit/Empty"

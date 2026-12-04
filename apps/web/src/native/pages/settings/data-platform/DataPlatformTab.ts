@@ -4,8 +4,8 @@
  * The Data platform tab: the org's own ClickHouse connection, its schema against the one Maple
  * expects (with a background apply run), and the totals stored there.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { OrgClickHouseSettingsUpsertRequest } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Duration, Effect, Schema, Stream } from "effect"

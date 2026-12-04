@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, Component, Mount } from "@effect/ui"
+import { Command, Component, Mount } from "effect/ui"
 import { readLocalStorage } from "@maple/ui/lib/local-storage"
 import { Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
 import { TIMELINE_KEYS } from "../../traces/timeline/derive"

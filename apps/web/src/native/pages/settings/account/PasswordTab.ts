@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Password tab: change (or first set) the password, optionally signing other devices out. */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { FieldError } from "@maple/views/kit/Field"
 import { HStack } from "@maple/views/kit/Stack"

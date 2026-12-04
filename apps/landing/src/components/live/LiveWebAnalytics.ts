@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Mount, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ChartSpec } from "@maple/views/charts/chart-spec"
 import { BucketTooltipOf } from "@maple/views/kit/charts/BucketTooltip"
 import * as Chart from "@maple/views/kit/charts/Chart"

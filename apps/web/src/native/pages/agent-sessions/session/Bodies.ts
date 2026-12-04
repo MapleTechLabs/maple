@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** Captured bodies (messages, payloads): clamped, rendered or raw, with their copy; shared by the popover and transcript. */
 import type * as Markdown from "@/native/model/kit/markdown-document"
-import { Mount } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { prettyJson } from "@maple/views/lib/display-text"
 import { CopyButtonView } from "@maple/views/kit/CopyButton"

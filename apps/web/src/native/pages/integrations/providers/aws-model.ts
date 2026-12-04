@@ -5,7 +5,7 @@
  * connection's setup (one open at a time) and its checks, Edit data, modules, its own disconnect
  * dialog and the stacks a disconnect left behind. The setup and each stream's ingest are queries.
  */
-import { Command, Query, UiSchema } from "@effect/ui"
+import { Command, Query, UiSchema } from "effect/ui"
 import { AwsMetricStream } from "@maple/domain/aws"
 import { V2AwsConnection, V2AwsCreateConnectionRequest, V2AwsIngest, V2AwsSetup } from "@maple/domain/http/v2"
 import * as Field from "@maple/views/kit/Field"

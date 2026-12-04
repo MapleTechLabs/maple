@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `/sources/new` (Effect UI): the picker, a push source's form, create and first-data poll, and an
 // integration's steps around the flow host's reports. Ported from `page/sources/new/new.scene.test.ts`.
-import { Component } from "@effect/ui"
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator } from "effect/ui/html/testing"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect } from "effect"

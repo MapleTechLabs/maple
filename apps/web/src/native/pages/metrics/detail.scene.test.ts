@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // What a metric's page draws for its reads, as the Foldkit `detail.scene`, `exemplars.scene` and
 // `add-to-dashboard.scene` tests checked it.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Scene } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Scene } from "effect/ui/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
 import { describe, expect, it } from "vitest"

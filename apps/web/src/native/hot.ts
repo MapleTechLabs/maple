@@ -9,7 +9,7 @@
 const isSaveHook = (value: unknown): value is () => void => typeof value === "function"
 
 if (import.meta.hot) {
-	const hotKey = Symbol.for("@effect/ui/hot")
+	const hotKey = Symbol.for("effect/ui/hot")
 	import.meta.hot.on("vite:beforeFullReload", () => {
 		const hooks: { readonly [key: symbol]: unknown } = globalThis
 		const save = hooks[hotKey]

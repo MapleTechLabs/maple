@@ -5,8 +5,8 @@
  * where clause (condition rows or text), aggregation and add-ons. The host keys it by query id,
  * keeps the draft, and applies each `ChangedQuery`.
  */
-import { Component, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import {
 	AGGREGATIONS_BY_SOURCE,
 	buildTimeseriesQuerySpec,

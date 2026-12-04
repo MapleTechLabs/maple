@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The chat card's view, as `page/integrations/view-chat-card`, `view-chat` and `view-chat-features`. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { ChatConnectorManifest } from "@maple/chat-platform/manifests"
 import type { V2ChatConnector, V2ChatConnectorList, V2ChatWorkspace } from "@maple/domain/http/v2"
 import { INTEGRATION_FEATURES } from "@maple/domain/integration-features"

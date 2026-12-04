@@ -3,7 +3,7 @@
 // The Foldkit editor's scene tests on the native page: a saved rule's impact, the 24 hour count
 // and a draft opened from a suggestion. The Foldkit page matched late answers by sequence numbers;
 // here each window and draft is its own read, so a late answer for another one cannot land.
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { IngestRuleValidationError } from "@maple/domain/http"
 import { V2IngestRule, V2IngestRulePreview, V2IngestRuleStats } from "@maple/domain/http/v2"
 import { toLoadFailure } from "@maple/views/data/load-failure"

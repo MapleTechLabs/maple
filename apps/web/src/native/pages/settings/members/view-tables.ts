@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Members tab's two tables: members with their role pickers and confirm strips, and pending invitations. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"

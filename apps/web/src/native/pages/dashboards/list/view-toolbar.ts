@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's toolbar: scope, search, the Tags filter, the sort menu and the count. */
 import type * as Policy from "@maple/domain/policy"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Button } from "@maple/views/kit/Button"
 import { Combobox, type ComboboxViewParts } from "@maple/views/kit/Combobox"
 import { ComboboxHiddenInput, ComboboxInputField, ComboboxListPopup } from "@maple/views/kit/ComboboxView"

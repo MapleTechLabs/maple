@@ -3,8 +3,8 @@
 // The sidebar's nav groups, ported from `shell/nav-groups.scene.test.ts`: a group label folds its rows,
 // a folded group keeps the current page's row, one link is the current page, and the collapsed rail
 // shows every row. Saving the folded set is the root's (`SaveCollapsedNavGroups`), tested with it.
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Array as Arr, Effect, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { shellNavGroups } from "../root/shell/state"

@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The Local query console, as the Foldkit `page/query/query.scene.test.ts` drove it: the reads on
 // entry, Run and its answer, a refused run, Cancel, and the SQL written into the hash.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import { Navigate } from "../../requests"

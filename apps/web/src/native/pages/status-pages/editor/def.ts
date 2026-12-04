@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The status page editor's component: props, Model, messages and the page's reads. */
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { Option, Schema } from "effect"
 import { StatusPageSearch } from "../../../../route/search"
 import { nativePageProps } from "../../../context"

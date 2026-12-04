@@ -4,7 +4,7 @@
 import { OnCallOverrideId, type OnCallScheduleId } from "@maple/domain/http"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { zonedDayStart } from "@maple/views/kit/ShiftTimeline"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

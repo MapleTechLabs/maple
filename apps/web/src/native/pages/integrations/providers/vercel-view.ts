@@ -5,8 +5,8 @@
  * receives, from which projects, with which token), and the disconnect confirmation. Traffic numbers
  * live on `/infra/vercel`; the configure dialog is `vercel-configure-view`.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus } from "@maple/domain/http"
 import type { Keyed } from "@maple/views/data/keyed"
 import type { LoadFailure } from "@maple/views/data/load-failure"

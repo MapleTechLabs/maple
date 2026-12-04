@@ -3,8 +3,8 @@
 /** The incident's right column: its escalation, its rule's groups, where to look next and the rule. */
 import { type AlertIncidentDocument, type AlertRuleDocument, isManagedSignalType } from "@maple/domain/http"
 import type { V2AlertIncidentEscalation } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { pluralize } from "@maple/ui/lib/format"
 import { toEpochMs } from "@maple/ui/lib/time-format"

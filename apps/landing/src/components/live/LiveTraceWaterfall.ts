@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
 import type { TraceData } from "@maple/views/traces/trace-data"
 import { ROW_HEIGHT } from "@maple/views/traces/waterfall/virtualize"

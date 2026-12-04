@@ -4,7 +4,7 @@
 import { organizationFlagsOf } from "@/platform/clerk"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { NetworkErrorBody } from "@maple/web-data/lib/error-messages"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Duration, Effect, Schema } from "effect"

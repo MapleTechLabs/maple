@@ -3,7 +3,7 @@
 /** The Roles tab's writes, through the internal API; each change reads the role list again. */
 import { RoleRef } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { failureMessage, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"

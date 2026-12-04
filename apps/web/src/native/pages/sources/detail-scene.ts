@@ -3,8 +3,8 @@
 /** `/sources/$sourceId` in an HtmlScene on fixture reads, for its scene and grants tests. */
 import type { V2Source } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Story } from "@effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
 import { Array as Arr, Effect } from "effect"
 import type { SourceTab } from "../../../route/search"

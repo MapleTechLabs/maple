@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 // GitHub's card for a member without `integrations:manage`: every switch is locked and says why, and
 // a toggle sent anyway writes nothing.
-import { HtmlLocator } from "@effect/ui/html/testing"
+import { HtmlLocator } from "effect/ui/html/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"

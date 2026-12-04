@@ -3,7 +3,7 @@
 /** The budget editor's component: props, Model, reads, and the form as they make it. */
 import { AlertRuleId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"

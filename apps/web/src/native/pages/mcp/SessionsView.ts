@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { McpSessionItem, McpSessionRequestItem } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { formatLatency, formatNumber, pluralize } from "@maple/ui/lib/format"

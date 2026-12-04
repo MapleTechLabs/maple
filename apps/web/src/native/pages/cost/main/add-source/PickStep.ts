@@ -4,7 +4,7 @@
  * The add-source dialog's first step: the providers to add, searchable and grouped by what they
  * are, two cards a row. The page keeps the search, so Back from a step finds it as it was left.
  */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { CostProvider } from "@maple/domain/cost"
 import type { CostSourceSummary } from "@maple/domain/http"
 import { Button } from "@maple/views/kit/Button"

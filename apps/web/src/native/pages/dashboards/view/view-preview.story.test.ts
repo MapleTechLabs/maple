@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // Previewing a version, ported from the Foldkit history-preview scene test.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { DashboardDocument } from "@maple/domain/http"
 import { Array as Arr, Effect, Result, Schema, type Scope } from "effect"
 import { assert, describe, it } from "vitest"

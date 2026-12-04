@@ -3,7 +3,7 @@
 /** The widget editor on fixture data, for its tests and lab entries: no API, no warehouse, no writes. */
 import type * as Policy from "@maple/domain/policy"
 import { DashboardId } from "@maple/domain/http"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"

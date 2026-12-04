@@ -5,7 +5,7 @@
  * form with one save bar; each setting shows how it reads on the page.
  */
 import type { V2StatusPage } from "@maple/domain/http/v2"
-import type { View } from "@effect/ui"
+import type { View } from "effect/ui"
 import { cn } from "@maple/ui/lib/utils"
 import { failureMessage } from "@maple/views/data/load-failure"
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"

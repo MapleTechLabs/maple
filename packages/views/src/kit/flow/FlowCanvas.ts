@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import "../../service-map/xyflow/react-flow.css"
-import { Mount, type View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Mount, type View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { getBezierPath, Position } from "@xyflow/system"
 import { Array as Arr, Effect, Option, Queue, Stream } from "effect"

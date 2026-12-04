@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The engineers' Overview messages, and the Commands that answer with them. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { LoadChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"

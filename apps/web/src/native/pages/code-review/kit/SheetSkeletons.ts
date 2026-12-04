@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The review sheet's loading states (Effect UI), drawn in the sheet's real sections. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { DialogHeader, DialogPanel, DialogTitle } from "@maple/views/kit/DialogView"
 import { Panel } from "@maple/views/kit/Panel"

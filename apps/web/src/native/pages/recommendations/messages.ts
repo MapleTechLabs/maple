@@ -3,7 +3,7 @@
 /** The recommendation page's messages, and the writes that answer with them. */
 import { RecommendationIssueId } from "@maple/domain/http"
 import { V2AttributeMapping, V2AttributeMappingCreateParams } from "@maple/domain/http/v2"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../../platform/api-clients"

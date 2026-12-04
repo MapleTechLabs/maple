@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The org's sources, their volumes and the clock the list reads at, as queries keyed by org. */
 import { V2SourceUsageSummary } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Clock, Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { listSourcePages, readSourcesUsage, SourceList } from "../model/sources/kit/data"

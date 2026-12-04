@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
 
 /** A formula's name chip (F1, F2...): an outline badge tinted in the formula series' colour. */

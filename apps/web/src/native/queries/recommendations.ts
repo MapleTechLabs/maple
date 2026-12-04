@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The org's instrumentation recommendations and attribute mappings, as queries keyed by org. */
 import { V2AttributeMapping, V2Recommendation } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { listAttributeMappings, listRecommendations } from "../model/kit/recommendations"

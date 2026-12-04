@@ -6,8 +6,8 @@
  * 10 s), probes, the enable switch, the edit dialog and the delete confirmation. `focusId` shows one
  * source's own target alone, as `/sources/$id` does.
  */
-import { Command, Subscription } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, Subscription } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { ScrapeTargetId } from "@maple/domain/http"
 import type { V2ScrapeTarget } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"

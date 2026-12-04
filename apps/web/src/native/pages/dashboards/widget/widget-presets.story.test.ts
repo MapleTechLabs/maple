@@ -10,7 +10,7 @@ import {
 	makeRawSqlDataSource,
 	makeRouteDataSource,
 } from "@maple/widgets/dashboard"
-import { Locator } from "@effect/ui/testing"
+import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { listDataSourceOf } from "./lowering-list"

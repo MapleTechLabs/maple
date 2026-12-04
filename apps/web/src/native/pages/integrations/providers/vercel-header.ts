@@ -5,8 +5,8 @@
  * and `vercelHeaderActions`: the health chip with the team and sync times, then Sync now (its own
  * small component, since it writes) and the way to `/infra/vercel`.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import type { VercelIntegrationStatus } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

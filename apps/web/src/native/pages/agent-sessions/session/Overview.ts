@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Overview view: the checks, the tool ledger and the rail, once the agent's spans are all in. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { buildSessionChecks } from "@maple/agent-sessions"
 import type { AiEvaluationScore } from "@maple/domain/http"
 import type { LoadFailure } from "@maple/views/data/load-failure"

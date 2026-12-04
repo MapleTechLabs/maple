@@ -3,7 +3,7 @@
 import { formatDuration } from "@maple/ui/lib/format"
 import { getBrowserTimeZone, isValidIanaTimeZone } from "@maple/ui/lib/timezone"
 import { Effect, Option, Queue, Schema, Stream, Array as Arr } from "effect"
-import { UiSchema } from "@effect/ui"
+import { UiSchema } from "effect/ui"
 import {
 	decodePlotTimeAxis,
 	PLOT_TIME_AXIS_ATTRIBUTE,

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Exposure and Runtimes tabs' messages, and Try again. */
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { Effect } from "effect"
 import { SecurityTelemetryTag } from "../../../queries/security-telemetry"
 

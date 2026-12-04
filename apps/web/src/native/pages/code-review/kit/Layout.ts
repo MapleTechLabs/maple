@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The frame every Code Review tab renders in (Effect UI): the title, the tab links and the filter row. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { IconName } from "@maple/views/kit/Icon"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import type { BreadcrumbEntry } from "../../../breadcrumb"

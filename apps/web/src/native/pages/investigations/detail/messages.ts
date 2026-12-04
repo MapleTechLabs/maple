@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The investigation page's messages, and the writes and browser effects that answer with them. */
 import { InvestigationId } from "@maple/domain/http"
-import { Command, UiSchema } from "@effect/ui"
+import { Command, UiSchema } from "effect/ui"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"

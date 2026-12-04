@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The hosts table (Effect UI), as `page/infra/hosts/list/view-table`: name, usage, load and last seen. */
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { formatLoad } from "@maple/ui/lib/format"
 import { Column, columnClass } from "@maple/views/kit/Column"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"

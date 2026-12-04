@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { Array as Arr } from "effect"
 import { LEGEND_BLOCK_H } from "../../charts/heatmap-layout"
 import type { HeatmapLegendInputs } from "../../charts/heatmap-legend"

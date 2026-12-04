@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Mount, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Mount, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Kind, nestedPopups, popupId, triggerId } from "../ui/dialog.helpers"
 import { outsidePresses, unclaimedEscapes } from "../ui/overlay/anchored"

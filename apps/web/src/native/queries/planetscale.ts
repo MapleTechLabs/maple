@@ -4,7 +4,7 @@
  * The PlanetScale pages' warehouse reads: each database's stats in a window. The status and the
  * inventory are `PlanetscaleStatus` and `PlanetscaleDatabases` (`./integrations`), shared with the hub.
  */
-import { Command, Query } from "@effect/ui"
+import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import {
 	getPlanetScaleEvents,

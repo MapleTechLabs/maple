@@ -7,7 +7,7 @@ import {
 	type DependencyScanRepositoriesResponse,
 } from "@maple/domain/http"
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import {

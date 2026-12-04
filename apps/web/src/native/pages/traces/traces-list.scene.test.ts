@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `/traces` drawn: Reload keeps the shown rows on screen, busy and as they were, until the new
 // answer lands. The page hands the rows to its table; the table draws them.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator, Scene } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator, Scene } from "effect/ui/testing"
 import { Array as Arr, Effect, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { RefreshTraces } from "../../queries/traces"

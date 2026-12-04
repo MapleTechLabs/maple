@@ -3,8 +3,8 @@
 /** The uptime form's fields: text and select rows, the request, its checks and its cadence. */
 import type { UptimeMonitorId } from "@maple/domain"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"

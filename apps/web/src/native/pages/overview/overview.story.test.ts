@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 // The engineers' Overview's logic, as the Foldkit page's scene tests drove it: which reads start
 // and with what, what Try again and Reload ask again, the URL it writes, and the setup card.
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
 import { ChartRuntimeMessage, LoadChartRuntime } from "@maple/views/kit/charts/ChartEnv"
 import { toLoadFailure } from "@maple/views/data/load-failure"

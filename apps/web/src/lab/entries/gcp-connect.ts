@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Component } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Component } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { gcpLayer, gcpProps, seededGcpCard } from "../../native/pages/integrations/providers/gcp-fixtures"
 import { GCP_STATES } from "../../native/pages/integrations/providers/gcp-states"

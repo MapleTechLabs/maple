@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { validateUrlScheme } from "@maple/ui/lib/sanitizers"
 import { Array as Arr, String as Str } from "effect"
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"

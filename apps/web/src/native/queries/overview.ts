@@ -6,7 +6,7 @@
  * usage, the chart series and the live alert rows. Reload invalidates `OverviewTag`.
  */
 import { V2AnomalyServiceCount } from "@maple/domain/http/v2"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { readQuery } from "./define"
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
 import { FixedMetricRow } from "@maple/views/charts/chart-spec"

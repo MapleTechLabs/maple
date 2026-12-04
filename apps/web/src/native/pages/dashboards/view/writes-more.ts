@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The view's group edits, layout commits and JSON export. */
 import { DashboardDocument } from "@maple/domain/http"
-import { Command } from "@effect/ui"
+import { Command } from "effect/ui"
 import { Clock, Effect, Random, Schema } from "effect"
 import type { OrgCollections } from "../../../../data/collections/org-collections"
 import { generateWidgetId, withLayouts } from "../../../model/dashboards/kit/layout"

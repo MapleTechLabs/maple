@@ -18,7 +18,6 @@ export default defineConfig({
 	dts: { tsconfig: "../tsconfig.effect-sdk.dts.json" },
 	outDir: "dist",
 	deps: {
-		// `@effect/ui` is an optional peer: only the `./effect-ui` entry imports it.
-		neverBundle: ["effect", /^@effect\/ui(\/|$)/],
+		neverBundle: ["effect"],
 	},
 })

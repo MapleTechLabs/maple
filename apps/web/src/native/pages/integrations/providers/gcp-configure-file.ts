@@ -4,8 +4,8 @@
  * The setup file on the Set up step, as `view-gcp-configure-script`: the script or the Terraform or
  * Alchemy file with Copy, the coding-agent prompt in its place on request, folded until "Show all".
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"

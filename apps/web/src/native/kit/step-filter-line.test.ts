@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // A completing step filter: the field completes the customer's own keys with `=` only, and what it
 // asks for (a new clause, Enter with no list open) reaches the owner.
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
+import { UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { componentHtml } from "@maple/views/parity/render"
 import { Array as Arr, Effect, Layer, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"

@@ -2,8 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The dashboards list's Story harness: entered with a clock and preferences, its reads answered by the test. */
 import type * as Policy from "@maple/domain/policy"
-import { Component } from "@effect/ui"
-import { Story } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { Story } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { Navigate, ShowToast } from "../../../app-requests"
 import { ENGINEER, LIST_NOW } from "../list-states"

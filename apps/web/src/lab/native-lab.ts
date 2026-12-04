@@ -5,8 +5,8 @@
  * provided) on the lab's page, and `labShellPage` turns a component into a page `nativeShellLab` draws
  * inside the real native shell.
  */
-import type { Component } from "@effect/ui"
-import { BrowserHost, type Html } from "@effect/ui/html"
+import type { Component } from "effect/ui"
+import { BrowserHost, type Html } from "effect/ui/html"
 import { Array as Arr, Effect, Schema } from "effect"
 import type { BreadcrumbEntry } from "../native/breadcrumb"
 import { defineNativePage, type IslandServices } from "../native/island"

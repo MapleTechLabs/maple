@@ -4,8 +4,8 @@
  * `/services` in Maple Local: the service catalog as a table over an environment and namespace
  * rail. Its Model, messages and reads are in `def.ts`; the table in `ServicesTable.ts`.
  */
-import { Command, Component, Subscription } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Command, Component, Subscription } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { FilterSection } from "@maple/views/kit/filters/FilterSection"

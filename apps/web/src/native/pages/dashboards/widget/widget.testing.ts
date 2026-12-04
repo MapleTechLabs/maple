@@ -3,8 +3,8 @@
 /** The editor opened in a test: a Story or an HtmlScene on a board, with the clock and grants answered. */
 import type * as Policy from "@maple/domain/policy"
 import { DashboardDocument } from "@maple/domain/http"
-import { HtmlScene } from "@effect/ui/html/testing"
-import { Story } from "@effect/ui/testing"
+import { HtmlScene } from "effect/ui/html/testing"
+import { Story } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, Schema } from "effect"
 import type { Suggestion } from "./suggestions"
 import type { AutocompleteSlots } from "../../../queries/rule-editor"

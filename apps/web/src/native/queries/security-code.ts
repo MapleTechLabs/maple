@@ -12,7 +12,7 @@ import {
 	SecurityAuditTargetsResponse,
 } from "@maple/domain/http"
 import { SecurityAuditRunId, SecurityAuditTargetId } from "@maple/domain/security-audit"
-import { Query } from "@effect/ui"
+import { Query } from "effect/ui"
 import { readQuery } from "./define"
 import { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Record as Rec, type Result, Result as Res, Schema } from "effect"

@@ -2,9 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 // `/service-map` drawn: Reload keeps the laid-out map on screen and reuses its nodes and edges
 // while the new answer is read.
-import { Component } from "@effect/ui"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Component } from "effect/ui"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { computeNodePositions, DEFAULT_LAYOUT_CONFIG } from "@maple/views/service-map/graph/service-map-utils"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"

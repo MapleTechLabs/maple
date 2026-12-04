@@ -5,8 +5,8 @@
  * id, debounced), then severity, environment, namespace and service facets. The URL's query is the
  * parent's: every pick is a `ChangedQuery` it writes back. The facets read while the rail is drawn.
  */
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { cn } from "@maple/ui/lib/utils"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"

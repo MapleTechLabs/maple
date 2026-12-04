@@ -12,7 +12,7 @@ import {
 	OnCallScheduleId,
 } from "@maple/domain/http"
 import { V2AlertIncident, V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
-import { Html } from "@effect/ui/html"
+import { Html } from "effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { Option, Schema } from "effect"
 import { windowIdOfParam } from "../../../model/alerts/shared/maintenance-windows"

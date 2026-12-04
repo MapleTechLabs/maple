@@ -4,8 +4,8 @@
  * `VercelOverviewStrips` (Effect UI): requests, 5xx rate, cache hits and function p95 on one time
  * axis, with the team's production deploys marked on every strip.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
 import {
 	EMPTY_VALUE,

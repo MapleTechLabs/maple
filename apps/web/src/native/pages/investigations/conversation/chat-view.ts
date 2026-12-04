@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The chat drawn from its Model: the transcript, its cards, the notices and the composer. */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { AiCardGate } from "@maple/domain/billing"
 import type { AiTriageResult } from "@maple/domain/http"
 import { cn } from "@maple/ui/lib/utils"

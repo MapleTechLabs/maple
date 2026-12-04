@@ -26,7 +26,7 @@ import { frame } from "./tiles-frame"
 import { isServiceChart, serviceChart, serviceLegend } from "./tiles-service"
 import { Array as Arr, Predicate, Record as Rec } from "effect"
 import { dataSourceEndpoint, PRODUCT_EVENTS_FUNNEL_ENDPOINT } from "@maple/widgets/dashboard"
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { chartFrameClass } from "@maple/views/kit/ChartFrame"
 import { ChartSkeleton } from "@maple/views/kit/ChartSkeleton"
 

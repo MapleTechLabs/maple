@@ -4,8 +4,8 @@
  * The scrape-target edit dialog (with its auth type select) and the delete confirmation, as
  * `page/integrations/view-prometheus-form`. The card owns `open` and the pending states.
  */
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { HStack } from "@maple/views/kit/Stack"
 import type { V2ScrapeTarget } from "@maple/domain/http/v2"
 import { Button } from "@maple/views/kit/Button"
