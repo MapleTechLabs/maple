@@ -11,6 +11,7 @@ import { spanStartMs } from "@maple/ui/lib/span-tree"
 import { severityTone, TONE_COLOR, TONE_FILL, TONE_SOFT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Option, String as Str } from "effect"
+import { commandEnding, type EffectUiSpan, effectUiSpan, phaseLabel } from "../../traces/effect-ui"
 import type { SpanNodeData } from "../../traces/trace-data"
 import { rowPlatform } from "../../traces/waterfall/platform"
 import type { RowContext } from "../../traces/waterfall/row"
@@ -174,7 +175,7 @@ const MarkIcon = <M>(h: Html.H<M>, mark: Mark, size: 12 | 14 = 14) =>
 
 /** What the span called (Postgres, Kafka, an LLM), left of its name; nothing when unknown. */
 const TechIcon = <M>(h: Html.H<M>, span: SpanNodeData) => {
-	const tech = spanTech({ ...span.spanAttributes })
+	const tech = spanTech({ ...span.spanAttributes }, span.spanName)
 	return tech === null ? [] : [MarkIcon(h, tech)]
 }
 
@@ -277,7 +278,80 @@ const EdgeLabel = <M>(h: Html.H<M>, span: SpanNodeData) => {
 // `Receiver.method(args)`: the receiver and args recede so the called method reads first.
 const CALL_NAME = /^((?:[A-Za-z_$][\w$]*\.)+)([A-Za-z_$][\w$]*)(\(.*\))?$/
 
+/** A label that reads `lead name`: the lead recedes so the name reads first. */
+const LedName = <M>(h: Html.H<M>, title: string, lead: string, name: string) =>
+	Typography(h, { size: "xs", mono: true, truncate: true, className: "min-w-0" })
+		.attr("title", title)
+		.children(
+			Typography(h, { tone: "muted" }).children(lead),
+			Typography(h, { tone: "foreground", weight: "semibold" }).children(name),
+		)
+
+/**
+ * `click · ClickedSave → SaveOrder → SavedOrder`: what set the Command off, then what it sent
+ * back. One that was superseded, stopped or failed recedes and says so in a chip.
+ */
+const CommandName = <M>(h: Html.H<M>, name: string, command: Extract<EffectUiSpan, { kind: "command" }>) => {
+	const ending = commandEnding(command)
+	const trigger = command.source === "DomEvent" ? command.sourceName : null
+	const title = Arr.join(
+		Arr.filter(
+			[trigger, command.message, name, ending === null ? command.result : null],
+			(part): part is string => part !== null,
+		),
+		" → ",
+	)
+	return HStack(h, { gap: "1.5", shrink: true, as: "span" }).children(
+		Typography(h, { size: "xs", mono: true, truncate: true, className: "min-w-0" })
+			.attr("title", ending === null ? title : `${title} (${ending.label})`)
+			.children(
+				trigger === null ? null : Typography(h, { tone: "subtle" }).children(`${trigger} · `),
+				command.message === null
+					? null
+					: Typography(h, { tone: "muted" }).children(`${command.message} → `),
+				ending === null
+					? Typography(h, { tone: "foreground", weight: "semibold" }).children(name)
+					: Typography(h, { tone: "muted" }).children(name),
+				ending !== null || command.result === null
+					? null
+					: Typography(h, { tone: "muted" }).children(` → ${command.result}`),
+			),
+		ending === null
+			? null
+			: Badge(h, {
+					variant: ending.tone === "error" ? "crit" : "meta",
+					size: "xs",
+					className: "shrink-0",
+				})
+					.attr("title", ending.label)
+					.children(ending.short),
+	)
+}
+
+/** Effect UI spans by what they are: the message that issued a Command, a navigation's route. */
+const EffectUiName = <M>(h: Html.H<M>, span: SpanNodeData) => {
+	const ui = effectUiSpan(span.spanName, span.spanAttributes)
+	if (ui === null) return null
+	switch (ui.kind) {
+		case "command":
+			return CommandName(h, span.spanName, ui)
+		case "navigation":
+			return LedName(h, `${span.spanName} (${ui.path})`, `${ui.navigation} `, ui.route)
+		case "phase":
+			return LedName(
+				h,
+				span.spanName,
+				`slow ${phaseLabel(ui.phase)} `,
+				ui.component ?? (ui.message === null ? "" : ui.message),
+			)
+		case "query":
+			return null
+	}
+}
+
 const NameLabel = <M>(h: Html.H<M>, span: SpanNodeData, httpInfo: HttpInfo | null) => {
+	const uiName = EffectUiName(h, span)
+	if (uiName !== null) return uiName
 	if (httpInfo === null) {
 		const call = CALL_NAME.exec(span.spanName)
 		if (call === null)

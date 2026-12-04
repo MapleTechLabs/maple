@@ -199,3 +199,106 @@ describe("waterfall", () => {
 			}),
 		))
 })
+
+describe("waterfall Effect UI spans", () => {
+	it("a navigation reads as its route, and a Command as the message that issued it", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const trace = traceOf([
+					spanNode(
+						"nav",
+						0,
+						[
+							spanNode("cmd", 1, [], {
+								spanName: "SaveOrder",
+								spanKind: "Internal",
+								spanAttributes: {
+									"maple.effect_ui.command.mode": "switch",
+									"maple.effect_ui.message": "ClickedSave",
+									"maple.effect_ui.path": "/OrdersPage/OrderRow",
+								},
+							}),
+						],
+						{
+							spanName: "pageload OrderDetail",
+							spanKind: "Internal",
+							spanAttributes: { "url.path": "/orders/1" },
+						},
+					),
+				])
+				const s = yield* waterfallAt(propsOf(trace), 2)
+				s.expect(text("OrderDetail"))
+					.toExist()
+					.expect(text("ClickedSave → "))
+					.toExist()
+					.expect(Locator.attr("aria-label", "Effect UI command · from ClickedSave"))
+					.toExist()
+					.expect(Locator.attr("aria-label", "Page load · /orders/1"))
+					.toExist()
+			}),
+		))
+
+	it("a Command row leads with the DOM event and ends with its result", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const trace = traceOf([
+					spanNode("cmd", 0, [], {
+						spanName: "SaveOrder",
+						spanKind: "Internal",
+						spanAttributes: {
+							"maple.effect_ui.command.mode": "switch",
+							"maple.effect_ui.message": "ClickedSave",
+							"maple.effect_ui.source": "DomEvent",
+							"maple.effect_ui.source_name": "click",
+							"maple.effect_ui.command.outcome": "Completed",
+							"maple.effect_ui.command.result": "SavedOrder",
+						},
+					}),
+				])
+				const s = yield* waterfallAt(propsOf(trace), 1)
+				s.expect(text("click · "))
+					.toExist()
+					.expect(text(" → SavedOrder"))
+					.toExist()
+					.expect(text("superseded"))
+					.toBeAbsent()
+					.expect(Locator.attr("title", "click → ClickedSave → SaveOrder → SavedOrder"))
+					.toExist()
+			}),
+		))
+
+	it("a superseded run stays in the list, marked, without a result; a failed one says failed", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const run = (id: string, attrs: Record<string, string>) =>
+					spanNode(id, 0, [], {
+						spanName: "SearchCustomers",
+						spanKind: "Internal",
+						spanAttributes: {
+							"maple.effect_ui.command.mode": "switch",
+							"maple.effect_ui.message": "ChangedSearch",
+							"maple.effect_ui.command.result": "LoadedCustomers",
+							...attrs,
+						},
+					})
+				const trace = traceOf([
+					run("old", {
+						"maple.effect_ui.command.outcome": "Interrupted",
+						"maple.effect_ui.command.interrupt_reason": "switch",
+					}),
+					run("bad", { "maple.effect_ui.command.outcome": "Failed" }),
+				])
+				const s = yield* waterfallAt(propsOf(trace), 2)
+				s.expect(text("SearchCustomers"))
+					.toHaveCount(2)
+					.expect(text("superseded"))
+					.toExist()
+					.expect(Locator.attr("title", "Superseded by a newer run"))
+					.toExist()
+					.expect(text("failed"))
+					.toExist()
+					.expect(text(" → LoadedCustomers"))
+					.toBeAbsent()
+			}),
+		))
+})
