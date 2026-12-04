@@ -368,7 +368,11 @@ const OnRamp = (h: H, state: BodyState) =>
 		? SignalEmpty(h, state, { isFiltered: false, onClearFilters: UsersListMessage.ClickedClearFilters() })
 		: NoUsersState(h, {
 				docsHref: docsUrl("identifyingUsers"),
-				onWidenRange: isWidestWindow(state.search) ? undefined : UsersListMessage.ClickedWidenRange(),
+				// The analytics view opens on a quarter, which the month this offers would only narrow.
+				onWidenRange:
+					isAnalytics(state.search) || isWidestWindow(state.search)
+						? undefined
+						: UsersListMessage.ClickedWidenRange(),
 			})
 
 /** A filtered empty list keeps the search box above it, so a search with no matches can be edited. */
