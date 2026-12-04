@@ -81,8 +81,6 @@ export const ConnectKeys = Schema.Union([
 /** The connect and live steps' state: the test trace, what is arriving, which providers are connected. */
 export const ConnectData = Schema.Struct({
 	testTrace: TestTrace,
-	/** When this visit's test trace was sent: traces count as the app's own only once they outlast it. */
-	testSentAtMs: Schema.NullOr(Schema.Finite),
 	presence: SignalPresenceData.schema,
 	/** Connected stays connected for the visit: a list read before a fresh create cannot untick it. */
 	connected: Schema.Record(Schema.String, Schema.Boolean),
@@ -93,7 +91,6 @@ export type ConnectData = typeof ConnectData.Type
 
 export const initialConnect: ConnectData = {
 	testTrace: { _tag: "Idle" },
-	testSentAtMs: null,
 	presence: AsyncData.Idle(),
 	connected: {},
 	setupTab: "agent",
@@ -105,16 +102,16 @@ const TEST_TRACE_GRACE_MS = 60_000
 
 /**
  * The connect step has something to show: a signal arriving, or a picked provider connected. Traces
- * seen right after this visit's test trace are the test's own, so they do not count.
+ * seen right after the test trace (`testTraceSentAtMs`, saved with the progress) are the test's own.
  */
-export const hasConnectArrived = (connect: ConnectData): boolean => {
+export const hasConnectArrived = (connect: ConnectData, testTraceSentAtMs: number | null): boolean => {
 	const isPresent = (signal: "traces" | "logs" | "metrics" | "sessions") =>
 		presenceOf(connect.presence, signal).status === "present"
 	const tracesSeenMs = presenceOf(connect.presence, "traces").lastSeenMs
 	const hasOwnTraces =
 		isPresent("traces") &&
-		(connect.testSentAtMs === null ||
-			(tracesSeenMs !== null && tracesSeenMs > connect.testSentAtMs + TEST_TRACE_GRACE_MS))
+		(testTraceSentAtMs === null ||
+			(tracesSeenMs !== null && tracesSeenMs > testTraceSentAtMs + TEST_TRACE_GRACE_MS))
 	return (
 		hasOwnTraces ||
 		isPresent("logs") ||

@@ -272,14 +272,15 @@ export const QuickStartPage = QuickStartDef.make({
 		},
 		// Only while nothing has arrived: with data, Continue is the way on.
 		ClickedDeferConnect: ($) => {
-			if ($.model.state === null || hasConnectArrived($.model.connect)) return $.model
+			if ($.model.state === null || hasConnectArrived($.model.connect, $.model.state.testTraceSentAtMs))
+				return $.model
 			const state = deferConnect($.model.state)
 			return $.evolve({ state }).run(
 				TrackConnectEvent.make({
 					event: "onboarding_step_deferred",
 					props: {
 						step: "connect",
-						sent_test_trace: $.model.connect.testSentAtMs !== null,
+						sent_test_trace: state.testTraceSentAtMs !== null,
 						setup_tab: $.model.connect.setupTab,
 					},
 				}),
@@ -343,10 +344,17 @@ export const QuickStartPage = QuickStartDef.make({
 						SendTestTrace.make({ apiKey }),
 					),
 		// The span takes minutes to be queryable, so the step's own poll picks it up.
-		SucceededSendTestTrace: ($, { sentAtMs }) =>
-			$.evolve({
-				connect: { ...$.model.connect, testTrace: { _tag: "Sent" }, testSentAtMs: sentAtMs },
-			}).run(TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} })),
+		SucceededSendTestTrace: ($, { sentAtMs }) => {
+			const connect = { ...$.model.connect, testTrace: { _tag: "Sent" as const } }
+			const track = TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} })
+			if ($.model.state === null) return $.evolve({ connect }).run(track)
+			// Saved with the progress, so a reload does not take the test's spans for the app's.
+			const state = { ...$.model.state, testTraceSentAtMs: sentAtMs }
+			return $.evolve({ connect, state }).run(
+				track,
+				SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }),
+			)
+		},
 		FailedSendTestTrace: ($, { message }) =>
 			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Failed", message } } }),
 		PickedSetupTab: ($, { value }) =>

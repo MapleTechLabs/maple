@@ -38,6 +38,7 @@ describe("send test trace", () => {
 						.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace({ sentAtMs: 1_000 }))
 						.expectHas(TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} }))
 						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+						.resolve(SaveQuickStartState, QuickStartMessage.Completed())
 						.expect(
 							Locator.text(
 								"Sent as maple-test. It takes a few minutes to show in Traces, and the next screen shows it arrive.",
@@ -177,6 +178,7 @@ describe("connect step holds until data arrives", () => {
 				.click(HtmlLocator.role("button", { name: "Send test trace" }))
 				.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace({ sentAtMs }))
 				.resolve(TrackConnectEvent, QuickStartMessage.Completed())
+				.resolve(SaveQuickStartState, QuickStartMessage.Completed())
 				.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
 				.resolve(
 					LoadConnectPresence,
@@ -214,6 +216,21 @@ describe("connect step holds until data arrives", () => {
 					),
 				).resolves.toBeUndefined(),
 			)
+	})
+
+	it("a test trace sent before a reload still does not open Continue", () => {
+		const sentAtMs = 1_800_000_000_000
+		return expect(
+			scene(
+				entered(PROPS, { ...atConnect, testTraceSentAtMs: sentAtMs }, (s) =>
+					connectPolled(s, { traces: { status: "present", lastSeenMs: sentAtMs + 2_000 } })
+						.expect(CONTINUE)
+						.toBeDisabled()
+						.expect(LATER)
+						.toExist(),
+				),
+			),
+		).resolves.toBeUndefined()
 	})
 
 	it("opening another setup tab and copying a snippet are each tracked", () =>
