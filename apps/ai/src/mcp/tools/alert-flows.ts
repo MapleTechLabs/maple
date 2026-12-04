@@ -527,7 +527,7 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 						empty: {
 							message:
 								output.offset > 0
-									? `No runs past the first ${output.offset}: those are all of this flow's runs.`
+									? `No runs at offset ${output.offset}. An empty page past the start does not say whether the flow has run: read offset 0.`
 									: "No runs yet: the flow starts one when a signal rule breaches. backtest_alert_flow shows what past breaches would have done.",
 						},
 					}

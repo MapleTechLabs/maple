@@ -312,7 +312,7 @@ describe("alert flow MCP tools, driven like an agent", () => {
 			assert.include(runs.text, "No runs yet")
 			// A page past the end says so, not that the flow never ran.
 			const past = yield* call("list_alert_flow_runs", { flow_id: flow.publicId, offset: 20 })
-			assert.include(past.text, "No runs past the first 20")
+			assert.include(past.text, "No runs at offset 20")
 			assert.notInclude(past.text, "No runs yet")
 		}).pipe(Effect.provide(layerFor(testDb, holder)))
 	})
