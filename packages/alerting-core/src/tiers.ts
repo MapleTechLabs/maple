@@ -64,6 +64,9 @@ export const compareAlertThreshold = (
 	}
 }
 
+const inclusive = (comparator: AlertComparator): AlertComparator =>
+	comparator === "gt" ? "gte" : comparator === "lt" ? "lte" : comparator
+
 export const classifyTier = (
 	value: number,
 	comparator: AlertComparator,
@@ -71,8 +74,8 @@ export const classifyTier = (
 ): AlertTierStatus => {
 	if (compareAlertThreshold(value, comparator, tier.value, tier.upper)) return "breach"
 	if (tier.recoveryValue === null) return "clear"
-	// Still on the breaching side of the recovery value: the dead band.
-	return compareAlertThreshold(value, comparator, tier.recoveryValue) ? "hold" : "clear"
+	// Not yet strictly past the recovery value: the dead band, its edge included.
+	return compareAlertThreshold(value, inclusive(comparator), tier.recoveryValue) ? "hold" : "clear"
 }
 
 const STATUS_CODE = { clear: 0, hold: 1, breach: 2 } as const satisfies Record<AlertTierStatus, number>
@@ -120,14 +123,14 @@ export const resolveActiveSeverity = (
 	current: AlertSeverity | null,
 	policy: TieredHysteresisPolicy,
 ): AlertSeverity | null => {
-	const newest = history.at(-1)
-	if (newest === undefined) return current
+	const newest = Arr.last(history)
 	const recent = history.slice(-policy.breachWindow)
 	const currentRank = current === null ? 0 : ALERT_SEVERITY_RANK[current]
 	const ordered = [...severities].sort((a, b) => ALERT_SEVERITY_RANK[b] - ALERT_SEVERITY_RANK[a])
 	for (const severity of ordered) {
 		const breaches = Arr.filter(recent, (code) => tierStatusAt(code, severity) === "breach").length
-		if (tierStatusAt(newest, severity) === "breach" && breaches >= policy.breachesToOpen) return severity
+		const newestBreaches = Option.exists(newest, (code) => tierStatusAt(code, severity) === "breach")
+		if (newestBreaches && breaches >= policy.breachesToOpen) return severity
 		if (currentRank >= ALERT_SEVERITY_RANK[severity]) {
 			const cleared = trailingRun(history, (code) => tierStatusAt(code, severity) === "clear")
 			if (cleared < policy.healthyToResolve) return severity

@@ -44,7 +44,6 @@ const RAW_FUNCTIONS: ReadonlySet<string> = new Set([
 	"mad_over_time",
 	"stddev_over_time",
 	"stdvar_over_time",
-	"holt_winters",
 	"double_exponential_smoothing",
 ])
 
