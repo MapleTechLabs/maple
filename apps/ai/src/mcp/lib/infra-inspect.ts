@@ -16,6 +16,7 @@ import {
 	iso,
 	listInfraKind,
 	onlyGroup,
+	rollupRead,
 	seriesStats,
 	ungrouped,
 	type InfraWindow,
@@ -53,7 +54,12 @@ const details = (entries: ReadonlyArray<readonly [string, string]>): Record<stri
 export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
-		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
+		// The summary's window, so the charts cover what it does (see `CH.infraWindowStart`).
+		const params = {
+			orgId: executor.orgId,
+			startTime: CH.infraWindowStart(window.startTime, window.endTime),
+			endTime: window.endTime,
+		}
 		const seriesParams = { ...params, bucketSeconds: bucketSecondsFor(window) }
 		const series = <Row>(query: CH.CompiledQueryInput<Row>, context: string) =>
 			executor.compiledQuery(query, { profile: "aggregation", context })
@@ -75,10 +81,12 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 				const host = target.name
 				const [summary, cpu, memory, load, filesystems] = yield* Effect.all(
 					[
-						first(
-							CH.compile(CH.hostDetailSummaryQuery({ hostName: host }), params),
-							"hostDetailSummary",
-						),
+						rollupRead(params, (tier, rollupParams) =>
+							executor.compiledQuery(
+								CH.compile(CH.hostDetailSummaryQuery({ hostName: host, tier }), rollupParams),
+								{ profile: "aggregation", context: "hostDetailSummary" },
+							),
+						).pipe(Effect.map((rows) => rows[0])),
 						series(
 							CH.compile(
 								CH.hostGaugeTimeseriesQuery({
@@ -164,7 +172,15 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 					)
 				const [summary, cores, cpuLimit, memoryLimit, workingSet, restarts] = yield* Effect.all(
 					[
-						first(CH.compile(CH.podDetailSummaryQuery(pod), params), "podDetailSummary"),
+						rollupRead(params, (tier, rollupParams) =>
+							executor.compiledQuery(
+								CH.compile(CH.podDetailSummaryQuery({ ...pod, tier }), rollupParams),
+								{
+									profile: "aggregation",
+									context: "podDetailSummary",
+								},
+							),
+						).pipe(Effect.map((rows) => rows[0])),
 						podSeries("k8s.pod.cpu.usage"),
 						podSeries("k8s.pod.cpu_limit_utilization"),
 						podSeries("k8s.pod.memory_limit_utilization"),
@@ -408,13 +424,18 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
-		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
+		// The summary's window, so the charts cover what it does (see `CH.infraWindowStart`).
+		const params = {
+			orgId: executor.orgId,
+			startTime: CH.infraWindowStart(window.startTime, window.endTime),
+			endTime: window.endTime,
+		}
 		const kinds = target.workloadKind === undefined ? WORKLOAD_KINDS : [target.workloadKind]
 		const matches = yield* Effect.forEach(
 			kinds,
 			(kind) =>
-				executor
-					.compiledQuery(
+				rollupRead(params, (tier, rollupParams) =>
+					executor.compiledQuery(
 						CH.compile(
 							CH.workloadDetailSummaryQuery({
 								kind,
@@ -422,12 +443,13 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 								...(target.namespace === undefined
 									? undefined
 									: { namespace: target.namespace }),
+								tier,
 							}),
-							params,
+							rollupParams,
 						),
 						{ profile: "aggregation", context: "workloadDetailSummary" },
-					)
-					.pipe(Effect.map((rows) => Arr.map(rows, (row) => ({ kind, row })))),
+					),
+				).pipe(Effect.map((rows) => Arr.map(rows, (row) => ({ kind, row })))),
 			{ concurrency: 3 },
 		)
 		const match = matches.flat().sort((a, b) => b.row.podCount - a.row.podCount)[0]

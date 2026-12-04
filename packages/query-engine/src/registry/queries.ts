@@ -367,37 +367,94 @@ export const infraPresence = defineQuery({
 		CH.compileUnion(CH.infraPresenceQuery(), windowParams(payload, orgId)),
 })
 
-export const listHosts = defineQuery({
-	id: "listHosts",
-	profile: "list",
-	cache: timeRangeCache,
-	compile: (payload: ListHostsRequest, orgId: OrgId) =>
-		CH.compile(CH.listHostsQuery(payload), windowParams(payload, orgId)),
+/** `windowParams` with a long window's start on the hour (`CH.infraWindowStart`), for the infra rollup reads. */
+const infraWindowParams = (
+	payload: { readonly startTime: string; readonly endTime: string },
+	orgId: OrgId,
+) => ({
+	...windowParams(payload, orgId),
+	startTime: CH.infraWindowStart(payload.startTime, payload.endTime),
 })
 
-export const hostDetailSummary = defineQuery({
-	id: "hostDetailSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: HostDetailSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.hostDetailSummaryQuery(payload), windowParams(payload, orgId)),
+/**
+ * An infra rollup read and its raw twin (`<id>Raw`), for a cluster without `infra_metrics_hourly`
+ * (migration 0078). Both take a long window's start on the hour (`CH.infraWindowStart`).
+ */
+const infraTiered = <Payload extends { readonly startTime: string; readonly endTime: string }, Row>(
+	id: string,
+	profile: "list" | "aggregation",
+	compile: (
+		payload: Payload,
+		tier: CH.InfraTier,
+		params: ReturnType<typeof infraWindowParams>,
+	) => ReturnType<typeof CH.compile<Row>>,
+) => ({
+	hourly: defineQuery({
+		id,
+		profile,
+		cache: timeRangeCache,
+		compile: (payload: Payload, orgId: OrgId) =>
+			compile(payload, "hourly", infraWindowParams(payload, orgId)),
+	}),
+	raw: defineQuery({
+		id: `${id}Raw`,
+		profile,
+		cache: timeRangeCache,
+		compile: (payload: Payload, orgId: OrgId) =>
+			compile(payload, "raw", infraWindowParams(payload, orgId)),
+	}),
 })
 
-export const podsSummary = defineQuery({
-	id: "podsSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: PodsSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.listPodsSummaryQuery(payload), windowParams(payload, orgId)),
-})
+const listHostsTiers = infraTiered("listHosts", "list", (payload: ListHostsRequest, tier, params) =>
+	CH.compile(CH.listHostsQuery({ ...payload, tier }), params),
+)
+export const listHosts = listHostsTiers.hourly
+export const listHostsRaw = listHostsTiers.raw
 
-export const podDetailSummary = defineQuery({
-	id: "podDetailSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: PodDetailSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.podDetailSummaryQuery(payload), windowParams(payload, orgId)),
-})
+const hostDetailSummaryTiers = infraTiered(
+	"hostDetailSummary",
+	"aggregation",
+	(payload: HostDetailSummaryRequest, tier, params) =>
+		CH.compile(CH.hostDetailSummaryQuery({ ...payload, tier }), params),
+)
+export const hostDetailSummary = hostDetailSummaryTiers.hourly
+export const hostDetailSummaryRaw = hostDetailSummaryTiers.raw
+
+const podsSummaryTiers = infraTiered(
+	"podsSummary",
+	"aggregation",
+	(payload: PodsSummaryRequest, tier, params) =>
+		CH.compile(CH.listPodsSummaryQuery({ ...payload, tier }), params),
+)
+export const podsSummary = podsSummaryTiers.hourly
+export const podsSummaryRaw = podsSummaryTiers.raw
+
+const podDetailSummaryTiers = infraTiered(
+	"podDetailSummary",
+	"aggregation",
+	(payload: PodDetailSummaryRequest, tier, params) =>
+		CH.compile(CH.podDetailSummaryQuery({ ...payload, tier }), params),
+)
+export const podDetailSummary = podDetailSummaryTiers.hourly
+export const podDetailSummaryRaw = podDetailSummaryTiers.raw
+
+const listWorkloadsTiers = infraTiered(
+	"listWorkloads",
+	"list",
+	(payload: ListWorkloadsRequest, tier, params) =>
+		CH.compile(CH.listWorkloadsQuery({ ...payload, tier }), params),
+)
+export const listWorkloads = listWorkloadsTiers.hourly
+export const listWorkloadsRaw = listWorkloadsTiers.raw
+
+const workloadDetailSummaryTiers = infraTiered(
+	"workloadDetailSummary",
+	"aggregation",
+	(payload: WorkloadDetailSummaryRequest, tier, params) =>
+		CH.compile(CH.workloadDetailSummaryQuery({ ...payload, tier }), params),
+)
+export const workloadDetailSummary = workloadDetailSummaryTiers.hourly
+export const workloadDetailSummaryRaw = workloadDetailSummaryTiers.raw
 
 export const podRestarts = defineQuery({
 	id: "podRestarts",
@@ -421,22 +478,6 @@ export const nodeDetailSummary = defineQuery({
 	cache: timeRangeCache,
 	compile: (payload: NodeDetailSummaryRequest, orgId: OrgId) =>
 		CH.compile(CH.nodeDetailSummaryQuery(payload), windowParams(payload, orgId)),
-})
-
-export const listWorkloads = defineQuery({
-	id: "listWorkloads",
-	profile: "list",
-	cache: timeRangeCache,
-	compile: (payload: ListWorkloadsRequest, orgId: OrgId) =>
-		CH.compile(CH.listWorkloadsQuery(payload), windowParams(payload, orgId)),
-})
-
-export const workloadDetailSummary = defineQuery({
-	id: "workloadDetailSummary",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: WorkloadDetailSummaryRequest, orgId: OrgId) =>
-		CH.compile(CH.workloadDetailSummaryQuery(payload), windowParams(payload, orgId)),
 })
 
 // Releases across the org, one row per (service, environment, commit).
@@ -1049,7 +1090,8 @@ export const podFacets = defineQuery({
 	settings: { maxThreads: 4 },
 	cache: 60,
 	compile: (payload: PodFacetsRequest, orgId: OrgId) =>
-		CH.compileUnion(CH.podFacetsQuery(payload), windowParams(payload, orgId)),
+		// The list's window, so a facet counts the pods the list shows.
+		CH.compileUnion(CH.podFacetsQuery(payload), infraWindowParams(payload, orgId)),
 })
 
 export const nodeFacets = defineQuery({
@@ -1069,7 +1111,8 @@ export const workloadFacets = defineQuery({
 	settings: { maxThreads: 4 },
 	cache: 60,
 	compile: (payload: WorkloadFacetsRequest, orgId: OrgId) =>
-		CH.compileUnion(CH.workloadFacetsQuery(payload), windowParams(payload, orgId)),
+		// The list's window, so a facet counts the pods the list shows.
+		CH.compileUnion(CH.workloadFacetsQuery(payload), infraWindowParams(payload, orgId)),
 })
 
 // Keep page and denominator filters identical.
@@ -1102,31 +1145,31 @@ const listPodsFilters = (payload: ListPodsRequest) => ({
 	lifecycle: payload.lifecycle,
 })
 
-export const listPods = defineQuery({
-	id: "listPods",
-	profile: "list",
-	cache: timeRangeCache,
-	compile: (payload: ListPodsRequest, orgId: OrgId) =>
-		CH.compile(
-			CH.listPodsQuery({
-				...listPodsFilters(payload),
-				scope: payload.scope,
-				sortBy: payload.sortBy,
-				sortDir: payload.sortDir,
-				limit: payload.limit,
-				offset: payload.offset,
-			}),
-			windowParams(payload, orgId),
-		),
-})
+const listPodsTiers = infraTiered("listPods", "list", (payload: ListPodsRequest, tier, params) =>
+	CH.compile(
+		CH.listPodsQuery({
+			...listPodsFilters(payload),
+			scope: payload.scope,
+			sortBy: payload.sortBy,
+			sortDir: payload.sortDir,
+			limit: payload.limit,
+			offset: payload.offset,
+			tier,
+		}),
+		params,
+	),
+)
+export const listPods = listPodsTiers.hourly
+export const listPodsRaw = listPodsTiers.raw
 
-export const listPodsCount = defineQuery({
-	id: "listPodsCount",
-	profile: "aggregation",
-	cache: timeRangeCache,
-	compile: (payload: ListPodsRequest, orgId: OrgId) =>
-		CH.compile(CH.listPodsSummaryQuery(listPodsFilters(payload)), windowParams(payload, orgId)),
-})
+const listPodsCountTiers = infraTiered(
+	"listPodsCount",
+	"aggregation",
+	(payload: ListPodsRequest, tier, params) =>
+		CH.compile(CH.listPodsSummaryQuery({ ...listPodsFilters(payload), tier }), params),
+)
+export const listPodsCount = listPodsCountTiers.hourly
+export const listPodsCountRaw = listPodsCountTiers.raw
 
 // Containers (Docker) — keep page and denominator filters identical.
 const listContainersFilters = (payload: ListContainersRequest | ContainerFacetsRequest) => ({

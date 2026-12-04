@@ -200,7 +200,7 @@ nothing errors. The counts come out wrong on a chart that looks fine.
 `packages/query-engine/src/ch/queries/rollup-splice.ts` owns that boundary:
 `utcInteriorConditions(bucketColumn, grain)` for the rollup branch, `edgeCondition(tsColumn,
 grain)` for the raw branch, defined as its complement. Traces, logs, services,
-service-operations, the service map and the AWS infra metrics use them.
+service-operations, the service map, the AWS infra metrics and the infra pages use them.
 
 The service-map family used to hand-roll it, and drifted. `serviceDependencies`
 hand-rolled the boundary correctly. `serviceDbEdges`, `serviceExternalEdges` and the
@@ -262,6 +262,17 @@ like a real alert rule as well as a dashboard query.
 
 Steps 5 and 6 are expensive, so **batch removals into one migration** instead of shipping
 them one at a time. Migration `0019_mv_sweep` is the worked example.
+
+### The infra pages' rollup
+
+`infra_metrics_hourly` keeps the host, Kubernetes and container metrics in `INFRA_ROLLUP_METRICS`
+(`packages/domain/src/infra-rollup.ts`), with `ResourceAttributes` and `Attributes` cut to the keys the
+pages read. The list and detail queries read it through `infraPartials`
+(`packages/query-engine/src/ch/queries/infra-partials.ts`): each query names the keys it reads, and
+reading any other key is a type error, not an empty hour. Raw points sort by series and then time, so
+a raw edge costs its whole day partition; a window of six hours or more takes its start on the hour
+(`infraWindowStart`), leaving only the end edge raw. The chDB suite `apps/cli/test/infra-metrics-hourly.test.ts`
+compares every routed read with its raw twin.
 
 ### Backfilling a rollup deployed with `BACKFILL skip`
 
