@@ -64,7 +64,7 @@ export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 const icon = (name: IconName): Glyph => ({ _tag: "Icon", name })
 const href = (url: string): Target => ({ _tag: "Href", href: url })
 
-const EVERY_FLAG = { security: true }
+const EVERY_FLAG = { security: true, deployments: true }
 
 /** A page's palette row under each title the nav gives it: the section, its children, their views. */
 const navRowsOf = (groups: ReadonlyArray<NavGroup>) =>

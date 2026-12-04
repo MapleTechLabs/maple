@@ -1,0 +1,142 @@
+import type { DeploymentEdge, DeploymentEdgeKind, DeploymentResource } from "@maple/domain/deployments"
+import { Array as Arr, Order, String as Str } from "effect"
+
+// The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers,
+// and queues that feed a consumer), what is bound on the right. An edge between two left-hand
+// nodes (a service binding, a queue to its consumer) is drawn as an arc on the left.
+
+export const WIRING_WIDTH = 450
+const ROW = 22
+const PAD = 8
+const LEFT_X = 128
+const RIGHT_X = 286
+
+export type WiringTone = "service" | "queue" | "storage" | "database" | "object" | "workflow" | "other"
+
+const TONE = {
+	depends_on: "other",
+	service: "service",
+	queue: "queue",
+	queue_consumer: "queue",
+	r2_bucket: "storage",
+	kv_namespace: "storage",
+	hyperdrive: "database",
+	durable_object: "object",
+	workflow: "workflow",
+	ai: "other",
+	send_email: "other",
+	other: "other",
+} as const satisfies Record<DeploymentEdgeKind, WiringTone>
+
+export const WIRING_KIND_LABEL = {
+	depends_on: "Depends on",
+	service: "Service binding",
+	queue: "Queue",
+	queue_consumer: "Consumes",
+	r2_bucket: "R2",
+	kv_namespace: "KV",
+	hyperdrive: "Hyperdrive",
+	durable_object: "Durable Object",
+	workflow: "Workflow",
+	ai: "Workers AI",
+	send_email: "Email",
+	other: "Other",
+} as const satisfies Record<DeploymentEdgeKind, string>
+
+export type WiringNode = Readonly<{
+	id: string
+	label: string
+	y: number
+	external: boolean
+	service: string | null
+}>
+export type WiringPath = Readonly<{ d: string; tone: WiringTone; title: string }>
+export type WiringLayout = Readonly<{
+	width: number
+	height: number
+	leftX: number
+	rightX: number
+	sources: ReadonlyArray<WiringNode>
+	targets: ReadonlyArray<WiringNode>
+	paths: ReadonlyArray<WiringPath>
+	tones: ReadonlyArray<WiringTone>
+}>
+
+const EXTERNAL = "external:"
+
+/** A target's display name: `external:hyperdrive/<id>` reads as `Hyperdrive <id prefix>`. */
+export const wiringLabel = (id: string): string =>
+	Str.startsWith(`${EXTERNAL}hyperdrive/`)(id)
+		? `Hyperdrive ${Str.slice(20, 26)(id)}`
+		: Str.startsWith(EXTERNAL)(id)
+			? Str.slice(EXTERNAL.length)(id)
+			: id
+
+/** Runtime edges only: deploy-time `depends_on` ordering is not wiring. */
+export const runtimeEdges = (edges: ReadonlyArray<DeploymentEdge>): ReadonlyArray<DeploymentEdge> =>
+	Arr.filter(edges, (e) => e.kind !== "depends_on")
+
+const byExternalThenName = Order.combine(
+	Order.mapInput(Order.Boolean, (id: string) => Str.startsWith(EXTERNAL)(id)),
+	Order.String,
+)
+
+export const wiringLayout = (
+	resources: ReadonlyArray<DeploymentResource>,
+	edges: ReadonlyArray<DeploymentEdge>,
+): WiringLayout => {
+	const runtime = runtimeEdges(edges)
+	const serviceOf = new Map(
+		Arr.flatMap(resources, (r) => (r.service === undefined ? [] : [[r.fqn, r.service] as const])),
+	)
+	const sourceIds = Arr.sort(Arr.dedupe(Arr.map(runtime, (e) => e.from)), Order.String)
+	const sourceSet = new Set(sourceIds)
+	const targetIds = Arr.sort(
+		Arr.dedupe(
+			Arr.filter(
+				Arr.map(runtime, (e) => e.to),
+				(id) => !sourceSet.has(id),
+			),
+		),
+		byExternalThenName,
+	)
+	const yOf = (index: number) => PAD + index * ROW + ROW / 2
+	const node = (id: string, index: number): WiringNode => ({
+		id,
+		label: wiringLabel(id),
+		y: yOf(index),
+		external: Str.startsWith(EXTERNAL)(id),
+		service: serviceOf.get(id) ?? null,
+	})
+	const sources = Arr.map(sourceIds, node)
+	const targets = Arr.map(targetIds, node)
+	const ySource = new Map(Arr.map(sources, (n) => [n.id, n.y] as const))
+	const yTarget = new Map(Arr.map(targets, (n) => [n.id, n.y] as const))
+	const mid = (LEFT_X + RIGHT_X) / 2
+	const paths = Arr.map(runtime, (e): WiringPath => {
+		const y1 = ySource.get(e.from) ?? 0
+		const title = `${e.from} → ${wiringLabel(e.to)} (${e.via ?? WIRING_KIND_LABEL[e.kind]})`
+		const tone = TONE[e.kind]
+		const arcTo = ySource.get(e.to)
+		if (arcTo !== undefined) {
+			const bend = LEFT_X + 40 + Math.abs(arcTo - y1) * 0.25
+			return {
+				d: `M${LEFT_X + 4} ${y1} C${bend} ${y1} ${bend} ${arcTo} ${LEFT_X + 4} ${arcTo}`,
+				tone,
+				title,
+			}
+		}
+		const y2 = yTarget.get(e.to) ?? 0
+		return { d: `M${LEFT_X + 4} ${y1} C${mid} ${y1} ${mid} ${y2} ${RIGHT_X - 4} ${y2}`, tone, title }
+	})
+	return {
+		width: WIRING_WIDTH,
+		height: PAD * 2 + Math.max(sources.length, targets.length, 1) * ROW,
+		leftX: LEFT_X,
+		rightX: RIGHT_X,
+		sources,
+		targets,
+		paths,
+		tones: Arr.dedupe(Arr.map(paths, (p) => p.tone)),
+	}
+}

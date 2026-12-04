@@ -124,6 +124,16 @@ describe("navGroups", () => {
 		expect(titles({ security: true })).toContain("Security")
 	})
 
+	test("the Deployments row shows only to a reader who may read recorded deploys", () => {
+		expect(titles(OFF)).not.toContain("Deployments")
+		expect(titles({ security: false, deployments: true })).toContain("Deployments")
+		expect(
+			Arr.flatMap(navGroups({ security: true, deployments: true }, "analyst"), (g) =>
+				Arr.map(g.items, (i) => i.title),
+			),
+		).not.toContain("Deployments")
+	})
+
 	test("Product analytics sits under Explore for every org", () => {
 		const exploreSubs = (flags: NavFlags) =>
 			Arr.map(

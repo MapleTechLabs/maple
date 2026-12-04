@@ -136,6 +136,10 @@ export const Telemetry = <Req = never>(props: TelemetryProps<Req>): Layer.Layer<
 				if (endpoint !== undefined) yield* rc.set("MAPLE_ENDPOINT", Output.asOutput(endpoint))
 			}
 			if (environment !== undefined) yield* rc.set("MAPLE_ENVIRONMENT", Output.asOutput(environment))
+			// Declarative only (the SDK takes the name from `config`): it puts the service name in the
+			// Worker's state, so `maple deployments record` can join the resource to its telemetry.
+			if (config.serviceName !== undefined)
+				yield* rc.set("MAPLE_SERVICE_NAME", Output.asOutput(config.serviceName))
 		}),
 	)
 	// SAFETY: the only requirement is the resource declaration's provider set,

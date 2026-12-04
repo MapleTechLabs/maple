@@ -12,6 +12,7 @@ import { V2AlertRulesApiGroup } from "./alert-rules"
 import { V2ApiKeysApiGroup } from "./api-keys"
 import { V2AttributeMappingsApiGroup } from "./attribute-mappings"
 import { V2SourceMapsApiGroup } from "./source-maps"
+import { V2DeploymentsApiGroup } from "./deployments"
 import { V2AuditLogApiGroup } from "./audit-log"
 import { V2DashboardsApiGroup } from "./dashboards"
 import { V2DataSourcesApiGroup } from "./data-sources"
@@ -121,6 +122,7 @@ const v2Groups = HttpApi.make("MapleApiV2")
 	.add(V2ErrorIssuesApiGroup)
 	.add(V2AttributeMappingsApiGroup)
 	.add(V2SourceMapsApiGroup)
+	.add(V2DeploymentsApiGroup)
 	.add(V2DataSourcesApiGroup)
 	.add(V2IngestRulesApiGroup)
 	.add(V2AuditLogApiGroup)

@@ -131,6 +131,7 @@ import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { DemoService } from "@maple/backend/services/org/DemoService"
 import { IngestAttributeMappingService } from "@maple/backend/services/org/IngestAttributeMappingService"
 import { SourceMapService } from "@maple/backend/services/sourcemaps/SourceMapService"
+import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { StackSymbolicator } from "@maple/backend/services/sourcemaps/StackSymbolicator"
 import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
 import { RetentionService } from "@maple/backend/services/retention/RetentionService"
@@ -259,6 +260,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	IngestAttributeMappingService.layer,
 	// Needs the `SourceMapBucket` port, which only the deployed Worker binds.
 	SourceMapService.layer,
+	DeploymentsService.layer,
 	IngestRuleService.layer,
 	RetentionService.layer,
 	IngestRulePreviewService.layer,

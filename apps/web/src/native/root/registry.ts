@@ -7,6 +7,7 @@
 import type { NativePageEntry } from "./pages"
 import * as AgentSessionsNative from "../pages/agent-sessions"
 import * as McpNative from "../pages/mcp"
+import * as DeploymentsNative from "../pages/deployments"
 import * as AlertEditor from "../pages/alerts/rule-editor"
 import * as AlertsHub from "../pages/alerts/hub"
 import * as AnomalyDetail from "../pages/anomalies"
@@ -194,6 +195,7 @@ export const nativeEntries: ReadonlyArray<NativePageEntry> = [
 	McpNative.toolPage.native,
 	McpNative.sessionsPage.native,
 	McpNative.sessionPage.native,
+	DeploymentsNative.page.native,
 	AgentSessionsNative.toolPage.native,
 	AgentSessionsNative.sessionPage.native,
 	Integrations.page.native,

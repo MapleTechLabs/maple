@@ -236,5 +236,9 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "security:manage")))
-	return APP.nav({ security: canReadSecurity }, shellAudience(clerk))
+	const canReadDeployments =
+		!isClerkAuthEnabled ||
+		(clerk !== null &&
+			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:record")))
+	return APP.nav({ security: canReadSecurity, deployments: canReadDeployments }, shellAudience(clerk))
 }

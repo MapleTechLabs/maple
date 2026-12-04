@@ -27,6 +27,7 @@ const CATEGORY_BY_RESOURCE = {
 	attribute_mapping: "configuration",
 	ingest_rule: "configuration",
 	source_map: "configuration",
+	deployment: "configuration",
 	data_source: "configuration",
 	dashboard: "resource",
 	chat_integration: "configuration",

@@ -69,6 +69,7 @@ export const PublicIdPrefixes = {
 	deviceCredential: "dcred",
 	dataSource: "dsrc",
 	sourceMap: "smap",
+	deployment: "depl",
 	/** Synthetic identity for logs, which have no native OTel record id. */
 	log: "log",
 	/** Reserved for the future events/webhooks system. */

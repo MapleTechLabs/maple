@@ -1,0 +1,343 @@
+/**
+ * A deployment snapshot: the resource graph one deploy of one stack and stage left behind, as Maple
+ * stores it. Built from infrastructure state (Alchemy first) by an allowlist, so what leaves the
+ * machine is identity and wiring only: never a resource's props, never a value outside the allowlist.
+ * The server cannot see the raw state, so the schema here is closed: an identity key outside
+ * {@link IDENTITY_KEYS} is a decode failure, not a stored value.
+ */
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
+
+export const DEPLOYMENT_SNAPSHOT_VERSION = 1
+/** Bumped whenever {@link snapshotFromAlchemyState} reads state differently. */
+export const ALCHEMY_PARSER_VERSION = 1
+/** Resources one snapshot may carry; Maple's own prd stack has 134. */
+export const DEPLOYMENT_MAX_RESOURCES = 2000
+/** Edges one snapshot may carry. */
+export const DEPLOYMENT_MAX_EDGES = 10000
+
+/**
+ * Output keys kept from a resource. Everything else is dropped: outputs hold secrets (a key pair's
+ * private key, a role's password and connection URL, an API token's value). A key a provider adds
+ * later is dropped until it is listed here. Only string and number values are kept, never nested.
+ */
+export const IDENTITY_KEYS = [
+	"workerName",
+	"scriptName",
+	"bucketName",
+	"queueName",
+	"queueId",
+	"namespaceId",
+	"workflowName",
+	"className",
+	"gatewayId",
+	"databaseName",
+	"clusterName",
+	"serviceName",
+	"containerName",
+	"logGroupName",
+	"loadBalancerName",
+	"targetGroupName",
+	"applicationName",
+	"versionId",
+	"deploymentId",
+] as const
+export type IdentityKey = (typeof IDENTITY_KEYS)[number]
+const identityKeySet: ReadonlySet<string> = new Set(IDENTITY_KEYS)
+
+/**
+ * The only plain-text bindings read, and only for the declared `service.name`. `Maple.Telemetry`
+ * binds `MAPLE_SERVICE_NAME`; a Worker configured the OpenTelemetry way binds `OTEL_SERVICE_NAME`.
+ */
+export const SERVICE_NAME_BINDINGS = ["MAPLE_SERVICE_NAME", "OTEL_SERVICE_NAME"] as const
+
+const Label = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+
+export const DeploymentResource = Schema.Struct({
+	/** Fully qualified name in the stack, stable across updates (Alchemy's FQN). */
+	fqn: Label,
+	/** Provider type, e.g. `Cloudflare.Worker`, `AWS.ECS.Service`. */
+	type: Label,
+	/**
+	 * The tool's lifecycle status when the state was read: `created` and `updated` are settled,
+	 * `creating`, `updating`, `replacing` and `deleting` mean the deploy stopped part way.
+	 */
+	status: Schema.String.check(Schema.isMaxLength(64)),
+	/** The `service.name` the resource declares it reports as, when it declares one. */
+	service: Schema.optionalKey(Label),
+	/** Identity values only (physical names, ids); keys from {@link IDENTITY_KEYS}. */
+	ids: Schema.Record(Schema.String, Schema.String.check(Schema.isMaxLength(1024))).check(
+		Schema.makeFilter(
+			(ids: Readonly<Record<string, string>>) =>
+				Arr.every(Rec.keys(ids), (key) => identityKeySet.has(key)),
+			{ expected: `identity keys only (${Arr.join(IDENTITY_KEYS, ", ")})` },
+		),
+	),
+})
+export type DeploymentResource = typeof DeploymentResource.Type
+
+export const DeploymentEdgeKind = Schema.Literals([
+	"depends_on",
+	"service",
+	"queue",
+	"queue_consumer",
+	"r2_bucket",
+	"kv_namespace",
+	"hyperdrive",
+	"durable_object",
+	"workflow",
+	"ai",
+	"send_email",
+	"other",
+])
+export type DeploymentEdgeKind = typeof DeploymentEdgeKind.Type
+
+export const DeploymentEdge = Schema.Struct({
+	from: Label,
+	/** A resource FQN, or `external:<kind>/<name>` for a target the stack does not own. */
+	to: Label,
+	kind: DeploymentEdgeKind,
+	/** The binding name the code uses, e.g. `MAPLE_DB`. */
+	via: Schema.optionalKey(Label),
+})
+export type DeploymentEdge = typeof DeploymentEdge.Type
+
+export const DeploymentSnapshot = Schema.Struct({
+	v: Schema.Literal(DEPLOYMENT_SNAPSHOT_VERSION),
+	source: Schema.Literals(["alchemy"]),
+	/** The parser that read the state, so a stored snapshot says how it was made. */
+	parser: Schema.Number,
+	resources: Schema.Array(DeploymentResource).check(Schema.isMaxLength(DEPLOYMENT_MAX_RESOURCES)),
+	edges: Schema.Array(DeploymentEdge).check(Schema.isMaxLength(DEPLOYMENT_MAX_EDGES)),
+})
+export type DeploymentSnapshot = typeof DeploymentSnapshot.Type
+
+const ResourceRef = Schema.Struct({ fqn: Schema.String, type: Schema.String })
+
+/** What changed between two snapshots of the same stack and stage, computed when read. */
+export const DeploymentDiff = Schema.Struct({
+	added: Schema.Array(ResourceRef),
+	removed: Schema.Array(ResourceRef),
+	/** Resources whose identity changed: a replacement, or a new Worker version. */
+	changed: Schema.Array(
+		Schema.Struct({ fqn: Schema.String, type: Schema.String, keys: Schema.Array(Schema.String) }),
+	),
+	/** Resources a deploy left part way (`creating`, `updating`, `replacing`, `deleting`). */
+	unsettled: Schema.Array(
+		Schema.Struct({ fqn: Schema.String, type: Schema.String, status: Schema.String }),
+	),
+	edgesAdded: Schema.Array(DeploymentEdge),
+	edgesRemoved: Schema.Array(DeploymentEdge),
+})
+export type DeploymentDiff = typeof DeploymentDiff.Type
+
+/** How the deploy ended. A failed deploy is recorded too: a partial apply is what an investigation needs. */
+export const DeploymentOutcome = Schema.Literals(["succeeded", "failed"])
+export type DeploymentOutcome = typeof DeploymentOutcome.Type
+
+// --- Alchemy state -> snapshot ----------------------------------------------------------------
+
+type Obj = Readonly<Record<string, unknown>>
+const isRecord = (u: unknown): u is Obj => typeof u === "object" && u !== null && !Arr.isArray(u)
+const str = (u: unknown): Option.Option<string> =>
+	typeof u === "string" && u.length > 0 ? Option.some(u) : Option.none()
+const field = (u: unknown, key: string): Option.Option<string> => (isRecord(u) ? str(u[key]) : Option.none())
+
+const identityOf = (attr: unknown): Partial<Record<IdentityKey, string>> =>
+	isRecord(attr)
+		? Rec.fromEntries(
+				Arr.map(
+					Arr.filter(
+						Rec.toEntries(attr),
+						([key, value]) =>
+							identityKeySet.has(key) &&
+							((typeof value === "string" && value.length > 0) || typeof value === "number"),
+					),
+					([key, value]) => [key, Str.slice(0, 1024)(String(value))] as const,
+				),
+			)
+		: {}
+
+/** Every binding object a Worker record holds; bindings nest as `bindings[].data.bindings[]`. */
+const workerBindings = (record: Obj): ReadonlyArray<Obj> =>
+	Arr.flatMap(Arr.isArray(record.bindings) ? record.bindings : [], (b: unknown) => {
+		const data = isRecord(b) ? b.data : undefined
+		const inner = isRecord(data) ? data.bindings : undefined
+		return Arr.isArray(inner) ? Arr.filter(inner, isRecord) : []
+	})
+
+/** The declared `service.name`: the first of {@link SERVICE_NAME_BINDINGS} bound as plain text. */
+const declaredService = (bindings: ReadonlyArray<Obj>): Option.Option<string> =>
+	Arr.findFirst(SERVICE_NAME_BINDINGS, (name) =>
+		Arr.some(bindings, (b) => b.type === "plain_text" && b.name === name),
+	).pipe(
+		Option.flatMap((name) => Arr.findFirst(bindings, (b) => b.type === "plain_text" && b.name === name)),
+		Option.flatMap((b) => str(b.text)),
+		Option.filter((s) => s.length <= 256),
+	)
+
+export interface AlchemySnapshotResult {
+	readonly snapshot: DeploymentSnapshot
+	/** Records that were not resources (stage outputs, actions) or had no type. */
+	readonly skipped: number
+}
+
+/**
+ * Builds a snapshot from `alchemy state read <stack>/<stage> --recursive` output: an object keyed by
+ * state path whose values are resource records. Tolerant by design (Alchemy's state shape is still
+ * moving): an unexpected record is skipped, and a caller that gets no resources back should fall
+ * back to recording the release alone rather than an empty graph.
+ */
+export const snapshotFromAlchemyState = (
+	state: unknown,
+	serviceOverrides: ReadonlyMap<string, string> = new Map(),
+): AlchemySnapshotResult => {
+	const records = isRecord(state) ? Rec.values(state) : []
+	const resourceRecords = Arr.filter(
+		records,
+		(r): r is Obj => isRecord(r) && typeof r.resourceType === "string" && typeof r.fqn === "string",
+	)
+	const resources: ReadonlyArray<DeploymentResource> = Arr.map(resourceRecords, (r) => {
+		const fqn = String(r.fqn)
+		const service = Option.orElse(Option.fromNullishOr(serviceOverrides.get(fqn)), () =>
+			r.resourceType === "Cloudflare.Worker" ? declaredService(workerBindings(r)) : Option.none(),
+		)
+		return {
+			fqn,
+			type: String(r.resourceType),
+			status: Str.slice(0, 64)(Option.getOrElse(str(r.status), () => "unknown")),
+			...Option.match(service, { onNone: () => ({}), onSome: (s) => ({ service: s }) }),
+			ids: identityOf(r.attr),
+		}
+	})
+
+	const index = (type: string, key: IdentityKey) =>
+		new Map(
+			Arr.flatMap(resources, (r) => {
+				const id = r.ids[key]
+				return r.type === type && id !== undefined ? [[id, r.fqn] as const] : []
+			}),
+		)
+	const workers = index("Cloudflare.Worker", "workerName")
+	const buckets = index("Cloudflare.R2.Bucket", "bucketName")
+	const queuesByName = index("Cloudflare.Queues.Queue", "queueName")
+	const queuesById = index("Cloudflare.Queues.Queue", "queueId")
+	const kv = index("Cloudflare.KV.Namespace", "namespaceId")
+	const workflows = index("Cloudflare.Workflow", "workflowName")
+	const resolve = (map: ReadonlyMap<string, string>, kind: string, key: Option.Option<string>) =>
+		Option.match(key, {
+			onNone: () => `external:${kind}`,
+			onSome: (k) => map.get(k) ?? Str.slice(0, 256)(`external:${kind}/${k}`),
+		})
+
+	const bindingEdge = (fqn: string, b: Obj): Option.Option<DeploymentEdge> => {
+		const type = Option.getOrElse(str(b.type), () => "")
+		// Value bindings (plain text, secrets, JSON) carry values, not wiring, and are never read.
+		if (type === "" || type === "plain_text" || type === "secret_text" || type === "json")
+			return Option.none()
+		if (type === "ratelimit" || type === "version_metadata" || type === "secrets_store_secret")
+			return Option.none()
+		const via = Option.getOrUndefined(Option.map(str(b.name), Str.slice(0, 256)))
+		const edge = (to: string, kind: DeploymentEdgeKind): Option.Option<DeploymentEdge> =>
+			Option.some(via === undefined ? { from: fqn, to, kind } : { from: fqn, to, kind, via })
+		switch (type) {
+			case "service":
+				return edge(resolve(workers, "worker", str(b.service)), "service")
+			case "queue":
+				return edge(resolve(queuesByName, "queue", str(b.queueName)), "queue")
+			case "r2_bucket":
+				return edge(resolve(buckets, "r2", str(b.bucketName)), "r2_bucket")
+			case "kv_namespace":
+				return edge(resolve(kv, "kv", str(b.namespaceId)), "kv_namespace")
+			case "workflow":
+				return edge(resolve(workflows, "workflow", str(b.workflowName)), "workflow")
+			case "hyperdrive":
+				// Hyperdrive configs are often referenced, not owned; the id resolves through Maple's inventory.
+				return edge(resolve(new Map(), "hyperdrive", str(b.id)), "hyperdrive")
+			case "durable_object_namespace": {
+				const cls = Option.getOrElse(str(b.className), () => "")
+				const owner = Option.match(str(b.scriptName), {
+					onNone: () => `${fqn}#${cls}`,
+					onSome: (script) => workers.get(script) ?? `external:worker/${script}`,
+				})
+				return edge(Str.slice(0, 256)(owner), "durable_object")
+			}
+			case "ai":
+				return edge("external:workers-ai", "ai")
+			case "send_email":
+				return edge("external:email", "send_email")
+			default:
+				return edge(Str.slice(0, 256)(`external:${type}`), "other")
+		}
+	}
+
+	const edges = Arr.flatMap(resourceRecords, (r): ReadonlyArray<DeploymentEdge> => {
+		const fqn = String(r.fqn)
+		const dependsOn = Arr.flatMap(Arr.isArray(r.downstream) ? r.downstream : [], (dep: unknown) =>
+			typeof dep === "string" && dep.length > 0 && dep.length <= 256
+				? [{ from: dep, to: fqn, kind: "depends_on" as const }]
+				: [],
+		)
+		if (r.resourceType === "Cloudflare.Queues.Consumer") {
+			return [
+				...dependsOn,
+				{
+					from: resolve(queuesById, "queue", field(r.attr, "queueId")),
+					to: resolve(workers, "worker", field(r.attr, "scriptName")),
+					kind: "queue_consumer",
+				},
+			]
+		}
+		if (r.resourceType !== "Cloudflare.Worker") return dependsOn
+		return [...dependsOn, ...Arr.getSomes(Arr.map(workerBindings(r), (b) => bindingEdge(fqn, b)))]
+	})
+
+	return {
+		snapshot: {
+			v: DEPLOYMENT_SNAPSHOT_VERSION,
+			source: "alchemy",
+			parser: ALCHEMY_PARSER_VERSION,
+			resources: Arr.sort(
+				resources,
+				Order.mapInput(Order.String, (r: DeploymentResource) => r.fqn),
+			),
+			edges: Arr.sort(
+				Arr.dedupeWith(edges, (a, b) => edgeKey(a) === edgeKey(b)),
+				Order.mapInput(Order.String, edgeKey),
+			),
+		},
+		skipped: records.length - resourceRecords.length,
+	}
+}
+
+// --- diff -------------------------------------------------------------------------------------
+
+const edgeKey = (e: DeploymentEdge) => `${e.from}|${e.kind}|${e.to}|${e.via ?? ""}`
+const SETTLED: ReadonlySet<string> = new Set(["created", "updated", "unknown"])
+
+/** What `next` changed against `previous`; a first deploy has everything added. */
+export const diffSnapshots = (
+	previous: DeploymentSnapshot | undefined,
+	next: DeploymentSnapshot,
+): DeploymentDiff => {
+	const before = new Map(Arr.map(previous?.resources ?? [], (r) => [r.fqn, r] as const))
+	const after = new Set(Arr.map(next.resources, (r) => r.fqn))
+	const beforeEdges = new Set(Arr.map(previous?.edges ?? [], edgeKey))
+	const afterEdges = new Set(Arr.map(next.edges, edgeKey))
+	return {
+		added: Arr.flatMap(next.resources, (r) => (before.has(r.fqn) ? [] : [{ fqn: r.fqn, type: r.type }])),
+		removed: Arr.flatMap(previous?.resources ?? [], (r) =>
+			after.has(r.fqn) ? [] : [{ fqn: r.fqn, type: r.type }],
+		),
+		changed: Arr.flatMap(next.resources, (r) => {
+			const old = before.get(r.fqn)
+			if (old === undefined) return []
+			const keys = Arr.filter(IDENTITY_KEYS, (k) => old.ids[k] !== r.ids[k])
+			return keys.length === 0 ? [] : [{ fqn: r.fqn, type: r.type, keys }]
+		}),
+		unsettled: Arr.flatMap(next.resources, (r) =>
+			SETTLED.has(r.status) ? [] : [{ fqn: r.fqn, type: r.type, status: r.status }],
+		),
+		edgesAdded: Arr.filter(next.edges, (e) => !beforeEdges.has(edgeKey(e))),
+		edgesRemoved: Arr.filter(previous?.edges ?? [], (e) => !afterEdges.has(edgeKey(e))),
+	}
+}

@@ -15,6 +15,7 @@ export const AppRoute = defineTaggedUnion({
 	Developer: { search: Search.DeveloperSearch },
 	Integrations: { search: Search.IntegrationsSearch },
 	Mcp: {},
+	Deployments: { search: Search.DeploymentsSearch },
 	McpAuthorize: { search: Search.McpAuthorizeSearch },
 	OrgRequired: { search: Search.OrgRequiredSearch },
 	QuickStart: { search: Search.QuickStartSearch },
