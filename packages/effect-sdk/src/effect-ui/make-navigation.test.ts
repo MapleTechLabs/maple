@@ -48,15 +48,14 @@ const Page = Html.component({
 class FollowTheme extends Query.StreamService<FollowTheme>()("FollowTheme", { success: Schema.String }) {
 	static readonly layer = this.toLayer(() => Stream.concat(Stream.make("dark"), Stream.never))
 }
-// Slower than the quiet period, so it alone decides when the navigation ends.
+// Takes `ms`: one entry slower than the quiet period, one faster, of the same query.
 class ListRows extends Query.Service<ListRows>()("ListRows", {
+	args: { ms: Schema.Finite },
 	success: Schema.Array(Schema.String),
 	staleTime: "30 seconds",
 }) {
 	static readonly layer = this.toLayer(
-		Effect.succeed(() =>
-			Effect.withSpan(Effect.as(Effect.sleep("300 millis"), ["a"]), "http.client GET"),
-		),
+		Effect.succeed(({ ms }) => Effect.withSpan(Effect.as(Effect.sleep(ms), ["a"]), "http.client GET")),
 	)
 }
 
@@ -66,7 +65,8 @@ const Charts = Html.component({
 	message: PageMessage,
 	queries: {
 		theme: { query: FollowTheme, args: () => ({}) },
-		rows: { query: ListRows, args: () => ({}) },
+		fastRows: { query: ListRows, args: () => ({ ms: 20 }) },
+		slowRows: { query: ListRows, args: () => ({ ms: 300 }) },
 	},
 }).make({
 	init: () => ({}),
@@ -227,7 +227,7 @@ describe("MapleEffectUi.make navigations", () => {
 
 	// A stream query's span lasts as long as its stream: it stops holding the page load at its first value.
 	it.live(
-		"a stream query open for the page's life lets go of the page load, a slower query still holds it",
+		"a stream query open for the page's life lets go of the page load, the slowest query still holds it",
 		() =>
 			Effect.gen(function* () {
 				const { maple, spans } = setup()
@@ -239,12 +239,11 @@ describe("MapleEffectUi.make navigations", () => {
 
 				const exported = spans()
 				const pageload = byName(exported, "pageload Board")
-				expect(Arr.map(childrenOf(exported, pageload), (span) => span.name)).toEqual(["ListRows"])
-				// The quiet timer ended it at the slow query's end, not the cap at "now".
+				const children = childrenOf(exported, pageload)
+				expect(Arr.map(children, (span) => span.name)).toEqual(["ListRows", "ListRows"])
+				// The quiet timer ended it at the slow entry's end: not the cap at "now", and not the
+				// fast entry's value, which must not let go of the slow fetch of the same query.
 				expect(BigInt(pageload.endTimeUnixNano)).toBe(lastChildEnd(exported, pageload))
-				expect(BigInt(pageload.endTimeUnixNano)).toBe(
-					BigInt(byName(exported, "ListRows").endTimeUnixNano),
-				)
 				// The stream is still open, so its span has not ended yet.
 				expect(Arr.some(exported, (span) => span.name === "FollowTheme")).toBe(false)
 				yield* Effect.promise(() => maple.dispose())

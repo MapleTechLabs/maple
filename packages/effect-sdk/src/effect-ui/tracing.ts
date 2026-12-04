@@ -6,7 +6,7 @@
 // - replace the runtime's raw attributes (`message`, `path`, `trigger`) with `maple.effect_ui.*` ones,
 // - drop a Command that finished without a child span (focus, scroll, timers),
 // - report failed instances and slow phases.
-import type { MessageLog, Renderer } from "effect/ui"
+import { Query, type MessageLog, type Renderer } from "effect/ui"
 import {
 	Cause,
 	Context,
@@ -124,14 +124,16 @@ const commandArgs = (command: unknown): Readonly<Record<string, unknown>> | unde
 
 const componentName = (entry: MessageLog.InstanceEntry): string => entry.component.definition.name
 
-// BOUNDARY: a component's queries are typed by the app; only the declared query's key (its name) is read.
-const declaredQuery = (entry: MessageLog.QueryChanged): string | undefined => {
+// BOUNDARY: a component's queries are typed by the app. Only a declared stream query's key (its span
+// name) is read; a stream's definition carries `live`. Any other shape leaves the span as it was.
+const declaredStreamQuery = (entry: MessageLog.QueryChanged): string | undefined => {
 	const queries: unknown = entry.component.definition.queries
 	const declared = Predicate.hasProperty(queries, entry.name) ? queries[entry.name] : undefined
-	return Predicate.hasProperty(declared, "query") &&
-		Predicate.hasProperty(declared.query, "key") &&
-		typeof declared.query.key === "string"
-		? declared.query.key
+	const query = Predicate.hasProperty(declared, "query") ? declared.query : undefined
+	const def = Predicate.hasProperty(query, Query.TypeId) ? query[Query.TypeId] : undefined
+	const isStream = Predicate.hasProperty(def, "live") && def.live !== undefined
+	return isStream && Predicate.hasProperty(query, "key") && typeof query.key === "string"
+		? query.key
 		: undefined
 }
 
@@ -457,9 +459,9 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 				return
 			}
 			case "QueryChanged": {
-				// A fetch's span ends before its value is stored, and a refetch logs before its span
-				// starts, so a query still running here is a stream that delivered: the page has its data.
-				const name = declaredQuery(entry)
+				// A stream's span lasts as long as its stream: once a value reached the page, the page
+				// has its data, so the stream stops holding the navigation open.
+				const name = declaredStreamQuery(entry)
 				const open = name === undefined ? undefined : openQueries.get(name)
 				return open?.forEach((span) => span.releaseNavigation())
 			}
