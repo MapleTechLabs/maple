@@ -5,16 +5,19 @@ import type { V2Deployment } from "@maple/domain/http/v2"
 import { Component } from "effect/ui"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { DeploymentStorageError } from "@maple/domain/http"
+import * as Policy from "@maple/domain/policy"
 import { Effect, Layer } from "effect"
 import { deploymentDetail, deploymentsList } from "../../../lab/deployments-fixture"
 import { appRequestsLayer } from "../../app-requests"
 import { ListDeployments, ReadDeployment } from "../../queries/deployments"
+import { ReadSessionGrants } from "../../queries/session-grants"
 import { type FixtureGrants, grantsLayer } from "../security/fixtures"
 import { DeploymentsPageNoDeps } from "./DeploymentsPage"
 import { RetryDeployments } from "./messages"
 
 export type DeploymentsFixture = Readonly<{
-	grants: FixtureGrants
+	/** `viewer` is a member: an engineer records deployments, so it would not be denied. */
+	grants: FixtureGrants | "viewer"
 	/** The list's answer; `null` never answers (still loading). */
 	list: Effect.Effect<ReadonlyArray<V2Deployment>, LoadFailure> | null
 	/** The URL's `?id=`, when the state opens a deploy other than the newest. */
@@ -27,7 +30,9 @@ const readFailed = toLoadFailure(
 
 const fixtureData = ({ grants, list }: DeploymentsFixture) =>
 	Layer.mergeAll(
-		grantsLayer(grants),
+		grants === "viewer"
+			? ReadSessionGrants.toLayer(() => Effect.succeed(Policy.grantsOf(["org:member"])))
+			: grantsLayer(grants),
 		ListDeployments.toLayer(() => list ?? Effect.never),
 		ReadDeployment.toLayer(({ id }) => {
 			const detail = deploymentDetail(id)
@@ -50,6 +55,6 @@ export const DEPLOYMENTS_STATES: ReadonlyArray<readonly [string, DeploymentsFixt
 	["first", { grants: "admin", list: loaded, id: first?.id }],
 	["release-only", { grants: "admin", list: loaded, id: releaseOnly?.id }],
 	["empty", { grants: "admin", list: Effect.succeed([]) }],
-	["member", { grants: "member", list: null }],
+	["member", { grants: "viewer", list: null }],
 	["error", { grants: "admin", list: Effect.fail(readFailed) }],
 ]

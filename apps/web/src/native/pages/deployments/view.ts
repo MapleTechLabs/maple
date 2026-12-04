@@ -60,7 +60,7 @@ export const DeploymentList = (
 						Typography(h, { size: "sm", weight: "medium", truncate: true }).children(
 							`${d.stack}/${d.stage}`,
 						),
-						Typography(h, { size: "xs", tone: "muted", mono: true }).children(
+						Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }).children(
 							releaseLabel(d.release),
 						),
 					),
@@ -94,12 +94,14 @@ export const DeploymentHeader = (
 			),
 		),
 		HStack(h, { gap: "3", wrap: true }).children(
-			Typography(h, { size: "xs", tone: "muted" }).children(
-				"Release ",
-				Typography(h, { size: "xs", mono: true })
-					.attr("title", d.release ?? "")
-					.children(releaseLabel(d.release)),
-			),
+			d.release === null
+				? Typography(h, { size: "xs", tone: "muted" }).children("No release recorded")
+				: Typography(h, { size: "xs", tone: "muted" }).children(
+						"Release ",
+						Typography(h, { size: "xs", mono: true })
+							.attr("title", d.release)
+							.children(releaseLabel(d.release)),
+					),
 			Typography(h, { size: "xs", tone: "muted" }).children(
 				RelativeTime(h, { value: d.created_at, nowMs: options.nowMs, timeZone: options.timeZone }),
 			),
