@@ -12,10 +12,15 @@ import { Input } from "@maple/views/kit/Input"
 import { Label } from "@maple/views/kit/Label"
 import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
 import { DividedList } from "@maple/views/kit/Rule"
+import { StatusDot } from "@maple/views/kit/StatusDot"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { COMPONENT_STATUS_LABEL, COMPONENT_STATUS_OPTIONS } from "../../../model/status-pages/shared/derive"
+import {
+	COMPONENT_STATUS_LABEL,
+	COMPONENT_STATUS_OPTIONS,
+	COMPONENT_STATUS_TONE,
+} from "../../../model/status-pages/shared/derive"
 import { checkedRows, monitorTarget, type Picker, PickerMessage, type PickerRow, rowIssue } from "./picker"
 
 // The checklist view (Effect UI), as `page/status-pages/shared/picker-view` draws it: checked rows
@@ -125,6 +130,14 @@ const StatusSelect = <M>(h: Html.H<M>, options: PickerViewOptions<M>, row: Picke
 		entries: Arr.map(COMPONENT_STATUS_OPTIONS, (status) =>
 			selectOption(status, COMPONENT_STATUS_LABEL[status]),
 		),
+		optionIcon: (value) =>
+			Option.match(
+				Arr.findFirst(COMPONENT_STATUS_OPTIONS, (status) => status === value),
+				{
+					onNone: () => undefined,
+					onSome: (status) => StatusDot(h, { tone: COMPONENT_STATUS_TONE[status] }),
+				},
+			),
 		onChange: (value) => options.toMessage(PickerMessage.PickedRowStatus({ key: row.key, value })),
 	})
 

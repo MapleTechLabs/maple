@@ -3,6 +3,7 @@
 /** The detection editor's sections (Effect UI): start from, name, matches, fires on, severity, notify, enabled. */
 import { AuditTrailCategory, AuditTrailProvider } from "@maple/domain/audit-trail"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
+import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { InlineCode } from "@maple/views/kit/InlineCode"
 import { Input } from "@maple/views/kit/Input"
@@ -20,6 +21,7 @@ import { CATEGORY_LABEL, labelIn, OUTCOME_FILTERS, OUTCOME_LABEL, PROVIDER_LABEL
 import { conditionText, EVERY_EVENT, matchText } from "../kit/detection-format"
 import { DETECTION_TEMPLATES } from "../kit/detection-templates"
 import { FormSection } from "../../../kit/FormSection"
+import { ProviderMark } from "../AuditBrands"
 import { DestinationPicker } from "../../../kit/PickList"
 import { filtersOf, thresholdOf, windowOf } from "./derive"
 import type { Form, SelectField, TextField } from "./form"
@@ -79,6 +81,7 @@ const FilterSelect = (
 	value: string,
 	labels: Readonly<Record<string, string>>,
 	values: ReadonlyArray<string>,
+	optionIcon?: (value: string) => View.Content<Msg> | undefined,
 ) => {
 	const listed = value === "" || values.includes(value) ? values : [...values, value]
 	return VStack(h, { gap: "1.5", className: "min-w-36 flex-1" }).children(
@@ -91,6 +94,7 @@ const FilterSelect = (
 				selectOption("", "Any"),
 				...Arr.map(listed, (option) => selectOption(option, labelIn(labels, option))),
 			],
+			optionIcon,
 			onChange: (next) => Msg.ChangedSelect({ field, value: next }),
 		}),
 	)
@@ -114,6 +118,7 @@ export const MatchesSection = (h: H, form: Form) => {
 				form.provider,
 				PROVIDER_LABEL,
 				AuditTrailProvider.literals,
+				(value) => (value === "" ? undefined : ProviderMark(h, value)),
 			),
 			FilterSelect(
 				h,

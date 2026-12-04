@@ -150,8 +150,8 @@ export const SelectField = <M>(
 		Readonly<{
 			value: string
 			entries: ReadonlyArray<{ value: string; label: string }>
-			/** A mark before the value, such as the picked impact's dot. */
-			leading?: View.Content<M> | undefined
+			/** A mark before each option's label, such as an impact's dot. */
+			optionIcon?: ((value: string) => View.Content<M> | undefined) | undefined
 		}>,
 ) =>
 	frame(
@@ -164,7 +164,7 @@ export const SelectField = <M>(
 			isDisabled: options.isDisabled,
 			isInvalid: (options.error ?? null) !== null,
 			describedBy: (options.error ?? null) !== null ? `${options.id}-error` : undefined,
-			leading: options.leading === undefined ? undefined : [options.leading],
+			optionIcon: options.optionIcon,
 			entries: selectOptions(options.entries),
 			onChange: options.onInput,
 		}),

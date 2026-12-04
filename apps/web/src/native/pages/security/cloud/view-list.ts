@@ -22,6 +22,9 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/ui/typography.helpers"
 import { Array as Arr } from "effect"
+import type { View } from "effect/ui"
+import { severityOptionDot } from "../../../kit/IssueTriage"
+import { ProviderMark } from "../AuditBrands"
 import { providerBrand } from "../../../model/kit/providers"
 import { PanelToolbar } from "../../../kit/PanelToolbar"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -64,9 +67,11 @@ const filterSelect = (
 	value: string | undefined,
 	all: string,
 	options: ReadonlyArray<readonly [string, string]>,
+	optionIcon?: (value: string) => View.Content<Message> | undefined,
 ) =>
 	SelectControl(h, {
 		id: `cloud-findings-filter-${filter}`,
+		optionIcon,
 		size: "sm",
 		value: value ?? "",
 		ariaLabel: name,
@@ -94,6 +99,7 @@ export const Toolbar = (h: H, search: Search, searchText: string, overview: Over
 			search.severity,
 			"All severities",
 			Arr.map(CLOUD_FINDING_SEVERITIES, (severity) => [severity, SEVERITY_LABEL[severity]] as const),
+			(value) => severityOptionDot(h, value),
 		),
 		// Offered once two clouds are connected, or while the URL already filters by one.
 		...(providersOf(overview).length > 1 || search.provider !== undefined
@@ -108,6 +114,7 @@ export const Toolbar = (h: H, search: Search, searchText: string, overview: Over
 							CloudProviderSchema.literals,
 							(provider) => [provider, PROVIDER_LABEL[provider]] as const,
 						),
+						(value) => (value === "" ? undefined : ProviderMark(h, value)),
 					),
 				]
 			: []),
