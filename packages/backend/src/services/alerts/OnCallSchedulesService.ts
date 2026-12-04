@@ -486,8 +486,8 @@ export class OnCallSchedulesService extends Context.Service<
 			[nowMs - ONCALL_LOOKAROUND_MS, nowMs + ONCALL_LOOKAROUND_MS] as const
 		/**
 		 * One schedule's overrides that decide who is on call at `atMs`: those near it (capped), every
-		 * one holding it, and when one of those reaches past the lookaround, every override made since
-		 * that overlaps it, since only a newer one can cut it (`onCallAt` reads the real handoffs).
+		 * one holding it, and every override made since the earliest of those that overlaps one, since
+		 * only a newer one can cut it. The last two are uncapped, so expired rows cannot crowd them out.
 		 */
 		const decidingOverrides = (db: MapleDb, orgId: OrgId, scheduleId: OnCallScheduleId, atMs: number) =>
 			Effect.gen(function* () {
@@ -505,17 +505,16 @@ export class OnCallSchedulesService extends Context.Service<
 							]),
 					),
 				])
-				const long = Arr.filter(active, (o) => o.startsAt < from || o.endsAt > to)
-				const cutters = Arr.isArrayNonEmpty(long)
+				const cutters = Arr.isReadonlyArrayNonEmpty(active)
 					? yield* db.run(
 							PG.from(OnCallOverrides)
 								.select()
 								.where(($) => [
 									$.orgId.eq(orgId),
 									$.scheduleId.eq(scheduleId),
-									$.startsAt.lt(Math.max(...Arr.map(long, (o) => o.endsAt))),
-									$.endsAt.gt(Math.min(...Arr.map(long, (o) => o.startsAt))),
-									$.createdAt.gte(Math.min(...Arr.map(long, (o) => o.createdAt))),
+									$.startsAt.lt(Math.max(...Arr.map(active, (o) => o.endsAt))),
+									$.endsAt.gt(Math.min(...Arr.map(active, (o) => o.startsAt))),
+									$.createdAt.gte(Math.min(...Arr.map(active, (o) => o.createdAt))),
 								]),
 						)
 					: []
