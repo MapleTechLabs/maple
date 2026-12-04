@@ -4,20 +4,48 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import * as CH from "@maple/query-engine/ch"
+import { OrgId } from "@maple/domain"
+import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime, formatWarehouseDateTimeMs } from "@maple/query-engine"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Record as Rec, String as Str } from "effect"
 import { describeWithChdb } from "./libchdb-test-support"
 
 const ORG = "org_infra_rollup"
-// Yesterday, so every TTL keeps the points.
+const PARITY_ORG = "org_infra_parity"
+// Yesterday, so the raw tables' TTL keeps every point.
 const DAY_MS = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 86_400_000
 const HOUR_MS = 3_600_000
+const STEP_MS = 600_000
+const FIRST_MS = DAY_MS + 8 * HOUR_MS + 5 * 60_000
+const LAST_MS = DAY_MS + 14 * HOUR_MS + 55 * 60_000
+const NOON_MS = DAY_MS + 12 * HOUR_MS
 
 /** `YYYY-MM-DD HH:MM:SS.mmm`, and its whole-second prefix. */
 const at = (ms: number) => formatWarehouseDateTimeMs(ms)
 const atSecond = (ms: number) => formatWarehouseDateTime(ms)
+// Both ends inside an hour, so the raw edges and the rollup interior each carry part of the window.
+const WINDOW = {
+	orgId: OrgId.make(PARITY_ORG),
+	startTime: atSecond(DAY_MS + 9 * HOUR_MS + 20 * 60_000 + 30_000),
+	endTime: atSecond(DAY_MS + 13 * HOUR_MS + 40 * 60_000 + 10_000),
+}
+// A long window starting on the hour: the rollup reads its first hour whole (the aligned-start case of
+// the splice) and only the end edge reads raw.
+const LONG_END = atSecond(DAY_MS + 14 * HOUR_MS + 40 * 60_000 + 10_000)
+const LONG_WINDOW = {
+	orgId: OrgId.make(PARITY_ORG),
+	startTime: atSecond(DAY_MS + 8 * HOUR_MS),
+	endTime: LONG_END,
+}
+const mapLiteral = (entries: Readonly<Record<string, string>>) =>
+	`map(${Arr.join(
+		Arr.map(Rec.toEntries(entries), ([key, value]) => `'${key}', '${value}'`),
+		", ",
+	)})`
+
 describeWithChdb("infra_metrics_hourly views", () => {
 	let root = ""
 	let db: Chdb
@@ -89,5 +117,447 @@ describeWithChdb("infra_metrics_hourly views", () => {
 				peakAt: `${at(DAY_MS + 10 * HOUR_MS + 30 * 60_000 + 20_000)}000000`,
 			},
 		])
+	})
+})
+
+// The infra pages read whole hours from the rollup and the partial hours at each end from raw points.
+// That must read exactly what raw points alone read: the same rows, the same numbers.
+interface Point {
+	readonly table: "sum" | "gauge"
+	readonly resource: Readonly<Record<string, string>>
+	readonly metric: string
+	readonly attributes: Readonly<Record<string, string>>
+	readonly ms: number
+	readonly value: number
+}
+
+const HOSTS = [
+	{ name: "web-1", os: "linux", cloud: "aws", source: (ms: number) => (ms < NOON_MS ? "src_a" : "src_b") },
+	{ name: "db-1", os: "darwin", cloud: "", source: () => "src_c" },
+] as const
+
+/** Every host metric the pages read, every ten minutes, with values that move from scrape to scrape. */
+const hostPoints = (): ReadonlyArray<Point> =>
+	Arr.flatMap(HOSTS, (host, h) =>
+		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
+			const ms = FIRST_MS + i * STEP_MS + h * 7_000
+			const resource = {
+				"host.name": host.name,
+				"os.type": host.os,
+				"cloud.provider": host.cloud,
+				maple_source_id: host.source(ms),
+				"process.pid": String(i),
+			}
+			const wave = (seed: number) => 0.5 + 0.4 * Math.sin(i * 0.7 + seed + h)
+			const used = 4e9 * wave(1)
+			const disk = (mount: string, type: string, total: number, seed: number) => [
+				{
+					table: "sum" as const,
+					resource,
+					metric: "system.filesystem.usage",
+					attributes: { mountpoint: mount, device: `dev${mount}`, type, state: "used" },
+					ms,
+					value: total * wave(seed),
+				},
+				{
+					table: "sum" as const,
+					resource,
+					metric: "system.filesystem.usage",
+					attributes: { mountpoint: mount, device: `dev${mount}`, type, state: "free" },
+					ms,
+					value: total * (1 - wave(seed)),
+				},
+			]
+			return [
+				...Arr.flatMap(["cpu0", "cpu1"], (cpu, c) => [
+					{
+						table: "gauge" as const,
+						resource,
+						metric: "system.cpu.utilization",
+						attributes: { cpu, state: "idle" },
+						ms,
+						value: wave(c),
+					},
+					{
+						table: "gauge" as const,
+						resource,
+						metric: "system.cpu.utilization",
+						attributes: { cpu, state: "user" },
+						ms,
+						value: 1 - wave(c),
+					},
+				]),
+				{
+					table: "gauge",
+					resource,
+					metric: "system.memory.utilization",
+					attributes: { state: "used" },
+					ms,
+					value: wave(1),
+				},
+				{
+					table: "gauge",
+					resource,
+					metric: "system.memory.utilization",
+					attributes: { state: "free" },
+					ms,
+					value: 1 - wave(1),
+				},
+				{
+					table: "gauge",
+					resource,
+					metric: "system.cpu.load_average.15m",
+					attributes: {},
+					ms,
+					value: 3 * wave(2),
+				},
+				{
+					table: "sum",
+					resource,
+					metric: "system.memory.usage",
+					attributes: { state: "used" },
+					ms,
+					value: used,
+				},
+				{ table: "sum", resource, metric: "system.cpu.logical.count", attributes: {}, ms, value: 2 },
+				...disk("/", "ext4", 1e11, 3),
+				...disk("/run", "tmpfs", 1e8, 4),
+				// A volume detached at noon: it stops reporting, so it leaves the headline disk.
+				...(ms < NOON_MS ? disk("/data", "xfs", 5e11, 5) : []),
+				...(h === 1
+					? [
+							{
+								table: "gauge" as const,
+								resource,
+								metric: "system.filesystem.utilization",
+								attributes: { mountpoint: "/", device: "dev/", type: "ext4" },
+								ms,
+								value: wave(3),
+							},
+						]
+					: []),
+			]
+		}),
+	)
+
+const POD_CLUSTER = {
+	"k8s.cluster.name": "prd",
+	"k8s.namespace.name": "app",
+	"deployment.environment.name": "production",
+}
+
+/**
+ * Pods every ten minutes: `web` runs three pods under one limit (one ends before noon), `worker` two
+ * pods under different limits (so no shared figure), `db-0` a statefulset pod with no limit. The kubelet
+ * sends usage and its shares; a container restarts once; the deployments send replica gauges.
+ */
+const podPoints = (): ReadonlyArray<Point> => {
+	const pods = [
+		{ name: "web-a", uid: "u-web-a", deployment: "web", cpuLimit: 2, memLimit: 4e9, until: LAST_MS },
+		{ name: "web-b", uid: "u-web-b", deployment: "web", cpuLimit: 2, memLimit: 4e9, until: LAST_MS },
+		{ name: "web-c", uid: "u-web-c", deployment: "web", cpuLimit: 2, memLimit: 4e9, until: NOON_MS },
+		{
+			name: "worker-a",
+			uid: "u-worker-a",
+			deployment: "worker",
+			cpuLimit: 1,
+			memLimit: 1e9,
+			until: LAST_MS,
+		},
+		{
+			name: "worker-b",
+			uid: "u-worker-b",
+			deployment: "worker",
+			cpuLimit: 4,
+			memLimit: 2e9,
+			until: LAST_MS,
+		},
+		{ name: "db-0", uid: "u-db-0", statefulset: "db", cpuLimit: 0, memLimit: 0, until: LAST_MS },
+	] as const
+	return Arr.flatMap(pods, (pod, p) =>
+		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
+			const ms = FIRST_MS + i * STEP_MS + p * 3_000
+			if (ms > pod.until) return []
+			const resource = {
+				...POD_CLUSTER,
+				"k8s.pod.name": pod.name,
+				"k8s.pod.uid": pod.uid,
+				"k8s.node.name": `node-${p % 2}`,
+				"k8s.pod.qos_class": "Burstable",
+				maple_source_id: "src_k8s",
+				...("deployment" in pod
+					? { "k8s.deployment.name": pod.deployment }
+					: { "k8s.statefulset.name": pod.statefulset }),
+			}
+			const cpu = 0.2 + 0.15 * (1 + Math.sin(i * 0.5 + p))
+			const memory = 3e8 * (2 + Math.cos(i * 0.3 + p))
+			const gauge = (metric: string, value: number): Point => ({
+				table: "gauge",
+				resource,
+				metric,
+				attributes: {},
+				ms,
+				value,
+			})
+			const restarts = i > 20 && p === 0 ? 1 : 0
+			return [
+				gauge("k8s.pod.cpu.usage", cpu),
+				gauge("k8s.pod.memory.usage", memory),
+				...(pod.cpuLimit > 0
+					? [
+							gauge("k8s.pod.cpu_limit_utilization", cpu / pod.cpuLimit),
+							gauge("k8s.pod.memory_limit_utilization", memory / pod.memLimit),
+							gauge("k8s.pod.cpu_request_utilization", cpu / (pod.cpuLimit / 2)),
+							gauge("k8s.pod.memory_request_utilization", memory / (pod.memLimit / 2)),
+						]
+					: []),
+				{
+					table: "gauge" as const,
+					resource: {
+						...resource,
+						"k8s.container.name": "app",
+						"k8s.container.status.last_terminated_reason": restarts > 0 ? "OOMKilled" : "",
+					},
+					metric: "k8s.container.restarts",
+					attributes: {},
+					ms,
+					value: restarts,
+				},
+			]
+		}),
+	)
+}
+
+const replicaPoints = (): ReadonlyArray<Point> =>
+	Arr.flatMap(["web", "worker"], (deployment) =>
+		Arr.flatMap(Arr.range(0, (LAST_MS - FIRST_MS) / STEP_MS), (i) => {
+			const ms = FIRST_MS + i * STEP_MS
+			const resource = { ...POD_CLUSTER, "k8s.deployment.name": deployment }
+			return [
+				{
+					table: "gauge" as const,
+					resource,
+					metric: "k8s.deployment.desired",
+					attributes: {},
+					ms,
+					value: deployment === "web" ? 3 : 2,
+				},
+				{
+					table: "gauge" as const,
+					resource,
+					metric: "k8s.deployment.available",
+					attributes: {},
+					ms,
+					value: deployment === "web" && ms > NOON_MS ? 2 : deployment === "web" ? 3 : 2,
+				},
+			]
+		}),
+	)
+
+const insertPoints = (db: Chdb, points: ReadonlyArray<Point>) =>
+	Arr.forEach(["sum", "gauge"] as const, (table) => {
+		const rows = Arr.map(
+			Arr.filter(points, (point) => point.table === table),
+			(point) =>
+				`('${PARITY_ORG}', ${mapLiteral(point.resource)}, 'hostmetrics', '${point.metric}', ${mapLiteral(point.attributes)}, '${at(point.ms)}', ${point.value})`,
+		)
+		db.exec(
+			`INSERT INTO metrics_${table} (OrgId, ResourceAttributes, ServiceName, MetricName, Attributes, TimeUnix, Value) VALUES ${Arr.join(rows, ", ")}`,
+		)
+	})
+
+/** Numbers agree to float rounding (the tiers sum in a different order); everything else exactly. */
+const expectSameRows = (
+	hourly: ReadonlyArray<Record<string, unknown>>,
+	raw: ReadonlyArray<Record<string, unknown>>,
+) => {
+	expect(hourly.length).toBe(raw.length)
+	expect(raw.length).toBeGreaterThan(0)
+	Arr.forEach(Arr.zip(hourly, raw), ([a, b]) => {
+		expect(Rec.keys(a)).toEqual(Rec.keys(b))
+		Arr.forEach(Rec.toEntries(b), ([key, value]) => {
+			const actual = a[key]
+			if (typeof value === "number" && typeof actual === "number") {
+				expect(Math.abs(actual - value)).toBeLessThanOrEqual(Math.max(1e-9, Math.abs(value) * 1e-9))
+			} else {
+				expect({ [key]: actual }).toEqual({ [key]: value })
+			}
+		})
+	})
+}
+
+describeWithChdb("infra pages read the same through infra_metrics_hourly as from raw points", () => {
+	let root = ""
+	let db: Chdb
+	const run = (compiled: { readonly sql: string }) =>
+		Arr.map(
+			Arr.filter(
+				Str.split(Str.trim(db.query(normalizeSqlForClickHouseClient(compiled.sql))), "\n"),
+				Str.isNonEmpty,
+			),
+			(line): Record<string, unknown> => JSON.parse(line),
+		)
+
+	beforeAll(() => {
+		root = mkdtempSync(join(tmpdir(), "maple-infra-parity-"))
+		db = Chdb.open({ dataDir: join(root, "data"), schemaSql })
+		insertPoints(db, [...hostPoints(), ...podPoints(), ...replicaPoints()])
+	})
+
+	afterAll(() => {
+		db.close()
+		rmSync(root, { recursive: true, force: true })
+	})
+
+	test("the window's whole hours are in the rollup", () => {
+		const hours = db.query(
+			`SELECT uniqExact(Hour) AS hours FROM infra_metrics_hourly WHERE OrgId = '${PARITY_ORG}' AND Hour >= '${atSecond(DAY_MS + 10 * HOUR_MS)}' AND Hour < '${atSecond(DAY_MS + 13 * HOUR_MS)}' FORMAT JSONEachRow`,
+		)
+		expect(JSON.parse(Str.trim(hours))).toEqual({ hours: 3 })
+	})
+
+	test("hosts list", () => {
+		const hourly = run(CH.compileUnsafe(CH.listHostsQuery({}), WINDOW))
+		// The fixture exercises every figure: cores, the memory total and the headline mount's bytes.
+		expect(
+			Arr.map(hourly, (row) => [
+				row.hostName,
+				row.cpuCores,
+				Number(row.memoryTotalBytes) > 0,
+				Number(row.diskTotalBytes) > 0,
+			]),
+		).toEqual([
+			["db-1", 2, true, true],
+			["web-1", 2, true, true],
+		])
+		expectSameRows(hourly, run(CH.compileUnsafe(CH.listHostsQuery({ tier: "raw" }), WINDOW)))
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listHostsQuery({ search: "web" }), WINDOW)),
+			run(CH.compileUnsafe(CH.listHostsQuery({ search: "web", tier: "raw" }), WINDOW)),
+		)
+	})
+
+	test("host detail", () => {
+		Arr.forEach(["web-1", "db-1"], (hostName) =>
+			expectSameRows(
+				run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName }), WINDOW)),
+				run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName, tier: "raw" }), WINDOW)),
+			),
+		)
+	})
+
+	test("pods list, summary band and detail", () => {
+		const hourly = run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all" }), WINDOW))
+		// The shared limit is a figure; pods under no limit, or a limit that is not one value, get none.
+		expect(
+			Arr.map(hourly, (row) => [
+				row.podName,
+				Math.round(Number(row.cpuLimitCores)),
+				Math.round(Number(row.memoryLimitBytes)),
+			]),
+		).toEqual(
+			expect.arrayContaining([
+				["web-a", 2, 4e9],
+				["worker-b", 4, 2e9],
+				["db-0", 0, 0],
+			]),
+		)
+		expectSameRows(
+			hourly,
+			run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all", tier: "raw" }), WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listPodsQuery({}), WINDOW)),
+			run(CH.compileUnsafe(CH.listPodsQuery({ tier: "raw" }), WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listPodsSummaryQuery({}), WINDOW)),
+			run(CH.compileUnsafe(CH.listPodsSummaryQuery({ tier: "raw" }), WINDOW)),
+		)
+		Arr.forEach(["web-a", "worker-a", "db-0"], (podName) =>
+			expectSameRows(
+				run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName }), WINDOW)),
+				run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName, tier: "raw" }), WINDOW)),
+			),
+		)
+	})
+
+	test("workloads list and detail", () => {
+		const hourly = run(CH.compileUnsafe(CH.listWorkloadsQuery({ kind: "deployment" }), WINDOW))
+		// web's three pods share one limit; worker's two do not; web restarted once and lost a replica.
+		expect(
+			Arr.map(hourly, (row) => [
+				row.workloadName,
+				Math.round(Number(row.cpuLimitCores)),
+				Number(row.restarts),
+				row.lastTerminatedReason,
+			]),
+		).toEqual(
+			expect.arrayContaining([
+				["web", 2, 1, "OOMKilled"],
+				["worker", 0, 0, ""],
+			]),
+		)
+		expectSameRows(
+			hourly,
+			run(CH.compileUnsafe(CH.listWorkloadsQuery({ kind: "deployment", tier: "raw" }), WINDOW)),
+		)
+		Arr.forEach(["web", "worker"], (workloadName) =>
+			expectSameRows(
+				run(
+					CH.compileUnsafe(
+						CH.workloadDetailSummaryQuery({ kind: "deployment", workloadName }),
+						WINDOW,
+					),
+				),
+				run(
+					CH.compileUnsafe(
+						CH.workloadDetailSummaryQuery({ kind: "deployment", workloadName, tier: "raw" }),
+						WINDOW,
+					),
+				),
+			),
+		)
+	})
+
+	test("a long window starting on the hour", () => {
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listHostsQuery({}), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listHostsQuery({ tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName: "web-1" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.hostDetailSummaryQuery({ hostName: "web-1", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listPodsQuery({ lifecycle: "all", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listPodsSummaryQuery({}), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listPodsSummaryQuery({ tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName: "web-a" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.podDetailSummaryQuery({ podName: "web-a", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(CH.compileUnsafe(CH.listWorkloadsQuery({ kind: "deployment" }), LONG_WINDOW)),
+			run(CH.compileUnsafe(CH.listWorkloadsQuery({ kind: "deployment", tier: "raw" }), LONG_WINDOW)),
+		)
+		expectSameRows(
+			run(
+				CH.compileUnsafe(
+					CH.workloadDetailSummaryQuery({ kind: "deployment", workloadName: "web" }),
+					LONG_WINDOW,
+				),
+			),
+			run(
+				CH.compileUnsafe(
+					CH.workloadDetailSummaryQuery({ kind: "deployment", workloadName: "web", tier: "raw" }),
+					LONG_WINDOW,
+				),
+			),
+		)
 	})
 })

@@ -1082,12 +1082,33 @@ const infraFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// A cluster without infra_metrics_hourly (migration 0078).
+		module: "infra",
+		name: "listHostsQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.listHostsRaw,
+				sample(ListHostsRequest, { ...span, search: "ip-10", limit: 50, offset: 50 }),
+			),
+	},
+	{
 		module: "infra",
 		name: "hostDetailSummaryQuery",
 		label: "default",
 		compile: () =>
 			viaRegistry(
 				Queries.hostDetailSummary,
+				sample(HostDetailSummaryRequest, { ...span, hostName: "ip-10-0-1-42" }),
+			),
+	},
+	{
+		module: "infra",
+		name: "hostDetailSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.hostDetailSummaryRaw,
 				sample(HostDetailSummaryRequest, { ...span, hostName: "ip-10-0-1-42" }),
 			),
 	},
@@ -1170,6 +1191,63 @@ const infraFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			viaRegistry(
 				Queries.workloadDetailSummary,
+				sample(WorkloadDetailSummaryRequest, {
+					...span,
+					kind: "deployment",
+					workloadName: "checkout",
+					namespace: "prod",
+				}),
+			),
+	},
+	{
+		// The pod and workload reads on a cluster without infra_metrics_hourly (migration 0078).
+		module: "infra",
+		name: "listPodsQuery",
+		label: "rawTier",
+		compile: () => viaRegistry(Queries.listPodsRaw, sample(ListPodsRequest, { ...span, limit: 50 })),
+	},
+	{
+		module: "infra",
+		name: "podDetailSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.podDetailSummaryRaw,
+				sample(PodDetailSummaryRequest, { ...span, podName: "checkout-7d9f", namespace: "prod" }),
+			),
+	},
+	{
+		module: "infra",
+		name: "listPodsSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.listPodsCountRaw,
+				sample(ListPodsRequest, { ...span, namespaces: ["prod"], clusters: ["eu-1"] }),
+			),
+	},
+	{
+		module: "infra",
+		name: "listWorkloadsQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.listWorkloadsRaw,
+				sample(ListWorkloadsRequest, {
+					...span,
+					kind: "deployment",
+					namespaces: ["prod"],
+					limit: 50,
+				}),
+			),
+	},
+	{
+		module: "infra",
+		name: "workloadDetailSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.workloadDetailSummaryRaw,
 				sample(WorkloadDetailSummaryRequest, {
 					...span,
 					kind: "deployment",

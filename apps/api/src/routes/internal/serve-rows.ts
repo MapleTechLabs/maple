@@ -99,6 +99,23 @@ export const makeServeRows = <E, EF>(runQuery: Runner<E>, runQueryFirst: FirstRu
 				),
 			Response,
 		),
+	/** `first` from a rollup definition, or from `raw` where `fallback` finds the rollup missing. */
+	fallbackFirst: <Payload, Row, S extends DataResponse>(
+		fallback: Fallback<EF>,
+		definition: QueryDefinition<Payload, Row>,
+		raw: QueryDefinition<Payload, Row>,
+		Response: Fits<WireOf<Row> | null, S> & S,
+	) =>
+		serveData<Payload, Row | null, S, EF>(
+			(tenant, payload) =>
+				fallback(
+					(t, p: Payload) => runQueryFirst(definition, t, p),
+					(t, p: Payload) => runQueryFirst(raw, t, p),
+					tenant,
+					payload,
+				),
+			Response,
+		),
 	/** `rows`, after `check` accepts the payload; its failure is the response. */
 	checkedRows: <Payload, Row, S extends DataResponse, CE>(
 		check: (payload: Payload) => Effect.Effect<unknown, CE>,

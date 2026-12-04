@@ -155,6 +155,7 @@ import { DateTime, Duration, Effect, Option, Order, Schema, Array as Arr, Record
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import {
 	isMissingAwsMetricsHourly,
+	isMissingInfraMetricsHourly,
 	isMissingProductEvents,
 	isMissingServiceEndpointDetails,
 	isMissingServiceIdentityColumns,
@@ -224,6 +225,11 @@ const withProductEventsFallback = makeRollupFallback(
 const withAwsMetricsHourlyFallback = makeRollupFallback(
 	isMissingAwsMetricsHourly,
 	"aws_metrics_hourly is absent on this cluster; reading raw AWS metric points. Apply ClickHouse schema to restore the fast path.",
+)
+
+const withInfraMetricsHourlyFallback = makeRollupFallback(
+	isMissingInfraMetricsHourly,
+	"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
 )
 
 const withServiceIdentityFallback = makeRollupFallback(
@@ -1844,10 +1850,23 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
-				.handle("listHosts", serve.rows(Queries.listHosts, ListHostsResponse))
+				.handle(
+					"listHosts",
+					serve.fallbackRows(
+						withInfraMetricsHourlyFallback,
+						Queries.listHosts,
+						Queries.listHostsRaw,
+						ListHostsResponse,
+					),
+				)
 				.handle(
 					"hostDetailSummary",
-					serve.first(Queries.hostDetailSummary, HostDetailSummaryResponse),
+					serve.fallbackFirst(
+						withInfraMetricsHourlyFallback,
+						Queries.hostDetailSummary,
+						Queries.hostDetailSummaryRaw,
+						HostDetailSummaryResponse,
+					),
 				)
 				.handle("hostInfraTimeseries", ({ payload }) =>
 					Effect.gen(function* () {
@@ -1905,8 +1924,18 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						yield* warehouse.warmRoute(tenant)
 						const [rows, countRow] = yield* Effect.all(
 							[
-								runQuery(Queries.listPods, tenant, payload),
-								runQueryFirst(Queries.listPodsCount, tenant, payload),
+								withInfraMetricsHourlyFallback(
+									(t, p: typeof payload) => runQuery(Queries.listPods, t, p),
+									(t, p: typeof payload) => runQuery(Queries.listPodsRaw, t, p),
+									tenant,
+									payload,
+								),
+								withInfraMetricsHourlyFallback(
+									(t, p: typeof payload) => runQueryFirst(Queries.listPodsCount, t, p),
+									(t, p: typeof payload) => runQueryFirst(Queries.listPodsCountRaw, t, p),
+									tenant,
+									payload,
+								),
 							],
 							{ concurrency: 2 },
 						)
@@ -1963,7 +1992,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("podsSummary", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.podsSummary, tenant, payload)
+						const row = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQueryFirst(Queries.podsSummary, t, p),
+							(t, p: typeof payload) => runQueryFirst(Queries.podsSummaryRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new PodsSummaryResponse({
 							livePods: row?.livePods ?? 0,
 							endedPods: row?.endedPods ?? 0,
@@ -1973,7 +2007,15 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
-				.handle("podDetailSummary", serve.first(Queries.podDetailSummary, PodDetailSummaryResponse))
+				.handle(
+					"podDetailSummary",
+					serve.fallbackFirst(
+						withInfraMetricsHourlyFallback,
+						Queries.podDetailSummary,
+						Queries.podDetailSummaryRaw,
+						PodDetailSummaryResponse,
+					),
+				)
 				.handle("podRestarts", serve.rows(Queries.podRestarts, PodRestartsResponse))
 				.handle("podInfraTimeseries", ({ payload }) =>
 					Effect.gen(function* () {
@@ -2177,7 +2219,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("listWorkloads", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const rows = yield* runQuery(Queries.listWorkloads, tenant, payload)
+						const rows = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQuery(Queries.listWorkloads, t, p),
+							(t, p: typeof payload) => runQuery(Queries.listWorkloadsRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new ListWorkloadsResponse({
 							data: Arr.map(rows, (row) => ({
 								workloadName: row.workloadName,
@@ -2203,7 +2250,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("workloadDetailSummary", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.workloadDetailSummary, tenant, payload)
+						const row = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQueryFirst(Queries.workloadDetailSummary, t, p),
+							(t, p: typeof payload) => runQueryFirst(Queries.workloadDetailSummaryRaw, t, p),
+							tenant,
+							payload,
+						)
 						return new WorkloadDetailSummaryResponse({
 							data: row
 								? {
