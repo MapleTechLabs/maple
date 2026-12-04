@@ -110,7 +110,7 @@ export const ListAlertFlowRunsOutput = Schema.Struct({
 	runs: Schema.Array(AlertFlowRunRow),
 	/** Runs on this page, not every run the flow has had. */
 	total: Schema.Number,
-	/** Where this page starts: past 0, an empty page means no older runs, not none at all. */
+	/** Where this page starts: an empty page past 0 does not say whether the flow has run. */
 	offset: Schema.Number,
 	/** The offset that reads the next, older page; null on the last page. */
 	nextOffset: Schema.NullOr(Schema.Number),
