@@ -19,8 +19,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": true,
 			"hasPlan": false,
@@ -42,7 +41,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -100,8 +100,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": true,
 			"hasPlan": false,
@@ -123,7 +122,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -181,8 +181,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": true,
 			"hasPlan": false,
@@ -204,7 +203,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -260,8 +260,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": false,
@@ -283,7 +282,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -339,8 +339,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": false,
@@ -362,7 +361,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -475,8 +475,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": false,
@@ -498,7 +497,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -613,8 +613,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -636,7 +635,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -700,8 +700,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -723,7 +722,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -787,8 +787,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -810,7 +809,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -874,8 +874,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -897,7 +896,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -961,8 +961,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -984,7 +983,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1050,8 +1050,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1073,7 +1072,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Failed"
@@ -1133,8 +1133,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1158,7 +1157,8 @@
 					"nodejs": true
 				},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1224,8 +1224,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1247,7 +1246,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1365,8 +1365,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1388,7 +1387,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1508,8 +1508,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1531,7 +1530,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1652,8 +1652,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1675,7 +1674,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1793,8 +1793,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1816,7 +1815,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Ready",
@@ -1882,8 +1882,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1905,7 +1904,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -1969,8 +1969,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -1992,7 +1991,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2013,6 +2013,7 @@
 				"_tag": "Success",
 				"data": {
 					"serviceCount": 3,
+					"ownServiceCount": 3,
 					"slowest": {
 						"serviceName": "checkout",
 						"p95LatencyMs": 812
@@ -2067,8 +2068,7 @@
 					]
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -2090,7 +2090,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2148,8 +2149,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -2171,7 +2171,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2229,8 +2230,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -2252,7 +2252,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2310,8 +2311,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -2333,7 +2333,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"
@@ -2394,8 +2395,7 @@
 					"platforms": []
 				},
 				"checklistDismissed": false,
-				"checklistExpanded": true,
-				"testTraceSentAtMs": null
+				"checklistExpanded": true
 			},
 			"needsRegion": false,
 			"hasPlan": true,
@@ -2417,7 +2417,8 @@
 				},
 				"connected": {},
 				"setupTab": "agent",
-				"packageTab": "npm"
+				"packageTab": "npm",
+				"polls": 0
 			},
 			"keys": {
 				"_tag": "Pending"

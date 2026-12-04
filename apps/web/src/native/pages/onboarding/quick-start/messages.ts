@@ -4,7 +4,7 @@
 import { Command, type Query, UiSchema } from "effect/ui"
 import { ChooseOrganizationRegionRequest } from "@maple/domain/http"
 import { MapleRegion } from "@maple/domain/organization-regions"
-import { Clock, Effect, Option, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { trackProduct } from "../../../../data/analytics"
 import { STACK_LANGUAGE_IDS, STACK_PLATFORM_IDS } from "../../../model/onboarding/onboarding-stack"
 import {
@@ -77,7 +77,7 @@ export const QuickStartMessage = UiSchema.TaggedEnum({
 	LoadedPresence: { result: Schema.Result(SignalPresences, LoadFailure) },
 	LoadedConnected: { connected: Schema.Record(Schema.String, Schema.Boolean) },
 	ClickedSendTestTrace: { apiKey: Schema.String },
-	SucceededSendTestTrace: { sentAtMs: Schema.Finite },
+	SucceededSendTestTrace: {},
 	FailedSendTestTrace: { message: Schema.String },
 	PickedSetupTab: { value: Schema.String },
 	PickedPackageTab: { value: Schema.String },
@@ -240,13 +240,11 @@ export class SendTestTrace extends Command.Service<SendTestTrace>()("onboarding/
 }) {
 	static readonly layer = this.toLayer(
 		onResources(({ apiKey }) =>
-			Effect.gen(function* () {
-				const sent = yield* sendTestTrace(apiKey)
-				const sentAtMs = yield* Clock.currentTimeMillis
-				return sent._tag === "FailedSendTestTrace"
+			Effect.map(sendTestTrace(apiKey), (sent) =>
+				sent._tag === "FailedSendTestTrace"
 					? QuickStartMessage.FailedSendTestTrace({ message: sent.message })
-					: QuickStartMessage.SucceededSendTestTrace({ sentAtMs })
-			}),
+					: QuickStartMessage.SucceededSendTestTrace(),
+			),
 		),
 	)
 }

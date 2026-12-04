@@ -92,8 +92,6 @@ export const QuickStartState = Schema.Struct({
 	stack: StackAnswers,
 	checklistDismissed: Schema.Boolean,
 	checklistExpanded: Schema.Boolean,
-	/** When the connect step's test trace was last sent: traces count as the app's own once they outlast it. */
-	testTraceSentAtMs: Schema.NullOr(Schema.Finite),
 })
 
 export type QuickStartState = typeof QuickStartState.Type
@@ -122,7 +120,6 @@ const StoredQuickStartState = Schema.fromJsonString(
 		activeStep: Schema.String,
 		qualifyAnswers: StoredQualifyAnswers,
 		stack: Schema.optionalKey(StackAnswers),
-		testTraceSentAtMs: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
 	}).pipe(
 		Schema.decodeTo(QuickStartState, {
 			decode: SchemaGetter.transform((stored) => {
@@ -137,7 +134,6 @@ const StoredQuickStartState = Schema.fromJsonString(
 				return {
 					...stored,
 					stack: stored.stack ?? NO_STACK,
-					testTraceSentAtMs: stored.testTraceSentAtMs ?? null,
 					completedSteps,
 					// A save from when team came first resumes on the live screen it has not seen.
 					activeStep: activeStep === "team" && completedSteps.live !== true ? "live" : activeStep,
@@ -157,7 +153,6 @@ export const DEFAULT_QUICK_START_STATE: QuickStartState = {
 	stack: NO_STACK,
 	checklistDismissed: false,
 	checklistExpanded: true,
-	testTraceSentAtMs: null,
 }
 
 /** Keyed by org, or `"default"` without one. */

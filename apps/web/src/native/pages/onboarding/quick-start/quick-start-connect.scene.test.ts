@@ -35,13 +35,12 @@ describe("send test trace", () => {
 						.loaded("keys", KEYS)
 						.click(HtmlLocator.role("button", { name: "Send test trace" }))
 						.expectHas(SendTestTrace.make({ apiKey: "maple_sk_test" }))
-						.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace({ sentAtMs: 1_000 }))
+						.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace())
 						.expectHas(TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} }))
 						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
-						.resolve(SaveQuickStartState, QuickStartMessage.Completed())
 						.expect(
 							Locator.text(
-								"Sent as maple-test. It takes a few minutes to show in Traces, and the next screen shows it arrive.",
+								"Sent as maple-test. It takes a few minutes to show in Traces. Continue opens once your own app sends data.",
 							),
 						)
 						.toExist()
@@ -170,28 +169,48 @@ describe("connect step holds until data arrives", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("the test trace's own spans do not open Continue; traces that outlast it do", () => {
-		const sentAtMs = 1_800_000_000_000
-		/** The test trace sent, then a poll that finds traces last seen at `lastSeenMs`. */
-		const sentThenPolled = (s: Steps, lastSeenMs: number) =>
-			connectPolled(s, {})
-				.click(HtmlLocator.role("button", { name: "Send test trace" }))
-				.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace({ sentAtMs }))
-				.resolve(TrackConnectEvent, QuickStartMessage.Completed())
-				.resolve(SaveQuickStartState, QuickStartMessage.Completed())
-				.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
-				.resolve(
-					LoadConnectPresence,
-					QuickStartMessage.LoadedPresence({
-						result: Result.succeed({ traces: { status: "present", lastSeenMs } }),
+	/** Traces arriving, and the services behind them read as `ownServiceCount` of the org's own. */
+	const tracing = (s: Steps, ownServiceCount: number) =>
+		connectPolled(s, { traces: PRESENT })
+			.expectHas(LoadLiveFindings.make({ timeZone: "UTC" }))
+			.resolve(
+				LoadLiveFindings,
+				QuickStartMessage.LoadedLiveFindings({
+					result: Result.succeed({
+						serviceCount: 1,
+						ownServiceCount,
+						slowest: null,
+						mostErrors: null,
 					}),
-				)
-		return expect(
+				}),
+			)
+
+	it("traces from onboarding's test trace alone do not open Continue", () =>
+		expect(
 			scene(
 				entered(PROPS, atConnect, (s) =>
-					sentThenPolled(s, sentAtMs + 2_000)
-						.expect(CONTINUE)
-						.toBeDisabled()
+					tracing(s, 0).expect(CONTINUE).toBeDisabled().expect(LATER).toExist(),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("traces from a service of the org's own open Continue", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					tracing(s, 1).expect(CONTINUE).toBeDisabled(false).expect(LATER).toBeAbsent(),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("a deferral says whether the test trace was tried", () =>
+		expect(
+			scene(
+				entered(PROPS, atConnect, (s) =>
+					connectPolled(s, {})
+						.click(HtmlLocator.role("button", { name: "Send test trace" }))
+						.resolve(SendTestTrace, QuickStartMessage.SucceededSendTestTrace())
+						.resolve(TrackConnectEvent, QuickStartMessage.Completed())
 						.click(LATER)
 						.expectHas(
 							TrackConnectEvent.make({
@@ -203,31 +222,45 @@ describe("connect step holds until data arrives", () => {
 						.resolve(SaveQuickStartState, QuickStartMessage.Completed()),
 				),
 			),
-		)
-			.resolves.toBeUndefined()
-			.then(() =>
-				expect(
-					scene(
-						entered(PROPS, atConnect, (s) =>
-							sentThenPolled(s, sentAtMs + 5 * 60_000)
-								.expect(CONTINUE)
-								.toBeDisabled(false),
-						),
-					),
-				).resolves.toBeUndefined(),
-			)
-	})
+		).resolves.toBeUndefined())
 
-	it("a test trace sent before a reload still does not open Continue", () => {
-		const sentAtMs = 1_800_000_000_000
+	it("deferring again after coming back to the step is not counted twice", () =>
+		expect(
+			scene(
+				entered(
+					PROPS,
+					{ ...atConnect, completedSteps: { plan: true, stack: true, connect: true, live: true } },
+					(s) =>
+						connectPolled(s, {})
+							.click(LATER)
+							.expectExact(SaveQuickStartState)
+							.resolve(SaveQuickStartState, QuickStartMessage.Completed())
+							.expect(HtmlLocator.role("heading", { name: "Bring in your team and tools" }))
+							.toExist(),
+				),
+			),
+		).resolves.toBeUndefined())
+
+	it("a first read that never comes back stops holding the way around after a few polls", () => {
+		const poll = (s: Steps) =>
+			s
+				.subscription('connect-poll:""', QuickStartMessage.ElapsedConnectPoll())
+				.keepPending(LoadConnectPresence)
+		// The scene ends with nothing in flight: the late reads come back empty.
+		const settled = (s: Steps) =>
+			s.resolve(LoadConnectPresence, QuickStartMessage.LoadedPresence({ result: Result.succeed({}) }))
 		return expect(
 			scene(
-				entered(PROPS, { ...atConnect, testTraceSentAtMs: sentAtMs }, (s) =>
-					connectPolled(s, { traces: { status: "present", lastSeenMs: sentAtMs + 2_000 } })
-						.expect(CONTINUE)
-						.toBeDisabled()
-						.expect(LATER)
-						.toExist(),
+				entered(PROPS, atConnect, (s) =>
+					settled(
+						settled(
+							settled(
+								poll(poll(poll(s.loaded("keys", KEYS)).expect(LATER).toBeAbsent()))
+									.expect(LATER)
+									.toExist(),
+							),
+						),
+					),
 				),
 			),
 		).resolves.toBeUndefined()
@@ -281,7 +314,12 @@ const polled = (s: Steps, present: ReadonlyArray<string>, connected: Readonly<Re
 		.resolve(
 			LoadLiveFindings,
 			QuickStartMessage.LoadedLiveFindings({
-				result: Result.succeed({ serviceCount: 0, slowest: null, mostErrors: null }),
+				result: Result.succeed({
+					serviceCount: 0,
+					ownServiceCount: 0,
+					slowest: null,
+					mostErrors: null,
+				}),
 			}),
 		)
 
@@ -291,7 +329,7 @@ describe("you're live step", () => {
 			scene(
 				entered(PROPS, atLive, (s) =>
 					polled(s, [], {})
-						.expect(HtmlLocator.role("heading", { name: "Waiting for Acme's first data" }))
+						.expect(HtmlLocator.role("heading", { name: "Waiting for first data from Acme" }))
 						.toExist()
 						.expect(Locator.text("Connect Cloudflare"))
 						.toExist()
@@ -306,7 +344,7 @@ describe("you're live step", () => {
 			scene(
 				entered(PROPS, atLive, (s) =>
 					polled(s, [], { cloudflare: true })
-						.expect(HtmlLocator.role("heading", { name: "Waiting for Acme's first data" }))
+						.expect(HtmlLocator.role("heading", { name: "Waiting for first data from Acme" }))
 						.toExist()
 						.expect(Locator.text("Connect Cloudflare"))
 						.toBeAbsent()
@@ -346,7 +384,12 @@ describe("you're live step", () => {
 						.resolve(
 							LoadLiveFindings,
 							QuickStartMessage.LoadedLiveFindings({
-								result: Result.succeed({ serviceCount: 0, slowest: null, mostErrors: null }),
+								result: Result.succeed({
+									serviceCount: 0,
+									ownServiceCount: 0,
+									slowest: null,
+									mostErrors: null,
+								}),
 							}),
 						)
 						.expect(HtmlLocator.role("heading", { name: "Acme is live" }))

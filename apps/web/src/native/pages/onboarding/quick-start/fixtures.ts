@@ -87,17 +87,16 @@ const layersOf = (fixture: QuickStartFixture) =>
 		LoadConnected.toLayer(() =>
 			Effect.succeed(QuickStartMessage.LoadedConnected({ connected: fixture.connected })),
 		),
-		SendTestTrace.toLayer(() =>
-			Effect.succeed(QuickStartMessage.SucceededSendTestTrace({ sentAtMs: 0 })),
-		),
+		SendTestTrace.toLayer(() => Effect.succeed(QuickStartMessage.SucceededSendTestTrace())),
 		LoadLiveFindings.toLayer(() =>
 			Effect.succeed(
 				QuickStartMessage.LoadedLiveFindings({
 					result: Result.succeed(
 						fixture.present.length === 0
-							? { serviceCount: 0, slowest: null, mostErrors: null }
+							? { serviceCount: 0, ownServiceCount: 0, slowest: null, mostErrors: null }
 							: {
 									serviceCount: 3,
+									ownServiceCount: 3,
 									slowest: { serviceName: "checkout", p95LatencyMs: 812 },
 									mostErrors: { serviceName: "payments", errorRate: 0.042 },
 								},

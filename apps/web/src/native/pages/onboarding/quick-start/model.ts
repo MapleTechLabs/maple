@@ -86,6 +86,8 @@ export const ConnectData = Schema.Struct({
 	connected: Schema.Record(Schema.String, Schema.Boolean),
 	setupTab: Schema.String,
 	packageTab: Schema.String,
+	/** Polls so far this visit: how long the first reads have been given. */
+	polls: Schema.Finite,
 })
 export type ConnectData = typeof ConnectData.Type
 
@@ -95,25 +97,25 @@ export const initialConnect: ConnectData = {
 	connected: {},
 	setupTab: "agent",
 	packageTab: "npm",
+	polls: 0,
 }
 
-/** How long after the test trace a trace still reads as the test's own. */
-const TEST_TRACE_GRACE_MS = 60_000
+/** The live findings' count of services the org runs itself; none before they are read. */
+const ownServiceCountOf = (live: LiveData): number =>
+	Option.match(AsyncData.getData(live), { onNone: () => 0, onSome: (findings) => findings.ownServiceCount })
+
+const isTracing = (connect: ConnectData): boolean =>
+	presenceOf(connect.presence, "traces").status === "present"
 
 /**
- * The connect step has something to show: a signal arriving, or a picked provider connected. Traces
- * seen right after the test trace (`testTraceSentAtMs`, saved with the progress) are the test's own.
+ * The connect step has something to show: the org's own telemetry arriving, or a picked provider
+ * connected. Onboarding's test trace is a trace too, so traces count once a service of the org's own sends them.
  */
-export const hasConnectArrived = (connect: ConnectData, testTraceSentAtMs: number | null): boolean => {
-	const isPresent = (signal: "traces" | "logs" | "metrics" | "sessions") =>
+export const hasConnectArrived = (connect: ConnectData, live: LiveData): boolean => {
+	const isPresent = (signal: "logs" | "metrics" | "sessions") =>
 		presenceOf(connect.presence, signal).status === "present"
-	const tracesSeenMs = presenceOf(connect.presence, "traces").lastSeenMs
-	const hasOwnTraces =
-		isPresent("traces") &&
-		(testTraceSentAtMs === null ||
-			(tracesSeenMs !== null && tracesSeenMs > testTraceSentAtMs + TEST_TRACE_GRACE_MS))
 	return (
-		hasOwnTraces ||
+		(isTracing(connect) && ownServiceCountOf(live) > 0) ||
 		isPresent("logs") ||
 		isPresent("metrics") ||
 		isPresent("sessions") ||
@@ -121,9 +123,22 @@ export const hasConnectArrived = (connect: ConnectData, testTraceSentAtMs: numbe
 	)
 }
 
-/** The first presence read is still out: nothing is known yet, so the step offers no way around it. */
-export const isConnectPending = (connect: ConnectData): boolean =>
-	Option.isNone(AsyncData.getData(connect.presence)) && !AsyncData.isFailure(connect.presence)
+/** Traces arrive and whose they are is not known yet: the services behind them are read. */
+export const needsOwnServices = (connect: ConnectData, live: LiveData): boolean =>
+	isTracing(connect) && !hasConnectArrived(connect, live)
+
+/** Polls a first read may take before the step stops waiting on it (about ten seconds). */
+const PENDING_POLLS = 3
+
+/**
+ * The first reads are still out (presence, then the services behind traces): nothing is known yet,
+ * so the step offers no way around it. It stops waiting after `PENDING_POLLS`, so a read that never
+ * settles cannot hold the step.
+ */
+export const isConnectPending = (connect: ConnectData, live: LiveData): boolean =>
+	connect.polls < PENDING_POLLS &&
+	((Option.isNone(AsyncData.getData(connect.presence)) && !AsyncData.isFailure(connect.presence)) ||
+		(isTracing(connect) && Option.isNone(AsyncData.getData(live)) && !AsyncData.isFailure(live)))
 
 export const QuickStartModel = Schema.Struct({
 	/** `null` until the saved progress is read. */

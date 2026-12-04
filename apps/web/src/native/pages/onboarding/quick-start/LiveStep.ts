@@ -112,7 +112,9 @@ const Headline = (h: H, isLive: boolean, orgName: string) =>
 			className: "flex flex-col items-center gap-3",
 			children: [
 				Typography(h, { size: "sm", tone: "muted", as: "p" }).children("Listening"),
-				Heading(h, { level: 1, variant: "display" }).children(`Waiting for ${orgName}'s first data`),
+				Heading(h, { level: 1, variant: "display" }).children(
+					`Waiting for first data from ${orgName}`,
+				),
 			],
 		},
 		{

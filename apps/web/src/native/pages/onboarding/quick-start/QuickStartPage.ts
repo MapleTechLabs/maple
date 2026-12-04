@@ -63,6 +63,7 @@ import { ConnectDrawerFlow } from "../../sources/connect/ConnectPage"
 import {
 	arrivedState,
 	hasConnectArrived,
+	needsOwnServices,
 	initialConnect,
 	type ConnectDrawer,
 	flowSearchOf,
@@ -272,20 +273,23 @@ export const QuickStartPage = QuickStartDef.make({
 		},
 		// Only while nothing has arrived: with data, Continue is the way on.
 		ClickedDeferConnect: ($) => {
-			if ($.model.state === null || hasConnectArrived($.model.connect, $.model.state.testTraceSentAtMs))
-				return $.model
+			if ($.model.state === null || hasConnectArrived($.model.connect, $.model.live)) return $.model
 			const state = deferConnect($.model.state)
-			return $.evolve({ state }).run(
-				TrackConnectEvent.make({
-					event: "onboarding_step_deferred",
-					props: {
-						step: "connect",
-						sent_test_trace: state.testTraceSentAtMs !== null,
-						setup_tab: $.model.connect.setupTab,
-					},
-				}),
-				SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }),
-			)
+			const save = SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state })
+			// Back from the team step and "later" again is the same deferral, counted once.
+			return $.model.state.completedSteps.connect === true
+				? $.evolve({ state }).run(save)
+				: $.evolve({ state }).run(
+						TrackConnectEvent.make({
+							event: "onboarding_step_deferred",
+							props: {
+								step: "connect",
+								sent_test_trace: $.model.connect.testTrace._tag === "Sent",
+								setup_tab: $.model.connect.setupTab,
+							},
+						}),
+						save,
+					)
 		},
 		ClickedBack: ($, { to }) => saved($, (state) => ({ ...state, activeStep: to })),
 		PickedRegion: ($, { region }) =>
@@ -319,15 +323,23 @@ export const QuickStartPage = QuickStartDef.make({
 		},
 		ElapsedConnectPoll: ($) => {
 			const platforms = $.model.state?.stack.platforms ?? []
-			return $.run(
+			return $.evolve({ connect: { ...$.model.connect, polls: $.model.connect.polls + 1 } }).run(
 				LoadConnectPresence.make({ orgId: $.props.orgId }),
 				...(platforms.length === 0 ? [] : [LoadConnected.make({ orgId: $.props.orgId, platforms })]),
 			)
 		},
-		LoadedPresence: ($, { result }) =>
-			$.evolve({
-				connect: { ...$.model.connect, presence: AsyncData.settle($.model.connect.presence, result) },
-			}),
+		// Traces alone may be onboarding's test trace: the services behind them say whose they are.
+		LoadedPresence: ($, { result }) => {
+			const connect = {
+				...$.model.connect,
+				presence: AsyncData.settle($.model.connect.presence, result),
+			}
+			// Only the connect step waits on it; the live step reads its findings itself.
+			return stepOf({ ...$.model, connect }, $.props) === "connect" &&
+				needsOwnServices(connect, $.model.live)
+				? $.evolve({ connect }).run(LoadLiveFindings.make({ timeZone: "UTC" }))
+				: $.evolve({ connect })
+		},
 		// Connected stays connected for the visit: a list read before a fresh create cannot untick it.
 		LoadedConnected: ($, { connected }) => {
 			const previous = $.model.connect.connected
@@ -344,17 +356,10 @@ export const QuickStartPage = QuickStartDef.make({
 						SendTestTrace.make({ apiKey }),
 					),
 		// The span takes minutes to be queryable, so the step's own poll picks it up.
-		SucceededSendTestTrace: ($, { sentAtMs }) => {
-			const connect = { ...$.model.connect, testTrace: { _tag: "Sent" as const } }
-			const track = TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} })
-			if ($.model.state === null) return $.evolve({ connect }).run(track)
-			// Saved with the progress, so a reload does not take the test's spans for the app's.
-			const state = { ...$.model.state, testTraceSentAtMs: sentAtMs }
-			return $.evolve({ connect, state }).run(
-				track,
-				SaveQuickStartState.make({ key: storageKeyFor($.props.orgId), state }),
-			)
-		},
+		SucceededSendTestTrace: ($) =>
+			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Sent" } } }).run(
+				TrackConnectEvent.make({ event: "onboarding_test_trace_sent", props: {} }),
+			),
 		FailedSendTestTrace: ($, { message }) =>
 			$.evolve({ connect: { ...$.model.connect, testTrace: { _tag: "Failed", message } } }),
 		PickedSetupTab: ($, { value }) =>

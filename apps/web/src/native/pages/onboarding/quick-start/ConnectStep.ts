@@ -98,11 +98,14 @@ const ProviderRow = <R>(h: H, inputs: ConnectInputs<R>, platform: StackPlatform)
 	)
 }
 
+/** The footer's waiting hint, which the closed Continue is described by. */
+const LISTENING_HINT_ID = "quick-start-listening"
+
 const TEST_TRACE_NOTE = {
 	Idle: "Not ready to touch your app? Send one request from this page and watch it arrive.",
 	Sending: "Sending…",
-	// The arrival panel is hidden on narrow screens, so this points at the next screen too.
-	Sent: `Sent as ${TEST_TRACE_SERVICE}. It takes a few minutes to show in Traces, and the next screen shows it arrive.`,
+	// It proves the key and endpoint, not the app: say so, since Continue stays closed after it.
+	Sent: `Sent as ${TEST_TRACE_SERVICE}. It takes a few minutes to show in Traces. Continue opens once your own app sends data.`,
 } as const
 
 /** A bordered line of the connect step: a sentence, then its one action. */
@@ -246,14 +249,16 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 			// Continue opens once something arrives; until then the way on is an explicit "later".
 			inputs.hasArrived
 				? [
-						StepFooterHint(h).children("Data is arriving."),
+						StepFooterHint(h).attr("role", "status").children("Data is arriving."),
 						Button(h, { size: "lg" }, ["Continue", Icon(h, "ArrowRightIcon", { size: 16 })]).on(
 							"click",
 							QuickStartMessage.ClickedContinue({ step: "connect" }),
 						),
 					]
 				: [
-						StepFooterHint(h).children("Listening for your first data."),
+						StepFooterHint(h)
+							.attrs({ role: "status", id: LISTENING_HINT_ID })
+							.children("Listening for your first data."),
 						...(inputs.isPending
 							? []
 							: [
@@ -266,7 +271,7 @@ export const ConnectStep = <R>(h: H, inputs: ConnectInputs<R>) => {
 						Button(h, { size: "lg", isDisabled: true, className: "max-sm:hidden" }, [
 							"Continue",
 							Icon(h, "ArrowRightIcon", { size: 16 }),
-						]),
+						]).attr("aria-describedby", LISTENING_HINT_ID),
 					],
 			"stack",
 		),
