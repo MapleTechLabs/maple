@@ -16,7 +16,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@maple/views/kit/Field"
 import { Grid } from "@maple/views/kit/Grid"
 import { Icon } from "@maple/views/kit/Icon"
-import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
@@ -60,7 +60,10 @@ const environmentField = (h: H, ctx: DsCtx) => {
 	const state = stateOf(ctx.model.draft.environment, undefined)
 	const fieldIds = ids("environment")
 	return Field(h, { state }).children(
-		FieldLabel(h, { ids: fieldIds, state }).children("Environment"),
+		FieldLabel(h, {
+			ids: { ...fieldIds, control: selectControlId(fieldIds.control) },
+			state,
+		}).children("Environment"),
 		SelectControl(h, {
 			id: fieldIds.control,
 			value: ctx.model.draft.environment,

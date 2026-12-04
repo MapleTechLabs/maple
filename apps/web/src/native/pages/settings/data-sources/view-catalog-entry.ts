@@ -12,7 +12,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Field, FieldDescription, FieldLabel } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
-import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { DividedList } from "@maple/views/kit/Rule"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
@@ -129,9 +129,10 @@ const curation = (
 				.on("input", ({ value }) => Msg.ChangedEntryNote({ value })),
 		),
 		Field(h, { state: stateOf(choiceValue(draft.timeField), undefined) }).children(
-			FieldLabel(h, { ids: timeIds, state: stateOf(choiceValue(draft.timeField), undefined) }).children(
-				"Time field",
-			),
+			FieldLabel(h, {
+				ids: { ...timeIds, control: selectControlId(timeIds.control) },
+				state: stateOf(choiceValue(draft.timeField), undefined),
+			}).children("Time field"),
 			SelectControl(h, {
 				id: timeIds.control,
 				value: choiceValue(draft.timeField),

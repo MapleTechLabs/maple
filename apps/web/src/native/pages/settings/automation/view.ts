@@ -19,7 +19,7 @@ import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Field, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { ListRow } from "@maple/views/kit/ListRow"
-import { SelectControl, selectOption } from "@maple/views/kit/SelectControl"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { MultiSegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
@@ -263,7 +263,7 @@ const SimulatorField = (h: H, name: string, label: string, control: View.Content
 	Field(h, { state: IDLE }).children(
 		FieldLabel(h, {
 			ids: {
-				control: `simulator-${name}`,
+				control: selectControlId(`simulator-${name}`),
 				label: `simulator-${name}-label`,
 				error: `simulator-${name}-error`,
 			},

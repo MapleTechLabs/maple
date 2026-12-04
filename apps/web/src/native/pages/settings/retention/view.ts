@@ -13,7 +13,7 @@ import { isAdjustableRetentionSignal, RETENTION_SIGNALS, type RetentionSignal } 
 import { Alert, AlertDescription, AlertTitle } from "@maple/views/kit/Alert"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { ErrorState } from "@maple/views/kit/ErrorState"
-import { SelectControl, selectOptions } from "@maple/views/kit/SelectControl"
+import { SelectControl, selectControlId, selectOptions } from "@maple/views/kit/SelectControl"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
@@ -92,7 +92,11 @@ const SignalRow = (
 ) => {
 	const id = `retention-${signal}`
 	return SettingRow(h, {
-		ids: { control: id, label: `${id}-label`, description: `${id}-description` },
+		ids: {
+			control: isAdjustableRetentionSignal(signal) ? selectControlId(id) : id,
+			label: `${id}-label`,
+			description: `${id}-description`,
+		},
 		label: SIGNAL_LABELS[signal],
 		description: RowDescription(h, ctx, policy, draft, signal),
 		className: "p-4",
