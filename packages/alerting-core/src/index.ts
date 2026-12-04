@@ -284,7 +284,10 @@ export const projectAlertLifecycleEvent = (
 export interface AlertLifecycleInput {
 	readonly policy: AlertLifecyclePolicy
 	readonly evaluation: AlertEvaluation
-	/** Null for a group never evaluated; a null `history` (pre-tier row) is replayed from its counters. */
+	/**
+	 * Null for a group never evaluated. A null `history` (pre-tier row) is replayed from its counters
+	 * when the rule is still one tier in a row, and starts over otherwise.
+	 */
 	readonly state:
 		| (Omit<AlertLifecycleState, "history"> & { readonly history?: ReadonlyArray<number> | null })
 		| null
@@ -404,7 +407,15 @@ export const planAlertLifecycle = (input: AlertLifecycleInput): Effect.Effect<Al
 			breachWindow: policy.breachWindow,
 			healthyToResolve: policy.consecutiveHealthyRequired,
 		}
-		const counters = input.state ?? { consecutiveBreaches: 0, consecutiveHealthy: 0, history: [] }
+		// A row from before histories (#1509) replays only for the rules that existed then: one tier,
+		// breaches in a row. A rule since edited to more starts that row over.
+		const replayable =
+			input.state?.history != null ||
+			(policy.severities.length <= 1 && policy.breachWindow <= policy.consecutiveBreachesRequired)
+		const counters =
+			input.state !== null && replayable
+				? input.state
+				: { consecutiveBreaches: 0, consecutiveHealthy: 0, history: [] }
 		const seedSeverity =
 			current ??
 			Arr.reduce<AlertSeverity, AlertSeverity>(

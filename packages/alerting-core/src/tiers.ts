@@ -64,6 +64,9 @@ export const compareAlertThreshold = (
 	}
 }
 
+const inclusive = (comparator: AlertComparator): AlertComparator =>
+	comparator === "gt" ? "gte" : comparator === "lt" ? "lte" : comparator
+
 export const classifyTier = (
 	value: number,
 	comparator: AlertComparator,
@@ -71,8 +74,8 @@ export const classifyTier = (
 ): AlertTierStatus => {
 	if (compareAlertThreshold(value, comparator, tier.value, tier.upper)) return "breach"
 	if (tier.recoveryValue === null) return "clear"
-	// Still on the breaching side of the recovery value: the dead band.
-	return compareAlertThreshold(value, comparator, tier.recoveryValue) ? "hold" : "clear"
+	// Not yet strictly past the recovery value: the dead band, its edge included.
+	return compareAlertThreshold(value, inclusive(comparator), tier.recoveryValue) ? "hold" : "clear"
 }
 
 const STATUS_CODE = { clear: 0, hold: 1, breach: 2 } as const satisfies Record<AlertTierStatus, number>

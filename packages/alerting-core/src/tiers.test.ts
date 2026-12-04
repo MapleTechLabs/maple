@@ -1,6 +1,7 @@
 import { Effect, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 import { foldObservation, type HysteresisRow } from "./hysteresis"
+import { classifyTier } from "./tiers"
 import {
 	breachSideFor,
 	evaluateAlertObservation,
@@ -124,7 +125,7 @@ describe("severity tiers", () => {
 	})
 
 	it("holds an incident open inside the recovery band", () => {
-		// Trigger above 10, clear only at or below 8: 9 is the dead band.
+		// Trigger above 10, clear only below 8: 9 is the dead band.
 		const { plans } = replay([warnAt(10, 8)], [12, 12, 9, 9, 9, 7, 7], { n: 2, r: 2 })
 		expect(Arr.map(plans, (p) => p.transition)).toEqual([
 			"none",
@@ -140,6 +141,48 @@ describe("severity tiers", () => {
 	it("does not count a recovery-band check as healthy in the audit counters", () => {
 		const { plans } = replay([warnAt(10, 8)], [12, 12, 9, 7], { n: 2, r: 2 })
 		expect(Arr.map(plans, (p) => p.state.consecutiveHealthy)).toEqual([0, 0, 0, 1])
+	})
+
+	it("holds a value exactly at the recovery value, whatever the comparator", () => {
+		// "Recovers below 8": 8 itself has not recovered yet, under gt and gte alike.
+		expect(classifyTier(8, "gt", warnAt(10, 8))).toBe("hold")
+		expect(classifyTier(8, "gte", warnAt(10, 8))).toBe("hold")
+		expect(classifyTier(7.99, "gt", warnAt(10, 8))).toBe("clear")
+		expect(classifyTier(2, "lt", warnAt(0, 2))).toBe("hold")
+		expect(classifyTier(2, "lte", warnAt(0, 2))).toBe("hold")
+		expect(classifyTier(2.01, "lt", warnAt(0, 2))).toBe("clear")
+	})
+
+	it("starts a pre-history row over once the rule is no longer one tier in a row", () => {
+		const row = { consecutiveBreaches: 1, consecutiveHealthy: 0, history: null }
+		const input = (
+			tiers: ReadonlyArray<AlertThresholdTier>,
+			n: number,
+			m: number,
+		): AlertLifecycleInput => ({
+			policy: {
+				consecutiveBreachesRequired: n,
+				breachWindow: m,
+				consecutiveHealthyRequired: 1,
+				renotifyIntervalMinutes: 10,
+				severities: Arr.map(tiers, (tier) => tier.severity),
+			},
+			evaluation: evaluate(tiers, 30),
+			state: row,
+			openIncident: null,
+			nowMs: 0,
+		})
+		// Still one tier in a row: the stored breach counts, so the second one opens.
+		expect(plan(input([warnAt(10)], 2, 2))).toMatchObject({ transition: "opened" })
+		// Edited to N of M, or to two tiers: the window the row stood for is unknown, so count afresh.
+		expect(plan(input([warnAt(10)], 2, 3))).toMatchObject({
+			transition: "none",
+			state: { consecutiveBreaches: 1, history: [2] },
+		})
+		expect(plan(input([warnAt(10), critAt(20)], 2, 2))).toMatchObject({
+			transition: "none",
+			state: { consecutiveBreaches: 1 },
+		})
 	})
 
 	it("does not re-open from inside the recovery band", () => {
