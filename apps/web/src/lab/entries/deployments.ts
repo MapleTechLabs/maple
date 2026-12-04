@@ -21,10 +21,11 @@ export const lab = nativeShellLab("Deployments", {
 		const state = stateNamed(DEPLOYMENTS_STATES, item, { grants: "admin", list: null })
 		return defineNativePage("Deployments", deploymentsIslandFixturePage(state), {
 			...deploymentsPageSpec,
-			props: (_route, envelope) => ({
+			props: (route, envelope) => ({
 				...envelope,
 				context: { ...envelope.context, requiresSession: true },
-				search: { id: state.id },
+				// The state's deploy opens first; picking another one in the list follows the route.
+				search: { id: route.search.id ?? state.id },
 			}),
 		})
 	},

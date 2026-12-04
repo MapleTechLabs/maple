@@ -89,6 +89,8 @@ export const DeploymentWiring = <M>(
 					label(h, n, layout.rightX, "start"),
 				]),
 			),
+		// The graph's text alternative: each binding, one item per edge.
+		h.ul.attrs({ class: "sr-only" }).children(...Arr.map(layout.paths, (p) => h.li.children(p.title))),
 		HStack(h, { gap: "3", wrap: true, className: "mt-2" }).children(
 			...Arr.map(layout.tones, (tone) =>
 				HStack(h, { gap: "1.5", align: "center" }).children(

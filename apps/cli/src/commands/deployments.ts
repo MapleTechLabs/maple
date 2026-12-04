@@ -152,8 +152,13 @@ const record = Command.make("record", {
 				path: "",
 				body: built.body,
 			}).pipe(Effect.mapError(toCliError))
-			const id = Result.getOrElse(Schema.decodeUnknownResult(IdOnly)(saved), () => ({ id: "?" })).id
-			yield* Console.log(`recorded ${args.stack}/${args.stage} as ${id} (${summary})`)
+			const decoded = Schema.decodeUnknownResult(IdOnly)(saved)
+			if (Result.isFailure(decoded)) {
+				return yield* Console.error(
+					`sent ${args.stack}/${args.stage} (${summary}), but the response did not confirm it; check \`maple deployments list\``,
+				)
+			}
+			yield* Console.log(`recorded ${args.stack}/${args.stage} as ${decoded.success.id} (${summary})`)
 		}),
 	),
 )
@@ -262,6 +267,8 @@ const show = Command.make("show", {
 	),
 	Command.withHandler(({ id, all }) =>
 		Effect.gen(function* () {
+			// Deploy-time dependency edges only with --all, in the wiring and in the diff.
+			const shown = (e: { readonly kind: string }) => all || e.kind !== "depends_on"
 			const { apiUrl, token } = yield* remoteTarget
 			const body = yield* deploymentsRequest({
 				apiUrl,
@@ -290,7 +297,7 @@ const show = Command.make("show", {
 						discard: true,
 					},
 				)
-				const edges = Arr.filter(d.snapshot.edges, (e) => all || e.kind !== "depends_on")
+				const edges = Arr.filter(d.snapshot.edges, shown)
 				yield* Console.log(
 					`\nwiring (${edges.length}${all ? "" : ", deploy-time dependencies hidden"}):`,
 				)
@@ -304,8 +311,8 @@ const show = Command.make("show", {
 					...Arr.map(diff.removed, (r) => `  - ${r.fqn} (${r.type})`),
 					...Arr.map(diff.changed, (r) => `  ~ ${r.fqn}: ${Arr.join(r.keys, ", ")}`),
 					...Arr.map(diff.unsettled, (r) => `  ! ${r.fqn} left ${r.status}`),
-					...Arr.map(diff.edgesAdded, (e) => `  + ${edgeLine(e)}`),
-					...Arr.map(diff.edgesRemoved, (e) => `  - ${edgeLine(e)}`),
+					...Arr.map(Arr.filter(diff.edgesAdded, shown), (e) => `  + ${edgeLine(e)}`),
+					...Arr.map(Arr.filter(diff.edgesRemoved, shown), (e) => `  - ${edgeLine(e)}`),
 				]
 				yield* Console.log(
 					lines.length === 0
