@@ -10,6 +10,8 @@ import {
 	parseProducts,
 	productOfOrigin,
 	productOfPlan,
+	productOfRedirect,
+	publicProductOf,
 } from "./product"
 
 const acme = Schema.decodeSync(ProductId)("acme")
@@ -161,5 +163,43 @@ describe("an organization's product", () => {
 
 	it("a product turns no rollout on", () => {
 		expect(organizationFeatureFlagsFrom({ product: "acme" }).securityPosture).toBe(false)
+	})
+})
+
+describe("publicProductOf", () => {
+	it("keeps the id, name, app URL and mark, never the plans or the email sender", () => {
+		const [acmeConfig] = Result.getOrThrow(
+			parseProducts(JSON.stringify([{ ...ACME, emailMarkUrl: "https://cdn.acme.test/mark.png" }])),
+		)
+		expect(acmeConfig === undefined ? undefined : publicProductOf(acmeConfig)).toEqual({
+			id: "acme",
+			name: "Acme",
+			appUrl: "https://app.acme.test/",
+			markUrl: "https://cdn.acme.test/mark.png",
+		})
+	})
+})
+
+describe("productOfRedirect", () => {
+	const find = (raw: string | null) => Option.map(productOfRedirect(products, raw), (product) => product.id)
+
+	it("finds the product whose app origin a redirect URL is on exactly", () => {
+		expect(find("https://app.acme.test/traces?x=1")).toEqual(Option.some(acme))
+		expect(find("https://app.acme.test")).toEqual(Option.some(acme))
+	})
+
+	it("refuses a look-alike host, another port or scheme, credentials, and a relative path", () => {
+		for (const raw of [
+			"https://app.acme.test.evil.test/",
+			"https://evil.test/?next=https://app.acme.test/",
+			"https://app.acme.test:8443/",
+			"http://app.acme.test/",
+			"https://user@app.acme.test/",
+			"/traces",
+			"javascript:alert(1)",
+			null,
+		]) {
+			expect(find(raw)).toEqual(Option.none())
+		}
 	})
 })

@@ -8,7 +8,7 @@
  */
 import { Component } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { validateInternalRedirect } from "@maple/ui/lib/sanitizers"
+import { productOfRedirect } from "@maple/domain/product"
 import { Option, String as Str } from "effect"
 import { hasLapsedPlan, hasSelectedPlan } from "../model/kit/billing/plan-gating"
 import type { Inputs } from "../model/onboarding/inputs"
@@ -20,6 +20,8 @@ import {
 	wrongRegionOf,
 } from "../model/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
+import { authTargetOf, loadedAuthProducts } from "../../platform/auth-products"
+import type { AccountBrand } from "../kit/AccountLayout"
 import { AppRoute, hrefOf } from "../../route"
 import { appRequestsLayer } from "../app-requests"
 import { ClerkCardPage } from "../pages/onboarding/clerk/ClerkCard"
@@ -68,8 +70,18 @@ const workspaceOf = (inputs: Inputs) =>
 			})
 		: Workspace.SelfHosted({ orgId: Option.getOrElse(inputs.maybeOrgId, () => "") })
 
-const redirectOf = (search: Readonly<{ redirect_url?: string | undefined }>) =>
-	validateInternalRedirect(search.redirect_url ?? null)
+/** Sign-in and sign-up also return to a configured product's app, under its name. */
+const authRedirectOf = (search: Readonly<{ redirect_url?: string | undefined }>) =>
+	authTargetOf(loadedAuthProducts(), search.redirect_url)
+
+const brandOf = (search: Readonly<{ redirect_url?: string | undefined }>): AccountBrand =>
+	Option.getOrNull(
+		Option.map(productOfRedirect(loadedAuthProducts(), search.redirect_url), (product) => ({
+			name: product.name,
+			appUrl: product.appUrl,
+			markUrl: product.markUrl ?? null,
+		})),
+	)
 
 /** The screen for `key` on `route`, or `null` when the key names none. */
 export const OnboardingScreen = (
@@ -124,13 +136,18 @@ export const OnboardingScreen = (
 				}),
 			SignIn: ({ search }) =>
 				Option.match(inputs.maybePendingTask, {
-					onNone: () => ClerkSignInScreen(h, { key, props: { target: redirectOf(search) } }),
+					onNone: () =>
+						ClerkSignInScreen(h, {
+							key,
+							props: { target: authRedirectOf(search), brand: brandOf(search) },
+						}),
 					onSome: (task) =>
 						ClerkCardPage(h, {
 							key,
 							props: {
 								component: task === "reset-password" ? "TaskResetPassword" : "TaskSetupMFA",
-								target: redirectOf(search) ?? "/",
+								target: authRedirectOf(search) ?? "/",
+								brand: brandOf(search),
 							},
 						}),
 				}),
@@ -138,7 +155,11 @@ export const OnboardingScreen = (
 			SignUp: ({ search }) =>
 				ClerkCardPage(h, {
 					key,
-					props: { component: "SignUp", target: redirectOf(search) ?? "/quick-start" },
+					props: {
+						component: "SignUp",
+						target: authRedirectOf(search) ?? "/quick-start",
+						brand: brandOf(search),
+					},
 				}),
 			OrgRequired: () =>
 				CreateOrgScreen(h, {

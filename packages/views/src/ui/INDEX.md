@@ -251,7 +251,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 
 ## apps/web/src/native/kit
 
-- `apps/web/src/native/kit/AccountLayout.ts` `AccountLayout`, `AccountLede`, `AccountIntro`, `AccountFieldLabel`: `AccountLayout` (Effect UI): `layout/account-layout`'s frame for the signed-out screens, with the intro and field label its forms share.
+- `apps/web/src/native/kit/AccountLayout.ts` `AccountBrand`, `AccountLayout`, `AccountLede`, `AccountIntro`, `AccountFieldLabel`: `AccountLayout` (Effect UI): `layout/account-layout`'s frame for the signed-out screens, with the intro and field label its forms share.
 - `apps/web/src/native/kit/AccountSkeleton.ts` `AccountSectionSkeleton`, `NoOrganization`, `AdminOnlyNotice`: What a settings or account section shows while its Clerk resource loads, the "No organization" state, and the admin-only notice (Effect UI), as `page/settings/kit/account-skelet...
 - `apps/web/src/native/kit/AdvancedFilter.ts` `AdvancedFilterButton`, `AppliedWhereClause`, `AdvancedFilterDialog`: The pieces around a list page's advanced filter dialog (Effect UI), as `page/kit/advanced-filter`.
 - `apps/web/src/native/kit/AffectedChips.ts` `AffectedChips`: `AffectedChips` (Effect UI), as `page/kit/affected-chips`.

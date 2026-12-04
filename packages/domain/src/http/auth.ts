@@ -8,6 +8,7 @@ import {
 	UnauthorizedError,
 } from "./current-tenant"
 import { EndpointAccess, requires } from "./endpoint-access"
+import { PublicProduct } from "../product"
 
 export class CliDeviceStartRequest extends Schema.Class<CliDeviceStartRequest>("CliDeviceStartRequest")({
 	deviceName: Schema.String,
@@ -227,6 +228,11 @@ export class PreviewSignInUnavailableError extends Schema.TaggedError<PreviewSig
 	{ httpApiStatus: 503 },
 ) {}
 
+/** The products besides Maple, public fields only: the sign-in page brands and returns to them. */
+export class PublicProductsResponse extends Schema.Class<PublicProductsResponse>("PublicProductsResponse")({
+	products: Schema.Array(PublicProduct),
+}) {}
+
 export class AuthPublicApiGroup extends HttpApiGroup.make("authPublic")
 	.add(
 		HttpApiEndpoint.post("login", "/login", {
@@ -264,6 +270,12 @@ export class AuthPublicApiGroup extends HttpApiGroup.make("authPublic")
 			payload: PreviewSignInRequest,
 			success: PreviewSignInResponse,
 			error: [PreviewSignInDisabledError, PreviewSignInInvalidKeyError, PreviewSignInUnavailableError],
+		}),
+	)
+	// Unauthenticated and cacheable: the sign-in page reads it before there is a session.
+	.add(
+		HttpApiEndpoint.get("listProducts", "/products", {
+			success: PublicProductsResponse,
 		}),
 	)
 	.prefix("/api/auth") {}
