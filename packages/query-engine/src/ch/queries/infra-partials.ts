@@ -15,7 +15,6 @@ import {
 import { orgIdParam } from "../tables"
 import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
 import { finiteOrZero } from "./format"
-import { formatWarehouseDateTime, parseWarehouseDateTime } from "../../datetime"
 
 export type InfraMetric = (typeof INFRA_ROLLUP_METRICS)[number]
 export type InfraResourceKey = (typeof INFRA_ROLLUP_RESOURCE_KEYS)[number]
@@ -219,18 +218,3 @@ export const meanIf = ($: PartialColumns, cond: CH.Condition) =>
 
 /** `maxIf(Value, cond)` over raw points, as partials: 0 where nothing matched. */
 export const peakIf = ($: PartialColumns, cond: CH.Condition) => finiteOrZero(CH.maxIf($.Peak, cond))
-
-const HOUR_MS = 3_600_000
-const SNAP_START_MS = 6 * HOUR_MS
-
-/**
- * The start a window of six hours or more reads from: rounded down to the hour, so the rollup answers
- * the first hour and no raw edge reads that day's partition (raw points sort by series, then time, so a
- * day partition prunes no further). That adds at most 59 minutes at the far end of a long window.
- */
-export const infraWindowStart = (startTime: string, endTime: string): string => {
-	const start = parseWarehouseDateTime(startTime)
-	return parseWarehouseDateTime(endTime) - start >= SNAP_START_MS
-		? formatWarehouseDateTime(Math.floor(start / HOUR_MS) * HOUR_MS)
-		: startTime
-}

@@ -54,12 +54,7 @@ const details = (entries: ReadonlyArray<readonly [string, string]>): Record<stri
 export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
-		// The summary's window, so the charts cover what it does (see `CH.infraWindowStart`).
-		const params = {
-			orgId: executor.orgId,
-			startTime: CH.infraWindowStart(window.startTime, window.endTime),
-			endTime: window.endTime,
-		}
+		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
 		const seriesParams = { ...params, bucketSeconds: bucketSecondsFor(window) }
 		const series = <Row>(query: CH.CompiledQueryInput<Row>, context: string) =>
 			executor.compiledQuery(query, { profile: "aggregation", context })
@@ -424,12 +419,7 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
-		// The summary's window, so the charts cover what it does (see `CH.infraWindowStart`).
-		const params = {
-			orgId: executor.orgId,
-			startTime: CH.infraWindowStart(window.startTime, window.endTime),
-			endTime: window.endTime,
-		}
+		const params = { orgId: executor.orgId, startTime: window.startTime, endTime: window.endTime }
 		const kinds = target.workloadKind === undefined ? WORKLOAD_KINDS : [target.workloadKind]
 		const matches = yield* Effect.forEach(
 			kinds,

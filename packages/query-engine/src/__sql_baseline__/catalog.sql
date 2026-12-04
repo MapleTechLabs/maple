@@ -2382,7 +2382,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] = 'ip-10-0-1-42'
         GROUP BY MetricName, Resource, Point
@@ -2406,9 +2406,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
         GROUP BY MetricName, Resource, Point
 ) AS host_partials
@@ -2472,7 +2472,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum')
           AND infra_metrics_hourly.MetricName IN ('system.filesystem.usage')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND coalesce(nullIf(infra_metrics_hourly.Point['system.filesystem.state'], ''), infra_metrics_hourly.Point['state']) IN ('used', 'free')
@@ -2499,9 +2499,9 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.filesystem.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_sum.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) IN ('used', 'free')
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.type'], ''), metrics_sum.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
@@ -2540,7 +2540,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.filesystem.utilization')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND coalesce(nullIf(infra_metrics_hourly.Point['system.filesystem.state'], ''), infra_metrics_hourly.Point['state']) IN ('used', '')
@@ -2567,9 +2567,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.filesystem.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.state'], ''), metrics_gauge.Attributes['state']) IN ('used', '')
           AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.type'], ''), metrics_gauge.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
@@ -2606,7 +2606,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND infra_metrics_hourly.Resource['host.name'] = 'ip-10-0-1-42'
@@ -2631,9 +2631,9 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_sum.ResourceAttributes['host.name'] != ''
           AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
         GROUP BY MetricName, Resource, Point
@@ -2657,9 +2657,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
         GROUP BY MetricName, Resource, Point
@@ -2718,7 +2718,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
         GROUP BY MetricName, Resource, Point
@@ -2782,7 +2782,7 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.filesystem.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_sum.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) IN ('used', 'free')
@@ -2821,7 +2821,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.filesystem.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.state'], ''), metrics_gauge.Attributes['state']) IN ('used', '')
@@ -2858,7 +2858,7 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_sum.ResourceAttributes['host.name'] != ''
           AND metrics_sum.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
@@ -2883,7 +2883,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND metrics_gauge.ResourceAttributes['host.name'] = 'ip-10-0-1-42'
@@ -3170,7 +3170,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
@@ -3238,7 +3238,7 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.filesystem.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_sum.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) IN ('used', 'free')
@@ -3274,7 +3274,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
@@ -3317,7 +3317,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.filesystem.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.state'], ''), metrics_gauge.Attributes['state']) IN ('used', '')
@@ -3353,7 +3353,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
@@ -3394,7 +3394,7 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_sum.ResourceAttributes['host.name'] != ''
         GROUP BY MetricName, Resource, Point
@@ -3418,7 +3418,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
         GROUP BY MetricName, Resource, Point
@@ -3473,7 +3473,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
@@ -3498,9 +3498,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
         GROUP BY MetricName, Resource, Point
@@ -3568,7 +3568,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum')
           AND infra_metrics_hourly.MetricName IN ('system.filesystem.usage')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND coalesce(nullIf(infra_metrics_hourly.Point['system.filesystem.state'], ''), infra_metrics_hourly.Point['state']) IN ('used', 'free')
@@ -3605,7 +3605,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
@@ -3630,9 +3630,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
         GROUP BY MetricName, Resource, Point
@@ -3662,9 +3662,9 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.filesystem.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_sum.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.state'], ''), metrics_sum.Attributes['state']) IN ('used', 'free')
           AND coalesce(nullIf(metrics_sum.Attributes['system.filesystem.type'], ''), metrics_sum.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
@@ -3700,7 +3700,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
@@ -3725,9 +3725,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
         GROUP BY MetricName, Resource, Point
@@ -3770,7 +3770,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.filesystem.utilization')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND coalesce(nullIf(infra_metrics_hourly.Point['system.filesystem.state'], ''), infra_metrics_hourly.Point['state']) IN ('used', '')
@@ -3807,7 +3807,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
@@ -3832,9 +3832,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
         GROUP BY MetricName, Resource, Point
@@ -3864,9 +3864,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.filesystem.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.state'], ''), metrics_gauge.Attributes['state']) IN ('used', '')
           AND coalesce(nullIf(metrics_gauge.Attributes['system.filesystem.type'], ''), metrics_gauge.Attributes['type']) NOT IN ('squashfs', 'overlay', 'tmpfs', 'devtmpfs', 'iso9660', 'ramfs', 'erofs', 'devfs', 'autofs', 'CDFS', 'UDF')
@@ -3902,7 +3902,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['host.name'], 'ip-10') > 0
@@ -3927,9 +3927,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.utilization', 'system.memory.utilization', 'system.filesystem.utilization', 'system.cpu.load_average.15m')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
           AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['host.name'], 'ip-10') > 0
         GROUP BY MetricName, Resource, Point
@@ -3970,7 +3970,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['host.name'] != ''
         GROUP BY MetricName, Resource, Point
@@ -3994,9 +3994,9 @@ SELECT
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
           AND metrics_sum.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_sum.ResourceAttributes['host.name'] != ''
         GROUP BY MetricName, Resource, Point
 UNION ALL
@@ -4019,9 +4019,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('system.cpu.logical.count', 'system.memory.usage', 'system.memory.utilization')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['host.name'] != ''
         GROUP BY MetricName, Resource, Point
 ) AS absolute_partials
@@ -4132,7 +4132,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
@@ -4156,9 +4156,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
@@ -4242,7 +4242,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
@@ -4406,7 +4406,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
@@ -4432,9 +4432,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
           AND metrics_gauge.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
@@ -4476,7 +4476,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
@@ -4565,7 +4565,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.deployment.name'] != ''
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
@@ -4590,9 +4590,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
         GROUP BY MetricName, Resource, Point
@@ -4682,7 +4682,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage', 'k8s.container.restarts', 'k8s.deployment.desired', 'k8s.deployment.available')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] != ''
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
@@ -4849,7 +4849,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] = 'checkout-7d9f'
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] = 'prod'
@@ -4874,9 +4874,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'
         GROUP BY MetricName, Resource, Point
@@ -4929,7 +4929,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.name'] = 'checkout-7d9f'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'
@@ -5182,7 +5182,7 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.deployment.name'] = 'checkout'
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] = 'prod'
@@ -5207,9 +5207,9 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:00:00') = toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')), toStartOfHour(toDateTime('2026-01-01 10:00:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'checkout'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'
         GROUP BY MetricName, Resource, Point
@@ -5251,7 +5251,7 @@ SELECT
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
           AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
-          AND TimeUnix >= toDateTime('2026-01-01 10:00:00')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.deployment.name'] = 'checkout'
           AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] = 'prod'

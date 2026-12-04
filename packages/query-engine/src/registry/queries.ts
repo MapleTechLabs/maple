@@ -367,18 +367,9 @@ export const infraPresence = defineQuery({
 		CH.compileUnion(CH.infraPresenceQuery(), windowParams(payload, orgId)),
 })
 
-/** `windowParams` with a long window's start on the hour (`CH.infraWindowStart`), for the infra rollup reads. */
-const infraWindowParams = (
-	payload: { readonly startTime: string; readonly endTime: string },
-	orgId: OrgId,
-) => ({
-	...windowParams(payload, orgId),
-	startTime: CH.infraWindowStart(payload.startTime, payload.endTime),
-})
-
 /**
  * An infra rollup read and its raw twin (`<id>Raw`), for a cluster without `infra_metrics_hourly`
- * (migration 0078). Both take a long window's start on the hour (`CH.infraWindowStart`).
+ * (migration 0078).
  */
 const infraTiered = <Payload extends { readonly startTime: string; readonly endTime: string }, Row>(
 	id: string,
@@ -386,22 +377,20 @@ const infraTiered = <Payload extends { readonly startTime: string; readonly endT
 	compile: (
 		payload: Payload,
 		tier: CH.InfraTier,
-		params: ReturnType<typeof infraWindowParams>,
+		params: ReturnType<typeof windowParams>,
 	) => ReturnType<typeof CH.compile<Row>>,
 ) => ({
 	hourly: defineQuery({
 		id,
 		profile,
 		cache: timeRangeCache,
-		compile: (payload: Payload, orgId: OrgId) =>
-			compile(payload, "hourly", infraWindowParams(payload, orgId)),
+		compile: (payload: Payload, orgId: OrgId) => compile(payload, "hourly", windowParams(payload, orgId)),
 	}),
 	raw: defineQuery({
 		id: `${id}Raw`,
 		profile,
 		cache: timeRangeCache,
-		compile: (payload: Payload, orgId: OrgId) =>
-			compile(payload, "raw", infraWindowParams(payload, orgId)),
+		compile: (payload: Payload, orgId: OrgId) => compile(payload, "raw", windowParams(payload, orgId)),
 	}),
 })
 
@@ -1090,8 +1079,7 @@ export const podFacets = defineQuery({
 	settings: { maxThreads: 4 },
 	cache: 60,
 	compile: (payload: PodFacetsRequest, orgId: OrgId) =>
-		// The list's window, so a facet counts the pods the list shows.
-		CH.compileUnion(CH.podFacetsQuery(payload), infraWindowParams(payload, orgId)),
+		CH.compileUnion(CH.podFacetsQuery(payload), windowParams(payload, orgId)),
 })
 
 export const nodeFacets = defineQuery({
@@ -1111,8 +1099,7 @@ export const workloadFacets = defineQuery({
 	settings: { maxThreads: 4 },
 	cache: 60,
 	compile: (payload: WorkloadFacetsRequest, orgId: OrgId) =>
-		// The list's window, so a facet counts the pods the list shows.
-		CH.compileUnion(CH.workloadFacetsQuery(payload), infraWindowParams(payload, orgId)),
+		CH.compileUnion(CH.workloadFacetsQuery(payload), windowParams(payload, orgId)),
 })
 
 // Keep page and denominator filters identical.

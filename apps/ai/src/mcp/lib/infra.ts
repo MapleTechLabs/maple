@@ -49,22 +49,21 @@ const compileParams = (orgId: OrgId, window: InfraWindow) => ({
 })
 
 /**
- * An infra rollup read: whole hours from `infra_metrics_hourly` with a long window's start on the hour
- * (`CH.infraWindowStart`), or raw points only on a cluster without migration 0078.
+ * An infra rollup read: whole hours from `infra_metrics_hourly` and raw points at the edges, or raw
+ * points only on a cluster without migration 0078.
  */
 export const rollupRead = <A, E, R>(
 	params: ReturnType<typeof compileParams>,
 	read: (tier: CH.InfraTier, params: ReturnType<typeof compileParams>) => Effect.Effect<A, E, R>,
 ) => {
-	const snapped = { ...params, startTime: CH.infraWindowStart(params.startTime, params.endTime) }
-	return read("hourly", snapped).pipe(
+	return read("hourly", params).pipe(
 		Effect.catchIf(isMissingInfraMetricsHourly, () =>
 			Effect.gen(function* () {
 				yield* Effect.logWarning(
 					"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
 				).pipe(Effect.annotateLogs({ orgId: params.orgId }))
 				yield* Effect.annotateCurrentSpan("query.rollup.fallback", true)
-				return yield* read("raw", snapped)
+				return yield* read("raw", params)
 			}),
 		),
 	)
