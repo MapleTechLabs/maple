@@ -206,7 +206,9 @@ export const snapshotFromAlchemyState = (
 	)
 	const resources: ReadonlyArray<DeploymentResource> = Arr.map(resourceRecords, (r) => {
 		const fqn = String(r.fqn)
-		const service = Option.orElse(Option.fromNullishOr(serviceOverrides.get(fqn)), () =>
+		// An override the record schema would refuse is ignored, like an oversized name.
+		const override = Option.filter(Option.fromNullishOr(serviceOverrides.get(fqn)), fitsLabel)
+		const service = Option.orElse(override, () =>
 			r.resourceType === "Cloudflare.Worker" ? declaredService(workerBindings(r)) : Option.none(),
 		)
 		return {
@@ -333,17 +335,21 @@ export const diffSnapshots = (
 	next: DeploymentSnapshot,
 ): DeploymentDiff => {
 	const before = new Map(Arr.map(previous?.resources ?? [], (r) => [r.fqn, r] as const))
-	const after = new Set(Arr.map(next.resources, (r) => r.fqn))
+	const after = new Map(Arr.map(next.resources, (r) => [r.fqn, r.type] as const))
+	// A resource whose type changed under the same name was replaced: removed, then added.
+	const kept = (fqn: string, type: string) => before.get(fqn)?.type === type
 	const beforeEdges = new Set(Arr.map(previous?.edges ?? [], edgeKey))
 	const afterEdges = new Set(Arr.map(next.edges, edgeKey))
 	return {
-		added: Arr.flatMap(next.resources, (r) => (before.has(r.fqn) ? [] : [{ fqn: r.fqn, type: r.type }])),
+		added: Arr.flatMap(next.resources, (r) =>
+			kept(r.fqn, r.type) ? [] : [{ fqn: r.fqn, type: r.type }],
+		),
 		removed: Arr.flatMap(previous?.resources ?? [], (r) =>
-			after.has(r.fqn) ? [] : [{ fqn: r.fqn, type: r.type }],
+			after.get(r.fqn) === r.type ? [] : [{ fqn: r.fqn, type: r.type }],
 		),
 		changed: Arr.flatMap(next.resources, (r) => {
 			const old = before.get(r.fqn)
-			if (old === undefined) return []
+			if (old === undefined || old.type !== r.type) return []
 			const keys = Arr.filter(IDENTITY_KEYS, (k) => old.ids[k] !== r.ids[k])
 			return keys.length === 0 ? [] : [{ fqn: r.fqn, type: r.type, keys }]
 		}),
