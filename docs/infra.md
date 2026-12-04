@@ -644,6 +644,13 @@ callbacks started there return to it, and catalog plans in `planIds` carry `prod
 A product only picks links and names: access to the security product stays with
 `SecurityProductAccess` (the rollout flag or a plan with the `security_product` feature).
 
+A product's app on its own domain signs in as an auth satellite of the production instance: its
+build sets `VITE_CLERK_SATELLITE_DOMAIN` and the primary's absolute sign-in and sign-up URLs, and
+the satellite domain plus its `clerk.<domain>` CNAME are added in the auth provider's dashboard.
+Maple's sign-in returns to a product's exact app origin and shows its name, from the public
+`GET /api/auth/products` (id, name, app URL, mark; cached five minutes). Details and steps:
+[`dashboard-apps.md`](dashboard-apps.md#signing-in-on-its-own-domain).
+
 ## Status page custom domains
 
 Customer domains reach the status Worker through Cloudflare for SaaS on `maple.dev`: the zone's

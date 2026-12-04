@@ -18,6 +18,7 @@ import { completeRangeOf, isWithin, SessionTimeRange, withSessionRange } from ".
 import { NO_RAILS } from "../outbox"
 import {
 	loadCustomer,
+	leaveForUrl,
 	navigateUrl,
 	publishToPage,
 	readTimeRange,
@@ -194,6 +195,9 @@ export const navigateTo = (
 	isReplace: boolean,
 	_entries: ReadonlyArray<NativePageEntry>,
 ): Step => {
+	// An absolute URL on another origin (a product's app, the primary's sign-in) is a full page load.
+	if (URL.canParse(url) && new URL(url).origin !== window.location.origin)
+		return stay(model, [run("LeaveForUrl", leaveForUrl(url))])
 	const target = Option.getOrElse(sessionRangeUrl(model, url), () => url)
 	return stay(model, [run(isReplace ? "ReplaceUrl" : "NavigateInternal", navigateUrl(target, isReplace))])
 }

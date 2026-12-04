@@ -17,6 +17,8 @@ import { getAiCardGate } from "../model/kit/billing/plan-gating"
 import type { Inputs as OnboardingInputs } from "../model/onboarding/inputs"
 import { customerOf, type Gate, planGate, wrongRegionOf } from "../model/onboarding/plan-gate"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
+import { authTargetOf, loadedAuthProducts } from "../../platform/auth-products"
+import { clerkSatellite, isClerkSatellite, satelliteHandoffUrl } from "../../platform/clerk-satellite"
 import {
 	AppRoute,
 	flaggedRouteRedirect,
@@ -188,20 +190,25 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 	)
 }
 
+/** Where a finished sign-up lands: its `redirect_url` (a path or a product's app), else onboarding. */
+const signUpTargetOf = (raw: string | undefined): string => {
+	const target = authTargetOf(loadedAuthProducts(), raw)
+	return target === null || target === "/" ? "/quick-start" : target
+}
+
 /** Clerk's reverse redirects: signed in, leave the auth pages. */
 const clerkReverseRedirect = (route: AppRoute, maybeOrgId: Option.Option<unknown>): Option.Option<Redirect> =>
 	AppRoute.matchOrElse<Option.Option<Redirect>>(
 		route,
 		{
 			SignIn: ({ search }) =>
-				Option.some({ url: validateInternalRedirect(search.redirect_url) ?? "/", isReplace: true }),
-			SignUp: ({ search }) => {
-				const target = validateInternalRedirect(search.redirect_url)
-				return Option.some({
-					url: target === null || target === "/" ? "/quick-start" : target,
+				Option.some({
+					url: authTargetOf(loadedAuthProducts(), search.redirect_url) ?? "/",
 					isReplace: true,
-				})
-			},
+				}),
+			// A product's app onboards its own sign-ups: the API tags a new org by the request's origin.
+			SignUp: ({ search }) =>
+				Option.some({ url: signUpTargetOf(search.redirect_url), isReplace: true }),
 			OrgRequired: ({ search }) =>
 				Option.isSome(maybeOrgId)
 					? Option.some({
@@ -221,10 +228,7 @@ const pendingTaskRedirect = (route: AppRoute): Option.Option<Redirect> => {
 	const target = AppRoute.matchOrElse(
 		route,
 		{
-			SignUp: ({ search }) => {
-				const signUpTarget = validateInternalRedirect(search.redirect_url)
-				return signUpTarget === null || signUpTarget === "/" ? "/quick-start" : signUpTarget
-			},
+			SignUp: ({ search }) => signUpTargetOf(search.redirect_url),
 			OrgRequired: ({ search }) => validateInternalRedirect(search.redirect_url),
 		},
 		() => hrefOf(route),
@@ -235,13 +239,31 @@ const pendingTaskRedirect = (route: AppRoute): Option.Option<Redirect> => {
 	})
 }
 
+/** A satellite never signs in itself: its `/sign-in` and `/sign-up` go to the primary's, and back. */
+const satelliteHandoffOf = (route: AppRoute): Option.Option<Redirect> =>
+	Option.flatMap(clerkSatellite, (satellite) =>
+		route._tag === "SignIn" || route._tag === "SignUp"
+			? Option.some({
+					url: satelliteHandoffUrl(
+						satellite,
+						route._tag,
+						new URL(
+							validateInternalRedirect(route.search.redirect_url) ?? "/",
+							window.location.origin,
+						).href,
+					),
+					isReplace: true,
+				})
+			: Option.none(),
+	)
+
 /** The root `beforeLoad` gate: sign-in when signed out, `/org-required` without an org. */
 const sessionRedirect = (model: RootModel): Option.Option<Redirect> => {
 	const { route, session } = model
 	if (session._tag === "Resolving") return Option.none()
 	if (session._tag === "SignedOut")
 		return isPublicRoute(route)
-			? Option.none()
+			? satelliteHandoffOf(route)
 			: Option.some({
 					url: hrefOf(AppRoute.SignIn({ search: { redirect_url: hrefOf(route) } })),
 					isReplace: true,
@@ -363,12 +385,15 @@ export const onboardingKeyOf = (route: AppRoute, inputs: OnboardingInputs): Opti
 			SelectPlan: () => (isClerkAuthEnabled ? withOrg("SelectPlan") : Option.none()),
 			Unsubscribe: ({ search }) => Option.some(`Unsubscribe:${search.token ?? ""}`),
 			SignIn: () =>
-				!isClerkAuthEnabled
+				!isClerkAuthEnabled || (isSignedOut && isClerkSatellite)
 					? Option.none()
 					: isSignedOut
 						? Option.some("ClerkSignIn")
 						: Option.map(inputs.maybePendingTask, (task) => `SessionTask:${task}`),
-			SignUp: () => (isClerkAuthEnabled && isSignedOut ? Option.some("SignUp") : Option.none()),
+			SignUp: () =>
+				isClerkAuthEnabled && isSignedOut && !isClerkSatellite
+					? Option.some("SignUp")
+					: Option.none(),
 			OrgRequired: () =>
 				isClerkAuthEnabled && !isSignedOut && Option.isNone(inputs.maybeOrgId)
 					? Option.some("OrgRequired")
