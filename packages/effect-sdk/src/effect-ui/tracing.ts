@@ -21,7 +21,7 @@ import {
 import type { CaptureExceptionOptions } from "../shared/flushable-tracer.js"
 import { makeRecentMessages, messageTag } from "../foldkit/message.js"
 import { nowNanos } from "../foldkit/tracer.js"
-import { discardSpan } from "./navigation.js"
+import { releaseSpan } from "./navigation.js"
 
 /** Command args export as `maple.effect_ui.arg.<key>`. */
 const ARG_PREFIX = "maple.effect_ui.arg."
@@ -124,6 +124,17 @@ const commandArgs = (command: unknown): Readonly<Record<string, unknown>> | unde
 
 const componentName = (entry: MessageLog.InstanceEntry): string => entry.component.definition.name
 
+// BOUNDARY: a component's queries are typed by the app; only the declared query's key (its name) is read.
+const declaredQuery = (entry: MessageLog.QueryChanged): string | undefined => {
+	const queries: unknown = entry.component.definition.queries
+	const declared = Predicate.hasProperty(queries, entry.name) ? queries[entry.name] : undefined
+	return Predicate.hasProperty(declared, "query") &&
+		Predicate.hasProperty(declared.query, "key") &&
+		typeof declared.query.key === "string"
+		? declared.query.key
+		: undefined
+}
+
 export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 	const commandNames = new Set<string>()
 	const queryNames = new Set<string>()
@@ -131,6 +142,8 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 	const issued = new Map<string, IssuedCommand>()
 	/** Open Command spans by span id, so `CommandStarted` can describe them. */
 	const runs = new Map<string, EffectUiSpan>()
+	/** Query spans still running, by query name. */
+	const openQueries = new Map<string, Set<EffectUiSpan>>()
 	/** `FetchStarted` entries by query name, oldest first, until their span starts. */
 	const fetches = new Map<string, Array<MessageLog.FetchStarted>>()
 	const recent = makeRecentMessages(20)
@@ -237,6 +250,11 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			this.hasChildren = true
 		}
 
+		/** Stops holding the navigation it runs under open; the span still exports when it ends. */
+		releaseNavigation(): void {
+			releaseSpan(this.real)
+		}
+
 		/** What the runtime's `CommandStarted` entry adds: the issuing message, where it came from, the args. */
 		describe(command: IssuedCommand): void {
 			this.real.attribute("maple.effect_ui.message", command.message)
@@ -312,13 +330,18 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			this.real.addLinks(links)
 		}
 		end(endTime: bigint, exit: Exit.Exit<unknown, unknown>): void {
-			if (this.role === "query") return this.real.end(endTime, exit)
+			if (this.role === "query") {
+				const open = openQueries.get(this.real.name)
+				open?.delete(this)
+				if (open?.size === 0) openQueries.delete(this.real.name)
+				return this.real.end(endTime, exit)
+			}
 			// UI work that called nothing traced: never ended, so never exported.
 			const isUiOnly = !this.hasChildren && isQuiet(exit) && !options.keepCommands.has(this.real.name)
 			if (isUiOnly) {
 				runs.delete(this.real.spanId)
 				// A navigation's child still stops holding it open.
-				return discardSpan(this.real)
+				return releaseSpan(this.real)
 			}
 			// The runtime logs how the Command ended (its result, a wait on refetches) after its span
 			// ended: hold the export, at its own end time, until then.
@@ -333,6 +356,8 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 			spanOptions.parent.value.childStarted()
 		if (queryNames.has(spanOptions.name)) {
 			const span = new EffectUiSpan(tracer.span(spanOptions), "query")
+			const open = openQueries.get(spanOptions.name) ?? new Set()
+			openQueries.set(spanOptions.name, open.add(span))
 			const fetch = takeFetch(spanOptions.name)
 			if (fetch !== undefined) {
 				span.attribute("maple.effect_ui.query.restart", fetch.restart)
@@ -430,6 +455,13 @@ export const makeEffectUiTracing = (options: EffectUiTracingOptions) => {
 				if (queue.length < MAX_FETCHES) queue.push(entry)
 				fetches.set(entry.query, queue)
 				return
+			}
+			case "QueryChanged": {
+				// A fetch's span ends before its value is stored, and a refetch logs before its span
+				// starts, so a query still running here is a stream that delivered: the page has its data.
+				const name = declaredQuery(entry)
+				const open = name === undefined ? undefined : openQueries.get(name)
+				return open?.forEach((span) => span.releaseNavigation())
 			}
 			case "Failed":
 				return reportFailure(entry)

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "@effect/vitest"
 import { Context, Effect, Exit, Option, Array as Arr } from "effect"
 import { nowNanos } from "../foldkit/tracer.js"
 import { makeSpanBuffer } from "../shared/flushable-tracer.js"
-import { discardSpan, makeNavigations } from "./navigation.js"
+import { releaseSpan, makeNavigations } from "./navigation.js"
 
 const setup = () => {
 	const buffer = makeSpanBuffer()
@@ -58,7 +58,7 @@ describe("Effect UI navigation spans", () => {
 		vi.useFakeTimers()
 		const { buffer, navigations, start } = setup()
 		navigations.start({ ...pageload, kind: "navigate" })
-		discardSpan(start("FocusSearch"))
+		releaseSpan(start("FocusSearch"))
 		vi.advanceTimersByTime(200)
 		expect(Arr.map(buffer.drain(), (span) => span.name)).toContain("navigate Services")
 		vi.useRealTimers()
