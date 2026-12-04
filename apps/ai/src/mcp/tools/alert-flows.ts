@@ -516,6 +516,7 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 				flowId,
 				runs: Arr.map(runs, toAlertFlowRunRow),
 				total: runs.length,
+				offset: params.offset,
 				nextOffset: read.length > params.limit ? params.offset + params.limit : null,
 			}
 		}),
@@ -525,7 +526,9 @@ export function registerListAlertFlowRunsTool(server: McpToolRegistrar) {
 				? {
 						empty: {
 							message:
-								"No runs yet: the flow starts one when a signal rule breaches. backtest_alert_flow shows what past breaches would have done.",
+								output.offset > 0
+									? `No runs past the first ${output.offset}: those are all of this flow's runs.`
+									: "No runs yet: the flow starts one when a signal rule breaches. backtest_alert_flow shows what past breaches would have done.",
 						},
 					}
 				: undefined),
