@@ -50,7 +50,7 @@ export const QuickStartScreen = <R, RA, RD>(h: H, inputs: ScreenInputs<R, RA, RD
 			h,
 			{
 				state: inputs.state,
-				trail: { orgName: inputs.orgName, hasPlan: inputs.hasPlan },
+				trail: { hasPlan: inputs.hasPlan },
 				step: inputs.step,
 				account: inputs.account,
 				aside,

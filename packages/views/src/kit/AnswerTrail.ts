@@ -8,25 +8,35 @@ import { Icon } from "./Icon"
 import { Pressable } from "./Pressable"
 
 // `AnswerTrail` (Effect UI): every step flow's progress line, as `../ui/answer-trail`. A done step
-// shows its answer as a receipt chip, the current step is underlined in primary. The one place a
-// flow marks `aria-current="step"`.
+// shows its answer as a receipt chip, or its checked label when it has none; the current step is
+// underlined in primary. The one place a flow marks `aria-current="step"`.
 
 export type { AnswerTrailOptions, AnswerTrailStep } from "../ui/answer-trail.helpers"
 
 const CHIP =
 	"inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card py-0.5 pr-2 pl-1.5 text-foreground"
 
+const PLAIN = "inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground"
+
 const DoneStep = <M>(h: Html.H<M>, step: AnswerTrailStep<M>) => {
 	const answer = step.answer ?? step.label
+	// A chip only when it holds a real answer; a step done with no answer is its checked label.
+	const hasAnswer = answer !== step.label
+	const look = hasAnswer ? CHIP : PLAIN
 	const check = Icon(h, "CheckIcon", { size: 12, className: "shrink-0 text-severity-info" })
 	const text = h.span.class("truncate").children(answer)
 	const onClick = step.onClick ?? null
-	// The check is decorative, so a static chip says its state in words; a button says it in its name.
+	// The check is decorative, so a static step says its state in words; a button says it in its name.
 	return onClick === null
-		? h.span.class(CHIP).children(check, text, h.span.class("sr-only").children(" (done)"))
+		? h.span.class(look).children(check, text, h.span.class("sr-only").children(" (done)"))
 		: Pressable(h, {
-				label: answer === step.label ? `Go to ${step.label}` : `${answer}, go to ${step.label}`,
-				className: cn(CHIP, "hover:bg-surface-sunken active:bg-surface-sunken"),
+				label: hasAnswer ? `${answer}, go to ${step.label}` : `Go to ${step.label}`,
+				className: cn(
+					look,
+					hasAnswer
+						? "hover:bg-surface-sunken active:bg-surface-sunken"
+						: "hover:text-foreground active:text-foreground",
+				),
 			})
 				.on("click", onClick)
 				.children(check, text)
