@@ -12,7 +12,7 @@ const RULES = [uiKitRules, designRules, consistencyRules].flatMap(Object.keys).m
 
 const NAMES_A_RULE = new RegExp(`oxlint-disable[a-z-]*.*(${RULES.join("|")})([^a-z-]|$)`)
 // A directive with no rule names silences every rule, kit rules included.
-const NAMES_NO_RULE = /^[^:]+\.tsx?:\d+:.*oxlint-disable(-next-line|-line)?\s*(\*\/.*)?$/
+const NAMES_NO_RULE = /^[^:]+\.tsx?:\d+:.*oxlint-disable(-next-line|-line)?\s*(\*\/.*|--.*)?$/
 
 test("no oxlint-disable comment names a kit or design rule, or no rule at all", () => {
 	// A fixed-string grep is fast; the rule-name alternation runs on its few hits.
