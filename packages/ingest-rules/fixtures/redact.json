@@ -156,7 +156,7 @@
 			},
 			"attributes": {
 				"user.id": "u_1",
-				"maple.redacted.keys": "user.id, file.path"
+				"maple.redacted.keys": "user.id, file.path, file.path"
 			},
 			"severityNumber": 9,
 			"severityText": "INFO"

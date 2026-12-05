@@ -1014,11 +1014,14 @@ fn note_removed_keys(attributes: &mut Vec<KeyValue>, removed: Vec<String>) {
             .collect(),
         _ => Vec::new(),
     };
-    for key in removed {
-        if !keys.contains(&key) {
-            keys.push(key);
+    // Each key once, the sender's own repeats included, as the TS engine's `Arr.dedupe` does.
+    let mut listed = Vec::with_capacity(keys.len() + removed.len());
+    for key in keys.drain(..).chain(removed) {
+        if !listed.contains(&key) {
+            listed.push(key);
         }
     }
+    let keys = listed;
     let value = Some(AnyValue {
         value: Some(any_value::Value::ArrayValue(ArrayValue {
             values: keys.into_iter().filter_map(string_value).collect(),
