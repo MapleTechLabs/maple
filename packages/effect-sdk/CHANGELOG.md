@@ -1,5 +1,16 @@
 # @maple-dev/effect-sdk
 
+## 0.18.0
+
+### Minor Changes
+
+- 6d3cab7: Effect UI: Command spans now say how the Command ended and what started it. `maple.effect_ui.command.outcome` is `Completed`, `Interrupted` (with `maple.effect_ui.command.interrupt_reason`, e.g. `switch` when a newer run replaced it) or `Failed`; `maple.effect_ui.command.result` names the message it sent back; `maple.effect_ui.command.wait` and `maple.effect_ui.command.outstanding` record a wait for refetches; `maple.effect_ui.source` and `maple.effect_ui.source_name` say where the issuing message came from (a `click`, another Command, a query). The messages a Command sends are events on its span, and other messages during a page load or navigation are events on that span, at most 50 per span. Only message tags, names and components are recorded, never message contents, models or props. A Command span now exports once the runtime logs its end, at its own end time.
+- de6ecda: `@maple-dev/effect-sdk/effect-ui` now imports Effect UI from `effect/ui`, which ships in `effect` 4.2. Drop the `@effect/ui` preview package and upgrade `effect` to 4.2 or later to use this entry; the other entries still work with `effect` 4.1.6.
+
+### Patch Changes
+
+- 4d8088d: Effect UI: a stream query no longer holds a page load or navigation open. Its span lasts as long as its stream, so a page with a stream query open (a theme, a sync engine's subscription) kept its navigation running until the 30s cap, marked `maple.navigation.interrupted`. The query now lets go of the navigation once its first value reaches the page, and the navigation ends when its other children go quiet. The stream's span is unchanged and still exports when the stream closes.
+
 ## 0.17.2
 
 ### Patch Changes
