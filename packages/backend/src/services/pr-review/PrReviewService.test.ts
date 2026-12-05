@@ -68,6 +68,7 @@ import {
 	withReviewStatus,
 } from "./PrReviewService"
 import { FEEDBACK_EXAMPLE_PAGE } from "./feedback"
+import { ignoredPathsInKickoff } from "./findings"
 import { FindingEmbedder, type FindingEmbedderApi, PrReviewEmbeddingError } from "./FindingEmbedder"
 import {
 	PrReviewTelemetryService,
@@ -896,6 +897,35 @@ describe("PrReviewService.onPullRequestEvent", () => {
 			}).pipe(Effect.provide(layerFor(testDb, { begun })))
 		},
 	)
+
+	it.effect("never asks for the files the repository's .gitattributes marks generated", () => {
+		const testDb = createTestDb(trackedDbs)
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			const repositoryId = yield* seed(true)
+			const repo = yield* VcsRepository
+			yield* repo.setPrReviewConfig(
+				orgId,
+				repositoryId,
+				new PrReviewRepositoryConfig({ ignorePaths: ["vendor/"] }),
+			)
+			const reviews = yield* PrReviewService
+			const started = yield* reviews.onPullRequestEvent(orgId, job({ authorAssociation: "MEMBER" }))
+			assert.equal(started.outcome, "started")
+			const kickoff = begun[0]?.text ?? ""
+			assert.deepStrictEqual(ignoredPathsInKickoff(kickoff), ["vendor/", "**/__parity__/**"])
+			// The maintainers' own settings are left as they set them.
+			const config = yield* repo.getEffectivePrReviewConfig(orgId, repositoryId)
+			assert.deepStrictEqual(config.ignorePaths, ["vendor/"])
+		}).pipe(
+			Effect.provide(
+				layerFor(testDb, {
+					begun,
+					sourceFiles: { ".gitattributes": "**/__parity__/** linguist-generated=true\n" },
+				}),
+			),
+		)
+	})
 
 	it.effect("runs a private repository with Maple tools turned off as a public one", () => {
 		const testDb = createTestDb(trackedDbs)
@@ -3036,7 +3066,7 @@ describe("PrReviewService auto-approve", () => {
 		Effect.gen(function* () {
 			const approval = yield* approvalFor(
 				new SubmitPrReviewRequest({ ...SENT_CLEAN, report: lowRisk() }),
-				{ prFiles: [changed("src/orders/label.ts"), changed("tools/release.ts")] },
+				{ prFiles: [changed("src/orders/label.ts"), changed("src/orders/schema.gen.ts")] },
 			)
 			assert.include(refusedBecause(approval), "a kind the review does not read")
 		}),

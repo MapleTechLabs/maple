@@ -9,7 +9,7 @@
  */
 import { CodeExecutionLimits, type CodeExecutor } from "@yielded/agent/code-executor"
 import * as CodeMode from "@yielded/agent/code-mode"
-import { Duration, Layer, Array as Arr, Record as Rec } from "effect"
+import { Duration, Layer, Array as Arr, Record as Rec, String as Str } from "effect"
 import { type Tool, Toolkit } from "effect/ai"
 import { type GenAiContent, toolLayerWithContent } from "../platform/genai-spans"
 import { TOOL_CONCURRENCY } from "./budgets"
@@ -123,6 +123,21 @@ const programFailureText = (error: CodeMode.CodeModeFailure): string => {
 	)
 }
 
+// A program the executor parses as it is: an async arrow function or a function.
+const RUNNABLE_PROGRAM = /^\(?\s*(async\b|function\b|\(\s*\)\s*=>)/
+const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?```$/
+
+/**
+ * The `code` a model sent, as one async arrow function. Models often send a bare body
+ * (`const a = await maple.x(...); return a`) or a fenced block despite the description, and the
+ * executor refuses both as a syntax error, which costs a model round trip to fix.
+ */
+export const asProgram = (code: string): string => {
+	const trimmed = Str.trim(code)
+	const unfenced = Str.trim(CODE_FENCE.exec(trimmed)?.[1] ?? trimmed)
+	return RUNNABLE_PROGRAM.test(unfenced) ? unfenced : `async () => {\n${unfenced}\n}`
+}
+
 /**
  * `run_code` over `tools`, or undefined when there is nothing to call. `handlers` provides those
  * tools' handlers; the program's calls run through them.
@@ -149,9 +164,9 @@ export const buildCodeMode = <T extends Tool.Any, H, E, R>(
 		tool: RUN_CODE,
 		toolkit: Toolkit.make(definition.tool),
 		// The engine registers this handler itself, so its span content is recorded here.
-		layer: toolLayerWithContent(definition.tool, definition.handlers, programFailureText, content).pipe(
-			Layer.provide(handlers),
-			Layer.provide(executor),
-		),
+		layer: toolLayerWithContent(definition.tool, definition.handlers, programFailureText, content, {
+			argument: "code",
+			rewrite: asProgram,
+		}).pipe(Layer.provide(handlers), Layer.provide(executor)),
 	}
 }

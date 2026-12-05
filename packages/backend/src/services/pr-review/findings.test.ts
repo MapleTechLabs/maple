@@ -4,6 +4,7 @@ import {
 	capUnsourcedPrivacyCriticals,
 	findingSettlers,
 	followUpScope,
+	generatedPathsFromGitattributes,
 	latestReplies,
 	ignoredPathsInKickoff,
 	mergeSavedFindings,
@@ -382,7 +383,70 @@ describe("pathIgnored", () => {
 	})
 })
 
+describe("generatedPathsFromGitattributes", () => {
+	it("reads the paths marked linguist-generated as ignore patterns", () => {
+		const patterns = generatedPathsFromGitattributes(
+			Arr.join(
+				[
+					"# generated",
+					"**/__parity__/** linguist-generated=true",
+					"apps/ios/openapi.json linguist-generated",
+					"/schema.json linguist-generated=true",
+					"*.snap linguist-generated",
+					"routeTree.gen.ts linguist-generated=true",
+					"docs/** linguist-documentation",
+					"vendor/** -linguist-generated",
+					"!keep.ts linguist-generated",
+					"*.ts text eol=lf",
+				],
+				"\n",
+			),
+		)
+		assert.deepStrictEqual(patterns, [
+			"**/__parity__/**",
+			"apps/ios/openapi.json",
+			"schema.json",
+			"*.snap",
+			"**/routeTree.gen.ts",
+		])
+		assert.isTrue(pathIgnored("apps/web/src/native/pages/users/__parity__/analytics.html", patterns))
+		assert.isTrue(pathIgnored("apps/web/src/routeTree.gen.ts", patterns))
+		assert.isFalse(pathIgnored("apps/web/src/native/pages/users/AnalyticsView.ts", patterns))
+	})
+
+	it("reads nothing from a file without generated paths", () => {
+		assert.deepStrictEqual(generatedPathsFromGitattributes("* text=auto\n"), [])
+	})
+})
+
 describe("renderFollowUp", () => {
+	it("keeps files the last pass left unread in the next pass's scope", () => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: { paths: ["src/a.ts"], rewritten: false },
+				unread: ["src/b.ts", "src/a.ts"],
+				open: [],
+			}),
+			"\n",
+		)
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/a.ts", "src/b.ts"])
+		assert.include(kickoff, "files the last review left unread")
+	})
+
+	it("is not 'nothing changed' while an unread file is still due", () => {
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: { paths: [], rewritten: false },
+				unread: ["src/b.ts"],
+				open: [],
+			}),
+			"\n",
+		)
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/b.ts"])
+	})
+
 	it("names the changed files and the open handles, and asks for a judgement per finding", () => {
 		const text = Arr.join(
 			renderFollowUp({

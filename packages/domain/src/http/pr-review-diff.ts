@@ -40,7 +40,7 @@ const isMigrationSnapshot = (path: string): boolean => {
 // Any `*.lock`, `*.lock.json`, `*-lock.json` or `*-lock.yaml` is a resolver's output, whatever wrote it.
 const LOCKFILE =
 	/(\.lock(b|file)?|\.lock\.(json|ya?ml|hcl)|-lock\.(json|ya?ml))$|(^|\/)(go\.sum|Package\.resolved|npm-shrinkwrap\.json)$/
-/** Build and developer tooling: never runs in production, so there is nothing to observe. */
+/** Build and developer tooling: never runs in production, so it is read for correctness, not spans. */
 const TOOLING_PATH =
 	/(^|\/)(scripts|tools|\.husky|\.vscode|\.claude)\/|(^|\/)[^/]*(oxlint|eslint)-plugins?\/|\.config\.[cm]?[jt]s$|(^|\/)(Makefile|justfile|Taskfile\.ya?ml|mise\.toml)$/
 const PROSE_EXTENSION = /\.(md|mdx|rst|txt|adoc)$/
@@ -53,8 +53,8 @@ const CONFIG_PATH =
 /**
  * What kind of file a path is, for the reviewer's first cut.
  *
- * Deliberately coarse. The point is that tests, generated code, docs and lockfiles are never
- * reviewed, and that a change to infra is read for what it deploys rather than for spans.
+ * Deliberately coarse. The point is that generated code, docs and lockfiles are never reviewed,
+ * and that a change to infra or tooling is read for what it does rather than for spans.
  */
 export const classifyChangedFile = (path: string): PrChangedFileKind => {
 	if (LOCKFILE.test(path)) return "lockfile"
@@ -68,12 +68,16 @@ export const classifyChangedFile = (path: string): PrChangedFileKind => {
 	return "source"
 }
 
-/** Kinds a review reads: code, deploy and runtime config, and tests for the tests lens. */
+/**
+ * Kinds a review reads: code, deploy and runtime config, tests for the tests lens, and tooling for
+ * correctness (scripts and codemods break builds and data as surely as source does).
+ */
 export const PR_REVIEWED_FILE_KINDS: ReadonlySet<PrChangedFileKind> = new Set([
 	"source",
 	"infra",
 	"config",
 	"test",
+	"tooling",
 ])
 
 /** Files `pr_changed_files` lists; a larger pull request's listing is cut there. */
@@ -203,7 +207,7 @@ export const PR_REVIEW_AUTO_APPROVE_MAX_FILES = 25
 
 /** What Maple's own read of the diff says about approving it, none of it from the model. */
 export interface PrReviewDiffSignals {
-	/** Files of a kind no review reads (generated, tooling, lockfiles, non-prose docs). */
+	/** Files of a kind no review reads (generated, lockfiles, non-prose docs). */
 	readonly unreviewedKindFiles: number
 	/** Files GitHub gives no patch for (binary, or too large): no review read them. */
 	readonly patchlessFiles: number

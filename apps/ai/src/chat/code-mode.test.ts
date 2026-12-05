@@ -15,7 +15,7 @@ import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { noRepositoryWarmup } from "../../test/chat/tool-executor"
 import { layerLlm, type ResolvedModel } from "../platform/Llm"
 import { prReviewSessionId, type ChatTurnOrigin } from "@maple/domain/chat-session"
-import { CODE_MODE_TOOLS, RUN_CODE } from "./code-mode"
+import { asProgram, CODE_MODE_TOOLS, RUN_CODE } from "./code-mode"
 import { makeChildFindings } from "./review/child-findings"
 import { makeReviewLedger } from "./review/ledger"
 import { AGENTS, sessionOf } from "./agents"
@@ -538,5 +538,29 @@ describe("run_code", () => {
 		assert.isTrue(await offeredTo(INVESTIGATION, true))
 		assert.isFalse(await offeredTo(INVESTIGATION, false))
 		assert.isFalse(await offeredTo(`${TENANT.orgId}:tab-1`, true))
+	})
+})
+
+describe("asProgram", () => {
+	it("wraps a bare body in an async arrow function", () => {
+		assert.equal(
+			asProgram("const a = await maple.pr_context({})\nreturn a"),
+			"async () => {\nconst a = await maple.pr_context({})\nreturn a\n}",
+		)
+	})
+
+	it("leaves a program in shape alone", () => {
+		for (const program of [
+			"async () => { return 1 }",
+			"(async () => 1)",
+			"() => 1",
+			"async function main() { return 1 }",
+		])
+			assert.equal(asProgram(`  ${program}\n`), program)
+	})
+
+	it("strips a code fence", () => {
+		assert.equal(asProgram("```js\nasync () => { return 1 }\n```"), "async () => { return 1 }")
+		assert.equal(asProgram("```\nreturn 1\n```"), "async () => {\nreturn 1\n}")
 	})
 })
