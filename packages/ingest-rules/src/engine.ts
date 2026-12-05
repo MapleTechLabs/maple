@@ -4,6 +4,7 @@ import {
 	compileIngestRegex,
 	ingestRuleProblems,
 	isProtectedKey,
+	REDACTED_KEYS_KEY,
 	type IngestRuleCondition,
 	type IngestRuleDetector,
 	type IngestRuleRedactMethod,
@@ -294,6 +295,70 @@ export const globMatches = (pattern: string, key: string): boolean => {
 
 const MASK = "[REDACTED]"
 const REMOVED = Symbol("removed")
+/**
+ * Lists the attributes a **Remove** rule took off a span or log, so the record shows they were
+ * there (Maple's redaction convention). Never on metrics: a point's attributes are its series.
+ */
+export const REDACTED_KEYS = REDACTED_KEYS_KEY
+
+/** The keys `maple.redacted.keys` already lists: an array's strings, or a comma-separated string. */
+const listedKeys = (value: AttrValue | undefined): ReadonlyArray<string> =>
+	value === undefined
+		? []
+		: isAttrList(value)
+			? Arr.filter(value, (item): item is string => typeof item === "string")
+			: typeof value === "string"
+				? Arr.filter(Arr.map(Str.split(value, ","), Str.trim), Str.isNonEmpty)
+				: []
+
+/**
+ * For each top-level attribute one rule removed, the rule's (lower-cased) pattern that matched it,
+ * never the key: a key name the sender wrote can be private (`user.a@b.co`), the pattern is the
+ * customer's own text.
+ */
+const removedBy = (rule: CompiledRule, before: RuleRecord, after: RuleRecord): ReadonlyArray<string> => {
+	const kept = new Set(Arr.map(Rec.toEntries(after.attributes), ([key]) => key))
+	return Arr.getSomes(
+		Arr.map(
+			Arr.filter(
+				Arr.map(Rec.toEntries(before.attributes), ([key]) => key),
+				(key) => key !== REDACTED_KEYS && !kept.has(key),
+			),
+			(key) => Arr.findFirst(rule.keys, (pattern) => globMatches(pattern, key)),
+		),
+	)
+}
+
+/** Strings by code point, which is the gateway's byte order (`<` compares UTF-16 units instead). */
+const codePointOrder: Order.Order<string> = (left, right) => {
+	const a = Arr.fromIterable(left)
+	const b = Arr.fromIterable(right)
+	const at = Arr.findFirstIndex(a, (char, index) => char !== b[index])
+	const index = Option.getOrElse(at, () => Math.min(a.length, b.length))
+	const pointAt = (chars: ReadonlyArray<string>) =>
+		Option.flatMap(Arr.get(chars, index), (char) => Str.codePointAt(0)(char))
+	return Option.match(pointAt(a), {
+		onNone: () => (Option.isNone(pointAt(b)) ? 0 : -1),
+		onSome: (x) =>
+			Option.match(pointAt(b), { onNone: () => 1, onSome: (y) => (x === y ? 0 : x > y ? 1 : -1) }),
+	})
+}
+
+/** The record with `removed` added to its `maple.redacted.keys`, always a string array. */
+const noteRemovedKeys = (record: RuleRecord, removed: ReadonlyArray<string>): RuleRecord =>
+	record.signal === "metrics" || removed.length === 0
+		? record
+		: {
+				...record,
+				attributes: {
+					...record.attributes,
+					// The new keys sorted, as the gateway lists them, whatever order attributes arrive in.
+					[REDACTED_KEYS]: Arr.dedupe([
+						...listedKeys(record.attributes[REDACTED_KEYS]),
+						...Arr.sort(removed, codePointOrder),
+					]),
+				},
+			}
 
 interface RedactContext {
 	readonly rule: CompiledRule
@@ -372,13 +437,19 @@ const redactMap = (
 	ctx: RedactContext,
 	topLevel = true,
 	only: ReadonlySet<string> | null = null,
+	/** A span or log record's own attributes, where the gateway writes the note. */
+	keepsNote = false,
 ): AttrMap =>
 	Rec.fromEntries(
 		Arr.flatMap(Rec.toEntries(map), ([key, value]) => {
 			if ((topLevel && isProtectedKey(key)) || (only !== null && !only.has(key))) return [[key, value]]
-			const next = Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
-				? keyReplacement(value, ctx)
-				: scanValue(value, ctx)
+			// `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo it
+			// on a second pass), but detectors and patterns still scan its values.
+			const isNote = topLevel && keepsNote && key === REDACTED_KEYS
+			const next =
+				!isNote && Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
+					? keyReplacement(value, ctx)
+					: scanValue(value, ctx)
 			return next === REMOVED ? [] : [[key, next]]
 		}),
 	)
@@ -396,7 +467,9 @@ const redactRecord = (
 	const ctx: RedactContext = { rule, method: action.method, detectors: action.detectors, salt, count: 0 }
 	const next: RuleRecord = {
 		...record,
-		attributes: scopeHas(rule, "attributes") ? redactMap(record.attributes, ctx) : record.attributes,
+		attributes: scopeHas(rule, "attributes")
+			? redactMap(record.attributes, ctx, true, null, record.signal !== "metrics")
+			: record.attributes,
 		resource: scopeHas(rule, "resource") ? redactMap(record.resource, ctx) : record.resource,
 		events: scopeHas(rule, "events")
 			? record.events === undefined
@@ -446,11 +519,16 @@ export const applyRules = (
 	}
 	const redactRules = Arr.filter(matching, (rule) => rule.spec.action._tag === "redact")
 	// Redaction runs first, so a parse step only ever reads redacted text.
-	const redacted = Arr.reduce(redactRules, record, (current, rule) => {
-		const { record: next, count: found } = redactRecord(current, rule, compiled.salt)
-		count(rule.index, found)
-		return next
-	})
+	const removed: Array<string> = []
+	const redacted = noteRemovedKeys(
+		Arr.reduce(redactRules, record, (current, rule) => {
+			const { record: next, count: found } = redactRecord(current, rule, compiled.salt)
+			count(rule.index, found)
+			removed.push(...removedBy(rule, current, next))
+			return next
+		}),
+		removed,
+	)
 	// Parse rules run in order, each seeing what the previous ones left. Their conditions read the
 	// resource as received: the gateway redacts a resource once all its records were evaluated.
 	const parseFailures = new Map<number, string>()
@@ -485,7 +563,7 @@ export const applyRules = (
 							salt: compiled.salt,
 							count: 0,
 						}
-						const attributes = redactMap(current.attributes, ctx, true, written)
+						const attributes = redactMap(current.attributes, ctx, true, written, true)
 						count(rule.index, ctx.count)
 						return { ...current, attributes }
 					},
