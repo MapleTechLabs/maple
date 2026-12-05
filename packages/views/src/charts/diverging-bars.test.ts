@@ -45,7 +45,12 @@ describe("divergingScale", () => {
 	})
 
 	test("keeps a step above zero when nobody is active", () => {
-		expect(divergingScale([column([0], [30])]).up).toBeGreaterThan(0)
+		// One step of headroom over the line, so the zero line never sits on the plot's top edge.
+		expect(divergingScale([column([0], [30])])).toEqual({
+			up: 5,
+			down: 30,
+			ticks: [5, 0, -5, -10, -15, -20, -25, -30],
+		})
 	})
 })
 

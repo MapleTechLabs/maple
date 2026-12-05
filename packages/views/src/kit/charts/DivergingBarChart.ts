@@ -204,6 +204,13 @@ const seriesRows = <M>(
 	return sign === "" ? Arr.reverse(rows) : rows
 }
 
+/**
+ * The card's offset from the plot's edge on the column's side: a gap past the column, held inside
+ * the plot. A plot too narrow for both keeps the card whole and lets it cover the column.
+ */
+const besideColumn = (share: number): string =>
+	`max(0px, min(calc(${share}% + 16px), calc(100% - ${TIP_WIDTH}px)))`
+
 const Tooltip = <M>(
 	h: Html.H<M>,
 	options: DivergingBarChartInputs,
@@ -222,11 +229,9 @@ const Tooltip = <M>(
 			"aria-live": "polite",
 			class: "pointer-events-none absolute z-20 rounded-lg border bg-popover px-2.5 py-2 text-2xs shadow-popup",
 			style: styleText({
-				width: `${TIP_WIDTH}px`,
+				width: `min(${TIP_WIDTH}px, 100%)`,
 				top: `${Math.max(0, valueTop(scale, 0) - 30)}%`,
-				...(isRight
-					? { left: `calc(${center}% + 16px)` }
-					: { right: `calc(${100 - center}% + 16px)` }),
+				...(isRight ? { left: besideColumn(center) } : { right: besideColumn(100 - center) }),
 			}),
 			"data-slot": "diverging-tooltip",
 		})
