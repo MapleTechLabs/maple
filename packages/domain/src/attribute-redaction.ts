@@ -21,7 +21,10 @@ export type RedactionSegment =
  * prose and identifiers (`UNREDACTED`, `FOO-REDACTED`) never match.
  */
 const MARKER =
-	/(?:\[|%5B)REDACTED(?:(?::|%3A)([^\]%\s][^\]%]{0,39}))?(?:\]|%5D)|(?:<|%3C)REDACTED(?:>|%3E)|(?<![\p{L}\p{N}_.-])REDACTED(?![\p{L}\p{N}_.-])/giu
+	/(?:\[|%5B)REDACTED(?:(?::|%3A)((?:(?!%5D)[^\]\s])(?:(?!%5D)[^\]]){0,39}))?(?:\]|%5D)|(?:<|%3C)REDACTED(?:>|%3E)|(?<![\p{L}\p{N}_.-])REDACTED(?![\p{L}\p{N}_.-])/giu
+
+/** A kind as written, percent-decoded when it was encoded with the rest of a URL. */
+const decodeKind = Option.liftThrowable(decodeURIComponent)
 
 const isBareLowercase = (match: string) => match !== "REDACTED" && Str.toUpperCase(match) === "REDACTED"
 
@@ -37,7 +40,13 @@ export const redactionSegments = (value: string): ReadonlyArray<RedactionSegment
 		// Always set by `matchAll`; older `lib` typings leave it optional.
 		const at = match.index ?? from
 		if (at > from) segments.push({ _tag: "Text", text: Str.slice(from, at)(value) })
-		segments.push({ _tag: "Redacted", kind: match[1] === undefined ? null : Str.toLowerCase(match[1]) })
+		segments.push({
+			_tag: "Redacted",
+			kind:
+				match[1] === undefined
+					? null
+					: Str.toLowerCase(Option.getOrElse(decodeKind(match[1]), () => match[1] ?? "")),
+		})
 		return at + match[0].length
 	})
 	if (last < value.length || segments.length === 0)

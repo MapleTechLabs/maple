@@ -23,6 +23,12 @@ describe("redactionSegments", () => {
 
 	it("reads a typed marker percent-encoded whole", () => {
 		expect(wholeRedaction("%5BREDACTED%3Aemail%5D")).toEqual(Option.some({ kind: "email" }))
+		expect(wholeRedaction("%5BREDACTED%3Acredit%20card%5D")).toEqual(Option.some({ kind: "credit card" }))
+		expect(redactionSegments("/a/%5BREDACTED%3Aid%5D/b")).toEqual([
+			{ _tag: "Text", text: "/a/" },
+			{ _tag: "Redacted", kind: "id" },
+			{ _tag: "Text", text: "/b" },
+		])
 	})
 
 	it("keeps the kind Maple's ingest detectors name", () => {
