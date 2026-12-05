@@ -437,13 +437,15 @@ const redactMap = (
 	ctx: RedactContext,
 	topLevel = true,
 	only: ReadonlySet<string> | null = null,
+	/** A span or log record's own attributes, where the gateway writes the note. */
+	keepsNote = false,
 ): AttrMap =>
 	Rec.fromEntries(
 		Arr.flatMap(Rec.toEntries(map), ([key, value]) => {
 			if ((topLevel && isProtectedKey(key)) || (only !== null && !only.has(key))) return [[key, value]]
 			// `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo it
 			// on a second pass), but detectors and patterns still scan its values.
-			const isNote = topLevel && key === REDACTED_KEYS
+			const isNote = topLevel && keepsNote && key === REDACTED_KEYS
 			const next =
 				!isNote && Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
 					? keyReplacement(value, ctx)
@@ -465,7 +467,9 @@ const redactRecord = (
 	const ctx: RedactContext = { rule, method: action.method, detectors: action.detectors, salt, count: 0 }
 	const next: RuleRecord = {
 		...record,
-		attributes: scopeHas(rule, "attributes") ? redactMap(record.attributes, ctx) : record.attributes,
+		attributes: scopeHas(rule, "attributes")
+			? redactMap(record.attributes, ctx, true, null, record.signal !== "metrics")
+			: record.attributes,
 		resource: scopeHas(rule, "resource") ? redactMap(record.resource, ctx) : record.resource,
 		events: scopeHas(rule, "events")
 			? record.events === undefined
@@ -559,7 +563,7 @@ export const applyRules = (
 							salt: compiled.salt,
 							count: 0,
 						}
-						const attributes = redactMap(current.attributes, ctx, true, written)
+						const attributes = redactMap(current.attributes, ctx, true, written, true)
 						count(rule.index, ctx.count)
 						return { ...current, attributes }
 					},

@@ -1091,7 +1091,7 @@ impl Redactor<'_> {
 
     /// Redacts a record's, resource's, event's or exemplar's attributes in place.
     fn redact_attributes(&mut self, attributes: &mut Vec<KeyValue>) {
-        attributes.retain_mut(|kv| self.redact_entry(kv, true));
+        attributes.retain_mut(|kv| self.redact_entry(kv, true, false));
     }
 
     /// As `redact_attributes`, adding to `removed` (sorted and deduped later) the rule's pattern that
@@ -1100,7 +1100,7 @@ impl Redactor<'_> {
     fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
         attributes.retain_mut(|kv| {
             let pattern = self.matching_glob(&kv.key).map(|glob| glob.pattern.clone());
-            let keep = self.redact_entry(kv, true);
+            let keep = self.redact_entry(kv, true, true);
             if let (false, Some(pattern)) = (keep, pattern) {
                 removed.push(pattern);
             }
@@ -1110,13 +1110,14 @@ impl Redactor<'_> {
 
     /// Returns false when the entry is to be removed. Protected keys only route and bill at the
     /// top level; inside a kvlist they are customer data.
-    fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool) -> bool {
+    /// `keeps_note`: a span or log record's own attributes, where the gateway writes the note.
+    fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool, keeps_note: bool) -> bool {
         if top_level && is_protected_key(&kv.key) {
             return true;
         }
         // `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo
         // it on a second pass), but detectors and patterns still scan what a sender put in it.
-        let is_note = top_level && kv.key == REDACTED_KEYS;
+        let is_note = top_level && keeps_note && kv.key == REDACTED_KEYS;
         if !is_note && self.key_matches(&kv.key) {
             self.count += 1;
             match self.redaction.method {
@@ -1148,7 +1149,7 @@ impl Redactor<'_> {
                 }
             }
             Some(any_value::Value::KvlistValue(list)) => {
-                list.values.retain_mut(|kv| self.redact_entry(kv, false));
+                list.values.retain_mut(|kv| self.redact_entry(kv, false, false));
             }
             _ => {}
         }
@@ -1502,7 +1503,7 @@ impl<'a> Pass<'a> {
                 budget: total,
                 count: 0,
             };
-            attributes.retain_mut(|kv| !written.contains(&kv.key) || redactor.redact_entry(kv, true));
+            attributes.retain_mut(|kv| !written.contains(&kv.key) || redactor.redact_entry(kv, true, true));
             counts.push((index, redactor.count));
         }
         self.budget.deadline += started.elapsed();
@@ -2216,7 +2217,7 @@ pub fn redact_profiles(
         if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
             for slot in &mut table {
                 if let Some(kv) = slot.as_mut() {
-                    if !redactor.redact_entry(kv, true) {
+                    if !redactor.redact_entry(kv, true, false) {
                         *slot = None;
                     }
                 }

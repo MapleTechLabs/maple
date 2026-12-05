@@ -438,6 +438,45 @@
 		}
 	},
 	{
+		"name": "a resource's maple.redacted.keys is the sender's, and key rules reach it",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["*"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["resource"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api",
+				"maple.redacted.keys": "secret"
+			},
+			"attributes": {
+				"note": "keep"
+			},
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"note": "keep"
+			}
+		}
+	},
+	{
 		"name": "hashes string keys and masks others",
 		"salt": "fixture-salt",
 		"rules": [
