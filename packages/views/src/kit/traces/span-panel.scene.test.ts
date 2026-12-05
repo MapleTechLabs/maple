@@ -159,7 +159,7 @@ describe("span panel", () => {
 					"http.request.method": "GET",
 					"url.full": "https://api.github.com/[REDACTED]?q=[REDACTED]",
 					"user.email": "[REDACTED:email]",
-					"maple.redacted.keys": '["url.path","url.query"]',
+					"maple.redacted.keys": '["url.path","url.query","maple_org_id"]',
 				}
 				const s = yield* pending({
 					...PROPS,
@@ -195,6 +195,12 @@ describe("span panel", () => {
 					.toBeAbsent()
 					.expect(role("button", { name: /^Filter by user\.email/ }))
 					.toBeAbsent()
+					// A removed `maple_*` key waits under Maple internal, as in the logs panel.
+					.expect(text("maple_org_id"))
+					.toBeAbsent()
+					.click(role("button", { name: /^Maple internal \(1\)/ }))
+					.expect(text("maple_org_id"))
+					.toExist()
 			}),
 		))
 

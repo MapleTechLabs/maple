@@ -419,12 +419,16 @@ export const AttributesSection = <M>(
 	)
 	const standard = Arr.filter(entries, ([key]) => !Str.startsWith("maple_")(key))
 	const internal = Arr.filter(entries, ([key]) => Str.startsWith("maple_")(key))
+	// Removed keys go where their key would have: Maple's own `maple_*` keys under Maple internal.
+	const removedStandard = Arr.filter(removed, (key) => !Str.startsWith("maple_")(key))
+	const removedInternal = Arr.filter(removed, (key) => Str.startsWith("maple_")(key))
+	const internalCount = internal.length + removedInternal.length
 	const internalId = `internal:${scope}`
 	return h.div.class("space-y-2").children(
 		GenAiSection(h, state, events, scope, groups, isFilterable),
-		(standard.length > 0 || removed.length > 0 || groups.length === 0) &&
-			AttributesTable(h, state, events, scope, standard, title, isFilterable, removed),
-		internal.length > 0 &&
+		(standard.length > 0 || removedStandard.length > 0 || groups.length === 0) &&
+			AttributesTable(h, state, events, scope, standard, title, isFilterable, removedStandard),
+		internalCount > 0 &&
 			CollapsibleView(
 				h,
 				{
@@ -440,11 +444,22 @@ export const AttributesSection = <M>(
 							className: "transition-transform group-data-[panel-open]:rotate-90",
 						}),
 						"Maple internal (",
-						String(internal.length),
+						String(internalCount),
 						")",
 					],
 				},
-				[AttributesTable(h, state, events, scope, internal, "Maple internal", isFilterable)],
+				[
+					AttributesTable(
+						h,
+						state,
+						events,
+						scope,
+						internal,
+						"Maple internal",
+						isFilterable,
+						removedInternal,
+					),
+				],
 			),
 	)
 }
