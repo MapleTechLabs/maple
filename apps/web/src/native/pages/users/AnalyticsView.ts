@@ -51,6 +51,7 @@ import {
 	lifecycleSummary,
 	medianActiveDays,
 	retentionGrid,
+	sampleNote,
 } from "./analytics"
 
 // `/users?view=analytics`: how many identified users are active, whether they come back, and how
@@ -513,10 +514,21 @@ const RetentionPanel = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) => {
 	)
 }
 
+/** Says the counts are estimates, on an org counted from a share of its users. */
+const SampleNote = <M>(h: Html.H<M>, activity: Read<UsersActivityData>) => {
+	const note = isLoading(activity) || isFailed(activity) ? null : sampleNote(activity)
+	return note === null
+		? false
+		: h.div
+				.class("px-(--page-gutter) pt-4")
+				.children(Typography(h, { size: "xs", tone: "muted" }).children(note))
+}
+
 /** The whole view under the page's tabs: the stat rail edge to edge, the panels on the gutter. */
 export const UsersAnalyticsBody = <M>(h: Html.H<M>, options: AnalyticsOptions<M>) =>
 	VStack(h, { className: "min-w-0" }).children(
 		AnalyticsStatRail(h, options),
+		SampleNote(h, options.activity),
 		isFailed(options.activity)
 			? h.div.class("px-(--page-gutter) pt-4").children(
 					ErrorState(h, {

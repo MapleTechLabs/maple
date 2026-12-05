@@ -13,6 +13,7 @@ import {
 	medianActiveDays,
 	retentionAt,
 	retentionGrid,
+	sampleNote,
 } from "./analytics"
 
 const DAY_MS = 86_400_000
@@ -67,6 +68,19 @@ describe("activeStats", () => {
 	it("takes a day read to its last minute as whole", () => {
 		// A range picked to 23:59:59 on the 10th day.
 		expect(activeStats(days(10), START + 10 * DAY_MS - 1_000)?.asOf).toBe("2026-10-10")
+	})
+})
+
+describe("sampleNote", () => {
+	const counted = (sampleRate: number) => sampleNote({ days: [], engagement: [], sampleRate })
+
+	it("says nothing when every user was counted", () => {
+		expect(counted(1)).toBeNull()
+	})
+
+	it("says what share of the users the estimates come from", () => {
+		expect(counted(1 / 8)).toBe("Estimated from 1 in 8 users: this org has too many to count each one.")
+		expect(counted(1 / 1024)).toContain("1 in 1024 users")
 	})
 })
 

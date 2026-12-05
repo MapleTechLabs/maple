@@ -467,6 +467,13 @@ export type UsersActiveDay = typeof UsersActiveDay.Type
 export const UsersEngagementBucket = Schema.Struct({ days: Schema.Number, users: Schema.Number })
 export type UsersEngagementBucket = typeof UsersEngagementBucket.Type
 
+/**
+ * The share of the org's users a read counted, when it read fewer than all of them: an org with
+ * millions of users is counted from a fixed share, and every count is scaled up from it. Absent
+ * when every user was counted.
+ */
+const sampleRate = Schema.optionalKey(Schema.Number)
+
 export class UsersActivitySeriesResponse extends Schema.Class<UsersActivitySeriesResponse>(
 	"UsersActivitySeriesResponse",
 )({
@@ -474,6 +481,7 @@ export class UsersActivitySeriesResponse extends Schema.Class<UsersActivitySerie
 	days: Schema.Array(UsersActiveDay),
 	/** Only the day counts some user has, fewest days first. */
 	engagement: Schema.Array(UsersEngagementBucket),
+	sampleRate,
 }) {}
 
 /** One bucket: its active users by what they were the bucket before, and who left. */
@@ -497,6 +505,7 @@ export class UsersLifecycleResponse extends Schema.Class<UsersLifecycleResponse>
 	interval: UsersAnalyticsInterval,
 	/** Every bucket the window touches, oldest first. */
 	buckets: Schema.Array(UsersLifecycleBucket),
+	sampleRate,
 }) {}
 
 /** One cohort: the users first ever seen in its interval, and how many were back in each one after. */
@@ -513,6 +522,7 @@ export class UsersRetentionResponse extends Schema.Class<UsersRetentionResponse>
 	interval: UsersAnalyticsInterval,
 	/** Every interval the window touches, oldest first; one nobody was first seen in has size 0. */
 	cohorts: Schema.Array(UsersRetentionCohort),
+	sampleRate,
 }) {}
 
 /** One service users were active in, the namespace it runs in and how many users it saw. */
@@ -528,6 +538,7 @@ export type UsersScopeService = typeof UsersScopeService.Type
 export class UsersScopesResponse extends Schema.Class<UsersScopesResponse>("UsersScopesResponse")({
 	namespaces: Schema.Array(FacetOption),
 	services: Schema.Array(UsersScopeService),
+	sampleRate,
 }) {}
 
 export class UsersInternalApiGroup extends HttpApiGroup.make("usersInternal")

@@ -177,9 +177,51 @@ const resolveSources = Effect.fn("UsersAnalytics.sources")(function* (
 	return sources
 })
 
-/** A read of `user_active_days`; `empty` on a cluster without it (migration 0079), which has no days to count. */
-const orEmpty = <A, E, R>(empty: A, read: Effect.Effect<A, E, R>) =>
-	read.pipe(Effect.catchIf(isMissingUserActiveDays, () => Effect.succeed(empty)))
+/** How a read's counts become estimates of every user, and the share of them it read. */
+interface Sample {
+	readonly whole: (count: number) => number
+	/** The response's `sampleRate`; absent when every user was read. */
+	readonly field: { readonly sampleRate: number } | undefined
+}
+
+const sampleOf = (buckets: number): Sample => {
+	const scale = CH.userAnalyticsScale(buckets)
+	return {
+		whole: (count) => Math.round(count * scale),
+		field: scale === 1 ? undefined : { sampleRate: 1 / scale },
+	}
+}
+
+/**
+ * Runs `read` over the share of the scope's users that a year of its rows allows: every user,
+ * unless that is too many rows to fold. Every panel sizes the same year, so all of them count the
+ * same users and their numbers add up. A cluster without `user_active_days` (migration 0079) has
+ * no days to count and answers `empty`.
+ */
+const readSampled = <A, E, R>(
+	tenant: TenantContext,
+	scope: CH.UserAnalyticsScope,
+	endDay: number,
+	empty: A,
+	read: (scope: CH.UserAnalyticsScope) => Effect.Effect<A, E, R>,
+) =>
+	Effect.gen(function* () {
+		const warehouse = yield* WarehouseQueryService
+		const sized = yield* warehouse.compiledQuery(
+			tenant,
+			CH.compile(CH.usersActiveRowsQuery(scope, { fromDay: endDay - HISTORY_DAYS, toDay: endDay }), {
+				orgId: tenant.orgId,
+			}),
+			{ profile: "aggregation", context: "usersActiveRows" },
+		)
+		const buckets = CH.userAnalyticsBuckets(sized[0]?.rows ?? 0)
+		yield* Effect.annotateCurrentSpan({ "maple.users.buckets": buckets })
+		return { rows: yield* read({ ...scope, buckets }), sample: sampleOf(buckets) }
+	}).pipe(
+		Effect.catchIf(isMissingUserActiveDays, () =>
+			Effect.succeed({ rows: empty, sample: sampleOf(CH.USER_ANALYTICS_BUCKETS) }),
+		),
+	)
 
 // --- the reads ------------------------------------------------------------------------------------
 
@@ -194,18 +236,24 @@ export const readUsersActivitySeries = Effect.fn("UsersAnalytics.activity")(func
 	const sources = yield* resolveSources(tenant, payload, windowDays(payload).startDay - TRAILING_DAYS + 1)
 	const { startDay, endDay } = windowDays(payload)
 	const params = { orgId: tenant.orgId }
-	const [series, engagement] = yield* orEmpty(
-		[[], []],
+	const empty: readonly [
+		ReadonlyArray<CH.UsersActiveSeriesOutput>,
+		ReadonlyArray<CH.UsersEngagementOutput>,
+	] = [[], []]
+	const {
+		rows: [series, engagement],
+		sample,
+	} = yield* readSampled(tenant, sources, endDay, empty, (scope) =>
 		Effect.all(
 			[
 				warehouse.compiledQuery(
 					tenant,
-					CH.compile(CH.usersActiveSeriesQuery(sources, { startDay, endDay }), params),
+					CH.compile(CH.usersActiveSeriesQuery(scope, { startDay, endDay }), params),
 					{ profile: "aggregation", context: "usersActiveSeries" },
 				),
 				warehouse.compiledQuery(
 					tenant,
-					CH.compile(CH.usersEngagementQuery(sources, { endDay }), params),
+					CH.compile(CH.usersEngagementQuery(scope, { endDay }), params),
 					{ profile: "aggregation", context: "usersEngagement" },
 				),
 			],
@@ -214,8 +262,14 @@ export const readUsersActivitySeries = Effect.fn("UsersAnalytics.activity")(func
 	)
 	yield* Effect.annotateCurrentSpan({ "maple.users.active_days": series.length })
 	return new UsersActivitySeriesResponse({
-		days: CH.usersActiveSeries(series, { startDay, endDay }),
-		engagement: Arr.map(engagement, (row) => ({ days: row.days, users: row.users })),
+		days: Arr.map(CH.usersActiveSeries(series, { startDay, endDay }), (day) => ({
+			day: day.day,
+			daily: sample.whole(day.daily),
+			weekly: sample.whole(day.weekly),
+			monthly: sample.whole(day.monthly),
+		})),
+		engagement: Arr.map(engagement, (row) => ({ days: row.days, users: sample.whole(row.users) })),
+		...sample.field,
 	})
 })
 
@@ -229,12 +283,12 @@ export const readUsersLifecycle = Effect.fn("UsersAnalytics.lifecycle")(function
 	const { interval } = payload
 	const { startDay, endDay } = windowDays(payload)
 	yield* Effect.annotateCurrentSpan({ "maple.users.interval": interval })
-	const rows = yield* orEmpty(
-		[],
+	const empty: ReadonlyArray<CH.UsersLifecycleOutput> = []
+	const { rows, sample } = yield* readSampled(tenant, sources, endDay, empty, (scope) =>
 		warehouse.compiledQuery(
 			tenant,
 			CH.compile(
-				CH.usersLifecycleQuery(sources, {
+				CH.usersLifecycleQuery(scope, {
 					interval,
 					startDay,
 					endDay,
@@ -250,7 +304,8 @@ export const readUsersLifecycle = Effect.fn("UsersAnalytics.lifecycle")(function
 		interval,
 		buckets: Arr.map(bucketsBetween(interval, startDay, endDay), (start) => {
 			const bucket = dayText(start)
-			const of = (kind: CH.UserLifecycleKind): number => users.get(`${bucket}|${kind}`) ?? 0
+			const of = (kind: CH.UserLifecycleKind): number =>
+				sample.whole(users.get(`${bucket}|${kind}`) ?? 0)
 			return {
 				bucket,
 				newUsers: of("new"),
@@ -261,6 +316,7 @@ export const readUsersLifecycle = Effect.fn("UsersAnalytics.lifecycle")(function
 				churnedRetained: of("churned_retained"),
 			}
 		}),
+		...sample.field,
 	})
 })
 
@@ -275,12 +331,12 @@ export const readUsersRetention = Effect.fn("UsersAnalytics.retention")(function
 	const periods = RETENTION_PERIODS[interval]
 	const { startDay, endDay } = windowDays(payload)
 	yield* Effect.annotateCurrentSpan({ "maple.users.interval": interval })
-	const rows = yield* orEmpty(
-		[],
+	const empty: ReadonlyArray<CH.UsersRetentionOutput> = []
+	const { rows, sample } = yield* readSampled(tenant, sources, endDay, empty, (scope) =>
 		warehouse.compiledQuery(
 			tenant,
 			CH.compile(
-				CH.usersRetentionQuery(sources, {
+				CH.usersRetentionQuery(scope, {
 					interval,
 					startDay,
 					endDay,
@@ -293,21 +349,21 @@ export const readUsersRetention = Effect.fn("UsersAnalytics.retention")(function
 		),
 	)
 	const users = new Map(Arr.map(rows, (row) => [`${row.cohort}|${row.period}`, row.users] as const))
+	const of = (cohort: string, period: number): number => sample.whole(users.get(`${cohort}|${period}`) ?? 0)
 	return new UsersRetentionResponse({
 		interval,
 		cohorts: Arr.map(bucketsBetween(interval, startDay, endDay), (start) => {
 			const cohort = dayText(start)
 			return {
 				cohort,
-				size: users.get(`${cohort}|0`) ?? 0,
+				size: of(cohort, 0),
 				// A period that begins after the window's end has nothing read for it yet.
 				retained: Arr.flatMap(Arr.range(1, periods), (period) =>
-					bucketShift(interval, start, period) > endDay
-						? []
-						: [users.get(`${cohort}|${period}`) ?? 0],
+					bucketShift(interval, start, period) > endDay ? [] : [of(cohort, period)],
 				),
 			}
 		}),
+		...sample.field,
 	})
 })
 
@@ -324,20 +380,28 @@ export const readUsersScopes = Effect.fn("UsersAnalytics.scopes")(function* (
 		Arr.dedupeWith(mapped, (a, b) => a.service === b.service),
 		(row) => [row.service, row.namespace] as const,
 	)
-	const rows = yield* orEmpty(
-		[],
-		warehouse.compiledQuery(
-			tenant,
-			CH.compileUnion(
-				CH.usersScopesQuery({
-					namespaces: payload.namespaces ?? [],
-					serviceNamespaces,
-					...windowDays(payload),
-				}),
-				{ orgId: tenant.orgId },
+	const window = windowDays(payload)
+	const empty: ReadonlyArray<CH.UsersScopesOutput> = []
+	// Sized over every row, as the panels are when nothing is picked.
+	const { rows, sample } = yield* readSampled(
+		tenant,
+		{ namespaces: [], services: [] },
+		window.endDay,
+		empty,
+		(scope) =>
+			warehouse.compiledQuery(
+				tenant,
+				CH.compileUnion(
+					CH.usersScopesQuery({
+						namespaces: payload.namespaces ?? [],
+						serviceNamespaces,
+						buckets: scope.buckets,
+						...window,
+					}),
+					{ orgId: tenant.orgId },
+				),
+				{ profile: "aggregation", context: "usersScopes" },
 			),
-			{ profile: "aggregation", context: "usersScopes" },
-		),
 	)
 	// The two halves of the union each arrive ranked, in no promised order between them.
 	const ranked = Arr.sort(
@@ -346,10 +410,13 @@ export const readUsersScopes = Effect.fn("UsersAnalytics.scopes")(function* (
 	)
 	return new UsersScopesResponse({
 		namespaces: Arr.flatMap(ranked, (row) =>
-			row.kind === "namespace" ? [{ name: row.name, count: row.users }] : [],
+			row.kind === "namespace" ? [{ name: row.name, count: sample.whole(row.users) }] : [],
 		),
 		services: Arr.flatMap(ranked, (row) =>
-			row.kind === "service" ? [{ name: row.name, namespace: row.namespace, count: row.users }] : [],
+			row.kind === "service"
+				? [{ name: row.name, namespace: row.namespace, count: sample.whole(row.users) }]
+				: [],
 		),
+		...sample.field,
 	})
 })

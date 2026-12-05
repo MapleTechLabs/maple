@@ -253,6 +253,55 @@ describe("readUsersActivitySeries", () => {
 		}),
 	)
 
+	it.effect("counts every user of an org small enough, and says nothing of a sample", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			const sized: Rows = new Map([...rows, ["usersActiveRows", [{ rows: "120" }]]])
+			const response = yield* readUsersActivitySeries(tenant, new UsersAnalyticsRequest(WINDOW)).pipe(
+				Effect.provide(warehouse(sized, ran)),
+			)
+			assert.isFalse(Str.includes("Bucket <")(sqlOf(ran, "usersActiveSeries")))
+			assert.isUndefined(response.sampleRate)
+			assert.strictEqual(response.days[1]?.daily, 3)
+		}),
+	)
+
+	it.effect("counts a share of an org too large to fold, and scales every count from it", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			// 100,000 rows in one bucket is about 100 million in all: a 32nd of the users fits.
+			const sized: Rows = new Map([...rows, ["usersActiveRows", [{ rows: "100000" }]]])
+			const response = yield* readUsersActivitySeries(tenant, new UsersAnalyticsRequest(WINDOW)).pipe(
+				Effect.provide(warehouse(sized, ran)),
+			)
+			assert.isTrue(Str.includes("Bucket < 32")(sqlOf(ran, "usersActiveSeries")))
+			assert.isTrue(Str.includes("Bucket < 32")(sqlOf(ran, "usersEngagement")))
+			assert.strictEqual(response.sampleRate, 1 / 32)
+			assert.deepStrictEqual(response.days[1], {
+				day: "2026-10-27",
+				daily: 96,
+				weekly: 160,
+				monthly: 288,
+			})
+			assert.deepStrictEqual(response.engagement, [
+				{ days: 1, users: 160 },
+				{ days: 12, users: 64 },
+			])
+		}),
+	)
+
+	it.effect("sizes an org over the year a first day is told from, whatever the window", () =>
+		Effect.gen(function* () {
+			const ran: Ran = []
+			yield* readUsersActivitySeries(tenant, new UsersAnalyticsRequest(WINDOW)).pipe(
+				Effect.provide(warehouse(rows, ran)),
+			)
+			// Day 20,395 is 366 days before the window's last: the same year lifecycle and retention read.
+			assert.isTrue(Str.includes("toStartOfMonth(toDate(20395))")(sqlOf(ran, "usersActiveRows")))
+			assert.isTrue(Str.includes("Bucket = 0")(sqlOf(ran, "usersActiveRows")))
+		}),
+	)
+
 	it.effect("resolves no services when nothing is scoped to a namespace", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
@@ -328,6 +377,27 @@ describe("readUsersLifecycle", () => {
 		}),
 	)
 
+	it.effect("scales each kind from the share of users it read", () =>
+		Effect.gen(function* () {
+			const rows: Rows = new Map([
+				["usersActiveRows", [{ rows: "100000" }]],
+				[
+					"usersLifecycle",
+					[
+						{ bucket: "2026-11-02", kind: "new", users: "2" },
+						{ bucket: "2026-11-02", kind: "churned_retained", users: "5" },
+					],
+				],
+			])
+			const response = yield* readUsersLifecycle(tenant, request("week")).pipe(
+				Effect.provide(warehouse(rows)),
+			)
+			assert.strictEqual(response.sampleRate, 1 / 32)
+			assert.strictEqual(response.buckets[1]?.newUsers, 64)
+			assert.strictEqual(response.buckets[1]?.churnedRetained, 160)
+		}),
+	)
+
 	it.effect("resolves a namespace's services over that same year, so nobody seen earlier is new", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
@@ -387,8 +457,11 @@ describe("readUsersRetention", () => {
 				Arr.map(response.cohorts, (cohort) => cohort.size),
 				[0, 0],
 			)
-			// The read failed once; nothing was read again.
-			assert.strictEqual(Arr.filter(ran, (query) => query.context === "usersRetention").length, 1)
+			// Sizing the org already found no table, so the cohorts were never read.
+			assert.deepStrictEqual(
+				Arr.map(ran, (query) => query.context),
+				["usersActiveRows"],
+			)
 		}),
 	)
 })

@@ -82,6 +82,8 @@ The **Analytics** tab counts the same people over time. A user is active on a da
 
 A user is **new** the first time Maple ever saw them, as far back as the data is kept (a year), not the first time in the selected range. **Retained** means active in a period and the one before, **reactivated** means back after a gap, and **churned** means active in the period before and not in this one. A period still running is drawn faded, and left out of the retention average.
 
+An org with millions of users is counted from a fixed share of them, each with all of their days, and every count is scaled up from that share. The page says so above the panels ("Estimated from 1 in 8 users"). Rates such as retention and stickiness are unaffected.
+
 Use the **Namespace** and **Service** filters to look at one app. A service filter counts only activity that names the service: spans, logs and server-side events. Events sent straight from a browser name no service, so they count only when no filter is set.
 
 ## Check it

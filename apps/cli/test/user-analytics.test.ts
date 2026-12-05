@@ -149,6 +149,8 @@ const insert = (db: Chdb, rows: ReadonlyArray<ActiveRow>): void => {
 interface Scope {
 	readonly namespaces?: ReadonlyArray<string>
 	readonly services?: ReadonlyArray<string>
+	/** How many of the table's buckets the SQL reads; the reference is handed those users' rows. */
+	readonly buckets?: number
 }
 
 /** The services a scoped event may name: the picked ones, under the namespaces in effect. */
@@ -171,6 +173,7 @@ const sqlScope = (scope: Scope): CH.UserAnalyticsScope => ({
 	namespaces: scope.namespaces ?? [],
 	services: scope.services ?? [],
 	eventServices: eventServicesOf(scope),
+	buckets: scope.buckets,
 })
 
 const inScope = (row: ActiveRow, scope: Scope): boolean => {
@@ -390,6 +393,9 @@ const decodeLifecycle = decodeJsonEachRow(CH.usersLifecycleRowSchema)
 const decodeRetention = decodeJsonEachRow(CH.usersRetentionRowSchema)
 const decodeScopes = decodeJsonEachRow(CH.usersScopesRowSchema)
 const decodeStoredDays = decodeJsonEachRow(Schema.Struct({ userId: Schema.String, day: Schema.String }))
+const decodeUserBuckets = decodeJsonEachRow(Schema.Struct({ userId: Schema.String, bucket: Schema.String }))
+const decodeIds = decodeJsonEachRow(Schema.Struct({ id: Schema.String }))
+const decodeActiveRows = decodeJsonEachRow(CH.usersActiveRowsRowSchema)
 
 /** Every day of the window with its three counts: the query's changes, summed. */
 const sqlSeries = (db: Chdb, scope: Scope, startDay: number, endDay: number) => {
@@ -589,6 +595,66 @@ describeWithChdb("user analytics", () => {
 		expect(sqlEngagement(db, nowhere, END)).toEqual([])
 		expect(sqlLifecycle(db, nowhere, "week", START, END).size).toBe(0)
 		expect(sqlRetention(db, nowhere, "week", START, END, 8).size).toBe(0)
+	})
+
+	test("reads a share of the users, each with every one of their days", () => {
+		const half = CH.USER_ANALYTICS_BUCKETS / 2
+		const bucketOfUser = new Map(
+			Arr.map(
+				decodeUserBuckets(
+					db.query(
+						`SELECT DISTINCT UserId AS userId, toString(Bucket) AS bucket FROM user_active_days WHERE OrgId = '${ORG}' FORMAT JSONEachRow`,
+					),
+				),
+				(row) => [row.userId, Number(row.bucket)] as const,
+			),
+		)
+		const shared = Arr.filter(rows, (row) => (bucketOfUser.get(row.userId) ?? half) < half)
+		const users = (list: ReadonlyArray<ActiveRow>) => new Set(Arr.map(list, (row) => row.userId)).size
+		// A real share: some users in it, some left out.
+		expect(users(shared)).toBeGreaterThan(0)
+		expect(users(shared)).toBeLessThan(users(rows))
+
+		const scope = { buckets: half }
+		expect(sqlSeries(db, scope, START, END)).toEqual(referenceSeries(shared, {}, START, END))
+		expect(sqlEngagement(db, scope, END)).toEqual(referenceEngagement(shared, {}, END))
+		expect(sorted(sqlLifecycle(db, scope, "week", START, END))).toEqual(
+			sorted(referenceLifecycle(shared, {}, "week", START, END)),
+		)
+		expect(sorted(sqlRetention(db, scope, "week", START - 30, END, 8))).toEqual(
+			sorted(referenceRetention(shared, {}, "week", START - 30, END, 8)),
+		)
+	})
+
+	test("sizes an org by the rows of its first bucket", () => {
+		const SIZED_ORG = "org_sized"
+		const ids = (inFirstBucket: boolean, count: number) =>
+			Arr.map(
+				decodeIds(
+					db.query(
+						`SELECT concat('sized_', toString(number)) AS id FROM numbers(1000000) WHERE (cityHash64(id) % ${CH.USER_ANALYTICS_BUCKETS} = 0) = ${inFirstBucket ? 1 : 0} LIMIT ${count} FORMAT JSONEachRow`,
+					),
+				),
+				(row) => row.id,
+			)
+		const place = { org: SIZED_ORG, day: END, source: "rollup" as const, ...SERVICES[0] }
+		insert(db, [
+			...Arr.map(ids(true, 3), (userId) => ({ ...place, userId })),
+			...Arr.map(ids(false, 5), (userId) => ({ ...place, userId })),
+		])
+		const sized = (scope: CH.UserAnalyticsScope) =>
+			decodeActiveRows(
+				run(
+					db,
+					CH.compileUnsafe(
+						CH.usersActiveRowsQuery(scope, { fromDay: DAY_ZERO, toDay: DAY_ZERO + END }),
+						{ orgId: OrgId.make(SIZED_ORG) },
+					).sql,
+				),
+			)[0]?.rows
+		expect(sized({ namespaces: [], services: [] })).toBe(3)
+		// A scope nobody is in holds no rows to size.
+		expect(sized({ namespaces: ["payments"], services: [], eventServices: [] })).toBe(0)
 	})
 
 	test("holds the periods it follows a cohort for to the most it reports", () => {

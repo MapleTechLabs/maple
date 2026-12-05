@@ -120,6 +120,15 @@ export const changeText = (figure: Figure): string | undefined => {
 	return `${change > 0 ? "+" : "-"}${percent}%`
 }
 
+/**
+ * What the view says when the counts were read from a share of the users; `null` when every user
+ * was counted. The share is a power of two, so it reads as "1 in 8".
+ */
+export const sampleNote = (data: UsersActivityData): string | null =>
+	data.sampleRate >= 1 || data.sampleRate <= 0
+		? null
+		: `Estimated from 1 in ${Math.round(1 / data.sampleRate)} users: this org has too many to count each one.`
+
 /** Whether nobody was active on any day: the identify on-ramp, not a page of zeros. */
 export const hasNoActivity = (data: UsersActivityData): boolean =>
 	Arr.every(data.days, (day) => day.monthly === 0 && day.daily === 0)

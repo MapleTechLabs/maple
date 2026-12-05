@@ -221,6 +221,7 @@ export const fixtureActivity = (window: Window, scale: FixtureScale = DEMO_SCALE
 		(ms) => activeDay(ms, scoped(window, scale)),
 	),
 	engagement: engagement(scoped(window, scale)),
+	sampleRate: 1,
 })
 
 /** `getUsersScopes` over the fixture app: the namespaces and services under the org pin. */
@@ -251,6 +252,7 @@ export const fixtureNoActivity = (window: Window): UsersActivityData => ({
 		(ms) => ({ day: dayText(ms), daily: 0, weekly: 0, monthly: 0 }),
 	),
 	engagement: [],
+	sampleRate: 1,
 })
 
 /** `getUsersLifecycle` over the fixture app: one bucket per interval the window touches. */

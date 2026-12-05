@@ -4062,6 +4062,61 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "user-analytics",
+		name: "usersActiveRowsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveRowsQuery(USER_ANALYTICS_SCOPE, {
+					fromDay: USER_ANALYTICS_HISTORY.historyDay,
+					toDay: FIXTURE_END_DAY,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersActiveRowsQuery",
+		label: "scoped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveRowsQuery(USER_ANALYTICS_SERVICE_SCOPE, {
+					fromDay: USER_ANALYTICS_HISTORY.historyDay,
+					toDay: FIXTURE_END_DAY,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	// A sixteenth of the users: the read an org too large to count whole gets.
+	{
+		module: "user-analytics",
+		name: "usersLifecycleQuery",
+		label: "weekly-sampled",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersLifecycleQuery(
+					{ ...USER_ANALYTICS_SCOPE, buckets: 64 },
+					{ interval: "week", ...USER_ANALYTICS_HISTORY },
+				),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersScopesQuery",
+		label: "sampled",
+		compile: () =>
+			CH.compileUnionUnsafe(
+				CH.usersScopesQuery({
+					namespaces: [],
+					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
+					buckets: 64,
+					...USER_ANALYTICS_DAYS,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
 		name: "usersScopesQuery",
 		label: "default",
 		compile: () =>

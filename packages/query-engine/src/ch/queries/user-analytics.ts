@@ -7,6 +7,11 @@
 // is active on a day when either holds its bit. A year of one user is a dozen rows per service, so
 // a read that looks a year back for "first seen" costs users times months, not days or events.
 //
+// An org can still hold tens of millions of users. The table spreads users over 1024 buckets by a
+// hash of the id, and a scope's `buckets` reads the first few: that share of the users, each with
+// every one of its days, so each count is that share of the whole and every rate stays a rate.
+// `usersActiveRowsQuery` sizes an org from one bucket and `userAnalyticsBuckets` picks the share.
+//
 // "New" means first seen EVER, not first seen in the window: reading the first day inside the
 // window instead would count every existing user as new on its first day, and put them all in
 // the window's first cohort.
@@ -26,6 +31,9 @@ import { orgIdParam } from "../tables"
 
 const { telemetry: TELEMETRY, events: EVENTS } = Datasources.USER_ACTIVE_DAYS_ORIGINS
 
+/** The buckets the table spreads users over. */
+export const USER_ANALYTICS_BUCKETS = Datasources.USER_ACTIVE_DAYS_BUCKETS
+
 /** Where the users' activity may come from. */
 export interface UserAnalyticsScope {
 	/** The namespaces in effect (the org pin, else the rail's picks); empty is every namespace. */
@@ -38,6 +46,36 @@ export interface UserAnalyticsScope {
 	 * browser events (which name no service) included; an empty list is none.
 	 */
 	readonly eventServices?: ReadonlyArray<string> | undefined
+	/**
+	 * How many of the table's buckets to read, from the first: that share of the users. Absent,
+	 * or all of them, reads every user. The reader scales its counts by {@link userAnalyticsScale}.
+	 */
+	readonly buckets?: number | undefined
+}
+
+/** `buckets` held to a whole number of the table's buckets; anything else reads them all. */
+const bucketsRead = (buckets: number | undefined): number =>
+	buckets !== undefined && Number.isInteger(buckets) && buckets >= 1 && buckets < USER_ANALYTICS_BUCKETS
+		? buckets
+		: USER_ANALYTICS_BUCKETS
+
+/** What a count read from `buckets` buckets is multiplied by to estimate the whole. */
+export const userAnalyticsScale = (buckets: number | undefined): number =>
+	USER_ANALYTICS_BUCKETS / bucketsRead(buckets)
+
+/** The stored rows a read may fold before it reads a share of the users instead. */
+export const USER_ANALYTICS_MAX_ROWS = 4_000_000
+
+/**
+ * How many buckets a read takes of an org whose first bucket holds `sampleRows` rows: all of
+ * them while the whole stays under {@link USER_ANALYTICS_MAX_ROWS}, else the largest power of two
+ * that does. A power of two, so an org growing a little keeps its share from one read to the next.
+ */
+export const userAnalyticsBuckets = (sampleRows: number): number => {
+	const rows = Math.max(0, sampleRows) * USER_ANALYTICS_BUCKETS
+	if (rows <= USER_ANALYTICS_MAX_ROWS) return USER_ANALYTICS_BUCKETS
+	const share = (USER_ANALYTICS_BUCKETS * USER_ANALYTICS_MAX_ROWS) / rows
+	return Math.max(1, 2 ** Math.floor(Math.log2(share)))
 }
 
 export type UserAnalyticsInterval = "day" | "week" | "month"
@@ -110,6 +148,12 @@ const monthsBetween = (fromDay: number, toDay: number): CH.Condition =>
 
 type ActiveDaysColumns = ColumnAccessor<typeof Datasources.userActiveDays.columns>
 
+/** The share of the users a scope reads; no condition when that is all of them. */
+const inBuckets = (buckets: number | undefined) =>
+	bucketsRead(buckets) === USER_ANALYTICS_BUCKETS
+		? undefined
+		: CH.rawCond(`Bucket < ${bucketsRead(buckets)}`)
+
 /** The rows in scope: a telemetry row by its own namespace and service, an event row by its service. */
 const inScope = ($: ActiveDaysColumns, scope: UserAnalyticsScope) => {
 	if (scope.namespaces.length === 0 && scope.services.length === 0 && scope.eventServices === undefined)
@@ -140,8 +184,41 @@ const activeRows = (scope: UserAnalyticsScope, fromDay: number, toDay: number) =
 			userKey: CH.untypedExpr("cityHash64(UserId)"),
 			activeDays: CH.untypedExpr(daysOfRow(fromDay, toDay)),
 		}))
-		.where(($) => [$.OrgId.eq(orgIdParam), monthsBetween(fromDay, toDay), inScope($, scope)])
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			monthsBetween(fromDay, toDay),
+			inScope($, scope),
+			inBuckets(scope.buckets),
+		])
 	return fromQuery(rows, "active_rows")
+}
+
+// --- sizing ---------------------------------------------------------------------------------------
+
+export interface UsersActiveRowsOpts {
+	/** The first and last UTC day a read would reach, counted from 1970-01-01. */
+	readonly fromDay: number
+	readonly toDay: number
+}
+
+export const usersActiveRowsRowSchema = Schema.Struct({ rows: CHNumber })
+export type UsersActiveRowsOutput = typeof usersActiveRowsRowSchema.Type
+
+/**
+ * `{ rows }`: the stored rows of the scope's first bucket over the months a read would touch, a
+ * 1024th of what that read would fold. It seeks one bucket per service, so it is cheap on any org.
+ * `scope.buckets` is not read: this is what decides it ({@link userAnalyticsBuckets}).
+ */
+export function usersActiveRowsQuery(scope: UserAnalyticsScope, opts: UsersActiveRowsOpts) {
+	return from(Datasources.userActiveDays)
+		.select(() => ({ rows: CH.count() }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			monthsBetween(opts.fromDay, opts.toDay),
+			inScope($, scope),
+			CH.rawCond("Bucket = 0"),
+		])
+		.format("JSON")
 }
 
 const HAS_DAYS = CH.rawCond("notEmpty(activeDays)")
@@ -437,6 +514,8 @@ export interface UsersScopesOpts {
 	/** The window's first and last UTC day, counted from 1970-01-01. */
 	readonly startDay: number
 	readonly endDay: number
+	/** How many of the table's buckets to read, as {@link UserAnalyticsScope.buckets}. */
+	readonly buckets?: number | undefined
 }
 
 export const usersScopesRowSchema = Schema.Struct({
@@ -481,6 +560,7 @@ const activePlaces = (opts: UsersScopesOpts) => {
 			monthsBetween(opts.startDay, opts.endDay),
 			// A browser event names no service, so it belongs to none of them.
 			CH.not(CH.and($.Origin.eq(EVENTS), $.ServiceName.eq(""))),
+			inBuckets(opts.buckets),
 		])
 	return fromQuery(rows, "places")
 }

@@ -390,6 +390,11 @@ export type UsersEngagementBucket = typeof UsersEngagementBucket.Type
 export const UsersActivityData = Schema.Struct({
 	days: Schema.Array(UsersActiveDay),
 	engagement: Schema.Array(UsersEngagementBucket),
+	/**
+	 * The share of the org's users the counts were read from, 1 when every user was counted. An org
+	 * with millions of users is counted from a fixed share, and every panel reads the same one.
+	 */
+	sampleRate: Schema.Number,
 })
 export type UsersActivityData = typeof UsersActivityData.Type
 
@@ -412,6 +417,7 @@ export const usersActivityRead = (args: UsersActivityArgs) =>
 		Effect.map(getUsersActivity({ data: scopeData(args) }), (response): UsersActivityData => ({
 			days: response.days,
 			engagement: response.engagement,
+			sampleRate: response.sampleRate ?? 1,
 		})),
 	)
 
