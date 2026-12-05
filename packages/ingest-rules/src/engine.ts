@@ -418,7 +418,8 @@ const redactMap = (
 		Arr.flatMap(Rec.toEntries(map), ([key, value]) => {
 			if ((topLevel && isProtectedKey(key)) || (only !== null && !only.has(key))) return [[key, value]]
 			// `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo it
-			// on a second pass), but detectors and patterns still scan what a sender put in it.
+			// on a second pass), but detectors and patterns still scan its values; the key names a rule
+			// adds to it are scanned before they are listed (`applyRules`).
 			const isNote = topLevel && key === REDACTED_KEYS
 			const next =
 				!isNote && Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
@@ -499,7 +500,27 @@ export const applyRules = (
 			removed.push(...removedBy(current, next))
 			return next
 		}),
-		removed,
+		// A removed key's name can be private itself (`user.a@b.co`): every attributes-scoped rule's
+		// detectors and patterns scan it before it is listed. Not counted: its value already was.
+		Arr.reduce(
+			Arr.filter(redactRules, (rule) => scopeHas(rule, "attributes")),
+			removed,
+			(names: ReadonlyArray<string>, rule) => {
+				const action = rule.spec.action
+				if (action._tag !== "redact") return names
+				const ctx: RedactContext = {
+					rule,
+					method: action.method,
+					detectors: action.detectors,
+					salt: compiled.salt,
+					count: 0,
+				}
+				return Arr.map(names, (name) => {
+					const scanned = scanValue(name, ctx)
+					return typeof scanned === "string" ? scanned : name
+				})
+			},
+		),
 	)
 	// Parse rules run in order, each seeing what the previous ones left. Their conditions read the
 	// resource as received: the gateway redacts a resource once all its records were evaluated.

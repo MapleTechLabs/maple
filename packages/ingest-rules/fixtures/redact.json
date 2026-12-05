@@ -358,6 +358,47 @@
 		}
 	},
 	{
+		"name": "a removed key's name is scanned before it is listed",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["user.*"],
+					"detectors": ["email"],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"user.a@b.co": "x",
+				"user.id": "u_1",
+				"note": "keep"
+			},
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"note": "keep",
+				"maple.redacted.keys": ["[REDACTED:email]", "user.id"]
+			}
+		}
+	},
+	{
 		"name": "hashes string keys and masks others",
 		"salt": "fixture-salt",
 		"rules": [

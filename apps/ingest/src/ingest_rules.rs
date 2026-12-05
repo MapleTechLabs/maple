@@ -1447,6 +1447,24 @@ impl<'a> Pass<'a> {
             self.stats.per_rule[index].redacted_values += redactor.count;
         }
         if !removed.is_empty() {
+            // A removed key's name can be private itself (`user.a@b.co`): every matched
+            // attributes-scoped rule's detectors and patterns scan it before it is listed. Not
+            // counted as redactions: the value was already counted when it was removed.
+            for (index, rule) in rules.rules.iter().enumerate() {
+                let CompiledAction::Redact(redaction) = &rule.action else {
+                    continue;
+                };
+                if !self.matched[index] || redaction.scopes & SCOPE_ATTRIBUTES == 0 {
+                    continue;
+                }
+                let mut redactor = Redactor {
+                    redaction,
+                    salt: rules.hash_salt.as_bytes(),
+                    budget: &mut self.budget,
+                    count: 0,
+                };
+                removed.iter_mut().for_each(|key| redactor.scan_string(key));
+            }
             // Sorted, so the list never depends on the order attributes arrive in.
             removed.sort_unstable();
             removed.dedup();
