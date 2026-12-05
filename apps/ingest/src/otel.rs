@@ -259,9 +259,8 @@ pub fn record_stage_error(span: &Span, error_type: &str, detail: &str, server_fa
 }
 
 /// Downstream-forward client-kind span. `peer_service` is the canonical name of
-/// the destination service as it appears in the service map (see
-/// `.agents/skills/maple-telemetry-conventions/rules/service-map-attribution.md`
-/// for the registry). `url.full` and `server.address` are recorded later inside
+/// the destination service as it appears in trace search; reuse the name other
+/// call sites already emit for the same peer. `url.full` and `server.address` are recorded later inside
 /// `forward_to_collector` because the URL is computed there.
 pub fn forward_client_span(
     peer_service: &'static str,
