@@ -61,8 +61,9 @@ Scrub at the last step before export, so every span, log and error message goes 
 ```ts
 type AnyValue = {
 	stringValue?: string
-	arrayValue?: { values: Array<AnyValue> }
-	kvlistValue?: { values: Array<{ key: string; value: AnyValue }> }
+	// OTLP JSON may leave out an empty list, so `values` is optional.
+	arrayValue?: { values?: Array<AnyValue> }
+	kvlistValue?: { values?: Array<{ key: string; value: AnyValue }> }
 }
 type Attribute = { key: string; value: AnyValue }
 
@@ -80,9 +81,9 @@ const scrubValue = (value: AnyValue): AnyValue =>
 	value.stringValue !== undefined
 		? { stringValue: scrubUrl(value.stringValue) }
 		: value.arrayValue !== undefined
-			? { arrayValue: { values: value.arrayValue.values.map(scrubValue) } }
+			? { arrayValue: { values: (value.arrayValue.values ?? []).map(scrubValue) } }
 			: value.kvlistValue !== undefined
-				? { kvlistValue: { values: scrubAttributes(value.kvlistValue.values) } }
+				? { kvlistValue: { values: scrubAttributes(value.kvlistValue.values ?? []) } }
 				: value
 
 const scrubAttributes = (attributes: Array<Attribute>): Array<Attribute> => {

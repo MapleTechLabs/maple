@@ -190,7 +190,8 @@ export function getHttpInfo({ spanName, spanAttributes, spanKind }: HttpSpanInpu
 
 	const isPathRedacted =
 		Option.isNone(routeAttr(attrs, "http.route")) &&
-		Option.isNone(routeAttr(attrs, "url.template")) &&
+		// Only a client route reads `url.template`, so only there does it name the hidden path.
+		!(useClientRoute && Option.isSome(routeAttr(attrs, "url.template"))) &&
 		isUrlPathRedacted(attrs)
 	const route = pipe(
 		routeFromAttrs(attrs, useClientRoute, isPathRedacted),

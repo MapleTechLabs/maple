@@ -453,4 +453,18 @@ describe("getHttpInfo", () => {
 			}),
 		).toMatchObject({ route: "api.x.com", isPathRedacted: true })
 	})
+
+	it("says a server span's path is redacted even when it sends a url.template, which only client routes read", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Server",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.path": "/[REDACTED]",
+					"url.template": "/orders/{id}",
+				},
+			}),
+		).toMatchObject({ isPathRedacted: true })
+	})
 })
