@@ -60,7 +60,6 @@ export const lab = nativeShellLab("Source detail", {
 				context: {
 					...envelope.context,
 					requiresSession: answers.grants !== undefined,
-					hasProfiling: answers.profiling === true,
 				},
 			}),
 		})

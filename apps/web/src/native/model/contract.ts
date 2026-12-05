@@ -20,8 +20,6 @@ export interface PageContext {
 	readonly infra?: ShellInfraSurfaces
 	/** Who the shell is drawn for, from the same Clerk role; absent means an operator. */
 	readonly audience?: NavAudience
-	/** The org is in the `profiling` rollout, so a service page shows its Profiles tab; absent means it is not. */
-	readonly hasProfiling?: boolean
 	/** The org is in the `securityPosture` rollout: All findings, due dates, tickets, repository scans, Compliance. */
 	readonly hasSecurityPosture?: boolean
 	/** The org is in the `llmEvals` rollout, so Agent sessions shows its Evals tab and session scores; absent means it is not. */

@@ -89,7 +89,7 @@ export const connectImpl = {
 			search: "",
 			name: platform === null ? "" : defaultSourceName(platform),
 			isAdvancedOpen: false,
-			rules: Rules.init(null, $.props.context.hasProfiling),
+			rules: Rules.init(null),
 			isSaving: false,
 			created: null,
 			spec: null,

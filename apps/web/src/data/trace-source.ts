@@ -16,8 +16,6 @@ import {
 	WarehouseExecutor,
 } from "@maple/web-data/warehouse/warehouse-services"
 import { Context, Effect, Layer, Option, Array as Arr } from "effect"
-import { isClerkAuthEnabled } from "../platform/auth-mode"
-import { organizationFlagsOf } from "../platform/clerk"
 
 // The trace views' reads over the API: `getSpanDetail`, `listLogs` and the span's profile, on the
 // warehouse services.
@@ -26,30 +24,13 @@ import { organizationFlagsOf } from "../platform/clerk"
 const PROFILE_PAD_MS = 60_000
 
 /**
- * Whether an org has the `profiling` rollout: self-hosted has every rollout, hosted reads Clerk,
- * with the features this app turns on for every org.
- */
-export const hasProfilingRollout = (isClerkAuth: boolean, publicMetadata: unknown): boolean =>
-	!isClerkAuth || organizationFlagsOf(publicMetadata).profiling
-
-/** The org's `profiling` rollout flag, read on every call: this layer outlives an org switch. */
-const readProfilingFlag: Effect.Effect<boolean> = Effect.sync(() =>
-	hasProfilingRollout(isClerkAuthEnabled, window.Clerk?.organization?.publicMetadata),
-)
-
-/**
  * The stacks sampled while a span and its descendants ran: the sample types linked to them, then
- * the stacks of one. None when nothing is linked, and for an org outside the `profiling` rollout,
- * which sends no request.
+ * the stacks of one. None when nothing is linked.
  */
-export const fetchSpanProfile = (
-	request: SpanProfileRequest,
-	isProfilingEnabled: Effect.Effect<boolean> = readProfilingFlag,
-) =>
+export const fetchSpanProfile = (request: SpanProfileRequest) =>
 	Effect.gen(function* () {
 		const startMs = parseWarehouseDateTime(request.startTime)
 		if (!Number.isFinite(startMs) || request.spanIds.length === 0) return Option.none<SpanProfile>()
-		if (!(yield* isProfilingEnabled)) return Option.none<SpanProfile>()
 		const profile = yield* getProfile({
 			data: {
 				traceId: request.traceId,

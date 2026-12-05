@@ -17,7 +17,6 @@ const organization: ClerkOrganization = {
 		aiAutoTriage: false,
 		dataSources: false,
 		llmEvals: false,
-		profiling: false,
 		securityAudit: false,
 		alertFlows: false,
 		securityPosture: false,

@@ -36,11 +36,6 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	 * `ai_evaluations` stores every org's scores, as any telemetry is stored.
 	 */
 	llmEvals: DisabledByDefaultFeatureFlag,
-	/**
-	 * Gates continuous profiling in the dashboard: the service page's Profiles tab and the span
-	 * panel's Profile tab. Off until profile ingest is live for customers.
-	 */
-	profiling: DisabledByDefaultFeatureFlag,
 	/** Gates the scheduled security audit API; internal-only while it is built out. */
 	securityAudit: DisabledByDefaultFeatureFlag,
 	/**
@@ -54,7 +49,6 @@ export const OrganizationFeatureFlags = Schema.Struct({
 		alertFlows: "alertflows",
 		dataSources: "datasources",
 		llmEvals: "llmevals",
-		profiling: "profiling",
 		securityAudit: "securityaudit",
 		securityPosture: "securityposture",
 	}),
@@ -70,7 +64,6 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	alertFlows: false,
 	dataSources: false,
 	llmEvals: false,
-	profiling: false,
 	securityAudit: false,
 	securityPosture: false,
 }
@@ -85,7 +78,6 @@ export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	alertFlows: true,
 	dataSources: true,
 	llmEvals: true,
-	profiling: true,
 	securityAudit: true,
 	securityPosture: true,
 }

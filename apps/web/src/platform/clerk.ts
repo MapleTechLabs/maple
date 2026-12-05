@@ -268,7 +268,6 @@ export const ClerkOrganization = Schema.Struct({
 		alertFlows: Schema.Boolean,
 		dataSources: Schema.Boolean,
 		llmEvals: Schema.Boolean,
-		profiling: Schema.Boolean,
 		securityAudit: Schema.Boolean,
 		securityPosture: Schema.Boolean,
 	}),

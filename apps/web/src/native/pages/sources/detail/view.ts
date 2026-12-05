@@ -192,7 +192,6 @@ const SettingsBody = (h: H, ctx: Ctx) => {
 			grants,
 			nowMs: ctx.model.nowMs ?? 0,
 			timeZone: ctx.props.context.timeZone,
-			hasProfiling: ctx.props.context.hasProfiling,
 			busy: ctx.model.busy,
 		},
 		onEmit: (event) =>
