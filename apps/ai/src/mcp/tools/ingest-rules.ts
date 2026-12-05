@@ -32,6 +32,7 @@ import {
 	compileRules,
 	hasAttr,
 	logSampleToRecord,
+	REDACTED_KEYS,
 	spanSampleToRecord,
 	type AttrMap,
 	type AttrValue,
@@ -208,14 +209,18 @@ const sameValue = (left: AttrValue, right: AttrValue) =>
 
 /** `key -> after` for every top-level value a rule changed or added; the value before stays out of the transcript. */
 const changedValues = (before: RuleRecord, after: RuleRecord): ReadonlyArray<string> => {
+	// `maple.redacted.keys` only records what a Remove did; the `removed` lines already say it.
 	const diff = (scope: string, a: AttrMap, b: AttrMap) => [
 		...Arr.flatMap(Rec.toEntries(a), ([key, value]) => {
+			if (key === REDACTED_KEYS) return []
 			const next = hasAttr(b, key) ? b[key] : undefined
 			if (next === undefined) return [`${scope}${key}: removed`]
 			return sameValue(next, value) ? [] : [`${scope}${key} -> ${truncate(valueText(next), 60)}`]
 		}),
 		...Arr.flatMap(Rec.toEntries(b), ([key, value]) =>
-			hasAttr(a, key) ? [] : [`${scope}${key} = ${truncate(valueText(value), 60)}`],
+			hasAttr(a, key) || key === REDACTED_KEYS
+				? []
+				: [`${scope}${key} = ${truncate(valueText(value), 60)}`],
 		),
 	]
 	const severity =

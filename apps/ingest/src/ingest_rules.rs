@@ -14,7 +14,7 @@ use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::collector::metrics::v1::ExportMetricsServiceRequest;
 use opentelemetry_proto::tonic::collector::profiles::v1development::ExportProfilesServiceRequest;
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
-use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
+use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, ArrayValue, KeyValue};
 use opentelemetry_proto::tonic::logs::v1::LogRecord;
 use opentelemetry_proto::tonic::metrics::v1::{
     metric, Exemplar, ExponentialHistogramDataPoint, HistogramDataPoint, NumberDataPoint,
@@ -48,6 +48,9 @@ pub const REQUEST_SCAN_BYTES: u64 = 1 << 30;
 /// non-ASCII text, so bytes alone do not bound the time.
 pub const REQUEST_SCAN_TIME: Duration = Duration::from_secs(2);
 const MASK: &str = "[REDACTED]";
+/// Lists the attributes a **Remove** rule took off a span or log, so the record shows they were
+/// there (Maple's redaction convention). Never on metrics: a point's attributes are its series.
+pub const REDACTED_KEYS: &str = "maple.redacted.keys";
 
 /// The stored rule's id (any string the caller uses to attribute stats).
 pub type RuleId = String;
@@ -266,7 +269,8 @@ pub struct RuleStats {
     pub per_rule: Vec<RuleCounters>,
     pub total: RuleCounters,
     /// Net encoded bytes parse rules (and the redaction of the keys they wrote) changed kept logs
-    /// by; metering takes it back out, so a parsed log is billed at the size it was sent.
+    /// by, plus the `maple.redacted.keys` notes on spans and logs; metering takes it back out, so
+    /// neither ever moves the bill.
     pub parse_size_change: i64,
     /// Estimated heap the attributes parse rules wrote hold; row admission reserves it on top
     /// of the decoded payload's.
@@ -335,6 +339,8 @@ struct CompiledCondition {
 /// A case-insensitive key glob: `*` matches any run of characters.
 #[derive(Debug)]
 struct KeyGlob {
+    /// The lower-cased pattern, as `maple.redacted.keys` lists what it removed.
+    pattern: String,
     /// The lower-cased pattern split on `*`; one segment means an exact key.
     segments: Vec<String>,
 }
@@ -344,6 +350,7 @@ impl KeyGlob {
         let lower = pattern.to_lowercase();
         Self {
             segments: lower.split('*').map(str::to_owned).collect(),
+            pattern: lower,
         }
     }
 
@@ -990,6 +997,55 @@ fn string_value(text: String) -> Option<AnyValue> {
     })
 }
 
+/// The encoded size of a record's attributes field, as it sits in the record.
+fn attributes_len(attributes: &[KeyValue]) -> i64 {
+    i64::try_from(prost::encoding::message::encoded_len_repeated(1, attributes)).unwrap_or(i64::MAX)
+}
+
+/// Adds `removed` to the record's `maple.redacted.keys`, always a string array: the keys an array
+/// already lists (or a comma-separated string), then the new ones sorted, each once.
+fn note_removed_keys(attributes: &mut Vec<KeyValue>, removed: Vec<String>) {
+    let existing = attributes.iter().position(|kv| kv.key == REDACTED_KEYS);
+    let mut keys: Vec<String> = match existing.and_then(|at| attributes[at].value.as_ref()?.value.as_ref()) {
+        Some(any_value::Value::ArrayValue(array)) => array
+            .values
+            .iter()
+            .filter_map(|item| match item.value.as_ref() {
+                Some(any_value::Value::StringValue(key)) => Some(key.clone()),
+                _ => None,
+            })
+            .collect(),
+        Some(any_value::Value::StringValue(list)) => list
+            .split(',')
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    };
+    // Each key once, the sender's own repeats included, as the TS engine's `Arr.dedupe` does. A set,
+    // not a scan: the sender picks how many attributes a record has.
+    let mut seen = std::collections::HashSet::with_capacity(keys.len() + removed.len());
+    let keys: Vec<String> = keys
+        .drain(..)
+        .chain(removed)
+        .filter(|key| seen.insert(key.clone()))
+        .collect();
+    let value = Some(AnyValue {
+        value: Some(any_value::Value::ArrayValue(ArrayValue {
+            values: keys.into_iter().filter_map(string_value).collect(),
+        })),
+    });
+    match existing {
+        Some(at) => attributes[at].value = value,
+        None => attributes.push(KeyValue {
+            key: REDACTED_KEYS.to_owned(),
+            value,
+            ..Default::default()
+        }),
+    }
+}
+
 fn lowercase_key(key: &str) -> Cow<'_, str> {
     if key.is_ascii() && !key.bytes().any(|b| b.is_ascii_uppercase()) {
         Cow::Borrowed(key)
@@ -1014,11 +1070,16 @@ impl Redactor<'_> {
     }
 
     fn key_matches(&self, key: &str) -> bool {
+        self.matching_glob(key).is_some()
+    }
+
+    /// The first of the rule's key globs the key matches.
+    fn matching_glob(&self, key: &str) -> Option<&KeyGlob> {
         if self.redaction.keys.is_empty() {
-            return false;
+            return None;
         }
         let lower = lowercase_key(key);
-        self.redaction.keys.iter().any(|glob| glob.matches(&lower))
+        self.redaction.keys.iter().find(|glob| glob.matches(&lower))
     }
 
     fn replacement(&self, label: &'static str, matched: &str) -> Cow<'static, str> {
@@ -1030,16 +1091,34 @@ impl Redactor<'_> {
 
     /// Redacts a record's, resource's, event's or exemplar's attributes in place.
     fn redact_attributes(&mut self, attributes: &mut Vec<KeyValue>) {
-        attributes.retain_mut(|kv| self.redact_entry(kv, true));
+        attributes.retain_mut(|kv| self.redact_entry(kv, true, false));
+    }
+
+    /// As `redact_attributes`, adding to `removed` (sorted and deduped later) the rule's pattern that
+    /// removed each attribute, never the key itself: a key name the sender wrote can be private
+    /// (`user.a@b.co`), while the pattern is text the customer wrote in the rule.
+    fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
+        attributes.retain_mut(|kv| {
+            let pattern = self.matching_glob(&kv.key).map(|glob| glob.pattern.clone());
+            let keep = self.redact_entry(kv, true, true);
+            if let (false, Some(pattern)) = (keep, pattern) {
+                removed.push(pattern);
+            }
+            keep
+        });
     }
 
     /// Returns false when the entry is to be removed. Protected keys only route and bill at the
     /// top level; inside a kvlist they are customer data.
-    fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool) -> bool {
+    /// `keeps_note`: a span or log record's own attributes, where the gateway writes the note.
+    fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool, keeps_note: bool) -> bool {
         if top_level && is_protected_key(&kv.key) {
             return true;
         }
-        if self.key_matches(&kv.key) {
+        // `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo
+        // it on a second pass), but detectors and patterns still scan what a sender put in it.
+        let is_note = top_level && keeps_note && kv.key == REDACTED_KEYS;
+        if !is_note && self.key_matches(&kv.key) {
             self.count += 1;
             match self.redaction.method {
                 RedactMethod::Remove => return false,
@@ -1070,7 +1149,7 @@ impl Redactor<'_> {
                 }
             }
             Some(any_value::Value::KvlistValue(list)) => {
-                list.values.retain_mut(|kv| self.redact_entry(kv, false));
+                list.values.retain_mut(|kv| self.redact_entry(kv, false, false));
             }
             _ => {}
         }
@@ -1186,6 +1265,8 @@ struct RecordTargets<'a> {
     body: Option<&'a mut AnyValue>,
     /// Span status message, scanned under the `attributes` scope.
     status_message: Option<&'a mut String>,
+    /// Spans and logs list the attributes a rule removes in `maple.redacted.keys`.
+    notes_removed: bool,
 }
 
 /// One `apply_*` call: scratch space reused across records plus the stats sink.
@@ -1333,6 +1414,7 @@ impl<'a> Pass<'a> {
     /// Applies the matched redact rules in order to a surviving record.
     fn redact_record(&mut self, mut targets: RecordTargets<'_>) {
         let rules = self.rules;
+        let mut removed = Vec::new();
         for (index, rule) in rules.rules.iter().enumerate() {
             let CompiledAction::Redact(redaction) = &rule.action else {
                 continue;
@@ -1347,7 +1429,11 @@ impl<'a> Pass<'a> {
                 count: 0,
             };
             if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
-                redactor.redact_attributes(targets.attributes);
+                if targets.notes_removed {
+                    redactor.redact_attributes_noting(targets.attributes, &mut removed);
+                } else {
+                    redactor.redact_attributes(targets.attributes);
+                }
                 targets
                     .exemplars
                     .iter_mut()
@@ -1371,6 +1457,16 @@ impl<'a> Pass<'a> {
                 self.resource_hits[index] = true;
             }
             self.stats.per_rule[index].redacted_values += redactor.count;
+        }
+        if !removed.is_empty() {
+            // Sorted, so the list never depends on the order attributes arrive in.
+            removed.sort_unstable();
+            removed.dedup();
+            let before = attributes_len(targets.attributes);
+            note_removed_keys(targets.attributes, removed);
+            // The note is Maple's, not the sender's: metering takes its bytes back out.
+            let added = attributes_len(targets.attributes) - before;
+            self.stats.parse_size_change = self.stats.parse_size_change.saturating_add(added);
         }
     }
 
@@ -1407,7 +1503,7 @@ impl<'a> Pass<'a> {
                 budget: total,
                 count: 0,
             };
-            attributes.retain_mut(|kv| !written.contains(&kv.key) || redactor.redact_entry(kv, true));
+            attributes.retain_mut(|kv| !written.contains(&kv.key) || redactor.redact_entry(kv, true, true));
             counts.push((index, redactor.count));
         }
         self.budget.deadline += started.elapsed();
@@ -1504,6 +1600,7 @@ impl Pass<'_> {
                 exemplars: &mut [],
                 body: None,
                 status_message: span.status.as_mut().map(|status| &mut status.message),
+                notes_removed: true,
             });
         }
         keep
@@ -1537,6 +1634,7 @@ impl Pass<'_> {
                 exemplars: &mut [],
                 body: record.body.as_mut(),
                 status_message: None,
+                notes_removed: true,
             });
         }
         if keep && self.rules.parses {
@@ -1603,6 +1701,7 @@ impl Pass<'_> {
                 exemplars,
                 body: None,
                 status_message: None,
+                notes_removed: false,
             });
         }
         keep
@@ -2118,7 +2217,7 @@ pub fn redact_profiles(
         if redaction.scopes & SCOPE_ATTRIBUTES != 0 {
             for slot in &mut table {
                 if let Some(kv) = slot.as_mut() {
-                    if !redactor.redact_entry(kv, true) {
+                    if !redactor.redact_entry(kv, true, false) {
                         *slot = None;
                     }
                 }
@@ -2819,6 +2918,33 @@ mod tests {
         let without = metered(vec![drop_noise.clone()]);
         let with = metered(vec![drop_noise, parse_json]);
         assert_eq!(with, without, "(kept bytes as sent, dropped bytes) must not depend on parsing");
+    }
+
+    #[test]
+    fn removed_keys_note_never_raises_the_bill() {
+        let remove_id = json!({
+            "signals": ["logs"],
+            "conditions": [],
+            "action": {"_tag": "redact", "keys": ["id"], "detectors": [], "patterns": [],
+                       "scopes": ["attributes"], "method": "remove"}
+        });
+        let mut record = log_with_body("hello");
+        record.attributes.push(string_kv("id", "1"));
+        let mut request = ExportLogsServiceRequest {
+            resource_logs: vec![ResourceLogs {
+                scope_logs: vec![ScopeLogs { log_records: vec![record], ..Default::default() }],
+                ..Default::default()
+            }],
+        };
+        let sent = request.encoded_len() as i64;
+        let (rules, _) = compile(vec![("remove".to_owned(), spec(remove_id))]);
+        let mut stats = RuleStats::default();
+        apply_logs(&rules, &mut request, &mut stats).expect("within budget");
+        let attributes = &request.resource_logs[0].scope_logs[0].log_records[0].attributes;
+        // A one-byte value is shorter than its note, so the record grew, but not the metered size.
+        assert!(attributes.iter().any(|kv| kv.key == REDACTED_KEYS), "{attributes:?}");
+        assert!(request.encoded_len() as i64 > sent);
+        assert!(request.encoded_len() as i64 - stats.parse_size_change <= sent);
     }
 
     #[test]
