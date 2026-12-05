@@ -86,7 +86,7 @@
 				"user.email": "Jane.Doe+x@example.co.uk",
 				"http.request.header.authorization": "Bearer abcdefghijklmnop",
 				"Password": "hunter2",
-				"maple.redacted.keys": ["user.id", "count"]
+				"maple.redacted.keys": ["count", "user.id"]
 			}
 		}
 	},
@@ -172,7 +172,7 @@
 		}
 	},
 	{
-		"name": "keys removed by several rules are listed in rule order",
+		"name": "keys removed by several rules are listed sorted",
 		"salt": "fixture-salt",
 		"rules": [
 			{
@@ -220,7 +220,7 @@
 			},
 			"attributes": {
 				"c": "3",
-				"maple.redacted.keys": ["b", "a"]
+				"maple.redacted.keys": ["a", "b"]
 			}
 		}
 	},

@@ -994,7 +994,7 @@ fn string_value(text: String) -> Option<AnyValue> {
 }
 
 /// Adds `removed` to the record's `maple.redacted.keys`, always a string array: the keys an array
-/// already lists (or a comma-separated string), then the new ones, each once.
+/// already lists (or a comma-separated string), then the new ones sorted, each once.
 fn note_removed_keys(attributes: &mut Vec<KeyValue>, removed: Vec<String>) {
     let existing = attributes.iter().position(|kv| kv.key == REDACTED_KEYS);
     let mut keys: Vec<String> = match existing.and_then(|at| attributes[at].value.as_ref()?.value.as_ref()) {
@@ -1434,6 +1434,8 @@ impl<'a> Pass<'a> {
             self.stats.per_rule[index].redacted_values += redactor.count;
         }
         if !removed.is_empty() {
+            // Sorted, so the list never depends on the order attributes arrive in.
+            removed.sort_unstable();
             note_removed_keys(targets.attributes, removed);
         }
     }

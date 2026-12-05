@@ -310,7 +310,7 @@ const listedKeys = (value: AttrValue | undefined): ReadonlyArray<string> =>
 				? Arr.filter(Arr.map(Str.split(value, ","), Str.trim), Str.isNonEmpty)
 				: []
 
-/** The top-level attribute keys one rule removed, in the record's order, as the gateway notes them. */
+/** The top-level attribute keys one rule removed. */
 const removedBy = (before: RuleRecord, after: RuleRecord): ReadonlyArray<string> => {
 	const kept = new Set(Arr.map(Rec.toEntries(after.attributes), ([key]) => key))
 	return Arr.filter(
@@ -327,9 +327,10 @@ const noteRemovedKeys = (record: RuleRecord, removed: ReadonlyArray<string>): Ru
 				...record,
 				attributes: {
 					...record.attributes,
+					// The new keys sorted, as the gateway lists them, whatever order attributes arrive in.
 					[REDACTED_KEYS]: Arr.dedupe([
 						...listedKeys(record.attributes[REDACTED_KEYS]),
-						...removed,
+						...Arr.sort(removed, Order.String),
 					]),
 				},
 			}
