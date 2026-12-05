@@ -67,7 +67,7 @@ A drop rule removes the records its conditions match.
 
 ## Redact rules
 
-A redact rule replaces values. Pick what to redact, where to look, and how to replace it.
+A redact rule replaces values. Pick what to redact, where to look, and how to replace it. To hide values in your app before they are sent, see [Redaction and privacy](/docs/ingestion/redaction).
 
 **What to redact** (at least one of):
 
