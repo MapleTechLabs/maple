@@ -1020,14 +1020,14 @@ fn note_removed_keys(attributes: &mut Vec<KeyValue>, removed: Vec<String>) {
             .collect(),
         _ => Vec::new(),
     };
-    // Each key once, the sender's own repeats included, as the TS engine's `Arr.dedupe` does.
-    let mut listed = Vec::with_capacity(keys.len() + removed.len());
-    for key in keys.drain(..).chain(removed) {
-        if !listed.contains(&key) {
-            listed.push(key);
-        }
-    }
-    let keys = listed;
+    // Each key once, the sender's own repeats included, as the TS engine's `Arr.dedupe` does. A set,
+    // not a scan: the sender picks how many attributes a record has.
+    let mut seen = std::collections::HashSet::with_capacity(keys.len() + removed.len());
+    let keys: Vec<String> = keys
+        .drain(..)
+        .chain(removed)
+        .filter(|key| seen.insert(key.clone()))
+        .collect();
     let value = Some(AnyValue {
         value: Some(any_value::Value::ArrayValue(ArrayValue {
             values: keys.into_iter().filter_map(string_value).collect(),
@@ -1086,11 +1086,11 @@ impl Redactor<'_> {
         attributes.retain_mut(|kv| self.redact_entry(kv, true));
     }
 
-    /// As `redact_attributes`, adding each key it removes to `removed`.
+    /// As `redact_attributes`, adding each key it removes to `removed` (sorted and deduped later).
     fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
         attributes.retain_mut(|kv| {
             let keep = self.redact_entry(kv, true);
-            if !keep && kv.key != REDACTED_KEYS && !removed.contains(&kv.key) {
+            if !keep {
                 removed.push(kv.key.clone());
             }
             keep
@@ -1100,7 +1100,8 @@ impl Redactor<'_> {
     /// Returns false when the entry is to be removed. Protected keys only route and bill at the
     /// top level; inside a kvlist they are customer data.
     fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool) -> bool {
-        if top_level && is_protected_key(&kv.key) {
+        // The note is Maple's own: redacting it would undo it on a second pass.
+        if top_level && (is_protected_key(&kv.key) || kv.key == REDACTED_KEYS) {
             return true;
         }
         if self.key_matches(&kv.key) {
@@ -1446,6 +1447,7 @@ impl<'a> Pass<'a> {
         if !removed.is_empty() {
             // Sorted, so the list never depends on the order attributes arrive in.
             removed.sort_unstable();
+            removed.dedup();
             let before = attributes_len(targets.attributes);
             note_removed_keys(targets.attributes, removed);
             // The note is Maple's, not the sender's: metering takes its bytes back out.

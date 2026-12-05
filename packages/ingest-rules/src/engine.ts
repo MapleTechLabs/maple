@@ -415,7 +415,12 @@ const redactMap = (
 ): AttrMap =>
 	Rec.fromEntries(
 		Arr.flatMap(Rec.toEntries(map), ([key, value]) => {
-			if ((topLevel && isProtectedKey(key)) || (only !== null && !only.has(key))) return [[key, value]]
+			// `maple.redacted.keys` is Maple's own note; redacting it would undo it on a second pass.
+			if (
+				(topLevel && (isProtectedKey(key) || key === REDACTED_KEYS)) ||
+				(only !== null && !only.has(key))
+			)
+				return [[key, value]]
 			const next = Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
 				? keyReplacement(value, ctx)
 				: scanValue(value, ctx)

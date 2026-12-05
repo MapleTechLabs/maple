@@ -225,7 +225,7 @@
 		}
 	},
 	{
-		"name": "a rule that removes maple.redacted.keys leaves a list of only what it removed",
+		"name": "a rule never removes maple.redacted.keys itself",
 		"salt": "fixture-salt",
 		"rules": [
 			{
@@ -259,7 +259,7 @@
 				"service.name": "api"
 			},
 			"attributes": {
-				"maple.redacted.keys": ["user.id"]
+				"maple.redacted.keys": ["server.address", "user.id"]
 			}
 		}
 	},
