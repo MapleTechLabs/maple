@@ -180,6 +180,7 @@ describe("span panel", () => {
 									attributes: {
 										"exception.type": "Error",
 										"exception.message": "no account for [REDACTED:email]",
+										"exception.stacktrace": "at load (/srv/[REDACTED]/accounts.ts:1)",
 									},
 								},
 								{
@@ -196,6 +197,10 @@ describe("span panel", () => {
 					)
 					.expect(Locator.attr("data-slot", "redacted-value"))
 					.toHaveCount(8)
+					// The stack trace's marker shows as a chip once it is opened.
+					.click(text("Stack trace"))
+					.expect(Locator.attr("data-slot", "redacted-value"))
+					.toHaveCount(9)
 					.expect(text("Removed before sending"))
 					.toHaveCount(3)
 					.expect(text("url.query"))
