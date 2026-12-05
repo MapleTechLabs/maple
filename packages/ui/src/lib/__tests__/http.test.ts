@@ -477,5 +477,16 @@ describe("getHttpInfo", () => {
 				},
 			}),
 		).toMatchObject({ isPathRedacted: true, route: "api.example.com" })
+		// With url.full, a server span takes the full-URL route, so its host still names it.
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Server",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.example.com/[REDACTED]",
+				},
+			}),
+		).toMatchObject({ isPathRedacted: true, route: "api.example.com" })
 	})
 })
