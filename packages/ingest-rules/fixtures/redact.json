@@ -399,6 +399,45 @@
 		}
 	},
 	{
+		"name": "removed keys sort by code point, as UTF-8 bytes do",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["k*"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"k\ud800\udc00": "a",
+				"k\ue000": "b"
+			},
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"maple.redacted.keys": ["k\ue000", "k\ud800\udc00"]
+			}
+		}
+	},
+	{
 		"name": "hashes string keys and masks others",
 		"salt": "fixture-salt",
 		"rules": [

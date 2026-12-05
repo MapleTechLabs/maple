@@ -320,6 +320,17 @@ const removedBy = (before: RuleRecord, after: RuleRecord): ReadonlyArray<string>
 	)
 }
 
+/** Strings by code point, which is the gateway's byte order (`<` compares UTF-16 units instead). */
+const codePointOrder: Order.Order<string> = (left, right) => {
+	const a = Arr.fromIterable(left)
+	const b = Arr.fromIterable(right)
+	const at = Arr.findFirstIndex(a, (char, index) => char !== b[index])
+	const index = Option.getOrElse(at, () => Math.min(a.length, b.length))
+	const x = a[index]?.codePointAt(0)
+	const y = b[index]?.codePointAt(0)
+	return x === y ? 0 : x === undefined ? -1 : y === undefined || x > y ? 1 : -1
+}
+
 /** The record with `removed` added to its `maple.redacted.keys`, always a string array. */
 const noteRemovedKeys = (record: RuleRecord, removed: ReadonlyArray<string>): RuleRecord =>
 	record.signal === "metrics" || removed.length === 0
@@ -331,7 +342,7 @@ const noteRemovedKeys = (record: RuleRecord, removed: ReadonlyArray<string>): Ru
 					// The new keys sorted, as the gateway lists them, whatever order attributes arrive in.
 					[REDACTED_KEYS]: Arr.dedupe([
 						...listedKeys(record.attributes[REDACTED_KEYS]),
-						...Arr.sort(removed, Order.String),
+						...Arr.sort(removed, codePointOrder),
 					]),
 				},
 			}
