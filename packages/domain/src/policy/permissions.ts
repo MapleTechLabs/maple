@@ -366,6 +366,13 @@ export const permissions = {
 		description: "Upload and delete JavaScript source maps for mapped error stacks.",
 		action: "upload and delete source maps",
 	},
+	"deployments:record": {
+		code: 54,
+		group: "integrations",
+		label: "Record deployments",
+		description: "Record deploys and the infrastructure they leave behind, and read those records.",
+		action: "record deployments and read their infrastructure snapshots",
+	},
 	"security_audit:run": {
 		code: 30,
 		group: "integrations",

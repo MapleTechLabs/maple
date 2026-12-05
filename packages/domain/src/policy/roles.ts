@@ -57,6 +57,7 @@ const engineerAccess = [
 	"security:manage",
 	"ingest_keys:roll",
 	"source_maps:upload",
+	"deployments:record",
 	"status_pages:access",
 	"data_sources:manage",
 	"data_sources:query",

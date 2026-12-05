@@ -286,6 +286,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/native/kit/DashboardPage.ts` `railSheetsOf`, `RailSheet`, `PageScrollArea`, `DashboardPage`: The dashboard page below the shell's top bar (Effect UI), as `page/kit/dashboard-page` draws it: its filter rail, content column, sticky header and scroll area.
 - `apps/web/src/native/kit/DataTable.ts` `ColumnHead`, `DataTable`, `DataTableEmpty`, `SkeletonRows`: A sortable data table (Effect UI), as `page/kit/data-table`: its column heads, the frame, and its empty and skeleton rows.
 - `apps/web/src/native/kit/DataTableEmpty.ts` `DataTableEmpty`: A table's empty row content (Effect UI), as `page/kit/data-table`'s `dataTableEmpty`: the line, an optional description, and a Clear button when filters emptied it.
+- `apps/web/src/native/kit/DeploymentWiring.ts` `DeploymentWiring`: The runtime wiring a deploy declared (Worker bindings, queues and their consumers), drawn from infrastructure state rather than traffic, so idle bindings show too.
 - `apps/web/src/native/kit/DetailHeader.ts` `DetailEyebrow`, `DetailTitle`, `DetailTitleSkeleton`, `DetailActions`: A detail page's title block and its loading skeleton (Effect UI), as `page/kit/detail-header`.
 - `apps/web/src/native/kit/DialogFields.ts` `DialogLabel`, `DialogHelp`, `DialogTextField`, `MatcherFields`: The alerts dialogs' fields (Effect UI), as `page/alerts/shared/matcher-fields`: a label for a control the text field doesn't draw, a help line, a labelled text field and the mat...
 - `apps/web/src/native/kit/DisclosureStrip.ts` `MonospaceBlock`, `DisclosureStrip`: A panel's last band that opens on a long block of monospace text (Effect UI), as `page/kit/disclosure-strip`.
@@ -593,6 +594,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `apps/web/src/native/model/kit/dashboard-page.ts` `UNPINNED`, `PAGE`, `PAGE`: A dashboard page's width and gap presets, and the body class that unpins it below `md`.
 - `apps/web/src/native/model/kit/data-table.ts` `NUMERIC`, `ROW`, `headSort`: A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
 - `apps/web/src/native/model/kit/day-label.ts` `dayKey`, `dayLabel`: Calendar days in a time zone, for lists grouped by day ("Today", "Yesterday", "Mon 2 Nov").
+- `apps/web/src/native/model/kit/deployment-wiring.ts` `WIRING`, `WIRING`, `wiringLabel`, `runtimeEdges`, `wiringLayout`: The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers, and queues that feed a consumer), what is bound on the right.
 - `apps/web/src/native/model/kit/docs.ts` `DOCS`, `docsUrl`: Every docs page the app links to from an empty state, as a path under maple.dev.
 - `apps/web/src/native/model/kit/error-chip.ts` `TOOL`: Tool failures read amber: the chip class for a tool error that is not a count.
 - `apps/web/src/native/model/kit/funnel-steps.ts` `StepScope`, `StepDraft`, `StepEdit`, `applyStepEdit`, `applyAnchorEdit`, `stepControlId`, `stepEditOf`: The funnel step builder: an ordered list of steps, each an event name, a page path or (first step only) a session dimension.
