@@ -174,6 +174,15 @@ describe("span panel", () => {
 							spanAttributes: redacted,
 							events: [
 								{
+									name: "exception",
+									timestamp: "2026-01-01 00:00:00.002",
+									offsetMs: 2,
+									attributes: {
+										"exception.type": "Error",
+										"exception.message": "no account for [REDACTED:email]",
+									},
+								},
+								{
 									name: "cache.miss",
 									timestamp: "2026-01-01 00:00:00.001",
 									offsetMs: 1,
@@ -186,7 +195,7 @@ describe("span panel", () => {
 						}),
 					)
 					.expect(Locator.attr("data-slot", "redacted-value"))
-					.toHaveCount(7)
+					.toHaveCount(8)
 					.expect(text("Removed before sending"))
 					.toHaveCount(3)
 					.expect(text("url.query"))

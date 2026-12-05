@@ -536,7 +536,7 @@ const StackTrace = <M>(
 				.class(
 					"mt-1 max-h-80 overflow-auto rounded-sm bg-surface-sunken p-2 font-mono text-3xs leading-relaxed",
 				)
-				.children(stacktrace),
+				.children(hasRedaction(stacktrace) ? RedactedText(h, stacktrace) : [stacktrace]),
 	)
 }
 
@@ -581,7 +581,11 @@ const EventRow = <M>(
 		described.message !== undefined &&
 			h.p
 				.class("font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]")
-				.children(described.message),
+				.children(
+					hasRedaction(described.message)
+						? RedactedText(h, described.message)
+						: [described.message],
+				),
 		described.stacktrace !== undefined && StackTrace(h, state, events, eventId, described.stacktrace),
 		EventAttributes(h, state, events, eventId, described.attributes),
 	)
