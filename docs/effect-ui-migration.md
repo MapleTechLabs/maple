@@ -265,7 +265,7 @@ root's events down (`IslandEvent`), which a page turns into its messages with
 
 **Props.** A page builds its props Schema with `nativePageProps({ ...routeFields })`: its route
 fields plus `context` (the whole `PageContext` with its defaults applied: org, pinned namespace,
-time zone, infra surfaces or `null`, audience, the `profiling` and `llmEvals` rollouts, the AI card
+time zone, infra surfaces or `null`, audience, the `llmEvals` rollout, the AI card
 gate or `null`) and `media` (`isMobile`, `isBelowSm`, `isBelowLg`). `spec.props(route, envelope)`
 returns them. The island's Foldkit view encodes them into its element's `data-native-props`
 attribute on every render, and the mount watches that attribute (`MutationObserver`) and calls

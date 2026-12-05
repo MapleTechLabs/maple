@@ -41,7 +41,6 @@ const snapshot: ClerkSnapshot = {
 			alertFlows: false,
 			dataSources: false,
 			llmEvals: false,
-			profiling: false,
 			securityAudit: false,
 			securityPosture: false,
 		},

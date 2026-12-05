@@ -115,13 +115,12 @@ export const serviceDetailIslandLayers = (answers: DetailAnswers, nowMs: number)
 /** The page's props for a state, in `orgId` at UTC, on a desktop viewport. */
 export const serviceDetailFixtureProps = (
 	orgId: string,
-	state: Pick<DetailState, "serviceName" | "search" | "hasProfiling" | "audience">,
+	state: Pick<DetailState, "serviceName" | "search" | "audience">,
 ) => ({
 	serviceName: state.serviceName,
 	search: state.search satisfies typeof ServiceSearch.Type,
 	context: {
 		...fixtureNativeContext({ orgId, timeZone: "UTC" }),
-		hasProfiling: state.hasProfiling === true,
 		...(state.audience !== undefined && { audience: state.audience }),
 	},
 	media: DESKTOP_MEDIA,

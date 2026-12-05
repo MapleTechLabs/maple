@@ -29,27 +29,19 @@ export const SERVICE_TABS: ReadonlyArray<{ readonly value: ServiceTab; readonly 
 	{ value: "profiles", label: "Profiles" },
 ]
 
-type Rollouts = Pick<PageContext, "hasProfiling" | "audience">
+type Audience = Pick<PageContext, "audience">
 
 /**
- * The tabs the viewer is shown: Profiles only inside the `profiling` rollout, and only Overview
- * for a role limited to namespaces, whose reads the other tabs' rollups cannot be kept to.
+ * The tabs the viewer is shown: only Overview for a role limited to namespaces, whose reads the
+ * other tabs' rollups cannot be kept to.
  */
-export const serviceTabs = (context: Rollouts): ReadonlyArray<(typeof SERVICE_TABS)[number]> => {
-	if (context.audience === "scoped") return Arr.filter(SERVICE_TABS, (tab) => tab.value === "overview")
-	return context.hasProfiling === true
-		? SERVICE_TABS
-		: Arr.filter(SERVICE_TABS, (tab) => tab.value !== "profiles")
-}
+export const serviceTabs = (context: Audience): ReadonlyArray<(typeof SERVICE_TABS)[number]> =>
+	context.audience === "scoped" ? Arr.filter(SERVICE_TABS, (tab) => tab.value === "overview") : SERVICE_TABS
 
-/**
- * An unknown `?tab=` (a stale link) falls back to Overview, and so does Profiles outside the
- * `profiling` rollout, which is also what a caller without the context reads.
- */
-export const tabOf = (search: Search, context: Rollouts = {}): ServiceTab => {
+/** An unknown `?tab=` (a stale link) falls back to Overview, as does every tab for a scoped role. */
+export const tabOf = (search: Search, context: Audience = {}): ServiceTab => {
 	const tab = Option.getOrElse(decodeTab(search.tab), (): ServiceTab => "overview")
-	if (context.audience === "scoped") return "overview"
-	return tab === "profiles" && context.hasProfiling !== true ? "overview" : tab
+	return context.audience === "scoped" ? "overview" : tab
 }
 
 /** `environments=[""]` from old links reads as "all"; `undefined` is every environment. */

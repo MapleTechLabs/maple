@@ -132,7 +132,7 @@ export const planGateOf = (model: RootModel): Option.Option<Gate> =>
 export const isWrongRegion = (model: RootModel): boolean =>
 	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
 
-const flagOf = (model: RootModel, flag: "profiling" | "securityPosture" | "llmEvals" | "alertFlows") =>
+const flagOf = (model: RootModel, flag: "securityPosture" | "llmEvals" | "alertFlows") =>
 	!isClerkAuthEnabled ||
 	isLabMode() ||
 	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
@@ -152,7 +152,6 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		timeZone: model.timeZone,
 		infra: null,
 		audience: "operator" as const,
-		hasProfiling: false,
 		hasLlmEvals: false,
 		hasSecurityPosture: false,
 		hasAlertFlows: false,
@@ -178,7 +177,6 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 				remembered: model.shell.rememberedSurfaces[orgId] ?? null,
 			},
 			audience: shellAudience(shellClerkOf(model)),
-			hasProfiling: flagOf(model, "profiling"),
 			hasLlmEvals: flagOf(model, "llmEvals"),
 			hasSecurityPosture: flagOf(model, "securityPosture"),
 			hasAlertFlows: flagOf(model, "alertFlows"),

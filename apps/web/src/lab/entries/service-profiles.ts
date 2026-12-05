@@ -23,6 +23,5 @@ export const lab = nativeShellLab("Service profiles", {
 				profile: item === "failed" ? "failed" : item === "empty" ? null : PROFILES_PROFILE,
 			},
 			PROFILES_NOW,
-			true,
 		),
 })
