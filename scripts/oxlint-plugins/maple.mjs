@@ -704,6 +704,7 @@ import { designRules } from "./design-rules.mjs"
 import { consistencyRules } from "./consistency-rules.mjs"
 import { eventRules } from "./event-rules.mjs"
 import { uiKitRules } from "./ui-kit-rules.mjs"
+import { conventionRules } from "./convention-rules.mjs"
 
 export default {
 	meta: { name: "maple" },
@@ -712,6 +713,7 @@ export default {
 		...uiKitRules,
 		...consistencyRules,
 		...eventRules,
+		...conventionRules,
 		"ch-row-number": chRowNumber,
 		"dialog-body-padding": dialogBodyPadding,
 		"mcp-tracer-anticipated-errors": mcpTracerAnticipatedErrors,

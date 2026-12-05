@@ -15,10 +15,7 @@
 	// errors never enforces (`debugger`, duplicate keys, unreachable code).
 	"categories": { "correctness": "error" },
 	"rules": {
-		"no-restricted-imports": [
-			"error",
-			{ "paths": [{ "name": "zod", "message": "Use Effect Schema." }] }
-		],
+		"no-restricted-imports": ["error", { "paths": [{ "name": "zod", "message": "Use Effect Schema." }] }],
 		"anti-slop/no-chained-type-assertions": "error",
 		"anti-slop/no-conditional-empty-object-spread": "error",
 		"anti-slop/no-known-value-widening": "error",
@@ -510,9 +507,34 @@
 		},
 		// ClickHouse row schemas: numbers arrive quoted, so fields decode with `CH.CHNumber`.
 		{
-			"files": ["packages/query-engine/src/ch/**/*.ts", "packages/query-engine-integrations/src/**/*.ts"],
+			"files": [
+				"packages/query-engine/src/ch/**/*.ts",
+				"packages/query-engine-integrations/src/**/*.ts"
+			],
 			"excludeFiles": ["**/*.test.ts"],
 			"rules": { "maple/ch-row-number": "error" }
+		},
+		// Telemetry conventions: read both deployment-env keys; span status is Title Case.
+		// Migrations and generated DDL are frozen history.
+		{
+			"files": ["apps/**/*.ts", "packages/**/*.ts", "lib/**/*.ts"],
+			"excludeFiles": [
+				"**/*.test.ts",
+				"packages/domain/src/clickhouse/migrations/**",
+				"packages/domain/src/generated/**",
+				"packages/local-server/src/local-store-migrations/**"
+			],
+			"rules": { "maple/deployment-env-pair": "error", "maple/span-status-title-case": "error" }
+		},
+		{
+			"files": ["**/*.scene.test.ts"],
+			"rules": { "maple/no-scene-cast": "error" }
+		},
+		// Oracles are never skipped, quarantined or focused. An e2e oracle may gate on its warehouse being up.
+		{
+			"files": ["**/*.oracle.test.ts", "**/*.effect-oracle.test.ts", "**/*.effect-oracle.*.test.ts"],
+			"excludeFiles": ["**/*.e2e.test.ts"],
+			"rules": { "maple/no-weakened-oracle": "error" }
 		},
 		// Replaces a source-grepping test: MCP-capable tracers must list the anticipated MCP errors.
 		{

@@ -37,7 +37,7 @@ and logs. `mcp.ts` already has the `user.id` else `enduser.id` resolution to reu
   demo data.
 
 Built as a Foldkit page `apps/web/src/page/users/{list,detail,kit}` mirroring `page/replays`, kit
-components only (`apps/web/CLAUDE.md`, `packages/views/src/ui/INDEX.md`).
+components only (`packages/views/src/ui/INDEX.md`).
 
 ## Data design
 
