@@ -477,6 +477,14 @@ describe("getHttpInfo", () => {
 				},
 			}),
 		).toMatchObject({ isPathRedacted: true, route: "api.example.com" })
+		// A client span with no host and a wholly hidden target reads as the root, query and all hidden.
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: { "http.request.method": "GET", "http.target": "/[REDACTED]?q=1" },
+			}),
+		).toMatchObject({ isPathRedacted: true, route: "/" })
 		// With url.full, a server span takes the full-URL route, so its host still names it.
 		expect(
 			getHttpInfo({

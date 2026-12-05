@@ -119,8 +119,8 @@ const clientRouteFromAttrs = (
 		return Option.some(
 			Option.match(host, { onNone: () => template.value, onSome: (h) => `${h}${template.value}` }),
 		)
-	// A hidden path leaves the host: `api.github.com`, not `api.github.com/%5BREDACTED%5D`.
-	if (isPathRedacted && Option.isSome(host)) return host
+	// A hidden path leaves the host (`api.github.com`, not `api.github.com/%5BREDACTED%5D`), else the root.
+	if (isPathRedacted) return Option.some(Option.getOrElse(host, () => "/"))
 
 	// Prefer parsing url.full / http.url first — new URL() reliably strips the scheme.
 	// Some emitters put a scheme into server.address, which would otherwise leak through.
