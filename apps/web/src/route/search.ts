@@ -1254,6 +1254,10 @@ export const SecurityCloudFindingSearch = Schema.Struct({
 })
 export type SecurityCloudFindingSearch = typeof SecurityCloudFindingSearch.Type
 
+/** `/deployments`: `id` names the deploy the detail shows; without it, the newest. */
+export const DeploymentsSearch = Schema.Struct({ id: StringParam })
+export type DeploymentsSearch = typeof DeploymentsSearch.Type
+
 /**
  * `/security/detections/new`: `detectionId` edits that detection. The rest prefill a new one: a
  * ready-made `template`, or the audit log's filters. The form drops a value it has no name for.

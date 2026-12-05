@@ -1109,6 +1109,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/deployments",
+		title: "Deployments",
+		description:
+			"Deployments (Effect UI) inside the real shell, over a synthetic shop stack: a deploy that changed wiring, a failed one, the first one, a release-only record, none yet, a member's refusal and a failed read (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/security-detections",
 		title: "Security detections",
 		description:
