@@ -264,6 +264,100 @@
 		}
 	},
 	{
+		"name": "detectors still scan what a sender put in maple.redacted.keys",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["*"],
+					"detectors": ["email"],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "mask"
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"maple.redacted.keys": ["a@b.co"],
+				"note": "x"
+			},
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"maple.redacted.keys": ["[REDACTED:email]"],
+				"note": "[REDACTED]"
+			}
+		}
+	},
+	{
+		"name": "a parse step never overwrites maple.redacted.keys",
+		"salt": "fixture-salt",
+		"rules": [
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "redact",
+					"keys": ["secret"],
+					"detectors": [],
+					"patterns": [],
+					"scopes": ["attributes"],
+					"method": "remove"
+				}
+			},
+			{
+				"signals": ["logs"],
+				"conditions": [],
+				"action": {
+					"_tag": "parse",
+					"steps": [
+						{
+							"_tag": "json",
+							"source": "body"
+						}
+					]
+				}
+			}
+		],
+		"input": {
+			"signal": "logs",
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"secret": "s"
+			},
+			"body": "{\"maple.redacted.keys\":\"other\",\"x\":\"1\"}",
+			"severityNumber": 9,
+			"severityText": "INFO"
+		},
+		"expected": {
+			"body": "{\"maple.redacted.keys\":\"other\",\"x\":\"1\"}",
+			"dropped": false,
+			"resource": {
+				"service.name": "api"
+			},
+			"attributes": {
+				"maple.redacted.keys": ["secret"],
+				"x": "1"
+			}
+		}
+	},
+	{
 		"name": "hashes string keys and masks others",
 		"salt": "fixture-salt",
 		"rules": [

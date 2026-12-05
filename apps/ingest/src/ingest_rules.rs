@@ -1100,11 +1100,13 @@ impl Redactor<'_> {
     /// Returns false when the entry is to be removed. Protected keys only route and bill at the
     /// top level; inside a kvlist they are customer data.
     fn redact_entry(&mut self, kv: &mut KeyValue, top_level: bool) -> bool {
-        // The note is Maple's own: redacting it would undo it on a second pass.
-        if top_level && (is_protected_key(&kv.key) || kv.key == REDACTED_KEYS) {
+        if top_level && is_protected_key(&kv.key) {
             return true;
         }
-        if self.key_matches(&kv.key) {
+        // `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo
+        // it on a second pass), but detectors and patterns still scan what a sender put in it.
+        let is_note = top_level && kv.key == REDACTED_KEYS;
+        if !is_note && self.key_matches(&kv.key) {
             self.count += 1;
             match self.redaction.method {
                 RedactMethod::Remove => return false,

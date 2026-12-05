@@ -4,6 +4,7 @@ import {
 	compileIngestRegex,
 	ingestRuleProblems,
 	isProtectedKey,
+	REDACTED_KEYS_KEY,
 	type IngestRuleCondition,
 	type IngestRuleDetector,
 	type IngestRuleRedactMethod,
@@ -298,7 +299,7 @@ const REMOVED = Symbol("removed")
  * Lists the attributes a **Remove** rule took off a span or log, so the record shows they were
  * there (Maple's redaction convention). Never on metrics: a point's attributes are its series.
  */
-export const REDACTED_KEYS = "maple.redacted.keys"
+export const REDACTED_KEYS = REDACTED_KEYS_KEY
 
 /** The keys `maple.redacted.keys` already lists: an array's strings, or a comma-separated string. */
 const listedKeys = (value: AttrValue | undefined): ReadonlyArray<string> =>
@@ -415,15 +416,14 @@ const redactMap = (
 ): AttrMap =>
 	Rec.fromEntries(
 		Arr.flatMap(Rec.toEntries(map), ([key, value]) => {
-			// `maple.redacted.keys` is Maple's own note; redacting it would undo it on a second pass.
-			if (
-				(topLevel && (isProtectedKey(key) || key === REDACTED_KEYS)) ||
-				(only !== null && !only.has(key))
-			)
-				return [[key, value]]
-			const next = Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
-				? keyReplacement(value, ctx)
-				: scanValue(value, ctx)
+			if ((topLevel && isProtectedKey(key)) || (only !== null && !only.has(key))) return [[key, value]]
+			// `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo it
+			// on a second pass), but detectors and patterns still scan what a sender put in it.
+			const isNote = topLevel && key === REDACTED_KEYS
+			const next =
+				!isNote && Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
+					? keyReplacement(value, ctx)
+					: scanValue(value, ctx)
 			return next === REMOVED ? [] : [[key, next]]
 		}),
 	)
