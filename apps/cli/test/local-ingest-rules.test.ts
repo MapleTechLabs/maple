@@ -154,17 +154,22 @@ describe("local ingest rules", () => {
 			const row = JSON.parse(Str.split("\n")(batch?.ndjson ?? "")[0] ?? "{}")
 			return { eventName: log.eventName, attributes: log.attributes, logAttributes: row.log_attributes }
 		}
+		// What a Remove rule took off, listed by key (Maple's redaction convention).
+		const removedNote = (key: string) => ({
+			key: "maple.redacted.keys",
+			value: { arrayValue: { values: [{ stringValue: key }] } },
+		})
 		// Removed: gone from the record, so neither the row nor the eventing projection sees it.
 		expect(ruled(eventNameRule(["event.name"], "remove"))).toEqual({
 			eventName: undefined,
-			attributes: [str("k", "v")],
-			logAttributes: { k: "v" },
+			attributes: [str("k", "v"), removedNote("event.name")],
+			logAttributes: { k: "v", "maple.redacted.keys": '["event.name"]' },
 		})
 		// Untouched by the rule: the record keeps its eventName and its attributes as sent.
 		expect(ruled(eventNameRule(["k"], "remove"))).toEqual({
 			eventName: "gen_ai.evaluation.result",
-			attributes: [],
-			logAttributes: { "event.name": "gen_ai.evaluation.result" },
+			attributes: [removedNote("k")],
+			logAttributes: { "event.name": "gen_ai.evaluation.result", "maple.redacted.keys": '["k"]' },
 		})
 		// Masked: the masked value is the record's eventName from here on.
 		const masked = ruled(eventNameRule(["event.name"], "mask"))

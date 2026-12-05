@@ -42,6 +42,8 @@ export const INGEST_RULE_LIMITS = {
 
 /** Log attribute a failed parse step sets, e.g. `regex: no match`. A rule keeps its first failure. */
 export const PARSE_ERROR_KEY = "maple.parse.error"
+/** Where Remove rules list the attribute keys they took off a span or log; parse steps never write it. */
+export const REDACTED_KEYS_KEY = "maple.redacted.keys"
 
 export const IngestRuleSignal = Schema.Literals(["traces", "logs", "metrics"])
 export type IngestRuleSignal = typeof IngestRuleSignal.Type

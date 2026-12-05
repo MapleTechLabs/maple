@@ -15,7 +15,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    floor_char_boundary, format_double, is_protected_key, ScanBudget, REGEX_SIZE_LIMIT, SCAN_BYTES,
+    floor_char_boundary, format_double, is_protected_key, ScanBudget, REDACTED_KEYS, REGEX_SIZE_LIMIT,
+    SCAN_BYTES,
 };
 
 /// Log attribute a failed step sets, e.g. `regex: no match`. A rule keeps its first failure.
@@ -1146,9 +1147,10 @@ fn charge_text(value: &AnyValue, budget: &mut ScanBudget) {
     }
 }
 
-/// Sets an attribute, replacing the first entry with the key; protected keys are never written.
+/// Sets an attribute, replacing the first entry with the key; protected keys and the redaction
+/// note (`maple.redacted.keys`, the gateway's own) are never written.
 fn set_attribute(attributes: &mut Vec<KeyValue>, key: String, value: AnyValue) -> bool {
-    if is_protected_key(&key) {
+    if is_protected_key(&key) || key == REDACTED_KEYS {
         return false;
     }
     if let Some(kv) = attributes.iter_mut().find(|kv| kv.key == key) {
