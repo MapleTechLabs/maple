@@ -74,13 +74,17 @@ export const scopeShare = (scope: Pick<Window, "namespaces" | "services">): numb
 
 /** The fixture app as `window`'s scope sees it. */
 const scoped = (window: Window, scale: FixtureScale): FixtureScale => ({
+	...scale,
 	users: scale.users * scopeShare(window),
 })
 
-/** How large the app is: the lab's worst case is a consumer app, a thousand times the demo one. */
-export type FixtureScale = Readonly<{ users: number }>
-export const DEMO_SCALE: FixtureScale = { users: 1 }
-export const WORST_SCALE: FixtureScale = { users: 1_000 }
+/**
+ * How large the app is: the lab's worst case is a consumer app, a thousand times the demo one,
+ * and too large to count whole, so its counts come from a share of its users.
+ */
+export type FixtureScale = Readonly<{ users: number; sampleRate: number }>
+export const DEMO_SCALE: FixtureScale = { users: 1, sampleRate: 1 }
+export const WORST_SCALE: FixtureScale = { users: 1_000, sampleRate: 1 / 32 }
 
 /** A steady 0..1 for a whole number, so a day's wobble never changes between renders. */
 const wobble = (seed: number): number => {
@@ -221,7 +225,7 @@ export const fixtureActivity = (window: Window, scale: FixtureScale = DEMO_SCALE
 		(ms) => activeDay(ms, scoped(window, scale)),
 	),
 	engagement: engagement(scoped(window, scale)),
-	sampleRate: 1,
+	sampleRate: scale.sampleRate,
 })
 
 /** `getUsersScopes` over the fixture app: the namespaces and services under the org pin. */
