@@ -25,7 +25,7 @@ export const RedactedChip = <M>(h: Html.H<M>, kind: string | null) =>
 			title:
 				kind === null
 					? "Hidden before Maple stored it"
-					: `A ${kindLabel(kind)}, hidden before Maple stored it`,
+					: `Hidden before Maple stored it (${kindLabel(kind)})`,
 		})
 		.children(
 			Icon(h, "LockIcon", { size: 10 }),

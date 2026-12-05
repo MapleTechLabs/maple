@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { readRedactedKeys, REDACTED_KEYS_ATTRIBUTE } from "@maple/domain/attribute-redaction"
+import { REDACTED_KEYS_ATTRIBUTE, removedKeysOf } from "@maple/domain/attribute-redaction"
 import { splitGenAiAttributes } from "@maple/ui/lib/gen-ai"
 import { groupAttributesByNamespace } from "@maple/ui/lib/log-attributes"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
@@ -199,12 +199,12 @@ const AttributesTable = (h: H, context: RowContext, options: TableOptions) => {
 export const AttributesSection = (h: H, context: RowContext, options: TableOptions) => {
 	const { groups, rest } = splitGenAiAttributes({ ...options.attributes })
 	// `maple.redacted.keys` is drawn as the rows it names, each key not sent with a value.
-	const removed = Arr.filter(
-		readRedactedKeys(options.attributes),
-		(key) => options.attributes[key] === undefined,
-	)
+	const removed = removedKeysOf(options.attributes)
 	const entries = [
-		...Arr.filter(Rec.toEntries(rest), ([key]) => key !== REDACTED_KEYS_ATTRIBUTE),
+		...Arr.filter(
+			Rec.toEntries(rest),
+			([key]) => key !== REDACTED_KEYS_ATTRIBUTE && !removed.includes(key),
+		),
 		...Arr.map(removed, (key) => [key, ""] as const),
 	]
 	const removedContext = { ...context, removedKeys: new Set(removed) }

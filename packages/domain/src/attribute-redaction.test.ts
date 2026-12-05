@@ -5,6 +5,7 @@ import {
 	redactedAsTemplate,
 	isUrlPathRedacted,
 	readRedactedKeys,
+	removedKeysOf,
 	redactionSegments,
 	wholeRedaction,
 } from "./attribute-redaction"
@@ -75,6 +76,18 @@ describe("readRedactedKeys", () => {
 	it("is empty when nothing was removed", () => {
 		expect(readRedactedKeys({})).toEqual([])
 		expect(readRedactedKeys({ "maple.redacted.keys": " " })).toEqual([])
+	})
+})
+
+describe("removedKeysOf", () => {
+	it("counts a key a projected map filled with a blank as removed, and one with a value as sent", () => {
+		expect(
+			removedKeysOf({
+				"maple.redacted.keys": '["url.path","url.query"]',
+				"url.path": "",
+				"url.query": "q=1",
+			}),
+		).toEqual(["url.path"])
 	})
 })
 

@@ -5,8 +5,8 @@ import type { Html } from "effect/ui/html"
 import { JSON_TOKEN_COLOR, parseErrorBody, splitErrorText, tokenizeJson } from "@maple/ui/lib/error-body"
 import {
 	hasRedaction,
-	readRedactedKeys,
 	REDACTED_KEYS_ATTRIBUTE,
+	removedKeysOf,
 	wholeRedaction,
 } from "@maple/domain/attribute-redaction"
 import { formatErrorPrompt } from "@maple/ui/lib/error-prompt"
@@ -412,8 +412,11 @@ export const AttributesSection = <M>(
 	const isFilterable = options.isFilterable ?? true
 	const { groups, rest } = splitGenAiAttributes({ ...attributes })
 	// `maple.redacted.keys` is drawn as the rows it names, each key not sent with a value.
-	const removed = Arr.filter(readRedactedKeys(attributes), (key) => attributes[key] === undefined)
-	const entries = Arr.filter(Rec.toEntries(rest), ([key]) => key !== REDACTED_KEYS_ATTRIBUTE)
+	const removed = removedKeysOf(attributes)
+	const entries = Arr.filter(
+		Rec.toEntries(rest),
+		([key]) => key !== REDACTED_KEYS_ATTRIBUTE && !removed.includes(key),
+	)
 	const standard = Arr.filter(entries, ([key]) => !Str.startsWith("maple_")(key))
 	const internal = Arr.filter(entries, ([key]) => Str.startsWith("maple_")(key))
 	const internalId = `internal:${scope}`
@@ -453,8 +456,11 @@ const EventAttributes = <M>(
 	eventId: string,
 	attributes: Readonly<Record<string, string>>,
 ) => {
-	const entries = Arr.filter(Rec.toEntries(attributes), ([key]) => key !== REDACTED_KEYS_ATTRIBUTE)
-	const removed = Arr.filter(readRedactedKeys(attributes), (key) => attributes[key] === undefined)
+	const removed = removedKeysOf(attributes)
+	const entries = Arr.filter(
+		Rec.toEntries(attributes),
+		([key]) => key !== REDACTED_KEYS_ATTRIBUTE && !removed.includes(key),
+	)
 	return (
 		(entries.length > 0 || removed.length > 0) &&
 		KeyValueList(h, { className: "gap-0.5 text-2xs" }).children(

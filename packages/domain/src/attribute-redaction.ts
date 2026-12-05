@@ -82,6 +82,13 @@ export const readRedactedKeys = (attributes: Readonly<Record<string, string>>): 
 	return Arr.dedupe(Arr.filter(Arr.map(listed, Str.trim), Str.isNonEmpty))
 }
 
+/**
+ * The keys `maple.redacted.keys` names that arrived without a value. Projected maps carry every key
+ * they ask for, absent ones as "", so a blank counts as absent.
+ */
+export const removedKeysOf = (attributes: Readonly<Record<string, string>>): ReadonlyArray<string> =>
+	Arr.filter(readRedactedKeys(attributes), (key) => (attributes[key] ?? "") === "")
+
 const URL_PATH_KEYS = ["url.path", "http.target"]
 const URL_FULL_KEYS = ["url.full", "http.url"]
 
