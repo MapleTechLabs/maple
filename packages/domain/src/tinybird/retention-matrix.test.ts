@@ -84,6 +84,9 @@ const RETENTION_DAYS = {
 	// Counts per user.id and day only (no name, email or route), as long as product_events keeps
 	// the same user.id: the activity calendar's year.
 	user_activity_daily: 365,
+	// A user.id and the days it was active on, for a year of "first seen": the 365 days and the
+	// month they began in.
+	user_active_days: 400,
 	// Browser rows past 30 days can never be rebuilt from `session_events`, but
 	// direct-ingested (server/mobile) rows have no source: this table IS the copy.
 	product_events: 365,

@@ -187,6 +187,9 @@ export const TABLE_DELETE_PLAN = {
 	traces_aggregates_hourly: derived("Hour"),
 	user_activity_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE, env: null }),
 	user_activity_daily: derived("Day", { namespace: SERVICE_NAMESPACE, env: null }),
+	// A month of a user's days in one bitmask. Kept: a rebuild clears and refills by the hour, which
+	// would empty a whole month and refill one day of it, and the events view carries no namespace.
+	user_active_days: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
 } satisfies TableDeletePlans
 
 const lookup =

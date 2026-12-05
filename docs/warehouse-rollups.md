@@ -274,6 +274,36 @@ each raw edge costs its whole day partition: a 7-day hosts list reads about 16M 
 of 133M (19s). The chDB suite `apps/cli/test/infra-metrics-hourly.test.ts`
 compares every routed read with its raw twin.
 
+### The Users analytics table
+
+`user_active_days` holds the UTC days each end user was active on: one row per user, month, service
+and origin, where bit `n` of `Days` is day `n + 1` of `Month`. Its two views fold
+`user_activity_daily` (spans and logs, origin `telemetry`) and `product_events` (origin `events`) into
+it with `groupBitOr`, so a day written twice is the same day and a backfill chunk can split a month.
+Every read of the Users page's Analytics tab (`ch/queries/user-analytics.ts`) goes through it.
+
+Lifecycle and retention look a year back to tell a user's first day. Read from the sources that is
+every `user_activity_daily` row and every product event of the year, grouped by user and day.
+Measured 2026-12-05 on ClickHouse 26.2, two threads, a seeded org of 300k users, 100M product events
+and 35M daily rows, same results from both:
+
+| read             | before: rows, memory, time | after: rows, memory, time |
+| :--------------- | -------------------------: | ------------------------: |
+| lifecycle, weeks |       137M, 5.5 GiB, 7.5 s |      18M, 0.14 GiB, 1.3 s |
+| retention, weeks |       137M, 5.5 GiB, 7.1 s |      18M, 0.14 GiB, 1.3 s |
+| active users     |        58M, 3.2 GiB, 9.1 s |     8.5M, 0.21 GiB, 1.1 s |
+
+An org of 25k users reads in about 0.1 s. What is left scales with rows, and one production org
+sends 42 million users in five weeks, which no read can fold whole. So `Bucket`
+(`cityHash64(UserId) % 1024`) sits in the sorting key before the user: `usersActiveRowsQuery` counts
+the rows of bucket 0 (13 ms), and past 2 million rows a read takes `Bucket < k`, a share of the users
+with all of their days, and scales its counts by `1024 / k`. Every panel sizes the same year, so they
+count the same users. Measured on that org in production (60M stored rows): a 32nd of its users reads
+in 0.4 to 0.9 s per panel and a 16th in 0.7 to 1.6 s, with daily actives 0.05% apart between the two.
+The response's `sampleRate` says a share was read, and the page shows it.
+Suite: `apps/api/scripts/bench-suites/users-analytics.ts`; the chDB suite
+`apps/cli/test/user-analytics.test.ts` checks every read against a plain reading of the same rows.
+
 ### Backfilling a rollup deployed with `BACKFILL skip`
 
 Managed Tinybird deploys some rollups without replaying raw history (`SKIP_BACKFILL` in

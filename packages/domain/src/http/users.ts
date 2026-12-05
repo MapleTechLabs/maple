@@ -428,6 +428,119 @@ export class UserCalendarResponse extends Schema.Class<UserCalendarResponse>("Us
 	indexed: Schema.Boolean,
 }) {}
 
+// --- analytics (`/users?view=analytics`) ----------------------------------------------------------
+
+const serviceName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))
+
+const analyticsFields = {
+	...windowFields,
+	/** The picked services, under the namespaces in effect. Empty or absent is every one. */
+	services: Schema.optionalKey(Schema.Array(serviceName).check(Schema.isMaxLength(50))),
+}
+
+/** A day, a Monday week or a calendar month, in UTC. */
+export const UsersAnalyticsInterval = Schema.Literals(["day", "week", "month"])
+export type UsersAnalyticsInterval = typeof UsersAnalyticsInterval.Type
+
+export class UsersAnalyticsRequest extends Schema.Class<UsersAnalyticsRequest>("UsersAnalyticsRequest")({
+	...analyticsFields,
+}) {}
+
+export class UsersAnalyticsIntervalRequest extends Schema.Class<UsersAnalyticsIntervalRequest>(
+	"UsersAnalyticsIntervalRequest",
+)({
+	...analyticsFields,
+	interval: UsersAnalyticsInterval,
+}) {}
+
+/** One UTC day: the users active that day, and in the 7 and 28 days ending on it. */
+export const UsersActiveDay = Schema.Struct({
+	/** `YYYY-MM-DD` (UTC). */
+	day: Schema.String,
+	daily: Schema.Number,
+	weekly: Schema.Number,
+	monthly: Schema.Number,
+})
+export type UsersActiveDay = typeof UsersActiveDay.Type
+
+/** How many users were active on exactly `days` of the 28 days the window ends on. */
+export const UsersEngagementBucket = Schema.Struct({ days: Schema.Number, users: Schema.Number })
+export type UsersEngagementBucket = typeof UsersEngagementBucket.Type
+
+/**
+ * The share of the org's users a read counted, when it read fewer than all of them: an org with
+ * millions of users is counted from a fixed share, and every count is scaled up from it. Absent
+ * when every user was counted.
+ */
+const sampleRate = Schema.optionalKey(Schema.Number)
+
+export class UsersActivitySeriesResponse extends Schema.Class<UsersActivitySeriesResponse>(
+	"UsersActivitySeriesResponse",
+)({
+	/** Every day of the window, oldest first; a day nobody was active on reads zero. */
+	days: Schema.Array(UsersActiveDay),
+	/** Only the day counts some user has, fewest days first. */
+	engagement: Schema.Array(UsersEngagementBucket),
+	sampleRate,
+}) {}
+
+/** One bucket: its active users by what they were the bucket before, and who left. */
+export const UsersLifecycleBucket = Schema.Struct({
+	/** The bucket's first day, `YYYY-MM-DD` (UTC). */
+	bucket: Schema.String,
+	/** First ever seen in this bucket. */
+	newUsers: Schema.Number,
+	/** Active in this bucket, away the one before, seen earlier. */
+	reactivated: Schema.Number,
+	/** Active in this bucket and the one before. */
+	retained: Schema.Number,
+	/** Active the bucket before and not in this one, by what they were then. */
+	churnedNew: Schema.Number,
+	churnedReactivated: Schema.Number,
+	churnedRetained: Schema.Number,
+})
+export type UsersLifecycleBucket = typeof UsersLifecycleBucket.Type
+
+export class UsersLifecycleResponse extends Schema.Class<UsersLifecycleResponse>("UsersLifecycleResponse")({
+	interval: UsersAnalyticsInterval,
+	/** Every bucket the window touches, oldest first. */
+	buckets: Schema.Array(UsersLifecycleBucket),
+	sampleRate,
+}) {}
+
+/** One cohort: the users first ever seen in its interval, and how many were back in each one after. */
+export const UsersRetentionCohort = Schema.Struct({
+	/** The interval's first day, `YYYY-MM-DD` (UTC). */
+	cohort: Schema.String,
+	size: Schema.Number,
+	/** Period 1 first; only the periods that have started. */
+	retained: Schema.Array(Schema.Number),
+})
+export type UsersRetentionCohort = typeof UsersRetentionCohort.Type
+
+export class UsersRetentionResponse extends Schema.Class<UsersRetentionResponse>("UsersRetentionResponse")({
+	interval: UsersAnalyticsInterval,
+	/** Every interval the window touches, oldest first; one nobody was first seen in has size 0. */
+	cohorts: Schema.Array(UsersRetentionCohort),
+	sampleRate,
+}) {}
+
+/** One service users were active in, the namespace it runs in and how many users it saw. */
+export const UsersScopeService = Schema.Struct({
+	name: Schema.String,
+	/** Empty when the service names no namespace. */
+	namespace: Schema.String,
+	count: Schema.Number,
+})
+export type UsersScopeService = typeof UsersScopeService.Type
+
+/** The analytics rail's picks, most users first. `namespaces` on the request is the org pin only. */
+export class UsersScopesResponse extends Schema.Class<UsersScopesResponse>("UsersScopesResponse")({
+	namespaces: Schema.Array(FacetOption),
+	services: Schema.Array(UsersScopeService),
+	sampleRate,
+}) {}
+
 export class UsersInternalApiGroup extends HttpApiGroup.make("usersInternal")
 	.add(
 		HttpApiEndpoint.post("list", "/list", {
@@ -500,6 +613,34 @@ export class UsersInternalApiGroup extends HttpApiGroup.make("usersInternal")
 		HttpApiEndpoint.post("calendar", "/calendar", {
 			payload: UserDetailRequest,
 			success: UserCalendarResponse,
+			error: warehouseReadHttpErrors,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.post("analyticsActivity", "/analytics/activity", {
+			payload: UsersAnalyticsRequest,
+			success: UsersActivitySeriesResponse,
+			error: warehouseReadHttpErrors,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.post("analyticsLifecycle", "/analytics/lifecycle", {
+			payload: UsersAnalyticsIntervalRequest,
+			success: UsersLifecycleResponse,
+			error: warehouseReadHttpErrors,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.post("analyticsRetention", "/analytics/retention", {
+			payload: UsersAnalyticsIntervalRequest,
+			success: UsersRetentionResponse,
+			error: warehouseReadHttpErrors,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.post("analyticsScopes", "/analytics/scopes", {
+			payload: UsersFacetsRequest,
+			success: UsersScopesResponse,
 			error: warehouseReadHttpErrors,
 		}),
 	)

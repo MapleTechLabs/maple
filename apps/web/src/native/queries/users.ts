@@ -29,7 +29,11 @@ import {
 	getUserLogs,
 	getUserOverview,
 	getUserTraces,
+	getUsersActivity,
 	getUsersFacets,
+	getUsersLifecycle,
+	getUsersRetention,
+	getUsersScopes,
 	listUserGroups,
 	listUsers,
 } from "@maple/web-data/warehouse/users"
@@ -364,6 +368,184 @@ export class GetUserGroupStats extends Query.Service<GetUserGroupStats>()("maple
 	tags: [UsersTag],
 }) {
 	static readonly layer = this.toLayer(groupStatsRead)
+}
+
+// --- analytics ----------------------------------------------------------------------------------
+
+/** One UTC day: the users active that day, and in the 7 and 28 days ending on it. */
+export const UsersActiveDay = Schema.Struct({
+	/** `YYYY-MM-DD`. */
+	day: Schema.String,
+	daily: Schema.Number,
+	weekly: Schema.Number,
+	monthly: Schema.Number,
+})
+export type UsersActiveDay = typeof UsersActiveDay.Type
+
+/** How many users were active on exactly `days` of the 28 days the window ends on. */
+export const UsersEngagementBucket = Schema.Struct({ days: Schema.Number, users: Schema.Number })
+export type UsersEngagementBucket = typeof UsersEngagementBucket.Type
+
+/** The analytics view's activity read: a day series and the engagement spread. */
+export const UsersActivityData = Schema.Struct({
+	days: Schema.Array(UsersActiveDay),
+	engagement: Schema.Array(UsersEngagementBucket),
+	/**
+	 * The share of the org's users the counts were read from, 1 when every user was counted. An org
+	 * with millions of users is counted from a fixed share, and every panel reads the same one.
+	 */
+	sampleRate: Schema.Number,
+})
+export type UsersActivityData = typeof UsersActivityData.Type
+
+/** What an analytics read is narrowed to: the window, the namespaces in effect and the picked services. */
+const ScopedFields = { ...WindowFields, services: Schema.Array(Schema.String) }
+
+export const UsersActivityArgs = Schema.Struct(ScopedFields)
+export type UsersActivityArgs = typeof UsersActivityArgs.Type
+
+/** The scope as the request spells it: the window, the namespaces in effect and the picked services. */
+const scopeData = ({ startTime, endTime, namespaces, services }: UsersActivityArgs) => ({
+	startTime,
+	endTime,
+	namespaces,
+	services,
+})
+
+export const usersActivityRead = (args: UsersActivityArgs) =>
+	warehouseRead(
+		Effect.map(getUsersActivity({ data: scopeData(args) }), (response): UsersActivityData => ({
+			days: response.days,
+			engagement: response.engagement,
+			sampleRate: response.sampleRate ?? 1,
+		})),
+	)
+
+export class GetUsersActivity extends Query.Service<GetUsersActivity>()("maple/GetUsersActivity", {
+	args: UsersActivityArgs,
+	success: UsersActivityData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [UsersTag],
+}) {
+	static readonly layer = this.toLayer(usersActivityRead)
+}
+
+export const RetentionInterval = Schema.Literals(["day", "week", "month"])
+export type RetentionInterval = typeof RetentionInterval.Type
+
+/** One cohort: the users first seen in its interval, and how many were back in each one after. */
+export const UsersRetentionCohort = Schema.Struct({
+	/** The interval's first day, `YYYY-MM-DD` (UTC; a week starts on Monday). */
+	cohort: Schema.String,
+	size: Schema.Number,
+	/** Period 1 first; only the periods that have started. */
+	retained: Schema.Array(Schema.Number),
+})
+export type UsersRetentionCohort = typeof UsersRetentionCohort.Type
+
+export const UsersRetentionData = Schema.Struct({
+	interval: RetentionInterval,
+	cohorts: Schema.Array(UsersRetentionCohort),
+})
+export type UsersRetentionData = typeof UsersRetentionData.Type
+
+export const UsersRetentionArgs = Schema.Struct({ ...ScopedFields, interval: RetentionInterval })
+export type UsersRetentionArgs = typeof UsersRetentionArgs.Type
+
+export const usersRetentionRead = (args: UsersRetentionArgs) =>
+	warehouseRead(
+		Effect.map(
+			getUsersRetention({ data: { ...scopeData(args), interval: args.interval } }),
+			(response): UsersRetentionData => ({ interval: response.interval, cohorts: response.cohorts }),
+		),
+	)
+
+export class GetUsersRetention extends Query.Service<GetUsersRetention>()("maple/GetUsersRetention", {
+	args: UsersRetentionArgs,
+	success: UsersRetentionData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [UsersTag],
+}) {
+	static readonly layer = this.toLayer(usersRetentionRead)
+}
+
+/** One day, Monday week or month: its active users by what they were the bucket before, and who left. */
+export const UsersLifecycleBucket = Schema.Struct({
+	/** The bucket's first day, `YYYY-MM-DD` (UTC). */
+	bucket: Schema.String,
+	/** First seen in this bucket. */
+	newUsers: Schema.Number,
+	/** Active in this bucket, away the one before, seen earlier. */
+	reactivated: Schema.Number,
+	/** Active in this bucket and the one before. */
+	retained: Schema.Number,
+	/** Active the bucket before and not in this one, by what they were then. */
+	churnedNew: Schema.Number,
+	churnedReactivated: Schema.Number,
+	churnedRetained: Schema.Number,
+})
+export type UsersLifecycleBucket = typeof UsersLifecycleBucket.Type
+
+export const UsersLifecycleData = Schema.Struct({
+	interval: RetentionInterval,
+	buckets: Schema.Array(UsersLifecycleBucket),
+})
+export type UsersLifecycleData = typeof UsersLifecycleData.Type
+
+export const UsersLifecycleArgs = Schema.Struct({ ...ScopedFields, interval: RetentionInterval })
+export type UsersLifecycleArgs = typeof UsersLifecycleArgs.Type
+
+export const usersLifecycleRead = (args: UsersLifecycleArgs) =>
+	warehouseRead(
+		Effect.map(
+			getUsersLifecycle({ data: { ...scopeData(args), interval: args.interval } }),
+			(response): UsersLifecycleData => ({ interval: response.interval, buckets: response.buckets }),
+		),
+	)
+
+export class GetUsersLifecycle extends Query.Service<GetUsersLifecycle>()("maple/GetUsersLifecycle", {
+	args: UsersLifecycleArgs,
+	success: UsersLifecycleData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [UsersTag],
+}) {
+	static readonly layer = this.toLayer(usersLifecycleRead)
+}
+
+/** One service users reached in the window, the namespace it runs in and how many users it saw. */
+export const UsersScopeService = Schema.Struct({
+	name: Schema.String,
+	namespace: Schema.String,
+	count: Schema.Number,
+})
+export type UsersScopeService = typeof UsersScopeService.Type
+
+/** The analytics rail's picks: the namespaces and services with active users, most users first. */
+export const UsersScopesData = Schema.Struct({
+	namespaces: Schema.Array(FacetItem),
+	services: Schema.Array(UsersScopeService),
+})
+export type UsersScopesData = typeof UsersScopesData.Type
+
+export const usersScopesRead = (args: FacetsArgs) =>
+	warehouseRead(
+		Effect.map(getUsersScopes({ data: dataOf(args) }), (response): UsersScopesData => ({
+			namespaces: response.namespaces,
+			services: response.services,
+		})),
+	)
+
+export class GetUsersScopes extends Query.Service<GetUsersScopes>()("maple/GetUsersScopes", {
+	args: FacetsArgs,
+	success: UsersScopesData,
+	error: LoadFailure,
+	staleTime: "30 seconds",
+	tags: [UsersTag],
+}) {
+	static readonly layer = this.toLayer(usersScopesRead)
 }
 
 // --- the code sample ----------------------------------------------------------------------------

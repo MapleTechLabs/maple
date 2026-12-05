@@ -1,6 +1,17 @@
 import { Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { directoryReads, facetsInputs, groupUsersHref, listInputs, userHref } from "./list-search"
+import {
+	analyticsReads,
+	clearedFilters,
+	directoryReads,
+	facetsInputs,
+	groupUsersHref,
+	isScoped,
+	listInputs,
+	searchHref,
+	userHref,
+	viewHref,
+} from "./list-search"
 
 const window = { startTime: "2026-06-24 04:00:00", endTime: "2026-06-25 04:00:00" }
 
@@ -97,5 +108,81 @@ describe("links", () => {
 		expect(params.get("groups")).toContain("grp_acme")
 		expect(params.get("hasErrors")).toBe("true")
 		expect(params.get("timePreset")).toBe("1w")
+	})
+})
+
+describe("the analytics view's reads", () => {
+	const window = { startTime: "2026-08-04 00:00:00", endTime: "2026-11-04 13:00:00" }
+	const reads = (search: Parameters<typeof analyticsReads>[0], pin: string | null = null) =>
+		analyticsReads({ view: "analytics", ...search }, window, "org_1", pin)
+
+	it("reads nothing on the directory", () => {
+		expect(analyticsReads({}, window, "org_1", null).activity).toBeUndefined()
+	})
+
+	it("narrows the numbers to the picked namespaces and services", () => {
+		const picked = reads({ namespaces: ["payments"], services: ["checkout-api"] })
+		expect(picked.activity).toMatchObject({ namespaces: ["payments"], services: ["checkout-api"] })
+		expect(picked.retention).toMatchObject({ services: ["checkout-api"], interval: "week" })
+		expect(picked.lifecycle).toMatchObject({ services: ["checkout-api"], interval: "day" })
+	})
+
+	it("keeps the rail's own counts on the pin alone, so a pick never empties its list", () => {
+		expect(reads({ namespaces: ["payments"], services: ["checkout-api"] }).scopes).toEqual(
+			reads({}).scopes,
+		)
+		expect(reads({}, "shop").scopes?.namespaces).toEqual(["shop"])
+	})
+
+	it("lets the org pin override the namespace picks", () => {
+		expect(reads({ namespaces: ["payments"] }, "shop").activity?.namespaces).toEqual(["shop"])
+	})
+
+	it("drops a service pick the API would refuse instead of failing the whole view", () => {
+		const tooLong = Str.repeat(256)("s")
+		expect(reads({ services: ["checkout-api", tooLong, ""] }).activity?.services).toEqual([
+			"checkout-api",
+		])
+		expect(isScoped({ services: [tooLong] })).toBe(false)
+	})
+})
+
+describe("the view tabs", () => {
+	const analytics = {
+		view: "analytics",
+		namespaces: ["payments"],
+		services: ["checkout-api"],
+		retention: "month",
+		lifecycle: "week",
+		timePreset: "6mo",
+	} as const
+	const directory = { q: "ada", hasErrors: true, groups: ["grp_acme"], timePreset: "24h" } as const
+
+	it("links the view on screen to itself, picks and range and all", () => {
+		expect(viewHref("analytics", analytics)).toBe(searchHref(analytics))
+		expect(viewHref("directory", directory)).toBe(searchHref(directory))
+	})
+
+	it("keeps every pick across a round trip, and lets each view open on its own range", () => {
+		const away = { ...analytics, view: undefined, timePreset: undefined }
+		expect(viewHref("directory", analytics)).toBe(searchHref(away))
+		// Coming back, the services and both intervals are still in the URL.
+		expect(viewHref("analytics", away)).toBe(searchHref({ ...analytics, timePreset: undefined }))
+		expect(viewHref("analytics", directory)).toBe(
+			searchHref({ ...directory, view: "analytics", timePreset: undefined }),
+		)
+	})
+
+	it("clears only the rail on screen", () => {
+		const both = { ...directory, ...analytics }
+		expect(clearedFilters(both)).toEqual({ ...both, namespaces: undefined, services: undefined })
+		expect(clearedFilters({ ...both, view: undefined })).toEqual({
+			...both,
+			view: undefined,
+			hasErrors: undefined,
+			hasReplay: undefined,
+			namespaces: undefined,
+			groups: undefined,
+		})
 	})
 })

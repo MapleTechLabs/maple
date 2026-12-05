@@ -112,6 +112,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/kit/RefreshButton.ts` `RefreshButton`: `RefreshButton` (Effect UI): its icon spins and it disables while the reload is pending, as `../ui/refresh-button`.
 - `packages/views/src/kit/RemovableChip.ts` `RemovableChip`: `RemovableChip` (Effect UI): an active filter as a small mono chip, its label then an x that removes it, drawn as `../ui/removable-chip` draws it.
 - `packages/views/src/kit/Resizable.ts` `TrackResizeDrag`, `Resizable`: `Resizable` (Effect UI): panels split by drag handles, sizes in percent of the group, as `../ui/resizable` draws them.
+- `packages/views/src/kit/RetentionGrid.ts` `RetentionGrid`: `RetentionGrid` (Effect UI): cohorts down, periods across, each cell the share of the cohort that came back, shaded on the amber heatmap ramp against the grid's best cell.
 - `packages/views/src/kit/RevealIcon.ts` `RevealIcon`: `RevealIcon` (Effect UI): a muted trailing icon (an external-link or "go" arrow) hidden until its `group` row is hovered or keyboard-focused, as `../ui/reveal-icon` draws it.
 - `packages/views/src/kit/RollingNumber.ts` `RollingNumber`: `RollingNumber` (Effect UI): a formatted number whose digits roll to their new value when it changes, as `../ui/rolling-number` draws it.
 - `packages/views/src/kit/RowActionsMenu.ts` `RowActionsMenu`: A row's overflow menu of actions (Effect UI), drawn as `../ui/row-actions-menu` draws it.
@@ -173,6 +174,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/kit/charts/BucketTooltip.ts` `BucketTooltipBody`, `BucketTooltipOf`: The tooltip body of a time-bucketed chart (Effect UI), as `../../charts/bucket-tooltip`: the bucket heading, one swatch, label and value per series, and an optional total.
 - `packages/views/src/kit/charts/ChartEnv.ts` `LoadChartRuntime`, `ResolveThemeColors`: What a page with charts keeps beside its data (Effect UI), as `../../charts/chart-env`: the chart library's load state (`LoadChartRuntime`) and the theme colours its canvases dr...
 - `packages/views/src/kit/charts/ChartMounts.ts` `MountChart`, `MeasureChartContainer`, `MirrorTooltipBody`: The chart Mounts (Effect UI), running the bodies `../../charts/chart-mounts` runs: one `@tanstack/charts` adapter per plot box, created on mount, updated in place on every new `...
+- `packages/views/src/kit/charts/DivergingBarChart.ts` `DivergingBarChart`: `DivergingBarChart` (Effect UI): one column per bucket, a stack rising from the zero line and one hanging under it, on a shared scale, with a legend above and a hover card.
 - `packages/views/src/kit/charts/ExemplarOverlay.ts` `ExemplarOverlay`: Exemplars over a time chart (Effect UI), as `../../charts/exemplar-overlay`: one dot per sampled trace, a button that sends `onSelect(key)`.
 - `packages/views/src/kit/charts/FixedMetricChart.ts` `FixedMetricChart`: The plot frame of the throughput, error rate and latency charts with the bucket tooltip (Effect UI), as `../../charts/fixed-metric-chart`.
 - `packages/views/src/kit/charts/FixedMetricLegend.ts` `FixedMetricLegend`: The always-on swatch strip under a fixed metric chart (Effect UI), as `../../charts/fixed-metric-legend`; items match the widget header legend.
@@ -528,6 +530,7 @@ existing copies onto it (see `apps/web/CLAUDE.md`).
 - `packages/views/src/ui/pressable.helpers.ts` `PRESSABLE`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/radio-group.helpers.ts` `Model`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/resizable.helpers.ts` `Orientation`, `Drag`, `Model`, `panelId`, `handleId`, `Message`, `resize`, `resizeDrags`, `HANDLE` (stateful: Model, init, update): Framework-free state, ids and helpers the Effect UI kit reads.
+- `packages/views/src/ui/retention-grid.helpers.ts` `RETENTION`, `RETENTION`, `retentionInk`, `retentionLevel`, `retentionMaxRate`, `retentionPercent`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/row-focus.helpers.ts` `ROW`, `LIST`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/rule.helpers.ts` `stripClass`: Framework-free state, ids and helpers the Effect UI kit reads.
 - `packages/views/src/ui/scroll-area.helpers.ts` `applyScrollOverflow`, `trackScrollbar`: Framework-free state, ids and helpers the Effect UI kit reads.

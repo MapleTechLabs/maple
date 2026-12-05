@@ -1721,6 +1721,59 @@ export const userActivityDaily = defineDatasource("user_activity_daily", {
 	}),
 })
 
+/** Where a `user_active_days` row's activity came from. */
+export const USER_ACTIVE_DAYS_ORIGINS = {
+	/** Spans and logs carrying `user.id`, by way of `user_activity_daily`. */
+	telemetry: "telemetry",
+	/** `product_events` rows with a `UserId`. These name a service and no namespace. */
+	events: "events",
+} as const
+
+/** The longest a `user_active_days` month is kept: a year of history, and the month it began in. */
+export const USER_ACTIVE_DAYS_TTL_DAYS = 400
+
+/**
+ * How many buckets `user_active_days` spreads users over, by a hash of the user id. A read of an
+ * org too large to count whole takes the first few: a fixed share of its users, every one with
+ * all of its days.
+ */
+export const USER_ACTIVE_DAYS_BUCKETS = 1024
+
+/**
+ * The UTC days each end user was active on, one row per user, month, service and origin: bit `n`
+ * of `Days` is the month's day `n + 1`. A year of a user's days is a dozen integers, where
+ * `user_activity_daily` and `product_events` hold a row per day and per event. Read by the Users
+ * page's Analytics tab (`user-analytics.ts`), which asks who was active on which days and nothing else.
+ *
+ * `Bucket` sits in the key before the user, so a read of `Bucket < k` seeks a fixed share of an
+ * org's users instead of reading them all: one org sends 40 million users a month.
+ */
+export const userActiveDays = defineDatasource("user_active_days", {
+	tenantColumn: "OrgId",
+	description:
+		"The UTC days each end user was active on, per month, service, service.namespace and origin ('telemetry' = spans and logs, 'events' = product events): bit n of Days is day n + 1 of Month. Bucket is a hash of the user id in 0..1023, for reading a fixed share of users. Populated by materialized views from user_activity_daily and product_events; keeps 400 days.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		Origin: t.string().lowCardinality(),
+		/** Empty on `events` rows: an event names a service and no namespace. */
+		ServiceNamespace: t.string().lowCardinality(),
+		/** Empty on events sent straight from a browser. */
+		ServiceName: t.string().lowCardinality(),
+		/** The month's first UTC day. */
+		Month: utcDateTime(),
+		/** `cityHash64(UserId) % USER_ACTIVE_DAYS_BUCKETS`. */
+		Bucket: t.uint16(),
+		UserId: t.string(),
+		Days: t.simpleAggregateFunction("groupBitOr", t.uint32()),
+	},
+	engine: engine.aggregatingMergeTree({
+		partitionKey: "toYYYYMM(Month)",
+		sortingKey: ["OrgId", "Month", "Origin", "ServiceNamespace", "ServiceName", "Bucket", "UserId"],
+		ttl: `toDate(Month) + INTERVAL ${USER_ACTIVE_DAYS_TTL_DAYS} DAY`,
+	}),
+})
+
 /** `service.name` of the CI traces the GitHub App's workflow webhooks become. */
 export const CI_SERVICE_NAME = "github-actions"
 

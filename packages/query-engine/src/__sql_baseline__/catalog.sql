@@ -14638,6 +14638,367 @@ SELECT
         LIMIT 100
         FORMAT JSON
 
+-- builder:user-analytics:usersActiveRowsQuery:default  [1a27458d]
+SELECT
+          count() AS rows
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20090)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND Bucket = 0
+        FORMAT JSON
+
+-- builder:user-analytics:usersActiveRowsQuery:scoped  [6db97b88]
+SELECT
+          count() AS rows
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20090)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND ((user_active_days.Origin = 'telemetry' AND user_active_days.ServiceNamespace IN ('storefront') AND user_active_days.ServiceName IN ('storefront-web')) OR (user_active_days.Origin = 'events' AND user_active_days.ServiceName IN ('storefront-web')))
+          AND Bucket = 0
+        FORMAT JSON
+
+-- builder:user-analytics:usersActiveSeriesQuery:default  [2541bb53]
+SELECT
+          toString(change.1) AS day,
+          sum(change.2) AS daily,
+          sum(change.3) AS weeklyChange,
+          sum(change.4) AS monthlyChange
+        FROM (SELECT
+          arrayPushFront(arrayPopBack(ds), toDate(0)) AS before,
+          arrayPushBack(arrayPopFront(ds), toDate(65535)) AS after,
+          arrayJoin(arrayConcat(arrayMap(d -> (d, toInt8(1), toInt8(0), toInt8(0)), arrayFilter(d -> d >= toDate(20366), ds)), arrayMap(d -> (greatest(d, toDate(20366)), toInt8(0), toInt8(1), toInt8(0)), arrayFilter((d, p) -> d - p >= 7, ds, before)), arrayMap(d -> (greatest(d + 7, toDate(20366)), toInt8(0), toInt8(-1), toInt8(0)), arrayFilter((d, n) -> n - d >= 7, ds, after)), arrayMap(d -> (greatest(d, toDate(20366)), toInt8(0), toInt8(0), toInt8(1)), arrayFilter((d, p) -> d - p >= 28, ds, before)), arrayMap(d -> (greatest(d + 28, toDate(20366)), toInt8(0), toInt8(0), toInt8(-1)), arrayFilter((d, n) -> n - d >= 28, ds, after)))) AS change
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          arraySort(groupUniqArrayArray(activeDays)) AS ds
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20339) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20339)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey) AS per_user) AS changes
+        WHERE change.1 <= toDate(20456)
+        GROUP BY day
+        ORDER BY day ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersActiveSeriesQuery:scoped  [6d4a85d2]
+SELECT
+          toString(change.1) AS day,
+          sum(change.2) AS daily,
+          sum(change.3) AS weeklyChange,
+          sum(change.4) AS monthlyChange
+        FROM (SELECT
+          arrayPushFront(arrayPopBack(ds), toDate(0)) AS before,
+          arrayPushBack(arrayPopFront(ds), toDate(65535)) AS after,
+          arrayJoin(arrayConcat(arrayMap(d -> (d, toInt8(1), toInt8(0), toInt8(0)), arrayFilter(d -> d >= toDate(20366), ds)), arrayMap(d -> (greatest(d, toDate(20366)), toInt8(0), toInt8(1), toInt8(0)), arrayFilter((d, p) -> d - p >= 7, ds, before)), arrayMap(d -> (greatest(d + 7, toDate(20366)), toInt8(0), toInt8(-1), toInt8(0)), arrayFilter((d, n) -> n - d >= 7, ds, after)), arrayMap(d -> (greatest(d, toDate(20366)), toInt8(0), toInt8(0), toInt8(1)), arrayFilter((d, p) -> d - p >= 28, ds, before)), arrayMap(d -> (greatest(d + 28, toDate(20366)), toInt8(0), toInt8(0), toInt8(-1)), arrayFilter((d, n) -> n - d >= 28, ds, after)))) AS change
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          arraySort(groupUniqArrayArray(activeDays)) AS ds
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20339) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20339)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND ((user_active_days.Origin = 'telemetry' AND user_active_days.ServiceNamespace IN ('storefront') AND user_active_days.ServiceName IN ('storefront-web')) OR (user_active_days.Origin = 'events' AND user_active_days.ServiceName IN ('storefront-web')))) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey) AS per_user) AS changes
+        WHERE change.1 <= toDate(20456)
+        GROUP BY day
+        ORDER BY day ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersEngagementQuery:default  [c4be13f0]
+SELECT
+          per_user.days AS days,
+          count() AS users
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          length(groupUniqArrayArray(activeDays)) AS days
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20429) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20429)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey) AS per_user
+        GROUP BY days
+        ORDER BY days ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersLifecycleQuery:daily  [b45d7a45]
+SELECT
+          toString(entry.1) AS bucket,
+          entry.2 AS kind,
+          count() AS users
+        FROM (SELECT
+          firstDay AS bornIn,
+          arrayPushFront(arrayPopBack(buckets), toDate('1970-01-01')) AS before,
+          arrayPushBack(arrayPopFront(buckets), toDate('2149-06-06')) AS after,
+          arrayMap((b, p) -> multiIf(b = bornIn, 'new', p = (b + -1), 'retained', 'reactivated'), buckets, before) AS kinds,
+          arrayJoin(arrayConcat(arrayZip(buckets, kinds), arrayFilter(t -> t.2 != '', arrayMap((b, k, n) -> if(n = (b + 1), (b, ''), ((b + 1), concat('churned_', k))), buckets, kinds, after)))) AS entry
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          min(arrayMin(activeDays)) AS firstDay,
+          arraySort(groupUniqArrayArray(arrayFilter(d -> d >= (toDate(20366) + -2), activeDays))) AS buckets
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20090) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20090)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey
+        HAVING notEmpty(buckets)) AS per_user) AS entries
+        WHERE entry.1 >= toDate(20366) AND entry.1 <= toDate(20456)
+        GROUP BY bucket, kind
+        ORDER BY bucket ASC, kind ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersLifecycleQuery:monthly-scoped  [73b5824c]
+SELECT
+          toString(entry.1) AS bucket,
+          entry.2 AS kind,
+          count() AS users
+        FROM (SELECT
+          toStartOfMonth(firstDay) AS bornIn,
+          arrayPushFront(arrayPopBack(buckets), toDate('1970-01-01')) AS before,
+          arrayPushBack(arrayPopFront(buckets), toDate('2149-06-06')) AS after,
+          arrayMap((b, p) -> multiIf(b = bornIn, 'new', p = addMonths(b, -1), 'retained', 'reactivated'), buckets, before) AS kinds,
+          arrayJoin(arrayConcat(arrayZip(buckets, kinds), arrayFilter(t -> t.2 != '', arrayMap((b, k, n) -> if(n = addMonths(b, 1), (b, ''), (addMonths(b, 1), concat('churned_', k))), buckets, kinds, after)))) AS entry
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          min(arrayMin(activeDays)) AS firstDay,
+          arraySort(groupUniqArrayArray(arrayMap(d -> toStartOfMonth(d), arrayFilter(d -> d >= addMonths(toStartOfMonth(toDate(20366)), -2), activeDays)))) AS buckets
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20090) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20090)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND ((user_active_days.Origin = 'telemetry' AND user_active_days.ServiceNamespace IN ('storefront') AND user_active_days.ServiceName IN ('storefront-web')) OR (user_active_days.Origin = 'events' AND user_active_days.ServiceName IN ('storefront-web')))) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey
+        HAVING notEmpty(buckets)) AS per_user) AS entries
+        WHERE entry.1 >= toStartOfMonth(toDate(20366)) AND entry.1 <= toStartOfMonth(toDate(20456))
+        GROUP BY bucket, kind
+        ORDER BY bucket ASC, kind ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersLifecycleQuery:weekly-sampled  [fb8ead9a]
+SELECT
+          toString(entry.1) AS bucket,
+          entry.2 AS kind,
+          count() AS users
+        FROM (SELECT
+          toStartOfWeek(firstDay, 1) AS bornIn,
+          arrayPushFront(arrayPopBack(buckets), toDate('1970-01-01')) AS before,
+          arrayPushBack(arrayPopFront(buckets), toDate('2149-06-06')) AS after,
+          arrayMap((b, p) -> multiIf(b = bornIn, 'new', p = (b + -7), 'retained', 'reactivated'), buckets, before) AS kinds,
+          arrayJoin(arrayConcat(arrayZip(buckets, kinds), arrayFilter(t -> t.2 != '', arrayMap((b, k, n) -> if(n = (b + 7), (b, ''), ((b + 7), concat('churned_', k))), buckets, kinds, after)))) AS entry
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          min(arrayMin(activeDays)) AS firstDay,
+          arraySort(groupUniqArrayArray(arrayMap(d -> toStartOfWeek(d, 1), arrayFilter(d -> d >= (toStartOfWeek(toDate(20366), 1) + -14), activeDays)))) AS buckets
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20090) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20090)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND Bucket < 64) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey
+        HAVING notEmpty(buckets)) AS per_user) AS entries
+        WHERE entry.1 >= toStartOfWeek(toDate(20366), 1) AND entry.1 <= toStartOfWeek(toDate(20456), 1)
+        GROUP BY bucket, kind
+        ORDER BY bucket ASC, kind ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersRetentionQuery:daily-no-events  [67a81697]
+SELECT
+          toString(cohortDay) AS cohort,
+          cohorted.period AS period,
+          count() AS users
+        FROM (SELECT
+          firstDay AS cohortDay,
+          arrayJoin(arrayConcat([0], arrayDistinct(arrayFilter(p -> p >= 1 AND p <= 14, arrayMap(b -> dateDiff('day', cohortDay, b), buckets))))) AS period
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          min(arrayMin(activeDays)) AS firstDay,
+          groupUniqArrayArray(arrayFilter(d -> d >= toDate(20366), activeDays)) AS buckets
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20090) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20090)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND (user_active_days.Origin = 'telemetry' AND user_active_days.ServiceNamespace IN ('storefront'))) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey) AS per_user
+        WHERE cohortDay >= toDate(20366) AND cohortDay <= toDate(20456)) AS cohorted
+        GROUP BY cohort, period
+        ORDER BY cohort ASC, period ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersRetentionQuery:weekly  [e7e725d8]
+SELECT
+          toString(cohortDay) AS cohort,
+          cohorted.period AS period,
+          count() AS users
+        FROM (SELECT
+          toStartOfWeek(firstDay, 1) AS cohortDay,
+          arrayJoin(arrayConcat([0], arrayDistinct(arrayFilter(p -> p >= 1 AND p <= 12, arrayMap(b -> intDiv(dateDiff('day', cohortDay, b), 7), buckets))))) AS period
+        FROM (SELECT
+          active_rows.userKey AS userKey,
+          min(arrayMin(activeDays)) AS firstDay,
+          groupUniqArrayArray(arrayMap(d -> toStartOfWeek(d, 1), arrayFilter(d -> d >= toStartOfWeek(toDate(20366), 1), activeDays))) AS buckets
+        FROM (SELECT
+          cityHash64(UserId) AS userKey,
+          arrayFilter(d -> d >= toDate(20090) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20090)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')) AS active_rows
+        WHERE notEmpty(activeDays)
+        GROUP BY userKey) AS per_user
+        WHERE cohortDay >= toStartOfWeek(toDate(20366), 1) AND cohortDay <= toStartOfWeek(toDate(20456), 1)) AS cohorted
+        GROUP BY cohort, period
+        ORDER BY cohort ASC, period ASC
+        FORMAT JSON
+
+-- builder:user-analytics:usersScopesQuery:default  [cfbebd79]
+SELECT
+          'namespace' AS kind,
+          places.namespace AS name,
+          '' AS namespace,
+          uniq(places.userId) AS users
+        FROM (SELECT
+          user_active_days.UserId AS userId,
+          toString(user_active_days.ServiceName) AS service,
+          if(user_active_days.Origin = 'events', transform(toString(user_active_days.ServiceName), ['storefront-web', 'maple-ai'], ['storefront', 'platform'], ''), toString(user_active_days.ServiceNamespace)) AS namespace,
+          arrayFilter(d -> d >= toDate(20366) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20366)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND NOT ((user_active_days.Origin = 'events' AND user_active_days.ServiceName = ''))) AS places
+        WHERE notEmpty(activeDays)
+          AND places.namespace != ''
+        GROUP BY name
+        ORDER BY users DESC
+        LIMIT 200
+UNION ALL
+SELECT
+          'service' AS kind,
+          places.service AS name,
+          places.namespace AS namespace,
+          uniq(places.userId) AS users
+        FROM (SELECT
+          user_active_days.UserId AS userId,
+          toString(user_active_days.ServiceName) AS service,
+          if(user_active_days.Origin = 'events', transform(toString(user_active_days.ServiceName), ['storefront-web', 'maple-ai'], ['storefront', 'platform'], ''), toString(user_active_days.ServiceNamespace)) AS namespace,
+          arrayFilter(d -> d >= toDate(20366) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20366)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND NOT ((user_active_days.Origin = 'events' AND user_active_days.ServiceName = ''))) AS places
+        WHERE notEmpty(activeDays)
+          AND places.service != ''
+        GROUP BY name, namespace
+        ORDER BY users DESC
+        LIMIT 200
+FORMAT JSON
+
+-- builder:user-analytics:usersScopesQuery:pinned  [d9e41411]
+SELECT
+          'namespace' AS kind,
+          places.namespace AS name,
+          '' AS namespace,
+          uniq(places.userId) AS users
+        FROM (SELECT
+          user_active_days.UserId AS userId,
+          toString(user_active_days.ServiceName) AS service,
+          if(user_active_days.Origin = 'events', transform(toString(user_active_days.ServiceName), ['storefront-web', 'maple-ai'], ['storefront', 'platform'], ''), toString(user_active_days.ServiceNamespace)) AS namespace,
+          arrayFilter(d -> d >= toDate(20366) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20366)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND NOT ((user_active_days.Origin = 'events' AND user_active_days.ServiceName = ''))) AS places
+        WHERE notEmpty(activeDays)
+          AND places.namespace != ''
+          AND places.namespace IN ('storefront')
+        GROUP BY name
+        ORDER BY users DESC
+        LIMIT 200
+UNION ALL
+SELECT
+          'service' AS kind,
+          places.service AS name,
+          places.namespace AS namespace,
+          uniq(places.userId) AS users
+        FROM (SELECT
+          user_active_days.UserId AS userId,
+          toString(user_active_days.ServiceName) AS service,
+          if(user_active_days.Origin = 'events', transform(toString(user_active_days.ServiceName), ['storefront-web', 'maple-ai'], ['storefront', 'platform'], ''), toString(user_active_days.ServiceNamespace)) AS namespace,
+          arrayFilter(d -> d >= toDate(20366) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20366)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND NOT ((user_active_days.Origin = 'events' AND user_active_days.ServiceName = ''))) AS places
+        WHERE notEmpty(activeDays)
+          AND places.service != ''
+          AND places.namespace IN ('storefront')
+        GROUP BY name, namespace
+        ORDER BY users DESC
+        LIMIT 200
+FORMAT JSON
+
+-- builder:user-analytics:usersScopesQuery:sampled  [d2aa3419]
+SELECT
+          'namespace' AS kind,
+          places.namespace AS name,
+          '' AS namespace,
+          uniq(places.userId) AS users
+        FROM (SELECT
+          user_active_days.UserId AS userId,
+          toString(user_active_days.ServiceName) AS service,
+          if(user_active_days.Origin = 'events', transform(toString(user_active_days.ServiceName), ['storefront-web', 'maple-ai'], ['storefront', 'platform'], ''), toString(user_active_days.ServiceNamespace)) AS namespace,
+          arrayFilter(d -> d >= toDate(20366) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20366)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND NOT ((user_active_days.Origin = 'events' AND user_active_days.ServiceName = ''))
+          AND Bucket < 64) AS places
+        WHERE notEmpty(activeDays)
+          AND places.namespace != ''
+        GROUP BY name
+        ORDER BY users DESC
+        LIMIT 200
+UNION ALL
+SELECT
+          'service' AS kind,
+          places.service AS name,
+          places.namespace AS namespace,
+          uniq(places.userId) AS users
+        FROM (SELECT
+          user_active_days.UserId AS userId,
+          toString(user_active_days.ServiceName) AS service,
+          if(user_active_days.Origin = 'events', transform(toString(user_active_days.ServiceName), ['storefront-web', 'maple-ai'], ['storefront', 'platform'], ''), toString(user_active_days.ServiceNamespace)) AS namespace,
+          arrayFilter(d -> d >= toDate(20366) AND d <= toDate(20456), arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))) AS activeDays
+        FROM user_active_days
+        WHERE user_active_days.OrgId = 'org_sql_catalog'
+          AND Month >= toDateTime(toStartOfMonth(toDate(20366)), 'UTC') AND Month <= toDateTime(toDate(20456), 'UTC')
+          AND NOT ((user_active_days.Origin = 'events' AND user_active_days.ServiceName = ''))
+          AND Bucket < 64) AS places
+        WHERE notEmpty(activeDays)
+          AND places.service != ''
+        GROUP BY name, namespace
+        ORDER BY users DESC
+        LIMIT 200
+FORMAT JSON
+
 -- builder:users:userDevicesQuery:default  [6079ff37]
 SELECT
           sessions.browser AS browser,
