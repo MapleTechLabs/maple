@@ -54,8 +54,9 @@ describe("activeStats", () => {
 		expect(activeStats(days(5), START + 5 * DAY_MS)?.stickiness.value).toBeNull()
 		// 13 days: the day a week earlier is the sixth, one short of a week of its own.
 		const stats = activeStats(days(13), START + 13 * DAY_MS)
-		expect(stats?.stickiness.value).not.toBeNull()
-		expect(stats?.stickiness.previous).toBeNull()
+		// Days 6..12 average 109, of 1,000.
+		expect(stats?.stickiness.value).toBeCloseTo(0.109)
+		expect(stats?.stickiness).toMatchObject({ previous: null })
 		// Days 0..6 average 103, of 1,000.
 		expect(activeStats(days(14), START + 14 * DAY_MS)?.stickiness.previous).toBeCloseTo(0.103)
 	})
