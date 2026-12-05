@@ -12,20 +12,19 @@ import {
 import { Array as Arr, Effect, Order, String as Str } from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { isMissingUserActivityDaily } from "@maple/backend/services/warehouse/missing-table"
+import { isMissingUserActiveDays } from "@maple/backend/services/warehouse/missing-table"
 
 // The analytics view's reads (`/users?view=analytics`): active users, lifecycle, retention and the
 // rail's scopes, over `ch/queries/user-analytics.ts`. Everything is counted in UTC days. A user is
-// "new" the first time either source ever saw them, which reaches back as far as both are kept.
+// "new" the first time Maple ever saw them, which reaches back as far as `user_active_days` keeps.
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** Both sources keep a year: the furthest back "first seen" can be read. */
+/** The furthest back "first seen" is read: the year `user_active_days` keeps whole. */
 const HISTORY_DAYS = 366
 /** The longest window a read answers; a longer one keeps its end and loses its oldest days. */
 export const ANALYTICS_MAX_WINDOW_DAYS = 400
-/** A day counts toward the 28 days ending on it and after it. */
-const TRAILING_DAYS = 28
+const TRAILING_DAYS = CH.USER_ACTIVE_TRAILING_DAYS
 /** Services are resolved to namespaces over the window, and never over less than a month. */
 const SCOPE_LOOKBACK_DAYS = 30
 
@@ -42,9 +41,6 @@ const epochDayOf = (ms: number): number => Math.floor(ms / DAY_MS)
 /** `YYYY-MM-DD`. */
 export const dayText = (epochDay: number): string =>
 	Str.slice(0, 10)(formatWarehouseDateTime(epochDay * DAY_MS))
-
-/** The day's first instant as a warehouse time. */
-const dayStartTime = (epochDay: number): string => formatWarehouseDateTime(epochDay * DAY_MS)
 
 /** The first day of the interval a day falls in; a week starts on Monday. */
 export const bucketStart = (interval: UsersAnalyticsInterval, epochDay: number): number => {
@@ -107,8 +103,6 @@ type ScopeRequest = Readonly<{
 	services?: ReadonlyArray<string> | undefined
 }>
 
-type Sources = Omit<CH.UserAnalyticsScope, "dailyRollup">
-
 /**
  * Each service's namespaces over the window, the busiest first. A service that emitted under a
  * namespace early in a long window and has been quiet since still resolves to it, so its events
@@ -169,7 +163,7 @@ const resolveSources = Effect.fn("UsersAnalytics.sources")(function* (
 	// Only a namespace needs resolving: unscoped reads every event, a bare service pick names its own.
 	const serviceNamespaces =
 		namespaces.length === 0 ? [] : yield* readServiceNamespaces(tenant, request, historyDay)
-	const sources: Sources = {
+	const sources: CH.UserAnalyticsScope = {
 		namespaces,
 		services,
 		eventServices: eventServicesOf(namespaces, services, serviceNamespaces),
@@ -183,21 +177,9 @@ const resolveSources = Effect.fn("UsersAnalytics.sources")(function* (
 	return sources
 })
 
-/**
- * A read over both sources, again over the events alone on a cluster without `user_activity_daily`
- * (migration 0070); `empty` when that leaves no source that could hold a user.
- */
-const withDailyRollup = <A, E, R>(
-	sources: Sources,
-	empty: A,
-	read: (scope: CH.UserAnalyticsScope) => Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> =>
-	read({ ...sources, dailyRollup: true }).pipe(
-		Effect.catchIf(isMissingUserActivityDaily, () => {
-			const eventsOnly: CH.UserAnalyticsScope = { ...sources, dailyRollup: false }
-			return CH.hasUserAnalyticsSources(eventsOnly) ? read(eventsOnly) : Effect.succeed(empty)
-		}),
-	)
+/** A read of `user_active_days`; `empty` on a cluster without it (migration 0079), which has no days to count. */
+const orEmpty = <A, E, R>(empty: A, read: Effect.Effect<A, E, R>) =>
+	read.pipe(Effect.catchIf(isMissingUserActiveDays, () => Effect.succeed(empty)))
 
 // --- the reads ------------------------------------------------------------------------------------
 
@@ -211,45 +193,28 @@ export const readUsersActivitySeries = Effect.fn("UsersAnalytics.activity")(func
 	const warehouse = yield* WarehouseQueryService
 	const sources = yield* resolveSources(tenant, payload, windowDays(payload).startDay - TRAILING_DAYS + 1)
 	const { startDay, endDay } = windowDays(payload)
-	const read = (scope: CH.UserAnalyticsScope) =>
+	const params = { orgId: tenant.orgId }
+	const [series, engagement] = yield* orEmpty(
+		[[], []],
 		Effect.all(
 			[
 				warehouse.compiledQuery(
 					tenant,
-					CH.compile(CH.usersActiveSeriesQuery(scope, { startDay, endDay }), {
-						orgId: tenant.orgId,
-						// Each day counts the 27 before it too.
-						historyStart: dayStartTime(startDay - TRAILING_DAYS + 1),
-						endTime: payload.endTime,
-					}),
+					CH.compile(CH.usersActiveSeriesQuery(sources, { startDay, endDay }), params),
 					{ profile: "aggregation", context: "usersActiveSeries" },
 				),
 				warehouse.compiledQuery(
 					tenant,
-					CH.compile(CH.usersEngagementQuery(scope), {
-						orgId: tenant.orgId,
-						historyStart: dayStartTime(endDay - TRAILING_DAYS + 1),
-						endTime: payload.endTime,
-					}),
+					CH.compile(CH.usersEngagementQuery(sources, { endDay }), params),
 					{ profile: "aggregation", context: "usersEngagement" },
 				),
 			],
 			{ concurrency: ANALYTICS_CONCURRENCY },
-		)
-	const [series, engagement] = yield* withDailyRollup(sources, [[], []], read)
-	const byDay = new Map(Arr.map(series, (row) => [row.day, row] as const))
+		),
+	)
 	yield* Effect.annotateCurrentSpan({ "maple.users.active_days": series.length })
 	return new UsersActivitySeriesResponse({
-		days: Arr.makeBy(endDay - startDay + 1, (index) => {
-			const day = dayText(startDay + index)
-			const row = byDay.get(day)
-			return {
-				day,
-				daily: row?.daily ?? 0,
-				weekly: row?.weekly ?? 0,
-				monthly: row?.monthly ?? 0,
-			}
-		}),
+		days: CH.usersActiveSeries(series, { startDay, endDay }),
 		engagement: Arr.map(engagement, (row) => ({ days: row.days, users: row.users })),
 	})
 })
@@ -264,14 +229,19 @@ export const readUsersLifecycle = Effect.fn("UsersAnalytics.lifecycle")(function
 	const { interval } = payload
 	const { startDay, endDay } = windowDays(payload)
 	yield* Effect.annotateCurrentSpan({ "maple.users.interval": interval })
-	const rows = yield* withDailyRollup(sources, [], (scope) =>
+	const rows = yield* orEmpty(
+		[],
 		warehouse.compiledQuery(
 			tenant,
-			CH.compile(CH.usersLifecycleQuery(scope, { interval, startDay, endDay }), {
-				orgId: tenant.orgId,
-				historyStart: dayStartTime(endDay - HISTORY_DAYS),
-				endTime: payload.endTime,
-			}),
+			CH.compile(
+				CH.usersLifecycleQuery(sources, {
+					interval,
+					startDay,
+					endDay,
+					historyDay: endDay - HISTORY_DAYS,
+				}),
+				{ orgId: tenant.orgId },
+			),
 			{ profile: "aggregation", context: "usersLifecycle" },
 		),
 	)
@@ -305,14 +275,20 @@ export const readUsersRetention = Effect.fn("UsersAnalytics.retention")(function
 	const periods = RETENTION_PERIODS[interval]
 	const { startDay, endDay } = windowDays(payload)
 	yield* Effect.annotateCurrentSpan({ "maple.users.interval": interval })
-	const rows = yield* withDailyRollup(sources, [], (scope) =>
+	const rows = yield* orEmpty(
+		[],
 		warehouse.compiledQuery(
 			tenant,
-			CH.compile(CH.usersRetentionQuery(scope, { interval, startDay, endDay, periods }), {
-				orgId: tenant.orgId,
-				historyStart: dayStartTime(endDay - HISTORY_DAYS),
-				endTime: payload.endTime,
-			}),
+			CH.compile(
+				CH.usersRetentionQuery(sources, {
+					interval,
+					startDay,
+					endDay,
+					periods,
+					historyDay: endDay - HISTORY_DAYS,
+				}),
+				{ orgId: tenant.orgId },
+			),
 			{ profile: "aggregation", context: "usersRetention" },
 		),
 	)
@@ -348,20 +324,21 @@ export const readUsersScopes = Effect.fn("UsersAnalytics.scopes")(function* (
 		Arr.dedupeWith(mapped, (a, b) => a.service === b.service),
 		(row) => [row.service, row.namespace] as const,
 	)
-	const read = (dailyRollup: boolean) =>
+	const rows = yield* orEmpty(
+		[],
 		warehouse.compiledQuery(
 			tenant,
 			CH.compileUnion(
 				CH.usersScopesQuery({
 					namespaces: payload.namespaces ?? [],
 					serviceNamespaces,
-					dailyRollup,
+					...windowDays(payload),
 				}),
-				{ orgId: tenant.orgId, startTime: payload.startTime, endTime: payload.endTime },
+				{ orgId: tenant.orgId },
 			),
 			{ profile: "aggregation", context: "usersScopes" },
-		)
-	const rows = yield* read(true).pipe(Effect.catchIf(isMissingUserActivityDaily, () => read(false)))
+		),
+	)
 	// The two halves of the union each arrive ranked, in no promised order between them.
 	const ranked = Arr.sort(
 		rows,

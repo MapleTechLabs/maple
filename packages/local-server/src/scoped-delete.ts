@@ -187,6 +187,8 @@ export const TABLE_DELETE_PLAN = {
 	traces_aggregates_hourly: derived("Hour"),
 	user_activity_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE, env: null }),
 	user_activity_daily: derived("Day", { namespace: SERVICE_NAMESPACE, env: null }),
+	// A user's days of a month in one bitmask: a delete cannot take single days out of it.
+	user_active_days: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
 } satisfies TableDeletePlans
 
 const lookup =

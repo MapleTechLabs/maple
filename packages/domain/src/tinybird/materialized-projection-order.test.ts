@@ -130,6 +130,8 @@ describe("materialized projection order", () => {
 			["user_activity_hourly", "user_activity_hourly_traces_mv"],
 			["user_activity_hourly", "user_activity_hourly_logs_mv"],
 			["user_activity_daily", "user_activity_daily_mv"],
+			["user_active_days", "user_active_days_telemetry_mv"],
+			["user_active_days", "user_active_days_events_mv"],
 			["aws_metrics_hourly", "aws_metrics_hourly_sum_mv"],
 			["aws_metrics_hourly", "aws_metrics_hourly_gauge_mv"],
 			["infra_metrics_hourly", "infra_metrics_hourly_sum_mv"],

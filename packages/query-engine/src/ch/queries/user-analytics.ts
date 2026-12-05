@@ -1,27 +1,30 @@
 // Analytics over identified end users (`/users?view=analytics`): who was active each day, who
 // came back, and who left.
 //
-// Every read starts from the same rows: one per (user, UTC day) the user was active on, from
-// `user_activity_daily` (spans and logs carrying `user.id`) and `product_events` (events with a
-// `user_id`). A user is active on a day when either holds a row for it. Both keep a year, which is
-// as far back as "first seen" can reach.
+// Every read is over `user_active_days`: one row per user, month, service and origin, whose `Days`
+// bitmask holds the UTC days of that month the user was active on. Spans and logs carrying
+// `user.id` arrive as 'telemetry' rows and product events with a `user_id` as 'events' rows; a user
+// is active on a day when either holds its bit. A year of one user is a dozen rows per service, so
+// a read that looks a year back for "first seen" costs users times months, not days or events.
 //
 // "New" means first seen EVER, not first seen in the window: reading the first day inside the
 // window instead would count every existing user as new on its first day, and put them all in
 // the window's first cohort.
 //
-// The per-user arrays are raw SQL (`groupUniqArrayIf`, zipped `arrayMap`), which the builder cannot
-// express. Every column the raw strings name is one the same query projects, and the only values
-// written into them are whole numbers: days counted from 1970-01-01, and a period count.
+// The per-user arrays are raw SQL (`bitPositionsToArray`, zipped `arrayMap`), which the builder
+// cannot express. Every column the raw strings name is one the same query projects, and the only
+// values written into them are whole numbers: days counted from 1970-01-01, and a period count.
 
 import * as CH from "@maple-dev/effect-orm/expr"
-import { from, fromQuery, fromUnion, param, unionAll } from "@maple-dev/effect-orm/clickhouse"
+import { type ColumnAccessor, from, fromQuery, unionAll } from "@maple-dev/effect-orm/clickhouse"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { Array as Arr, Schema } from "effect"
+import { Array as Arr, Schema, String as Str } from "effect"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { formatWarehouseDateTime } from "../../datetime"
 import { CHNumber } from "../schema"
 import { orgIdParam } from "../tables"
-import { utcDayFloor } from "./user-activity"
+
+const { telemetry: TELEMETRY, events: EVENTS } = Datasources.USER_ACTIVE_DAYS_ORIGINS
 
 /** Where the users' activity may come from. */
 export interface UserAnalyticsScope {
@@ -35,18 +38,15 @@ export interface UserAnalyticsScope {
 	 * browser events (which name no service) included; an empty list is none.
 	 */
 	readonly eventServices?: ReadonlyArray<string> | undefined
-	/** Read `user_activity_daily`; off on a cluster without migration 0070. */
-	readonly dailyRollup: boolean
 }
-
-/** Whether any source can hold a user under this scope; when not, every analytics read is empty. */
-export const hasUserAnalyticsSources = (scope: UserAnalyticsScope): boolean =>
-	scope.dailyRollup || scope.eventServices === undefined || scope.eventServices.length > 0
 
 export type UserAnalyticsInterval = "day" | "week" | "month"
 
 /** The most periods a retention grid follows a cohort for. */
 export const USER_RETENTION_MAX_PERIODS = 26
+
+/** How many days an active day counts toward a trailing count: its own and the 27 after it. */
+export const USER_ACTIVE_TRAILING_DAYS = 28
 
 /** The last day a ClickHouse `Date` holds, counted from 1970-01-01. */
 const LAST_EPOCH_DAY = 65_535
@@ -94,60 +94,57 @@ const periodsBetween = (interval: UserAnalyticsInterval, from: string, to: strin
 	}
 }
 
-const DAY_OF_ROLLUP = "toDate(Day, 'UTC')"
-const DAY_OF_EVENT = "toDate(Timestamp, 'UTC')"
+/** An array of `Date`s as the intervals they fall in; a user's days repeat an interval, so readers fold them. */
+const bucketsOf = (interval: UserAnalyticsInterval, days: string): string =>
+	interval === "day" ? days : `arrayMap(d -> ${bucketOf(interval, "d")}, ${days})`
 
-/** The rollup's (user, day) rows from the `historyStart` param's day to the `endTime` param's. */
-const rollupDays = (scope: UserAnalyticsScope) =>
-	from(Datasources.userActivityDaily)
-		.select(($) => ({
-			userId: $.UserId,
-			day: CH.untypedExpr<string>(DAY_OF_ROLLUP),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Day.gte(utcDayFloor("historyStart")),
-			$.Day.lte(utcDayFloor("endTime")),
-			$.UserId.neq(""),
-			scope.namespaces.length === 0 ? undefined : CH.inList($.ServiceNamespace, scope.namespaces),
-			scope.services.length === 0 ? undefined : CH.inList($.ServiceName, scope.services),
-		])
-		.groupBy("userId", "day")
+/** A row's active days from `fromDay` to `toDay`, as `Date`s. Bit `i` of `Days` is the month's day `i + 1`. */
+const daysOfRow = (fromDay: number, toDay: number): string =>
+	`arrayFilter(d -> d >= ${dateLiteral(fromDay)} AND d <= ${dateLiteral(toDay)}, arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days)))`
 
-/** The events' (user, day) rows over the same span, for the events in scope. */
-const eventDays = (scope: UserAnalyticsScope) =>
-	from(Datasources.productEvents)
-		.select(($) => ({
-			userId: $.UserId,
-			day: CH.untypedExpr<string>(DAY_OF_EVENT),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Timestamp.gte(param.dateTime("historyStart")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			$.UserId.neq(""),
-			scope.eventServices === undefined
-				? undefined
-				: scope.eventServices.length === 0
-					? CH.rawCond("1 = 0")
-					: CH.inList($.ServiceName, scope.eventServices),
-		])
-		.groupBy("userId", "day")
+/** The months holding `fromDay` to `toDay`: the partitions and the key prefix a read touches. */
+const monthsBetween = (fromDay: number, toDay: number): CH.Condition =>
+	CH.rawCond(
+		`Month >= toDateTime(toStartOfMonth(${dateLiteral(fromDay)}), 'UTC') AND Month <= toDateTime(${dateLiteral(toDay)}, 'UTC')`,
+	)
 
-const readsEvents = (scope: UserAnalyticsScope): boolean =>
-	scope.eventServices === undefined || scope.eventServices.length > 0
+type ActiveDaysColumns = ColumnAccessor<typeof Datasources.userActiveDays.columns>
+
+/** The rows in scope: a telemetry row by its own namespace and service, an event row by its service. */
+const inScope = ($: ActiveDaysColumns, scope: UserAnalyticsScope) => {
+	if (scope.namespaces.length === 0 && scope.services.length === 0 && scope.eventServices === undefined)
+		return undefined
+	const telemetry = CH.and(
+		$.Origin.eq(TELEMETRY),
+		scope.namespaces.length === 0 ? undefined : CH.inList($.ServiceNamespace, scope.namespaces),
+		scope.services.length === 0 ? undefined : CH.inList($.ServiceName, scope.services),
+	)
+	if (scope.eventServices !== undefined && scope.eventServices.length === 0) return telemetry
+	return CH.or(
+		telemetry,
+		CH.and(
+			$.Origin.eq(EVENTS),
+			scope.eventServices === undefined ? undefined : CH.inList($.ServiceName, scope.eventServices),
+		),
+	)
+}
 
 /**
- * One row per (user, day) and source: a user active in both sources on a day is two rows, so
- * readers count distinct users or days, never rows. A scope with no source at all reads no rows.
+ * One row per stored row with a day from `fromDay` to `toDay`: the user, hashed (a read only tells
+ * users apart), and those days. A user active on two services is two rows, so readers fold the
+ * days per user and never count rows.
  */
-const activeDays = (scope: UserAnalyticsScope) => {
-	if (scope.dailyRollup && readsEvents(scope))
-		return fromUnion(unionAll(rollupDays(scope), eventDays(scope)), "active_days")
-	return scope.dailyRollup
-		? fromQuery(rollupDays(scope), "active_days")
-		: fromQuery(eventDays(scope), "active_days")
+const activeRows = (scope: UserAnalyticsScope, fromDay: number, toDay: number) => {
+	const rows = from(Datasources.userActiveDays)
+		.select(() => ({
+			userKey: CH.untypedExpr("cityHash64(UserId)"),
+			activeDays: CH.untypedExpr(daysOfRow(fromDay, toDay)),
+		}))
+		.where(($) => [$.OrgId.eq(orgIdParam), monthsBetween(fromDay, toDay), inScope($, scope)])
+	return fromQuery(rows, "active_rows")
 }
+
+const HAS_DAYS = CH.rawCond("notEmpty(activeDays)")
 
 // --- active users ---------------------------------------------------------------------------------
 
@@ -160,42 +157,95 @@ export interface UsersActiveSeriesOpts {
 export const usersActiveSeriesRowSchema = Schema.Struct({
 	/** The UTC day, `YYYY-MM-DD`. */
 	day: Schema.String,
-	/** Users active that day, and in the 7 and 28 days ending on it. */
+	/** Users active that day. */
 	daily: CHNumber,
-	weekly: CHNumber,
-	monthly: CHNumber,
+	/** How the count of users active in the 7 and the 28 days ending on a day moves on this one. */
+	weeklyChange: CHNumber,
+	monthlyChange: CHNumber,
 })
 export type UsersActiveSeriesOutput = typeof usersActiveSeriesRowSchema.Type
 
-/** How many days an active day counts toward: its own and the 27 after it. */
-const TRAILING_DAYS = 28
+/** A user's unbroken stretches of counting toward a `span`-day trailing count, as its starts and ends. */
+const trailingEdges = (span: number, start: string, slot: 3 | 4): ReadonlyArray<string> => {
+	const tuple = (day: string, change: number) =>
+		`(${day}, toInt8(0), ${slot === 3 ? `toInt8(${change}), toInt8(0)` : `toInt8(0), toInt8(${change})`})`
+	return [
+		`arrayMap(d -> ${tuple(`greatest(d, ${start})`, 1)}, arrayFilter((d, p) -> d - p >= ${span}, ds, before))`,
+		`arrayMap(d -> ${tuple(`greatest(d + ${span}, ${start})`, -1)}, arrayFilter((d, n) -> n - d >= ${span}, ds, after))`,
+	]
+}
 
 /**
- * `{ day, daily, weekly, monthly }` per day in the series, oldest first; a day nobody counts
- * toward is not a row. Each active day is spread over the 28 days it counts toward, so the
- * `historyStart` param must sit 27 days before `startDay` for the first days to read whole.
+ * `{ day, daily, weeklyChange, monthlyChange }` per day something moves on, oldest first. The
+ * trailing counts come as changes, summed from `startDay` by {@link usersActiveSeries}: a user
+ * counts toward one from an active day to `span - 1` days after its last, so each such stretch is
+ * +1 where it starts and -1 the day after it ends. A stretch already running on `startDay` starts
+ * there, which is why the read begins 27 days earlier.
  */
 export function usersActiveSeriesQuery(scope: UserAnalyticsScope, opts: UsersActiveSeriesOpts) {
-	const spread = activeDays(scope).select(($) => ({
-		userId: $.userId,
-		ago: CH.rawExpr<number>(`arrayJoin(range(${TRAILING_DAYS}))`, T.uint8),
-		countedOn: CH.untypedExpr<string>("day + ago"),
-	}))
-	return fromQuery(spread, "spread")
-		.select(() => ({
-			day: CH.rawExpr<string>("toString(countedOn)", T.string),
-			daily: CH.rawExpr<number>("uniqIf(userId, ago = 0)", T.uint64),
-			weekly: CH.rawExpr<number>("uniqIf(userId, ago < 7)", T.uint64),
-			monthly: CH.rawExpr<number>("uniq(userId)", T.uint64),
+	const start = dateLiteral(opts.startDay)
+	const perUser = activeRows(scope, opts.startDay - USER_ACTIVE_TRAILING_DAYS + 1, opts.endDay)
+		.select(($) => ({
+			userKey: $.userKey,
+			ds: CH.untypedExpr("arraySort(groupUniqArrayArray(activeDays))"),
 		}))
-		.where(() => [
-			CH.rawCond(
-				`countedOn >= ${dateLiteral(opts.startDay)} AND countedOn <= ${dateLiteral(opts.endDay)}`,
-			),
-		])
+		.where(() => [HAS_DAYS])
+		.groupBy("userKey")
+	// Each array is zipped into the lambdas, never captured: a captured array is copied per element.
+	const changes = fromQuery(perUser, "per_user").select(() => ({
+		before: CH.untypedExpr("arrayPushFront(arrayPopBack(ds), toDate(0))"),
+		after: CH.untypedExpr(`arrayPushBack(arrayPopFront(ds), toDate(${LAST_EPOCH_DAY}))`),
+		change: CH.untypedExpr(
+			`arrayJoin(arrayConcat(${Arr.join(
+				[
+					`arrayMap(d -> (d, toInt8(1), toInt8(0), toInt8(0)), arrayFilter(d -> d >= ${start}, ds))`,
+					...trailingEdges(7, start, 3),
+					...trailingEdges(USER_ACTIVE_TRAILING_DAYS, start, 4),
+				],
+				", ",
+			)}))`,
+		),
+	}))
+	return fromQuery(changes, "changes")
+		.select(() => ({
+			day: CH.rawExpr<string>("toString(change.1)", T.string),
+			daily: CH.rawExpr<number>("sum(change.2)", T.int64),
+			weeklyChange: CH.rawExpr<number>("sum(change.3)", T.int64),
+			monthlyChange: CH.rawExpr<number>("sum(change.4)", T.int64),
+		}))
+		.where(() => [CH.rawCond(`change.1 <= ${dateLiteral(opts.endDay)}`)])
 		.groupBy("day")
 		.orderBy(["day", "asc"])
 		.format("JSON")
+}
+
+const DAY_MS = 86_400_000
+
+/**
+ * Every day from `startDay` to `endDay` with its three counts, from {@link usersActiveSeriesQuery}'s
+ * rows: the trailing counts are the changes summed up to the day.
+ */
+export const usersActiveSeries = (
+	rows: ReadonlyArray<UsersActiveSeriesOutput>,
+	opts: UsersActiveSeriesOpts,
+): ReadonlyArray<{
+	readonly day: string
+	readonly daily: number
+	readonly weekly: number
+	readonly monthly: number
+}> => {
+	const byDay = new Map(Arr.map(rows, (row) => [row.day, row] as const))
+	const days = Arr.makeBy(Math.max(0, opts.endDay - opts.startDay + 1), (index) =>
+		Str.slice(0, 10)(formatWarehouseDateTime((opts.startDay + index) * DAY_MS)),
+	)
+	return Arr.mapAccum(days, { weekly: 0, monthly: 0 }, (running, day) => {
+		const row = byDay.get(day)
+		const next = {
+			weekly: running.weekly + (row?.weeklyChange ?? 0),
+			monthly: running.monthly + (row?.monthlyChange ?? 0),
+		}
+		return [next, { day, daily: row?.daily ?? 0, ...next }] as const
+	})[1]
 }
 
 // --- engagement -----------------------------------------------------------------------------------
@@ -208,17 +258,23 @@ export const usersEngagementRowSchema = Schema.Struct({
 })
 export type UsersEngagementOutput = typeof usersEngagementRowSchema.Type
 
+export interface UsersEngagementOpts {
+	/** The last of the 28 UTC days counted, from 1970-01-01. */
+	readonly endDay: number
+}
+
 /**
- * `{ days, users }`: how many users were active on exactly `days` days between the `historyStart`
- * and `endTime` params' days (the caller spans 28). A day count nobody has is not a row.
+ * `{ days, users }`: how many users were active on exactly `days` of the 28 days ending on
+ * `endDay`. A day count nobody has is not a row.
  */
-export function usersEngagementQuery(scope: UserAnalyticsScope) {
-	const perUser = activeDays(scope)
+export function usersEngagementQuery(scope: UserAnalyticsScope, opts: UsersEngagementOpts) {
+	const perUser = activeRows(scope, opts.endDay - USER_ACTIVE_TRAILING_DAYS + 1, opts.endDay)
 		.select(($) => ({
-			userId: $.userId,
-			days: CH.rawExpr<number>("uniqExact(day)", T.uint64),
+			userKey: $.userKey,
+			days: CH.rawExpr<number>("length(groupUniqArrayArray(activeDays))", T.uint64),
 		}))
-		.groupBy("userId")
+		.where(() => [HAS_DAYS])
+		.groupBy("userKey")
 	return fromQuery(perUser, "per_user")
 		.select(($) => ({ days: $.days, users: CH.count() }))
 		.groupBy("days")
@@ -233,6 +289,8 @@ export interface UsersLifecycleOpts {
 	/** The window's first and last UTC day, counted from 1970-01-01; buckets holding either are read whole. */
 	readonly startDay: number
 	readonly endDay: number
+	/** The earliest day "first ever seen" looks back to. */
+	readonly historyDay: number
 }
 
 export const USER_LIFECYCLE_KINDS = [
@@ -257,7 +315,7 @@ export type UsersLifecycleOutput = typeof usersLifecycleRowSchema.Type
  * `{ bucket, kind, users }` per bucket of the window. An active user is `new` in the bucket they
  * were first ever seen in, `retained` when also active the bucket before, else `reactivated`. A
  * user active in one bucket and not the next is `churned_*` in that next bucket, by what they
- * were in the one they were last active in. The `historyStart` param bounds "first ever".
+ * were in the one they were last active in.
  *
  * Per user, the buckets are read from two before the window's first: the one before it decides
  * who churned in the first, and the one before that what they were then.
@@ -267,15 +325,16 @@ export function usersLifecycleQuery(scope: UserAnalyticsScope, opts: UsersLifecy
 	const firstBucket = bucketOf(interval, dateLiteral(opts.startDay))
 	const lastBucket = bucketOf(interval, dateLiteral(opts.endDay))
 	const leadIn = bucketShift(interval, firstBucket, -2)
-	const perUser = activeDays(scope)
+	const perUser = activeRows(scope, opts.historyDay, opts.endDay)
 		.select(($) => ({
-			userId: $.userId,
-			firstDay: CH.untypedExpr<string>("min(day)"),
+			userKey: $.userKey,
+			firstDay: CH.untypedExpr<string>("min(arrayMin(activeDays))"),
 			buckets: CH.untypedExpr(
-				`arraySort(groupUniqArrayIf(${bucketOf(interval, "day")}, day >= ${leadIn}))`,
+				`arraySort(groupUniqArrayArray(${bucketsOf(interval, `arrayFilter(d -> d >= ${leadIn}, activeDays)`)}))`,
 			),
 		}))
-		.groupBy("userId")
+		.where(() => [HAS_DAYS])
+		.groupBy("userKey")
 		// A user last active before the lead-in has nothing to say about the window.
 		.having(() => [CH.rawCond("notEmpty(buckets)")])
 	// Each array is zipped into the lambdas, never captured: a captured array is copied per element.
@@ -311,6 +370,8 @@ export interface UsersRetentionOpts {
 	readonly endDay: number
 	/** Intervals after the cohort's own to report, held to 1..26. */
 	readonly periods: number
+	/** The earliest day "first ever seen" looks back to. */
+	readonly historyDay: number
 }
 
 export const usersRetentionRowSchema = Schema.Struct({
@@ -326,7 +387,7 @@ export type UsersRetentionOutput = typeof usersRetentionRowSchema.Type
  * `{ cohort, period, users }`, ordered by cohort then period. A cohort is the users first ever
  * seen in its interval; period 0 is its size and period n the users of it active again n
  * intervals later. A cohort with nobody in it is not a row, and a period nobody came back in is
- * not one either, so the reader fills zeros. The `historyStart` param bounds "first ever".
+ * not one either, so the reader fills zeros.
  */
 export function usersRetentionQuery(scope: UserAnalyticsScope, opts: UsersRetentionOpts) {
 	const periods = Number.isInteger(opts.periods)
@@ -335,14 +396,17 @@ export function usersRetentionQuery(scope: UserAnalyticsScope, opts: UsersRetent
 	const { interval } = opts
 	const firstCohort = bucketOf(interval, dateLiteral(opts.startDay))
 	const lastCohort = bucketOf(interval, dateLiteral(opts.endDay))
-	const perUser = activeDays(scope)
+	const perUser = activeRows(scope, opts.historyDay, opts.endDay)
 		.select(($) => ({
-			userId: $.userId,
-			firstDay: CH.untypedExpr<string>("min(day)"),
+			userKey: $.userKey,
+			firstDay: CH.untypedExpr<string>("min(arrayMin(activeDays))"),
 			// A return before the first cohort cannot follow any cohort, and would only grow the array.
-			buckets: CH.untypedExpr(`groupUniqArrayIf(${bucketOf(interval, "day")}, day >= ${firstCohort})`),
+			buckets: CH.untypedExpr(
+				`groupUniqArrayArray(${bucketsOf(interval, `arrayFilter(d -> d >= ${firstCohort}, activeDays)`)})`,
+			),
 		}))
-		.groupBy("userId")
+		.where(() => [HAS_DAYS])
+		.groupBy("userKey")
 	const cohorted = fromQuery(perUser, "per_user")
 		.select(() => ({
 			cohortDay: CH.untypedExpr(bucketOf(interval, "firstDay")),
@@ -370,7 +434,9 @@ export interface UsersScopesOpts {
 	readonly namespaces: ReadonlyArray<string>
 	/** Each event service's namespace, labelling event rows; a service absent here has none. */
 	readonly serviceNamespaces: ReadonlyArray<readonly [service: string, namespace: string]>
-	readonly dailyRollup: boolean
+	/** The window's first and last UTC day, counted from 1970-01-01. */
+	readonly startDay: number
+	readonly endDay: number
 }
 
 export const usersScopesRowSchema = Schema.Struct({
@@ -397,38 +463,26 @@ const namespaceOfService = (service: CH.Expr<string>, opts: UsersScopesOpts): CH
 				CH.lit(""),
 			)
 
-/** Where each user was active in the window: one row per (user, service, namespace) and source. */
+/** Where each user was active in the window: one row per stored row with a day in it. */
 const activePlaces = (opts: UsersScopesOpts) => {
-	const events = from(Datasources.productEvents)
+	const rows = from(Datasources.userActiveDays)
 		.select(($) => ({
 			userId: $.UserId,
 			service: CH.toString_($.ServiceName),
-			namespace: namespaceOfService($.ServiceName, opts),
+			namespace: CH.if_(
+				$.Origin.eq(EVENTS),
+				namespaceOfService(CH.toString_($.ServiceName), opts),
+				CH.toString_($.ServiceNamespace),
+			),
+			activeDays: CH.untypedExpr(daysOfRow(opts.startDay, opts.endDay)),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			$.UserId.neq(""),
+			monthsBetween(opts.startDay, opts.endDay),
 			// A browser event names no service, so it belongs to none of them.
-			$.ServiceName.neq(""),
+			CH.not(CH.and($.Origin.eq(EVENTS), $.ServiceName.eq(""))),
 		])
-		.groupBy("userId", "service", "namespace")
-	if (!opts.dailyRollup) return fromQuery(events, "places")
-	const rollup = from(Datasources.userActivityDaily)
-		.select(($) => ({
-			userId: $.UserId,
-			service: CH.toString_($.ServiceName),
-			namespace: CH.toString_($.ServiceNamespace),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.Day.gte(utcDayFloor("startTime")),
-			$.Day.lte(utcDayFloor("endTime")),
-			$.UserId.neq(""),
-		])
-		.groupBy("userId", "service", "namespace")
-	return fromUnion(unionAll(rollup, events), "places")
+	return fromQuery(rows, "places")
 }
 
 /**
@@ -445,7 +499,7 @@ export function usersScopesQuery(opts: UsersScopesOpts) {
 			namespace: CH.lit(""),
 			users: CH.uniq($.userId),
 		}))
-		.where(($) => [$.namespace.neq(""), inPin($.namespace)])
+		.where(($) => [HAS_DAYS, $.namespace.neq(""), inPin($.namespace)])
 		.groupBy("name")
 		.orderBy(["users", "desc"])
 		.limit(SCOPES_MAX)
@@ -456,7 +510,7 @@ export function usersScopesQuery(opts: UsersScopesOpts) {
 			namespace: $.namespace,
 			users: CH.uniq($.userId),
 		}))
-		.where(($) => [$.service.neq(""), inPin($.namespace)])
+		.where(($) => [HAS_DAYS, $.service.neq(""), inPin($.namespace)])
 		.groupBy("name", "namespace")
 		.orderBy(["users", "desc"])
 		.limit(SCOPES_MAX)

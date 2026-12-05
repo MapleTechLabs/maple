@@ -70,6 +70,8 @@ import {
 	serviceRuntimesHourly,
 	userActivityHourly,
 	userActivityDaily,
+	userActiveDays,
+	USER_ACTIVE_DAYS_ORIGINS,
 	CI_SERVICE_NAME,
 	ciJobs,
 	ciRuns,
@@ -1796,6 +1798,61 @@ export const userActivityDailyMv = defineMaterializedView("user_activity_daily_m
           uniqIfMergeState(SessionIds) AS SessionIds
         FROM user_activity_hourly
         GROUP BY OrgId, ServiceNamespace, UserId, Day, ServiceName
+      `,
+		}),
+	],
+})
+
+/** A month's first UTC day, and the bit of `user_active_days.Days` a UTC day sets in it. */
+const monthOf = (day: string): string => `toDateTime(toStartOfMonth(${day}), 'UTC')`
+const dayBitOf = (day: string): string => `groupBitOr(bitShiftLeft(toUInt32(1), toDayOfMonth(${day}) - 1))`
+
+// Cascades from `user_activity_daily`, so spans and logs are rolled up once. Read by the Users page's
+// Analytics tab (`user-analytics.ts`). `groupBitOr` makes a day written twice the same day.
+export const userActiveDaysTelemetryMv = defineMaterializedView("user_active_days_telemetry_mv", {
+	description:
+		"Folds user_activity_daily into user_active_days: the UTC days a user sent spans or logs on, as one bitmask per month, service and service.namespace.",
+	datasource: userActiveDays,
+	nodes: [
+		node({
+			name: "user_active_days_telemetry_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          '${USER_ACTIVE_DAYS_ORIGINS.telemetry}' AS Origin,
+          ServiceNamespace,
+          ServiceName,
+          ${monthOf("toDate(Day, 'UTC')")} AS Month,
+          UserId,
+          ${dayBitOf("toDate(Day, 'UTC')")} AS Days
+        FROM user_activity_daily
+        WHERE UserId != ''
+        GROUP BY OrgId, Origin, ServiceNamespace, ServiceName, Month, UserId
+      `,
+		}),
+	],
+})
+
+// The events half: an event names a service and no namespace, and a browser event names neither.
+export const userActiveDaysEventsMv = defineMaterializedView("user_active_days_events_mv", {
+	description:
+		"Folds product_events into user_active_days: the UTC days a user sent a product event on, as one bitmask per month and service.",
+	datasource: userActiveDays,
+	nodes: [
+		node({
+			name: "user_active_days_events_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          '${USER_ACTIVE_DAYS_ORIGINS.events}' AS Origin,
+          '' AS ServiceNamespace,
+          ServiceName,
+          ${monthOf("toDate(Timestamp, 'UTC')")} AS Month,
+          UserId,
+          ${dayBitOf("toDate(Timestamp, 'UTC')")} AS Days
+        FROM product_events
+        WHERE UserId != ''
+        GROUP BY OrgId, Origin, ServiceNamespace, ServiceName, Month, UserId
       `,
 		}),
 	],

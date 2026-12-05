@@ -1,10 +1,12 @@
 // User analytics (`/users?view=analytics`) against a real ClickHouse engine (chDB).
 //
-// Every expectation comes from the reference below, a plain TypeScript reading of the same rows:
-// a user is active on a day when the rollup or an event names them on it, "new" is the bucket they
-// were first EVER seen in, and a cohort is the users first ever seen in its interval. The compiled
-// SQL has to agree day for day and bucket for bucket, including on who is NOT new in a window
-// because their first day was before it.
+// The rows go into `user_activity_daily` and `product_events`, and the schema's own views fold them
+// into `user_active_days`, which is all the queries read. Every expectation comes from the
+// reference below, a plain TypeScript reading of the same rows: a user is active on a day when the
+// rollup or an event names them on it, "new" is the bucket they were first EVER seen in, and a
+// cohort is the users first ever seen in its interval. The compiled SQL has to agree day for day
+// and bucket for bucket, including on who is NOT new in a window because their first day was
+// before it. The history spans four months, so every read crosses a month's end.
 
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -13,7 +15,7 @@ import { join } from "node:path"
 import { OrgId } from "@maple/domain"
 import * as CH from "@maple/query-engine/ch"
 import { normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
-import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Order, Record as Rec, Schema, String as Str } from "effect"
 import schemaSql from "@maple/local-server/schema/local-schema.sql" with { type: "text" }
 import { Chdb } from "@maple/local-server/chdb"
 import { decodeJsonEachRow } from "@maple/local-server/chdb-rows"
@@ -147,7 +149,6 @@ const insert = (db: Chdb, rows: ReadonlyArray<ActiveRow>): void => {
 interface Scope {
 	readonly namespaces?: ReadonlyArray<string>
 	readonly services?: ReadonlyArray<string>
-	readonly dailyRollup?: boolean
 }
 
 /** The services a scoped event may name: the picked ones, under the namespaces in effect. */
@@ -170,14 +171,12 @@ const sqlScope = (scope: Scope): CH.UserAnalyticsScope => ({
 	namespaces: scope.namespaces ?? [],
 	services: scope.services ?? [],
 	eventServices: eventServicesOf(scope),
-	dailyRollup: scope.dailyRollup ?? true,
 })
 
 const inScope = (row: ActiveRow, scope: Scope): boolean => {
 	if (row.org !== ORG) return false
 	if (row.source === "rollup")
 		return (
-			(scope.dailyRollup ?? true) &&
 			((scope.namespaces ?? []).length === 0 || (scope.namespaces ?? []).includes(row.namespace)) &&
 			((scope.services ?? []).length === 0 || (scope.services ?? []).includes(row.service))
 		)
@@ -235,13 +234,12 @@ const count = <K>(keys: ReadonlyArray<K>): ReadonlyMap<K, number> => {
 }
 
 const referenceSeries = (rows: ReadonlyArray<ActiveRow>, scope: Scope, startDay: number, endDay: number) =>
-	Arr.flatMap(Arr.range(startDay, endDay), (day) => {
+	Arr.map(Arr.range(startDay, endDay), (day) => {
 		const users = [...activeDaysOf(rows, scope).values()]
 		const within = (span: number) =>
 			Arr.filter(users, (days) => Arr.some(days, (active) => active <= day && active > day - span))
 				.length
-		const monthly = within(28)
-		return monthly === 0 ? [] : [{ day: dayText(day), daily: within(1), weekly: within(7), monthly }]
+		return { day: dayText(day), daily: within(1), weekly: within(7), monthly: within(28) }
 	})
 
 const referenceEngagement = (rows: ReadonlyArray<ActiveRow>, scope: Scope, endDay: number) =>
@@ -384,36 +382,31 @@ const referenceScopes = (rows: ReadonlyArray<ActiveRow>, startDay: number, endDa
 
 const run = (db: Chdb, sql: string): string => db.query(normalizeSqlForClickHouseClient(sql))
 
-/** The params a read runs with: its history reaches back to `historyDay`, and it ends with `endDay`. */
-const params = (historyDay: number, endDay: number) => ({
-	orgId: OrgId.make(ORG),
-	historyStart: `${dayText(historyDay)} 00:00:00`,
-	endTime: `${dayText(endDay)} 23:59:59`,
-})
+const PARAMS = { orgId: OrgId.make(ORG) }
 
 const decodeSeries = decodeJsonEachRow(CH.usersActiveSeriesRowSchema)
 const decodeEngagement = decodeJsonEachRow(CH.usersEngagementRowSchema)
 const decodeLifecycle = decodeJsonEachRow(CH.usersLifecycleRowSchema)
 const decodeRetention = decodeJsonEachRow(CH.usersRetentionRowSchema)
 const decodeScopes = decodeJsonEachRow(CH.usersScopesRowSchema)
+const decodeStoredDays = decodeJsonEachRow(Schema.Struct({ userId: Schema.String, day: Schema.String }))
 
-const sqlSeries = (db: Chdb, scope: Scope, startDay: number, endDay: number) =>
-	decodeSeries(
-		run(
-			db,
-			CH.compileUnsafe(
-				CH.usersActiveSeriesQuery(sqlScope(scope), {
-					startDay: DAY_ZERO + startDay,
-					endDay: DAY_ZERO + endDay,
-				}),
-				params(startDay - 27, endDay),
-			).sql,
-		),
+/** Every day of the window with its three counts: the query's changes, summed. */
+const sqlSeries = (db: Chdb, scope: Scope, startDay: number, endDay: number) => {
+	const days = { startDay: DAY_ZERO + startDay, endDay: DAY_ZERO + endDay }
+	return CH.usersActiveSeries(
+		decodeSeries(run(db, CH.compileUnsafe(CH.usersActiveSeriesQuery(sqlScope(scope), days), PARAMS).sql)),
+		days,
 	)
+}
 
 const sqlEngagement = (db: Chdb, scope: Scope, endDay: number) =>
 	decodeEngagement(
-		run(db, CH.compileUnsafe(CH.usersEngagementQuery(sqlScope(scope)), params(endDay - 27, endDay)).sql),
+		run(
+			db,
+			CH.compileUnsafe(CH.usersEngagementQuery(sqlScope(scope), { endDay: DAY_ZERO + endDay }), PARAMS)
+				.sql,
+		),
 	)
 
 const sqlLifecycle = (db: Chdb, scope: Scope, interval: Interval, startDay: number, endDay: number) =>
@@ -427,8 +420,9 @@ const sqlLifecycle = (db: Chdb, scope: Scope, interval: Interval, startDay: numb
 							interval,
 							startDay: DAY_ZERO + startDay,
 							endDay: DAY_ZERO + endDay,
+							historyDay: DAY_ZERO,
 						}),
-						params(0, endDay),
+						PARAMS,
 					).sql,
 				),
 			),
@@ -455,8 +449,9 @@ const sqlRetention = (
 							startDay: DAY_ZERO + startDay,
 							endDay: DAY_ZERO + endDay,
 							periods,
+							historyDay: DAY_ZERO,
 						}),
-						params(0, endDay),
+						PARAMS,
 					).sql,
 				),
 			),
@@ -474,13 +469,10 @@ const sqlScopes = (db: Chdb, startDay: number, endDay: number, pin?: string) =>
 						CH.usersScopesQuery({
 							namespaces: pin === undefined ? [] : [pin],
 							serviceNamespaces: SERVICE_NAMESPACES,
-							dailyRollup: true,
+							startDay: DAY_ZERO + startDay,
+							endDay: DAY_ZERO + endDay,
 						}),
-						{
-							orgId: OrgId.make(ORG),
-							startTime: `${dayText(startDay)} 00:00:00`,
-							endTime: `${dayText(endDay)} 23:59:59`,
-						},
+						PARAMS,
 					).sql,
 				),
 			),
@@ -504,7 +496,6 @@ const SCOPES: ReadonlyArray<readonly [string, Scope]> = [
 	["one service", { services: ["checkout"] }],
 	["a service under its namespace", { namespaces: ["payments"], services: ["ledger"] }],
 	["a service outside the namespace", { namespaces: ["storefront"], services: ["ledger"] }],
-	["events alone", { dailyRollup: false }],
 ]
 
 const INTERVALS: ReadonlyArray<Interval> = ["day", "week", "month"]
@@ -529,7 +520,7 @@ describeWithChdb("user analytics", () => {
 		const expected = referenceSeries(rows, scope, START, END)
 		expect(sqlSeries(db, scope, START, END)).toEqual(expected)
 		// The scope outside its namespace holds nobody; every other one must have something to count.
-		expect(expected.length > 0).toBe(scope.namespaces?.[0] !== "storefront")
+		expect(Arr.some(expected, (day) => day.monthly > 0)).toBe(scope.namespaces?.[0] !== "storefront")
 	})
 
 	test.each(SCOPES)("spreads users by days active: %s", (_name, scope) => {
@@ -592,9 +583,9 @@ describeWithChdb("user analytics", () => {
 		)
 	})
 
-	test("reads nobody when no source is in scope", () => {
-		const nowhere = { namespaces: ["storefront"], services: ["ledger"], dailyRollup: false }
-		expect(sqlSeries(db, nowhere, START, END)).toEqual([])
+	test("reads nobody when no row is in scope", () => {
+		const nowhere = { namespaces: ["storefront"], services: ["ledger"] }
+		expect(Arr.filter(sqlSeries(db, nowhere, START, END), (day) => day.monthly > 0)).toEqual([])
 		expect(sqlEngagement(db, nowhere, END)).toEqual([])
 		expect(sqlLifecycle(db, nowhere, "week", START, END).size).toBe(0)
 		expect(sqlRetention(db, nowhere, "week", START, END, 8).size).toBe(0)
@@ -606,11 +597,20 @@ describeWithChdb("user analytics", () => {
 		expect(Math.max(...periods)).toBe(CH.USER_RETENTION_MAX_PERIODS)
 	})
 
-	test("reads a day's events on their UTC day", () => {
-		// Every event sits in the last hour of its day; a read in another zone would move it.
-		const eventsOnly = sqlSeries(db, { dailyRollup: false }, END, END)
-		const expected = referenceSeries(rows, { dailyRollup: false }, END, END)
-		expect(eventsOnly).toEqual(expected)
-		expect(dayOfText(expected[0]?.day ?? "")).toBe(END)
+	test("stores a day's events on their UTC day", () => {
+		// Every event sits in the last hour of its day; a view folding days in another zone would move it.
+		const stored = decodeStoredDays(
+			db.query(
+				`SELECT UserId AS userId, toString(arrayJoin(arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(groupBitOr(Days))))) AS day FROM user_active_days WHERE OrgId = '${ORG}' AND Origin = 'events' GROUP BY UserId, Month FORMAT JSONEachRow`,
+			),
+		)
+		const events = Arr.filter(rows, (row) => row.source === "event")
+		expect(
+			Arr.sort(
+				Arr.dedupe(Arr.map(stored, (row) => `${row.userId}|${dayOfText(row.day)}`)),
+				Order.String,
+			),
+		).toEqual(Arr.sort(Arr.dedupe(Arr.map(events, (row) => `${row.userId}|${row.day}`)), Order.String))
+		expect(events.length).toBeGreaterThan(0)
 	})
 })

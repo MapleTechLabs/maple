@@ -108,6 +108,11 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Sum `RequestCount`, `FailedRequestCount`, `ErrorSpanCount`, `LogCount`, `ErrorLogCount`; merge `SessionIds` with `uniqIfMerge`. No names, emails, routes or latency: read those from `user_activity_hourly`.",
 		"Snap range bounds with `toStartOfDay`. Sorting key: `(OrgId, ServiceNamespace, UserId, Day, ServiceName)`.",
 	],
+	user_active_days: [
+		"The UTC days each end user was active on: one row per (`Month`, `Origin`, `ServiceNamespace`, `ServiceName`, `UserId`), where bit n of `Days` is day n + 1 of `Month`. `Origin` is 'telemetry' (spans and logs carrying `user.id`) or 'events' (product events, which name a service and no namespace). ALWAYS prefer this for active users, retention and churn over more than a few days.",
+		"Merge `Days` with `groupBitOr`. A user's days are `arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))`, a count of them `bitCount(Days)`. Holds no counts, names or emails.",
+		"Keeps 400 days at month grain: snap range bounds with `toStartOfMonth`. Sorting key: `(OrgId, Month, Origin, ServiceNamespace, ServiceName, UserId)`.",
+	],
 	service_operations_hourly: [
 		"One row per (service, env, hour, `SpanName`). Sum `SpanCount` / `ErrorCount`; p50 / p95 in NANOSECONDS are `quantilesTDigestMerge(0.5, 0.95)(DurationQuantiles)[1]` / `[2]`.",
 		"No `CommitSha`, `ServiceNamespace`, `SpanKind` or attributes here: per-commit numbers are in `service_overview_hourly`.",

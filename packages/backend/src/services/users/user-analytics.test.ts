@@ -56,18 +56,18 @@ const warehouse = (rows: Rows, ran: Ran = []) =>
 		}),
 	)
 
-/** A cluster without `user_activity_daily`: any read naming it fails as ClickHouse fails it. */
-const withoutRollup = (rows: Rows, ran: Ran) =>
+/** A cluster without `user_active_days`: any read naming it fails as ClickHouse fails it. */
+const withoutActiveDays = (rows: Rows, ran: Ran) =>
 	Layer.succeed(
 		WarehouseQueryService,
 		makeWarehouseServiceStub({
 			compiledQuery: compiledQueryReading((compiled, options) => {
 				const context = options?.context ?? ""
 				ran.push({ context, sql: compiled.sql })
-				return Str.includes("user_activity_daily")(compiled.sql)
+				return Str.includes("user_active_days")(compiled.sql)
 					? Effect.fail(
 							new WarehouseConfigError({
-								message: "Code: 60. Table default.user_activity_daily does not exist",
+								message: "Code: 60. Table default.user_active_days does not exist",
 								pipeName: context,
 								clickhouseType: "UNKNOWN_TABLE",
 							}),
@@ -155,8 +155,8 @@ describe("readUsersActivitySeries", () => {
 		[
 			"usersActiveSeries",
 			[
-				{ day: "2026-10-27", daily: "3", weekly: "5", monthly: "9" },
-				{ day: "2026-11-03", daily: "4", weekly: "6", monthly: "9" },
+				{ day: "2026-10-27", daily: "3", weeklyChange: "5", monthlyChange: "9" },
+				{ day: "2026-11-03", daily: "4", weeklyChange: "-2", monthlyChange: "1" },
 			],
 		],
 		[
@@ -168,7 +168,7 @@ describe("readUsersActivitySeries", () => {
 		],
 	])
 
-	it.effect("answers every day of the window, with zeros where nobody was active", () =>
+	it.effect("answers every day of the window, carrying the trailing counts over a quiet day", () =>
 		Effect.gen(function* () {
 			const response = yield* readUsersActivitySeries(tenant, new UsersAnalyticsRequest(WINDOW)).pipe(
 				Effect.provide(warehouse(rows)),
@@ -176,7 +176,10 @@ describe("readUsersActivitySeries", () => {
 			assert.strictEqual(response.days.length, 10)
 			assert.deepStrictEqual(response.days[0], { day: "2026-10-26", daily: 0, weekly: 0, monthly: 0 })
 			assert.deepStrictEqual(response.days[1], { day: "2026-10-27", daily: 3, weekly: 5, monthly: 9 })
-			assert.strictEqual(response.days[9]?.day, "2026-11-04")
+			// Nobody was active on the 28th, and the five of the week before still count toward it.
+			assert.deepStrictEqual(response.days[2], { day: "2026-10-28", daily: 0, weekly: 5, monthly: 9 })
+			assert.deepStrictEqual(response.days[8], { day: "2026-11-03", daily: 4, weekly: 3, monthly: 10 })
+			assert.deepStrictEqual(response.days[9], { day: "2026-11-04", daily: 0, weekly: 3, monthly: 10 })
 			assert.deepStrictEqual(response.engagement, [
 				{ days: 1, users: 5 },
 				{ days: 12, users: 2 },
@@ -190,10 +193,10 @@ describe("readUsersActivitySeries", () => {
 			yield* readUsersActivitySeries(tenant, new UsersAnalyticsRequest(WINDOW)).pipe(
 				Effect.provide(warehouse(rows, ran)),
 			)
-			// 27 days before Oct 26.
-			assert.isTrue(Str.includes("2026-09-29 00:00:00")(sqlOf(ran, "usersActiveSeries")))
-			// The spread covers the 28 days the window ends on.
-			assert.isTrue(Str.includes("2026-10-08 00:00:00")(sqlOf(ran, "usersEngagement")))
+			// Day 20,725 is Sep 29, 27 days before Oct 26.
+			assert.isTrue(Str.includes("d >= toDate(20725)")(sqlOf(ran, "usersActiveSeries")))
+			// Day 20,734 is Oct 8, the first of the 28 days the window ends on.
+			assert.isTrue(Str.includes("d >= toDate(20734)")(sqlOf(ran, "usersEngagement")))
 		}),
 	)
 
@@ -261,18 +264,14 @@ describe("readUsersActivitySeries", () => {
 		}),
 	)
 
-	it.effect("reads the events alone on a cluster without the daily rollup", () =>
+	it.effect("answers a window of zeros on a cluster without the table", () =>
 		Effect.gen(function* () {
-			const ran: Ran = []
 			const response = yield* readUsersActivitySeries(tenant, new UsersAnalyticsRequest(WINDOW)).pipe(
-				Effect.provide(withoutRollup(rows, ran)),
+				Effect.provide(withoutActiveDays(rows, [])),
 			)
-			assert.strictEqual(response.days[1]?.daily, 3)
-			const reads = Arr.filter(ran, (query) => query.context === "usersActiveSeries")
-			assert.deepStrictEqual(
-				Arr.map(reads, (query) => Str.includes("user_activity_daily")(query.sql)),
-				[true, false],
-			)
+			assert.strictEqual(response.days.length, 10)
+			assert.deepStrictEqual(response.days[1], { day: "2026-10-27", daily: 0, weekly: 0, monthly: 0 })
+			assert.deepStrictEqual(response.engagement, [])
 		}),
 	)
 })
@@ -324,7 +323,8 @@ describe("readUsersLifecycle", () => {
 		Effect.gen(function* () {
 			const ran: Ran = []
 			yield* readUsersLifecycle(tenant, request("day")).pipe(Effect.provide(warehouse(new Map(), ran)))
-			assert.isTrue(Str.includes("2025-11-03 00:00:00")(sqlOf(ran, "usersLifecycle")))
+			// Day 20,395 is Nov 3 2025, 366 days before the window's last.
+			assert.isTrue(Str.includes("d >= toDate(20395)")(sqlOf(ran, "usersLifecycle")))
 		}),
 	)
 
@@ -376,20 +376,18 @@ describe("readUsersRetention", () => {
 		}),
 	)
 
-	it.effect("has no cohort to follow once the rollup is missing and no event is in scope", () =>
+	it.effect("has no cohort to follow on a cluster without the table", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			const rows: Rows = new Map([["usersServiceNamespaces", []]])
 			const response = yield* readUsersRetention(
 				tenant,
-				new UsersAnalyticsIntervalRequest({
-					...WINDOW,
-					interval: "week",
-					namespaces: namespacesOf(["ghost"]),
-				}),
-			).pipe(Effect.provide(withoutRollup(rows, ran)))
-			assert.isTrue(Arr.every(response.cohorts, (cohort) => cohort.size === 0))
-			// The rollup read failed once; nothing was read again without it.
+				new UsersAnalyticsIntervalRequest({ ...WINDOW, interval: "week" }),
+			).pipe(Effect.provide(withoutActiveDays(new Map(), ran)))
+			assert.deepStrictEqual(
+				Arr.map(response.cohorts, (cohort) => cohort.size),
+				[0, 0],
+			)
+			// The read failed once; nothing was read again.
 			assert.strictEqual(Arr.filter(ran, (query) => query.context === "usersRetention").length, 1)
 		}),
 	)

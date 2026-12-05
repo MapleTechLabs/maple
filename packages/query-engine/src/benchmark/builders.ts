@@ -35,7 +35,6 @@ import {
 	WorkloadDetailSummaryRequest,
 } from "@maple/domain/http"
 import { utcSecondsParam } from "../ch/tables"
-import { formatWarehouseDateTime } from "../datetime"
 import { Array as Arr, DateTime, Effect, Result, Schema } from "effect"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -59,28 +58,18 @@ const runCompile = <A>(compiled: Effect.Effect<A, QueryBuilderError>): A => Effe
 const START_UTC = DateTime.makeUnsafe("2026-01-01T10:30:00Z")
 const END_UTC = DateTime.makeUnsafe("2026-01-03T14:15:00Z")
 
-// User analytics fixtures: a quarter of days ending on the fixture window's last day, read over the
-// year both sources keep.
-const USER_ANALYTICS_SCOPE = { namespaces: [], services: [], dailyRollup: true } as const
+// User analytics fixtures: a quarter of days ending on the fixture window's last day; lifecycle and
+// retention look back the year the table keeps, to tell a first day.
+const USER_ANALYTICS_SCOPE = { namespaces: [], services: [] } as const
 const USER_ANALYTICS_SERVICE_SCOPE = {
 	namespaces: ["storefront"],
 	services: ["storefront-web"],
 	eventServices: ["storefront-web"],
-	dailyRollup: true,
 } as const
 const FIXTURE_END_DAY = Math.floor(DateTime.toEpochMillis(END_UTC) / 86_400_000)
 const USER_ANALYTICS_DAYS = { startDay: FIXTURE_END_DAY - 90, endDay: FIXTURE_END_DAY }
-/** A read whose history reaches `days` before the fixture's last day, as the service spans it. */
-const userAnalyticsHistory = (days: number) => ({
-	orgId: ORG_ID,
-	historyStart: formatWarehouseDateTime((FIXTURE_END_DAY - days) * 86_400_000),
-	endTime: END_TIME,
-})
-/** The series reads 27 days before its first day; the spread, the 28 days the window ends on. */
-const userActiveSeriesWindow = userAnalyticsHistory(90 + 27)
-const userEngagementWindow = userAnalyticsHistory(27)
-/** Lifecycle and retention read the year both sources keep, to tell a first day. */
-const userAnalyticsWindow = userAnalyticsHistory(366)
+const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: FIXTURE_END_DAY - 366 }
+const USER_ANALYTICS_PARAMS = { orgId: ORG_ID }
 const SESSION_ID = "sess_0af7651916cd43dd"
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 const SPAN_ID = "b7ad6b7169203331"
@@ -3989,8 +3978,8 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		sampleValues: { orgId: ORG_ID },
 	},
 
-	// User analytics (`/users?view=analytics`): each read once over both sources and once narrowed
-	// to a namespace and a service, which adds the scope predicates to both branches of the union.
+	// User analytics (`/users?view=analytics`): each read once over every row and once narrowed to a
+	// namespace and a service, which splits the scope predicate by the row's origin.
 	{
 		module: "user-analytics",
 		name: "usersActiveSeriesQuery",
@@ -3998,7 +3987,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			CH.compileUnsafe(
 				CH.usersActiveSeriesQuery(USER_ANALYTICS_SCOPE, USER_ANALYTICS_DAYS),
-				userActiveSeriesWindow,
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 	{
@@ -4008,14 +3997,18 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			CH.compileUnsafe(
 				CH.usersActiveSeriesQuery(USER_ANALYTICS_SERVICE_SCOPE, USER_ANALYTICS_DAYS),
-				userActiveSeriesWindow,
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 	{
 		module: "user-analytics",
 		name: "usersEngagementQuery",
 		label: "default",
-		compile: () => CH.compileUnsafe(CH.usersEngagementQuery(USER_ANALYTICS_SCOPE), userEngagementWindow),
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersEngagementQuery(USER_ANALYTICS_SCOPE, { endDay: FIXTURE_END_DAY }),
+				USER_ANALYTICS_PARAMS,
+			),
 	},
 	{
 		module: "user-analytics",
@@ -4023,8 +4016,8 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "daily",
 		compile: () =>
 			CH.compileUnsafe(
-				CH.usersLifecycleQuery(USER_ANALYTICS_SCOPE, { interval: "day", ...USER_ANALYTICS_DAYS }),
-				userAnalyticsWindow,
+				CH.usersLifecycleQuery(USER_ANALYTICS_SCOPE, { interval: "day", ...USER_ANALYTICS_HISTORY }),
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 	{
@@ -4035,9 +4028,9 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(
 				CH.usersLifecycleQuery(USER_ANALYTICS_SERVICE_SCOPE, {
 					interval: "month",
-					...USER_ANALYTICS_DAYS,
+					...USER_ANALYTICS_HISTORY,
 				}),
-				userAnalyticsWindow,
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 	{
@@ -4049,22 +4042,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.usersRetentionQuery(USER_ANALYTICS_SCOPE, {
 					interval: "week",
 					periods: 12,
-					...USER_ANALYTICS_DAYS,
+					...USER_ANALYTICS_HISTORY,
 				}),
-				userAnalyticsWindow,
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 	{
 		module: "user-analytics",
 		name: "usersRetentionQuery",
-		label: "daily-events-only",
+		label: "daily-no-events",
 		compile: () =>
 			CH.compileUnsafe(
 				CH.usersRetentionQuery(
-					{ ...USER_ANALYTICS_SCOPE, dailyRollup: false },
-					{ interval: "day", periods: 14, ...USER_ANALYTICS_DAYS },
+					{ namespaces: ["storefront"], services: [], eventServices: [] },
+					{ interval: "day", periods: 14, ...USER_ANALYTICS_HISTORY },
 				),
-				userAnalyticsWindow,
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 	{
@@ -4076,9 +4069,9 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.usersScopesQuery({
 					namespaces: [],
 					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
-					dailyRollup: true,
+					...USER_ANALYTICS_DAYS,
 				}),
-				window,
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 	{
@@ -4090,9 +4083,9 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.usersScopesQuery({
 					namespaces: ["storefront"],
 					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
-					dailyRollup: true,
+					...USER_ANALYTICS_DAYS,
 				}),
-				window,
+				USER_ANALYTICS_PARAMS,
 			),
 	},
 

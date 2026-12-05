@@ -84,6 +84,9 @@ export const isMissingPersonProperties = isMissingWarehouseTable(Datasources.per
 /** `user_activity_daily` (migration 0070) is missing; the activity calendar has no days to show. */
 export const isMissingUserActivityDaily = isMissingWarehouseTable(Datasources.userActivityDaily)
 
+/** `user_active_days` (migration 0079) is missing; the Users page's analytics have nothing to count. */
+export const isMissingUserActiveDays = isMissingWarehouseTable(Datasources.userActiveDays)
+
 /** `ai_evaluations` (migration 0072) is missing; evaluation reads degrade to no scores. */
 export const isMissingAiEvaluations = isMissingWarehouseTable(Datasources.aiEvaluations)
 
