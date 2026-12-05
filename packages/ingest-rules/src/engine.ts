@@ -311,12 +311,21 @@ const listedKeys = (value: AttrValue | undefined): ReadonlyArray<string> =>
 				? Arr.filter(Arr.map(Str.split(value, ","), Str.trim), Str.isNonEmpty)
 				: []
 
-/** The top-level attribute keys one rule removed. */
-const removedBy = (before: RuleRecord, after: RuleRecord): ReadonlyArray<string> => {
+/**
+ * For each top-level attribute one rule removed, the rule's (lower-cased) pattern that matched it,
+ * never the key: a key name the sender wrote can be private (`user.a@b.co`), the pattern is the
+ * customer's own text.
+ */
+const removedBy = (rule: CompiledRule, before: RuleRecord, after: RuleRecord): ReadonlyArray<string> => {
 	const kept = new Set(Arr.map(Rec.toEntries(after.attributes), ([key]) => key))
-	return Arr.filter(
-		Arr.map(Rec.toEntries(before.attributes), ([key]) => key),
-		(key) => key !== REDACTED_KEYS && !kept.has(key),
+	return Arr.getSomes(
+		Arr.map(
+			Arr.filter(
+				Arr.map(Rec.toEntries(before.attributes), ([key]) => key),
+				(key) => key !== REDACTED_KEYS && !kept.has(key),
+			),
+			(key) => Arr.findFirst(rule.keys, (pattern) => globMatches(pattern, key)),
+		),
 	)
 }
 
@@ -433,8 +442,7 @@ const redactMap = (
 		Arr.flatMap(Rec.toEntries(map), ([key, value]) => {
 			if ((topLevel && isProtectedKey(key)) || (only !== null && !only.has(key))) return [[key, value]]
 			// `maple.redacted.keys` is Maple's note: no key rule removes or replaces it (that would undo it
-			// on a second pass), but detectors and patterns still scan its values; the key names a rule
-			// adds to it are scanned before they are listed (`applyRules`).
+			// on a second pass), but detectors and patterns still scan its values.
 			const isNote = topLevel && key === REDACTED_KEYS
 			const next =
 				!isNote && Arr.some(ctx.rule.keys, (pattern) => globMatches(pattern, key))
@@ -512,30 +520,10 @@ export const applyRules = (
 		Arr.reduce(redactRules, record, (current, rule) => {
 			const { record: next, count: found } = redactRecord(current, rule, compiled.salt)
 			count(rule.index, found)
-			removed.push(...removedBy(current, next))
+			removed.push(...removedBy(rule, current, next))
 			return next
 		}),
-		// A removed key's name can be private itself (`user.a@b.co`): every attributes-scoped rule's
-		// detectors and patterns scan it before it is listed. Not counted: its value already was.
-		Arr.reduce(
-			Arr.filter(redactRules, (rule) => scopeHas(rule, "attributes")),
-			removed,
-			(names: ReadonlyArray<string>, rule) => {
-				const action = rule.spec.action
-				if (action._tag !== "redact") return names
-				const ctx: RedactContext = {
-					rule,
-					method: action.method,
-					detectors: action.detectors,
-					salt: compiled.salt,
-					count: 0,
-				}
-				return Arr.map(names, (name) => {
-					const scanned = scanValue(name, ctx)
-					return typeof scanned === "string" ? scanned : name
-				})
-			},
-		),
+		removed,
 	)
 	// Parse rules run in order, each seeing what the previous ones left. Their conditions read the
 	// resource as received: the gateway redacts a resource once all its records were evaluated.

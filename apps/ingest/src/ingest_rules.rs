@@ -339,6 +339,8 @@ struct CompiledCondition {
 /// A case-insensitive key glob: `*` matches any run of characters.
 #[derive(Debug)]
 struct KeyGlob {
+    /// The lower-cased pattern, as `maple.redacted.keys` lists what it removed.
+    pattern: String,
     /// The lower-cased pattern split on `*`; one segment means an exact key.
     segments: Vec<String>,
 }
@@ -348,6 +350,7 @@ impl KeyGlob {
         let lower = pattern.to_lowercase();
         Self {
             segments: lower.split('*').map(str::to_owned).collect(),
+            pattern: lower,
         }
     }
 
@@ -1067,11 +1070,16 @@ impl Redactor<'_> {
     }
 
     fn key_matches(&self, key: &str) -> bool {
+        self.matching_glob(key).is_some()
+    }
+
+    /// The first of the rule's key globs the key matches.
+    fn matching_glob(&self, key: &str) -> Option<&KeyGlob> {
         if self.redaction.keys.is_empty() {
-            return false;
+            return None;
         }
         let lower = lowercase_key(key);
-        self.redaction.keys.iter().any(|glob| glob.matches(&lower))
+        self.redaction.keys.iter().find(|glob| glob.matches(&lower))
     }
 
     fn replacement(&self, label: &'static str, matched: &str) -> Cow<'static, str> {
@@ -1086,12 +1094,15 @@ impl Redactor<'_> {
         attributes.retain_mut(|kv| self.redact_entry(kv, true));
     }
 
-    /// As `redact_attributes`, adding each key it removes to `removed` (sorted and deduped later).
+    /// As `redact_attributes`, adding to `removed` (sorted and deduped later) the rule's pattern that
+    /// removed each attribute, never the key itself: a key name the sender wrote can be private
+    /// (`user.a@b.co`), while the pattern is text the customer wrote in the rule.
     fn redact_attributes_noting(&mut self, attributes: &mut Vec<KeyValue>, removed: &mut Vec<String>) {
         attributes.retain_mut(|kv| {
+            let pattern = self.matching_glob(&kv.key).map(|glob| glob.pattern.clone());
             let keep = self.redact_entry(kv, true);
-            if !keep {
-                removed.push(kv.key.clone());
+            if let (false, Some(pattern)) = (keep, pattern) {
+                removed.push(pattern);
             }
             keep
         });
@@ -1447,24 +1458,6 @@ impl<'a> Pass<'a> {
             self.stats.per_rule[index].redacted_values += redactor.count;
         }
         if !removed.is_empty() {
-            // A removed key's name can be private itself (`user.a@b.co`): every matched
-            // attributes-scoped rule's detectors and patterns scan it before it is listed. Not
-            // counted as redactions: the value was already counted when it was removed.
-            for (index, rule) in rules.rules.iter().enumerate() {
-                let CompiledAction::Redact(redaction) = &rule.action else {
-                    continue;
-                };
-                if !self.matched[index] || redaction.scopes & SCOPE_ATTRIBUTES == 0 {
-                    continue;
-                }
-                let mut redactor = Redactor {
-                    redaction,
-                    salt: rules.hash_salt.as_bytes(),
-                    budget: &mut self.budget,
-                    count: 0,
-                };
-                removed.iter_mut().for_each(|key| redactor.scan_string(key));
-            }
             // Sorted, so the list never depends on the order attributes arrive in.
             removed.sort_unstable();
             removed.dedup();

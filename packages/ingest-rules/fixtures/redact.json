@@ -358,7 +358,7 @@
 		}
 	},
 	{
-		"name": "a removed key's name is scanned before it is listed",
+		"name": "a key a wildcard removed is listed as the rule's pattern, never its own name",
 		"salt": "fixture-salt",
 		"rules": [
 			{
@@ -366,8 +366,8 @@
 				"conditions": [],
 				"action": {
 					"_tag": "redact",
-					"keys": ["user.*"],
-					"detectors": ["email"],
+					"keys": ["User.*"],
+					"detectors": [],
 					"patterns": [],
 					"scopes": ["attributes"],
 					"method": "remove"
@@ -394,7 +394,7 @@
 			},
 			"attributes": {
 				"note": "keep",
-				"maple.redacted.keys": ["[REDACTED:email]", "user.id"]
+				"maple.redacted.keys": ["user.*"]
 			}
 		}
 	},
@@ -407,7 +407,7 @@
 				"conditions": [],
 				"action": {
 					"_tag": "redact",
-					"keys": ["k*"],
+					"keys": ["k\ud800\udc00", "k\ue000"],
 					"detectors": [],
 					"patterns": [],
 					"scopes": ["attributes"],
