@@ -1,5 +1,5 @@
 import { Match, Option, pipe, Array as Arr, String as Str } from "effect"
-import { isUrlPathRedacted, redactedAsTemplate } from "@maple/domain/attribute-redaction"
+import { isUrlPathRedacted, redactedAsTemplate, wholeRedaction } from "@maple/domain/attribute-redaction"
 import { currentThenDeprecated, deprecatedThenCurrent } from "@maple/domain/semconv"
 import { normalizeSpanKind } from "./span-kind"
 import { TONE_TEXT } from "./tone"
@@ -38,6 +38,10 @@ const attr = (attrs: Record<string, string>, ...keys: string[]): Option.Option<s
 	}
 	return Option.none()
 }
+
+/** A route attribute; one the sender hid whole (`url.template: [REDACTED]`) names no route. */
+const routeAttr = (attrs: Record<string, string>, key: string): Option.Option<string> =>
+	Option.filter(attr(attrs, key), (value) => Option.isNone(wholeRedaction(value)))
 
 const nonEmpty = (s: string): Option.Option<string> => (Str.trim(s) !== "" ? Option.some(s) : Option.none())
 
@@ -110,7 +114,7 @@ const clientRouteFromAttrs = (
 		),
 	)
 	// `url.template` (`/repos/{owner}/{repo}`) names the route without the path's values.
-	const template = attr(attrs, "url.template")
+	const template = routeAttr(attrs, "url.template")
 	if (Option.isSome(template))
 		return Option.some(
 			Option.match(host, { onNone: () => template.value, onSome: (h) => `${h}${template.value}` }),
@@ -137,7 +141,7 @@ const routeFromAttrs = (
 	isPathRedacted: boolean,
 ): Option.Option<string> =>
 	pipe(
-		attr(attrs, "http.route"),
+		routeAttr(attrs, "http.route"),
 		Option.orElse(() =>
 			isClient ? clientRouteFromAttrs(attrs, isPathRedacted) : serverRouteFromAttrs(attrs),
 		),
@@ -185,8 +189,8 @@ export function getHttpInfo({ spanName, spanAttributes, spanKind }: HttpSpanInpu
 	if (Option.isNone(method)) return null
 
 	const isPathRedacted =
-		Option.isNone(attr(attrs, "http.route")) &&
-		Option.isNone(attr(attrs, "url.template")) &&
+		Option.isNone(routeAttr(attrs, "http.route")) &&
+		Option.isNone(routeAttr(attrs, "url.template")) &&
 		isUrlPathRedacted(attrs)
 	const route = pipe(
 		routeFromAttrs(attrs, useClientRoute, isPathRedacted),

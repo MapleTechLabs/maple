@@ -243,7 +243,7 @@ const AttributeRowView = <M>(
 		onNone: () =>
 			Option.isSome(hidden)
 				? RedactedChip(h, hidden.value.kind)
-				: row.attrKey === "vcs.ref.head.revision"
+				: row.attrKey === "vcs.ref.head.revision" && !hasRedaction(row.value)
 					? CommitShaValue(h, events, `sha:${id}`, row.value)
 					: SelectableValue(
 							h,

@@ -439,4 +439,18 @@ describe("getHttpInfo", () => {
 			}),
 		).toMatchObject({ route: "api.x.com/users/{redacted}/repos", isPathRedacted: false })
 	})
+
+	it("ignores a route attribute the sender hid whole", () => {
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Client",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"url.full": "https://api.x.com/[REDACTED]",
+					"url.template": "[REDACTED]",
+				},
+			}),
+		).toMatchObject({ route: "api.x.com", isPathRedacted: true })
+	})
 })

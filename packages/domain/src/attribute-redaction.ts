@@ -21,7 +21,7 @@ export type RedactionSegment =
  * prose and identifiers (`UNREDACTED`, `FOO-REDACTED`) never match.
  */
 const MARKER =
-	/(?:\[|%5B)REDACTED(?::([^\]%\s][^\]%]{0,39}))?(?:\]|%5D)|(?:<|%3C)REDACTED(?:>|%3E)|(?<![\p{L}\p{N}_.-])REDACTED(?![\p{L}\p{N}_.-])/giu
+	/(?:\[|%5B)REDACTED(?:(?::|%3A)([^\]%\s][^\]%]{0,39}))?(?:\]|%5D)|(?:<|%3C)REDACTED(?:>|%3E)|(?<![\p{L}\p{N}_.-])REDACTED(?![\p{L}\p{N}_.-])/giu
 
 const isBareLowercase = (match: string) => match !== "REDACTED" && Str.toUpperCase(match) === "REDACTED"
 
@@ -108,7 +108,15 @@ export const isUrlPathRedacted = (attributes: Readonly<Record<string, string>>):
 		...Arr.getSomes(
 			Arr.map(URL_FULL_KEYS, (key) => Option.map(Option.fromUndefinedOr(attributes[key]), pathOfUrl)),
 		),
-		...Arr.getSomes(Arr.map(URL_PATH_KEYS, (key) => Option.fromUndefinedOr(attributes[key]))),
+		// `http.target` carries the query too; only its path counts here.
+		...Arr.getSomes(
+			Arr.map(URL_PATH_KEYS, (key) =>
+				Option.map(
+					Option.fromUndefinedOr(attributes[key]),
+					(target) => Str.split(target, "?")[0] ?? "",
+				),
+			),
+		),
 	]
 	if (Arr.some(paths, (path) => path !== "" && path !== "/" && !isWhollyHidden(path))) return false
 	const removed = readRedactedKeys(attributes)

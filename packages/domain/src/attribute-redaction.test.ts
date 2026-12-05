@@ -21,6 +21,10 @@ describe("redactionSegments", () => {
 			expect(wholeRedaction(marker)).toEqual(Option.some({ kind: null }))
 	})
 
+	it("reads a typed marker percent-encoded whole", () => {
+		expect(wholeRedaction("%5BREDACTED%3Aemail%5D")).toEqual(Option.some({ kind: "email" }))
+	})
+
 	it("keeps the kind Maple's ingest detectors name", () => {
 		expect(wholeRedaction("[REDACTED:email]")).toEqual(Option.some({ kind: "email" }))
 		expect(wholeRedaction("[REDACTED:credit_card]")).toEqual(Option.some({ kind: "credit_card" }))
@@ -100,6 +104,7 @@ describe("isUrlPathRedacted", () => {
 			}),
 		).toBe(true)
 		expect(isUrlPathRedacted({ "url.full": "https://api.github.com/[REDACTED]" })).toBe(true)
+		expect(isUrlPathRedacted({ "http.target": "/[REDACTED]?q=1" })).toBe(true)
 	})
 
 	it("does not when only the query or the credentials were hidden", () => {

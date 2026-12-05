@@ -191,7 +191,7 @@ export const AttributeRow = (
 			? RedactedChip(h, hidden.value.kind)
 			: Option.isSome(parsed)
 				? JsonValue(h, model, id, value)
-				: COMMIT_SHA_KEYS.has(attrKey) && context.hasCommitShaValues !== false
+				: COMMIT_SHA_KEYS.has(attrKey) && context.hasCommitShaValues !== false && !hasRedaction(value)
 					? CommitShaValue(h, id, value)
 					: SelectableValue(
 							h,

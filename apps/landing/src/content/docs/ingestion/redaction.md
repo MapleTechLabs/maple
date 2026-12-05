@@ -10,7 +10,7 @@ Some telemetry should never leave the process that made it: a user's file paths,
 - **In your app, before export.** Nothing sensitive ever reaches Maple. This page covers how to do that so Maple can still tell you what was hidden.
 - **At Maple's gateway, with [ingest rules](/docs/ingestion/ingest-rules#redact-rules).** Use these for data you can't change at the source.
 
-Either way, Maple shows a hidden value as a **Redacted** chip and a removed attribute as **Removed before sending**, so a hidden value never looks like a real one and a missing attribute never looks like one your SDK forgot.
+Maple shows a value hidden with a marker as a **Redacted** chip, and an attribute listed in `maple.redacted.keys` as **Removed before sending**. A hidden value then never looks like a real one, and a missing attribute never looks like one your SDK forgot. An attribute deleted without being listed leaves nothing to show, so when you remove one, list it.
 
 ## Hide a value: use a marker
 
@@ -59,6 +59,13 @@ Maple names the span by it, such as `GET api.github.com/repos/{owner}/{repo}/iss
 Scrub at the last step before export, so every span, log and error message goes through it. This sketch walks an OTLP JSON payload: it drops some attributes and records them, and puts a marker in place of each URL's path and query.
 
 ```ts
+type AnyValue = {
+	stringValue?: string
+	arrayValue?: { values: Array<AnyValue> }
+	kvlistValue?: { values: Array<{ key: string; value: AnyValue }> }
+}
+type Attribute = { key: string; value: AnyValue }
+
 const DROPPED = new Set(["url.path", "url.query", "server.address"])
 // The userinfo (`user:pass@`) is matched apart from the host, so it is never kept.
 const URL_PATTERN = /\b(https?):\/\/(?:[^\s/?#@]*@)?([^\s/?#@]+)[^\s]*/g
@@ -68,15 +75,21 @@ const scrubUrl = (text: string) =>
 		url === `${scheme}://${host}` ? url : `${scheme}://${host}/[REDACTED]`,
 	)
 
-const scrubAttributes = (attributes: Array<{ key: string; value: { stringValue?: string } }>) => {
+// Arrays and maps are walked all the way down, so a URL inside one is scrubbed too.
+const scrubValue = (value: AnyValue): AnyValue =>
+	value.stringValue !== undefined
+		? { stringValue: scrubUrl(value.stringValue) }
+		: value.arrayValue !== undefined
+			? { arrayValue: { values: value.arrayValue.values.map(scrubValue) } }
+			: value.kvlistValue !== undefined
+				? { kvlistValue: { values: scrubAttributes(value.kvlistValue.values) } }
+				: value
+
+const scrubAttributes = (attributes: Array<Attribute>): Array<Attribute> => {
 	const removed = attributes.filter((a) => DROPPED.has(a.key)).map((a) => a.key)
 	const kept = attributes
 		.filter((a) => !DROPPED.has(a.key))
-		.map((a) =>
-			a.value.stringValue === undefined
-				? a
-				: { ...a, value: { stringValue: scrubUrl(a.value.stringValue) } },
-		)
+		.map((a) => ({ ...a, value: scrubValue(a.value) }))
 	return removed.length === 0
 		? kept
 		: [
