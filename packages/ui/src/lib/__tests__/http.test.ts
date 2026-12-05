@@ -465,6 +465,17 @@ describe("getHttpInfo", () => {
 					"url.template": "/orders/{id}",
 				},
 			}),
-		).toMatchObject({ isPathRedacted: true })
+		).toMatchObject({ isPathRedacted: true, route: "/" })
+		expect(
+			getHttpInfo({
+				spanName: "GET",
+				spanKind: "Server",
+				spanAttributes: {
+					"http.request.method": "GET",
+					"server.address": "api.example.com",
+					"url.path": "/[REDACTED]",
+				},
+			}),
+		).toMatchObject({ isPathRedacted: true, route: "api.example.com" })
 	})
 })

@@ -132,8 +132,23 @@ const clientRouteFromAttrs = (
 	return path
 }
 
-const serverRouteFromAttrs = (attrs: Record<string, string>): Option.Option<string> =>
-	attr(attrs, ...deprecatedThenCurrent("http.target"))
+const serverRouteFromAttrs = (
+	attrs: Record<string, string>,
+	isPathRedacted: boolean,
+): Option.Option<string> =>
+	isPathRedacted
+		? // A hidden path names no route: the host if the span has one, else the root.
+			Option.some(
+				Option.getOrElse(
+					pipe(
+						attr(attrs, ...currentThenDeprecated("net.peer.name")),
+						Option.map((h) => Str.replace(/^https?:\/\//, "")(h)),
+						Option.flatMap(nonEmpty),
+					),
+					() => "/",
+				),
+			)
+		: attr(attrs, ...deprecatedThenCurrent("http.target"))
 
 const routeFromAttrs = (
 	attrs: Record<string, string>,
@@ -143,7 +158,9 @@ const routeFromAttrs = (
 	pipe(
 		routeAttr(attrs, "http.route"),
 		Option.orElse(() =>
-			isClient ? clientRouteFromAttrs(attrs, isPathRedacted) : serverRouteFromAttrs(attrs),
+			isClient
+				? clientRouteFromAttrs(attrs, isPathRedacted)
+				: serverRouteFromAttrs(attrs, isPathRedacted),
 		),
 	)
 
