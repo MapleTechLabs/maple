@@ -269,8 +269,8 @@ describe("readUsersActivitySeries", () => {
 	it.effect("counts a share of an org too large to fold, and scales every count from it", () =>
 		Effect.gen(function* () {
 			const ran: Ran = []
-			// 100,000 rows in one bucket is about 100 million in all: a 32nd of the users fits.
-			const sized: Rows = new Map([...rows, ["usersActiveRows", [{ rows: "100000" }]]])
+			// 50,000 rows in one bucket is about 50 million in all: a 32nd of the users fits.
+			const sized: Rows = new Map([...rows, ["usersActiveRows", [{ rows: "50000" }]]])
 			const response = yield* readUsersActivitySeries(tenant, new UsersAnalyticsRequest(WINDOW)).pipe(
 				Effect.provide(warehouse(sized, ran)),
 			)
@@ -380,7 +380,7 @@ describe("readUsersLifecycle", () => {
 	it.effect("scales each kind from the share of users it read", () =>
 		Effect.gen(function* () {
 			const rows: Rows = new Map([
-				["usersActiveRows", [{ rows: "100000" }]],
+				["usersActiveRows", [{ rows: "50000" }]],
 				[
 					"usersLifecycle",
 					[

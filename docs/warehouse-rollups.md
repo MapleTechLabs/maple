@@ -296,11 +296,11 @@ and 35M daily rows, same results from both:
 An org of 25k users reads in about 0.1 s. What is left scales with rows, and one production org
 sends 42 million users in five weeks, which no read can fold whole. So `Bucket`
 (`cityHash64(UserId) % 1024`) sits in the sorting key before the user: `usersActiveRowsQuery` counts
-the rows of bucket 0 (7 ms), and past 4 million rows a read takes `Bucket < k`, a share of the users
+the rows of bucket 0 (13 ms), and past 2 million rows a read takes `Bucket < k`, a share of the users
 with all of their days, and scales its counts by `1024 / k`. Every panel sizes the same year, so they
-count the same users. On a seeded org of that size (29M stored rows), an eighth of the users reads in
-0.2 to 0.7 s per panel, against 6.4 s for every user. The response's `sampleRate` says so, and the
-page shows it.
+count the same users. Measured on that org in production (60M stored rows): a 32nd of its users reads
+in 0.4 to 0.9 s per panel and a 16th in 0.7 to 1.6 s, with daily actives 0.05% apart between the two.
+The response's `sampleRate` says a share was read, and the page shows it.
 Suite: `apps/api/scripts/bench-suites/users-analytics.ts`; the chDB suite
 `apps/cli/test/user-analytics.test.ts` checks every read against a plain reading of the same rows.
 

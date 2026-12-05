@@ -18,8 +18,8 @@ describe("userAnalyticsBuckets", () => {
 	it("halves the share until the rows it reads fit", () => {
 		// Just over the most a read folds: half the users bring it back under.
 		expect(userAnalyticsBuckets(rowsPerBucket(USER_ANALYTICS_MAX_ROWS) + 1)).toBe(512)
-		// Fifty million rows: a sixteenth is 3.1 million, an eighth would be 6.3 million.
-		expect(userAnalyticsBuckets(rowsPerBucket(50_000_000))).toBe(64)
+		// Fifty million rows: a 32nd is 1.6 million, a sixteenth would be 3.1 million.
+		expect(userAnalyticsBuckets(rowsPerBucket(50_000_000))).toBe(32)
 	})
 
 	it("never reads less than one bucket", () => {

@@ -64,7 +64,7 @@ export const userAnalyticsScale = (buckets: number | undefined): number =>
 	USER_ANALYTICS_BUCKETS / bucketsRead(buckets)
 
 /** The stored rows a read may fold before it reads a share of the users instead. */
-export const USER_ANALYTICS_MAX_ROWS = 4_000_000
+export const USER_ANALYTICS_MAX_ROWS = 2_000_000
 
 /**
  * How many buckets a read takes of an org whose first bucket holds `sampleRows` rows: all of
