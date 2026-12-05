@@ -326,9 +326,13 @@ const codePointOrder: Order.Order<string> = (left, right) => {
 	const b = Arr.fromIterable(right)
 	const at = Arr.findFirstIndex(a, (char, index) => char !== b[index])
 	const index = Option.getOrElse(at, () => Math.min(a.length, b.length))
-	const x = a[index]?.codePointAt(0)
-	const y = b[index]?.codePointAt(0)
-	return x === y ? 0 : x === undefined ? -1 : y === undefined || x > y ? 1 : -1
+	const pointAt = (chars: ReadonlyArray<string>) =>
+		Option.flatMap(Arr.get(chars, index), (char) => Str.codePointAt(0)(char))
+	return Option.match(pointAt(a), {
+		onNone: () => (Option.isNone(pointAt(b)) ? 0 : -1),
+		onSome: (x) =>
+			Option.match(pointAt(b), { onNone: () => 1, onSome: (y) => (x === y ? 0 : x > y ? 1 : -1) }),
+	})
 }
 
 /** The record with `removed` added to its `maple.redacted.keys`, always a string array. */
