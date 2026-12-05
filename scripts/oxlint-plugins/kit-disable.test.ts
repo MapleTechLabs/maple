@@ -9,12 +9,15 @@ import { uiKitRules } from "./ui-kit-rules.mjs"
 const ROOT = resolve(import.meta.dir, "../..")
 const RULES = [...Object.keys(uiKitRules), ...Object.keys(designRules)].map((rule) => `maple/${rule}`)
 
+const NAMES_A_RULE = new RegExp(`oxlint-disable[a-z-]*.*(${RULES.join("|")})([^a-z-]|$)`)
+
 test("no oxlint-disable comment names a kit or design rule", () => {
-	const grep = spawnSync(
-		"git",
-		["grep", "-nE", `oxlint-disable[a-z-]*.*(${RULES.join("|")})([^a-z-]|$)`, "--", "apps", "packages"],
-		{ cwd: ROOT, encoding: "utf8" },
-	)
-	const hits = grep.stdout.split("\n").filter((line) => line.length > 0)
+	// A fixed-string grep is fast; the rule-name alternation runs on its few hits.
+	const grep = spawnSync("git", ["grep", "-nF", "oxlint-disable", "--", "apps", "packages"], {
+		cwd: ROOT,
+		encoding: "utf8",
+		maxBuffer: 64 * 1024 * 1024,
+	})
+	const hits = grep.stdout.split("\n").filter((line) => NAMES_A_RULE.test(line))
 	expect(hits).toEqual([])
 })
