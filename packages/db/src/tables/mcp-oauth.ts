@@ -79,6 +79,8 @@ export const McpOAuthRefreshTokens = PG.table("mcp_oauth_refresh_tokens", {
 		PG.uniqueIndex("mcp_oauth_refresh_tokens_hash_unique", ["tokenHash"]),
 		PG.index("mcp_oauth_refresh_tokens_family_idx", ["familyId"]),
 		PG.index("mcp_oauth_refresh_tokens_expires_idx", ["expiresAt"]),
+		PG.index("mcp_oauth_refresh_tokens_access_key_idx", ["accessKeyId"]),
+		PG.index("mcp_oauth_refresh_tokens_org_user_idx", ["orgId", "userId"]),
 	],
 	tenantColumn: "orgId",
 })

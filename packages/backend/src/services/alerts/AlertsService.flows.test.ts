@@ -10,7 +10,7 @@ import {
 	type AlertRuleId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -1535,5 +1535,45 @@ describe("second review (Devin on the engine PR)", () => {
 				"suppressed",
 			])
 		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("propagates fiber interruption instead of swallowing it in AlertFlowRunner", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		let interruptAfterClaim = false
+		let callsAfterArm = 0
+		const testDb = createTestDb(trackedDbs)
+		const realDbLayer = testDb.layer
+		const wrappedDbLayer = Layer.effect(
+			Database,
+			Effect.map(Database, (real) => ({
+				...real,
+				execute: <A, E, R>(fn: (db: Parameters<Parameters<typeof real.execute<A, E, R>>[0]>[0]) => Effect.Effect<A, E, R>) =>
+					Effect.suspend(() => {
+						if (interruptAfterClaim) {
+							callsAfterArm += 1
+							// Call 1 claims due runs; call 2 runs inside the `catchCause`-wrapped step.
+							if (callsAfterArm >= 2) return Effect.interrupt
+						}
+						return real.execute(fn)
+					}),
+			})),
+		).pipe(Layer.provide(realDbLayer))
+		const layer = Layer.merge(
+			makeLayer({ ...testDb, layer: wrappedDbLayer }, makeWarehouseStub(state)),
+			realDbLayer,
+		)
+		return Effect.gen(function* () {
+			const runner = yield* AlertFlowRunner
+			yield* createFlow("live")
+			yield* minutes(3)
+			// Flow run is waiting; now arm the interrupt inside `advance` on the next tick.
+			yield* TestClock.adjust(Duration.minutes(4))
+			interruptAfterClaim = true
+			const exit = yield* Effect.exit(runner.runTick)
+			assert.isTrue(Exit.isFailure(exit))
+			if (Exit.isFailure(exit)) {
+				assert.isTrue(Cause.hasInterruptsOnly(exit.cause))
+			}
+		}).pipe(Effect.provide(layer))
 	})
 })

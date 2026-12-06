@@ -13,6 +13,7 @@ import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { countOrgRows, ORG_A, ORG_B, seedOrgRow } from "@maple/backend/testing/test-two-orgs"
 import {
+	WarehouseDeleteError,
 	type WarehouseDeleteJobState,
 	WarehouseDeleteClient,
 } from "@maple/backend/services/warehouse/WarehouseDeleteClient"
@@ -20,6 +21,7 @@ import {
 	ERASURE_LEASE_MS,
 	erasureBackoffMs,
 	MAX_WAREHOUSE_JOBS,
+	MAX_WAREHOUSE_STATUS_ATTEMPTS,
 	purgeConversationRows,
 	queueOrgErasures,
 	replayPrefixes,
@@ -521,6 +523,116 @@ describe("runOrgErasures", () => {
 			assert.strictEqual(row?.jobId, "job-new")
 			assert.strictEqual(row?.attempts, 1)
 		}).pipe(Effect.provide([testDb.layer, client]))
+	})
+
+	it.effect(
+		"backs off failing in-flight warehouse status polls and clears jobId after the failure threshold so slots are never starved",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const polled: Array<string> = []
+			const submitted: Array<OrgId> = []
+			const client = Layer.succeed(WarehouseDeleteClient, {
+				submit: (_datasource, orgId) =>
+					Effect.sync(() => {
+						submitted.push(orgId)
+						return `job-${orgId}`
+					}),
+				status: (jobId) =>
+					Effect.suspend(() => {
+						polled.push(jobId)
+						return Effect.fail(new WarehouseDeleteError({ message: "warehouse 500", cause: undefined }))
+					}),
+			})
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const stuckA = warehouseRow("traces", "job-stuck-a", ORG_A, 0)
+				const stuckB = warehouseRow("traces", "job-stuck-b", ORG_B, 0)
+				const waitingOrg = orgNamed("org_waiting")
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							stuckA,
+							stuckB,
+							warehouseRow("traces", null, waitingOrg, 0),
+						]),
+					),
+				)
+
+				// First failure: both in-flight jobs are polled, fail, back off, and keep their jobIds (holding slots).
+				yield* runOrgErasures
+				assert.strictEqual(polled.length, 2)
+				assert.deepStrictEqual(submitted, [])
+
+				// Next tick before backoff expires: backed-off in-flight jobs are NOT polled again, and slots remain full.
+				yield* runOrgErasures
+				assert.strictEqual(polled.length, 2)
+				assert.deepStrictEqual(submitted, [])
+
+				// Advance through the remaining status-poll failures up to MAX_WAREHOUSE_STATUS_ATTEMPTS.
+				for (let attempt = 1; attempt < MAX_WAREHOUSE_STATUS_ATTEMPTS; attempt += 1) {
+					yield* TestClock.adjust(erasureBackoffMs(attempt - 1))
+					yield* runOrgErasures
+				}
+
+				const rowsAfterThreshold = yield* erasures
+				const afterA = Arr.findFirst(rowsAfterThreshold, (row) => row.orgId === ORG_A)
+				const afterB = Arr.findFirst(rowsAfterThreshold, (row) => row.orgId === ORG_B)
+				assert.strictEqual(Option.getOrThrow(afterA).jobId, null)
+				assert.strictEqual(Option.getOrThrow(afterA).attempts, MAX_WAREHOUSE_STATUS_ATTEMPTS)
+				assert.strictEqual(Option.getOrThrow(afterB).jobId, null)
+				assert.strictEqual(Option.getOrThrow(afterB).attempts, MAX_WAREHOUSE_STATUS_ATTEMPTS)
+
+				// Now slots are free, so the waiting org gets submitted on the next tick.
+				yield* runOrgErasures
+				assert.deepStrictEqual(submitted, [waitingOrg])
+			}).pipe(Effect.provide([testDb.layer, client]))
+		},
+	)
+
+	it.effect("excludes actively leased non-warehouse rows from the drain batch so unleased rows make progress", () => {
+		const testDb = createTestDb(trackedDbs)
+		const sessions = chatSessions()
+		const bucket = replayBucket(0)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const leased = Arr.map(Arr.range(1, 55), (n) => ({
+				id: `leased-${n}`,
+				orgId: ORG_A,
+				kind: "chat_session" as const,
+				target: `${ORG_A}:inv-leased-${n}`,
+				jobId: null,
+				claimedUntil: ERASURE_LEASE_MS,
+				attempts: 0,
+				lastError: null,
+				nextAttemptAt: 0,
+				createdAt: 0,
+			}))
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(OrgErasures).values([
+						...leased,
+						{
+							id: "ready",
+							orgId: ORG_A,
+							kind: "chat_session",
+							target: `${ORG_A}:inv-ready`,
+							jobId: null,
+							claimedUntil: null,
+							attempts: 0,
+							lastError: null,
+							nextAttemptAt: 100,
+							createdAt: 0,
+						},
+					]),
+				),
+			)
+			yield* TestClock.adjust(200)
+			yield* runOrgErasures
+			assert.deepStrictEqual(
+				Arr.map(sessions.erased, (entry) => entry.sessionId),
+				[`${ORG_A}:inv-ready`],
+			)
+		}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
 	})
 
 	it.effect("backs off quickly first and settles at a day", () => {

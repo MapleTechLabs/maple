@@ -147,18 +147,20 @@ const sendUsage = (
 		.pipe(
 			Effect.timeout(TRACK_TIMEOUT),
 			Effect.catchCause((cause) =>
-				Effect.logWarning("autumn track error", cause).pipe(
-					Effect.annotateLogs({ path: request.path, feature: request.label }),
-					Effect.andThen(
-						Effect.fail(
-							new AutumnTrackError({
-								message: "Autumn track call failed",
-								feature: request.label,
-								cause: Cause.squash(cause),
-							}),
+				Cause.hasInterruptsOnly(cause)
+					? Effect.interrupt
+					: Effect.logWarning("autumn track error", cause).pipe(
+							Effect.annotateLogs({ path: request.path, feature: request.label }),
+							Effect.andThen(
+								Effect.fail(
+									new AutumnTrackError({
+										message: "Autumn track call failed",
+										feature: request.label,
+										cause: Cause.squash(cause),
+									}),
+								),
+							),
 						),
-					),
-				),
 			),
 			Effect.flatMap((response) =>
 				// 409 is Autumn refusing a key it already counted: the retry this key exists for.

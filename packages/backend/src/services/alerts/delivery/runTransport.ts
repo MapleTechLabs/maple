@@ -165,14 +165,34 @@ const sendHttp = Effect.fn("AlertDelivery.http", { kind: "client" })(function* <
 	if (Duration.isZero(left)) return yield* timedOut
 
 	const response = yield* withinDeadline(
-		(spec.guarded ? guard(scoped) : scoped).execute(request).pipe(
+		(spec.guarded
+			? guard(scoped, { strictRedirects: true, rejectMethodDowngrade: true })
+			: scoped
+		)
+			.execute(request)
+			.pipe(
 			// The client's own span records `url.full`, and Discord and
 			// Telegram carry their delivery token in the URL path. This span is the
 			// client span.
 			Effect.provideService(HttpClient.TracerDisabledWhen, constTrue),
 			Effect.catchTags({
-				"@maple/safe-fetch/UrlValidationError": (error) =>
-					Effect.fail(makeDeliveryError(error.message, transport.type, error)),
+				"@maple/safe-fetch/UrlValidationError": (error) => {
+					// Redirect loops and malformed Location headers can be transient upstream
+					// issues; keep them retryable rather than feeding destination auto-disable.
+					// Host, scheme, credential, and method-downgrade rejections stay terminal.
+					const transientRedirect =
+						Str.startsWith("Too many redirects")(error.message) ||
+						error.message === "Redirect has an invalid Location header"
+					return Effect.fail(
+						transientRedirect
+							? makeDeliveryError(error.message, transport.type, error)
+							: new AlertDeliveryRejectedError({
+									message: error.message,
+									destinationType: transport.type,
+									cause: error,
+								}),
+					)
+				},
 				HttpClientError: (error) =>
 					Effect.fail(makeDeliveryError(describeHttpClientError(error), transport.type, error)),
 			}),

@@ -19,6 +19,8 @@ export const OrgErasures = PG.table("org_erasures", {
 		/** A drain tick's lease on the row; overlapping ticks skip a row another one holds. */
 		claimedUntil: PG.column(PG.nullable(PG.timestamptzMillis), { name: "claimed_until" }),
 		attempts: PG.column(PG.int4, { default: 0 }),
+		/** Consecutive status-poll failures on the current `jobId`; reset on new submit or healthy poll. */
+		pollFailures: PG.column(PG.int4, { name: "poll_failures", default: 0 }),
 		lastError: PG.column(PG.nullable(PG.text), { name: "last_error" }),
 		nextAttemptAt: PG.column(PG.timestamptzMillis, { name: "next_attempt_at" }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),

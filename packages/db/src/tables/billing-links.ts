@@ -18,3 +18,20 @@ export const OrgBillingLinks = PG.table("org_billing_links", {
 })
 
 export type OrgBillingLinkRow = PG.SelectRowOf<typeof OrgBillingLinks>
+
+/**
+ * In-flight organization deletion reservation taken under the `org_billing_links` advisory lock
+ * before external SSO/integration teardown so no concurrent `BillingOrgService.link` can attach a
+ * new billing member to an org while it is being torn down. Released on SSO failure and purged on
+ * completion.
+ */
+export const OrgDeletionReservations = PG.table("org_deletion_reservations", {
+	columns: {
+		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
+		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
+	},
+	primaryKey: ["orgId"],
+	tenantColumn: "orgId",
+})
+
+export type OrgDeletionReservationRow = PG.SelectRowOf<typeof OrgDeletionReservations>

@@ -149,6 +149,8 @@ const SESSION_CONCURRENCY = 4
 const WAREHOUSE_ORGS = 50
 /** Delete jobs in flight at once across every org; the warehouse runs them one by one anyway. */
 export const MAX_WAREHOUSE_JOBS = 2
+/** Consecutive failed status polls before clearing `jobId` so a broken job cannot hold a slot forever. */
+export const MAX_WAREHOUSE_STATUS_ATTEMPTS = 5
 const MAX_BACKOFF = Duration.hours(24)
 
 /** 5 minutes after the first failure, doubling to a day. */
@@ -231,6 +233,7 @@ const claimRow = (database: DatabaseApi, row: OrgErasureRow, now: number) =>
 						$.id.eq(row.id),
 						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
 						$.attempts.eq(row.attempts),
+						$.pollFailures.eq(row.pollFailures),
 						row.jobId === null ? $.jobId.isNull() : $.jobId.eq(row.jobId),
 					])
 					.returning(($) => ({ id: $.id })),
@@ -249,7 +252,12 @@ const updateClaimed = (
 	database: DatabaseApi,
 	claim: Claim,
 	jobId: string | null,
-	set: Partial<Pick<OrgErasureRow, "jobId" | "claimedUntil" | "attempts" | "lastError" | "nextAttemptAt">>,
+	set: Partial<
+		Pick<
+			OrgErasureRow,
+			"jobId" | "claimedUntil" | "attempts" | "pollFailures" | "lastError" | "nextAttemptAt"
+		>
+	>,
 ) =>
 	database
 		.execute((db) =>
@@ -294,7 +302,12 @@ const eraseWarehouseRows = (claim: Claim, database: DatabaseApi) =>
 			new OrgErasureError({ message: error.message, cause: error.cause })
 		if (row.jobId === null) {
 			const jobId = yield* client.value.submit(row.target, row.orgId).pipe(Effect.mapError(failed))
-			const recorded = yield* updateClaimed(database, claim, null, { jobId, claimedUntil: null })
+			// Reset consecutive poll failures for this newly accepted job without touching cumulative attempts.
+			const recorded = yield* updateClaimed(database, claim, null, {
+				jobId,
+				pollFailures: 0,
+				claimedUntil: null,
+			})
 			if (!recorded) {
 				yield* Effect.logWarning("[org-erasure] Lease lost before the job was recorded").pipe(
 					Effect.annotateLogs({ orgId: row.orgId, "maple.org_erasure.job_id": jobId }),
@@ -332,20 +345,44 @@ const eraseTarget = (claim: Claim, database: DatabaseApi) => {
  */
 const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 	Effect.gen(function* () {
-		const inFlight = yield* database.execute((db) =>
+		// Count every job in flight — both rows with a jobId and rows actively leased while awaiting
+		// their submission response — so concurrent ticks cannot exceed MAX_WAREHOUSE_JOBS, while
+		// only returning due, unleased in-flight rows for polling this tick.
+		const [inFlightCountRow] = yield* database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select(() => ({ count: PG.count() }))
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						PG.or($.jobId.isNotNull(), $.claimedUntil.gt(now)),
+					]),
+			),
+		)
+		const inFlightCount = Number(inFlightCountRow?.count ?? 0)
+		const dueInFlight = yield* database.execute((db) =>
 			db.run(
 				PG.from(OrgErasures)
 					.select()
-					.where(($) => [$.kind.eq("warehouse"), $.jobId.isNotNull()]),
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						$.jobId.isNotNull(),
+						$.nextAttemptAt.lte(now),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					]),
 			),
 		)
-		const slots = Math.max(0, MAX_WAREHOUSE_JOBS - inFlight.length)
-		if (slots === 0) return inFlight
+		const slots = Math.max(0, MAX_WAREHOUSE_JOBS - inFlightCount)
+		if (slots === 0) return dueInFlight
 		const orgRows = yield* database.execute((db) =>
 			db.run(
 				PG.from(OrgErasures)
 					.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
-					.where(($) => [$.kind.eq("warehouse"), $.nextAttemptAt.lte(now), $.jobId.isNull()])
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						$.nextAttemptAt.lte(now),
+						$.jobId.isNull(),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					])
 					.groupBy("orgId")
 					.orderBy(($) => [
 						[PG.min($.nextAttemptAt), "asc"],
@@ -354,7 +391,7 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 					.limit(WAREHOUSE_ORGS),
 			),
 		)
-		if (orgRows.length === 0) return inFlight
+		if (orgRows.length === 0) return dueInFlight
 		const orgs = Arr.map(orgRows, (row) => row.orgId)
 		const pending = yield* database.execute((db) =>
 			db.run(
@@ -377,10 +414,11 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 					row.orgId === orgId &&
 					row.jobId === null &&
 					row.nextAttemptAt <= now &&
+					(row.claimedUntil === null || row.claimedUntil <= now) &&
 					warehouseErasureRank(row.target) === topRank(orgId),
 			),
 		)
-		return [...inFlight, ...Arr.take(fresh, slots)]
+		return [...dueInFlight, ...Arr.take(fresh, slots)]
 	})
 
 /** Erases one claimed row and records the outcome; false when the erase failed. */
@@ -389,8 +427,15 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 	return eraseTarget(claim, database).pipe(
 		Effect.flatMap((outcome) => {
 			if (outcome === "done") return deleteClaimed(database, claim)
-			// "more" gives the row back still due, so the next tick carries on where this one stopped.
-			if (outcome === "more") return updateClaimed(database, claim, row.jobId, { claimedUntil: null })
+			// "more" gives the row back still due, resetting any transient poll-failure streak so
+			// healthy polls don't accumulate toward abandoning an active warehouse job.
+			if (outcome === "more")
+				return updateClaimed(database, claim, row.jobId, {
+					claimedUntil: null,
+					...(row.kind === "warehouse" && row.pollFailures > 0
+						? { pollFailures: 0 }
+						: undefined),
+				})
 			return Effect.void
 		}),
 		Effect.as(true),
@@ -406,10 +451,22 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 					database.execute((db) =>
 						Effect.gen(function* () {
 							const retryAt = now + erasureBackoffMs(row.attempts)
+							// After MAX_WAREHOUSE_STATUS_ATTEMPTS consecutive poll failures on an in-flight
+							// warehouse job, clear jobId atomically alongside the backoff schedule so a dead
+							// job cannot hold a global warehouse slot indefinitely.
+							const isWarehousePoll = row.kind === "warehouse" && row.jobId !== null
+							const nextPollFailures = isWarehousePoll ? row.pollFailures + 1 : 0
+							const dropStuckJob =
+								isWarehousePoll && nextPollFailures >= MAX_WAREHOUSE_STATUS_ATTEMPTS
 							// The lease is the guard here: a failed job already cleared its own jobId.
 							const recorded = yield* db.run(
 								PG.update(OrgErasures)
 									.set({
+										...(dropStuckJob
+											? { jobId: null, pollFailures: 0 }
+											: isWarehousePoll
+												? { pollFailures: nextPollFailures }
+												: undefined),
 										attempts: row.attempts + 1,
 										lastError: error.message,
 										nextAttemptAt: retryAt,
@@ -419,6 +476,7 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 										$.id.eq(row.id),
 										$.claimedUntil.eq(claim.lease),
 										$.attempts.eq(row.attempts),
+										$.pollFailures.eq(row.pollFailures),
 									])
 									.returning(($) => ({ id: $.id })),
 							)
@@ -454,7 +512,11 @@ export const runOrgErasures = Effect.gen(function* () {
 		db.run(
 			PG.from(OrgErasures)
 				.select()
-				.where(($) => [$.nextAttemptAt.lte(now), $.kind.neq("warehouse")])
+				.where(($) => [
+					$.nextAttemptAt.lte(now),
+					$.kind.neq("warehouse"),
+					PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+				])
 				.orderBy(($) => [[$.nextAttemptAt, "asc"]])
 				.limit(DRAIN_BATCH),
 		),

@@ -698,8 +698,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 				)
 				let pendingUnackAt: number | null = null
 				if (incident !== null) {
-					const repeatCounts = yield* Effect.forEach(lifecycleNodes, (node) =>
-						node.event.type === "repeated"
+					const repeatCounts = yield* Effect.forEach(lifecycleNodes, (node) => {
+						const repeated = node.event.type === "repeated" ? node.event : null
+						return repeated !== null
 							? dbExecute((db) =>
 									db.run(
 										PG.from(AlertIncidents)
@@ -707,18 +708,13 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											.where(($) => [
 												$.orgId.eq(run.orgId),
 												$.flowId.eq(run.flowId),
-												$.firstTriggeredAt.gte(
-													nowMs -
-														(node.event.type === "repeated"
-															? node.event.within_minutes
-															: 0) *
-															MINUTE,
-												),
-											]),
+												$.firstTriggeredAt.gte(nowMs - repeated.within_minutes * MINUTE),
+											])
+											.limit(repeated.count),
 									),
 								).pipe(Effect.map((rows) => rows.length))
-							: Effect.succeed(0),
-					)
+							: Effect.succeed(0)
+					})
 					Arr.forEach(lifecycleNodes, (node, index) => {
 						const event = node.event
 						if (incident === null) return
@@ -1037,13 +1033,15 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										nowMs,
 									).pipe(
 										Effect.catchCause((cause) =>
-											Effect.logWarning("Alert flow investigation did not start").pipe(
-												Effect.annotateLogs({
-													runId: run.id,
-													error: summarizeCause(cause),
-												}),
-												Effect.as(null),
-											),
+											Cause.hasInterruptsOnly(cause)
+												? Effect.interrupt
+												: Effect.logWarning("Alert flow investigation did not start").pipe(
+														Effect.annotateLogs({
+															runId: run.id,
+															error: summarizeCause(cause),
+														}),
+														Effect.as(null),
+													),
 										),
 									)
 									if (started === null) {
@@ -1310,31 +1308,33 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 							})
 							return yield* step.pipe(
 								Effect.catchCause((cause) =>
-									Effect.gen(function* () {
-										yield* Effect.logError("Alert flow run failed to advance").pipe(
-											Effect.annotateLogs({
-												runId: run.id,
-												error: summarizeCause(cause),
+									Cause.hasInterruptsOnly(cause)
+										? Effect.interrupt
+										: Effect.gen(function* () {
+												yield* Effect.logError("Alert flow run failed to advance").pipe(
+													Effect.annotateLogs({
+														runId: run.id,
+														error: summarizeCause(cause),
+													}),
+												)
+												// Counted and released, so the next tick retries it without waiting out the lease.
+												yield* dbExecute((db) =>
+													db.run(
+														PG.update(AlertFlowRuns)
+															.set({ failures: run.failures + 1, claimedAt: null })
+															.where(($) => [
+																$.id.eq(run.id),
+																$.attempt.eq(run.attempt),
+															]),
+													),
+												).pipe(Effect.ignore)
+												return {
+													claimed: true,
+													acted: false,
+													ended: false,
+													failed: true,
+												}
 											}),
-										)
-										// Counted and released, so the next tick retries it without waiting out the lease.
-										yield* dbExecute((db) =>
-											db.run(
-												PG.update(AlertFlowRuns)
-													.set({ failures: run.failures + 1, claimedAt: null })
-													.where(($) => [
-														$.id.eq(run.id),
-														$.attempt.eq(run.attempt),
-													]),
-											),
-										).pipe(Effect.ignore)
-										return {
-											claimed: true,
-											acted: false,
-											ended: false,
-											failed: !Cause.hasInterruptsOnly(cause),
-										}
-									}),
 								),
 							)
 						}).pipe(
