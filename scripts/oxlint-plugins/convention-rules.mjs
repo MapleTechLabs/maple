@@ -1,4 +1,4 @@
-// Rules that used to be prose in agent instructions (the telemetry skill, the oracle AGENTS.md).
+// Rules that used to be prose in agent instructions (the telemetry skill, the oracle instructions, now deleted).
 
 const ENV_KEY = "deployment.environment"
 const ENV_NAME_KEY = "deployment.environment.name"

@@ -40,7 +40,3 @@ Checks cannot catch these; they guard production and credentials.
 - Repository sandbox (`apps/ai/src/mcp/tools/sandbox.ts`): refs are validated (`unsafeRef`) before the
   GitHub call, the clone credential never appears in command arguments, and commands run
   unprivileged, read-only and without egress. Verify with `bun run --cwd apps/sandbox verify:image`.
-
-## Oracle tests
-
-Before writing or changing an oracle (`@maple/oracle`, `*.oracle.test.ts`), read `packages/alerting-core/AGENTS.md`.
