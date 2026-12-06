@@ -595,7 +595,7 @@ comment whose first sentence becomes its line here, and move the existing copies
 - `apps/web/src/native/model/kit/dashboard-page.ts` `UNPINNED`, `PAGE`, `PAGE`: A dashboard page's width and gap presets, and the body class that unpins it below `md`.
 - `apps/web/src/native/model/kit/data-table.ts` `NUMERIC`, `ROW`, `headSort`: A sortable data table: its column heads, numeric cells, row links, and empty and skeleton rows.
 - `apps/web/src/native/model/kit/day-label.ts` `dayKey`, `dayLabel`: Calendar days in a time zone, for lists grouped by day ("Today", "Yesterday", "Mon 2 Nov").
-- `apps/web/src/native/model/kit/deployment-wiring.ts` `WIRING`, `WIRING`, `wiringLabel`, `runtimeEdges`, `wiringLayout`: The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers, and queues that feed a consumer), what is bound on the right.
+- `apps/web/src/native/model/kit/deployment-wiring.ts` `WIRING`, `WIRING`, `wiringLabel`, `LABEL`, `labelChars`, `fitLabel`, `runtimeEdges`, `wiringLayout`: The runtime wiring a deploy declared, laid out as two columns: what binds on the left (Workers, and queues that feed a consumer), what is bound on the right.
 - `apps/web/src/native/model/kit/docs.ts` `DOCS`, `docsUrl`: Every docs page the app links to from an empty state, as a path under maple.dev.
 - `apps/web/src/native/model/kit/error-chip.ts` `TOOL`: Tool failures read amber: the chip class for a tool error that is not a count.
 - `apps/web/src/native/model/kit/funnel-steps.ts` `StepScope`, `StepDraft`, `StepEdit`, `applyStepEdit`, `applyAnchorEdit`, `stepControlId`, `stepEditOf`: The funnel step builder: an ordered list of steps, each an event name, a page path or (first step only) a session dimension.
