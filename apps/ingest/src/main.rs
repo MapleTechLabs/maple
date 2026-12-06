@@ -8119,21 +8119,21 @@ async fn handle_cloudflare_logpush_inner(
     let max_decoded = state.config.max_decoded_body_bytes;
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
+    let busy = || {
+        (
+            ApiError::tagged(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &INGEST_DECODE_BUSY,
+                "Ingest gateway is busy decoding other requests; retry shortly",
+            ),
+            "decode_busy",
+        )
+    };
+    if !reservation.try_add(body.len() as u64) {
+        return Err(busy());
+    }
     let resolved_for_build = resolved.clone();
     let decoded_cf = tokio::task::spawn_blocking(move || {
-        let busy = || {
-            (
-                ApiError::tagged(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    &INGEST_DECODE_BUSY,
-                    "Ingest gateway is busy decoding other requests; retry shortly",
-                ),
-                "decode_busy",
-            )
-        };
-        if !reservation.try_add(body.len() as u64) {
-            return Err(busy());
-        }
         let payload = if gzip {
             let invalid = || (ApiError::bad_request("Invalid gzip body"), "decode");
             let declared = decode_budget::gzip_declared_len(&body).ok_or_else(invalid)?;
