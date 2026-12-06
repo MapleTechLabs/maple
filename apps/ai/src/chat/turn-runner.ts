@@ -78,6 +78,7 @@ import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
 import { creditRefusalError, creditRefusalNotice, turnCreditRefusal } from "./turn-credits"
 import type { AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits"
+import { AfterTurnLive } from "./after-turn"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { trackAiCredits, trackTokenUsage } from "@maple/backend/services/billing/autumn-tracker"
 
@@ -319,6 +320,9 @@ export const runChatSessionTurn = (
 				// Read by `PrReviewService` as it is built: the review's feedback filter.
 				Layer.provideMerge(FindingEmbedderFromConfigLive),
 				Layer.provideMerge(layerLlmFromConfig(input.workersAi)),
+				// Under the tool executor, which captures it as it is built: each tool call's audit
+				// send then leaves the call's path, and the runtime drains them before it closes.
+				Layer.provideMerge(AfterTurnLive),
 				Layer.provideMerge(platform),
 			),
 		)
