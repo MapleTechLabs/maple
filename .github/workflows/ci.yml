@@ -73,6 +73,8 @@ jobs:
                         - 'packages/**'
                         - 'lib/**'
                         - 'scripts/**'
+                        # scripts/instruction-refs.test.ts checks every script and path it names.
+                        - 'CLAUDE.md'
                         - 'skills/**'
                         # TLA+ models; tla:check runs them in the quality shard.
                         - 'specs/**'
@@ -303,7 +305,7 @@ jobs:
                   # Former instruction prose: paired deployment-env reads, Title Case span status, no weakened oracles.
                   - name: Test convention lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts
+                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/instruction-refs.test.ts scripts/oracle-disable.test.ts
 
                   - name: Test dashboard kit lint rules
                     if: ${{ matrix.shard == 'quality' }}
