@@ -31,11 +31,15 @@ export const releaseLabel = (release: string | null): string =>
 
 export const deploymentHref = (id: string) => hrefOf(AppRoute.Deployments({ search: { id } }))
 
+/** The outcome icon, with its word for screen readers (colour and shape alone say nothing). */
 const OutcomeDot = (h: H, outcome: V2Deployment["outcome"]) =>
-	Icon(h, outcome === "failed" ? "CircleXmarkIcon" : "CircleCheckIcon", {
-		size: 14,
-		className: outcome === "failed" ? "text-destructive" : "text-success",
-	})
+	h.span.children(
+		Icon(h, outcome === "failed" ? "CircleXmarkIcon" : "CircleCheckIcon", {
+			size: 14,
+			className: outcome === "failed" ? "text-destructive" : "text-success",
+		}),
+		h.span.class("sr-only").children(outcome === "failed" ? "Failed" : "Succeeded"),
+	)
 
 /** The list rail: newest first, the open deploy selected. */
 export const DeploymentList = (
@@ -145,10 +149,10 @@ const changeRows = (h: H, diff: DeploymentDiff) => [
 	...Arr.map(diff.removed, (r) => changeRow(h, "−", "destructive", r.fqn, r.type)),
 	...Arr.map(diff.changed, (r) => changeRow(h, "~", "primary", r.fqn, `${Arr.join(r.keys, ", ")} changed`)),
 	...Arr.map(runtimeEdges(diff.edgesAdded), (e) =>
-		changeRow(h, "+", "success", `${e.from} → ${wiringLabel(e.to)}`, bindingMeta(e)),
+		changeRow(h, "+", "success", `${wiringLabel(e.from)} → ${wiringLabel(e.to)}`, bindingMeta(e)),
 	),
 	...Arr.map(runtimeEdges(diff.edgesRemoved), (e) =>
-		changeRow(h, "−", "destructive", `${e.from} → ${wiringLabel(e.to)}`, bindingMeta(e)),
+		changeRow(h, "−", "destructive", `${wiringLabel(e.from)} → ${wiringLabel(e.to)}`, bindingMeta(e)),
 	),
 ]
 
