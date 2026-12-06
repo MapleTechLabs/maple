@@ -71,6 +71,8 @@ pub enum RecordError {
     Unreadable,
     /// The records decode to more than the allowed bytes or metric points.
     TooLarge,
+    /// Decode memory budget is currently exhausted by concurrent requests.
+    Busy,
 }
 
 /// Points one delivery may carry. Maple's stack buffers 1 MiB, a few thousand points; each
@@ -105,12 +107,30 @@ pub fn parse_delivery(payload: &[u8]) -> Option<Delivery> {
 impl Delivery {
     /// Every request in the records, in order. Fails once the base64-decoded
     /// records add up to more than `max_decoded` bytes.
+    #[cfg(test)]
     pub fn metric_requests(
         &self,
         max_decoded: usize,
     ) -> Result<Vec<ExportMetricsServiceRequest>, RecordError> {
+        let memory = crate::decode_budget::DecodeMemory::new(u64::MAX);
+        let mut reservation = memory.reservation();
+        self.metric_requests_budgeted(max_decoded, u64::MAX, &mut reservation)
+            .map(|(requests, _)| requests)
+    }
+
+    /// Decode every length-delimited OTLP metric request in the delivery while
+    /// reserving decoded protobuf heap (2x to cover both the decoded requests
+    /// and the mapped `build_metrics_request` copy that coexists during storage)
+    /// against `reservation` before allocating each message.
+    pub fn metric_requests_budgeted(
+        &self,
+        max_decoded: usize,
+        heap_budget: u64,
+        reservation: &mut crate::decode_budget::DecodeReservation,
+    ) -> Result<(Vec<ExportMetricsServiceRequest>, u64), RecordError> {
         let mut decoded_total = 0_usize;
         let mut points = 0_usize;
+        let mut decoded_heap_total = 0_u64;
         let mut requests = Vec::new();
         for record in &self.records {
             let bytes = STANDARD
@@ -122,7 +142,30 @@ impl Delivery {
             }
             let mut buffer = bytes.as_slice();
             while !buffer.is_empty() {
-                let mut request = ExportMetricsServiceRequest::decode_length_delimited(&mut buffer)
+                let msg_len = prost::decode_length_delimiter(&mut buffer)
+                    .map_err(|_| RecordError::Unreadable)?;
+                if msg_len > buffer.len() {
+                    return Err(RecordError::Unreadable);
+                }
+                let (msg_slice, rest) = buffer.split_at(msg_len);
+                buffer = rest;
+
+                let remaining_budget = heap_budget.saturating_sub(decoded_heap_total);
+                let msg_cost = crate::decode_budget::protobuf_cost(
+                    crate::decode_budget::OtlpSignal::Metrics,
+                    msg_slice,
+                    remaining_budget,
+                )
+                .map_err(|crate::decode_budget::OverBudget| RecordError::TooLarge)?;
+                // Reserve 2x: the decoded request and its mapped `build_metrics_request`
+                // output coexist in `store_delivery` until the request slice is dropped.
+                let peak_cost = msg_cost.saturating_mul(2);
+                if !reservation.try_add(peak_cost) {
+                    return Err(RecordError::Busy);
+                }
+                decoded_heap_total = decoded_heap_total.saturating_add(peak_cost);
+
+                let mut request = ExportMetricsServiceRequest::decode(msg_slice)
                     .map_err(|_| RecordError::Unreadable)?;
                 // Empty messages decode from a byte or two each but cost far more in memory:
                 // keep only what carries a metric, which the point cap then counts.
@@ -143,7 +186,7 @@ impl Delivery {
                 }
             }
         }
-        Ok(requests)
+        Ok((requests, decoded_heap_total))
     }
 }
 

@@ -1424,6 +1424,7 @@ struct ConnectorRow {
     service_name: String,
     zone_name: String,
     dataset: String,
+    enabled: bool,
     self_managed: bool,
     clickhouse_ready: bool,
     /// The connector's `sources` row, joined through `source_id`.
@@ -4268,6 +4269,7 @@ async fn accept_grpc_decoded(
         &claims.named_sources,
         &mut retained,
         received,
+        None,
     )
     .await;
 
@@ -5485,6 +5487,16 @@ async fn handle_replay_meta_inner(
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
+    let decode_busy = || {
+        ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_DECODE_BUSY,
+            "Ingest gateway is busy decoding other requests; retry shortly",
+        )
+    };
+    if !reservation.try_add(body.len() as u64) {
+        return Err(decode_busy());
+    }
     let parse_org_id = org_id.clone();
 
     enum ParsedReplayMeta {
@@ -5500,20 +5512,10 @@ async fn handle_replay_meta_inner(
     }
 
     let parsed = tokio::task::spawn_blocking(move || {
-        let busy = || {
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            )
-        };
-        if !reservation.try_add(body.len() as u64) {
-            return Err(busy());
-        }
         let estimate = decode_budget::json_cost(&body, heap_budget)
             .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
         if !reservation.try_add(estimate) {
-            return Err(busy());
+            return Err(decode_busy());
         }
         let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
         let mut has_cookieless = false;
@@ -5587,7 +5589,9 @@ async fn handle_replay_meta_inner(
             row_bytes = row_bytes.saturating_add(serialized.len() as u64);
             rows.push(serialized);
         }
-        reservation.shrink_to(row_bytes);
+        if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+            return Err(decode_busy());
+        }
         Ok(ParsedReplayMeta::Ready {
             rows,
             session_starts,
@@ -5659,7 +5663,9 @@ async fn handle_replay_meta_inner(
                         row_bytes = row_bytes.saturating_add(serialized.len() as u64);
                         rows.push(serialized);
                     }
-                    reservation.shrink_to(row_bytes);
+                    if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+                        return Err(decode_busy());
+                    }
                     Ok::<_, ApiError>((
                         rows,
                         session_starts,
@@ -5861,6 +5867,16 @@ async fn handle_session_events_inner(
     // metadata, org_id is taken from the authenticated key, never the body.
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
+    let decode_busy = || {
+        ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_DECODE_BUSY,
+            "Ingest gateway is busy decoding other requests; retry shortly",
+        )
+    };
+    if !reservation.try_add(body.len() as u64) {
+        return Err(decode_busy());
+    }
     let parse_org_id = org_id.clone();
 
     enum ParsedSessionEvents {
@@ -5881,20 +5897,10 @@ async fn handle_session_events_inner(
     }
 
     let parsed = tokio::task::spawn_blocking(move || {
-        let busy = || {
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            )
-        };
-        if !reservation.try_add(body.len() as u64) {
-            return Err(busy());
-        }
         let estimate = decode_budget::json_cost(&body, heap_budget)
             .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
         if !reservation.try_add(estimate) {
-            return Err(busy());
+            return Err(decode_busy());
         }
         let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
         let mut dropped: u64 = 0;
@@ -5960,7 +5966,9 @@ async fn handle_session_events_inner(
             row_bytes = row_bytes.saturating_add(serialized.len() as u64);
             rows.push(serialized);
         }
-        reservation.shrink_to(row_bytes);
+        if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+            return Err(decode_busy());
+        }
         Ok(ParsedSessionEvents::Ready {
             rows,
             dropped,
@@ -6008,7 +6016,9 @@ async fn handle_session_events_inner(
                     row_bytes = row_bytes.saturating_add(serialized.len() as u64);
                     rows.push(serialized);
                 }
-                reservation.shrink_to(row_bytes);
+                if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+                    return Err(decode_busy());
+                }
                 Ok::<_, ApiError>((rows, reservation))
             })
             .await
@@ -6182,22 +6192,22 @@ async fn handle_product_events_inner(
     let received_at = chrono::Utc::now();
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
+    let decode_busy = || {
+        ApiError::tagged(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &INGEST_DECODE_BUSY,
+            "Ingest gateway is busy decoding other requests; retry shortly",
+        )
+    };
+    if !reservation.try_add(body.len() as u64) {
+        return Err(decode_busy());
+    }
     let parse_org_id = org_id.clone();
     let (rows, dropped, _decode_reservation) = tokio::task::spawn_blocking(move || {
-        let busy = || {
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            )
-        };
-        if !reservation.try_add(body.len() as u64) {
-            return Err(busy());
-        }
         let estimate = decode_budget::json_cost(&body, heap_budget)
             .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
         if !reservation.try_add(estimate) {
-            return Err(busy());
+            return Err(decode_busy());
         }
         let mut rows: Vec<Vec<u8>> = Vec::new();
         let mut row_bytes = 0u64;
@@ -6235,7 +6245,9 @@ async fn handle_product_events_inner(
             rows.push(serialized);
         }
         drop(body);
-        reservation.shrink_to(row_bytes);
+        if !reserve_rows_and_wal_frame(&mut reservation, row_bytes, rows.len()) {
+            return Err(decode_busy());
+        }
         Ok::<_, ApiError>((rows, dropped, reservation))
     })
     .await
@@ -7814,7 +7826,7 @@ async fn handle_signal_inner(
     let DecodedBody {
         payload: mut decoded,
         decoded_bytes,
-        memory: decode_memory,
+        memory: mut decode_memory,
         prometheus,
     } = decode_otlp_body(state, body, encoding, ingress, payload_format)
         .await
@@ -7896,6 +7908,7 @@ async fn handle_signal_inner(
         .as_deref()
         .filter(|_| !matches!(ingress, Ingress::PrometheusRemoteWrite));
 
+    let decode_heap = decode_memory.held_bytes();
     let response_result = process_decoded_payload(
         state,
         signal,
@@ -7907,8 +7920,9 @@ async fn handle_signal_inner(
         &mut claims.retained,
         Received {
             bytes: decoded_bytes,
-            decode_heap: decode_memory.held_bytes(),
+            decode_heap,
         },
+        Some(&mut decode_memory),
     )
     .await;
     // Only the share left after paused-source drops and ingest rules is metered.
@@ -8196,7 +8210,7 @@ async fn handle_cloudflare_logpush_inner(
         DecodedCloudflare::Records {
             request,
             decoded_bytes,
-            memory: decode_memory,
+            memory: mut decode_memory,
         } => {
             let item_count = count_log_items(&request);
             metrics::cloudflare_records(&resolved.dataset, item_count as u64);
@@ -8214,6 +8228,7 @@ async fn handle_cloudflare_logpush_inner(
             };
             let mut decoded = DecodedPayload::Logs(request);
             let mut retained = Retained::default();
+            let decode_heap = decode_memory.held_bytes();
             let response = match process_decoded_payload(
                 state,
                 Signal::Logs,
@@ -8225,8 +8240,9 @@ async fn handle_cloudflare_logpush_inner(
                 &mut retained,
                 Received {
                     bytes: decoded_bytes,
-                    decode_heap: decode_memory.held_bytes(),
+                    decode_heap,
                 },
+                Some(&mut decode_memory),
             )
             .await
             {
@@ -8652,6 +8668,7 @@ async fn handle_gcp_logpush_inner(
         &[],
         &mut retained,
         Received::unbudgeted(body.len()),
+        None,
     )
     .await
     {
@@ -8800,7 +8817,7 @@ async fn handle_aws_firehose(
         &connection_id,
         header(FIREHOSE_ACCESS_KEY_HEADER),
         content_encoding.as_deref(),
-        &body,
+        body,
         &mut request_id,
     )
     .instrument(span)
@@ -8855,7 +8872,7 @@ async fn handle_aws_firehose_inner(
     connection_id: &str,
     access_key: Option<&str>,
     content_encoding: Option<&str>,
-    body: &Bytes,
+    body: Bytes,
     request_id: &mut String,
 ) -> Result<AwsStreamOutcome, (ApiError, &'static str)> {
     let unauthorized = || {
@@ -8953,7 +8970,7 @@ async fn read_delivery(
     connection_id: &str,
     org_id: &str,
     content_encoding: Option<&str>,
-    body: &Bytes,
+    body: Bytes,
     request_id: &mut String,
 ) -> Result<Option<(Vec<ExportMetricsServiceRequest>, DecodeReservation)>, (ApiError, &'static str)>
 {
@@ -8968,7 +8985,16 @@ async fn read_delivery(
     let max_decoded = state.config.max_decoded_body_bytes;
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
-    let body = body.clone();
+    if !reservation.try_add(body.len() as u64) {
+        return Err((
+            ApiError::tagged(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &INGEST_DECODE_BUSY,
+                "Ingest gateway is busy decoding other requests; retry shortly",
+            ),
+            "decode_busy",
+        ));
+    }
 
     enum DeliveryDecode {
         Ok(Vec<ExportMetricsServiceRequest>, DecodeReservation),
@@ -8978,9 +9004,6 @@ async fn read_delivery(
     }
 
     let (body_request_id, outcome) = tokio::task::spawn_blocking(move || {
-        if !reservation.try_add(body.len() as u64) {
-            return (None, DeliveryDecode::Busy);
-        }
         let payload = if gzip {
             let Some(declared) = decode_budget::gzip_declared_len(&body) else {
                 return (None, DeliveryDecode::Unreadable);
@@ -9013,11 +9036,14 @@ async fn read_delivery(
         };
         drop(payload);
         let body_request_id = delivery.request_id.clone();
-        match delivery.metric_requests(max_decoded) {
-            Ok(requests) => {
-                reservation.shrink_to(estimate);
+        match delivery.metric_requests_budgeted(max_decoded, heap_budget, &mut reservation) {
+            Ok((requests, decoded_heap_peak)) => {
+                // Raw body, inflated payload, and JSON envelope are dropped now; keep the
+                // decoded protobuf requests + mapped copy reservation for storage.
+                reservation.shrink_to(decoded_heap_peak);
                 (body_request_id, DeliveryDecode::Ok(requests, reservation))
             }
+            Err(aws_metric_stream::RecordError::Busy) => (body_request_id, DeliveryDecode::Busy),
             Err(aws_metric_stream::RecordError::TooLarge) => {
                 (body_request_id, DeliveryDecode::TooLarge)
             }
@@ -9064,7 +9090,7 @@ async fn store_delivery(
     connection_id: &str,
     key: &ResolvedIngestKey,
     requests: &[ExportMetricsServiceRequest],
-    decode_memory: DecodeReservation,
+    mut decode_memory: DecodeReservation,
 ) -> Result<usize, (ApiError, &'static str)> {
     let org_id = key.org_id.as_str();
     let signal = Signal::Metrics.path();
@@ -9083,6 +9109,7 @@ async fn store_delivery(
     let item_count = decoded.item_count();
     let mut retained = Retained::default();
     if item_count > 0 {
+        let decode_heap = decode_memory.held_bytes();
         if let Err(error) = process_decoded_payload(
             state,
             Signal::Metrics,
@@ -9094,8 +9121,9 @@ async fn store_delivery(
             &mut retained,
             Received {
                 bytes: received_bytes,
-                decode_heap: decode_memory.held_bytes(),
+                decode_heap,
             },
+            Some(&mut decode_memory),
         )
         .await
         {
@@ -10560,6 +10588,27 @@ struct RulesApplied {
     stats: RuleStats,
 }
 
+/// Adjusts `reservation` to cover both the serialized `rows` buffer and the
+/// second newline-delimited WAL frame copy that `accept_rows_to` builds while
+/// `rows` is still live. Returns `false` if additional capacity is needed and
+/// the process-wide decode budget is exhausted.
+fn reserve_rows_and_wal_frame(
+    reservation: &mut DecodeReservation,
+    row_bytes: u64,
+    row_count: usize,
+) -> bool {
+    let wal_peak = row_bytes
+        .saturating_mul(2)
+        .saturating_add(row_count as u64);
+    let held = reservation.held_bytes();
+    if wal_peak > held {
+        reservation.try_add(wal_peak - held)
+    } else {
+        reservation.shrink_to(wal_peak);
+        true
+    }
+}
+
 /// Applies the org's ingest rules in place and folds what they removed into `retained`.
 /// `None` when the feature is off or no rule reads the signal, at no cost. A rule lookup
 /// with nothing to fall back on refuses the payload rather than storing it unredacted.
@@ -10568,6 +10617,7 @@ async fn apply_ingest_rules(
     decoded: &mut DecodedPayload,
     org_id: &str,
     retained: &mut Retained,
+    mut decode_memory: Option<&mut DecodeReservation>,
 ) -> Result<Option<RulesApplied>, ApiError> {
     let resolver = &state.ingest_rule_resolver;
     if !resolver.enabled() || org_id == SENTINEL_ORG_ID {
@@ -10591,7 +10641,12 @@ async fn apply_ingest_rules(
         decoded,
         DecodedPayload::Logs(ExportLogsServiceRequest::default()),
     );
-    let (owned, applied_result) = tokio::task::spawn_blocking(move || {
+    // Move the caller's decode reservation into the blocking worker alongside `owned` so that if
+    // the request deadline expires mid-scan, the permits stay held until the worker drops `owned`.
+    let moved_reservation = decode_memory
+        .as_deref_mut()
+        .map(|reservation| std::mem::replace(reservation, state.decode_memory.reservation()));
+    let (owned, moved_reservation, applied_result) = tokio::task::spawn_blocking(move || {
         let mut stats = RuleStats::default();
         let outcome = match &mut owned {
             DecodedPayload::Traces(request) => {
@@ -10614,13 +10669,16 @@ async fn apply_ingest_rules(
             };
             (stats, changed_metrics)
         });
-        (owned, result)
+        (owned, moved_reservation, result)
     })
     .await
     .map_err(|join_error| {
         error!(error = %join_error, "Ingest rules task failed");
         ApiError::service_unavailable("Ingest gateway failed to apply ingest rules")
     })?;
+    if let (Some(target), Some(returned)) = (decode_memory, moved_reservation) {
+        *target = returned;
+    }
     *decoded = owned;
     let (stats, changed_metrics) = applied_result.map_err(|ingest_rules::ScanBudgetExceeded| {
         warn!(
@@ -10820,9 +10878,11 @@ async fn process_decoded_payload(
     named_sources: &[NamedSource],
     retained: &mut Retained,
     received: Received,
+    decode_memory: Option<&mut DecodeReservation>,
 ) -> Result<Response, ApiError> {
     // Before the native/forward split: the WAL, S3 shipping and the collector never see raw values.
-    let applied = apply_ingest_rules(state, decoded, &resolved_key.org_id, retained).await?;
+    let applied =
+        apply_ingest_rules(state, decoded, &resolved_key.org_id, retained, decode_memory).await?;
     if applied.is_some() && decoded.resource_count() == 0 {
         // Every record was dropped by a rule: success to the sender, nothing written.
         record_rule_stats(state, signal, applied.as_ref());
@@ -11511,6 +11571,11 @@ impl CloudflareConnectorResolver {
             self.negative_cache.insert(cache_key, ()).await;
             return Ok(None);
         };
+        // A matching row that is currently disabled must not poison `negative_cache`,
+        // otherwise enabling the connector would keep returning 401 until the negative TTL expires.
+        if !row.enabled {
+            return Ok(None);
+        }
 
         let routing = OrgRouting::from_connector_row(&row);
         let retention = PullSourceRow::retention(row.source.as_ref(), row.org_retention);
@@ -11546,6 +11611,10 @@ impl CloudflareConnectorResolver {
         if !throttle.await.is_fresh() {
             return;
         }
+        // Let a subsequent failure write immediately after a recovery.
+        self.recent_health_writes
+            .invalidate(&(connector_id.to_owned(), false))
+            .await;
         if let Err(error) = self
             .store
             .record_connector_success(
@@ -11794,6 +11863,10 @@ impl GcpConnectorResolver {
         let now_ms = current_time_millis();
         let written = match error {
             None => {
+                // Let a subsequent failure write immediately after a recovery.
+                self.recent_health_writes
+                    .invalidate(&(connector_id.to_owned(), false))
+                    .await;
                 self.store
                     .record_connector_success(GCP_CONNECTORS_TABLE, connector_id, now_ms)
                     .await
@@ -12583,14 +12656,14 @@ impl KeyStore for PostgresKeyStore {
         let revision = required_schema_revision();
         let client = self.client().await?;
         let sql = format!(
-            "SELECT c.org_id, c.service_name, c.zone_name, c.dataset, \
+            "SELECT c.org_id, c.service_name, c.zone_name, c.dataset, c.enabled, \
                     COALESCE(s.sync_status = 'connected', false) AS self_managed, \
                     COALESCE(s.sync_status = 'connected' AND {SCHEMA_REVISION_COMPATIBLE_SQL}, false) AS clickhouse_ready, \
                     {CONNECTOR_SOURCE_COLUMNS} \
              FROM cloudflare_logpush_connectors c \
              LEFT JOIN org_clickhouse_settings s ON s.org_id = c.org_id \
              {CONNECTOR_SOURCE_JOIN} \
-             WHERE c.id = $2 AND c.secret_hash = $3 AND c.enabled = true LIMIT 1"
+             WHERE c.id = $2 AND c.secret_hash = $3 LIMIT 1"
         );
         let rows = client
             .query(&sql, &[&revision, &connector_id, &secret_hash])
@@ -12612,6 +12685,7 @@ impl KeyStore for PostgresKeyStore {
             service_name: row.try_get("service_name").map_err(decode_error)?,
             zone_name: row.try_get("zone_name").map_err(decode_error)?,
             dataset: row.try_get("dataset").map_err(decode_error)?,
+            enabled: row.try_get("enabled").map_err(decode_error)?,
             self_managed: row.try_get("self_managed").map_err(decode_error)?,
             clickhouse_ready: row.try_get("clickhouse_ready").map_err(decode_error)?,
             source: connector_source(&row)?,
@@ -19709,6 +19783,7 @@ mod tests {
                 service_name: "cloudflare/example.com".to_owned(),
                 zone_name: "example.com".to_owned(),
                 dataset: "http_requests".to_owned(),
+                enabled: true,
                 self_managed: false,
                 clickhouse_ready: false,
                 source: None,
@@ -21205,6 +21280,7 @@ mod tests {
                     service_name: "cloudflare/example.com".to_owned(),
                     zone_name: "example.com".to_owned(),
                     dataset: "http_requests".to_owned(),
+                    enabled: true,
                     self_managed: false,
                     clickhouse_ready: false,
                     source: None,
@@ -24082,6 +24158,7 @@ mod tests {
                     service_name: "cloudflare/example.com".to_owned(),
                     zone_name: "example.com".to_owned(),
                     dataset: "http_requests".to_owned(),
+                    enabled: true,
                     self_managed: false,
                     clickhouse_ready: false,
                     source: None,
@@ -25772,6 +25849,7 @@ mod tests {
                 service_name: "cloudflare/example.com".to_owned(),
                 zone_name: "example.com".to_owned(),
                 dataset: "http_requests".to_owned(),
+                enabled: true,
                 self_managed: false,
                 clickhouse_ready: false,
                 source: None,

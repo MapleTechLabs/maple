@@ -646,19 +646,23 @@ impl S3Client {
             .get("etag")
             .and_then(|value| value.to_str().ok())
             .map(normalize_etag);
-        let body = response
-            .bytes()
-            .await
-            .map_err(|error| S3Error::Transport(error.to_string()))?;
         if status.is_success() {
+            let body = response
+                .bytes()
+                .await
+                .map_err(|error| S3Error::Transport(error.to_string()))?;
             return Ok(S3Response {
                 body: body.into(),
                 etag,
             });
         }
+        let body = match response.bytes().await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).chars().take(512).collect(),
+            Err(error) => format!("<failed to read error body: {error}>"),
+        };
         Err(S3Error::Status {
             status: status.as_u16(),
-            body: String::from_utf8_lossy(&body).chars().take(512).collect(),
+            body,
         })
     }
 }
