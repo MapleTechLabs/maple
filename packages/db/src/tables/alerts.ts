@@ -317,6 +317,7 @@ export const AlertIncidents = PG.table("alert_incidents", {
 		PG.index<AlertIncidentsColumns>("alert_incidents_org_flow_idx", ["orgId", "flowId"], {
 			where: ($) => $.flowId.isNotNull(),
 		}),
+		PG.index("alert_incidents_org_flow_first_triggered_idx", ["orgId", "flowId", "firstTriggeredAt"]),
 	],
 	tenantColumn: "orgId",
 })

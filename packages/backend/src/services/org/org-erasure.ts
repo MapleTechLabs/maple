@@ -149,6 +149,8 @@ const SESSION_CONCURRENCY = 4
 const WAREHOUSE_ORGS = 50
 /** Delete jobs in flight at once across every org; the warehouse runs them one by one anyway. */
 export const MAX_WAREHOUSE_JOBS = 2
+/** Consecutive failed status polls before clearing `jobId` so a broken job cannot hold a slot forever. */
+export const MAX_WAREHOUSE_STATUS_ATTEMPTS = 5
 const MAX_BACKOFF = Duration.hours(24)
 
 /** 5 minutes after the first failure, doubling to a day. */
@@ -302,7 +304,14 @@ const eraseWarehouseRows = (claim: Claim, database: DatabaseApi) =>
 			}
 			return RELEASED
 		}
-		const state = yield* client.value.status(row.jobId).pipe(Effect.mapError(failed))
+		const state = yield* client.value.status(row.jobId).pipe(
+			Effect.mapError(failed),
+			Effect.tapError(() =>
+				row.attempts + 1 >= MAX_WAREHOUSE_STATUS_ATTEMPTS
+					? updateClaimed(database, claim, row.jobId, { jobId: null })
+					: Effect.void,
+			),
+		)
 		if (state._tag === "Pending") return MORE
 		if (state._tag === "Done") return DONE
 		// A failed job is started afresh after the backoff; a newer tick's job is left alone.
@@ -332,20 +341,40 @@ const eraseTarget = (claim: Claim, database: DatabaseApi) => {
  */
 const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 	Effect.gen(function* () {
-		const inFlight = yield* database.execute((db) =>
+		// Count every job in flight (even backed-off or leased) so we never exceed MAX_WAREHOUSE_JOBS,
+		// while only returning due, unleased in-flight rows for polling this tick.
+		const [inFlightCountRow] = yield* database.execute((db) =>
 			db.run(
 				PG.from(OrgErasures)
-					.select()
+					.select(() => ({ count: PG.count() }))
 					.where(($) => [$.kind.eq("warehouse"), $.jobId.isNotNull()]),
 			),
 		)
-		const slots = Math.max(0, MAX_WAREHOUSE_JOBS - inFlight.length)
-		if (slots === 0) return inFlight
+		const inFlightCount = Number(inFlightCountRow?.count ?? 0)
+		const dueInFlight = yield* database.execute((db) =>
+			db.run(
+				PG.from(OrgErasures)
+					.select()
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						$.jobId.isNotNull(),
+						$.nextAttemptAt.lte(now),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					]),
+			),
+		)
+		const slots = Math.max(0, MAX_WAREHOUSE_JOBS - inFlightCount)
+		if (slots === 0) return dueInFlight
 		const orgRows = yield* database.execute((db) =>
 			db.run(
 				PG.from(OrgErasures)
 					.select(($) => ({ orgId: $.orgId, firstDue: PG.min($.nextAttemptAt) }))
-					.where(($) => [$.kind.eq("warehouse"), $.nextAttemptAt.lte(now), $.jobId.isNull()])
+					.where(($) => [
+						$.kind.eq("warehouse"),
+						$.nextAttemptAt.lte(now),
+						$.jobId.isNull(),
+						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+					])
 					.groupBy("orgId")
 					.orderBy(($) => [
 						[PG.min($.nextAttemptAt), "asc"],
@@ -354,7 +383,7 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 					.limit(WAREHOUSE_ORGS),
 			),
 		)
-		if (orgRows.length === 0) return inFlight
+		if (orgRows.length === 0) return dueInFlight
 		const orgs = Arr.map(orgRows, (row) => row.orgId)
 		const pending = yield* database.execute((db) =>
 			db.run(
@@ -377,10 +406,11 @@ const warehouseRowsToRun = (database: DatabaseApi, now: number) =>
 					row.orgId === orgId &&
 					row.jobId === null &&
 					row.nextAttemptAt <= now &&
+					(row.claimedUntil === null || row.claimedUntil <= now) &&
 					warehouseErasureRank(row.target) === topRank(orgId),
 			),
 		)
-		return [...inFlight, ...Arr.take(fresh, slots)]
+		return [...dueInFlight, ...Arr.take(fresh, slots)]
 	})
 
 /** Erases one claimed row and records the outcome; false when the erase failed. */
@@ -454,7 +484,11 @@ export const runOrgErasures = Effect.gen(function* () {
 		db.run(
 			PG.from(OrgErasures)
 				.select()
-				.where(($) => [$.nextAttemptAt.lte(now), $.kind.neq("warehouse")])
+				.where(($) => [
+					$.nextAttemptAt.lte(now),
+					$.kind.neq("warehouse"),
+					PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
+				])
 				.orderBy(($) => [[$.nextAttemptAt, "asc"]])
 				.limit(DRAIN_BATCH),
 		),

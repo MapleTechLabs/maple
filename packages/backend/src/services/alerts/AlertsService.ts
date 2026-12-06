@@ -937,13 +937,15 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								Effect.asVoid,
 								// A defect too: a status page sync must never abort the alert tick.
 								Effect.catchCause((cause) =>
-									Effect.logWarning("Status page auto incident sync failed").pipe(
-										Effect.annotateLogs({
-											orgId: context.orgId,
-											"maple.alert.incident_id": context.alertIncidentId,
-											"error.message": summarizeCause(cause),
-										}),
-									),
+									Cause.hasInterruptsOnly(cause)
+										? Effect.interrupt
+										: Effect.logWarning("Status page auto incident sync failed").pipe(
+												Effect.annotateLogs({
+													orgId: context.orgId,
+													"maple.alert.incident_id": context.alertIncidentId,
+													"error.message": summarizeCause(cause),
+												}),
+											),
 								),
 							)
 
@@ -1729,7 +1731,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									Effect.orElseSucceed(() => [] as ReadonlyArray<number>),
 								),
 						})
-						.pipe(Effect.timeout("20 seconds"), Effect.ignoreCause)
+						.pipe(
+							Effect.timeout("20 seconds"),
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
+							),
+						)
 				} else {
 					yield* Effect.logInfo(
 						"Mobile push: over this rule's per-tick share, folding the incident into the digest",
@@ -6614,19 +6621,25 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								Effect.timeout(ALERT_CHECK_INGEST_TIMEOUT),
 								Effect.andThen(Ref.update(written, (n) => n + rows.length)),
 								Effect.catchCause((cause) =>
-									Effect.logWarning("Dropped alert_checks audit rows").pipe(
-										Effect.annotateLogs({
-											orgId,
-											rowCount: rows.length,
-											cause: summarizeCause(cause),
-										}),
-									),
+									Cause.hasInterruptsOnly(cause)
+										? Effect.interrupt
+										: Effect.logWarning("Dropped alert_checks audit rows").pipe(
+												Effect.annotateLogs({
+													orgId,
+													rowCount: rows.length,
+													cause: summarizeCause(cause),
+												}),
+											),
 								),
 							),
 					{ concurrency: ALERT_CHECK_INGEST_CONCURRENCY, discard: true },
 				).pipe(
 					Effect.timeout(ALERT_CHECK_INGEST_BUDGET),
-					Effect.catchCause(() => Effect.logWarning("alert_checks ingest hit its budget")),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("alert_checks ingest hit its budget"),
+					),
 				)
 				const droppedCount = checks.length - (yield* Ref.get(written))
 				if (droppedCount > 0) {
@@ -7543,7 +7556,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					(rule) =>
 						mobilePush
 							.notifyIncidentDigest(rule)
-							.pipe(Effect.timeout("20 seconds"), Effect.ignoreCause),
+							.pipe(
+								Effect.timeout("20 seconds"),
+								Effect.catchCause((cause) =>
+									Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
+								),
+							),
 					{ concurrency: 4, discard: true },
 				).pipe(Effect.withSpan("AlertsService.notifyIncidentDigests"))
 
@@ -7879,14 +7897,16 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					(row) =>
 						advanceEscalationRun(row, nowMs, directoryOf).pipe(
 							Effect.catchCause((cause) =>
-								Effect.logError("Escalation step failed").pipe(
-									Effect.annotateLogs({
-										runId: row.id,
-										incidentId: row.incidentId,
-										cause: summarizeCause(cause),
-									}),
-									Effect.as("failed" as const),
-								),
+								Cause.hasInterruptsOnly(cause)
+									? Effect.interrupt
+									: Effect.logError("Escalation step failed").pipe(
+											Effect.annotateLogs({
+												runId: row.id,
+												incidentId: row.incidentId,
+												cause: summarizeCause(cause),
+											}),
+											Effect.as("failed" as const),
+										),
 							),
 						),
 					{ concurrency: 4 },

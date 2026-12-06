@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
+	AuthorizationUnavailable,
 	ElectricNotConfigured,
 	ElectricUpstreamError,
 	ElectricUpstreamUnreachable,
 	errorResponse,
+	Forbidden,
 	type SyncError,
 	SyncRequestInvalid,
 	Unauthorized,
@@ -32,6 +34,20 @@ const cases: ReadonlyArray<{
 		// Deliberately NOT the error's message: why a token failed is for the span.
 		body: "Unauthorized",
 		errorType: "Unauthorized",
+	},
+	{
+		name: "a forbidden organization or permission",
+		error: new Forbidden({ message: "Access denied" }),
+		status: 403,
+		body: "Access denied",
+		errorType: "Forbidden",
+	},
+	{
+		name: "an unavailable auth provider",
+		error: new AuthorizationUnavailable({ message: "Clerk returned 503" }),
+		status: 503,
+		body: "Authentication is temporarily unavailable",
+		errorType: "AuthorizationUnavailable",
 	},
 	{
 		name: "no ELECTRIC_URL (expected on self-hosted)",

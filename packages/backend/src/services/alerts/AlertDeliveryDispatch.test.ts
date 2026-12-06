@@ -448,6 +448,100 @@ describe("dispatchDelivery", () => {
 		}),
 	)
 
+	it.effect("classifies SSRF/URL validation rejections as terminal AlertDeliveryRejectedError", () =>
+		Effect.gen(function* () {
+			const webhookContext: DispatchContext = {
+				...pagerdutyContext,
+				destination: {
+					...pagerdutyContext.destination,
+					type: "webhook",
+					name: "Private webhook",
+				},
+				secretConfig: {
+					type: "webhook",
+					url: "http://127.0.0.1/internal",
+					signingSecret: null,
+				},
+			}
+			let called = false
+			const fetchFn: typeof fetch = async () => {
+				called = true
+				return new Response("ok", { status: 200 })
+			}
+
+			const error = yield* Effect.flip(
+				dispatchDelivery(webhookContext, "{}", fetchFn, 5_000, LINK, CHAT, noEmailDeps),
+			)
+
+			assert.isFalse(called)
+			assert.instanceOf(error, AlertDeliveryRejectedError)
+			assert.isFalse(error.error.retryable)
+			assert.strictEqual(error.destinationType, "webhook")
+		}),
+	)
+
+	it.effect("uses strictRedirects on guarded webhook deliveries so cross-origin 307 does not replay body or signature", () =>
+		Effect.gen(function* () {
+			const webhookContext: DispatchContext = {
+				...pagerdutyContext,
+				destination: {
+					...pagerdutyContext.destination,
+					type: "webhook",
+					name: "Redirecting webhook",
+				},
+				secretConfig: {
+					type: "webhook",
+					url: "https://hooks.example.com/alert",
+					signingSecret: "whsec_test_secret",
+				},
+			}
+			const hops: Array<{
+				readonly url: string
+				readonly method: string
+				readonly body: string | null
+				readonly headers: Headers
+			}> = []
+			const fetchFn: typeof fetch = async (input, init) => {
+				const req = input instanceof Request ? input : new Request(input, init)
+				const body = req.body ? await req.text() : null
+				hops.push({
+					url: req.url,
+					method: req.method,
+					body: body && body.length > 0 ? body : null,
+					headers: req.headers,
+				})
+				if (hops.length === 1) {
+					return new Response(null, {
+						status: 307,
+						headers: { location: "https://other-origin.example.net/sink" },
+					})
+				}
+				return new Response("ok", { status: 200 })
+			}
+
+			yield* dispatchDelivery(
+				webhookContext,
+				JSON.stringify({ eventType: "test" }),
+				fetchFn,
+				5_000,
+				LINK,
+				CHAT,
+				noEmailDeps,
+			)
+
+			assert.lengthOf(hops, 2)
+			assert.strictEqual(hops[0]?.method, "POST")
+			assert.isNotNull(hops[0]?.body)
+			assert.isNotNull(hops[0]?.headers.get("x-maple-signature"))
+
+			// Cross-origin 307 under strictRedirects downgrades to body-less GET and strips headers.
+			assert.strictEqual(hops[1]?.url, "https://other-origin.example.net/sink")
+			assert.strictEqual(hops[1]?.method, "GET")
+			assert.isNull(hops[1]?.body)
+			assert.isNull(hops[1]?.headers.get("x-maple-signature"))
+		}),
+	)
+
 	it.effect("calls an unguarded transport's fetch as a bare function", () =>
 		Effect.gen(function* () {
 			// Regression: the unguarded transports once called `runtime.fetchFn(...)`,

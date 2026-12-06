@@ -121,6 +121,7 @@ export const StatusPageComponents = PG.table("status_page_components", {
 	indexes: [
 		PG.index("status_page_components_page_idx", ["pageId", "position"]),
 		PG.index("status_page_components_monitor_idx", ["monitorId"]),
+		PG.index("status_page_components_org_idx", ["orgId"]),
 	],
 	foreignKeys: [
 		PG.foreignKey({
@@ -171,6 +172,7 @@ export const StatusPageIncidents = PG.table("status_page_incidents", {
 	indexes: [
 		PG.index("status_page_incidents_page_idx", ["pageId", "startedAt"]),
 		PG.index("status_page_incidents_alert_idx", ["alertIncidentId"]),
+		PG.index("status_page_incidents_org_idx", ["orgId"]),
 		// The minutely sweep that starts and completes maintenance reads only the open windows.
 		PG.index("status_page_incidents_open_maintenance_idx", ["scheduledStart"], {
 			where: `"kind" = 'maintenance' and "resolved_at" is null`,
@@ -206,6 +208,7 @@ export const StatusPageIncidentUpdates = PG.table("status_page_incident_updates"
 	indexes: [
 		PG.index("status_page_incident_updates_incident_idx", ["incidentId", "createdAt"]),
 		PG.uniqueIndex("status_page_incident_updates_overlay_unq", ["overlayEntryId"]),
+		PG.index("status_page_incident_updates_org_idx", ["orgId"]),
 	],
 	foreignKeys: [
 		PG.foreignKey({
@@ -227,7 +230,10 @@ export const StatusPageIncidentComponents = PG.table("status_page_incident_compo
 		orgId: PG.column(PG.brand(PG.text, OrgId), { name: "org_id" }),
 	},
 	primaryKey: { columns: ["incidentId", "componentId"], name: "status_page_incident_components_pk" },
-	indexes: [PG.index("status_page_incident_components_component_idx", ["componentId"])],
+	indexes: [
+		PG.index("status_page_incident_components_component_idx", ["componentId"]),
+		PG.index("status_page_incident_components_org_idx", ["orgId"]),
+	],
 	foreignKeys: [
 		PG.foreignKey({
 			columns: ["incidentId"],
@@ -313,7 +319,10 @@ export const StatusPageCleanups = PG.table("status_page_cleanups", {
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	},
 	primaryKey: ["id"],
-	indexes: [PG.index("status_page_cleanups_created_idx", ["createdAt"])],
+	indexes: [
+		PG.index("status_page_cleanups_created_idx", ["createdAt"]),
+		PG.index("status_page_cleanups_org_idx", ["orgId"]),
+	],
 	tenantColumn: "orgId",
 })
 

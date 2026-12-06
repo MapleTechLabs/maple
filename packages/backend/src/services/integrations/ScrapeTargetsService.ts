@@ -638,7 +638,7 @@ export class ScrapeTargetsService extends Context.Service<ScrapeTargetsService, 
 			const supabaseOAuth = yield* SupabaseOAuthService
 			// Scoped per hop, so an unread body (non-2xx, PlanetScale) is cancelled on exit.
 			const httpClient = yield* HttpClient.HttpClient
-			const probeClient = guard(HttpClient.withScope(httpClient))
+			const probeClient = guard(HttpClient.withScope(httpClient), { strictRedirects: true })
 			const keyring = yield* secretKeyringFromEnv(env, toEncryptionError)
 
 			const selectById = Effect.fn("ScrapeTargetsService.selectById")(function* (
