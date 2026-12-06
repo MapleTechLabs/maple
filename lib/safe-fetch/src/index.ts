@@ -11,6 +11,7 @@ export const UrlValidationReason = Schema.Literals([
 	"too_many_redirects",
 	"invalid_redirect_location",
 	"method_downgrade",
+	"protocol_downgrade",
 ])
 export type UrlValidationReason = typeof UrlValidationReason.Type
 
@@ -293,6 +294,10 @@ export interface GuardOptions {
 	 * bodyless GET, so callers get a clear rejection rather than a false 200 acknowledgement.
 	 */
 	readonly rejectMethodDowngrade?: boolean
+	/**
+	 * Refuse a redirect that would downgrade an HTTPS request to plaintext HTTP.
+	 */
+	readonly rejectProtocolDowngrade?: boolean
 }
 
 const SEE_OTHER_STATUSES: ReadonlySet<number> = new Set([301, 302, 303])
@@ -470,6 +475,17 @@ const guardWith = <E, R, E2>(
 				})
 			}
 			const target = new URL(location, validated)
+			if (
+				options.rejectProtocolDowngrade &&
+				validated.protocol === "https:" &&
+				target.protocol === "http:"
+			) {
+				return yield* new UrlValidationError({
+					reason: "protocol_downgrade",
+					message: `Refused redirect (${response.status}) that would downgrade HTTPS to HTTP`,
+					url: validated.toString(),
+				})
+			}
 			const redirected = strict
 				? strictRedirectRequest(outgoing, response.status, target.origin !== validated.origin)
 				: fetchRedirectRequest(outgoing, response.status)

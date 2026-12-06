@@ -732,6 +732,53 @@ describe("guard redirects follow the fetch standard", () => {
 			}
 		}),
 	)
+
+	it.effect("rejectProtocolDowngrade refuses HTTPS-to-HTTP redirects while allowing HTTP-to-HTTPS", () =>
+		Effect.gen(function* () {
+			let downgradedCalls = 0
+			const downgradeFetch: typeof fetch = async () => {
+				downgradedCalls += 1
+				return new Response(null, {
+					status: 308,
+					headers: { location: "http://api.example.com/insecure" },
+				})
+			}
+			const error = yield* Effect.flip(
+				Effect.flatMap(HttpClient.HttpClient, (client) =>
+					guard(client, { rejectProtocolDowngrade: true }).post("https://api.example.com/start", {
+						body: HttpBody.text("payload"),
+					}),
+				).pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, downgradeFetch),
+				),
+			)
+			assert.instanceOf(error, UrlValidationError)
+			assert.strictEqual(error.reason, "protocol_downgrade")
+			assert.strictEqual(downgradedCalls, 1)
+
+			let upgradedCalls = 0
+			const upgradeFetch: typeof fetch = async () => {
+				upgradedCalls += 1
+				return upgradedCalls === 1
+					? new Response(null, {
+							status: 308,
+							headers: { location: "https://api.example.com/secure" },
+						})
+					: new Response("ok", { status: 200 })
+			}
+			const response = yield* Effect.flatMap(HttpClient.HttpClient, (client) =>
+				guard(client, { rejectProtocolDowngrade: true }).post("http://api.example.com/start", {
+					body: HttpBody.text("payload"),
+				}),
+			).pipe(
+				Effect.provide(FetchHttpClient.layer),
+				Effect.provideService(FetchHttpClient.Fetch, upgradeFetch),
+			)
+			assert.strictEqual(response.status, 200)
+			assert.strictEqual(upgradedCalls, 2)
+		}),
+	)
 })
 
 describe("describeHttpClientError", () => {

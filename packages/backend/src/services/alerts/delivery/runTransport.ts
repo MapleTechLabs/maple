@@ -168,6 +168,7 @@ const sendHttp = Effect.fn("AlertDelivery.http", { kind: "client" })(function* <
 		(spec.guarded
 			? guard(scoped, {
 					rejectMethodDowngrade: true,
+					rejectProtocolDowngrade: true,
 					stripCrossOriginHeaders: ["x-maple-signature"],
 				})
 			: scoped
