@@ -1,4 +1,5 @@
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Option, String as Str } from "effect"
+import type { HttpServerRequest } from "effect/http"
 
 /**
  * Derive a rate-limit client key from request headers without trusting client-spoofed values.
@@ -23,4 +24,27 @@ export const clientIpFromHeaders = (headers: Readonly<Record<string, string | un
 		if (rightmost !== undefined) return rightmost
 	}
 	return "unknown"
+}
+
+const isCloudflareWorkerRequest = (source: unknown): boolean =>
+	typeof source === "object" &&
+	source !== null &&
+	"cf" in source &&
+	typeof (source as { readonly cf?: unknown }).cf === "object" &&
+	(source as { readonly cf?: unknown }).cf !== null
+
+/**
+ * Derive a rate-limit client key from an incoming `HttpServerRequest`.
+ *
+ * When a direct socket peer address (`request.remoteAddress`) is available and the request did not
+ * arrive through Cloudflare Workers (`request.source.cf`), prefer the transport peer address so a
+ * direct client (for example on a self-hosted HTTP listener) cannot spoof `cf-ray` /
+ * `cf-connecting-ip` or `x-forwarded-for` to bypass per-client rate limits.
+ */
+export const clientIpFromRequest = (request: HttpServerRequest.HttpServerRequest): string => {
+	if (!isCloudflareWorkerRequest(request.source) && Option.isSome(request.remoteAddress)) {
+		const peer = Str.trim(request.remoteAddress.value)
+		if (peer.length > 0) return peer
+	}
+	return clientIpFromHeaders(request.headers)
 }

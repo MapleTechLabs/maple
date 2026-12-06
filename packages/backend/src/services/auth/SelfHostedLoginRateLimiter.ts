@@ -71,12 +71,16 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 		})
 
 		const checkInProcess = Effect.fn("SelfHostedLoginRateLimiter.checkInProcess")(function* (
+			bucket: string,
 			clientKey: string,
 		) {
 			const now = yield* Clock.currentTimeMillis
 			if (windows.size >= MAX_TRACKED_CLIENTS) prune(now)
+			const namespacedKey = `${bucket}:${clientKey}`
 			const key =
-				windows.has(clientKey) || windows.size < MAX_TRACKED_CLIENTS ? clientKey : OVERFLOW_KEY
+				windows.has(namespacedKey) || windows.size < MAX_TRACKED_CLIENTS
+					? namespacedKey
+					: `${bucket}:${OVERFLOW_KEY}`
 			const current = windows.get(key)
 			if (current === undefined || now - current.startedAt >= periodMs) {
 				windows.set(key, { startedAt: now, attempts: 1 })
@@ -97,14 +101,14 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 			// Enforce the per-client limit first so an already-throttled caller cannot
 			// debit the shared global bucket and lock out unrelated users on this isolate.
 			if (Option.isNone(binding)) {
-				yield* checkInProcess(namespacedKey)
+				yield* checkInProcess(bucket, clientKey)
 			} else {
 				const outcome = yield* binding.value
 					.limit(`${env.MAPLE_ENVIRONMENT}:${namespacedKey}`)
 					.pipe(Effect.option)
 				if (Option.isNone(outcome)) {
 					yield* Effect.logWarning("Login rate limiter unavailable; using the in-process limit")
-					yield* checkInProcess(namespacedKey)
+					yield* checkInProcess(bucket, clientKey)
 				} else if (!outcome.value.success) {
 					return yield* limited(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
 				}

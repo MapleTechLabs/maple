@@ -631,6 +631,19 @@ describe("McpOAuthService", () => {
 					db.pglite.query<{ count: string }>("select count(*) as count from api_keys where revoked = false"),
 				)
 				expect(Number(liveKeys.rows[0]?.count)).toBe(0)
+			} else {
+				// If refresh won the family lock first, it rotated the key and then revoke revoked the
+				// family (leaving neither the old nor the rotated key active, nor any live refresh token).
+				const liveKeys = yield* Effect.promise(() =>
+					db.pglite.query<{ count: string }>("select count(*) as count from api_keys where revoked = false"),
+				)
+				const liveTokens = yield* Effect.promise(() =>
+					db.pglite.query<{ count: string }>(
+						"select count(*) as count from mcp_oauth_refresh_tokens where revoked_at is null",
+					),
+				)
+				expect(Number(liveKeys.rows[0]?.count)).toBe(0)
+				expect(Number(liveTokens.rows[0]?.count)).toBe(0)
 			}
 		}).pipe(Effect.provide(makeLayer(db)))
 	})

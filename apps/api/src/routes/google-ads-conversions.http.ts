@@ -7,7 +7,7 @@ import { secretsEqual } from "@maple/backend/services/auth/secret-equal"
 import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
 import { buildGoogleAdsConversionsCsv } from "@maple/backend/services/ad-conversions/google-ads-csv"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
-import { clientIpFromHeaders } from "../http/client-ip"
+import { clientIpFromRequest } from "../http/client-ip"
 
 /**
  * `GET /internal/google-ads/conversions.csv`: ad sign-ups and activations as a Google Ads click
@@ -47,16 +47,17 @@ export const GoogleAdsConversionsRoute = HttpRouter.use((router) =>
 		const clientWindows = new Map<string, { readonly startedAt: number; attempts: number }>()
 		let globalWindow: { readonly startedAt: number; attempts: number } | undefined
 
-		const checkClientLimit = (clientKey: string, now: number): number | null => {
+		const checkClientLimit = (bucket: "auth" | "unauth", clientKey: string, now: number): number | null => {
 			if (clientWindows.size >= MAX_TRACKED_CLIENTS) {
 				clientWindows.forEach((window, key) => {
 					if (now - window.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) clientWindows.delete(key)
 				})
 			}
+			const namespacedKey = `${bucket}:${clientKey}`
 			const key =
-				clientWindows.has(clientKey) || clientWindows.size < MAX_TRACKED_CLIENTS
-					? clientKey
-					: OVERFLOW_KEY
+				clientWindows.has(namespacedKey) || clientWindows.size < MAX_TRACKED_CLIENTS
+					? namespacedKey
+					: `${bucket}:${OVERFLOW_KEY}`
 			const current = clientWindows.get(key)
 			if (current === undefined || now - current.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) {
 				clientWindows.set(key, { startedAt: now, attempts: 1 })
@@ -95,13 +96,13 @@ export const GoogleAdsConversionsRoute = HttpRouter.use((router) =>
 				if (Option.isNone(password)) return plain("Conversion export is not configured", 503)
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const now = yield* Clock.currentTimeMillis
-				const clientKey = clientIpFromHeaders(request.headers)
+				const clientKey = clientIpFromRequest(request)
 				const authed = isValidBasicAuth(request.headers.authorization, password.value)
 				// Per-client throttling runs first so an already-throttled IP cannot drain the
 				// unauthenticated global budget; valid Basic auth never shares that unauthenticated
-				// budget, so unauthenticated floods cannot block Google's scheduled export.
+				// budget or overflow key, so unauthenticated floods cannot block Google's export.
 				const retryAfter =
-					checkClientLimit(`${authed ? "auth" : "unauth"}:${clientKey}`, now) ??
+					checkClientLimit(authed ? "auth" : "unauth", clientKey, now) ??
 					(authed ? null : checkUnauthenticatedGlobalLimit(now))
 				if (retryAfter !== null) {
 					return plain("Too many requests", 429, { "retry-after": String(retryAfter) })

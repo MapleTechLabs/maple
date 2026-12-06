@@ -8,7 +8,7 @@ import {
 	McpOAuthRateLimitError,
 	McpOAuthService,
 } from "@maple/backend/services/auth/McpOAuthService"
-import { clientIpFromHeaders } from "../http/client-ip"
+import { clientIpFromRequest } from "../http/client-ip"
 
 const RegistrationRequest = Schema.Struct({
 	client_name: Schema.String,
@@ -21,7 +21,7 @@ const RegistrationRequest = Schema.Struct({
 
 const decodeRegistrationRequest = Schema.decodeUnknownEffect(RegistrationRequest)
 
-const requesterKey = (request: HttpServerRequest.HttpServerRequest) => clientIpFromHeaders(request.headers)
+const requesterKey = (request: HttpServerRequest.HttpServerRequest) => clientIpFromRequest(request)
 
 const noStoreHeaders = { "cache-control": "no-store", pragma: "no-cache" }
 

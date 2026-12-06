@@ -20,7 +20,7 @@ import { CliDeviceAuthService } from "@maple/backend/services/auth/CliDeviceAuth
 import { McpOAuthService } from "@maple/backend/services/auth/McpOAuthService"
 import { PreviewSignInService } from "@maple/backend/services/auth/PreviewSignInService"
 import { SelfHostedLoginRateLimiter } from "@maple/backend/services/auth/SelfHostedLoginRateLimiter"
-import { clientIpFromHeaders } from "../http/client-ip"
+import { clientIpFromRequest } from "../http/client-ip"
 
 const bearerToken = (header: string | undefined) => {
 	if (!header) return undefined
@@ -50,7 +50,7 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 			.handle("login", ({ payload }) =>
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					const key = clientIpFromHeaders(request.headers)
+					const key = clientIpFromRequest(request)
 					yield* loginLimiter
 						.check(key)
 						.pipe(Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)))
@@ -60,7 +60,7 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 			.handle("cliDeviceStart", ({ payload }) =>
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					const requesterKey = clientIpFromHeaders(request.headers)
+					const requesterKey = clientIpFromRequest(request)
 					return yield* cliAuth.start(payload.deviceName, requesterKey)
 				}),
 			)
@@ -69,7 +69,7 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 			.handle("previewSignIn", ({ payload }) =>
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					const key = clientIpFromHeaders(request.headers)
+					const key = clientIpFromRequest(request)
 					yield* loginLimiter.check(key, { bucket: "preview-signin" }).pipe(
 						Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)),
 						Effect.mapError(
