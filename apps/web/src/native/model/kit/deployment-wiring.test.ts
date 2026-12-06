@@ -39,6 +39,13 @@ describe("wiringLayout", () => {
 	it("keeps a minimum height for an empty graph", () => {
 		expect(wiringLayout([], []).height).toBeGreaterThan(0)
 	})
+
+	it("names an external source without its prefix, as it names an external target", () => {
+		const layout = wiringLayout(resources, [
+			{ from: "external:queue/abc123", to: "api", kind: "queue_consumer" },
+		])
+		expect(Arr.map(layout.paths, (p) => p.title)).toEqual(["queue/abc123 → api (Consumes)"])
+	})
 })
 
 describe("wiringLabel", () => {

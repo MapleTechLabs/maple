@@ -115,7 +115,7 @@ export const wiringLayout = (
 	const mid = (LEFT_X + RIGHT_X) / 2
 	const paths = Arr.map(runtime, (e): WiringPath => {
 		const y1 = ySource.get(e.from) ?? 0
-		const title = `${e.from} → ${wiringLabel(e.to)} (${e.via ?? WIRING_KIND_LABEL[e.kind]})`
+		const title = `${wiringLabel(e.from)} → ${wiringLabel(e.to)} (${e.via ?? WIRING_KIND_LABEL[e.kind]})`
 		const tone = TONE[e.kind]
 		const arcTo = ySource.get(e.to)
 		if (arcTo !== undefined) {
