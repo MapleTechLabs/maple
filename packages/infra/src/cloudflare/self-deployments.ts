@@ -2,6 +2,7 @@
 import * as Maple from "@maple-dev/alchemy"
 import type * as State from "alchemy/State"
 import { Effect, Layer, Option } from "effect"
+import { commitSha } from "../env.ts"
 import { resolveAs } from "../secret-guard.ts"
 import { MapleDeploymentsApiKey } from "../secrets.ts"
 import { parseMapleDeployment, resolveDeploymentEnvironment } from "./stage.ts"
@@ -12,7 +13,12 @@ export const webDeploymentsApiKey = MapleDeploymentsApiKey.optionalValue
 /** The Maple client on the recording key; none without one, so the recorder posts nothing. */
 const selfApi: Effect.Effect<Option.Option<Maple.MapleApiContract>> = Effect.gen(function* () {
 	const key = yield* resolveAs("web", webDeploymentsApiKey)
-	if (Option.isNone(key)) return Option.none()
+	if (Option.isNone(key)) {
+		yield* Effect.logWarning(
+			"Maple: MAPLE_DEPLOYMENTS_API_KEY is not set, so this deploy is not recorded",
+		)
+		return Option.none()
+	}
 	const api = yield* Maple.MapleApi.pipe(
 		// The state layer gets no HttpClient or Maple environment, so the recorder brings its own.
 		// @effect-diagnostics-next-line strictEffectProvide:off
@@ -37,8 +43,16 @@ const selfApi: Effect.Effect<Option.Option<Maple.MapleApiContract>> = Effect.gen
 export const selfRecordDeploys = <R>(
 	state: Layer.Layer<State.State, never, R>,
 ): Layer.Layer<State.State, never, R> =>
-	Maple.recordDeploysWith(selfApi, {
-		stages: ["prd", "prd-eu"],
-		// The same `deployment.environment.name` Maple's telemetry reports, so records and spans line up.
-		environment: (stage) => resolveDeploymentEnvironment(parseMapleDeployment(stage).stage),
-	})(state)
+	Layer.unwrap(
+		Effect.gen(function* () {
+			// The commit the prd job checked out (COMMIT_SHA): a `workflow_run` deploy's GITHUB_SHA is
+			// main's tip, which may be newer than the CI run it ships.
+			const release = yield* commitSha().pipe(Effect.orElseSucceed(() => ""))
+			return Maple.recordDeploysWith(selfApi, {
+				stages: ["prd", "prd-eu"],
+				...(release === "" ? undefined : { release }),
+				// The same `deployment.environment.name` Maple's telemetry reports, so records and spans line up.
+				environment: (stage) => resolveDeploymentEnvironment(parseMapleDeployment(stage).stage),
+			})(state)
+		}),
+	)

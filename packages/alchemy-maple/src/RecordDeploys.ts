@@ -216,7 +216,7 @@ export const recordDeploysWith =
 						const client = yield* api
 						if (Option.isNone(client)) {
 							return yield* Effect.logWarning(
-								"Maple: MAPLE_API_KEY is not set, so this deploy was not recorded",
+								"Maple: no Maple API key is set (MAPLE_API_KEY), so this deploy was not recorded",
 							)
 						}
 						const env = yield* Effect.sync(() => ({ ...process.env }))
