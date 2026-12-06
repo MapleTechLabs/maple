@@ -4,8 +4,15 @@ import type { Html } from "effect/ui/html"
 import type { DeploymentEdge, DeploymentResource } from "@maple/domain/deployments"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, String as Str } from "effect"
-import { type WiringNode, type WiringTone, wiringLayout } from "../model/kit/deployment-wiring"
+import { Array as Arr } from "effect"
+import {
+	fitLabel,
+	LABEL_GAP,
+	labelChars,
+	type WiringNode,
+	type WiringTone,
+	wiringLayout,
+} from "../model/kit/deployment-wiring"
 
 // The runtime wiring a deploy declared (Worker bindings, queues and their consumers), drawn from
 // infrastructure state rather than traffic, so idle bindings show too.
@@ -30,19 +37,20 @@ const TONE_LABEL = {
 	other: "Other",
 } as const satisfies Record<WiringTone, string>
 
-// About what fits beside a column in the 450-wide view; the full names are in the list below it.
-const LABEL_CHARS = 22
-const fit = (text: string) => (text.length <= LABEL_CHARS ? text : `${Str.slice(0, LABEL_CHARS - 1)(text)}…`)
-
 const label = <M>(h: Html.H<M>, node: WiringNode, x: number, anchor: "start" | "end") =>
 	h.svgText
 		.attrs({
-			x: String(anchor === "end" ? x - 10 : x + 10),
+			x: String(anchor === "end" ? x - LABEL_GAP : x + LABEL_GAP),
 			y: String(node.y + 4),
 			"text-anchor": anchor,
 			class: node.external ? "fill-muted-foreground text-2xs" : "fill-foreground text-2xs",
 		})
-		.children(fit(node.service === null ? node.label : `${node.label} · ${node.service}`))
+		.children(
+			fitLabel(
+				node.service === null ? node.label : `${node.label} · ${node.service}`,
+				labelChars(x, anchor),
+			),
+		)
 
 const dot = <M>(h: Html.H<M>, node: WiringNode, x: number) =>
 	h.circle.attrs({

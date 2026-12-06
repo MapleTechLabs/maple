@@ -1,7 +1,7 @@
 import { Array as Arr, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import type { DeploymentEdge, DeploymentResource } from "@maple/domain/deployments"
-import { wiringLabel, wiringLayout } from "./deployment-wiring"
+import { fitLabel, LABEL_GAP, labelChars, wiringLabel, wiringLayout } from "./deployment-wiring"
 
 const resources: ReadonlyArray<DeploymentResource> = [
 	{ fqn: "api", type: "Cloudflare.Worker", status: "updated", service: "shop-api", ids: {} },
@@ -45,6 +45,20 @@ describe("wiringLayout", () => {
 			{ from: "external:queue/abc123", to: "api", kind: "queue_consumer" },
 		])
 		expect(Arr.map(layout.paths, (p) => p.title)).toEqual(["queue/abc123 → api (Consumes)"])
+	})
+})
+
+describe("label budgets", () => {
+	it("gives each column only the characters its side of the view holds", () => {
+		const layout = wiringLayout([], [])
+		const left = labelChars(layout.leftX, "end")
+		const right = labelChars(layout.rightX, "start")
+		// At a 6.5-unit glyph advance a full-length label stays inside the view on both sides.
+		expect(left * 6.5).toBeLessThanOrEqual(layout.leftX - LABEL_GAP)
+		expect(right * 6.5).toBeLessThanOrEqual(layout.width - layout.rightX - LABEL_GAP)
+		expect(left).toBeLessThan(right)
+		expect(fitLabel("orders-consumer · shop-emails", left)).toHaveLength(left)
+		expect(fitLabel("api", left)).toBe("api")
 	})
 })
 

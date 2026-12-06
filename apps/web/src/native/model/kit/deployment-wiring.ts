@@ -72,6 +72,19 @@ export const wiringLabel = (id: string): string =>
 			? Str.slice(EXTERNAL.length)(id)
 			: id
 
+/** Gap between a column's dot and its label, in view units. */
+export const LABEL_GAP = 10
+/** A generous glyph advance at `text-2xs` (11px), so the widest names still fit. */
+const LABEL_CHAR_PX = 6.5
+
+/** How many characters fit beside a column: left labels end at the dot, right ones start there. */
+export const labelChars = (x: number, anchor: "start" | "end", width: number = WIRING_WIDTH): number =>
+	Math.floor((anchor === "end" ? x - LABEL_GAP : width - x - LABEL_GAP) / LABEL_CHAR_PX)
+
+/** The label cut to `chars`, ending in an ellipsis when cut; the full name is in the list below. */
+export const fitLabel = (text: string, chars: number): string =>
+	text.length <= chars ? text : `${Str.slice(0, chars - 1)(text)}…`
+
 /** Runtime edges only: deploy-time `depends_on` ordering is not wiring. */
 export const runtimeEdges = (edges: ReadonlyArray<DeploymentEdge>): ReadonlyArray<DeploymentEdge> =>
 	Arr.filter(edges, (e) => e.kind !== "depends_on")
