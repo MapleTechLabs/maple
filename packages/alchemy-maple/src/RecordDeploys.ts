@@ -19,11 +19,10 @@
  * ```
  */
 import {
-	DEPLOYMENT_MAX_SNAPSHOT_BYTES,
 	type DeploymentOutcome,
 	deploymentRecordBody,
 	isSettledStatus,
-	snapshotBytes,
+	snapshotFitsCaps,
 	snapshotFromAlchemyState,
 } from "@maple/domain/deployments"
 import { AlchemyContext } from "alchemy"
@@ -119,10 +118,10 @@ const recordSession = (
 			)
 		}).pipe(Effect.timeout(READ_TIMEOUT))
 		const built = snapshotFromAlchemyState(state, new Map(Rec.toEntries(options.services ?? {})))
-		const tooLarge = snapshotBytes(built.snapshot) > DEPLOYMENT_MAX_SNAPSHOT_BYTES
+		const tooLarge = !snapshotFitsCaps(built.snapshot)
 		if (tooLarge)
 			yield* Effect.logWarning(
-				`Maple: the resource graph of ${stack}/${stage} is over ${DEPLOYMENT_MAX_SNAPSHOT_BYTES} bytes; recording the release and services only`,
+				`Maple: the resource graph of ${stack}/${stage} is over Maple's size caps (resources, edges or 1 MB); recording the release and services only`,
 			)
 		const { snapshot } = built
 		// Rows were written but nothing in them was read: Alchemy's state shape has likely moved.
