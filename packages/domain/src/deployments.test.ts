@@ -241,6 +241,25 @@ describe("diffSnapshots", () => {
 		expect(snapshot.resources[0]?.service).toBe("2048")
 	})
 
+	it("drops an empty declared service name, keeping a snapshot the record schema accepts", () => {
+		const { snapshot } = snapshotFromAlchemyState({
+			"app/prd/api": {
+				resourceType: "Cloudflare.Worker",
+				fqn: "api",
+				status: "created",
+				attr: { workerName: "app-api" },
+				bindings: [
+					{
+						sid: "s",
+						data: { bindings: [{ type: "plain_text", name: "MAPLE_SERVICE_NAME", text: "" }] },
+					},
+				],
+			},
+		})
+		expect(snapshot.resources[0]?.service).toBeUndefined()
+		expect(Schema.decodeResult(DeploymentSnapshot)(snapshot)._tag).toBe("Success")
+	})
+
 	it("ignores a --map service name too long to record", () => {
 		const { snapshot } = snapshotFromAlchemyState(state(), new Map([["api", Str.repeat(300)("x")]]))
 		expect(
