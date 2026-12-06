@@ -4,7 +4,7 @@ import * as State from "alchemy/State"
 import { Array as Arr, Context, Duration, Effect, Exit, Layer, Logger, Scope, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import type { MapleApiContract } from "../src/MapleApi"
-import { recordDeploysWith } from "../src/RecordDeploys"
+import { recordDeploys, recordDeploysWith } from "../src/RecordDeploys"
 
 const worker = (fqn: string, status: string) => ({
 	kind: "resource" as const,
@@ -317,6 +317,24 @@ describe("recordDeploys", () => {
 			).pipe(Effect.provide(capture))
 			expect(h.posted).toEqual([])
 			expect(Arr.some(logs, (l) => Str.includes("read as a resource")(l))).toBe(true)
+		}),
+	)
+
+	it.effect("names MAPLE_API_KEY when recordDeploys has no key to record with", () =>
+		Effect.gen(function* () {
+			vi.stubEnv("MAPLE_API_KEY", "")
+			const logs: Array<string> = []
+			const capture = Logger.layer([
+				Logger.make(({ message }) => {
+					logs.push(
+						Arr.isArray(message) ? Arr.join(Arr.map(message, String), " ") : String(message),
+					)
+				}),
+			])
+			yield* deploy(recordDeploys(State.inMemoryState()), (store) =>
+				write(store, "api", "created"),
+			).pipe(Effect.provide(capture))
+			expect(Arr.some(logs, (l) => Str.includes("MAPLE_API_KEY is not set")(l))).toBe(true)
 		}),
 	)
 
