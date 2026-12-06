@@ -480,7 +480,7 @@ describe("dispatchDelivery", () => {
 		}),
 	)
 
-	it.effect("uses strictRedirects on guarded webhook deliveries so cross-origin 307 does not replay body or signature", () =>
+	it.effect("refuses a cross-origin 307 redirect on guarded webhook POSTs instead of treating a bodyless GET as delivered", () =>
 		Effect.gen(function* () {
 			const webhookContext: DispatchContext = {
 				...pagerdutyContext,
@@ -519,26 +519,26 @@ describe("dispatchDelivery", () => {
 				return new Response("ok", { status: 200 })
 			}
 
-			yield* dispatchDelivery(
-				webhookContext,
-				JSON.stringify({ eventType: "test" }),
-				fetchFn,
-				5_000,
-				LINK,
-				CHAT,
-				noEmailDeps,
+			const error = yield* Effect.flip(
+				dispatchDelivery(
+					webhookContext,
+					JSON.stringify({ eventType: "test" }),
+					fetchFn,
+					5_000,
+					LINK,
+					CHAT,
+					noEmailDeps,
+				),
 			)
 
-			assert.lengthOf(hops, 2)
+			assert.instanceOf(error, AlertDeliveryRejectedError)
+			assert.isFalse(error.error.retryable)
+			assert.include(error.message, "Refused redirect (307)")
+			// Never follows onto the second origin with a bodyless GET.
+			assert.lengthOf(hops, 1)
 			assert.strictEqual(hops[0]?.method, "POST")
 			assert.isNotNull(hops[0]?.body)
 			assert.isNotNull(hops[0]?.headers.get("x-maple-signature"))
-
-			// Cross-origin 307 under strictRedirects downgrades to body-less GET and strips headers.
-			assert.strictEqual(hops[1]?.url, "https://other-origin.example.net/sink")
-			assert.strictEqual(hops[1]?.method, "GET")
-			assert.isNull(hops[1]?.body)
-			assert.isNull(hops[1]?.headers.get("x-maple-signature"))
 		}),
 	)
 

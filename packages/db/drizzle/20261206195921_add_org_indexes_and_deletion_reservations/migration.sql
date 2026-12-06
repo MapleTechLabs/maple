@@ -1,4 +1,14 @@
 -- metadata
+CREATE TABLE IF NOT EXISTS "org_deletion_reservations" (
+	"org_id" text NOT NULL,
+	"created_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "org_deletion_reservations_pkey" PRIMARY KEY ("org_id")
+);
+--> statement-breakpoint
+-- metadata
+ALTER TABLE "org_erasures" ADD COLUMN IF NOT EXISTS "poll_failures" integer NOT NULL DEFAULT 0;
+--> statement-breakpoint
+-- metadata
 CREATE INDEX IF NOT EXISTS "alert_incidents_org_flow_first_triggered_idx" ON "alert_incidents" USING btree ("org_id", "flow_id", "first_triggered_at");
 --> statement-breakpoint
 -- metadata

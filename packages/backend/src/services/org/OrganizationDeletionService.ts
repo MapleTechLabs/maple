@@ -120,23 +120,56 @@ export class OrganizationDeletionService extends Context.Service<
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
 			yield* requireOrganizationAdmin(permissions)
-			// Fast-fail before touching SSO or vendor grants if other organizations bill through this one.
-			const existingMembers = yield* dbExecute((db) =>
-				db.run(
-					PG.from(Tables.OrgBillingLinks)
-						.select(($) => ({ orgId: $.orgId }))
-						.where(($) => [$.billingOrgId.eq(orgId)])
-						.limit(1),
+			const reservedAt = yield* Clock.currentTimeMillis
+			// Under the billing-links advisory lock, verify no organizations bill through this one
+			// and reserve it as deleting before external SSO/integration teardown so no concurrent
+			// `BillingOrgService.link` can attach a new member during teardown and leave a live org
+			// disconnected.
+			yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						yield* db.execute(
+							Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
+						)
+						const members = yield* db.run(
+							PG.from(Tables.OrgBillingLinks)
+								.select(($) => ({ orgId: $.orgId }))
+								.where(($) => [$.billingOrgId.eq(orgId)])
+								.limit(1),
+						)
+						if (members.length > 0) {
+							return yield* new OrganizationForbiddenError({
+								message:
+									"Other organizations are billed through this one. Unlink them in billing settings before deleting it.",
+							})
+						}
+						yield* db.run(
+							PG.insertInto(Tables.OrgDeletionReservations)
+								.values({ orgId, createdAt: reservedAt })
+								.onConflictDoUpdate({
+									target: ["orgId"],
+									set: () => ({ createdAt: reservedAt }),
+								}),
+						)
+					}),
 				),
 			)
-			if (existingMembers.length > 0) {
-				return yield* new OrganizationForbiddenError({
-					message:
-						"Other organizations are billed through this one. Unlink them in billing settings before deleting it.",
-				})
-			}
-			// Before billing unlink and row purge: a transient Clerk/SSO failure stops here with the
-			// billing link and all rows intact for a clean retry.
+			const releaseReservation = dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						yield* db.execute(
+							Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
+						)
+						yield* db.run(
+							PG.deleteFrom(Tables.OrgDeletionReservations).where(($) => [
+								$.orgId.eq(orgId),
+							]),
+						)
+					}),
+				),
+			).pipe(Effect.ignore)
+			// Before billing unlink and row purge: a transient Clerk/SSO failure releases the
+			// reservation and stops here with the billing link and all rows intact for a clean retry.
 			yield* sso.removeForDeletedOrganization(orgId).pipe(
 				Effect.mapError(
 					(error) =>
@@ -144,6 +177,8 @@ export class OrganizationDeletionService extends Context.Service<
 							message: `Could not remove the organization's single sign-on: ${error.message}`,
 						}),
 				),
+				Effect.tapError(() => releaseReservation),
+				Effect.onInterrupt(() => releaseReservation),
 			)
 			// Before billing unlink and row purge, which drops the tokens and ids each vendor is asked with.
 			// Best effort: a vendor that is down keeps its grant, and never keeps the organization.
@@ -161,7 +196,6 @@ export class OrganizationDeletionService extends Context.Service<
 						yield* db.execute(
 							Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
 						)
-						// Re-check under the advisory lock so a concurrent link cannot race past the early check.
 						const members = yield* db.run(
 							PG.from(Tables.OrgBillingLinks)
 								.select(($) => ({ orgId: $.orgId }))

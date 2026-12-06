@@ -2414,28 +2414,101 @@ const make: Effect.Effect<
 		stats.incidentsResolved += persisted.txStats.incidentsResolved
 
 		// AI auto-triage (org opt-in) runs only after the incident + detector-state
-		// transaction has committed. Never fails — a triage problem can't take down
-		// the detector tick. Attaches and reopens never enqueue: the event was (or is
-		// being) triaged under its incident already.
+		// transaction has committed. Also recover any open incidents left at
+		// `triageStatus = "none"` (e.g. when a prior tick was interrupted at the lane
+		// deadline between commit and triage enqueueing) so committed anomalies never
+		// lose their automatic investigation.
+		const TRIAGE_RECOVERY_WINDOW_MS = 15 * 60_000
+		const TRIAGE_RECOVERY_LIMIT = 50
+		const unTriagedRows = yield* dbExecute((db) =>
+			db.run(
+				PG.from(AnomalyIncidents)
+					.select(($) => ({
+						id: $.id,
+						errorIssueId: $.errorIssueId,
+						signalType: $.signalType,
+						serviceName: $.serviceName,
+						deploymentEnv: $.deploymentEnv,
+						fingerprintHash: $.fingerprintHash,
+						severity: $.severity,
+						openedValue: $.openedValue,
+						thresholdValue: $.thresholdValue,
+						firstTriggeredAt: $.firstTriggeredAt,
+					}))
+					.where(($) => [
+						$.orgId.eq(orgId),
+						$.status.eq("open"),
+						$.triageStatus.eq("none"),
+						$.createdAt.gte(nowMs - TRIAGE_RECOVERY_WINDOW_MS),
+					])
+					.orderBy(($) => [[$.createdAt, "asc"]])
+					.limit(TRIAGE_RECOVERY_LIMIT),
+			),
+		)
+		const triageQueue = new Map<
+			AnomalyIncidentId,
+			{
+				readonly incidentId: AnomalyIncidentId
+				readonly errorIssueId: ErrorIssueId | null
+				readonly signalType: AnomalySignalType
+				readonly serviceName: string
+				readonly deploymentEnv: string
+				readonly fingerprintHash: string | null
+				readonly severity: AnomalyIncidentSeverity
+				readonly observedValue: number
+				readonly thresholdValue: number
+				readonly startedAtMs: number
+			}
+		>()
+		for (const item of persisted.pendingTriages) {
+			triageQueue.set(item.incidentId, {
+				incidentId: item.incidentId,
+				errorIssueId: item.errorIssueId,
+				signalType: item.evaluation.signalType,
+				serviceName: item.evaluation.serviceName,
+				deploymentEnv: item.evaluation.deploymentEnv,
+				fingerprintHash: item.evaluation.fingerprintHash,
+				severity: item.evaluation.severity,
+				observedValue: item.evaluation.value,
+				thresholdValue: item.evaluation.threshold,
+				startedAtMs: nowMs,
+			})
+		}
+		for (const row of unTriagedRows) {
+			if (!triageQueue.has(row.id)) {
+				triageQueue.set(row.id, {
+					incidentId: row.id,
+					errorIssueId: row.errorIssueId,
+					signalType: row.signalType,
+					serviceName: row.serviceName,
+					deploymentEnv: row.deploymentEnv,
+					fingerprintHash: row.fingerprintHash,
+					severity: row.severity,
+					observedValue: row.openedValue,
+					thresholdValue: row.thresholdValue,
+					startedAtMs: row.firstTriggeredAt,
+				})
+			}
+		}
 		yield* Effect.forEach(
-			persisted.pendingTriages,
-			Effect.fnUntraced(function* ({ incidentId, errorIssueId, evaluation }) {
+			Array.from(triageQueue.values()),
+			Effect.fnUntraced(function* (entry) {
 				const triage = yield* maybeEnqueueTriage({
 					orgId,
 					incidentKind: "anomaly",
-					incidentId,
-					...(errorIssueId == null ? undefined : { issueId: errorIssueId }),
+					incidentId: entry.incidentId,
+					...(entry.errorIssueId == null ? undefined : { issueId: entry.errorIssueId }),
 					context: {
-						signalType: evaluation.signalType,
-						serviceName: evaluation.serviceName,
-						deploymentEnv: evaluation.deploymentEnv,
-						fingerprintHash: evaluation.fingerprintHash,
+						signalType: entry.signalType,
+						serviceName: entry.serviceName,
+						deploymentEnv: entry.deploymentEnv,
+						fingerprintHash: entry.fingerprintHash,
 						// Same two-scale mismatch as the alert path: unmapped, a `warning`
 						// anomaly reached the snapshot as an unclassified incident.
-						severity: issueSeverityFromAlert(evaluation.severity),
-						observedValue: evaluation.value,
-						thresholdValue: evaluation.threshold,
-						startedAtMs: nowMs,
+						severity: issueSeverityFromAlert(entry.severity),
+						observedValue: entry.observedValue,
+						thresholdValue: entry.thresholdValue,
+						startedAtMs: entry.startedAtMs,
 					},
 				}).pipe(
 					Effect.provideService(Database, database),
@@ -2457,7 +2530,7 @@ const make: Effect.Effect<
 								// Only from `none`: a run that already finished set its own status.
 								.where(($) => [
 									$.orgId.eq(orgId),
-									$.id.eq(incidentId),
+									$.id.eq(entry.incidentId),
 									$.triageStatus.eq("none"),
 								]),
 						),

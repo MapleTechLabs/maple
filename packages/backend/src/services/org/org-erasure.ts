@@ -251,7 +251,12 @@ const updateClaimed = (
 	database: DatabaseApi,
 	claim: Claim,
 	jobId: string | null,
-	set: Partial<Pick<OrgErasureRow, "jobId" | "claimedUntil" | "attempts" | "lastError" | "nextAttemptAt">>,
+	set: Partial<
+		Pick<
+			OrgErasureRow,
+			"jobId" | "claimedUntil" | "attempts" | "pollFailures" | "lastError" | "nextAttemptAt"
+		>
+	>,
 ) =>
 	database
 		.execute((db) =>
@@ -296,7 +301,12 @@ const eraseWarehouseRows = (claim: Claim, database: DatabaseApi) =>
 			new OrgErasureError({ message: error.message, cause: error.cause })
 		if (row.jobId === null) {
 			const jobId = yield* client.value.submit(row.target, row.orgId).pipe(Effect.mapError(failed))
-			const recorded = yield* updateClaimed(database, claim, null, { jobId, claimedUntil: null })
+			// Reset consecutive poll failures for this newly accepted job without touching cumulative attempts.
+			const recorded = yield* updateClaimed(database, claim, null, {
+				jobId,
+				pollFailures: 0,
+				claimedUntil: null,
+			})
 			if (!recorded) {
 				yield* Effect.logWarning("[org-erasure] Lease lost before the job was recorded").pipe(
 					Effect.annotateLogs({ orgId: row.orgId, "maple.org_erasure.job_id": jobId }),
@@ -304,14 +314,7 @@ const eraseWarehouseRows = (claim: Claim, database: DatabaseApi) =>
 			}
 			return RELEASED
 		}
-		const state = yield* client.value.status(row.jobId).pipe(
-			Effect.mapError(failed),
-			Effect.tapError(() =>
-				row.attempts + 1 >= MAX_WAREHOUSE_STATUS_ATTEMPTS
-					? updateClaimed(database, claim, row.jobId, { jobId: null })
-					: Effect.void,
-			),
-		)
+		const state = yield* client.value.status(row.jobId).pipe(Effect.mapError(failed))
 		if (state._tag === "Pending") return MORE
 		if (state._tag === "Done") return DONE
 		// A failed job is started afresh after the backoff; a newer tick's job is left alone.
@@ -419,8 +422,15 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 	return eraseTarget(claim, database).pipe(
 		Effect.flatMap((outcome) => {
 			if (outcome === "done") return deleteClaimed(database, claim)
-			// "more" gives the row back still due, so the next tick carries on where this one stopped.
-			if (outcome === "more") return updateClaimed(database, claim, row.jobId, { claimedUntil: null })
+			// "more" gives the row back still due, resetting any transient poll-failure streak so
+			// healthy polls don't accumulate toward abandoning an active warehouse job.
+			if (outcome === "more")
+				return updateClaimed(database, claim, row.jobId, {
+					claimedUntil: null,
+					...(row.kind === "warehouse" && row.pollFailures > 0
+						? { pollFailures: 0 }
+						: undefined),
+				})
 			return Effect.void
 		}),
 		Effect.as(true),
@@ -436,10 +446,22 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 					database.execute((db) =>
 						Effect.gen(function* () {
 							const retryAt = now + erasureBackoffMs(row.attempts)
+							// After MAX_WAREHOUSE_STATUS_ATTEMPTS consecutive poll failures on an in-flight
+							// warehouse job, clear jobId atomically alongside the backoff schedule so a dead
+							// job cannot hold a global warehouse slot indefinitely.
+							const isWarehousePoll = row.kind === "warehouse" && row.jobId !== null
+							const nextPollFailures = isWarehousePoll ? row.pollFailures + 1 : 0
+							const dropStuckJob =
+								isWarehousePoll && nextPollFailures >= MAX_WAREHOUSE_STATUS_ATTEMPTS
 							// The lease is the guard here: a failed job already cleared its own jobId.
 							const recorded = yield* db.run(
 								PG.update(OrgErasures)
 									.set({
+										...(dropStuckJob
+											? { jobId: null, pollFailures: 0 }
+											: isWarehousePoll
+												? { pollFailures: nextPollFailures }
+												: undefined),
 										attempts: row.attempts + 1,
 										lastError: error.message,
 										nextAttemptAt: retryAt,

@@ -248,6 +248,11 @@ export interface GuardOptions {
 	readonly strictRedirects?: boolean
 	/** With `strictRedirects`: headers the caller sets itself (not user config), kept across origins. */
 	readonly ownHeaders?: ReadonlyArray<string>
+	/**
+	 * Refuse a redirect that would downgrade a non-GET/HEAD request (e.g. a webhook POST) into a
+	 * bodyless GET, so callers get a clear rejection rather than a false 200 acknowledgement.
+	 */
+	readonly rejectMethodDowngrade?: boolean
 }
 
 const SEE_OTHER_STATUSES: ReadonlySet<number> = new Set([301, 302, 303])
@@ -410,12 +415,21 @@ const guardWith = <E, R, E2>(
 				return yield* new UrlValidationError({ message: "Redirect has an invalid Location header" })
 			}
 			const target = new URL(location, validated)
-			const next = HttpClientRequest.setUrl(
-				strict
-					? strictRedirectRequest(outgoing, response.status, target.origin !== validated.origin)
-					: fetchRedirectRequest(outgoing, response.status),
-				target,
-			)
+			const redirected = strict
+				? strictRedirectRequest(outgoing, response.status, target.origin !== validated.origin)
+				: fetchRedirectRequest(outgoing, response.status)
+			if (
+				options?.rejectMethodDowngrade &&
+				outgoing.method !== "GET" &&
+				outgoing.method !== "HEAD" &&
+				redirected.method !== outgoing.method
+			) {
+				return yield* new UrlValidationError({
+					message: `Refused redirect (${response.status}) that would drop the ${outgoing.method} request body`,
+					url: validated.toString(),
+				})
+			}
+			const next = HttpClientRequest.setUrl(redirected, target)
 			return yield* hop(next, redirects + 1, validated.origin)
 		})
 

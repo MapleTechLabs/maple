@@ -15,7 +15,7 @@ import {
 } from "./alerts"
 import { AnomalyDetectorSettings, AnomalyDetectorStates, AnomalyIncidents } from "./anomalies"
 import { ApiKeys } from "./api-keys"
-import { OrgBillingLinks } from "./billing-links"
+import { OrgBillingLinks, OrgDeletionReservations } from "./billing-links"
 import { CancellationReviews } from "./cancellation-reviews"
 import { ChatIdentities } from "./chat-identities"
 import { ChatWorkspaces } from "./chat-workspaces"
@@ -325,6 +325,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	OrgSsoConnections,
 	OrgDirectoryGroups,
 	OrgBillingLinks,
+	OrgDeletionReservations,
 	Sources,
 	ExternalDataSources,
 	ExternalDataSourceCatalogEntries,

@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "097cd18c0af84cba523a9415a101e7b954e1a8e9dee47088591187113dcdd0d7",
+	"id": "3ba09cfad194e6a736b8090b18b42e4438d8056c3cb806083e01e16863480650",
 	"prevIds": [
 		"77624c1676b80736fcd155439ea99d48a47aba726375daec1a6364ee22648ec2"
 	],
@@ -980,6 +980,16 @@
 			"name": "org_clickhouse_settings",
 			"primaryKey": {
 				"name": "org_clickhouse_settings_org_id_pk",
+				"columns": [
+					"org_id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "org_deletion_reservations",
+			"primaryKey": {
+				"name": "org_deletion_reservations_pkey",
 				"columns": [
 					"org_id"
 				]
@@ -14653,6 +14663,26 @@
 		},
 		{
 			"kind": "column",
+			"table": "org_deletion_reservations",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "org_deletion_reservations",
+			"name": "created_at",
+			"position": 1,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "org_directory_groups",
 			"name": "org_id",
 			"position": 0,
@@ -14784,8 +14814,18 @@
 		{
 			"kind": "column",
 			"table": "org_erasures",
-			"name": "last_error",
+			"name": "poll_failures",
 			"position": 7,
+			"type": "integer",
+			"notNull": true,
+			"default": "0",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "org_erasures",
+			"name": "last_error",
+			"position": 8,
 			"type": "text",
 			"notNull": false,
 			"default": null,
@@ -14795,7 +14835,7 @@
 			"kind": "column",
 			"table": "org_erasures",
 			"name": "next_attempt_at",
-			"position": 8,
+			"position": 9,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -14805,7 +14845,7 @@
 			"kind": "column",
 			"table": "org_erasures",
 			"name": "created_at",
-			"position": 9,
+			"position": 10,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
