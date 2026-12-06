@@ -1030,12 +1030,13 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 		sampleBucketSeconds === undefined
 			? "bucket"
 			: `toStartOfInterval(bucket, INTERVAL ${sampleBucketSeconds} SECOND)`
-	const perBucketLimit = Math.floor(opts.perBucket ?? METRIC_EXEMPLARS_PER_BUCKET)
-	const limit = opts.limit ?? METRIC_EXEMPLARS_LIMIT
-	// Defensive ceiling for coverBuckets: a chart with at most MAX_TIMESERIES_POINTS
-	// buckets keeps every bucket winner while preventing unbounded result sets if a
-	// caller passes a tiny bucketSeconds over a wide range.
-	const coverLimit = Math.max(Math.floor(limit), MAX_TIMESERIES_POINTS)
+	const perBucketLimit = Math.max(1, Math.floor(opts.perBucket ?? METRIC_EXEMPLARS_PER_BUCKET))
+	const limit = Math.max(1, Math.floor(opts.limit ?? METRIC_EXEMPLARS_LIMIT))
+	// Hard ceiling for coverBuckets: a chart with at most MAX_TIMESERIES_POINTS sample partitions
+	// keeps every partition winner (`exemplarRank = 1`) while preventing unbounded result sets even
+	// if a direct caller passes a large limit or a tiny bucketSeconds over a wide range.
+	const coverLimit = MAX_TIMESERIES_POINTS
+	const coverTarget = Math.min(limit, coverLimit)
 	const ranked = fromQuery(distinct, "distinct_exemplars")
 		.select(($) => ({
 			bucket: $.bucket,
@@ -1044,7 +1045,6 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
-			bucketRank: CH.rawExpr("row_number() OVER (PARTITION BY bucket ORDER BY value DESC)", T.uint64),
 			exemplarRank: CH.rawExpr(
 				`row_number() OVER (PARTITION BY ${partitionExpr} ORDER BY value DESC)`,
 				T.uint64,
@@ -1062,21 +1062,16 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
-			bucketRank: $.bucketRank,
 			exemplarRank: $.exemplarRank,
 		}))
-		.where(($) => [
-			opts.coverBuckets === true
-				? CH.rawCond(`bucketRank = 1 OR exemplarRank <= ${perBucketLimit}`)
-				: $.exemplarRank.lte(perBucketLimit),
-		])
+		.where(($) => [$.exemplarRank.lte(perBucketLimit)])
 	const kept = (() => {
 		if (opts.coverBuckets !== true) {
 			return perBucket.orderBy(["value", "desc"]).limit(limit)
 		}
-		// Bucket winners first, so the limit's share goes to them before any bucket's second.
-		// Keeping `bucketRank = 1` independent of `exemplarRank` ensures a sparse bucket sharing
-		// a coarser sample interval with a busier bucket never loses its dot.
+		// Partition winners first, so the limit's share goes to them before any partition's second.
+		// When `sampleBucketSeconds` coarsens wide ranges to <= MAX_TIMESERIES_POINTS partitions,
+		// every partition winner fits inside `coverLimit` without dropping any region of the chart.
 		const covered = fromQuery(perBucket, "per_bucket").select(($) => ({
 			bucket: $.bucket,
 			timestamp: $.timestamp,
@@ -1084,12 +1079,8 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
-			bucketRank: $.bucketRank,
 			exemplarRank: $.exemplarRank,
-			coverRank: CH.rawExpr(
-				"row_number() OVER (ORDER BY if(bucketRank = 1, 0, 1) ASC, exemplarRank ASC, value DESC)",
-				T.uint64,
-			),
+			coverRank: CH.rawExpr("row_number() OVER (ORDER BY exemplarRank ASC, value DESC)", T.uint64),
 		}))
 		return fromQuery(covered, "covered")
 			.select(($) => ({
@@ -1100,7 +1091,7 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 				spanId: $.spanId,
 				serviceName: $.serviceName,
 			}))
-			.where(() => [CH.rawCond(`bucketRank = 1 OR coverRank <= ${Math.floor(limit)}`)])
+			.where(() => [CH.rawCond(`exemplarRank = 1 OR coverRank <= ${coverTarget}`)])
 			.orderBy(($) => [[$.coverRank, "asc"]])
 			.limit(coverLimit)
 	})()

@@ -6384,7 +6384,7 @@ SELECT
         WHERE summed.dCount > 0
         ORDER BY bucket ASC
 
--- builder:metrics:metricExemplarsQuery:cell  [20efb1ae]
+-- builder:metrics:metricExemplarsQuery:cell  [e82dc705]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
@@ -6399,7 +6399,6 @@ SELECT
           ranked.traceId AS traceId,
           ranked.spanId AS spanId,
           ranked.serviceName AS serviceName,
-          ranked.bucketRank AS bucketRank,
           ranked.exemplarRank AS exemplarRank
         FROM (SELECT
           distinct_exemplars.bucket AS bucket,
@@ -6408,7 +6407,6 @@ SELECT
           distinct_exemplars.traceId AS traceId,
           distinct_exemplars.spanId AS spanId,
           distinct_exemplars.serviceName AS serviceName,
-          row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS bucketRank,
           row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS exemplarRank
         FROM (SELECT
           min(unrolled.exportedAt) AS firstExportedAt,
@@ -6443,7 +6441,7 @@ SELECT
         LIMIT 500) AS kept
         ORDER BY value DESC
 
--- builder:metrics:metricExemplarsQuery:chart  [01af1330]
+-- builder:metrics:metricExemplarsQuery:chart  [0ade86a6]
 SELECT
           kept.bucket AS bucket,
           kept.timestamp AS timestamp,
@@ -6465,9 +6463,8 @@ SELECT
           per_bucket.traceId AS traceId,
           per_bucket.spanId AS spanId,
           per_bucket.serviceName AS serviceName,
-          per_bucket.bucketRank AS bucketRank,
           per_bucket.exemplarRank AS exemplarRank,
-          row_number() OVER (ORDER BY if(bucketRank = 1, 0, 1) ASC, exemplarRank ASC, value DESC) AS coverRank
+          row_number() OVER (ORDER BY exemplarRank ASC, value DESC) AS coverRank
         FROM (SELECT
           ranked.bucket AS bucket,
           ranked.timestamp AS timestamp,
@@ -6475,7 +6472,6 @@ SELECT
           ranked.traceId AS traceId,
           ranked.spanId AS spanId,
           ranked.serviceName AS serviceName,
-          ranked.bucketRank AS bucketRank,
           ranked.exemplarRank AS exemplarRank
         FROM (SELECT
           distinct_exemplars.bucket AS bucket,
@@ -6484,7 +6480,6 @@ SELECT
           distinct_exemplars.traceId AS traceId,
           distinct_exemplars.spanId AS spanId,
           distinct_exemplars.serviceName AS serviceName,
-          row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS bucketRank,
           row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS exemplarRank
         FROM (SELECT
           min(unrolled.exportedAt) AS firstExportedAt,
@@ -6511,8 +6506,8 @@ SELECT
           AND notEmpty(ExemplarsTraceId) AND traceId != '' AND isFinite(value)) AS unrolled
         GROUP BY traceId, spanId, timestamp, value) AS distinct_exemplars
         WHERE distinct_exemplars.firstExportedAt >= '2026-01-01 10:30:00') AS ranked
-        WHERE bucketRank = 1 OR exemplarRank <= 3) AS per_bucket) AS covered
-        WHERE bucketRank = 1 OR coverRank <= 500
+        WHERE ranked.exemplarRank <= 3) AS per_bucket) AS covered
+        WHERE exemplarRank = 1 OR coverRank <= 500
         ORDER BY covered.coverRank ASC
         LIMIT 1500) AS kept
         ORDER BY value DESC

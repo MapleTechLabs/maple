@@ -7,6 +7,7 @@ import {
 	metricsBreakdownQuery,
 	metricsSparklinesQuery,
 	listMetricsQuery,
+	metricExemplarsQuery,
 	metricsSummaryQuery,
 } from "./metrics"
 import { MetricExemplarsRequest, MetricName, OrgId } from "@maple/domain"
@@ -672,18 +673,32 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 					"toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 60 SECOND)",
 				)
 				expect(compiled.sql).toContain("PARTITION BY toStartOfInterval(bucket, INTERVAL 120 SECOND)")
-				// Under coverBuckets, each requested 60s bucket keeps its own top exemplar (bucketRank = 1)
-				// even when sharing a coarser 120s sample interval with a busier bucket, while non-winners
-				// stay bounded by the coarse sample interval and overall coverLimit.
+				// Under coverBuckets, ranking by the coarse sample interval keeps <= MAX_TIMESERIES_POINTS
+				// partition winners so every region of the chart stays represented inside the hard LIMIT 1500.
+				expect(compiled.sql).not.toContain("bucketRank")
+				expect(compiled.sql).toContain("exemplarRank <= 3")
 				expect(compiled.sql).toContain(
-					"row_number() OVER (PARTITION BY bucket ORDER BY value DESC) AS bucketRank",
+					"row_number() OVER (ORDER BY exemplarRank ASC, value DESC) AS coverRank",
 				)
-				expect(compiled.sql).toContain("bucketRank = 1 OR exemplarRank <= 3")
-				expect(compiled.sql).toContain(
-					"row_number() OVER (ORDER BY if(bucketRank = 1, 0, 1) ASC, exemplarRank ASC, value DESC) AS coverRank",
-				)
-				expect(compiled.sql).toContain("bucketRank = 1 OR coverRank <= 500")
+				expect(compiled.sql).toContain("exemplarRank = 1 OR coverRank <= 500")
 				expect(compiled.sql).toContain("LIMIT 1500")
+				// Direct callers passing a huge limit are still capped at MAX_TIMESERIES_POINTS.
+				const capped = compileUnsafe(
+					metricExemplarsQuery({
+						metricType: "histogram",
+						coverBuckets: true,
+						limit: 50_000,
+					}),
+					{
+						orgId: "org_1",
+						metricName: "http.server.duration",
+						startTime: "2026-01-01 00:00:00.000",
+						endTime: "2026-01-01 06:00:00.000",
+						bucketSeconds: 60,
+					},
+				)
+				expect(capped.sql).toContain("exemplarRank = 1 OR coverRank <= 1500")
+				expect(capped.sql).toContain("LIMIT 1500")
 				// When requested buckets already fit inside MAX_TIMESERIES_POINTS, no coarse partition is added.
 				const fine = yield* metricExemplars.compile(
 					MetricExemplarsRequest.make({
