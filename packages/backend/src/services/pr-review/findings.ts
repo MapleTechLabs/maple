@@ -511,15 +511,16 @@ const renderChanges = (
 		]
 	// A file the last pass left unread was never reviewed, changed since or not, so it stays due.
 	const carried = Arr.filter(unread, (path) => !Arr.contains(changes.paths ?? [], path))
-	// First, so the listing cut falls on changed paths, which the next pass lists again anyway.
-	const paths = [...carried, ...changes.paths]
-	const scope =
-		paths.length === 0
-			? NOTHING_CHANGED
-			: `${CHANGED_SINCE}${Arr.join(paths.slice(0, MAX_LISTED_CHANGES), ", ")}${paths.length > MAX_LISTED_CHANGES ? `, and ${paths.length - MAX_LISTED_CHANGES} more` : ""}.`
+	const paths = [...changes.paths, ...carried]
+	// A cut list would leave the files past it due to nobody, so a longer one is the whole diff.
+	if (paths.length > MAX_LISTED_CHANGES)
+		return changes.rewritten ? [REWRITTEN, TOO_MANY_DUE] : [TOO_MANY_DUE]
+	const scope = paths.length === 0 ? NOTHING_CHANGED : `${CHANGED_SINCE}${Arr.join(paths, ", ")}.`
 	const lines = carried.length === 0 ? [scope] : [scope, UNREAD_CARRIED]
 	return changes.rewritten ? [REWRITTEN, ...lines] : lines
 }
+
+const TOO_MANY_DUE = `More than ${MAX_LISTED_CHANGES} files changed since then or were left unread by the last review: review the whole diff.`
 
 const UNREAD_CARRIED =
 	"That list includes files the last review left unread: they have never been reviewed, so read them as you would a new change."

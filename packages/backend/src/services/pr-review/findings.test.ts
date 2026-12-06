@@ -436,22 +436,29 @@ describe("renderFollowUp", () => {
 			}),
 			"\n",
 		)
-		assert.deepStrictEqual(followUpScope(kickoff), ["src/b.ts", "src/a.ts"])
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/a.ts", "src/b.ts"])
 		assert.include(kickoff, "files the last review left unread")
 	})
 
-	it("keeps carried unread files when the changed files fill the listing", () => {
-		const changed = Arr.makeBy(80, (i) => `src/changed-${i}.ts`)
+	it.each([
+		["changed files", 80, 1],
+		["files left unread", 1, 80],
+	])("asks for the whole diff when %s outnumber the listing", (_label, changedCount, unreadCount) => {
 		const kickoff = Arr.join(
 			renderFollowUp({
 				previousSha: "abcdef1234",
-				changes: { paths: changed, rewritten: false },
-				unread: ["src/unread.ts"],
+				changes: {
+					paths: Arr.makeBy(changedCount, (i) => `src/changed-${i}.ts`),
+					rewritten: false,
+				},
+				unread: Arr.makeBy(unreadCount, (i) => `src/unread-${i}.ts`),
 				open: [],
 			}),
 			"\n",
 		)
-		assert.include(followUpScope(kickoff), "src/unread.ts")
+		// No scope: every reviewed file is due, the changed ones and the unread ones alike.
+		assert.isUndefined(followUpScope(kickoff))
+		assert.include(kickoff, "review the whole diff")
 	})
 
 	it("is not 'nothing changed' while an unread file is still due", () => {
@@ -572,9 +579,11 @@ describe("followUpScope", () => {
 		assert.isUndefined(followUpScope(kickoff(undefined, true)))
 	})
 
-	it("reads back the listed files when the list is cut", () => {
+	it("names no scope when more files changed than the list holds, so every file is due", () => {
 		const paths = Array.from({ length: 70 }, (_, i) => `src/f${i}.ts`)
-		assert.deepEqual(followUpScope(kickoff(paths)), paths.slice(0, 60))
+		assert.isUndefined(followUpScope(kickoff(paths)))
+		const listed = paths.slice(0, 60)
+		assert.deepEqual(followUpScope(kickoff(listed)), listed)
 	})
 
 	it("is empty when nothing changed and undefined when the kickoff names no scope", () => {
