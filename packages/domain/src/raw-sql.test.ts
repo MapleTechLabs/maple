@@ -477,6 +477,38 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				"SELECT * EXCEPT (DurationQuantiles) FROM service_operations_hourly WHERE $__orgFilter",
 			),
 		).toBeNull()
+		// Column aliases named union/intersect must not be split as compound queries.
+		expect(
+			rawSqlIssue("SELECT count() AS union FROM logs WHERE $__orgFilter"),
+		).toBeNull()
+		expect(
+			rawSqlIssue("SELECT count() AS intersect FROM logs WHERE $__orgFilter"),
+		).toBeNull()
+		// Quoted CTE reads and trailing semicolons inherit the CTE's org/time filters.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT count() FROM `base`;",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				'WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT count() FROM "base" UNION ALL SELECT count() FROM base;',
+			),
+		).toBeNull()
+		// ClickHouse scalar WITH entries keep preceding CTEs validated.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter), 1 AS n SELECT count() + n FROM base UNION ALL SELECT count() FROM base",
+			),
+		).toBeNull()
+		// Quoted literals after a column inside $__timeGroup / $__timeFilter must be rejected.
+		expect(
+			rawSqlIssue("SELECT $__timeGroup(Timestamp 'ignored') FROM logs WHERE $__orgFilter")?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue("SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp 'ignored')")
+				?.code,
+		).toBe("InvalidMacro")
 	})
 })
 

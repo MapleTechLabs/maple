@@ -624,7 +624,9 @@ const validatePointBudget = Effect.fn("QueryEngineService.validatePointBudget")(
 		const metricCount = new Set(request.query.metricNames).size
 		if (metricCount === 0) return
 		const bucketSeconds = request.query.bucketSeconds ?? computeBucketSeconds(range.startMs, range.endMs)
-		const bucketsPerMetric = Math.ceil(range.rangeSeconds / bucketSeconds)
+		const bucketMs = bucketSeconds * 1000
+		// Match ClickHouse's inclusive [startTime, endTime] bounds + aligned `toStartOfInterval` buckets.
+		const bucketsPerMetric = Math.floor(range.endMs / bucketMs) - Math.floor(range.startMs / bucketMs) + 1
 		const totalPoints = metricCount * bucketsPerMetric
 		if (bucketsPerMetric <= MAX_TIMESERIES_POINTS && totalPoints <= MAX_SPARKLINES_POINTS) return
 

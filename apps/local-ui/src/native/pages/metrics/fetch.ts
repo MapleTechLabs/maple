@@ -80,12 +80,18 @@ export const fetchSparklines = (
 	apiBase: string,
 ) =>
 	Effect.gen(function* () {
-		const params = { ...localParams(bounds), bucketSeconds }
 		const startMs = parseWarehouseDateTime(bounds.startTime)
 		const endMs = parseWarehouseDateTime(bounds.endTime)
 		const spanMs = Number.isNaN(startMs) || Number.isNaN(endMs) ? 0 : Math.max(0, endMs - startMs)
+		// If even a single metric would exceed MAX_SPARKLINES_POINTS buckets, coarsen bucketSeconds so
+		// no batch silently drops recent data at the SQL row cap.
+		const effectiveBucketSeconds = Math.max(
+			Math.max(1, bucketSeconds),
+			Math.ceil(spanMs / 1000 / Math.max(1, MAX_SPARKLINES_POINTS - 2)),
+		)
+		const params = { ...localParams(bounds), bucketSeconds: effectiveBucketSeconds }
 		// Account for both partial edge buckets when sizing each batch against the SQL cap.
-		const maxBucketsPerMetric = Math.max(1, Math.ceil(spanMs / (Math.max(1, bucketSeconds) * 1000)) + 2)
+		const maxBucketsPerMetric = Math.max(1, Math.ceil(spanMs / (effectiveBucketSeconds * 1000)) + 2)
 		const maxMetricsPerBatch = Math.max(1, Math.floor(MAX_SPARKLINES_POINTS / maxBucketsPerMetric))
 		const batches = Arr.flatMap(groups, ([metricType, metricNames]) =>
 			isMetricType(metricType)

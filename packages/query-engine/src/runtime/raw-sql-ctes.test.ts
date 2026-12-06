@@ -84,4 +84,10 @@ SELECT x FROM c`),
 		}
 		expect(performance.now() - started).toBeLessThan(1_000)
 	})
+
+	it("enforces maxLength even when the query has no CTEs to inline", () => {
+		const plain = "SELECT 1 FROM traces WHERE (OrgId = 'org_abc')"
+		expect(tryInlineNestedCteReads(plain, plain.length)).toBe(plain)
+		expect(tryInlineNestedCteReads(plain, plain.length - 1)).toBeNull()
+	})
 })

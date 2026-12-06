@@ -207,7 +207,7 @@ export const tryInlineNestedCteReads = (
 ): string | null => {
 	const masked = maskLiteralsAndComments(sql)
 	const clause = parseWithClause(masked)
-	if (clause === null || clause.ctes.length === 0) return sql
+	if (clause === null || clause.ctes.length === 0) return sql.length > maxLength ? null : sql
 
 	// Each body only sees the CTEs declared before it, already self-contained.
 	// Track cumulative output length across all CTE bodies + non-body SQL + final SELECT

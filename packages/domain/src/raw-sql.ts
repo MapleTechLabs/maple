@@ -760,20 +760,55 @@ const orgFilterIssue = (sql: string, masked: string): RawSqlIssue | null => {
 	return null
 }
 
-const TOP_LEVEL_SET_OP_RE = /\b(UNION|INTERSECT|EXCEPT)\b(?:\s+(?:ALL|DISTINCT)\b)?/iy
-const SET_OP_RHS_RE = /^\s*(?:\(\s*)*(?:SELECT|WITH)\b/i
+const isAsciiSpace = (c: string): boolean => c === " " || c === "\t" || c === "\n" || c === "\r"
+
+const skipWs = (text: string, start: number): number => {
+	let i = start
+	while (i < text.length && isAsciiSpace(charAt(text, i))) i++
+	return i
+}
+
+const isIdentStartChar = (c: string): boolean =>
+	(c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_"
+
+const isIdentPartChar = (c: string): boolean => isIdentStartChar(c) || (c >= "0" && c <= "9")
+
+const matchWordAt = (text: string, pos: number, word: string): boolean => {
+	const end = pos + word.length
+	if (end > text.length) return false
+	if (pos > 0 && isIdentPartChar(charAt(text, pos - 1))) return false
+	if (end < text.length && isIdentPartChar(charAt(text, end))) return false
+	return Str.toUpperCase(Str.slice(pos, end)(text)) === word
+}
+
+/**
+ * Whether the text starting at `start` begins the RHS of a compound set operation:
+ * optional opening parentheses followed by `SELECT` or `WITH`.
+ */
+const startsSetOpRhs = (maskedSql: string, start: number): boolean => {
+	let pos = skipWs(maskedSql, start)
+	while (pos < maskedSql.length && charAt(maskedSql, pos) === "(") {
+		pos = skipWs(maskedSql, pos + 1)
+	}
+	return matchWordAt(maskedSql, pos, "SELECT") || matchWordAt(maskedSql, pos, "WITH")
+}
+
+interface Span {
+	readonly start: number
+	readonly end: number
+}
 
 /**
  * Split masked SQL on top-level (paren-depth 0) `UNION`, `INTERSECT`, or `EXCEPT`
  * operators so every branch of a compound query is validated independently for
  * `$__orgFilter` and required time bounds.
  *
- * ClickHouse also uses `EXCEPT` as a column-exclusion modifier inside a `SELECT`
- * projection list (`SELECT * EXCEPT (col)`), so `EXCEPT` only splits when its
- * right-hand side starts a query (`SELECT`, `WITH`, or a parenthesized query).
+ * Only splits when the right-hand side starts a query (`SELECT`, `WITH`, or a
+ * parenthesized query), so column aliases (`SELECT count() AS union FROM logs`)
+ * and ClickHouse column-exclusion modifiers (`SELECT * EXCEPT (col)`) stay intact.
  */
-const splitTopLevelSetBranches = (maskedSql: string): ReadonlyArray<string> => {
-	const branches: Array<string> = []
+const splitTopLevelSetBranchSpans = (maskedSql: string): ReadonlyArray<Span> => {
+	const spans: Array<Span> = []
 	let depth = 0
 	let branchStart = 0
 	let i = 0
@@ -789,16 +824,21 @@ const splitTopLevelSetBranches = (maskedSql: string): ReadonlyArray<string> => {
 			i++
 			continue
 		}
-		if (depth === 0 && (i === 0 || !IDENT_PART_RE.test(charAt(maskedSql, i - 1)))) {
-			TOP_LEVEL_SET_OP_RE.lastIndex = i
-			const match = TOP_LEVEL_SET_OP_RE.exec(maskedSql)
-			if (match !== null) {
-				const opEnd = i + match[0].length
-				const isColumnExcept =
-					Str.toUpperCase(match[1] ?? "") === "EXCEPT" &&
-					!SET_OP_RHS_RE.test(Str.slice(opEnd)(maskedSql))
-				if (!isColumnExcept) {
-					branches.push(Str.slice(branchStart, i)(maskedSql))
+		if (depth === 0 && (i === 0 || !isIdentPartChar(charAt(maskedSql, i - 1)))) {
+			const opLen = matchWordAt(maskedSql, i, "UNION")
+				? 5
+				: matchWordAt(maskedSql, i, "INTERSECT")
+					? 9
+					: matchWordAt(maskedSql, i, "EXCEPT")
+						? 6
+						: 0
+			if (opLen > 0) {
+				let opEnd = i + opLen
+				const afterOp = skipWs(maskedSql, opEnd)
+				if (matchWordAt(maskedSql, afterOp, "ALL")) opEnd = afterOp + 3
+				else if (matchWordAt(maskedSql, afterOp, "DISTINCT")) opEnd = afterOp + 8
+				if (startsSetOpRhs(maskedSql, opEnd)) {
+					spans.push({ start: branchStart, end: i })
 					i = opEnd
 					branchStart = i
 					continue
@@ -807,98 +847,237 @@ const splitTopLevelSetBranches = (maskedSql: string): ReadonlyArray<string> => {
 		}
 		i++
 	}
-	branches.push(Str.slice(branchStart)(maskedSql))
-	return branches
+	spans.push({ start: branchStart, end: maskedSql.length })
+	return spans
 }
-
-const WITH_PREFIX_RE = /^\s*WITH\b(?:\s+RECURSIVE\b)?/i
-const CTE_HEADER_RE = /\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s*\(/iy
-const COMMA_SEP_RE = /\s*,/iy
-const FROM_OR_JOIN_SOURCE_RE = new RegExp(
-	`\\b(?:FROM|JOIN)\\s+(?:(${IDENT})\\.)?(${IDENT})(?!\\s*\\()(?=[\\s,)]|$)`,
-	"gi",
-)
-const COMMA_TABLE_SOURCE_RE = new RegExp(
-	`\\s*,\\s*(?:(${IDENT})\\.)?(${IDENT})(?!\\s*\\()(?=[\\s,)]|$)`,
-	"iy",
-)
 
 interface ParsedCte {
 	readonly name: string
-	readonly body: string
+	readonly bodyStart: number
+	readonly bodyEnd: number
 }
 
 /**
  * Parse leading top-level `WITH name AS (...)` CTE declarations from masked SQL.
- * ClickHouse's expression-alias `WITH expr AS name` form does not match `CTE_HEADER_RE`
- * and is left intact in `mainSql`.
+ * ClickHouse scalar `WITH expr AS alias` entries are skipped without discarding
+ * preceding or following CTE declarations.
  */
 const parseLeadingWith = (
 	maskedSql: string,
-): { readonly ctes: ReadonlyArray<ParsedCte>; readonly mainSql: string } => {
-	const prefix = Option.getOrNull(Str.match(WITH_PREFIX_RE)(maskedSql))
-	if (prefix === null) return { ctes: [], mainSql: maskedSql }
-	let pos = prefix[0].length
+): { readonly ctes: ReadonlyArray<ParsedCte>; readonly mainStart: number } => {
+	let pos = skipWs(maskedSql, 0)
+	if (!matchWordAt(maskedSql, pos, "WITH")) return { ctes: [], mainStart: 0 }
+	pos = skipWs(maskedSql, pos + 4)
+	if (matchWordAt(maskedSql, pos, "RECURSIVE")) pos = skipWs(maskedSql, pos + 9)
+
 	const ctes: Array<ParsedCte> = []
-	for (;;) {
-		CTE_HEADER_RE.lastIndex = pos
-		const header = CTE_HEADER_RE.exec(maskedSql)
-		if (header === null) return { ctes: [], mainSql: maskedSql }
-		const name = Str.toLowerCase(header[1] ?? "")
-		const bodyStart = pos + header[0].length
-		let depth = 1
-		let i = bodyStart
-		while (i < maskedSql.length && depth > 0) {
-			const c = charAt(maskedSql, i)
-			if (c === "(") depth++
-			else if (c === ")") depth--
-			i++
+	while (pos < maskedSql.length) {
+		let parsedCte = false
+		if (isIdentStartChar(charAt(maskedSql, pos))) {
+			let nameEnd = pos + 1
+			while (nameEnd < maskedSql.length && isIdentPartChar(charAt(maskedSql, nameEnd))) nameEnd++
+			const afterName = skipWs(maskedSql, nameEnd)
+			if (matchWordAt(maskedSql, afterName, "AS")) {
+				const afterAs = skipWs(maskedSql, afterName + 2)
+				if (afterAs < maskedSql.length && charAt(maskedSql, afterAs) === "(") {
+					const bodyStart = afterAs + 1
+					let depth = 1
+					let i = bodyStart
+					while (i < maskedSql.length && depth > 0) {
+						const c = charAt(maskedSql, i)
+						if (c === "(") depth++
+						else if (c === ")") depth--
+						i++
+					}
+					if (depth !== 0) return { ctes: [], mainStart: 0 }
+					ctes.push({
+						name: Str.toLowerCase(Str.slice(pos, nameEnd)(maskedSql)),
+						bodyStart,
+						bodyEnd: i - 1,
+					})
+					pos = skipWs(maskedSql, i)
+					parsedCte = true
+				}
+			}
 		}
-		if (depth !== 0) return { ctes: [], mainSql: maskedSql }
-		ctes.push({ name, body: Str.slice(bodyStart, i - 1)(maskedSql) })
-		pos = i
-		COMMA_SEP_RE.lastIndex = pos
-		const comma = COMMA_SEP_RE.exec(maskedSql)
-		if (comma !== null) {
-			pos += comma[0].length
+		if (!parsedCte) {
+			// Skip ClickHouse scalar `expr AS alias` entry up to top-level `,` or main `SELECT`.
+			let depth = 0
+			let i = pos
+			while (i < maskedSql.length) {
+				const c = charAt(maskedSql, i)
+				if (c === "(") depth++
+				else if (c === ")" && depth > 0) depth--
+				else if (depth === 0) {
+					if (c === ",") break
+					if (matchWordAt(maskedSql, i, "SELECT")) break
+				}
+				i++
+			}
+			pos = skipWs(maskedSql, i)
+		}
+		if (pos < maskedSql.length && charAt(maskedSql, pos) === ",") {
+			pos = skipWs(maskedSql, pos + 1)
 			continue
 		}
 		break
 	}
-	return { ctes, mainSql: Str.slice(pos)(maskedSql) }
+	return ctes.length === 0 ? { ctes: [], mainStart: 0 } : { ctes, mainStart: pos }
 }
 
-/** Table/CTE names read in `FROM`/`JOIN` (including comma-separated `FROM` items). */
-const extractReadSources = (maskedBranch: string): ReadonlyArray<string> => {
+/** Skip ASCII whitespace and SQL comments in `raw` (using `masked` to avoid scanning inside strings). */
+const skipWsAndComments = (raw: string, masked: string, start: number): number => {
+	let i = start
+	while (i < raw.length) {
+		const c = charAt(raw, i)
+		if (isAsciiSpace(c)) {
+			i++
+			continue
+		}
+		if (charAt(masked, i) === " ") {
+			if (c === "-" && i + 1 < raw.length && charAt(raw, i + 1) === "-") {
+				i += 2
+				while (i < raw.length && charAt(raw, i) !== "\n") i++
+				continue
+			}
+			if (c === "/" && i + 1 < raw.length && charAt(raw, i + 1) === "*") {
+				i += 2
+				while (i + 1 < raw.length && !(charAt(raw, i) === "*" && charAt(raw, i + 1) === "/")) i++
+				if (i + 1 < raw.length) i += 2
+				continue
+			}
+		}
+		break
+	}
+	return i
+}
+
+/** Read one unquoted or backtick/double-quoted SQL identifier at `start` (length-aligned `raw`/`masked`). */
+const readIdentPart = (
+	raw: string,
+	masked: string,
+	start: number,
+): { readonly name: string; readonly end: number } | null => {
+	if (start >= raw.length) return null
+	const rawChar = charAt(raw, start)
+	if (rawChar === "`" || rawChar === '"') {
+		let i = start + 1
+		let out = ""
+		while (i < raw.length) {
+			const c = charAt(raw, i)
+			if (c === rawChar) {
+				if (i + 1 < raw.length && charAt(raw, i + 1) === rawChar) {
+					out += rawChar
+					i += 2
+					continue
+				}
+				return out.length > 0 ? { name: out, end: i + 1 } : null
+			}
+			out += c
+			i++
+		}
+		return null
+	}
+	if (!isIdentStartChar(charAt(masked, start))) return null
+	let end = start + 1
+	while (end < masked.length && isIdentPartChar(charAt(masked, end))) end++
+	return { name: Str.slice(start, end)(masked), end }
+}
+
+const isSourceBoundary = (text: string, pos: number): boolean => {
+	if (pos >= text.length) return true
+	const c = charAt(text, pos)
+	return isAsciiSpace(c) || c === "," || c === ")" || c === ";"
+}
+
+const readTableSource = (
+	raw: string,
+	masked: string,
+	start: number,
+): { readonly source: string; readonly end: number } | null => {
+	const pos = skipWsAndComments(raw, masked, start)
+	const first = readIdentPart(raw, masked, pos)
+	if (first === null) return null
+	let source = first.name
+	let end = first.end
+	if (end < masked.length && charAt(masked, end) === ".") {
+		const second = readIdentPart(raw, masked, end + 1)
+		if (second === null) return null
+		source = `${source}.${second.name}`
+		end = second.end
+	}
+	const after = skipWsAndComments(raw, masked, end)
+	if (after < masked.length && charAt(masked, after) === "(") return null
+	if (!isSourceBoundary(masked, end)) return null
+	return { source: Str.toLowerCase(source), end }
+}
+
+const SKIP_ALIAS_KEYWORDS = new Set([
+	"WHERE",
+	"JOIN",
+	"INNER",
+	"LEFT",
+	"RIGHT",
+	"FULL",
+	"CROSS",
+	"GLOBAL",
+	"ANY",
+	"ALL",
+	"SEMI",
+	"ANTI",
+	"ASOF",
+	"ARRAY",
+	"ON",
+	"USING",
+	"PREWHERE",
+	"GROUP",
+	"ORDER",
+	"HAVING",
+	"LIMIT",
+	"SETTINGS",
+	"FORMAT",
+	"UNION",
+	"INTERSECT",
+	"EXCEPT",
+	"FINAL",
+	"SAMPLE",
+	"WINDOW",
+	"QUALIFY",
+])
+
+const skipOptionalTableAlias = (raw: string, masked: string, start: number): number => {
+	let pos = skipWsAndComments(raw, masked, start)
+	if (matchWordAt(masked, pos, "AS")) {
+		const afterAs = skipWsAndComments(raw, masked, pos + 2)
+		const ident = readIdentPart(raw, masked, afterAs)
+		return ident === null ? start : ident.end
+	}
+	const ident = readIdentPart(raw, masked, pos)
+	if (ident === null) return start
+	if (SKIP_ALIAS_KEYWORDS.has(Str.toUpperCase(ident.name))) return start
+	return ident.end
+}
+
+/** Table/CTE names read in `FROM`/`JOIN` (including comma-separated `FROM` items and quoted names). */
+const extractReadSources = (rawBranch: string, maskedBranch: string): ReadonlyArray<string> => {
 	const sources: Array<string> = []
-	for (const m of Str.matchAll(FROM_OR_JOIN_SOURCE_RE)(maskedBranch)) {
-		const db = m[1]
-		const table = m[2] ?? ""
-		sources.push(Str.toLowerCase(db === undefined ? table : `${db}.${table}`))
-		if (!/^FROM/i.test(m[0])) continue
-		let cursor = (m.index ?? 0) + m[0].length
-		// Skip optional table alias (e.g. `FROM base AS b, traces t`) before comma items.
-		const aliasMatch = Option.getOrNull(
-			Str.match(new RegExp(`^\\s+(?:AS\\s+)?${NOT_ALIAS}${IDENT}`, "i"))(Str.slice(cursor)(maskedBranch)),
-		)
-		if (aliasMatch !== null) cursor += aliasMatch[0].length
-		COMMA_TABLE_SOURCE_RE.lastIndex = cursor
-		for (
-			let item = COMMA_TABLE_SOURCE_RE.exec(maskedBranch);
-			item !== null;
-			item = COMMA_TABLE_SOURCE_RE.exec(maskedBranch)
-		) {
-			const itemDb = item[1]
-			const itemTable = item[2] ?? ""
-			sources.push(Str.toLowerCase(itemDb === undefined ? itemTable : `${itemDb}.${itemTable}`))
-			let nextCursor = item.index + item[0].length
-			const itemAlias = Option.getOrNull(
-				Str.match(new RegExp(`^\\s+(?:AS\\s+)?${NOT_ALIAS}${IDENT}`, "i"))(
-					Str.slice(nextCursor)(maskedBranch),
-				),
-			)
-			if (itemAlias !== null) nextCursor += itemAlias[0].length
-			COMMA_TABLE_SOURCE_RE.lastIndex = nextCursor
+	for (let i = 0; i < maskedBranch.length; i++) {
+		const isFrom = matchWordAt(maskedBranch, i, "FROM")
+		const isJoin = !isFrom && matchWordAt(maskedBranch, i, "JOIN")
+		if (!isFrom && !isJoin) continue
+		const afterKw = i + 4
+		const read = readTableSource(rawBranch, maskedBranch, afterKw)
+		if (read === null) continue
+		sources.push(read.source)
+		if (!isFrom) continue
+		let cursor = skipOptionalTableAlias(rawBranch, maskedBranch, read.end)
+		for (;;) {
+			const nextPos = skipWsAndComments(rawBranch, maskedBranch, cursor)
+			if (nextPos >= maskedBranch.length || charAt(maskedBranch, nextPos) !== ",") break
+			const item = readTableSource(rawBranch, maskedBranch, nextPos + 1)
+			if (item === null) break
+			sources.push(item.source)
+			cursor = skipOptionalTableAlias(rawBranch, maskedBranch, item.end)
 		}
 	}
 	return sources
@@ -910,27 +1089,34 @@ const extractReadSources = (maskedBranch: string): ReadonlyArray<string> => {
  * clause that themselves satisfy the same check.
  */
 const allBranchesSatisfy = (
+	rawSql: string,
 	maskedSql: string,
 	directCheck: (branch: string) => boolean,
 	outerValidatedCtes: ReadonlySet<string> = new Set(),
 ): { readonly ok: boolean; readonly branchCount: number } => {
-	const { ctes, mainSql } = parseLeadingWith(maskedSql)
+	const { ctes, mainStart } = parseLeadingWith(maskedSql)
 	const validatedCtes = new Set(outerValidatedCtes)
 	for (const cte of ctes) {
-		if (allBranchesSatisfy(cte.body, directCheck, validatedCtes).ok) {
+		const cteRaw = Str.slice(cte.bodyStart, cte.bodyEnd)(rawSql)
+		const cteMasked = Str.slice(cte.bodyStart, cte.bodyEnd)(maskedSql)
+		if (allBranchesSatisfy(cteRaw, cteMasked, directCheck, validatedCtes).ok) {
 			validatedCtes.add(cte.name)
 		}
 	}
-	const branches = splitTopLevelSetBranches(mainSql)
-	const branchOk = (branch: string): boolean => {
-		if (directCheck(branch)) return true
+	const mainRaw = Str.slice(mainStart)(rawSql)
+	const mainMasked = Str.slice(mainStart)(maskedSql)
+	const branchSpans = splitTopLevelSetBranchSpans(mainMasked)
+	const branchOk = (span: Span): boolean => {
+		const maskedBranch = Str.slice(span.start, span.end)(mainMasked)
+		if (directCheck(maskedBranch)) return true
 		if (validatedCtes.size === 0) return false
-		const sources = extractReadSources(branch)
+		const rawBranch = Str.slice(span.start, span.end)(mainRaw)
+		const sources = extractReadSources(rawBranch, maskedBranch)
 		return sources.length > 0 && Arr.every(sources, (src) => validatedCtes.has(src))
 	}
 	return {
-		ok: Arr.every(branches, branchOk),
-		branchCount: branches.length,
+		ok: Arr.every(branchSpans, branchOk),
+		branchCount: branchSpans.length,
 	}
 }
 
@@ -949,7 +1135,7 @@ export const dashboardTimeBoundIssue = (
 	sql: string,
 	maskedSql: string = maskLiteralsAndComments(sql),
 ): RawSqlIssue | null => {
-	const check = allBranchesSatisfy(maskedSql, (branch) => DASHBOARD_TIME_BOUND_RE.test(branch))
+	const check = allBranchesSatisfy(sql, maskedSql, (branch) => DASHBOARD_TIME_BOUND_RE.test(branch))
 	if (check.ok) return null
 	return issue(
 		"InvalidMacro",
@@ -989,7 +1175,7 @@ export const rawSqlIssue = (
 	const maskedSql = maskLiteralsAndComments(sql)
 	const unlexable = unlexableSyntaxIssue(sql, maskedSql)
 	if (unlexable !== null) return issue("DisallowedStatement", unlexable)
-	const orgCheck = allBranchesSatisfy(maskedSql, (branch) => Str.includes("$__orgFilter")(branch))
+	const orgCheck = allBranchesSatisfy(sql, maskedSql, (branch) => Str.includes("$__orgFilter")(branch))
 	if (!orgCheck.ok) {
 		return issue(
 			"MissingOrgFilter",
@@ -1004,7 +1190,7 @@ export const rawSqlIssue = (
 	// `$__timeFilter(` sits in a comment or only on one UNION branch rescans all of
 	// history on every evaluation.
 	if (options.workload === "alert") {
-		const alertTimeCheck = allBranchesSatisfy(maskedSql, (branch) =>
+		const alertTimeCheck = allBranchesSatisfy(sql, maskedSql, (branch) =>
 			Str.includes("$__timeFilter(")(branch),
 		)
 		if (!alertTimeCheck.ok) {
@@ -1025,12 +1211,12 @@ export const rawSqlIssue = (
 	for (const macro of ["$__timeFilter", "$__timeGroup"] as const) {
 		const pattern = new RegExp(`\\${macro}\\(([^)]*)\\)`, "g")
 		for (const match of Str.matchAll(pattern)(maskedSql)) {
-			const column = Str.trim(match[1] ?? "")
-			if (!COLUMN_IDENT_RE.test(column)) {
-				const index = match.index ?? 0
-				const rawColumn = Str.trim(
-					Str.slice(index + macro.length + 1, index + match[0].length - 1)(sql),
-				)
+			const index = match.index ?? 0
+			const rawColumn = Str.trim(
+				Str.slice(index + macro.length + 1, index + match[0].length - 1)(sql),
+			)
+			if (!COLUMN_IDENT_RE.test(rawColumn)) {
+				const column = Str.trim(match[1] ?? "")
 				return issue(
 					"InvalidMacro",
 					`${macro} argument '${rawColumn || column}' must be a column identifier (letters, digits, underscores, dots).`,

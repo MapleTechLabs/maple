@@ -61,6 +61,7 @@ import type {
 } from "@maple/domain/http"
 import { Match } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
+import { MAX_TIMESERIES_POINTS } from "../limits"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
 import { attributeIndexMode, logBodySearchMode } from "../capabilities"
 import * as CH from "../ch"
@@ -330,6 +331,20 @@ export const metricDistribution = defineQuery({
 		),
 })
 
+const effectiveExemplarsBucketSeconds = (payload: MetricExemplarsRequest): number => {
+	const requested = Math.max(1, Math.floor(payload.bucketSeconds))
+	if (payload.cell !== undefined) return requested
+	const startMs = parseWarehouseDateTime(payload.startTime)
+	const endMs = parseWarehouseDateTime(payload.endTime)
+	if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) return requested
+	const bucketMs = requested * 1000
+	const alignedBuckets = Math.floor(endMs / bucketMs) - Math.floor(startMs / bucketMs) + 1
+	if (alignedBuckets <= MAX_TIMESERIES_POINTS) return requested
+	// Coarsen buckets so `coverBuckets` keeps one winner per bucket inside the `coverLimit` cap.
+	const spanSeconds = Math.ceil((endMs - startMs) / 1000)
+	return Math.max(requested, Math.ceil(spanSeconds / Math.max(1, MAX_TIMESERIES_POINTS - 1)))
+}
+
 export const metricExemplars = defineQuery({
 	id: "metricExemplars",
 	profile: "list",
@@ -348,6 +363,7 @@ export const metricExemplars = defineQuery({
 			}),
 			{
 				...metricWindowParams(payload, orgId),
+				bucketSeconds: effectiveExemplarsBucketSeconds(payload),
 				...(payload.cell === undefined ? undefined : { cellBucket: payload.cell.bucket }),
 			},
 		),
