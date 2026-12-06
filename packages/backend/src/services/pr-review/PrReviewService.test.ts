@@ -68,7 +68,7 @@ import {
 	withReviewStatus,
 } from "./PrReviewService"
 import { FEEDBACK_EXAMPLE_PAGE } from "./feedback"
-import { ignoredPathsInKickoff } from "./findings"
+import { followUpScope, ignoredPathsInKickoff } from "./findings"
 import { FindingEmbedder, type FindingEmbedderApi, PrReviewEmbeddingError } from "./FindingEmbedder"
 import {
 	PrReviewTelemetryService,
@@ -1351,6 +1351,27 @@ describe("PrReviewService.submitReview", () => {
 			assert.include(comments.at(-1)!, PR_REVIEW_FAILURE_COPY.answered_in_prose)
 			assert.notInclude(comments.at(-1)!, PR_REVIEW_FAILURE_COPY.ended_early)
 		}).pipe(Effect.provide(layerFor(testDb, { published, comments })))
+	})
+
+	it.effect("carries the files a stored review left unread into the next push's scope", () => {
+		const testDb = createTestDb(trackedDbs)
+		const begun: Array<Begun> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const first = yield* reviews.onPullRequestEvent(orgId, job())
+			yield* reviews.submitReview(
+				orgId,
+				first.reviewId!,
+				new SubmitPrReviewRequest({
+					report: new PrReviewReport({ ...report([]), unreviewed: ["src/skipped.ts"] }),
+				}),
+			)
+			yield* TestClock.adjust("1 minute")
+			yield* reviews.onPullRequestEvent(orgId, job({ action: "synchronize", headSha: HEAD_2 }))
+			// The stored report's list, read back through the history query, joins what changed since.
+			assert.deepStrictEqual(followUpScope(begun.at(-1)!.text), ["b.ts", "c.ts", "src/skipped.ts"])
+		}).pipe(Effect.provide(layerFor(testDb, { begun })))
 	})
 
 	// A fix holds confidence at 8 until a pass re-reads every file, so the push that may fix a defect
