@@ -173,6 +173,9 @@ fn parse_keys(body: &[u8]) -> Result<Keys, String> {
             .map_err(|error| error.to_string())?;
         keys.insert(kid, RsaKey { n, e });
     }
+    if keys.is_empty() {
+        return Err("Google signing key set contains no usable RSA keys".to_owned());
+    }
     Ok(keys)
 }
 
@@ -572,7 +575,7 @@ mod tests {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut buf = [0u8; 512];
             drop(stream.read(&mut buf).await);
-            drop(entered_tx.send(()));
+            let _ = entered_tx.send(());
             drop(release_rx.await);
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
@@ -605,7 +608,73 @@ mod tests {
             .expect("reader must not block on in-flight refresh");
         assert!(warm.is_ok());
 
-        drop(release_tx.send(()));
+        let _ = release_tx.send(());
         assert!(refresh_task.await.unwrap().is_ok());
+    }
+
+    #[tokio::test]
+    async fn empty_key_refresh_keeps_warm_keys_and_retries_cold_cache() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let calls_bg = Arc::clone(&calls);
+        let valid_body = json!({
+            "keys": [{ "kid": "key-1", "kty": "RSA", "n": TEST_KEY_N.trim(), "e": "AQAB" }]
+        })
+        .to_string();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let n = calls_bg.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 512];
+                drop(stream.read(&mut buf).await);
+                // First two calls return no usable RSA keys; third returns a valid key.
+                let body = if n < 2 {
+                    r#"{"keys":[]}"#.to_owned()
+                } else {
+                    valid_body.clone()
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                drop(stream.write_all(response.as_bytes()).await);
+            }
+        });
+
+        // 1. Warm cache: empty refresh must NOT wipe existing RSA keys.
+        let warm = GooglePushAuth::with_url(reqwest::Client::new(), format!("http://{addr}/certs"));
+        {
+            let mut cached = warm.cached.write().await;
+            cached.keys = Arc::new(keys());
+            cached.fetched_at = Instant::now().checked_sub(KEYS_TTL + Duration::from_secs(1));
+            cached.last_attempt_at =
+                Instant::now().checked_sub(REFETCH_INTERVAL + Duration::from_secs(1));
+        }
+        assert!(
+            warm.verify(&token(&claims()), NOW).await.is_ok(),
+            "warm keys must remain usable when refresh returns no usable RSA keys"
+        );
+
+        // 2. Cold cache: empty refresh returns KeysUnavailable, then recovers after REFETCH_INTERVAL.
+        let cold = GooglePushAuth::with_url(reqwest::Client::new(), format!("http://{addr}/certs"));
+        assert!(matches!(
+            cold.verify(&token(&claims()), NOW).await,
+            Err(PushAuthError::KeysUnavailable(_))
+        ));
+        {
+            let mut cached = cold.cached.write().await;
+            cached.last_attempt_at =
+                Instant::now().checked_sub(REFETCH_INTERVAL + Duration::from_secs(1));
+        }
+        assert!(
+            cold.verify(&token(&claims()), NOW).await.is_ok(),
+            "cold cache must retry and recover once REFETCH_INTERVAL elapses"
+        );
     }
 }
