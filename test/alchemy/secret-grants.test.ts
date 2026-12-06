@@ -11,6 +11,7 @@ import { selfObservabilityEnv } from "@maple/infra/env"
 import type { SecretConsumer } from "@maple/infra/secret"
 import { resolveAs, resolveDerived } from "@maple/infra/secret-guard"
 import { webSourceMapsApiKey } from "@maple/infra/self-source-maps"
+import { webDeploymentsApiKey } from "@maple/infra/self-deployments"
 import * as Catalog from "@maple/infra/secrets"
 import { aiConfiguredEnv } from "../../apps/ai/src/resources/env.ts"
 import { alertingConfiguredEnv } from "../../apps/alerting/src/resources/env.ts"
@@ -104,7 +105,11 @@ const DEPLOYABLES = {
 	status: onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	"audit-archive": onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	// Its Worker env, and the deploy's source map upload key (`@maple/infra/self-source-maps`).
-	web: [...onEveryStage((stage) => selfObservabilityEnv(stage, "us")), webSourceMapsApiKey],
+	web: [
+		...onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
+		webSourceMapsApiKey,
+		webDeploymentsApiKey,
+	],
 	landing: [landingBuildSecrets],
 	ingest: [ingestSecrets],
 	scraper: [scraperSecrets],

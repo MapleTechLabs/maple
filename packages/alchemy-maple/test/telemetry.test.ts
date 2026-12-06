@@ -30,7 +30,7 @@ const host = () => {
 
 describe("Maple.Telemetry", () => {
 	it.effect(
-		"binds the ingest key, endpoint and environment onto the host and registers the SDK layer",
+		"binds the ingest key, endpoint, environment and service name onto the host and registers the SDK layer",
 		() =>
 			Effect.gen(function* () {
 				const { bound, context } = host()
@@ -46,21 +46,24 @@ describe("Maple.Telemetry", () => {
 					"MAPLE_ENDPOINT",
 					"MAPLE_ENVIRONMENT",
 					"MAPLE_INGEST_KEY",
+					"MAPLE_SERVICE_NAME",
 				])
 				assert.isTrue(Arr.every([...bound.values()], Output.isOutput))
 				assert.isDefined(context.telemetry)
 			}).pipe(Effect.scoped),
 	)
 
-	it.effect("binds nothing when the env already carries the key, but still registers the layer", () =>
-		Effect.gen(function* () {
-			const { bound, context } = host()
-			yield* Layer.build(Telemetry({ serviceName: "api" })).pipe(
-				Effect.provideService(RuntimeContext, context),
-			)
-			assert.strictEqual(bound.size, 0)
-			assert.isDefined(context.telemetry)
-		}).pipe(Effect.scoped),
+	it.effect(
+		"binds only the service name when the env already carries the key, and registers the layer",
+		() =>
+			Effect.gen(function* () {
+				const { bound, context } = host()
+				yield* Layer.build(Telemetry({ serviceName: "api" })).pipe(
+					Effect.provideService(RuntimeContext, context),
+				)
+				assert.deepStrictEqual([...bound.keys()], ["MAPLE_SERVICE_NAME"])
+				assert.isDefined(context.telemetry)
+			}).pipe(Effect.scoped),
 	)
 
 	it.effect("binds one shared local resource for two hosts without evaluating the cloud key", () =>
@@ -83,7 +86,7 @@ describe("Maple.Telemetry", () => {
 						adopt: false,
 					}),
 				)
-				assert.deepStrictEqual([...bound.keys()], ["MAPLE_ENDPOINT"])
+				assert.deepStrictEqual([...bound.keys()].sort(), ["MAPLE_ENDPOINT", "MAPLE_SERVICE_NAME"])
 				assert.isTrue(Output.isOutput(bound.get("MAPLE_ENDPOINT")))
 				assert.isDefined(context.telemetry)
 			}
@@ -104,7 +107,11 @@ describe("Maple.Telemetry", () => {
 				Effect.provideService(RuntimeContext, context),
 				Effect.provideService(AlchemyContext, { dotAlchemy: ".alchemy", dev: false, adopt: false }),
 			)
-			assert.deepStrictEqual([...bound.keys()].sort(), ["MAPLE_ENDPOINT", "MAPLE_INGEST_KEY"])
+			assert.deepStrictEqual([...bound.keys()].sort(), [
+				"MAPLE_ENDPOINT",
+				"MAPLE_INGEST_KEY",
+				"MAPLE_SERVICE_NAME",
+			])
 		}).pipe(Effect.scoped),
 	)
 })
@@ -117,12 +124,14 @@ describe("unpackBoundEnv", () => {
 				MAPLE_INGEST_KEY: Redacted.isRedacted(secret) ? Redacted.value(secret) : secret,
 				MAPLE_ENDPOINT: packEnvValue("https://ingest.test"),
 				MAPLE_ENVIRONMENT: "production",
+				MAPLE_SERVICE_NAME: packEnvValue("2048"),
 				OTHER: '{"_tag":"Redacted","value":"untouched"}',
 			}),
 			{
 				MAPLE_INGEST_KEY: "maple_sk_bound",
 				MAPLE_ENDPOINT: "https://ingest.test",
 				MAPLE_ENVIRONMENT: "production",
+				MAPLE_SERVICE_NAME: "2048",
 				OTHER: '{"_tag":"Redacted","value":"untouched"}',
 			},
 		)

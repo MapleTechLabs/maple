@@ -14,6 +14,7 @@
 		"bench:inspect": "bun run scripts/bench-queries.ts inspect",
 		"bench:compare": "bun run scripts/bench-queries.ts compare",
 		"bench:startup-cpu": "bun run scripts/bench-startup-cpu.ts",
+		"deployments:local": "bun run scripts/deployments-local.ts",
 		"atmn": "sh scripts/atmn.sh"
 	},
 	"dependencies": {

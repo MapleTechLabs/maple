@@ -52,6 +52,7 @@ import {
 	uploadWebSourceMaps,
 	uploadWorkerSourceMaps,
 } from "@maple/infra/self-source-maps"
+import { selfRecordDeploys } from "@maple/infra/self-deployments"
 import MapleAiLive, { MapleAi } from "./apps/ai/src/worker.ts"
 import Alerting from "./apps/alerting/src/worker.ts"
 import OrgEraser from "./apps/org-eraser/src/worker.ts"
@@ -342,7 +343,8 @@ export default Alchemy.Stack(
 		// silently (docs/infra.md).
 		providers,
 		// ALCHEMY_LOCAL_STATE=1 uses .alchemy/ file state instead of the account-wide store.
-		state: process.env.ALCHEMY_LOCAL_STATE ? Alchemy.localState() : Cloudflare.state(),
+		// Prd deploys record themselves on Maple's Deployments page (`MAPLE_DEPLOYMENTS_API_KEY`).
+		state: process.env.ALCHEMY_LOCAL_STATE ? Alchemy.localState() : selfRecordDeploys(Cloudflare.state()),
 	},
 	Effect.gen(function* () {
 		const { stage, region, domains, profile, urls, db } = yield* MapleStack

@@ -174,6 +174,79 @@ describe("CompiledProjectionRegistry", () => {
 		expect(validated.identityquality).toBeUndefined()
 	})
 
+	it("isolates projections by tenant via direct (tenantId, sourceKind) lookup without evaluating sibling tenants", () => {
+		const invokedTenants: string[] = []
+		const decodeTenantConfig = Schema.decodeUnknownSync(Schema.Struct({ tenantLabel: Schema.String }))
+		const trackingProjectors = Result.getOrThrow(
+			new ProjectorRegistry().register({
+				id: "tracking.record",
+				version: 1,
+				sourceKinds: ["otel.log"],
+				outputType: "dev.maple.tracking.record.v1",
+				dataSchema: "urn:maple:event-schema:tracking-record:v1",
+				decodeOutput: decodeJsonOutput,
+				decodeConfig: (value) => decodeTenantConfig(value),
+				project: (input, config) => {
+					invokedTenants.push(config.tenantLabel)
+					return { data: { tenant: config.tenantLabel, source: input.tenantId } }
+				},
+			}),
+		)
+		const specs = [
+			projection({
+				id: "proj-a",
+				tenantId: "tenant-a",
+				projector: { id: "tracking.record", version: 1, config: { tenantLabel: "tenant-a" } },
+			}),
+			projection({
+				id: "proj-b",
+				tenantId: "tenant-b",
+				projector: { id: "tracking.record", version: 1, config: { tenantLabel: "tenant-b" } },
+			}),
+			projection({
+				id: "proj-c",
+				tenantId: "tenant-c",
+				// Different field type on another tenant must never trigger type mismatches for tenant-a.
+				selector: {
+					op: "eq",
+					field: { namespace: "attribute", key: "custom.code", type: "int64" },
+					value: { type: "int64", value: "42" },
+				},
+				projector: { id: "tracking.record", version: 1, config: { tenantLabel: "tenant-c" } },
+			}),
+		]
+		const registry = Result.getOrThrow(
+			CompiledProjectionRegistry.compile(specs, sources(), trackingProjectors),
+		)
+
+		const signalA = signal({
+			tenantId: "tenant-a",
+			fields: defineSignalFields([
+				{
+					field: { namespace: "attribute", key: "event.name", type: "string" },
+					value: { type: "string", value: "example.record.observed" },
+				},
+				{
+					field: { namespace: "attribute", key: "custom.code", type: "string" },
+					value: { type: "string", value: "not-an-int" },
+				},
+			]),
+		})
+
+		const resultA = Result.getOrThrow(registry.evaluate(signalA, acceptedAt))
+		expect(resultA.events).toHaveLength(1)
+		expect(resultA.events[0]?.projectionid).toBe("proj-a")
+		expect(resultA.typeMismatchFields).toEqual([])
+		expect(invokedTenants).toEqual(["tenant-a"])
+
+		const resultUnknown = Result.getOrThrow(
+			registry.evaluate(signal({ tenantId: "tenant-unknown" }), acceptedAt),
+		)
+		expect(resultUnknown.events).toEqual([])
+		expect(resultUnknown.failures).toEqual([])
+		expect(invokedTenants).toEqual(["tenant-a"])
+	})
+
 	it("runs every matching projection from one immutable registry snapshot", () => {
 		const registry = Result.getOrThrow(
 			CompiledProjectionRegistry.compile(

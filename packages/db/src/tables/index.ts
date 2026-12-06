@@ -15,7 +15,7 @@ import {
 } from "./alerts"
 import { AnomalyDetectorSettings, AnomalyDetectorStates, AnomalyIncidents } from "./anomalies"
 import { ApiKeys } from "./api-keys"
-import { OrgBillingLinks } from "./billing-links"
+import { OrgBillingLinks, OrgDeletionReservations } from "./billing-links"
 import { CancellationReviews } from "./cancellation-reviews"
 import { ChatIdentities } from "./chat-identities"
 import { ChatWorkspaces } from "./chat-workspaces"
@@ -100,6 +100,7 @@ import { ScrapeTargets, ScrapeTargetChecks } from "./scrape-targets"
 import { SearchConsoleSites } from "./search-console-sites"
 import { ServiceMapWorldEntities } from "./service-map-world"
 import { SourceMapFiles } from "./source-maps"
+import { Deployments } from "./deployments"
 import {
 	SecurityAuditEvents,
 	SecurityAuditFindings,
@@ -214,6 +215,7 @@ export * from "./security-audit"
 export * from "./security-findings"
 export * from "./service-map-world"
 export * from "./source-maps"
+export * from "./deployments"
 export * from "./sources"
 export * from "./status-pages"
 export * from "./supabase"
@@ -325,6 +327,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	OrgSsoConnections,
 	OrgDirectoryGroups,
 	OrgBillingLinks,
+	OrgDeletionReservations,
 	Sources,
 	ExternalDataSources,
 	ExternalDataSourceCatalogEntries,
@@ -345,6 +348,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	ScrapeTargetChecks,
 	SearchConsoleSites,
 	SourceMapFiles,
+	Deployments,
 	SecurityAuditTargets,
 	SecurityAuditRuns,
 	SecurityAuditUnits,

@@ -1247,17 +1247,19 @@ impl TelemetryPipeline {
         // the new per-destination lanes before workers start draining them.
         wal.migrate_legacy_files(&cfg).await;
         // Relocated frames land in the active segment, which replay skips.
-        wal.seal_all();
+        wal.seal_all_async().await;
         if let Some(store) = &segment_store {
+            // Started before orphan recovery so long recoveries keep the owner
+            // heartbeat fresh and never trip the upload fence mid-reship.
+            tokio::spawn(run_owner_heartbeat(
+                Arc::clone(store),
+                cfg.wal_store_heartbeat_interval,
+            ));
             wal.recover_orphans(&cfg, store).await;
             // Attached after recovery so the shipper starts from a settled set
             // of segments, and before any request is accepted so no lane ever
             // seals a segment the shipper cannot see.
             wal.attach_object_store(store);
-            tokio::spawn(run_owner_heartbeat(
-                Arc::clone(store),
-                cfg.wal_store_heartbeat_interval,
-            ));
         }
         let org_queue_bytes = Arc::new(DashMap::new());
         let clickhouse_breakers = Arc::new(ClickHouseBreakerRegistry::new(cfg.clickhouse_breaker));
@@ -1900,31 +1902,55 @@ impl TelemetryPipeline {
     )]
     async fn replay_committed_frames(&self) {
         for lane in 0..self.inner.lane_senders.len() {
-            let frames = match self.inner.wal.replay(lane).await {
-                Ok(frames) => frames,
+            let (cursor, segments) = match self.inner.wal.replay_segments(lane).await {
+                Ok(plan) => plan,
                 Err(error) => {
-                    error!(lane, error = %error, "Failed to replay ingest WAL lane");
+                    error!(lane, error = %error, "Failed to list ingest WAL replay segments");
                     continue;
                 }
             };
-            if frames.is_empty() {
-                continue;
-            }
-            info!(
-                lane,
-                frames = frames.len(),
-                "Replaying committed ingest WAL frames"
-            );
-            for frame in frames {
-                add_org_queue_bytes(
-                    &self.inner.org_queue_bytes,
-                    &frame.org_id,
-                    frame.queued_bytes,
-                );
-                if self.inner.lane_senders[lane].send(frame).await.is_err() {
-                    error!(lane, "Ingest WAL replay worker stopped");
+            let mut total_replayed = 0usize;
+            for seq in segments {
+                let start_offset = if seq == cursor.seq { cursor.offset } else { 0 };
+                let frames = match self.inner.wal.replay_segment(lane, seq, start_offset).await {
+                    Ok(frames) => frames,
+                    Err(error) => {
+                        error!(
+                            lane,
+                            segment = seq,
+                            error = %error,
+                            "Failed to replay ingest WAL segment"
+                        );
+                        break;
+                    }
+                };
+                if frames.is_empty() {
+                    continue;
+                }
+                total_replayed += frames.len();
+                let mut stopped = false;
+                for frame in frames {
+                    add_org_queue_bytes(
+                        &self.inner.org_queue_bytes,
+                        &frame.org_id,
+                        frame.queued_bytes,
+                    );
+                    if self.inner.lane_senders[lane].send(frame).await.is_err() {
+                        error!(lane, "Ingest WAL replay worker stopped");
+                        stopped = true;
+                        break;
+                    }
+                }
+                if stopped {
                     break;
                 }
+            }
+            if total_replayed > 0 {
+                info!(
+                    lane,
+                    frames = total_replayed,
+                    "Replaying committed ingest WAL frames"
+                );
             }
         }
     }
@@ -2733,6 +2759,14 @@ impl WalLane {
         std::fs::read(segment_path(&self.dir, seq)).ok()
     }
 
+    async fn read_segment_async(self: &Arc<Self>, seq: u64) -> Option<Vec<u8>> {
+        let lane = Arc::clone(self);
+        tokio::task::spawn_blocking(move || lane.read_segment(seq))
+            .await
+            .ok()
+            .flatten()
+    }
+
     /// Re-apply the export cursor, reclaiming a sealed segment it already finished.
     fn reclaim_consumed(&self) -> Result<(), String> {
         let cursor = self
@@ -2826,6 +2860,13 @@ impl WalLane {
             return Ok(());
         }
         self.seal(&mut state)
+    }
+
+    async fn seal_if_dirty_async(self: &Arc<Self>) -> Result<(), String> {
+        let lane = Arc::clone(self);
+        tokio::task::spawn_blocking(move || lane.seal_if_dirty())
+            .await
+            .map_err(|error| format!("join WAL seal: {error}"))?
     }
 
     /// Bytes committed to this lane that no export has acknowledged.
@@ -2946,11 +2987,11 @@ impl ShardedWal {
     /// store handle is attached, and re-shipping the frames it just recovered is
     /// what lets it delete the objects it took them from.
     async fn flush_segments_to(&self, store: &WalSegmentStore) -> u64 {
-        self.seal_all();
+        self.seal_all_async().await;
         let mut shipped = 0;
         for lane in &self.lanes {
             for seq in lane.unexported_segments() {
-                let Some(bytes) = lane.read_segment(seq) else {
+                let Some(bytes) = lane.read_segment_async(seq).await else {
                     continue;
                 };
                 let len = bytes.len() as u64;
@@ -3075,6 +3116,20 @@ impl ShardedWal {
     /// Seal every lane's active segment. Boot-time only: replay deliberately
     /// ignores the segment appends are landing in, so anything written during
     /// recovery has to be sealed before it counts as recoverable.
+    async fn seal_all_async(&self) {
+        for lane in &self.lanes {
+            if let Err(error) = lane.seal_if_dirty_async().await {
+                warn!(
+                    shard = lane.shard,
+                    destination = lane.destination.as_str(),
+                    %error,
+                    "Failed to seal a WAL lane segment after recovery"
+                );
+            }
+        }
+    }
+
+    #[cfg(test)]
     fn seal_all(&self) {
         for lane in &self.lanes {
             if let Err(error) = lane.seal_if_dirty() {
@@ -3267,8 +3322,8 @@ impl ShardedWal {
             );
             return (0, SegmentRecovery::Kept);
         };
-        let frames = match store.fetch_segment(segment).await {
-            Ok(bytes) => decode_segment_frames(&bytes),
+        let bytes = match store.fetch_segment(segment).await {
+            Ok(bytes) => bytes,
             Err(error) => {
                 warn!(
                     owner,
@@ -3279,6 +3334,16 @@ impl ShardedWal {
                 return (0, SegmentRecovery::Kept);
             }
         };
+        if segment.size > 0 && bytes.is_empty() {
+            warn!(
+                owner,
+                key = segment.key,
+                expected_bytes = segment.size,
+                "Orphaned WAL segment returned an empty (0-byte) payload; keeping source"
+            );
+            return (0, SegmentRecovery::Kept);
+        }
+        let frames = decode_segment_frames(&bytes);
         let mut recovered = 0usize;
         let mut committed = true;
         for frame in frames {
@@ -3339,7 +3404,7 @@ impl ShardedWal {
         let Ok(lane) = self.lane(lane) else {
             return false;
         };
-        if let Err(error) = lane.seal_if_dirty() {
+        if let Err(error) = lane.seal_if_dirty_async().await {
             warn!(
                 shard = lane.shard,
                 destination = lane.destination.as_str(),
@@ -3351,7 +3416,7 @@ impl ShardedWal {
         // Nothing exports during recovery, so each of these is still on disk.
         let active = lane.active_seq.load(Ordering::Acquire);
         for seq in *reshipped_below..active {
-            let Some(bytes) = lane.read_segment(seq) else {
+            let Some(bytes) = lane.read_segment_async(seq).await else {
                 return false;
             };
             let len = bytes.len() as u64;
@@ -3430,6 +3495,26 @@ impl ShardedWal {
         self.lanes.iter().map(|lane| lane.backlog_bytes()).sum()
     }
 
+    async fn replay_segments(&self, lane: usize) -> Result<(SegmentCursor, Vec<u64>), String> {
+        let lane_ref = self.lane(lane)?;
+        tokio::task::spawn_blocking(move || lane_replay_segments(&lane_ref))
+            .await
+            .map_err(|error| format!("join WAL replay list: {error}"))?
+    }
+
+    async fn replay_segment(
+        &self,
+        lane: usize,
+        seq: u64,
+        start_offset: u64,
+    ) -> Result<Vec<QueuedFrame>, String> {
+        let lane_ref = self.lane(lane)?;
+        tokio::task::spawn_blocking(move || replay_segment(lane, &lane_ref, seq, start_offset))
+            .await
+            .map_err(|error| format!("join WAL replay segment: {error}"))?
+    }
+
+    #[cfg(test)]
     async fn replay(&self, lane: usize) -> Result<Vec<QueuedFrame>, String> {
         let lane_ref = self.lane(lane)?;
         tokio::task::spawn_blocking(move || replay_lane(lane, &lane_ref))
@@ -3689,7 +3774,7 @@ enum ShipOutcome {
 }
 
 /// Upload one sealed segment, unless it exported first.
-async fn ship_sealed_segment(lane: &WalLane, store: &WalSegmentStore, seq: u64) -> ShipOutcome {
+async fn ship_sealed_segment(lane: &Arc<WalLane>, store: &WalSegmentStore, seq: u64) -> ShipOutcome {
     // Only reached when the segment's `Exported` event was dropped or is still queued.
     if lane.is_exported(seq) {
         metrics::wal_ship_skipped(lane.shard, lane.destination.as_str());
@@ -3701,7 +3786,7 @@ async fn ship_sealed_segment(lane: &WalLane, store: &WalSegmentStore, seq: u64) 
         SegmentFence::Hold => return ShipOutcome::Fenced,
         SegmentFence::Claimed => return ShipOutcome::Done,
     }
-    let Some(bytes) = lane.read_segment(seq) else {
+    let Some(bytes) = lane.read_segment_async(seq).await else {
         return ShipOutcome::Done;
     };
     let len = bytes.len() as u64;
@@ -3762,12 +3847,8 @@ fn read_cursor(path: &Path) -> SegmentCursor {
     SegmentCursor { seq, offset }
 }
 
-/// Every frame this lane still owes, oldest segment first.
-///
-/// A segment that fails to decode gives up its tail and the next segment is
-/// still replayed: corruption in one 8 MiB file must not cost the whole lane.
-fn replay_lane(lane: usize, lane_ref: &WalLane) -> Result<Vec<QueuedFrame>, String> {
-    let shard = lane / LANES_PER_SHARD;
+/// The cursor and ordered sealed segments this lane still owes.
+fn lane_replay_segments(lane_ref: &WalLane) -> Result<(SegmentCursor, Vec<u64>), String> {
     let cursor = lane_ref
         .export
         .lock()
@@ -3776,59 +3857,83 @@ fn replay_lane(lane: usize, lane_ref: &WalLane) -> Result<Vec<QueuedFrame>, Stri
     // The active segment was opened empty by `WalLane::open` and is the one
     // appends are landing in; nothing in it predates this process.
     let active = lane_ref.active_seq.load(Ordering::Acquire);
+    let segments = list_segments(&lane_ref.dir)?
+        .into_iter()
+        .filter(|seq| *seq >= cursor.seq && *seq < active)
+        .collect();
+    Ok((cursor, segments))
+}
 
+/// Every frame in one segment from `start_offset` onward.
+///
+/// A segment that fails to decode gives up its tail so corruption in one 8 MiB
+/// file does not cost the rest of the lane.
+fn replay_segment(
+    lane: usize,
+    lane_ref: &WalLane,
+    seq: u64,
+    start_offset: u64,
+) -> Result<Vec<QueuedFrame>, String> {
+    let shard = lane / LANES_PER_SHARD;
+    let path = segment_path(&lane_ref.dir, seq);
+    let mut file = OpenOptions::new()
+        .read(true)
+        .open(&path)
+        .map_err(|error| format!("open WAL replay {}: {error}", path.display()))?;
+    let mut offset = start_offset;
+    file.seek(SeekFrom::Start(offset))
+        .map_err(|error| format!("seek WAL replay: {error}"))?;
     let mut frames = Vec::new();
-    for seq in list_segments(&lane_ref.dir)? {
-        if seq < cursor.seq || seq >= active {
-            continue;
-        }
-        let path = segment_path(&lane_ref.dir, seq);
-        let mut file = OpenOptions::new()
-            .read(true)
-            .open(&path)
-            .map_err(|error| format!("open WAL replay {}: {error}", path.display()))?;
-        let mut offset = if seq == cursor.seq { cursor.offset } else { 0 };
-        file.seek(SeekFrom::Start(offset))
-            .map_err(|error| format!("seek WAL replay: {error}"))?;
-        loop {
-            let start = offset;
-            let frame = match read_wal_frame(&mut file, start) {
-                Ok(Some(frame)) => frame,
-                Ok(None) => break,
-                Err(error) => {
-                    warn!(
-                        shard,
-                        destination = lane_ref.destination.as_str(),
-                        segment = seq,
-                        offset = start,
-                        %error,
-                        "Dropping the tail of a corrupt ingest WAL segment"
-                    );
-                    break;
-                }
-            };
-            offset = frame.end;
-            frames.push(QueuedFrame {
-                shard,
-                segment: seq,
-                start,
-                end: frame.end,
-                org_id: frame.org_id,
-                queued_bytes: frame.payload.len() as u64,
-                signal: frame.signal,
-                destination: frame.destination,
-                datasource: frame.datasource,
-                retention_days: replayed_stamp(frame.signal, &frame.payload),
-                row_count: frame.row_count,
-                payload: Bytes::from(frame.payload),
-                // Replayed from disk after a restart: the originating trace is gone.
-                source_span: None,
-                // Stamped now, not at the original commit, which did not survive
-                // the restart: a recovered backlog gets a full `queue_max_age`
-                // window to export in instead of being shed on sight.
-                enqueued_at: Instant::now(),
-            });
-        }
+    loop {
+        let start = offset;
+        let frame = match read_wal_frame(&mut file, start) {
+            Ok(Some(frame)) => frame,
+            Ok(None) => break,
+            Err(error) => {
+                warn!(
+                    shard,
+                    destination = lane_ref.destination.as_str(),
+                    segment = seq,
+                    offset = start,
+                    %error,
+                    "Dropping the tail of a corrupt ingest WAL segment"
+                );
+                break;
+            }
+        };
+        offset = frame.end;
+        frames.push(QueuedFrame {
+            shard,
+            segment: seq,
+            start,
+            end: frame.end,
+            org_id: frame.org_id,
+            queued_bytes: frame.payload.len() as u64,
+            signal: frame.signal,
+            destination: frame.destination,
+            datasource: frame.datasource,
+            retention_days: replayed_stamp(frame.signal, &frame.payload),
+            row_count: frame.row_count,
+            payload: Bytes::from(frame.payload),
+            // Replayed from disk after a restart: the originating trace is gone.
+            source_span: None,
+            // Stamped now, not at the original commit, which did not survive
+            // the restart: a recovered backlog gets a full `queue_max_age`
+            // window to export in instead of being shed on sight.
+            enqueued_at: Instant::now(),
+        });
+    }
+    Ok(frames)
+}
+
+/// Every frame this lane still owes, oldest segment first.
+#[cfg(test)]
+fn replay_lane(lane: usize, lane_ref: &WalLane) -> Result<Vec<QueuedFrame>, String> {
+    let (cursor, segments) = lane_replay_segments(lane_ref)?;
+    let mut frames = Vec::new();
+    for seq in segments {
+        let start_offset = if seq == cursor.seq { cursor.offset } else { 0 };
+        frames.extend(replay_segment(lane, lane_ref, seq, start_offset)?);
     }
     Ok(frames)
 }
@@ -4231,18 +4336,29 @@ impl ExportWorker {
         let mut buffer = Vec::new();
         while let Some(frame) = self.receiver.recv().await {
             let batch_started = Instant::now();
+            let mut batch_rows = frame.row_count;
+            let mut batch_bytes = frame.payload.len();
             buffer.push(frame);
-            let deadline = sleep(self.cfg.batch_max_wait);
-            tokio::pin!(deadline);
-            loop {
-                tokio::select! {
-                    maybe = self.receiver.recv(), if !batch_full(&self.cfg, &buffer) => {
-                        match maybe {
-                            Some(frame) => buffer.push(frame),
-                            None => break,
+            if !is_batch_full(&self.cfg, batch_rows, batch_bytes) {
+                let deadline = sleep(self.cfg.batch_max_wait);
+                tokio::pin!(deadline);
+                loop {
+                    tokio::select! {
+                        maybe = self.receiver.recv() => {
+                            match maybe {
+                                Some(frame) => {
+                                    batch_rows = batch_rows.saturating_add(frame.row_count);
+                                    batch_bytes = batch_bytes.saturating_add(frame.payload.len());
+                                    buffer.push(frame);
+                                    if is_batch_full(&self.cfg, batch_rows, batch_bytes) {
+                                        break;
+                                    }
+                                }
+                                None => break,
+                            }
                         }
+                        () = &mut deadline => break,
                     }
-                    () = &mut deadline => break,
                 }
             }
 
@@ -4263,9 +4379,8 @@ impl ExportWorker {
                 "maple.ingest.lane" = self.lane,
                 "maple.ingest.destination" = self.destination.as_str(),
                 "maple.ingest.frame_count" = batch_size,
-                "maple.ingest.row_count" = frames.iter().map(|f| f.row_count).sum::<usize>(),
-                "maple.ingest.payload_bytes" =
-                    frames.iter().map(|f| f.payload.len()).sum::<usize>(),
+                "maple.ingest.row_count" = batch_rows,
+                "maple.ingest.payload_bytes" = batch_bytes,
                 // How long the batch sat in the lane before the worker picked it
                 // up — the difference between "export is slow" and "the queue is
                 // backed up", which the duration alone cannot tell you.
@@ -4635,12 +4750,9 @@ impl ExportWorker {
             endpoint.trim_end_matches('/'),
             datasource
         );
-        let compressed = Bytes::from(gzip(&body)?);
-        // `gzip` only borrows now, so nothing else frees this. The uncompressed
-        // batch is up to INGEST_BATCH_MAX_BYTES and is never read again — during
-        // an upstream outage the retry loop below runs for minutes, and holding
-        // it that long, once per in-flight lane, is real memory.
-        drop(body);
+        // `gzip_blocking` consumes `body` on the blocking pool so compression stays off
+        // Tokio async workers and the uncompressed buffer is freed before any retry loop.
+        let compressed = gzip_blocking(body).await?;
         let mut attempt = 0u32;
         // The real host, not a hardcoded one — self-hosted and local Tinybird
         // endpoints were previously all reported as `api.tinybird.co`, which
@@ -4778,8 +4890,7 @@ impl ExportWorker {
                 );
                 return Ok(());
             }
-            let backoff_ms = 250u64.saturating_mul(2u64.saturating_pow(attempt.min(6)));
-            sleep(Duration::from_millis(backoff_ms.min(30_000))).await;
+            backoff(attempt).await;
         }
     }
 
@@ -4805,12 +4916,9 @@ impl ExportWorker {
             return Ok(ClickHouseExportOutcome::Dropped);
         };
 
-        let compressed = Bytes::from(gzip(&body)?);
-        // `gzip` only borrows now, so nothing else frees this. The uncompressed
-        // batch is up to INGEST_BATCH_MAX_BYTES and is never read again — during
-        // an upstream outage the retry loop below runs for minutes, and holding
-        // it that long, once per in-flight lane, is real memory.
-        drop(body);
+        // `gzip_blocking` consumes `body` on the blocking pool so compression stays off
+        // Tokio async workers and the uncompressed buffer is freed before any retry loop.
+        let compressed = gzip_blocking(body).await?;
         let max_attempts = self.cfg.export_max_attempts;
         let mut attempt = 0u32;
         // Set on every retryable failure; only read when the retry budget is
@@ -5200,10 +5308,14 @@ fn combine_frames(frames: Vec<&QueuedFrame>) -> (Vec<u8>, usize) {
     (body, rows)
 }
 
-fn batch_full(cfg: &TinybirdConfig, frames: &[QueuedFrame]) -> bool {
-    let rows: usize = frames.iter().map(|frame| frame.row_count).sum();
-    let bytes: usize = frames.iter().map(|frame| frame.payload.len()).sum();
+const fn is_batch_full(cfg: &TinybirdConfig, rows: usize, bytes: usize) -> bool {
     rows >= cfg.batch_max_rows || bytes >= cfg.batch_max_bytes
+}
+
+async fn gzip_blocking(body: Vec<u8>) -> Result<Bytes, String> {
+    tokio::task::spawn_blocking(move || gzip(&body).map(Bytes::from))
+        .await
+        .map_err(|error| format!("join gzip batch: {error}"))?
 }
 
 fn status_bucket(status: u16) -> &'static str {
@@ -5233,9 +5345,21 @@ fn tinybird_attempt_budget(max_attempts: u32, throttled: bool) -> u32 {
     }
 }
 
+fn backoff_duration(attempt: u32) -> Duration {
+    let base_ms = 250u64
+        .saturating_mul(2u64.saturating_pow(attempt.min(6)))
+        .min(30_000);
+    // Equal jitter in [base/2, base] spreads retries across lanes and pods
+    // without exceeding the deterministic ceiling.
+    let half = base_ms / 2;
+    let rand = u64::try_from(uuid::Uuid::new_v4().as_u128() & u128::from(u64::MAX))
+        .unwrap_or_default();
+    let jitter = if half == 0 { 0 } else { rand % (half + 1) };
+    Duration::from_millis(half + jitter)
+}
+
 async fn backoff(attempt: u32) {
-    let backoff_ms = 250u64.saturating_mul(2u64.saturating_pow(attempt.min(6)));
-    sleep(Duration::from_millis(backoff_ms.min(30_000))).await;
+    sleep(backoff_duration(attempt)).await;
 }
 
 fn build_clickhouse_insert_sql(mapping: &InsertMapping, org_id: &str) -> String {
@@ -10944,6 +11068,9 @@ mod tests {
             stalled_puts: Arc<StdMutex<Option<String>>>,
             /// PUTs to keys under this prefix answer after the delay.
             slow_puts: Arc<StdMutex<Option<(String, Duration)>>>,
+            /// GETs to keys under this prefix answer 200 with a 0-byte body even
+            /// when the stored object is non-empty (simulates an anomalous empty read).
+            empty_gets: Arc<StdMutex<Option<String>>>,
             writes: Arc<AtomicU64>,
         }
 
@@ -10971,6 +11098,10 @@ mod tests {
 
             pub(super) fn slow_puts_under(&self, prefix: &str, delay: Duration) {
                 *self.slow_puts.lock().unwrap() = Some((prefix.to_owned(), delay));
+            }
+
+            pub(super) fn empty_gets_under(&self, prefix: &str) {
+                *self.empty_gets.lock().unwrap() = Some(prefix.to_owned());
             }
 
             fn next_etag(&self) -> String {
@@ -11077,7 +11208,15 @@ mod tests {
                     (StatusCode::NO_CONTENT, none, Vec::new())
                 }
                 _ => match objects.get(&key) {
-                    Some((body, _, _)) => (StatusCode::OK, none, body.clone()),
+                    Some((body, _, _)) => {
+                        let empty = state.empty_gets.lock().unwrap().clone();
+                        let payload = if empty.is_some_and(|prefix| key.starts_with(&prefix)) {
+                            Vec::new()
+                        } else {
+                            body.clone()
+                        };
+                        (StatusCode::OK, none, payload)
+                    }
                     None => (StatusCode::NOT_FOUND, none, Vec::new()),
                 },
             }
@@ -12645,6 +12784,137 @@ mod tests {
         assert_eq!(reshipped, 2, "{requests:?}");
 
         drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn recover_segment_keeps_anomalously_empty_segment_instead_of_deleting_it() {
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let dead_owner = "task-with-empty-read";
+        let owner_key = format!("wal/v1/owners/{dead_owner}");
+        let key = format!("wal/v1/segments/{dead_owner}/shard-000-tinybird/000000000003.seg");
+        let long_dead = chrono::Duration::hours(1);
+        bucket.put_aged(&owner_key, Vec::new(), long_dead);
+        bucket.put_aged(&key, b"non-empty-segment-payload".to_vec(), long_dead);
+        bucket.empty_gets_under(&key);
+
+        let queue_dir = unique_test_dir("wal-empty-segment-guard");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let store = test_wal_store(&endpoint);
+        wal.recover_orphans(&cfg, &store).await;
+
+        let keys = bucket.keys();
+        assert!(
+            keys.contains(&key),
+            "anomalously empty read of non-empty WAL segment must keep source: {keys:?}"
+        );
+        assert!(
+            keys.contains(&owner_key),
+            "owner must remain pinned while an anomalous segment is kept: {keys:?}"
+        );
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn recover_segment_releases_genuinely_zero_byte_segment() {
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let dead_owner = "task-with-zero-byte-segment";
+        let owner_key = format!("wal/v1/owners/{dead_owner}");
+        let key = format!("wal/v1/segments/{dead_owner}/shard-000-tinybird/000000000003.seg");
+        let long_dead = chrono::Duration::hours(1);
+        bucket.put_aged(&owner_key, Vec::new(), long_dead);
+        bucket.put_aged(&key, Vec::new(), long_dead);
+
+        let queue_dir = unique_test_dir("wal-zero-byte-segment-release");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let store = test_wal_store(&endpoint);
+        wal.recover_orphans(&cfg, &store).await;
+
+        let keys = bucket.keys();
+        assert!(
+            !keys.contains(&key),
+            "genuinely 0-byte WAL segment should be released: {keys:?}"
+        );
+        assert!(
+            !keys.contains(&owner_key),
+            "dead owner with only a genuinely 0-byte segment should be retired: {keys:?}"
+        );
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn full_batch_flushes_immediately_without_waiting_for_batch_max_wait() {
+        // Regression test: previously `if !batch_full(...)` disabled the recv arm
+        // while keeping the select! loop alive until `batch_max_wait` expired.
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/v0/events", post(fake_tinybird_import))
+            .with_state(tx);
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let queue_dir = unique_test_dir("batch-full-immediate-flush");
+        let mut cfg = test_cfg();
+        cfg.endpoint = format!("http://{addr}");
+        cfg.queue_dir = queue_dir.clone();
+        cfg.wal_shards = 1;
+        cfg.batch_max_rows = 2;
+        cfg.batch_max_wait = Duration::from_secs(2);
+
+        let pipeline = TelemetryPipeline::new(
+            cfg,
+            Client::builder()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let started = Instant::now();
+        let request = populated_trace_request();
+        pipeline
+            .accept_traces("org_fast", &request, &SamplingPolicy::default(), &[])
+            .await
+            .unwrap();
+        pipeline
+            .accept_traces("org_fast", &request, &SamplingPolicy::default(), &[])
+            .await
+            .unwrap();
+
+        let import = tokio::time::timeout(Duration::from_millis(300), rx.recv())
+            .await
+            .expect("full batch must flush promptly instead of sleeping for 2s batch_max_wait")
+            .expect("fake Tinybird channel should stay open");
+        assert_eq!(import.datasource, "traces");
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "full batch flush took {:?}",
+            started.elapsed()
+        );
+
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[test]
+    fn backoff_duration_applies_equal_jitter_within_bounds() {
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..32 {
+            let d = backoff_duration(2);
+            // attempt=2 -> base_ms = 250 * 4 = 1000 -> equal jitter in [500ms, 1000ms]
+            assert!(d >= Duration::from_millis(500), "got {d:?}");
+            assert!(d <= Duration::from_millis(1000), "got {d:?}");
+            seen.insert(d);
+        }
+        assert!(seen.len() > 1, "expected jittered backoff values, got {seen:?}");
     }
 
     #[tokio::test]

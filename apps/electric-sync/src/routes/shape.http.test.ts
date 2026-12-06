@@ -1,6 +1,12 @@
 import { assert, describe, it } from "@effect/vitest"
+import {
+	AuthorizationUnavailableError,
+	OrganizationAccessDeniedError,
+	UnauthorizedError,
+} from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Effect, Layer } from "effect"
+import { Array as Arr, Effect, Exit, Layer, Option, Tracer } from "effect"
+import { TenantResolver, type TenantResolverApi } from "../auth/TenantResolver"
 import { ElectricNotConfigured, ElectricUpstreamError, ElectricUpstreamUnreachable } from "../errors"
 import {
 	type ElectricCall,
@@ -19,9 +25,12 @@ const routes = (options: {
 	readonly ensureConfigured?: Effect.Effect<void, ElectricNotConfigured>
 	readonly orgId?: string
 	readonly authenticated?: boolean
+	readonly tenantFailure?: UnauthorizedError | OrganizationAccessDeniedError | AuthorizationUnavailableError
 	readonly permissions?: Policy.Grants
-}) =>
-	ElectricSyncRouter.pipe(
+	readonly tracer?: Tracer.Tracer
+}) => {
+	const { tenantFailure } = options
+	return ElectricSyncRouter.pipe(
 		Layer.provide(
 			recordingElectricClient({
 				calls: options.calls ?? [],
@@ -30,11 +39,44 @@ const routes = (options: {
 			}),
 		),
 		Layer.provide(
-			options.authenticated === false
-				? noTenantLayer
-				: fixedTenantLayer(options.orgId ?? "org_live", options.permissions),
+			tenantFailure !== undefined
+				? Layer.succeed(TenantResolver, {
+						resolve: () => Effect.fail(tenantFailure),
+					} satisfies TenantResolverApi)
+				: options.authenticated === false
+					? noTenantLayer
+					: fixedTenantLayer(options.orgId ?? "org_live", options.permissions),
 		),
+		(layer) =>
+			options.tracer ? Layer.merge(layer, Layer.succeed(Tracer.Tracer, options.tracer)) : layer,
 	)
+}
+
+const recordingTracer = () => {
+	const ended: Array<{
+		readonly name: string
+		readonly failed: boolean
+		readonly status?: unknown
+		readonly errorType?: unknown
+	}> = []
+	const tracer = Tracer.make({
+		span(options) {
+			const span = new Tracer.NativeSpan(options)
+			const origEnd = span.end.bind(span)
+			span.end = (endTime, exit) => {
+				ended.push({
+					name: span.name,
+					failed: Exit.isFailure(exit),
+					status: span.attributes.get("http.response.status_code"),
+					errorType: span.attributes.get("error.type"),
+				})
+				origEnd(endTime, exit)
+			}
+			return span
+		},
+	})
+	return { ended, tracer }
+}
 
 describe("shape route: a served shape", () => {
 	it.effect("returns the upstream body and status", () =>
@@ -118,6 +160,57 @@ describe("shape route: rejections", () => {
 			assert.strictEqual(body, "Unauthorized")
 			// An unauthenticated request must never reach Electric.
 			assert.lengthOf(calls, 0)
+		}),
+	)
+
+	it.effect("403s when organization access is denied and keeps the span Ok", () =>
+		Effect.gen(function* () {
+			const calls: Array<ElectricCall> = []
+			const { ended, tracer } = recordingTracer()
+			const { status, body } = yield* syncRequest(
+				routes({
+					calls,
+					tracer,
+					tenantFailure: new OrganizationAccessDeniedError({
+						message: "Not a member of this organization",
+					}),
+				}),
+				"/api/sync/shape?shape=dashboards&offset=-1",
+			)
+			assert.strictEqual(status, 403)
+			assert.strictEqual(body, "Not a member of this organization")
+			assert.lengthOf(calls, 0)
+			const shapeSpan = Option.getOrUndefined(
+				Arr.findFirst(ended, (s) => s.name === "electric_sync.shape"),
+			)
+			assert.isDefined(shapeSpan)
+			assert.isFalse(shapeSpan?.failed)
+			assert.strictEqual(shapeSpan?.status, 403)
+		}),
+	)
+
+	it.effect("503s when authorization is unavailable and fails the electric_sync.shape span", () =>
+		Effect.gen(function* () {
+			const calls: Array<ElectricCall> = []
+			const { ended, tracer } = recordingTracer()
+			const { status, body } = yield* syncRequest(
+				routes({
+					calls,
+					tracer,
+					tenantFailure: new AuthorizationUnavailableError({ message: "Clerk outage" }),
+				}),
+				"/api/sync/shape?shape=dashboards&offset=-1",
+			)
+			assert.strictEqual(status, 503)
+			assert.strictEqual(body, "Authentication is temporarily unavailable")
+			assert.lengthOf(calls, 0)
+			const shapeSpan = Option.getOrUndefined(
+				Arr.findFirst(ended, (s) => s.name === "electric_sync.shape"),
+			)
+			assert.isDefined(shapeSpan)
+			assert.isTrue(shapeSpan?.failed)
+			assert.strictEqual(shapeSpan?.status, 503)
+			assert.strictEqual(shapeSpan?.errorType, "AuthorizationUnavailable")
 		}),
 	)
 
