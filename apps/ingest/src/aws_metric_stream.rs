@@ -132,13 +132,14 @@ impl Delivery {
     }
 
     /// Decode every length-delimited OTLP metric request in the delivery while
-    /// reserving decoded protobuf heap cumulatively against `reservation` before
-    /// allocating each message.
+    /// reserving both each record's base64-decoded buffer and cumulative decoded
+    /// protobuf heap against `reservation` before allocating.
     ///
     /// Admission compares each message's 1x decode cost against an effective 1x
-    /// budget capped by `heap_budget` and by what an idle pool can fit both
-    /// alongside the caller's existing reservation and at the 2x `build_metrics_request`
-    /// peak, so no delivery admitted here can fail with `Busy` on an idle pool.
+    /// budget capped by `heap_budget` and by what an idle pool can fit alongside
+    /// the caller's existing reservation, the live decoded record buffer, and at
+    /// the 2x `build_metrics_request` peak, so no delivery admitted here can fail
+    /// with `Busy` on an idle pool.
     /// Returns the kept requests and their cumulative 1x decoded heap estimate.
     pub fn metric_requests_budgeted(
         &self,
@@ -149,14 +150,23 @@ impl Delivery {
         const EMPTY_RECLAIM_SLACK: u64 = 1024;
         let base_held = reservation.held_bytes();
         let pool_usable = reservation.pool_usable_bytes();
-        let idle_pool_1x_cap = pool_usable.saturating_sub(base_held).min(pool_usable / 2);
-        let effective_budget = heap_budget.min(idle_pool_1x_cap);
 
         let mut decoded_total = 0_usize;
         let mut points = 0_usize;
         let mut decoded_1x_total = 0_u64;
         let mut requests = Vec::new();
         for record in &self.records {
+            let record_decode_bound = (record.data.len() as u64).div_ceil(4).saturating_mul(3);
+            let record_needed = base_held
+                .saturating_add(decoded_1x_total)
+                .saturating_add(record_decode_bound);
+            if record_needed > pool_usable {
+                return Err(RecordError::TooLarge);
+            }
+            if !reservation.try_reserve_to(record_needed) {
+                return Err(RecordError::Busy);
+            }
+
             let bytes = STANDARD
                 .decode(record.data.as_bytes())
                 .map_err(|_| RecordError::Unreadable)?;
@@ -164,6 +174,11 @@ impl Delivery {
             if decoded_total > max_decoded {
                 return Err(RecordError::TooLarge);
             }
+            let live_base = base_held.saturating_add(bytes.len() as u64);
+            let effective_budget = heap_budget
+                .min(pool_usable.saturating_sub(live_base))
+                .min(pool_usable / 2);
+
             let mut buffer = bytes.as_slice();
             while !buffer.is_empty() {
                 let msg_len = prost::decode_length_delimiter(&mut buffer)
@@ -181,7 +196,7 @@ impl Delivery {
                     remaining_budget,
                 )
                 .map_err(|crate::decode_budget::OverBudget| RecordError::TooLarge)?;
-                let needed = base_held
+                let needed = live_base
                     .saturating_add(decoded_1x_total)
                     .saturating_add(msg_cost);
                 if !reservation.try_reserve_to(needed) {
@@ -202,7 +217,7 @@ impl Delivery {
                     .retain(|resource| !resource.scope_metrics.is_empty());
                 if request.resource_metrics.is_empty() {
                     drop(request);
-                    let retained_target = base_held.saturating_add(decoded_1x_total);
+                    let retained_target = live_base.saturating_add(decoded_1x_total);
                     if reservation.held_bytes()
                         > retained_target.saturating_add(EMPTY_RECLAIM_SLACK)
                     {
@@ -217,8 +232,9 @@ impl Delivery {
                     requests.push(request);
                 }
             }
+            drop(bytes);
+            reservation.shrink_to(base_held.saturating_add(decoded_1x_total));
         }
-        reservation.shrink_to(base_held.saturating_add(decoded_1x_total));
         Ok((requests, decoded_1x_total))
     }
 }
@@ -1321,12 +1337,13 @@ mod tests {
         .expect("cost of one message");
         // 16,384 empty length-delimited messages followed by one real metric:
         // per-message KiB rounding would have required 16 MiB and returned Busy on
-        // this small pool.
+        // this small pool; only the live decoded record buffer (~16 KiB) + one_cost is needed.
         let mut record = vec![0_u8; 16_384];
         record.extend(length_delimited(std::slice::from_ref(&one)));
+        let record_len = record.len() as u64;
         let delivery = parse_delivery(&delivery_json(&[record])).unwrap();
 
-        let pool = ((one_cost * 2 + 4096) / 1024) * 1024;
+        let pool = ((record_len + one_cost * 2 + 4096) / 1024) * 1024;
         let memory = crate::decode_budget::DecodeMemory::new(pool);
         let mut reservation = memory.reservation();
         let (requests, decoded_1x) = delivery
@@ -1336,7 +1353,7 @@ mod tests {
         assert_eq!(decoded_1x, one_cost);
         assert_eq!(reservation.held_bytes(), one_cost.div_ceil(1024) * 1024);
 
-        // An all-empty delivery leaves zero decoded reservation held.
+        // An all-empty delivery releases its decoded record buffer once the record ends.
         let empty_only = parse_delivery(&delivery_json(&[vec![0_u8; 16_384]])).unwrap();
         let mut empty_res = memory.reservation();
         let (empty_reqs, empty_cost) = empty_only
@@ -1345,5 +1362,41 @@ mod tests {
         assert!(empty_reqs.is_empty());
         assert_eq!(empty_cost, 0);
         assert_eq!(empty_res.held_bytes(), 0);
+    }
+
+    #[test]
+    fn budgeted_charges_record_decode_buffer_before_decoding() {
+        let delivery = parse_delivery(&delivery_json(&[vec![0_u8; 16_384]])).unwrap();
+
+        // Pool smaller than the decoded record buffer must reject with TooLarge, not Busy.
+        let tiny_pool = crate::decode_budget::DecodeMemory::new(8 * 1024);
+        let mut tiny_res = tiny_pool.reservation();
+        assert_eq!(
+            delivery
+                .metric_requests_budgeted(1024 * 1024, 64 * 1024, &mut tiny_res)
+                .unwrap_err(),
+            RecordError::TooLarge
+        );
+
+        // Pool large enough when idle returns Busy when concurrent usage blocks the record buffer.
+        let fit_pool = crate::decode_budget::DecodeMemory::new(32 * 1024);
+        let mut blocker = fit_pool.reservation();
+        assert!(blocker.try_add(24 * 1024));
+        let mut contended = fit_pool.reservation();
+        assert_eq!(
+            delivery
+                .metric_requests_budgeted(1024 * 1024, 64 * 1024, &mut contended)
+                .unwrap_err(),
+            RecordError::Busy
+        );
+        drop(blocker);
+
+        let mut idle = fit_pool.reservation();
+        let (reqs, cost) = delivery
+            .metric_requests_budgeted(1024 * 1024, 64 * 1024, &mut idle)
+            .expect("idle pool admits record buffer and reclaims it on drop");
+        assert!(reqs.is_empty());
+        assert_eq!(cost, 0);
+        assert_eq!(idle.held_bytes(), 0);
     }
 }
