@@ -646,10 +646,13 @@ impl S3Client {
             .get("etag")
             .and_then(|value| value.to_str().ok())
             .map(normalize_etag);
-        let body = response.bytes().await.unwrap_or_default();
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| S3Error::Transport(error.to_string()))?;
         if status.is_success() {
             return Ok(S3Response {
-                body: body.to_vec(),
+                body: body.into(),
                 etag,
             });
         }
@@ -790,5 +793,48 @@ mod tests {
     fn query_encoding_escapes_slashes() {
         assert_eq!(uri_encode_query("wal/v1/a b"), "wal%2Fv1%2Fa%20b");
         assert_eq!(uri_encode_path("wal/v1/a b"), "wal/v1/a%20b");
+    }
+
+    #[tokio::test]
+    async fn send_full_propagates_body_stream_transport_error() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut req_buf = [0u8; 1024];
+            drop(stream.read(&mut req_buf).await);
+            // Claim a 1000-byte body, send 7 bytes, then drop the socket so reading the body fails.
+            drop(
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\npartial")
+                    .await,
+            );
+        });
+
+        let creds = Arc::new(CredentialsProvider::from_static(
+            "AKIDEXAMPLE".to_owned(),
+            "secret".to_owned(),
+        ));
+        let client = S3Client::new(
+            reqwest::Client::new(),
+            &format!("http://{addr}"),
+            "bucket".to_owned(),
+            "us-east-1".to_owned(),
+            creds,
+            Duration::from_secs(5),
+        );
+
+        let err = client
+            .get("wal/v1/segments/owner/shard-000-tinybird/000000000001.seg")
+            .await
+            .expect_err("truncated response body must not return Ok(empty)");
+        assert!(
+            matches!(err, S3Error::Transport(_)),
+            "expected S3Error::Transport, got {err:?}"
+        );
     }
 }

@@ -2,11 +2,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use dashmap::mapref::entry::Entry;
+use dashmap::DashMap;
+use futures_util::stream::{self, StreamExt};
 use maple_ingest::metrics;
 use moka::future::Cache;
 use reqwest::Client;
 use serde::Serialize;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tracing::{debug, error, info, warn, Instrument};
@@ -15,15 +18,8 @@ use uuid::Uuid;
 const AUTUMN_API_VERSION: &str = "2.3.0";
 const AUTUMN_TRACK_PATH: &str = "/v1/balances.track";
 const AUTUMN_CHECK_PATH: &str = "/v1/balances.check";
-
-pub(crate) struct UsageEvent {
-    pub org_id: String,
-    pub feature_id: &'static str,
-    /// Quantity to bill for this event. Unit depends on `feature_id`: GB for
-    /// `logs`/`traces`/`metrics`, a raw count for `browser_sessions` (session
-    /// starts) and `product_events` (events).
-    pub value: f64,
-}
+const AUTUMN_TRACK_TIMEOUT: Duration = Duration::from_secs(10);
+const AUTUMN_FLUSH_CONCURRENCY: usize = 16;
 
 /// Where an org's usage is billed: `org_billing_links.billing_org_id`, or `None`
 /// when the org has no link and bills as itself.
@@ -145,7 +141,7 @@ impl BillingOrgLookup for NoBillingLinks {
 
 #[derive(Clone)]
 pub(crate) struct AutumnTracker {
-    tx: mpsc::UnboundedSender<UsageEvent>,
+    accumulator: Arc<DashMap<AccumulatorKey, PendingUsage>>,
     /// Taken by the first `shutdown`; every clone shares it.
     stop: Arc<Mutex<Option<FlushLoopHandle>>>,
 }
@@ -167,29 +163,39 @@ impl AutumnTracker {
         flush_interval_secs: u64,
         billing: BillingOrgResolver,
     ) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let accumulator = Arc::new(DashMap::new());
         let api_url = api_url.trim_end_matches('/').to_owned();
         let flush_interval = Duration::from_secs(flush_interval_secs);
+        let client = Client::builder()
+            .timeout(AUTUMN_TRACK_TIMEOUT)
+            .connect_timeout(Duration::from_secs(5))
+            .build()
+            .unwrap_or_else(|_| Client::new());
 
         let flusher = UsageFlusher {
-            client: Client::new(),
+            client,
             secret_key,
             api_url,
             billing,
         };
         let (stop_tx, stop_rx) = oneshot::channel();
-        let task = tokio::spawn(flush_loop(rx, stop_rx, flusher, flush_interval));
+        let task = tokio::spawn(flush_loop(
+            Arc::clone(&accumulator),
+            stop_rx,
+            flusher,
+            flush_interval,
+        ));
 
         info!(flush_interval_secs, "Autumn usage tracker started");
 
         Self {
-            tx,
+            accumulator,
             stop: Arc::new(Mutex::new(Some((stop_tx, task)))),
         }
     }
 
     /// Sends what is still pending and waits for it, up to `deadline`. The
-    /// loop never ends on its own: `AppState` keeps a sender alive until exit.
+    /// loop never ends on its own: `AppState` keeps a tracker alive until exit.
     pub(crate) async fn shutdown(&self, deadline: Duration) {
         let Some((stop, task)) = self.stop.lock().ok().and_then(|mut slot| slot.take()) else {
             return;
@@ -205,11 +211,15 @@ impl AutumnTracker {
     }
 
     pub(crate) fn track(&self, org_id: &str, feature_id: &'static str, value: f64) {
-        drop(self.tx.send(UsageEvent {
-            org_id: org_id.to_owned(),
-            feature_id,
-            value,
-        }));
+        let mut pending = self
+            .accumulator
+            .entry((org_id.to_owned(), feature_id))
+            .or_insert_with(|| PendingUsage::new(0.0));
+        if pending.customer_id.is_some() {
+            pending.queued_value += value;
+        } else {
+            pending.value += value;
+        }
     }
 }
 
@@ -259,23 +269,26 @@ struct UsageFlusher {
     billing: BillingOrgResolver,
 }
 
+fn total_pending_usage(accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> f64 {
+    accumulator.iter().map(|entry| entry.value().total()).sum()
+}
+
 #[expect(
     clippy::cognitive_complexity,
     reason = "a `select!` loop whose arms are the accumulator's whole state machine; splitting an \
               arm out hides which branch mutates what"
 )]
 async fn flush_loop(
-    mut rx: mpsc::UnboundedReceiver<UsageEvent>,
+    accumulator: Arc<DashMap<AccumulatorKey, PendingUsage>>,
     mut stop: oneshot::Receiver<()>,
     flusher: UsageFlusher,
     flush_interval: Duration,
 ) {
-    let mut accumulator: HashMap<AccumulatorKey, PendingUsage> = HashMap::new();
     let mut consecutive_failures: u64 = 0;
     // ~5 minutes of failures, but never a single blip on a long interval.
     let critical_threshold: u64 = (300 / flush_interval.as_secs().max(1)).max(2);
 
-    let mut interval = tokio::time::interval(flush_interval);
+    let mut interval = tokio::time::interval_at(Instant::now() + flush_interval, flush_interval);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
     loop {
@@ -286,7 +299,7 @@ async fn flush_loop(
                 }
 
                 let flush_start = Instant::now();
-                let all_ok = flusher.flush(&mut accumulator).await;
+                let all_ok = flusher.flush(&accumulator).await;
                 let flush_duration = flush_start.elapsed();
 
                 if all_ok {
@@ -297,7 +310,7 @@ async fn flush_loop(
                     metrics::autumn_flush("error", flush_duration.as_secs_f64());
 
                     if consecutive_failures >= critical_threshold {
-                        let total_pending_gb: f64 = accumulator.values().map(PendingUsage::total).sum();
+                        let total_pending_gb = total_pending_usage(&accumulator);
                         error!(
                             consecutive_failures,
                             pending_entries = accumulator.len(),
@@ -311,20 +324,11 @@ async fn flush_loop(
                 // features (GB for logs/traces/metrics, counts for browser_sessions
                 // and product_events);
                 // the metric name is kept as-is to avoid breaking existing dashboards.
-                let total_pending: f64 = accumulator.values().map(PendingUsage::total).sum();
-                metrics::autumn_pending_gb(total_pending);
+                metrics::autumn_pending_gb(total_pending_usage(&accumulator));
             }
 
             _ = &mut stop => {
-                while let Ok(event) = rx.try_recv() {
-                    accumulate(&mut accumulator, event);
-                }
                 break;
-            }
-
-            event = rx.recv() => {
-                let Some(event) = event else { break };
-                accumulate(&mut accumulator, event);
             }
         }
     }
@@ -339,17 +343,19 @@ async fn flush_loop(
             pending_entries = accumulator.len(),
             "Autumn tracker shutting down, attempting final flush"
         );
-        let before: f64 = accumulator.values().map(PendingUsage::total).sum();
-        flusher.flush(&mut accumulator).await;
+        let before = total_pending_usage(&accumulator);
+        flusher.flush(&accumulator).await;
         // One org's failure must not strand another's re-queued usage: stop only on no progress.
-        let after: f64 = accumulator.values().map(PendingUsage::total).sum();
+        let after = total_pending_usage(&accumulator);
         if after >= before {
             break;
         }
     }
     // Not billed to the org's own id: a sub-org has no plan of its own. Logged
     // one entry per line so the usage can be tracked by hand.
-    for ((org_id, feature_id), pending) in &accumulator {
+    for entry in accumulator.iter() {
+        let (org_id, feature_id) = entry.key();
+        let pending = entry.value();
         error!(
             org_id = %org_id,
             feature_id,
@@ -361,28 +367,18 @@ async fn flush_loop(
     }
 }
 
-fn accumulate(accumulator: &mut HashMap<AccumulatorKey, PendingUsage>, event: UsageEvent) {
-    let pending = accumulator
-        .entry((event.org_id, event.feature_id))
-        .or_insert_with(|| PendingUsage::new(0.0));
-    if pending.customer_id.is_some() {
-        pending.queued_value += event.value;
-    } else {
-        pending.value += event.value;
-    }
-}
-
 impl UsageFlusher {
     /// Seals each unsealed entry under its org's billing customer, then sends
-    /// every sealed entry. An entry whose lookup fails stays unsealed and keeps
-    /// accumulating for the next flush. Returns whether everything succeeded.
-    async fn flush(&self, accumulator: &mut HashMap<AccumulatorKey, PendingUsage>) -> bool {
+    /// every sealed entry with bounded concurrency. An entry whose lookup fails
+    /// stays unsealed and keeps accumulating for the next flush. Returns whether
+    /// everything succeeded.
+    async fn flush(&self, accumulator: &DashMap<AccumulatorKey, PendingUsage>) -> bool {
         let mut all_ok = true;
 
         let unresolved: HashSet<String> = accumulator
             .iter()
-            .filter(|(_, pending)| pending.customer_id.is_none())
-            .map(|((org_id, _), _)| org_id.clone())
+            .filter(|entry| entry.value().customer_id.is_none())
+            .map(|entry| entry.key().0.clone())
             .collect();
         // Concurrently: one slow lookup must not hold the whole flush.
         let mut lookups = tokio::task::JoinSet::new();
@@ -414,33 +410,59 @@ impl UsageFlusher {
             }
         }
 
-        let entries: Vec<(AccumulatorKey, String, f64, String)> = accumulator
-            .iter_mut()
-            .filter_map(|(key, pending)| {
-                if pending.customer_id.is_none() {
-                    pending.customer_id = Some(resolved.get(&key.0)?.clone());
-                }
-                let customer_id = pending.customer_id.clone()?;
-                Some((
-                    key.clone(),
-                    customer_id,
-                    pending.value,
-                    pending.idempotency_key.clone(),
-                ))
-            })
-            .collect();
+        struct FlushEntry {
+            key: AccumulatorKey,
+            customer_id: String,
+            value: f64,
+            idempotency_key: String,
+        }
 
-        for (key, customer_id, value, idempotency_key) in entries {
-            let body = TrackRequest {
-                customer_id: &customer_id,
-                feature_id: key.1,
-                value,
-                idempotency_key,
+        let keys: Vec<AccumulatorKey> = accumulator.iter().map(|entry| entry.key().clone()).collect();
+        let mut entries: Vec<FlushEntry> = Vec::with_capacity(keys.len());
+        for key in keys {
+            let Some(mut pending) = accumulator.get_mut(&key) else {
+                continue;
             };
-            if self.send(&key.0, &body).await {
-                if let Some(completed) = accumulator.remove(&key) {
-                    if completed.queued_value > 0.0 {
-                        accumulator.insert(key, PendingUsage::new(completed.queued_value));
+            if pending.customer_id.is_none() {
+                let Some(customer_id) = resolved.get(&key.0) else {
+                    continue;
+                };
+                pending.customer_id = Some(customer_id.clone());
+            }
+            let Some(customer_id) = pending.customer_id.clone() else {
+                continue;
+            };
+            entries.push(FlushEntry {
+                key,
+                customer_id,
+                value: pending.value,
+                idempotency_key: pending.idempotency_key.clone(),
+            });
+        }
+
+        let results: Vec<(AccumulatorKey, bool)> = stream::iter(entries)
+            .map(|entry| async move {
+                let body = TrackRequest {
+                    customer_id: &entry.customer_id,
+                    feature_id: entry.key.1,
+                    value: entry.value,
+                    idempotency_key: entry.idempotency_key,
+                };
+                let ok = self.send(&entry.key.0, &body).await;
+                (entry.key, ok)
+            })
+            .buffer_unordered(AUTUMN_FLUSH_CONCURRENCY)
+            .collect()
+            .await;
+
+        for (key, ok) in results {
+            if ok {
+                if let Entry::Occupied(mut occupied) = accumulator.entry(key) {
+                    let queued = occupied.get().queued_value;
+                    if queued > 0.0 {
+                        occupied.insert(PendingUsage::new(queued));
+                    } else {
+                        occupied.remove();
                     }
                 }
             } else {
@@ -467,6 +489,7 @@ impl UsageFlusher {
             .post(format!("{}{AUTUMN_TRACK_PATH}", self.api_url))
             .header("Authorization", format!("Bearer {}", self.secret_key))
             .header("x-api-version", AUTUMN_API_VERSION)
+            .timeout(AUTUMN_TRACK_TIMEOUT)
             .json(body)
             .send()
             .instrument(span)
@@ -896,6 +919,7 @@ mod tests {
     use axum::Router;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
+    use tokio::sync::mpsc;
 
     fn decide(json: &str) -> Option<bool> {
         let value = serde_json::from_str::<serde_json::Value>(json).expect("valid json");
@@ -1679,5 +1703,52 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(80)).await;
         assert!(!entitlements.is_allowed("org_sub", "logs").await);
         assert_eq!(stub.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn flush_sends_entries_concurrently() {
+        async fn slow_track(
+            State(tx): State<mpsc::UnboundedSender<String>>,
+            body: String,
+        ) -> StatusCode {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            drop(tx.send(body));
+            StatusCode::OK
+        }
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route(AUTUMN_TRACK_PATH, post(slow_track))
+            .with_state(tx);
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let tracker = AutumnTracker::spawn(
+            "sk_test".to_owned(),
+            &format!("http://{addr}"),
+            3600,
+            BillingOrgResolver::unlinked(),
+        );
+        for i in 0..6 {
+            tracker.track(&format!("org_{i}"), "logs", 1.0);
+        }
+        let started = Instant::now();
+        tracker.shutdown(Duration::from_secs(5)).await;
+        let elapsed = started.elapsed();
+
+        let mut received = 0usize;
+        while rx.try_recv().is_ok() {
+            received += 1;
+        }
+        assert_eq!(received, 6);
+        assert!(
+            elapsed < Duration::from_millis(450),
+            "6 x 120ms tracks should flush concurrently, took {elapsed:?}"
+        );
     }
 }

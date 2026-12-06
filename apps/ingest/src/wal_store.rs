@@ -229,6 +229,8 @@ pub struct OrphanedSegment {
     pub key: String,
     /// `shard-NNN-<destination>`, as written by the task that owned it.
     pub lane_key: String,
+    /// Listed object size in bytes; used to guard against anomalous 0-byte reads.
+    pub size: u64,
 }
 
 pub struct WalSegmentStore {
@@ -875,6 +877,7 @@ impl WalSegmentStore {
                 Some(OrphanedSegment {
                     key: object.key,
                     lane_key,
+                    size: object.size,
                 })
             })
             .collect())

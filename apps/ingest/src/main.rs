@@ -1040,11 +1040,21 @@ fn recent_key_rejections_cache() -> Cache<String, ()> {
         .build()
 }
 
+/// How often one Cloudflare connector's health columns are rewritten per outcome.
+const CLOUDFLARE_CONNECTOR_HEALTH_WRITE_INTERVAL: Duration = Duration::from_mins(1);
+
 struct CloudflareConnectorResolver {
     store: Arc<dyn KeyStore>,
     lookup_hmac_key: String,
-    cache: Cache<String, CloudflareConnectorIdentity>,
+    /// Keyed on (connector id, secret hash).
+    cache: Cache<(String, String), CloudflareConnectorIdentity>,
+    // A deleted or misconfigured connector keeps pushing and retrying each 401;
+    // this keeps that off Postgres.
+    negative_cache: Cache<(String, String), ()>,
     routing: Arc<OrgRoutingResolver>,
+    /// (connector id, succeeded) pairs already written within
+    /// `CLOUDFLARE_CONNECTOR_HEALTH_WRITE_INTERVAL`.
+    recent_health_writes: Cache<(String, bool), ()>,
 }
 
 const CLOUDFLARE_CONNECTORS_TABLE: &str = "cloudflare_logpush_connectors";
@@ -3435,10 +3445,6 @@ async fn main() {
         .max_capacity(10_000)
         .build();
 
-    let cloudflare_connector_cache = Cache::builder()
-        .time_to_live(Duration::from_secs(config.ingest_key_cache_ttl_secs))
-        .max_capacity(1_000)
-        .build();
     let org_routing_cache = Cache::builder()
         .time_to_live(Duration::from_secs(config.org_routing_cache_ttl_secs))
         .max_capacity(10_000)
@@ -3532,12 +3538,12 @@ async fn main() {
         ),
         ingest_rule_stats: Arc::clone(&ingest_rule_stats),
         storage_ledger: Arc::clone(&storage_ledger),
-        cloudflare_resolver: CloudflareConnectorResolver {
-            store: Arc::clone(&store),
-            lookup_hmac_key: config.lookup_hmac_key.clone(),
-            cache: cloudflare_connector_cache,
-            routing: Arc::clone(&org_routing_resolver),
-        },
+        cloudflare_resolver: CloudflareConnectorResolver::new(
+            Arc::clone(&store),
+            config.lookup_hmac_key.clone(),
+            Arc::clone(&org_routing_resolver),
+            Duration::from_secs(config.ingest_key_cache_ttl_secs),
+        ),
         gcp_resolver: GcpConnectorResolver::new(
             Arc::clone(&store),
             config.lookup_hmac_key.clone(),
@@ -5202,6 +5208,7 @@ impl CookielessVisitors {
 }
 
 /// One request's cookieless rows: the visitor id is derived at most once and shared by every row.
+#[cfg(test)]
 struct CookielessRequest<'a> {
     visitors: &'a CookielessVisitors,
     headers: &'a HeaderMap,
@@ -5211,6 +5218,7 @@ struct CookielessRequest<'a> {
     visitor: Option<String>,
 }
 
+#[cfg(test)]
 impl<'a> CookielessRequest<'a> {
     fn new(state: &'a AppState, headers: &'a HeaderMap, org_id: &'a str) -> Self {
         Self {
@@ -5475,79 +5483,201 @@ async fn handle_replay_meta_inner(
     // `BillableSessionStarts` for the rule and its per-request bound.
     let country = derive_country(headers, state.config.trust_proxy_geo);
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
-    let mut rows: Vec<Vec<u8>> = Vec::new();
-    let mut session_starts = BillableSessionStarts::default();
-    let mut cookieless = CookielessRequest::new(state, headers, &org_id);
-    let mut cookieless_start: Option<(String, String)> = None;
-    // A heartbeat from an open page: it keeps the visitor's visit from going idle.
-    let mut cookieless_active: Option<String> = None;
-    for line in body.split(|&b| b == b'\n') {
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
-        let mut value: serde_json::Value = serde_json::from_slice(line)
-            .map_err(|e| ApiError::bad_request(format!("invalid session metadata JSON: {e}")))?;
-        let obj = value
-            .as_object_mut()
-            .ok_or_else(|| ApiError::bad_request("session metadata must be a JSON object"))?;
-        obj.insert(
-            "org_id".to_owned(),
-            serde_json::Value::String(org_id.clone()),
-        );
-        // Server-derived fields, forced alongside org_id so the three stay
-        // visibly paired: whatever the client sent is overwritten, including
-        // with an empty string. Both the active and ended rows get them, which
-        // matters because ReplacingMergeTree replaces the whole row — a country
-        // present only on v1 would be erased by the v2 merge.
-        obj.insert(
-            "country".to_owned(),
-            serde_json::Value::String(country.clone()),
-        );
-        let referrer = obj
-            .get("referrer")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_owned();
-        let current_host = obj
-            .get("host")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_owned();
-        let referrer_host = derive_referrer_host(&referrer, &current_host);
-        obj.insert(
-            "referrer_host".to_owned(),
-            serde_json::Value::String(referrer_host),
-        );
-        // Everything else on this row is client-supplied, including six
-        // LowCardinality columns. Clamp before it reaches the warehouse — the
-        // SDK's own trimming ships in customer JavaScript.
-        sanitize_session_meta(obj);
-        // The mode marker is the gateway's to set, never the client's.
-        cookieless::clear_metadata_mark(obj);
-        let visitor = cookieless.apply(obj).await;
-        if matches!(visitor, CookielessRow::Visitor(_)) {
-            cookieless::mark_metadata_row(obj);
-        }
-        // Cookieless starts bill through one visit claim after the loop: every
-        // row here shares the visitor, and the browser keeps no visit marker.
-        let is_start = is_billable_session_start(obj);
-        if session_starts.note(obj) && visitor != CookielessRow::NotCookieless {
-            session_starts.retract(obj);
-        }
-        if let CookielessRow::Visitor(id) = visitor {
-            if is_start {
-                cookieless_start.get_or_insert((id, row_session_id(obj).to_owned()));
-            } else {
-                cookieless_active.get_or_insert(id);
-            }
-        }
-        stamp_retention(obj, retention_days);
-        rows.push(
-            serde_json::to_vec(&value).map_err(|e| {
-                ApiError::bad_request(format!("failed to re-serialize metadata: {e}"))
-            })?,
-        );
+    let heap_budget = state.config.max_decode_heap_bytes;
+    let mut reservation = state.decode_memory.reservation();
+    let parse_org_id = org_id.clone();
+
+    enum ParsedReplayMeta {
+        Ready {
+            rows: Vec<Vec<u8>>,
+            session_starts: BillableSessionStarts,
+            reservation: DecodeReservation,
+        },
+        NeedsCookieless {
+            objects: Vec<serde_json::Map<String, serde_json::Value>>,
+            reservation: DecodeReservation,
+        },
     }
+
+    let parsed = tokio::task::spawn_blocking(move || {
+        let busy = || {
+            ApiError::tagged(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &INGEST_DECODE_BUSY,
+                "Ingest gateway is busy decoding other requests; retry shortly",
+            )
+        };
+        if !reservation.try_add(body.len() as u64) {
+            return Err(busy());
+        }
+        let estimate = decode_budget::json_cost(&body, heap_budget)
+            .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
+        if !reservation.try_add(estimate) {
+            return Err(busy());
+        }
+        let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
+        let mut has_cookieless = false;
+        for line in body.split(|&b| b == b'\n') {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let value: serde_json::Value = serde_json::from_slice(line)
+                .map_err(|e| ApiError::bad_request(format!("invalid session metadata JSON: {e}")))?;
+            let serde_json::Value::Object(mut obj) = value else {
+                return Err(ApiError::bad_request(
+                    "session metadata must be a JSON object",
+                ));
+            };
+            obj.insert(
+                "org_id".to_owned(),
+                serde_json::Value::String(parse_org_id.clone()),
+            );
+            // Server-derived fields, forced alongside org_id so the three stay
+            // visibly paired: whatever the client sent is overwritten, including
+            // with an empty string. Both the active and ended rows get them, which
+            // matters because ReplacingMergeTree replaces the whole row — a country
+            // present only on v1 would be erased by the v2 merge.
+            obj.insert(
+                "country".to_owned(),
+                serde_json::Value::String(country.clone()),
+            );
+            let referrer = obj
+                .get("referrer")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned();
+            let current_host = obj
+                .get("host")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned();
+            let referrer_host = derive_referrer_host(&referrer, &current_host);
+            obj.insert(
+                "referrer_host".to_owned(),
+                serde_json::Value::String(referrer_host),
+            );
+            // Everything else on this row is client-supplied, including six
+            // LowCardinality columns. Clamp before it reaches the warehouse — the
+            // SDK's own trimming ships in customer JavaScript.
+            sanitize_session_meta(&mut obj);
+            // The mode marker is the gateway's to set, never the client's.
+            cookieless::clear_metadata_mark(&mut obj);
+            if cookieless::is_cookieless(&obj) {
+                has_cookieless = true;
+            }
+            stamp_retention(&mut obj, retention_days);
+            objects.push(obj);
+        }
+        drop(body);
+        if has_cookieless {
+            reservation.shrink_to(estimate);
+            return Ok(ParsedReplayMeta::NeedsCookieless {
+                objects,
+                reservation,
+            });
+        }
+        let mut session_starts = BillableSessionStarts::default();
+        let mut rows = Vec::with_capacity(objects.len());
+        let mut row_bytes = 0u64;
+        for mut obj in objects {
+            session_starts.note(&mut obj);
+            let serialized = serde_json::to_vec(&obj).map_err(|e| {
+                ApiError::bad_request(format!("failed to re-serialize metadata: {e}"))
+            })?;
+            row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+            rows.push(serialized);
+        }
+        reservation.shrink_to(row_bytes);
+        Ok(ParsedReplayMeta::Ready {
+            rows,
+            session_starts,
+            reservation,
+        })
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "Session replay metadata decode task failed");
+        ApiError::service_unavailable("Ingest gateway failed to decode the request")
+    })??;
+
+    // A heartbeat from an open page: it keeps the visitor's visit from going idle.
+    let mut cookieless_start: Option<(String, String)> = None;
+    let mut cookieless_active: Option<String> = None;
+    let (rows, mut session_starts, _decode_reservation) = match parsed {
+        ParsedReplayMeta::Ready {
+            rows,
+            session_starts,
+            reservation,
+        } => (rows, session_starts, reservation),
+        ParsedReplayMeta::NeedsCookieless {
+            objects,
+            mut reservation,
+        } => {
+            let visitor = state
+                .cookieless
+                .visitor_id(headers, state.config.trust_proxy_geo, &org_id)
+                .await;
+            Span::current().record("maple.visitor.cookieless_identified", visitor.is_some());
+            let (rows, session_starts, start, active, reservation) =
+                tokio::task::spawn_blocking(move || {
+                    let mut session_starts = BillableSessionStarts::default();
+                    let mut rows = Vec::with_capacity(objects.len());
+                    let mut row_bytes = 0u64;
+                    let mut cookieless_start: Option<(String, String)> = None;
+                    let mut cookieless_active: Option<String> = None;
+                    for mut obj in objects {
+                        let row_visitor = if cookieless::is_cookieless(&obj) {
+                            cookieless::apply(&mut obj, visitor.as_deref());
+                            visitor
+                                .clone()
+                                .map_or(CookielessRow::Unidentified, CookielessRow::Visitor)
+                        } else {
+                            CookielessRow::NotCookieless
+                        };
+                        if matches!(row_visitor, CookielessRow::Visitor(_)) {
+                            cookieless::mark_metadata_row(&mut obj);
+                        }
+                        // Cookieless starts bill through one visit claim after the loop: every
+                        // row here shares the visitor, and the browser keeps no visit marker.
+                        let is_start = is_billable_session_start(&obj);
+                        if session_starts.note(&mut obj)
+                            && row_visitor != CookielessRow::NotCookieless
+                        {
+                            session_starts.retract(&obj);
+                        }
+                        if let CookielessRow::Visitor(id) = row_visitor {
+                            if is_start {
+                                cookieless_start
+                                    .get_or_insert((id, row_session_id(&obj).to_owned()));
+                            } else {
+                                cookieless_active.get_or_insert(id);
+                            }
+                        }
+                        let serialized = serde_json::to_vec(&obj).map_err(|e| {
+                            ApiError::bad_request(format!("failed to re-serialize metadata: {e}"))
+                        })?;
+                        row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+                        rows.push(serialized);
+                    }
+                    reservation.shrink_to(row_bytes);
+                    Ok::<_, ApiError>((
+                        rows,
+                        session_starts,
+                        cookieless_start,
+                        cookieless_active,
+                        reservation,
+                    ))
+                })
+                .await
+                .map_err(|join_error| {
+                    error!(error = %join_error, "Session replay metadata encode task failed");
+                    ApiError::service_unavailable("Ingest gateway failed to decode the request")
+                })??;
+            cookieless_start = start;
+            cookieless_active = active;
+            (rows, session_starts, reservation)
+        }
+    };
 
     if rows.is_empty() {
         return Ok(0);
@@ -5656,6 +5786,11 @@ async fn handle_session_events(
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one linear request pass with an early return at each rejection; helpers would thread \
+              a dozen locals back and forth"
+)]
 async fn handle_session_events_inner(
     state: &AppState,
     headers: &HeaderMap,
@@ -5724,52 +5859,166 @@ async fn handle_session_events_inner(
 
     // NDJSON: one distilled session-event object per line. As with replay
     // metadata, org_id is taken from the authenticated key, never the body.
-    let mut rows: Vec<Vec<u8>> = Vec::new();
-    let mut dropped: u64 = 0;
-    let mut custom_events: u64 = 0;
-    let mut denied: u64 = 0;
-    let mut cookieless = CookielessRequest::new(state, headers, &org_id);
-    for line in body.split(|&b| b == b'\n') {
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
-        let mut value: serde_json::Value = serde_json::from_slice(line)
-            .map_err(|e| ApiError::bad_request(format!("invalid session event JSON: {e}")))?;
-        let obj = value
-            .as_object_mut()
-            .ok_or_else(|| ApiError::bad_request("session event must be a JSON object"))?;
-        // Unknown `Type` values and oversized message/attribute payloads would
-        // bloat this table's LowCardinality dictionaries, which degrades every
-        // query on it for that org. Drop or clamp the row rather than failing
-        // the batch — see `sanitize_session_event`.
-        if !sanitize_session_event(obj) {
-            dropped += 1;
-            continue;
-        }
-        let is_custom = obj.get("type").and_then(|v| v.as_str()) == Some("custom");
-        if !(if is_custom {
-            allow_events
-        } else {
-            allow_sessions
-        }) {
-            denied += 1;
-            continue;
-        }
-        cookieless.apply(obj).await;
-        if is_custom {
-            custom_events += 1;
-        }
-        obj.insert(
-            "org_id".to_owned(),
-            serde_json::Value::String(org_id.clone()),
-        );
-        stamp_retention(obj, retention_days);
-        stamp_events_retention(obj, events_retention_days);
-        rows.push(
-            serde_json::to_vec(&value)
-                .map_err(|e| ApiError::bad_request(format!("failed to re-serialize event: {e}")))?,
-        );
+    let heap_budget = state.config.max_decode_heap_bytes;
+    let mut reservation = state.decode_memory.reservation();
+    let parse_org_id = org_id.clone();
+
+    enum ParsedSessionEvents {
+        Ready {
+            rows: Vec<Vec<u8>>,
+            dropped: u64,
+            custom_events: u64,
+            denied: u64,
+            reservation: DecodeReservation,
+        },
+        NeedsCookieless {
+            objects: Vec<serde_json::Map<String, serde_json::Value>>,
+            dropped: u64,
+            custom_events: u64,
+            denied: u64,
+            reservation: DecodeReservation,
+        },
     }
+
+    let parsed = tokio::task::spawn_blocking(move || {
+        let busy = || {
+            ApiError::tagged(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &INGEST_DECODE_BUSY,
+                "Ingest gateway is busy decoding other requests; retry shortly",
+            )
+        };
+        if !reservation.try_add(body.len() as u64) {
+            return Err(busy());
+        }
+        let estimate = decode_budget::json_cost(&body, heap_budget)
+            .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
+        if !reservation.try_add(estimate) {
+            return Err(busy());
+        }
+        let mut objects: Vec<serde_json::Map<String, serde_json::Value>> = Vec::new();
+        let mut dropped: u64 = 0;
+        let mut custom_events: u64 = 0;
+        let mut denied: u64 = 0;
+        let mut has_cookieless = false;
+        for line in body.split(|&b| b == b'\n') {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let value: serde_json::Value = serde_json::from_slice(line)
+                .map_err(|e| ApiError::bad_request(format!("invalid session event JSON: {e}")))?;
+            let serde_json::Value::Object(mut obj) = value else {
+                return Err(ApiError::bad_request("session event must be a JSON object"));
+            };
+            // Unknown `Type` values and oversized message/attribute payloads would
+            // bloat this table's LowCardinality dictionaries, which degrades every
+            // query on it for that org. Drop or clamp the row rather than failing
+            // the batch — see `sanitize_session_event`.
+            if !sanitize_session_event(&mut obj) {
+                dropped += 1;
+                continue;
+            }
+            let is_custom = obj.get("type").and_then(|v| v.as_str()) == Some("custom");
+            if !(if is_custom {
+                allow_events
+            } else {
+                allow_sessions
+            }) {
+                denied += 1;
+                continue;
+            }
+            if cookieless::is_cookieless(&obj) {
+                has_cookieless = true;
+            }
+            if is_custom {
+                custom_events += 1;
+            }
+            obj.insert(
+                "org_id".to_owned(),
+                serde_json::Value::String(parse_org_id.clone()),
+            );
+            stamp_retention(&mut obj, retention_days);
+            stamp_events_retention(&mut obj, events_retention_days);
+            objects.push(obj);
+        }
+        drop(body);
+        if has_cookieless {
+            reservation.shrink_to(estimate);
+            return Ok(ParsedSessionEvents::NeedsCookieless {
+                objects,
+                dropped,
+                custom_events,
+                denied,
+                reservation,
+            });
+        }
+        let mut rows = Vec::with_capacity(objects.len());
+        let mut row_bytes = 0u64;
+        for obj in objects {
+            let serialized = serde_json::to_vec(&obj)
+                .map_err(|e| ApiError::bad_request(format!("failed to re-serialize event: {e}")))?;
+            row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+            rows.push(serialized);
+        }
+        reservation.shrink_to(row_bytes);
+        Ok(ParsedSessionEvents::Ready {
+            rows,
+            dropped,
+            custom_events,
+            denied,
+            reservation,
+        })
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "Session events decode task failed");
+        ApiError::service_unavailable("Ingest gateway failed to decode the request")
+    })??;
+
+    let (rows, dropped, custom_events, denied, _decode_reservation) = match parsed {
+        ParsedSessionEvents::Ready {
+            rows,
+            dropped,
+            custom_events,
+            denied,
+            reservation,
+        } => (rows, dropped, custom_events, denied, reservation),
+        ParsedSessionEvents::NeedsCookieless {
+            objects,
+            dropped,
+            custom_events,
+            denied,
+            mut reservation,
+        } => {
+            let visitor = state
+                .cookieless
+                .visitor_id(headers, state.config.trust_proxy_geo, &org_id)
+                .await;
+            Span::current().record("maple.visitor.cookieless_identified", visitor.is_some());
+            let (rows, reservation) = tokio::task::spawn_blocking(move || {
+                let mut rows = Vec::with_capacity(objects.len());
+                let mut row_bytes = 0u64;
+                for mut obj in objects {
+                    if cookieless::is_cookieless(&obj) {
+                        cookieless::apply(&mut obj, visitor.as_deref());
+                    }
+                    let serialized = serde_json::to_vec(&obj).map_err(|e| {
+                        ApiError::bad_request(format!("failed to re-serialize event: {e}"))
+                    })?;
+                    row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+                    rows.push(serialized);
+                }
+                reservation.shrink_to(row_bytes);
+                Ok::<_, ApiError>((rows, reservation))
+            })
+            .await
+            .map_err(|join_error| {
+                error!(error = %join_error, "Session events encode task failed");
+                ApiError::service_unavailable("Ingest gateway failed to decode the request")
+            })??;
+            (rows, dropped, custom_events, denied, reservation)
+        }
+    };
 
     if denied > 0 {
         Span::current().record("maple.session_events.denied", denied);
@@ -5877,14 +6126,19 @@ async fn handle_product_events(
 /// policy as `/v1/sessionEvents`; the row shape is fixed by
 /// `sanitize_product_event`. Entitlement-gated and metered as `product_events`,
 /// one unit per row that reaches the WAL.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one linear request pass with an early return at each rejection; helpers would thread \
+              a dozen locals back and forth"
+)]
 async fn handle_product_events_inner(
     state: &AppState,
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<usize, ApiError> {
-    let resolved_key = match resolve_replay_key(state, headers, &[SourceSignal::Events]).await? {
-        Some(resolved_key) => resolved_key,
-        None => return Ok(0),
+    let Some(resolved_key) = resolve_replay_key(state, headers, &[SourceSignal::Events]).await?
+    else {
+        return Ok(0);
     };
     let retention_days = resolved_key.retention.get(RetentionSignal::Events);
     let org_id = resolved_key.org_id.clone();
@@ -5926,40 +6180,69 @@ async fn handle_product_events_inner(
     // Each line adds its index in nanoseconds, so two property writes in one
     // batch (`set` plan free, then pro) keep their order: the newest wins.
     let received_at = chrono::Utc::now();
-    let mut rows: Vec<Vec<u8>> = Vec::new();
-    let mut dropped: u64 = 0;
-    let mut line_index: i64 = 0;
-    for line in body.split(|&b| b == b'\n') {
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
+    let heap_budget = state.config.max_decode_heap_bytes;
+    let mut reservation = state.decode_memory.reservation();
+    let parse_org_id = org_id.clone();
+    let (rows, dropped, _decode_reservation) = tokio::task::spawn_blocking(move || {
+        let busy = || {
+            ApiError::tagged(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &INGEST_DECODE_BUSY,
+                "Ingest gateway is busy decoding other requests; retry shortly",
+            )
+        };
+        if !reservation.try_add(body.len() as u64) {
+            return Err(busy());
         }
-        let line_received_at = received_at + chrono::TimeDelta::nanoseconds(line_index);
-        line_index += 1;
-        let mut value: serde_json::Value = serde_json::from_slice(line)
-            .map_err(|e| ApiError::bad_request(format!("invalid product event JSON: {e}")))?;
-        let obj = value
-            .as_object_mut()
-            .ok_or_else(|| ApiError::bad_request("product event must be a JSON object"))?;
-        if !sanitize_product_event(obj, line_received_at) {
-            dropped += 1;
-            continue;
+        let estimate = decode_budget::json_cost(&body, heap_budget)
+            .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
+        if !reservation.try_add(estimate) {
+            return Err(busy());
         }
-        // Server and mobile senders only: their IP is a backend's, never a visitor's.
-        if cookieless::is_cookieless(obj) {
-            cookieless::apply(obj, None);
+        let mut rows: Vec<Vec<u8>> = Vec::new();
+        let mut row_bytes = 0u64;
+        let mut dropped: u64 = 0;
+        let mut line_index: i64 = 0;
+        for line in body.split(|&b| b == b'\n') {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let line_received_at = received_at + chrono::TimeDelta::nanoseconds(line_index);
+            line_index += 1;
+            let mut value: serde_json::Value = serde_json::from_slice(line)
+                .map_err(|e| ApiError::bad_request(format!("invalid product event JSON: {e}")))?;
+            let obj = value
+                .as_object_mut()
+                .ok_or_else(|| ApiError::bad_request("product event must be a JSON object"))?;
+            if !sanitize_product_event(obj, line_received_at) {
+                dropped += 1;
+                continue;
+            }
+            // Server and mobile senders only: their IP is a backend's, never a visitor's.
+            if cookieless::is_cookieless(obj) {
+                cookieless::apply(obj, None);
+            }
+            // org_id comes from the authenticated key, never the body — the
+            // sanitizer already discarded whatever the client sent under that name.
+            obj.insert(
+                "org_id".to_owned(),
+                serde_json::Value::String(parse_org_id.clone()),
+            );
+            stamp_retention(obj, retention_days);
+            let serialized = serde_json::to_vec(&value)
+                .map_err(|e| ApiError::bad_request(format!("failed to re-serialize event: {e}")))?;
+            row_bytes = row_bytes.saturating_add(serialized.len() as u64);
+            rows.push(serialized);
         }
-        // org_id comes from the authenticated key, never the body — the
-        // sanitizer already discarded whatever the client sent under that name.
-        obj.insert(
-            "org_id".to_string(),
-            serde_json::Value::String(org_id.clone()),
-        );
-        stamp_retention(obj, retention_days);
-        rows.push(
-            serde_json::to_vec(&value)
-                .map_err(|e| ApiError::bad_request(format!("failed to re-serialize event: {e}")))?,
-        );
-    }
+        drop(body);
+        reservation.shrink_to(row_bytes);
+        Ok::<_, ApiError>((rows, dropped, reservation))
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "Product events decode task failed");
+        ApiError::service_unavailable("Ingest gateway failed to decode the request")
+    })??;
 
     if dropped > 0 {
         Span::current().record("maple.product_events.dropped", dropped);
@@ -7797,39 +8080,111 @@ async fn handle_cloudflare_logpush_inner(
         }
     }
 
-    let decoded_payload = match decode_payload(
-        &body,
-        content_encoding.as_deref(),
-        state.config.max_decoded_body_bytes,
-    ) {
-        Ok(decoded) => decoded,
-        Err(error) => {
+    let gzip = match content_encoding.as_deref() {
+        None => false,
+        Some("gzip") => true,
+        Some(_) => {
+            let error = ApiError::unsupported_media_type("Unsupported content-encoding");
             state
                 .cloudflare_resolver
                 .record_failure(&resolved.connector_id, &error.message)
                 .await;
-            let reason = if error.status == StatusCode::PAYLOAD_TOO_LARGE {
-                "payload_too_large"
-            } else {
-                "decode"
-            };
+            return Err((error, "decode"));
+        }
+    };
+
+    enum DecodedCloudflare {
+        Validation,
+        Records {
+            request: ExportLogsServiceRequest,
+            decoded_bytes: usize,
+            memory: DecodeReservation,
+        },
+    }
+
+    let max_decoded = state.config.max_decoded_body_bytes;
+    let heap_budget = state.config.max_decode_heap_bytes;
+    let mut reservation = state.decode_memory.reservation();
+    let resolved_for_build = resolved.clone();
+    let decoded_cf = tokio::task::spawn_blocking(move || {
+        let busy = || {
+            (
+                ApiError::tagged(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    &INGEST_DECODE_BUSY,
+                    "Ingest gateway is busy decoding other requests; retry shortly",
+                ),
+                "decode_busy",
+            )
+        };
+        if !reservation.try_add(body.len() as u64) {
+            return Err(busy());
+        }
+        let payload = if gzip {
+            let invalid = || (ApiError::bad_request("Invalid gzip body"), "decode");
+            let declared = decode_budget::gzip_declared_len(&body).ok_or_else(invalid)?;
+            let declared = usize::try_from(declared).unwrap_or(usize::MAX);
+            if declared > max_decoded {
+                return Err((too_large_decoded(), "payload_too_large"));
+            }
+            if !reservation.try_add(declared as u64) {
+                return Err(busy());
+            }
+            let inflated = gunzip_declared(&body, declared).map_err(|error| match error {
+                GunzipError::Invalid(_) => invalid(),
+                GunzipError::TooLarge => (too_large_decoded(), "payload_too_large"),
+            })?;
+            drop(body);
+            Bytes::from(inflated)
+        } else {
+            body
+        };
+        let estimate = decode_budget::json_cost(&payload, heap_budget).map_err(
+            |decode_budget::OverBudget| (over_decode_budget(heap_budget), "payload_too_large"),
+        )?;
+        if !reservation.try_add(estimate) {
+            return Err(busy());
+        }
+        let decoded_bytes = payload.len();
+        let parsed = parse_cloudflare_payload(&payload).map_err(|error| (error, "parse"))?;
+        drop(payload);
+        match parsed {
+            ParsedCloudflarePayload::Validation => Ok(DecodedCloudflare::Validation),
+            ParsedCloudflarePayload::Records(records) => {
+                let request = build_cloudflare_logs_request(&resolved_for_build, records);
+                reservation.shrink_to(estimate);
+                Ok(DecodedCloudflare::Records {
+                    request,
+                    decoded_bytes,
+                    memory: reservation,
+                })
+            }
+        }
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "Cloudflare Logpush decode task failed");
+        (
+            ApiError::service_unavailable("Ingest gateway failed to decode the request"),
+            "decode_panic",
+        )
+    })?;
+
+    let decoded_cf = match decoded_cf {
+        Ok(decoded_cf) => decoded_cf,
+        Err((error, reason)) => {
+            if reason != "decode_busy" && reason != "decode_panic" {
+                state
+                    .cloudflare_resolver
+                    .record_failure(&resolved.connector_id, &error.message)
+                    .await;
+            }
             return Err((error, reason));
         }
     };
 
-    let parsed = match parse_cloudflare_payload(&decoded_payload) {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            state
-                .cloudflare_resolver
-                .record_failure(&resolved.connector_id, &error.message)
-                .await;
-            return Err((error, "parse"));
-        }
-    };
-
-    match parsed {
-        ParsedCloudflarePayload::Validation => {
+    match decoded_cf {
+        DecodedCloudflare::Validation => {
             info!(connector_id = %resolved.connector_id, "Cloudflare validation ping accepted");
             Ok((
                 StatusCode::OK.into_response(),
@@ -7838,8 +8193,11 @@ async fn handle_cloudflare_logpush_inner(
                 LogpushOutcome::Validation,
             ))
         }
-        ParsedCloudflarePayload::Records(records) => {
-            let request = build_cloudflare_logs_request(&resolved, records);
+        DecodedCloudflare::Records {
+            request,
+            decoded_bytes,
+            memory: decode_memory,
+        } => {
             let item_count = count_log_items(&request);
             metrics::cloudflare_records(&resolved.dataset, item_count as u64);
 
@@ -7865,7 +8223,10 @@ async fn handle_cloudflare_logpush_inner(
                 &resolved_key,
                 &[],
                 &mut retained,
-                Received::unbudgeted(decoded_payload.len()),
+                Received {
+                    bytes: decoded_bytes,
+                    decode_heap: decode_memory.held_bytes(),
+                },
             )
             .await
             {
@@ -7886,7 +8247,7 @@ async fn handle_cloudflare_logpush_inner(
             state.resolver.note_source_use(&resolved_key, false);
 
             // Only the share the ingest rules left is metered.
-            let metered_bytes = retained.metered_bytes(decoded_payload.len());
+            let metered_bytes = retained.metered_bytes(decoded_bytes);
             if resolved.org_id != SENTINEL_ORG_ID && metered_bytes > 0 {
                 if let Some(usage) = &state.usage_metrics {
                     usage.record(
@@ -8568,7 +8929,7 @@ async fn handle_aws_firehose_inner(
         return Err((error, "billing_limit"));
     }
 
-    let Some(requests) = read_delivery(
+    let Some((requests, decode_memory)) = read_delivery(
         state,
         connection_id,
         org_id,
@@ -8580,12 +8941,13 @@ async fn handle_aws_firehose_inner(
     else {
         return Ok(AwsStreamOutcome::Undecodable);
     };
-    let item_count = store_delivery(state, connection_id, &resolved.key, &requests).await?;
+    let item_count = store_delivery(state, connection_id, &resolved.key, &requests, decode_memory).await?;
     Ok(AwsStreamOutcome::Accepted { item_count })
 }
 
-/// The delivery's metric requests, or `None` for one that can never decode
-/// (already acked and recorded as lost). Sets `request_id` from the body.
+/// The delivery's metric requests and held decode reservation, or `None` for one
+/// that can never decode (already acked and recorded as lost). Sets `request_id`
+/// from the body.
 async fn read_delivery(
     state: &AppState,
     connection_id: &str,
@@ -8593,31 +8955,103 @@ async fn read_delivery(
     content_encoding: Option<&str>,
     body: &Bytes,
     request_id: &mut String,
-) -> Result<Option<Vec<ExportMetricsServiceRequest>>, (ApiError, &'static str)> {
-    let max_decoded = state.config.max_decoded_body_bytes;
-    let payload = match decode_payload(body, content_encoding, max_decoded) {
-        Ok(payload) => payload,
-        Err(error) if error.status == StatusCode::PAYLOAD_TOO_LARGE => {
-            return Err(refuse_oversized_delivery(state, connection_id, org_id).await);
-        }
-        Err(_) => {
+) -> Result<Option<(Vec<ExportMetricsServiceRequest>, DecodeReservation)>, (ApiError, &'static str)>
+{
+    let gzip = match content_encoding {
+        None => false,
+        Some("gzip") => true,
+        Some(_) => {
             ack_undecodable_delivery(state, connection_id, org_id).await;
             return Ok(None);
         }
     };
-    let Some(delivery) = aws_metric_stream::parse_delivery(&payload) else {
-        ack_undecodable_delivery(state, connection_id, org_id).await;
-        return Ok(None);
-    };
-    if let Some(body_request_id) = &delivery.request_id {
-        request_id.clone_from(body_request_id);
+    let max_decoded = state.config.max_decoded_body_bytes;
+    let heap_budget = state.config.max_decode_heap_bytes;
+    let mut reservation = state.decode_memory.reservation();
+    let body = body.clone();
+
+    enum DeliveryDecode {
+        Ok(Vec<ExportMetricsServiceRequest>, DecodeReservation),
+        Busy,
+        TooLarge,
+        Unreadable,
     }
-    match delivery.metric_requests(max_decoded) {
-        Ok(requests) => Ok(Some(requests)),
-        Err(aws_metric_stream::RecordError::TooLarge) => {
+
+    let (body_request_id, outcome) = tokio::task::spawn_blocking(move || {
+        if !reservation.try_add(body.len() as u64) {
+            return (None, DeliveryDecode::Busy);
+        }
+        let payload = if gzip {
+            let Some(declared) = decode_budget::gzip_declared_len(&body) else {
+                return (None, DeliveryDecode::Unreadable);
+            };
+            let declared = usize::try_from(declared).unwrap_or(usize::MAX);
+            if declared > max_decoded {
+                return (None, DeliveryDecode::TooLarge);
+            }
+            if !reservation.try_add(declared as u64) {
+                return (None, DeliveryDecode::Busy);
+            }
+            let inflated = match gunzip_declared(&body, declared) {
+                Ok(inflated) => inflated,
+                Err(GunzipError::TooLarge) => return (None, DeliveryDecode::TooLarge),
+                Err(GunzipError::Invalid(_)) => return (None, DeliveryDecode::Unreadable),
+            };
+            drop(body);
+            Bytes::from(inflated)
+        } else {
+            body
+        };
+        let Ok(estimate) = decode_budget::json_cost(&payload, heap_budget) else {
+            return (None, DeliveryDecode::TooLarge);
+        };
+        if !reservation.try_add(estimate) {
+            return (None, DeliveryDecode::Busy);
+        }
+        let Some(delivery) = aws_metric_stream::parse_delivery(&payload) else {
+            return (None, DeliveryDecode::Unreadable);
+        };
+        drop(payload);
+        let body_request_id = delivery.request_id.clone();
+        match delivery.metric_requests(max_decoded) {
+            Ok(requests) => {
+                reservation.shrink_to(estimate);
+                (body_request_id, DeliveryDecode::Ok(requests, reservation))
+            }
+            Err(aws_metric_stream::RecordError::TooLarge) => {
+                (body_request_id, DeliveryDecode::TooLarge)
+            }
+            Err(aws_metric_stream::RecordError::Unreadable) => {
+                (body_request_id, DeliveryDecode::Unreadable)
+            }
+        }
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "AWS Firehose decode task failed");
+        (
+            ApiError::service_unavailable("Ingest gateway failed to decode the request"),
+            "decode_panic",
+        )
+    })?;
+
+    if let Some(body_request_id) = body_request_id {
+        *request_id = body_request_id;
+    }
+    match outcome {
+        DeliveryDecode::Ok(requests, reservation) => Ok(Some((requests, reservation))),
+        DeliveryDecode::Busy => Err((
+            ApiError::tagged(
+                StatusCode::SERVICE_UNAVAILABLE,
+                &INGEST_DECODE_BUSY,
+                "Ingest gateway is busy decoding other requests; retry shortly",
+            ),
+            "decode_busy",
+        )),
+        DeliveryDecode::TooLarge => {
             Err(refuse_oversized_delivery(state, connection_id, org_id).await)
         }
-        Err(aws_metric_stream::RecordError::Unreadable) => {
+        DeliveryDecode::Unreadable => {
             ack_undecodable_delivery(state, connection_id, org_id).await;
             Ok(None)
         }
@@ -8630,6 +9064,7 @@ async fn store_delivery(
     connection_id: &str,
     key: &ResolvedIngestKey,
     requests: &[ExportMetricsServiceRequest],
+    decode_memory: DecodeReservation,
 ) -> Result<usize, (ApiError, &'static str)> {
     let org_id = key.org_id.as_str();
     let signal = Signal::Metrics.path();
@@ -8657,7 +9092,10 @@ async fn store_delivery(
             key,
             &[],
             &mut retained,
-            Received::unbudgeted(received_bytes),
+            Received {
+                bytes: received_bytes,
+                decode_heap: decode_memory.held_bytes(),
+            },
         )
         .await
         {
@@ -9106,6 +9544,7 @@ fn detect_payload_format(content_type: &str) -> Result<PayloadFormat, ApiError> 
     ))
 }
 
+#[cfg(test)]
 #[hotpath::measure]
 fn decode_payload(
     body: &Bytes,
@@ -10147,14 +10586,48 @@ async fn apply_ingest_rules(
     if !rules.compiled.covers(signal.ingest_signal()) {
         return Ok(None);
     }
-    let mut stats = RuleStats::default();
-    match decoded {
-        DecodedPayload::Traces(request) => ingest_rules::apply_traces(&rules.compiled, request, &mut stats),
-        DecodedPayload::Logs(request) => ingest_rules::apply_logs(&rules.compiled, request, &mut stats),
-        DecodedPayload::Metrics(request) => ingest_rules::apply_metrics(&rules.compiled, request, &mut stats),
-    }
-    .map_err(|ingest_rules::ScanBudgetExceeded| {
-        warn!(org_id, signal = signal.path(), "Payload exceeds the ingest rule scan budget; refused");
+    let rules_for_blocking = Arc::clone(&rules);
+    let mut owned = std::mem::replace(
+        decoded,
+        DecodedPayload::Logs(ExportLogsServiceRequest::default()),
+    );
+    let (owned, applied_result) = tokio::task::spawn_blocking(move || {
+        let mut stats = RuleStats::default();
+        let outcome = match &mut owned {
+            DecodedPayload::Traces(request) => {
+                ingest_rules::apply_traces(&rules_for_blocking.compiled, request, &mut stats)
+            }
+            DecodedPayload::Logs(request) => {
+                ingest_rules::apply_logs(&rules_for_blocking.compiled, request, &mut stats)
+            }
+            DecodedPayload::Metrics(request) => {
+                ingest_rules::apply_metrics(&rules_for_blocking.compiled, request, &mut stats)
+            }
+        };
+        let result = outcome.map(|()| {
+            let changed_metrics = if stats.total.dropped > 0 || stats.total.redacted_values > 0 {
+                let encoded = i64::try_from(owned.encoded_len()).unwrap_or(i64::MAX);
+                let kept_items = (stats.total.dropped > 0).then(|| owned.item_count());
+                Some((encoded, kept_items))
+            } else {
+                None
+            };
+            (stats, changed_metrics)
+        });
+        (owned, result)
+    })
+    .await
+    .map_err(|join_error| {
+        error!(error = %join_error, "Ingest rules task failed");
+        ApiError::service_unavailable("Ingest gateway failed to apply ingest rules")
+    })?;
+    *decoded = owned;
+    let (stats, changed_metrics) = applied_result.map_err(|ingest_rules::ScanBudgetExceeded| {
+        warn!(
+            org_id,
+            signal = signal.path(),
+            "Payload exceeds the ingest rule scan budget; refused"
+        );
         // Counted per refusal; a transport that retries a 413 counts each attempt.
         metrics::org_data_loss(org_id, signal.path(), INGEST_RULES_SCAN_BUDGET.error_kind);
         ApiError::tagged(
@@ -10168,17 +10641,16 @@ async fn apply_ingest_rules(
     span.record("maple.ingest.rules.dropped_items", stats.total.dropped);
     span.record("maple.ingest.rules.redacted_values", stats.total.redacted_values);
     span.record("maple.ingest.rules.parse_failed", stats.total.parse_failed);
-    if stats.total.dropped > 0 || stats.total.redacted_values > 0 {
+    if let Some((encoded, kept_items)) = changed_metrics {
         // One walk, only when something changed. Redaction's size change is not tracked, so
         // `before` is after plus the dropped bytes: drops are discounted, redaction never bills more.
         // Parsing's net size change and the `maple.redacted.keys` notes are taken back out, so
         // neither moves the bill.
-        let encoded = i64::try_from(decoded.encoded_len()).unwrap_or(i64::MAX);
         let after = usize::try_from(encoded.saturating_sub(stats.parse_size_change)).unwrap_or(0);
         let dropped_bytes = usize::try_from(stats.total.dropped_bytes).unwrap_or(usize::MAX);
         retained.retain(after.saturating_add(dropped_bytes), after);
-        if stats.total.dropped > 0 {
-            retained.kept_items = Some(decoded.item_count());
+        if let Some(kept) = kept_items {
+            retained.kept_items = Some(kept);
             metrics::ingest_rules_dropped_bytes(org_id, signal.path(), stats.total.dropped_bytes);
         }
     }
@@ -10991,23 +11463,52 @@ impl IngestKeyResolver {
 }
 
 impl CloudflareConnectorResolver {
+    fn new(
+        store: Arc<dyn KeyStore>,
+        lookup_hmac_key: String,
+        routing: Arc<OrgRoutingResolver>,
+        cache_ttl: Duration,
+    ) -> Self {
+        Self {
+            store,
+            lookup_hmac_key,
+            cache: Cache::builder()
+                .time_to_live(cache_ttl)
+                .max_capacity(10_000)
+                .build(),
+            negative_cache: Cache::builder()
+                .time_to_live(Duration::from_secs(30))
+                .max_capacity(10_000)
+                .build(),
+            routing,
+            recent_health_writes: Cache::builder()
+                .time_to_live(CLOUDFLARE_CONNECTOR_HEALTH_WRITE_INTERVAL)
+                .max_capacity(20_000)
+                .build(),
+        }
+    }
+
     async fn resolve_connector(
         &self,
         connector_id: &str,
         raw_secret: &str,
     ) -> Result<Option<ResolvedCloudflareConnector>, String> {
-        let cache_key = format!("{connector_id}:{raw_secret}");
+        let secret_hash = hash_ingest_key(raw_secret, &self.lookup_hmac_key)?;
+        let cache_key = (connector_id.to_owned(), secret_hash);
         if let Some(identity) = self.cache.get(&cache_key).await {
             let routing = self.routing.resolve_org_routing(&identity.org_id).await?;
             return Ok(Some(identity.into_resolved(&routing)));
         }
+        if self.negative_cache.contains_key(&cache_key) {
+            return Ok(None);
+        }
 
-        let secret_hash = hash_ingest_key(raw_secret, &self.lookup_hmac_key)?;
         let Some(row) = self
             .store
-            .fetch_connector(connector_id, &secret_hash)
+            .fetch_connector(connector_id, &cache_key.1)
             .await?
         else {
+            self.negative_cache.insert(cache_key, ()).await;
             return Ok(None);
         };
 
@@ -11020,7 +11521,7 @@ impl CloudflareConnectorResolver {
             service_name: row.service_name,
             zone_name: row.zone_name,
             dataset: row.dataset,
-            secret_key_id: secret_hash.chars().take(16).collect(),
+            secret_key_id: cache_key.1.chars().take(16).collect(),
             source,
             source_pause,
             retention,
@@ -11034,10 +11535,17 @@ impl CloudflareConnectorResolver {
         Ok(Some(identity.into_resolved(&routing)))
     }
 
-    /// Connector health bookkeeping is best-effort: every caller is on a path
-    /// that has already decided the request's outcome, so a failed write is
-    /// logged here rather than propagated.
+    /// Connector health bookkeeping is best-effort and throttled per connector
+    /// and outcome: every caller is on a path that has already decided the
+    /// request's outcome, so a failed write is logged here rather than propagated.
     async fn record_success(&self, connector_id: &str) {
+        let throttle = self
+            .recent_health_writes
+            .entry((connector_id.to_owned(), true))
+            .or_insert(());
+        if !throttle.await.is_fresh() {
+            return;
+        }
         if let Err(error) = self
             .store
             .record_connector_success(
@@ -11052,6 +11560,17 @@ impl CloudflareConnectorResolver {
     }
 
     async fn record_failure(&self, connector_id: &str, error_message: &str) {
+        let throttle = self
+            .recent_health_writes
+            .entry((connector_id.to_owned(), false))
+            .or_insert(());
+        if !throttle.await.is_fresh() {
+            return;
+        }
+        // Let the next success clear the error promptly after recovery.
+        self.recent_health_writes
+            .invalidate(&(connector_id.to_owned(), true))
+            .await;
         if let Err(error) = self
             .store
             .record_connector_failure(
@@ -11603,16 +12122,22 @@ const CONNECTOR_SOURCE_COLUMNS: &str = "src.id AS source_id, \
     src.retention_days::text AS source_retention_days, \
     rp.retention_days::text AS org_retention_days";
 
-fn connector_source(row: &tokio_postgres::Row) -> Option<PullSourceRow> {
-    let id: Option<String> = row.get("source_id");
-    id.map(|id| PullSourceRow {
-        id,
-        pause: PauseWindow {
-            paused_at_ms: row.get("source_paused_at_ms"),
-            paused_until_ms: row.get("source_paused_until_ms"),
-        },
-        retention: retention_column(row, "source_retention_days"),
-    })
+fn connector_source(row: &tokio_postgres::Row) -> Result<Option<PullSourceRow>, String> {
+    let decode_error = |error: tokio_postgres::Error| {
+        format!("postgres connector source row decode failed: {error}")
+    };
+    let id: Option<String> = row.try_get("source_id").map_err(decode_error)?;
+    match id {
+        Some(id) => Ok(Some(PullSourceRow {
+            id,
+            pause: PauseWindow {
+                paused_at_ms: row.try_get("source_paused_at_ms").map_err(decode_error)?,
+                paused_until_ms: row.try_get("source_paused_until_ms").map_err(decode_error)?,
+            },
+            retention: retention_column(row, "source_retention_days"),
+        })),
+        None => Ok(None),
+    }
 }
 
 /// A `retention_days` jsonb column selected as text. A null (no joined row) or a
@@ -11652,17 +12177,19 @@ fn pull_source_row(row: &tokio_postgres::Row) -> Result<PullSourceRow, String> {
     })
 }
 
-fn gcp_connector_row(row: &tokio_postgres::Row) -> GcpConnectorRow {
-    GcpConnectorRow {
-        org_id: row.get("org_id"),
-        project_id: row.get("project_id"),
-        logs_enabled: row.get("logs_enabled"),
-        applied_logs_enabled: row.get("applied_logs_enabled"),
-        self_managed: row.get("self_managed"),
-        clickhouse_ready: row.get("clickhouse_ready"),
-        source: connector_source(row),
+fn gcp_connector_row(row: &tokio_postgres::Row) -> Result<GcpConnectorRow, String> {
+    let decode_error =
+        |error: tokio_postgres::Error| format!("postgres gcp connector row decode failed: {error}");
+    Ok(GcpConnectorRow {
+        org_id: row.try_get("org_id").map_err(decode_error)?,
+        project_id: row.try_get("project_id").map_err(decode_error)?,
+        logs_enabled: row.try_get("logs_enabled").map_err(decode_error)?,
+        applied_logs_enabled: row.try_get("applied_logs_enabled").map_err(decode_error)?,
+        self_managed: row.try_get("self_managed").map_err(decode_error)?,
+        clickhouse_ready: row.try_get("clickhouse_ready").map_err(decode_error)?,
+        source: connector_source(row)?,
         org_retention: retention_column(row, "org_retention_days"),
-    }
+    })
 }
 
 #[async_trait::async_trait]
@@ -11878,6 +12405,12 @@ impl PostgresKeyStore {
         );
         let pool = deadpool_postgres::Pool::builder(mgr)
             .max_size(8)
+            .runtime(deadpool_postgres::Runtime::Tokio1)
+            .timeouts(deadpool_postgres::Timeouts {
+                wait: Some(Duration::from_secs(5)),
+                create: Some(Duration::from_secs(5)),
+                recycle: Some(Duration::from_secs(5)),
+            })
             .build()
             .map_err(|error| format!("postgres pool build failed: {error}"))?;
 
@@ -11962,13 +12495,15 @@ impl KeyStore for PostgresKeyStore {
         let Some(row) = rows.into_iter().next() else {
             return Ok(None);
         };
+        let decode_error =
+            |error: tokio_postgres::Error| format!("postgres ingest key row decode failed: {error}");
         Ok(Some(OrgKeyRow {
             key: KeyRow {
-                org_id: row.get("org_id"),
-                self_managed: row.get("self_managed"),
-                clickhouse_ready: row.get("clickhouse_ready"),
+                org_id: row.try_get("org_id").map_err(decode_error)?,
+                self_managed: row.try_get("self_managed").map_err(decode_error)?,
+                clickhouse_ready: row.try_get("clickhouse_ready").map_err(decode_error)?,
             },
-            default_source_id: row.get("default_source_id"),
+            default_source_id: row.try_get("default_source_id").map_err(decode_error)?,
             retention: retention_row(&row),
         }))
     }
@@ -12070,14 +12605,16 @@ impl KeyStore for PostgresKeyStore {
         let Some(row) = rows.into_iter().next() else {
             return Ok(None);
         };
+        let decode_error =
+            |error: tokio_postgres::Error| format!("postgres connector row decode failed: {error}");
         Ok(Some(ConnectorRow {
-            org_id: row.get("org_id"),
-            service_name: row.get("service_name"),
-            zone_name: row.get("zone_name"),
-            dataset: row.get("dataset"),
-            self_managed: row.get("self_managed"),
-            clickhouse_ready: row.get("clickhouse_ready"),
-            source: connector_source(&row),
+            org_id: row.try_get("org_id").map_err(decode_error)?,
+            service_name: row.try_get("service_name").map_err(decode_error)?,
+            zone_name: row.try_get("zone_name").map_err(decode_error)?,
+            dataset: row.try_get("dataset").map_err(decode_error)?,
+            self_managed: row.try_get("self_managed").map_err(decode_error)?,
+            clickhouse_ready: row.try_get("clickhouse_ready").map_err(decode_error)?,
+            source: connector_source(&row)?,
             org_retention: retention_column(&row, "org_retention_days"),
         }))
     }
@@ -12108,7 +12645,7 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres fetch_gcp_connector failed: {error}"))?;
-        Ok(rows.first().map(gcp_connector_row))
+        rows.first().map(gcp_connector_row).transpose()
     }
 
     async fn fetch_gcp_connector_by_id(
@@ -12135,7 +12672,7 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres fetch_gcp_connector_by_id failed: {error}"))?;
-        Ok(rows.first().map(gcp_connector_row))
+        rows.first().map(gcp_connector_row).transpose()
     }
 
     async fn fetch_sampling_policy(
@@ -12160,10 +12697,17 @@ impl KeyStore for PostgresKeyStore {
         let Some(row) = rows.into_iter().next() else {
             return Ok(None);
         };
-        let slow_ms: Option<i32> = row.get("always_keep_slow_spans_ms");
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres sampling policy row decode failed: {error}")
+        };
+        let slow_ms: Option<i32> = row
+            .try_get("always_keep_slow_spans_ms")
+            .map_err(decode_error)?;
         Ok(Some(SamplingPolicyRow {
-            trace_sample_ratio: row.get("trace_sample_ratio"),
-            always_keep_error_spans: row.get("always_keep_error_spans"),
+            trace_sample_ratio: row.try_get("trace_sample_ratio").map_err(decode_error)?,
+            always_keep_error_spans: row
+                .try_get("always_keep_error_spans")
+                .map_err(decode_error)?,
             always_keep_slow_spans_ms: slow_ms.and_then(|v| u64::try_from(v).ok()),
         }))
     }
@@ -12188,15 +12732,19 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres fetch_attribute_mappings failed: {error}"))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| AttributeMappingRow {
-                source_context: row.get("source_context"),
-                source_key: row.get("source_key"),
-                target_key: row.get("target_key"),
-                operation: row.get("operation"),
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres attribute mapping row decode failed: {error}")
+        };
+        rows.into_iter()
+            .map(|row| {
+                Ok(AttributeMappingRow {
+                    source_context: row.try_get("source_context").map_err(decode_error)?,
+                    source_key: row.try_get("source_key").map_err(decode_error)?,
+                    target_key: row.try_get("target_key").map_err(decode_error)?,
+                    operation: row.try_get("operation").map_err(decode_error)?,
+                })
             })
-            .collect())
+            .collect()
     }
 
     async fn fetch_vercel_project_names(
@@ -12217,10 +12765,17 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres fetch_vercel_project_names failed: {error}"))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| (row.get("project_id"), row.get("name")))
-            .collect())
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres vercel project row decode failed: {error}")
+        };
+        rows.into_iter()
+            .map(|row| {
+                Ok((
+                    row.try_get("project_id").map_err(decode_error)?,
+                    row.try_get("name").map_err(decode_error)?,
+                ))
+            })
+            .collect()
     }
 
     async fn fetch_ingest_rules(&self, org_id: &str) -> Result<IngestRuleRows, String> {
@@ -12243,18 +12798,26 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres fetch_ingest_rules failed: {error}"))?;
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres ingest rule row decode failed: {error}")
+        };
         // NULL until the org's first hash rule is created, so nothing can hash with it yet.
         let hash_salt = rows
             .first()
-            .and_then(|row| row.get::<_, Option<String>>("hash_salt"))
+            .map(|row| row.try_get::<_, Option<String>>("hash_salt").map_err(decode_error))
+            .transpose()?
+            .flatten()
             .unwrap_or_default();
-        Ok(IngestRuleRows {
-            rules: rows
-                .iter()
-                .map(|row| (row.get("id"), row.get("spec_json")))
-                .collect(),
-            hash_salt,
-        })
+        let rules = rows
+            .iter()
+            .map(|row| {
+                Ok((
+                    row.try_get("id").map_err(decode_error)?,
+                    row.try_get("spec_json").map_err(decode_error)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(IngestRuleRows { rules, hash_salt })
     }
 
     async fn record_ingest_rule_stats(&self, rows: &[IngestRuleStatRow]) -> Result<(), String> {
@@ -12374,14 +12937,17 @@ impl KeyStore for PostgresKeyStore {
         let Some(row) = rows.into_iter().next() else {
             return Ok(None);
         };
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres clickhouse target row decode failed: {error}")
+        };
         Ok(Some(ClickHouseTargetRow {
-            ch_url: row.get("ch_url"),
-            ch_user: row.get("ch_user"),
-            ch_password_ciphertext: row.get("ch_password_ciphertext"),
-            ch_password_iv: row.get("ch_password_iv"),
-            ch_password_tag: row.get("ch_password_tag"),
-            ch_database: row.get("ch_database"),
-            schema_version: row.get("schema_version"),
+            ch_url: row.try_get("ch_url").map_err(decode_error)?,
+            ch_user: row.try_get("ch_user").map_err(decode_error)?,
+            ch_password_ciphertext: row.try_get("ch_password_ciphertext").map_err(decode_error)?,
+            ch_password_iv: row.try_get("ch_password_iv").map_err(decode_error)?,
+            ch_password_tag: row.try_get("ch_password_tag").map_err(decode_error)?,
+            ch_database: row.try_get("ch_database").map_err(decode_error)?,
+            schema_version: row.try_get("schema_version").map_err(decode_error)?,
         }))
     }
 
@@ -12406,9 +12972,12 @@ impl KeyStore for PostgresKeyStore {
         let Some(row) = rows.into_iter().next() else {
             return Ok(None);
         };
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres org routing row decode failed: {error}")
+        };
         Ok(Some(OrgRouting {
-            self_managed: row.get("self_managed"),
-            clickhouse_ready: row.get("clickhouse_ready"),
+            self_managed: row.try_get("self_managed").map_err(decode_error)?,
+            clickhouse_ready: row.try_get("clickhouse_ready").map_err(decode_error)?,
         }))
     }
 
@@ -12427,11 +12996,18 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres fetch_billing_org_id failed: {error}"))?;
-        Ok(row.map(|row| row.get("billing_org_id")))
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres billing org row decode failed: {error}")
+        };
+        row.map(|row| row.try_get("billing_org_id").map_err(decode_error))
+            .transpose()
     }
 
     async fn cookieless_salt(&self, day: &str, candidate: &str) -> Result<Option<String>, String> {
         let client = self.client().await?;
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres cookieless salt row decode failed: {error}")
+        };
         let row = client
             .query_opt(
                 "WITH inserted AS ( \
@@ -12452,7 +13028,7 @@ impl KeyStore for PostgresKeyStore {
             .await
             .map_err(|error| format!("postgres cookieless_salt failed: {error}"))?;
         if let Some(row) = row {
-            return Ok(Some(row.get("salt")));
+            return Ok(Some(row.try_get("salt").map_err(decode_error)?));
         }
         // A concurrent first writer committed after this statement's snapshot: read it now.
         let row = client
@@ -12468,8 +13044,10 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres cookieless_salt failed: {error}"))?;
-        row.map(|row| Some(row.get("salt")))
-            .ok_or_else(|| format!("no cookieless salt stored for {day}"))
+        let Some(row) = row else {
+            return Err(format!("no cookieless salt stored for {day}"));
+        };
+        Ok(Some(row.try_get("salt").map_err(decode_error)?))
     }
 
     async fn prune_cookieless(&self, keep_from_day: &str) -> Result<(), String> {
@@ -12558,7 +13136,10 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres claim_cookieless_visit failed: {error}"))?;
-        Ok(Some(row.get("new_visit")))
+        let new_visit = row.try_get("new_visit").map_err(|error| {
+            format!("postgres cookieless visit row decode failed: {error}")
+        })?;
+        Ok(Some(new_visit))
     }
 
     async fn record_source_used(&self, key_id: &str, now_ms: i64) -> Result<(), String> {
@@ -12746,11 +13327,17 @@ impl KeyStore for PostgresKeyStore {
             ))
             .await
             .map_err(|error| format!("postgres fetch_aws_connection failed: {error}"))?;
-        Ok(rows.first().map(|row| AwsConnectionRow {
-            org_id: row.get("org_id"),
-            self_managed: row.get("self_managed"),
-            clickhouse_ready: row.get("clickhouse_ready"),
-            source: connector_source(row),
+        let Some(row) = rows.first() else {
+            return Ok(None);
+        };
+        let decode_error = |error: tokio_postgres::Error| {
+            format!("postgres aws connection row decode failed: {error}")
+        };
+        Ok(Some(AwsConnectionRow {
+            org_id: row.try_get("org_id").map_err(decode_error)?,
+            self_managed: row.try_get("self_managed").map_err(decode_error)?,
+            clickhouse_ready: row.try_get("clickhouse_ready").map_err(decode_error)?,
+            source: connector_source(row)?,
             org_retention: retention_column(row, "org_retention_days"),
         }))
     }
@@ -15273,15 +15860,12 @@ mod tests {
             ),
             ingest_rule_stats: Arc::new(IngestRuleStatsSink::default()),
             storage_ledger: Arc::new(StorageLedgerSink::default()),
-            cloudflare_resolver: CloudflareConnectorResolver {
-                store: Arc::clone(&key_store),
-                lookup_hmac_key: "test-hmac-key".to_owned(),
-                cache: Cache::builder()
-                    .time_to_live(Duration::from_mins(1))
-                    .max_capacity(16)
-                    .build(),
-                routing: Arc::clone(&routing),
-            },
+            cloudflare_resolver: CloudflareConnectorResolver::new(
+                Arc::clone(&key_store),
+                "test-hmac-key".to_owned(),
+                Arc::clone(&routing),
+                Duration::from_mins(1),
+            ),
             gcp_resolver: GcpConnectorResolver::new(
                 Arc::clone(&key_store),
                 "test-hmac-key".to_owned(),
@@ -19133,15 +19717,12 @@ mod tests {
         );
         let routing = make_routing_resolver(Arc::clone(&store), Duration::from_millis(5));
         let key_store: Arc<dyn KeyStore> = Arc::<FakeKeyStore>::clone(&store);
-        let resolver = CloudflareConnectorResolver {
-            store: key_store,
-            lookup_hmac_key: "test-hmac-key".to_owned(),
-            cache: Cache::builder()
-                .time_to_live(Duration::from_mins(1))
-                .max_capacity(16)
-                .build(),
+        let resolver = CloudflareConnectorResolver::new(
+            key_store,
+            "test-hmac-key".to_owned(),
             routing,
-        };
+            Duration::from_mins(1),
+        );
 
         let first = resolver
             .resolve_connector("connector_ready_later", "secret-before-ready")
@@ -19173,6 +19754,83 @@ mod tests {
             "connector identity should stay cached while routing refreshes"
         );
         assert_eq!(store.routing_fetches.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn cloudflare_resolver_caches_negative_lookups_and_throttles_health_writes() {
+        let store = Arc::new(FakeKeyStore::default());
+        let routing = make_routing_resolver(Arc::clone(&store), Duration::from_secs(60));
+        let key_store: Arc<dyn KeyStore> = Arc::<FakeKeyStore>::clone(&store);
+        let resolver = CloudflareConnectorResolver::new(
+            key_store,
+            "test-hmac-key".to_owned(),
+            routing,
+            Duration::from_mins(1),
+        );
+
+        assert!(resolver
+            .resolve_connector("missing_conn", "bad-secret")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(resolver
+            .resolve_connector("missing_conn", "bad-secret")
+            .await
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            store.connector_fetches.load(Ordering::Relaxed),
+            1,
+            "repeated misses for the same (connector, secret) must hit negative_cache"
+        );
+
+        resolver.record_success("conn_1").await;
+        resolver.record_success("conn_1").await;
+        assert_eq!(store.connector_successes.load(Ordering::Relaxed), 1);
+
+        resolver.record_failure("conn_1", "bad payload").await;
+        resolver.record_failure("conn_1", "bad payload").await;
+        assert_eq!(store.connector_failures.lock().unwrap().len(), 1);
+
+        // Recording a failure invalidates the success throttle so recovery clears last_error promptly.
+        resolver.record_success("conn_1").await;
+        assert_eq!(store.connector_successes.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn postgres_key_store_builds_pool_with_timeouts() {
+        let store = PostgresKeyStore::new("postgres://user:pass@127.0.0.1:5432/maple");
+        assert!(
+            store.is_ok(),
+            "deadpool pool with timeouts must build cleanly with Tokio1 runtime: {:?}",
+            store.err()
+        );
+    }
+
+    #[tokio::test]
+    async fn product_events_sheds_when_decode_memory_is_exhausted() {
+        let queue_dir = unique_main_test_dir("product-events-busy");
+        let mut state = replay_blob_test_state(
+            "maple_sk_events_decode_busy",
+            "org_events_busy",
+            queue_dir.clone(),
+        )
+        .await;
+        state.decode_memory = DecodeMemory::new(64 * 1024);
+        let mut hold = state.decode_memory.reservation();
+        assert!(hold.try_add(state.decode_memory.total_bytes()));
+
+        let err = handle_product_events_inner(
+            &state,
+            &bearer_headers("maple_sk_events_decode_busy"),
+            Bytes::from_static(br#"{"name":"signup","source":"backend"}"#),
+        )
+        .await
+        .expect_err("saturated decode memory must shed /v1/events with 503");
+        assert_eq!(err.status, StatusCode::SERVICE_UNAVAILABLE);
+        drop(hold);
+        assert_eq!(state.decode_memory.reserved_bytes(), 0);
+        drop(std::fs::remove_dir_all(queue_dir));
     }
 
     const GCP_LOG_ENTRY: &str = r#"{
