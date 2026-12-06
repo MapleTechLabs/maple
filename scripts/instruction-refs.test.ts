@@ -25,18 +25,19 @@ const dirOfPackage = (name: string): string =>
 		}) ?? `<no package ${name}>`
 
 test("every bun script the root instructions name exists in that package", () => {
-	const missing = [
-		...instructions.matchAll(/\bbun (?:run )?(?:--cwd ([\w./-]+) |--filter=(\S+) )?([a-z][\w:-]*)/g),
-	]
-		.map(([, cwd, filter, script = ""]) => ({
-			dir: filter === undefined ? (cwd ?? ".") : dirOfPackage(filter),
-			script,
-		}))
-		.filter(
-			({ dir, script }) =>
-				!(dir === "." && BUN_BUILTINS.has(script)) &&
-				!(existsSync(join(ROOT, dir, "package.json")) && scriptsOf(dir).has(script)),
-		)
+	// Bare `bun test` is Bun's runner; `bun run test` is the package script.
+	const commands = [
+		...instructions.matchAll(/\bbun (run )?(?:--cwd ([\w./-]+) |--filter=(\S+) )?([a-z][\w:-]*)/g),
+	].map(([, run, cwd, filter, script = ""]) => ({
+		dir: filter === undefined ? (cwd ?? ".") : dirOfPackage(filter),
+		script,
+		builtin: run === undefined && BUN_BUILTINS.has(script),
+	}))
+	const missing = commands.filter(
+		({ dir, script, builtin }) =>
+			!builtin && !(existsSync(join(ROOT, dir, "package.json")) && scriptsOf(dir).has(script)),
+	)
+	expect(commands.length).toBeGreaterThan(0)
 	expect(missing).toEqual([])
 })
 
