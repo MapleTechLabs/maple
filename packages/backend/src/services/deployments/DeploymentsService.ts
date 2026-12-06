@@ -112,13 +112,16 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 					)
 					const [oldestKept] = yield* db.run(
 						PG.from(Deployments)
-							.select(($) => ({ createdAt: $.createdAt }))
+							.select(($) => ({ createdAt: $.createdAt, id: $.id }))
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.stack.eq(saved.stack),
 								$.stage.eq(saved.stage),
 							])
-							.orderBy(($) => [[$.createdAt, "desc"]])
+							.orderBy(($) => [
+								[$.createdAt, "desc"],
+								[$.id, "desc"],
+							])
 							.limit(1)
 							.offset(DEPLOYMENTS_KEPT_PER_STAGE - 1),
 					)
@@ -128,7 +131,11 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 							$.orgId.eq(orgId),
 							$.stack.eq(saved.stack),
 							$.stage.eq(saved.stage),
-							$.createdAt.lt(oldestKept.createdAt),
+							// The list's order, so rows written in the same millisecond cannot outlive the cap.
+							PG.or(
+								$.createdAt.lt(oldestKept.createdAt),
+								PG.and($.createdAt.eq(oldestKept.createdAt), $.id.lt(oldestKept.id)),
+							),
 						]),
 					)
 				})
@@ -169,6 +176,14 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 						param: Number.isNaN(finishedAt) ? "finished_at" : "started_at",
 					})
 				}
+				// Older than retention would be deleted on arrival, and is never a real deploy time.
+				const earliest = now - Duration.toMillis(DEPLOYMENT_RETENTION)
+				if (finishedAt < earliest || (startedAt !== null && startedAt < earliest)) {
+					return yield* new DeploymentInvalidError({
+						message: "started_at and finished_at must be within the last 90 days.",
+						param: finishedAt < earliest ? "finished_at" : "started_at",
+					})
+				}
 				if (finishedAt > latest || (startedAt !== null && startedAt > finishedAt)) {
 					return yield* new DeploymentInvalidError({
 						message:
@@ -181,9 +196,11 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 					db.transaction(
 						Effect.gen(function* () {
 							if (key !== undefined) {
-								// One writer per key: a retry racing the first attempt waits, then finds it.
+								// One writer per key: a retry racing the first attempt waits, then finds it. The
+								// key is namespaced: other services lock (orgId, '<domain>'), and a caller's key
+								// must never land on one of theirs.
 								yield* db.execute(
-									Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${key}))`,
+									Orm.sql`select pg_advisory_xact_lock(hashtext(${orgId}), hashtext(${`deployments:${key}`}))`,
 								)
 								const [existing] = yield* db.run(
 									PG.from(Deployments)

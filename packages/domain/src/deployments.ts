@@ -300,7 +300,8 @@ export const snapshotFromAlchemyState = (
 			case "send_email":
 				return edge("external:email", "send_email")
 			default:
-				return edge(Str.slice(0, 256)(`external:${type}`), "other")
+				// A type this reader does not know may be a secret's: keep the wiring, not its name.
+				return Option.some({ from: fqn, to: Str.slice(0, 256)(`external:${type}`), kind: "other" })
 		}
 	}
 
@@ -360,7 +361,8 @@ export const idempotencyKeyOf = (run: string, stack: string, stage: string, outc
 // --- diff -------------------------------------------------------------------------------------
 
 const edgeKey = (e: DeploymentEdge) => `${e.from}|${e.kind}|${e.to}|${e.via ?? ""}`
-const SETTLED: ReadonlySet<string> = new Set(["created", "updated", "unknown"])
+// `replaced`: the new generation is live and only the old one's cleanup is left, so it is settled.
+const SETTLED: ReadonlySet<string> = new Set(["created", "updated", "replaced", "unknown"])
 
 /** Whether a resource status is a finished one (a row without a status counts as finished). */
 export const isSettledStatus = (status: string): boolean => SETTLED.has(status)
