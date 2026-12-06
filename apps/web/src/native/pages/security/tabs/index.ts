@@ -28,11 +28,14 @@ export const tabsPageSpec: NativePageSpec<TabsRoute, typeof TabsProps.Type> = {
 	}),
 	breadcrumbs: breadcrumbsOf("code"),
 	// A rail or tab link warms the targets, runs and settings every tab reads first.
-	preload: (_route, envelope) => [
-		preloadQuery(ListSecurityTargets, { orgId: envelope.context.orgId }),
-		preloadQuery(ListSecurityRuns, { orgId: envelope.context.orgId }),
-		preloadQuery(GetSecuritySettings, { orgId: envelope.context.orgId }),
-	],
+	preload: (_route, envelope) =>
+		envelope.context.hasSecurityAudit
+			? [
+					preloadQuery(ListSecurityTargets, { orgId: envelope.context.orgId }),
+					preloadQuery(ListSecurityRuns, { orgId: envelope.context.orgId }),
+					preloadQuery(GetSecuritySettings, { orgId: envelope.context.orgId }),
+				]
+			: [],
 }
 
 /** `/security/code` and its Findings and Runs tabs, in the Security frame. */

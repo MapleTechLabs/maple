@@ -11,11 +11,11 @@ import { AsyncResult } from "effect/reactivity"
 import { SourcesNewSearch } from "../../../../route/search"
 import { type DataIntegration, isDataIntegration } from "../../../../route/data-integrations"
 import { nativePageProps } from "../../../context"
-import { ReadIntegrationsClock } from "../../../queries/integrations"
+import { ReadDataSourcesFlag, ReadIntegrationsClock } from "../../../queries/integrations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
 import { STATUS_QUERY } from "../../integrations/hub-messages"
-import { grantsOf } from "../../integrations/statuses"
+import { grantsOf, hasDataSourcesOf } from "../../integrations/statuses"
 import { ConnectMessage, ConnectModel, ReadCreatedSource } from "./messages"
 
 export const ConnectProps = nativePageProps({
@@ -87,7 +87,18 @@ export const ConnectDef = Html.component({
 		fleet: { query: STATUS_QUERY.fleet, args: onPicker },
 		chat: { query: STATUS_QUERY.chat, args: onPicker },
 		scrapeTargets: { query: STATUS_QUERY.scrapeTargets, args: onPicker },
-		dataSources: { query: STATUS_QUERY.dataSources, args: onPicker },
+		dataSourcesFlag: {
+			query: ReadDataSourcesFlag,
+			args: (args: Args) => (args.props.context.requiresSession ? onPicker(args) : undefined),
+		},
+		// Only behind the org's `dataSources` flag: the API refuses everyone else with a 403.
+		dataSources: {
+			query: STATUS_QUERY.dataSources,
+			args: ({ props, model, queries }) =>
+				hasDataSourcesOf(props.context.requiresSession, queries.dataSourcesFlag)
+					? onPicker({ props, model })
+					: undefined,
+		},
 	},
 })
 

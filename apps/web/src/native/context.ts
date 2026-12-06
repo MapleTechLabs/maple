@@ -32,6 +32,8 @@ export const NativePageContext = Schema.Struct({
 	hasLlmEvals: Schema.Boolean,
 	/** The org is in the `securityPosture` rollout (All findings, Compliance, repository scans). */
 	hasSecurityPosture: Schema.Boolean,
+	/** The org is in the `securityAudit` rollout (code audits); the API refuses its reads otherwise. */
+	hasSecurityAudit: Schema.Boolean,
 	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
 	hasAlertFlows: Schema.Boolean,
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
@@ -90,6 +92,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	audience: context.audience ?? "operator",
 	hasLlmEvals: context.hasLlmEvals ?? false,
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
+	hasSecurityAudit: context.hasSecurityAudit ?? false,
 	hasAlertFlows: context.hasAlertFlows ?? false,
 	aiCardGate: context.aiCardGate ?? null,
 	requiresSession: isClerkAuthEnabled,
@@ -104,6 +107,7 @@ export const fixtureNativeContext = (fields: {
 	readonly timeZone: string
 	readonly requiresSession?: boolean
 	readonly hasSecurityPosture?: boolean
+	readonly hasSecurityAudit?: boolean
 	readonly hasAlertFlows?: boolean
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
@@ -113,6 +117,7 @@ export const fixtureNativeContext = (fields: {
 	audience: "operator",
 	hasLlmEvals: false,
 	hasSecurityPosture: fields.hasSecurityPosture ?? false,
+	hasSecurityAudit: fields.hasSecurityAudit ?? false,
 	hasAlertFlows: fields.hasAlertFlows ?? false,
 	aiCardGate: null,
 	requiresSession: fields.requiresSession ?? false,

@@ -82,6 +82,21 @@ describe("connect a source", () => {
 		).resolves.toBeUndefined()
 	})
 
+	it("the picker reads the data sources only for an org in the dataSources rollout", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const off = yield* storyPage({ grants: Policy.allPermissions, hasDataSources: false })
+					expect(activeQueries(off)).toContain("dataSourcesFlag")
+					expect(activeQueries(off)).not.toContain("dataSources")
+					const on = yield* storyPage({ grants: Policy.allPermissions, hasDataSources: true })
+					expect(activeQueries(on)).toContain("dataSources")
+					on.keepPending("dataSources")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("the picker groups sources by what they are; search narrows it and an empty result clears", async () => {
 		const search = HtmlLocator.role("textbox", { name: "Search sources" })
 		const heading = (name: string) => HtmlLocator.role("heading", { name })

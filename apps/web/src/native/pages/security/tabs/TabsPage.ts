@@ -72,6 +72,8 @@ export const TabsProps = nativePageProps({
 type TabsProps = typeof TabsProps.Type
 
 const orgArgs = (props: TabsProps) => ({ orgId: props.context.orgId })
+/** The audit reads, only for an org in the `securityAudit` rollout: the API refuses the rest with a 403. */
+const auditArgs = (props: TabsProps) => (props.context.hasSecurityAudit ? orgArgs(props) : undefined)
 
 const TabsDef = Html.component({
 	name: "SecurityCodeTabsPage",
@@ -83,10 +85,10 @@ const TabsDef = Html.component({
 			query: ReadSessionGrants,
 			args: ({ props }) => (props.context.requiresSession ? orgArgs(props) : undefined),
 		},
-		targets: { query: ListSecurityTargets, args: ({ props }) => orgArgs(props) },
-		runs: { query: ListSecurityRuns, args: ({ props }) => orgArgs(props) },
-		settings: { query: GetSecuritySettings, args: ({ props }) => orgArgs(props) },
-		githubStatus: { query: GithubStatus, args: ({ props }) => orgArgs(props) },
+		targets: { query: ListSecurityTargets, args: ({ props }) => auditArgs(props) },
+		runs: { query: ListSecurityRuns, args: ({ props }) => auditArgs(props) },
+		settings: { query: GetSecuritySettings, args: ({ props }) => auditArgs(props) },
+		githubStatus: { query: GithubStatus, args: ({ props }) => auditArgs(props) },
 		// Findings and each target's own runs are read once the targets are in.
 		findings: {
 			query: ListAllSecurityFindings,
@@ -423,7 +425,7 @@ export const makeTabsPage = (
 				codeTab: props.tab,
 				rails: railSheetsOf(props, Msg.ClosedRailSheet()),
 			} as const
-			const gate = pageGateOf(data)
+			const gate = props.context.hasSecurityAudit ? pageGateOf(data) : "disabled"
 			if (gate !== null) return SecurityLayout(h, frame, [GateState(h, gate)])
 			const settings = settingsOf(data)
 			const overlay = [

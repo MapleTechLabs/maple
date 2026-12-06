@@ -394,6 +394,28 @@ describe("security code tabs: what each tab shows", () => {
 			),
 		).resolves.toBeUndefined())
 
+	it("an org outside the securityAudit rollout is told so without reading the audit API", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const base = props("overview")
+					const s = yield* HtmlScene.make(makeTabsPage(), {
+						...base,
+						context: { ...base.context, hasSecurityAudit: false },
+					})
+					s.given(IDLE, { grants: Policy.allPermissions })
+					const audit = ["targets", "runs", "settings", "githubStatus"]
+					expect(
+						Arr.filter(
+							s.queryInfo,
+							(entry) => audit.includes(entry.name) && entry.args !== undefined,
+						),
+					).toEqual([])
+					s.expect(Locator.text("Security audits are not enabled for this organization")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
+
 	it("a refused findings read is gated, the targets still show", () =>
 		expect(
 			run(
