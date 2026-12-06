@@ -233,6 +233,7 @@ const claimRow = (database: DatabaseApi, row: OrgErasureRow, now: number) =>
 						$.id.eq(row.id),
 						PG.or($.claimedUntil.isNull(), $.claimedUntil.lte(now)),
 						$.attempts.eq(row.attempts),
+						$.pollFailures.eq(row.pollFailures),
 						row.jobId === null ? $.jobId.isNull() : $.jobId.eq(row.jobId),
 					])
 					.returning(($) => ({ id: $.id })),
@@ -475,6 +476,7 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 										$.id.eq(row.id),
 										$.claimedUntil.eq(claim.lease),
 										$.attempts.eq(row.attempts),
+										$.pollFailures.eq(row.pollFailures),
 									])
 									.returning(($) => ({ id: $.id })),
 							)

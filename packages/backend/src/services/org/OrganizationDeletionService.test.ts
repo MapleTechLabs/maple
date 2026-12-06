@@ -203,11 +203,8 @@ describe("OrganizationDeletionService.delete", () => {
 			const exit = yield* Effect.exit(organizations.delete(ORG_A, Policy.grantsOf([role("org:admin")])))
 			assert.instanceOf(Option.getOrUndefined(Exit.findErrorOption(exit)), OrganizationProviderError)
 			// SSO removal runs before billing unlink and purge, so every row (including org_billing_links)
-			// stays intact for retry while the temporary deletion reservation is released on failure.
-			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), {
-				...everyTableAt(1),
-				org_deletion_reservations: 0,
-			})
+			// stays intact for retry; a pre-existing reservation row is not cleared by a non-owning call.
+			assert.deepStrictEqual(yield* countsFor(testDb, ORG_A), everyTableAt(1))
 
 			// The retry finds the connection row it needs, and then the purge runs.
 			clerk.down = false
