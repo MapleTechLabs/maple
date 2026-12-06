@@ -418,9 +418,7 @@ describe("pipe parameter validation and bounds", () => {
 				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: -60 } },
 				{ pipe: "custom_traces_timeseries", extra: { bucket_seconds: 2.5 } },
 			]) {
-				const error = yield* Effect.flip(
-					lowerPipeQuery(bad.pipe, { ...baseParams(), ...bad.extra })!,
-				)
+				const error = yield* Effect.flip(lowerPipeQuery(bad.pipe, { ...baseParams(), ...bad.extra })!)
 				expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
 				expect(error.code).toBe("InvalidLiteral")
 			}
@@ -446,9 +444,7 @@ describe("pipe parameter validation and bounds", () => {
 				{ attribute_filters: "not-an-array" },
 				{ resource_attribute_filters: [{ key: "k", mode: "bogus" }] },
 			]) {
-				const error = yield* Effect.flip(
-					lowerPipeQuery("span_search", { ...baseParams(), ...bad })!,
-				)
+				const error = yield* Effect.flip(lowerPipeQuery("span_search", { ...baseParams(), ...bad })!)
 				expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
 				expect(error.code).toBe("InvalidLiteral")
 			}
@@ -459,5 +455,32 @@ describe("pipe parameter validation and bounds", () => {
 		const sql = compilePipeQuery("list_logs", { org_id: asOrgId("test-org") })!.sql
 		expect(sql).not.toContain("2023-01-01")
 		expect(sql).not.toContain("2099-12-31")
+	})
+
+	it("ends a start_time-only request at now and clamps stale starts to now - 24h", () => {
+		const nowMs = Date.now()
+		const pad = (n: number) => Str.padStart(2, "0")(String(n))
+		const fmt = (ms: number) => {
+			const d = new Date(ms)
+			return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+		}
+		const nowMinute = Str.slice(0, 16)(fmt(nowMs))
+		// Start 26 hours ago with no end_time: must end at ~now (keeping the latest 2h) and clamp start to ~now - 24h.
+		const oldStart = fmt(nowMs - 26 * 3_600_000)
+		const clampedSql = compilePipeQuery("list_logs", {
+			org_id: asOrgId("test-org"),
+			start_time: oldStart,
+		})!.sql
+		expect(clampedSql).not.toContain(oldStart)
+		expect(clampedSql).toContain(nowMinute)
+
+		// Recent start (2 hours ago) with no end_time: preserves caller's exact start_time and ends at ~now.
+		const recentStart = fmt(nowMs - 2 * 3_600_000)
+		const recentSql = compilePipeQuery("list_logs", {
+			org_id: asOrgId("test-org"),
+			start_time: recentStart,
+		})!.sql
+		expect(recentSql).toContain(recentStart)
+		expect(recentSql).toContain(nowMinute)
 	})
 })

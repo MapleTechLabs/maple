@@ -174,11 +174,14 @@ export function compilePipeQuery(
 			(Number.isNaN(parsedEnd) ? Date.now() : parsedEnd) - DEFAULT_PIPE_WINDOW_MS,
 		)
 	} else if (rawStartTime !== undefined) {
-		startTime = rawStartTime
+		const nowMs = Date.now()
 		const parsedStart = parseWarehouseDateTime(rawStartTime)
-		endTime = Number.isNaN(parsedStart)
-			? formatWarehouseDateTime(Date.now())
-			: formatWarehouseDateTime(parsedStart + DEFAULT_PIPE_WINDOW_MS)
+		const floorMs = nowMs - DEFAULT_PIPE_WINDOW_MS
+		endTime = formatWarehouseDateTime(nowMs)
+		startTime =
+			Number.isNaN(parsedStart) || parsedStart >= floorMs
+				? rawStartTime
+				: formatWarehouseDateTime(floorMs)
 	} else {
 		const nowMs = Date.now()
 		endTime = formatWarehouseDateTime(nowMs)
@@ -764,15 +767,12 @@ export function compilePipeQuery(
 				const serviceName = str("service_name")
 				if (serviceName) {
 					return eraseType(
-						compile(
-							serviceScopedAttributeKeysQuery({ scope: "span", limit: limitParam(200) }),
-							{
-								orgId,
-								startTime,
-								endTime,
-								serviceName,
-							},
-						),
+						compile(serviceScopedAttributeKeysQuery({ scope: "span", limit: limitParam(200) }), {
+							orgId,
+							startTime,
+							endTime,
+							serviceName,
+						}),
 					)
 				}
 				return eraseType(
