@@ -21,6 +21,7 @@ const readAccess = [
 	"dashboards:share",
 	"ai:ask",
 	"devices:connect",
+	"deployments:read",
 ] as const satisfies ReadonlyArray<Permission>
 
 const memberAccess = [

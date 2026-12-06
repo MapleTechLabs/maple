@@ -1,7 +1,7 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "63640c0e82a401583d58f73b60c75b4db5cb638e677d7a28cfc7611a051fc5ca",
+	"id": "29311a4b9c2683287ca33ff0a21b7245b0b4f8895dd6010c3400b76900507e04",
 	"prevIds": [
 		"77624c1676b80736fcd155439ea99d48a47aba726375daec1a6364ee22648ec2"
 	],
@@ -8874,8 +8874,28 @@
 		{
 			"kind": "column",
 			"table": "deployments",
-			"name": "created_at",
+			"name": "started_at",
 			"position": 14,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "deployments",
+			"name": "finished_at",
+			"position": 15,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": "now()",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "deployments",
+			"name": "created_at",
+			"position": 16,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": "now()",

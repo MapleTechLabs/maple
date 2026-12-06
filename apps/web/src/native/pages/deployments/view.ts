@@ -248,15 +248,12 @@ export const OnRamp = (h: H) =>
 		],
 	})
 
-/** A role without `deployments:record`: the page says which permission reads it. */
+/** A role without `deployments:read`: the page says which permission reads it. */
 export const NotAllowed = (h: H) =>
 	Empty(h, emptyFrameClass("dashed")).children(
 		EmptyHeader(h).children(
 			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "LockIcon")),
 			EmptyTitle(h).children("Your role can't see deployments"),
-			EmptyDescription(h).children(
-				denialReason("deployments:record"),
-				" A deployment lists your infrastructure by name, so it is kept to roles that record them.",
-			),
+			EmptyDescription(h).children(denialReason("deployments:read")),
 		),
 	)

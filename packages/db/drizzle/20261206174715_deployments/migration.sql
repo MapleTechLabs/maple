@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS "deployments" (
 	"snapshot" jsonb,
 	"resource_count" integer NOT NULL,
 	"edge_count" integer NOT NULL,
+	"started_at" timestamp with time zone,
+	"finished_at" timestamp with time zone NOT NULL DEFAULT now(),
 	"created_at" timestamp with time zone NOT NULL DEFAULT now(),
 	CONSTRAINT "deployments_pkey" PRIMARY KEY ("id")
 );

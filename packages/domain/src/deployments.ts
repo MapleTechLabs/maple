@@ -14,6 +14,14 @@ export const ALCHEMY_PARSER_VERSION = 1
 export const DEPLOYMENT_MAX_RESOURCES = 2000
 /** Edges one snapshot may carry. */
 export const DEPLOYMENT_MAX_EDGES = 10000
+/** Encoded bytes one snapshot may take; Maple's own prd stack takes 44 KB. */
+export const DEPLOYMENT_MAX_SNAPSHOT_BYTES = 1_000_000
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+/** The snapshot's size as JSON, in UTF-8 bytes. */
+export const snapshotBytes = (snapshot: unknown): number =>
+	new TextEncoder().encode(encodeJson(snapshot)).byteLength
 
 /**
  * Output keys kept from a resource. Everything else is dropped: outputs hold secrets (a key pair's
@@ -329,8 +337,8 @@ const IDEMPOTENCY_KEY_MAX = 256
 
 /**
  * `<run>:<stack>/<stage>:<outcome>`, within the server's 256 characters. One too long keeps a
- * readable prefix of the run and ends in a stable hash of the whole key and its length, so keys
- * that differ anywhere stay apart.
+ * readable prefix of the run and ends in a 32-bit hash of the whole key and its length, so keys
+ * that differ anywhere almost surely stay apart.
  */
 export const idempotencyKeyOf = (run: string, stack: string, stage: string, outcome: string): string => {
 	const full = `${run}:${stack}/${stage}:${outcome}`

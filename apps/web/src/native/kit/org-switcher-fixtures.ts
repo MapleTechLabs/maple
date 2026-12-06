@@ -13,6 +13,7 @@ export const orgOf = (id: string, name: string): ClerkOrganization => ({
 		aiAutoTriage: false,
 		alertFlows: false,
 		dataSources: false,
+		deployments: false,
 		llmEvals: false,
 		profiling: false,
 		securityAudit: false,

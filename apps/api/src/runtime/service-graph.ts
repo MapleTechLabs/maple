@@ -262,7 +262,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	IngestAttributeMappingService.layer,
 	// Needs the `SourceMapBucket` port, which only the deployed Worker binds.
 	SourceMapService.layer,
-	DeploymentsService.layer,
+	DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	IngestRuleService.layer,
 	RetentionService.layer,
 	IngestRulePreviewService.layer,

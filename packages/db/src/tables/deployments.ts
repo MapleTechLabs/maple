@@ -24,6 +24,11 @@ const deploymentsColumns = {
 	snapshot: PG.nullable(PG.jsonb(DeploymentSnapshot)),
 	resourceCount: PG.column(PG.int4, { name: "resource_count" }),
 	edgeCount: PG.column(PG.int4, { name: "edge_count" }),
+	/** When the deploy started, when the recorder said. */
+	startedAt: PG.column(PG.nullable(PG.timestamptzMillis), { name: "started_at" }),
+	/** When the deploy finished: the recorder's time, or when the record arrived. */
+	finishedAt: PG.column(PG.timestamptzMillis, { name: "finished_at", defaultExpr: "now()" }),
+	/** When Maple received the record. */
 	createdAt: PG.column(PG.timestamptzMillis, { name: "created_at", defaultExpr: "now()" }),
 }
 

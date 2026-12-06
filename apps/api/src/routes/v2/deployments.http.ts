@@ -2,6 +2,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant } from "@maple/domain/http"
 import {
 	isoTimestamp,
+	isoTimestampOrNull,
 	MapleApiV2,
 	paginateOffsetQuery,
 	type V2Deployment,
@@ -27,6 +28,8 @@ const toV2Deployment = (row: DeploymentSummary): V2Deployment => ({
 	actor: row.actor,
 	resource_count: row.resourceCount,
 	edge_count: row.edgeCount,
+	started_at: isoTimestampOrNull(row.startedAt),
+	finished_at: isoTimestamp(row.finishedAt),
 	created_at: isoTimestamp(row.createdAt),
 })
 

@@ -366,12 +366,21 @@ export const permissions = {
 		description: "Upload and delete JavaScript source maps for mapped error stacks.",
 		action: "upload and delete source maps",
 	},
+	"deployments:read": {
+		code: 55,
+		group: "integrations",
+		label: "View deployments",
+		description: "See recorded deploys and the infrastructure wiring each left behind.",
+		action: "view recorded deployments",
+	},
+	// Write-only, so a CI key that records deploys cannot read the org's inventory back.
 	"deployments:record": {
 		code: 54,
 		group: "integrations",
 		label: "Record deployments",
-		description: "Record deploys and the infrastructure they leave behind, and read those records.",
-		action: "record deployments and read their infrastructure snapshots",
+		description: "Record deploys and the infrastructure they leave behind, from CI.",
+		action: "record deployments",
+		readsNoTelemetry: true,
 	},
 	"security_audit:run": {
 		code: 30,

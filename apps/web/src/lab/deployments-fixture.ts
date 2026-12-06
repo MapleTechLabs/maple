@@ -129,6 +129,8 @@ const row = (
 		actor: "octocat",
 		resource_count: snapshot?.resources.length ?? 0,
 		edge_count: snapshot?.edges.length ?? 0,
+		started_at: at(fields.minutesAgo + 4),
+		finished_at: at(fields.minutesAgo),
 		created_at: at(fields.minutesAgo),
 	},
 })

@@ -38,7 +38,8 @@ snapshot. Topology and release data are the same upload.
 - Opt-in on the client: nothing uploads unless the user adds the resource or the CLI step, and both
   do nothing without an API key, the same as `Maple.SourceMaps`.
 - Removing the resource deletes nothing in Maple, the same as `Maple.SourceMaps`: past releases keep
-  their records. Records expire on retention.
+  their records. Records expire on retention: each new record deletes the org's records older than
+  90 days and its stack and stage's records beyond the newest 200.
 
 ## Two ways in, like source maps
 
@@ -63,7 +64,7 @@ CI metadata (run URL, actor, branch) is read from the standard CI env vars when 
 ### 2. Alchemy resource (second)
 
 ```typescript
-yield* Maple.Deployment("deployment", { release: process.env.GITHUB_SHA })
+yield * Maple.Deployment("deployment", { release: process.env.GITHUB_SHA })
 ```
 
 Open problem: Alchemy has no "after every resource" hook (an `Action` only waits on the outputs
@@ -95,7 +96,7 @@ Sanitized on the client, checked again on the server.
 - Versioned (`v: 1`) and decoded by an Effect Schema. Unknown resource types are kept as generic
   nodes. Alchemy 2 is still beta and its state shape moves (older rows have no `kind`), so parsing
   is tolerant and the CLI states which Alchemy versions it was tested against.
-- Caps: resource count and byte size, rejected with a 4xx that says which.
+- Caps: 2000 resources, 10000 edges and 1 MB of snapshot JSON, rejected with a 400 that says which.
 
 Test: a fixture stack containing `Maple.ApiKey` and `Maple.IngestKeys`; the uploaded body contains
 no secret value.
@@ -187,8 +188,10 @@ every non-identity value, and a read-only Maple MCP caller for the observed map.
 Built after a review that changed the design: diffs are computed when read (not frozen on insert),
 no digest dedupe (it hid rollbacks; a CI run key dedupes retries instead), failed deploys are
 recorded with what they left part way, the server schema is closed (an `ids` key outside the
-allowlist is a 400, as is any unknown top-level field), the permission is `deployments:record`
-(engineer and admin) for every endpoint because a snapshot is an inventory, and the declared
+allowlist is a 400, as is any unknown top-level field), recording needs `deployments:record`
+(engineer and admin) and reading `deployments:read` (every role, analyst included, since `ids`
+carries only names and ids), every endpoint sits behind the `deployments` rollout flag, records
+carry the recorder's `started_at` and `finished_at` beside the arrival time, and the declared
 `service.name` travels in the snapshot (`Maple.Telemetry` binds `MAPLE_SERVICE_NAME`, `--map
 fqn=service` covers the rest) instead of an `alchemy.fqn` span attribute.
 

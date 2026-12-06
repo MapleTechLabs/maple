@@ -10,7 +10,7 @@ import { stateNamed } from "../security-lab/native"
 // `/lab/deployments?item=<state>`: the Deployments page (Effect UI) in the real shell, over a
 // synthetic shop stack recorded through the same sanitizer the CLI runs.
 
-const ITEMS = ["changed", "failed", "first", "release-only", "empty", "member", "error"] as const
+const ITEMS = ["changed", "failed", "first", "release-only", "empty", "no-access", "error"] as const
 
 export const lab = nativeShellLab("Deployments", {
 	path: "/lab/deployments",

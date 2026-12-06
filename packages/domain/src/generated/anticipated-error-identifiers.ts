@@ -28,6 +28,7 @@ export const ANTICIPATED_ERROR_IDENTIFIER_LIST: ReadonlyArray<string> = [
 	"@maple/http/dependency-scan/DependencyScanRepositoryNotFoundError",
 	"@maple/http/deployments/DeploymentInvalidError",
 	"@maple/http/deployments/DeploymentNotFoundError",
+	"@maple/http/deployments/DeploymentsDisabledError",
 	"@maple/http/enterprise-sso/EnterpriseSsoConflictError",
 	"@maple/http/enterprise-sso/EnterpriseSsoDomainProofError",
 	"@maple/http/enterprise-sso/EnterpriseSsoForbiddenError",
