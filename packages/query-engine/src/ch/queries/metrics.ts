@@ -938,6 +938,12 @@ export interface MetricExemplarsOpts extends MetricsFilterOpts {
 	 */
 	readonly coverBuckets?: boolean
 	/**
+	 * Optional coarser bucket size used only for ranking/sampling when the requested `bucketSeconds`
+	 * would produce more buckets than `coverLimit`. Returned rows still carry the requested `bucket`
+	 * so chart dots stay aligned with the chart's grid and baseline.
+	 */
+	readonly sampleBucketSeconds?: number | undefined
+	/**
 	 * One heatmap cell: its time bucket (the `cellBucket` param) and value range, (lower, upper];
 	 * a null edge is open, and 0 to 0 is the zero bucket.
 	 */
@@ -1016,6 +1022,14 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			serviceName: CH.any_($.serviceName),
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
+	const sampleBucketSeconds =
+		opts.sampleBucketSeconds !== undefined && opts.sampleBucketSeconds > 0
+			? Math.floor(opts.sampleBucketSeconds)
+			: undefined
+	const partitionExpr =
+		sampleBucketSeconds === undefined
+			? "bucket"
+			: `toStartOfInterval(firstExportedAt, INTERVAL ${sampleBucketSeconds} SECOND)`
 	const ranked = fromQuery(distinct, "distinct_exemplars")
 		.select(($) => ({
 			bucket: $.bucket,
@@ -1024,7 +1038,10 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
-			exemplarRank: CH.rawExpr("row_number() OVER (PARTITION BY bucket ORDER BY value DESC)", T.uint64),
+			exemplarRank: CH.rawExpr(
+				`row_number() OVER (PARTITION BY ${partitionExpr} ORDER BY value DESC)`,
+				T.uint64,
+			),
 		}))
 		.where(($) => [
 			$.firstExportedAt.gte(param.dateTime("startTime")),

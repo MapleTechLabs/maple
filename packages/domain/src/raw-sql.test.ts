@@ -501,7 +501,7 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter), 1 AS n SELECT count() + n FROM base UNION ALL SELECT count() FROM base",
 			),
 		).toBeNull()
-		// Quoted literals after a column inside $__timeGroup / $__timeFilter must be rejected.
+		// Quoted literals after a column/alias inside macros must be rejected.
 		expect(
 			rawSqlIssue("SELECT $__timeGroup(Timestamp 'ignored') FROM logs WHERE $__orgFilter")?.code,
 		).toBe("InvalidMacro")
@@ -509,6 +509,60 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 			rawSqlIssue("SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp 'ignored')")
 				?.code,
 		).toBe("InvalidMacro")
+		expect(rawSqlIssue("SELECT count() FROM traces t WHERE $__orgFilter(t 'ignored')")?.code).toBe(
+			"InvalidMacro",
+		)
+		// Form feed / vertical tab separators and quoted CTE declarations.
+		expect(
+			rawSqlIssue(
+				"WITH\v base AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT ServiceName FROM base UNION ALL SELECT ServiceName FROM base",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				'WITH "base" AS (SELECT ServiceName FROM logs WHERE $__orgFilter) SELECT ServiceName FROM "base" UNION ALL SELECT ServiceName FROM "base"',
+			),
+		).toBeNull()
+		// Expression FROM (EXTRACT) and ARRAY JOIN do not count as external table sources.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter) SELECT EXTRACT(DAY FROM Timestamp) FROM base",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT tags FROM logs WHERE $__orgFilter) SELECT tag FROM base ARRAY JOIN tags AS tag",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT tags FROM logs WHERE $__orgFilter) SELECT tag FROM base LEFT ARRAY JOIN tags AS tag",
+			),
+		).toBeNull()
+		// Subquery inside EXTRACT still counts as a table read and cannot inherit CTE filters.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT Timestamp FROM logs WHERE $__orgFilter) SELECT EXTRACT(DAY FROM (SELECT max(Timestamp) FROM traces)) FROM base",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		// Unclassified FROM/comma items cannot hide a later unbounded table from CTE inheritance.
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH bounded_cte AS (SELECT 1 AS a FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM bounded_cte, (SELECT 1 AS x) AS s, traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH bounded_cte AS (SELECT 1 AS a FROM logs WHERE $__orgFilter) SELECT * FROM bounded_cte, (SELECT 1 AS x) AS s, traces",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		// Deeply nested CTEs hit the cumulative validation budget instead of doing quadratic work.
+		let nested = "SELECT 1 FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+		for (let i = 0; i < 40; i++) {
+			nested = `WITH c${i} AS (${nested}) SELECT * FROM c${i}`
+		}
+		expect(rawSqlIssue(nested)?.code).toBe("ResourceLimit")
+		expect(dashboardTimeBoundIssue(nested)?.code).toBe("ResourceLimit")
 	})
 })
 

@@ -736,17 +736,16 @@ const orgFilterIssue = (sql: string, masked: string): RawSqlIssue | null => {
 			match[1] === undefined
 				? undefined
 				: Str.trim(Str.slice(index + "$__orgFilter(".length, index + match[0].length - 1)(sql))
-		const alias = match[1] === undefined ? undefined : Str.trim(match[1])
-		if (alias !== undefined && !TABLE_ALIAS_RE.test(alias)) {
+		if (rawArg !== undefined && !TABLE_ALIAS_RE.test(rawArg)) {
 			return issue(
 				"InvalidMacro",
-				`$__orgFilter argument '${rawArg ?? alias}' must be a table alias (letters, digits, underscores).`,
+				`$__orgFilter argument '${rawArg}' must be a table alias (letters, digits, underscores).`,
 			)
 		}
-		if (alias !== undefined && !aliasBindsTable(masked, alias)) {
+		if (rawArg !== undefined && !aliasBindsTable(masked, rawArg)) {
 			return issue(
 				"InvalidMacro",
-				`$__orgFilter(${alias}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
+				`$__orgFilter(${rawArg}) must name a table read in FROM or JOIN (e.g. \`FROM traces t ... $__orgFilter(t)\`), not a subquery, table function or CTE.`,
 			)
 		}
 		if (orgFilterEscapes(masked, index, index + match[0].length)) {
@@ -760,7 +759,8 @@ const orgFilterIssue = (sql: string, masked: string): RawSqlIssue | null => {
 	return null
 }
 
-const isAsciiSpace = (c: string): boolean => c === " " || c === "\t" || c === "\n" || c === "\r"
+const isAsciiSpace = (c: string): boolean =>
+	c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v"
 
 const skipWs = (text: string, start: number): number => {
 	let i = start
@@ -858,27 +858,27 @@ interface ParsedCte {
 }
 
 /**
- * Parse leading top-level `WITH name AS (...)` CTE declarations from masked SQL.
- * ClickHouse scalar `WITH expr AS alias` entries are skipped without discarding
- * preceding or following CTE declarations.
+ * Parse leading top-level `WITH name AS (...)` CTE declarations from raw/masked SQL.
+ * Supports unquoted, double-quoted, and backtick-quoted CTE names, and skips
+ * ClickHouse scalar `WITH expr AS alias` entries without discarding surrounding CTEs.
  */
 const parseLeadingWith = (
+	rawSql: string,
 	maskedSql: string,
 ): { readonly ctes: ReadonlyArray<ParsedCte>; readonly mainStart: number } => {
-	let pos = skipWs(maskedSql, 0)
+	let pos = skipWsAndComments(rawSql, maskedSql, 0)
 	if (!matchWordAt(maskedSql, pos, "WITH")) return { ctes: [], mainStart: 0 }
-	pos = skipWs(maskedSql, pos + 4)
-	if (matchWordAt(maskedSql, pos, "RECURSIVE")) pos = skipWs(maskedSql, pos + 9)
+	pos = skipWsAndComments(rawSql, maskedSql, pos + 4)
+	if (matchWordAt(maskedSql, pos, "RECURSIVE")) pos = skipWsAndComments(rawSql, maskedSql, pos + 9)
 
 	const ctes: Array<ParsedCte> = []
 	while (pos < maskedSql.length) {
 		let parsedCte = false
-		if (isIdentStartChar(charAt(maskedSql, pos))) {
-			let nameEnd = pos + 1
-			while (nameEnd < maskedSql.length && isIdentPartChar(charAt(maskedSql, nameEnd))) nameEnd++
-			const afterName = skipWs(maskedSql, nameEnd)
+		const ident = readIdentPart(rawSql, maskedSql, pos)
+		if (ident !== null) {
+			const afterName = skipWsAndComments(rawSql, maskedSql, ident.end)
 			if (matchWordAt(maskedSql, afterName, "AS")) {
-				const afterAs = skipWs(maskedSql, afterName + 2)
+				const afterAs = skipWsAndComments(rawSql, maskedSql, afterName + 2)
 				if (afterAs < maskedSql.length && charAt(maskedSql, afterAs) === "(") {
 					const bodyStart = afterAs + 1
 					let depth = 1
@@ -891,11 +891,11 @@ const parseLeadingWith = (
 					}
 					if (depth !== 0) return { ctes: [], mainStart: 0 }
 					ctes.push({
-						name: Str.toLowerCase(Str.slice(pos, nameEnd)(maskedSql)),
+						name: Str.toLowerCase(ident.name),
 						bodyStart,
 						bodyEnd: i - 1,
 					})
-					pos = skipWs(maskedSql, i)
+					pos = skipWsAndComments(rawSql, maskedSql, i)
 					parsedCte = true
 				}
 			}
@@ -914,10 +914,10 @@ const parseLeadingWith = (
 				}
 				i++
 			}
-			pos = skipWs(maskedSql, i)
+			pos = skipWsAndComments(rawSql, maskedSql, i)
 		}
 		if (pos < maskedSql.length && charAt(maskedSql, pos) === ",") {
-			pos = skipWs(maskedSql, pos + 1)
+			pos = skipWsAndComments(rawSql, maskedSql, pos + 1)
 			continue
 		}
 		break
@@ -1058,16 +1058,48 @@ const skipOptionalTableAlias = (raw: string, masked: string, start: number): num
 	return ident.end
 }
 
+const prevWordIs = (masked: string, pos: number, word: string): boolean => {
+	let end = pos
+	while (end > 0 && isAsciiSpace(charAt(masked, end - 1))) end--
+	let start = end
+	while (start > 0 && isIdentPartChar(charAt(masked, start - 1))) start--
+	if (end - start !== word.length) return false
+	return Str.toUpperCase(Str.slice(start, end)(masked)) === word
+}
+
+interface ExtractedSources {
+	readonly sources: ReadonlyArray<string>
+	/** True when any `FROM`/`JOIN` head or comma-separated `FROM` item could not be classified as a named table/CTE. */
+	readonly hasUnclassified: boolean
+}
+
 /** Table/CTE names read in `FROM`/`JOIN` (including comma-separated `FROM` items and quoted names). */
-const extractReadSources = (rawBranch: string, maskedBranch: string): ReadonlyArray<string> => {
+const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedSources => {
 	const sources: Array<string> = []
+	let hasUnclassified = false
+	// Track whether each enclosing `(` opened a subquery (`SELECT`/`WITH`) vs an expression (e.g. `EXTRACT(... FROM ...)`).
+	const inQueryParen: Array<boolean> = []
 	for (let i = 0; i < maskedBranch.length; i++) {
-		const isFrom = matchWordAt(maskedBranch, i, "FROM")
-		const isJoin = !isFrom && matchWordAt(maskedBranch, i, "JOIN")
+		const c = charAt(maskedBranch, i)
+		if (c === "(") {
+			inQueryParen.push(startsSetOpRhs(maskedBranch, i + 1))
+			continue
+		}
+		if (c === ")") {
+			inQueryParen.pop()
+			continue
+		}
+		const inQueryScope = inQueryParen.length === 0 || inQueryParen[inQueryParen.length - 1] === true
+		const isFrom = inQueryScope && matchWordAt(maskedBranch, i, "FROM")
+		const isJoin =
+			!isFrom && inQueryScope && matchWordAt(maskedBranch, i, "JOIN") && !prevWordIs(maskedBranch, i, "ARRAY")
 		if (!isFrom && !isJoin) continue
 		const afterKw = i + 4
 		const read = readTableSource(rawBranch, maskedBranch, afterKw)
-		if (read === null) continue
+		if (read === null) {
+			hasUnclassified = true
+			continue
+		}
 		sources.push(read.source)
 		if (!isFrom) continue
 		let cursor = skipOptionalTableAlias(rawBranch, maskedBranch, read.end)
@@ -1075,13 +1107,19 @@ const extractReadSources = (rawBranch: string, maskedBranch: string): ReadonlyAr
 			const nextPos = skipWsAndComments(rawBranch, maskedBranch, cursor)
 			if (nextPos >= maskedBranch.length || charAt(maskedBranch, nextPos) !== ",") break
 			const item = readTableSource(rawBranch, maskedBranch, nextPos + 1)
-			if (item === null) break
+			if (item === null) {
+				hasUnclassified = true
+				break
+			}
 			sources.push(item.source)
 			cursor = skipOptionalTableAlias(rawBranch, maskedBranch, item.end)
 		}
 	}
-	return sources
+	return { sources, hasUnclassified }
 }
+
+const MAX_CTE_NESTING_DEPTH = 32
+const MAX_BRANCH_VALIDATION_WORK = 256_000
 
 /**
  * Whether every top-level `UNION`/`INTERSECT`/`EXCEPT` branch of `maskedSql` satisfies
@@ -1093,13 +1131,23 @@ const allBranchesSatisfy = (
 	maskedSql: string,
 	directCheck: (branch: string) => boolean,
 	outerValidatedCtes: ReadonlySet<string> = new Set(),
-): { readonly ok: boolean; readonly branchCount: number } => {
-	const { ctes, mainStart } = parseLeadingWith(maskedSql)
+	depth = 0,
+	budget: { remaining: number } = { remaining: MAX_BRANCH_VALIDATION_WORK },
+): { readonly ok: boolean; readonly branchCount: number; readonly budgetExceeded: boolean } => {
+	budget.remaining -= maskedSql.length + 1
+	if (depth > MAX_CTE_NESTING_DEPTH || budget.remaining < 0) {
+		return { ok: false, branchCount: 1, budgetExceeded: true }
+	}
+	const { ctes, mainStart } = parseLeadingWith(rawSql, maskedSql)
 	const validatedCtes = new Set(outerValidatedCtes)
 	for (const cte of ctes) {
 		const cteRaw = Str.slice(cte.bodyStart, cte.bodyEnd)(rawSql)
 		const cteMasked = Str.slice(cte.bodyStart, cte.bodyEnd)(maskedSql)
-		if (allBranchesSatisfy(cteRaw, cteMasked, directCheck, validatedCtes).ok) {
+		const cteCheck = allBranchesSatisfy(cteRaw, cteMasked, directCheck, validatedCtes, depth + 1, budget)
+		if (cteCheck.budgetExceeded) {
+			return { ok: false, branchCount: 1, budgetExceeded: true }
+		}
+		if (cteCheck.ok) {
 			validatedCtes.add(cte.name)
 		}
 	}
@@ -1111,12 +1159,17 @@ const allBranchesSatisfy = (
 		if (directCheck(maskedBranch)) return true
 		if (validatedCtes.size === 0) return false
 		const rawBranch = Str.slice(span.start, span.end)(mainRaw)
-		const sources = extractReadSources(rawBranch, maskedBranch)
-		return sources.length > 0 && Arr.every(sources, (src) => validatedCtes.has(src))
+		const extracted = extractReadSources(rawBranch, maskedBranch)
+		return (
+			!extracted.hasUnclassified &&
+			extracted.sources.length > 0 &&
+			Arr.every(extracted.sources, (src) => validatedCtes.has(src))
+		)
 	}
 	return {
 		ok: Arr.every(branchSpans, branchOk),
 		branchCount: branchSpans.length,
+		budgetExceeded: false,
 	}
 }
 
@@ -1137,6 +1190,12 @@ export const dashboardTimeBoundIssue = (
 ): RawSqlIssue | null => {
 	const check = allBranchesSatisfy(sql, maskedSql, (branch) => DASHBOARD_TIME_BOUND_RE.test(branch))
 	if (check.ok) return null
+	if (check.budgetExceeded) {
+		return issue(
+			"ResourceLimit",
+			`Raw SQL CTE nesting exceeds the maximum allowed complexity (depth ${MAX_CTE_NESTING_DEPTH}).`,
+		)
+	}
 	return issue(
 		"InvalidMacro",
 		check.branchCount > 1 && DASHBOARD_TIME_BOUND_RE.test(maskedSql)
@@ -1177,6 +1236,12 @@ export const rawSqlIssue = (
 	if (unlexable !== null) return issue("DisallowedStatement", unlexable)
 	const orgCheck = allBranchesSatisfy(sql, maskedSql, (branch) => Str.includes("$__orgFilter")(branch))
 	if (!orgCheck.ok) {
+		if (orgCheck.budgetExceeded) {
+			return issue(
+				"ResourceLimit",
+				`Raw SQL CTE nesting exceeds the maximum allowed complexity (depth ${MAX_CTE_NESTING_DEPTH}).`,
+			)
+		}
 		return issue(
 			"MissingOrgFilter",
 			orgCheck.branchCount > 1 && Str.includes("$__orgFilter")(maskedSql)
@@ -1194,6 +1259,12 @@ export const rawSqlIssue = (
 			Str.includes("$__timeFilter(")(branch),
 		)
 		if (!alertTimeCheck.ok) {
+			if (alertTimeCheck.budgetExceeded) {
+				return issue(
+					"ResourceLimit",
+					`Raw SQL CTE nesting exceeds the maximum allowed complexity (depth ${MAX_CTE_NESTING_DEPTH}).`,
+				)
+			}
 			return issue(
 				"InvalidMacro",
 				alertTimeCheck.branchCount > 1 && Str.includes("$__timeFilter(")(maskedSql)

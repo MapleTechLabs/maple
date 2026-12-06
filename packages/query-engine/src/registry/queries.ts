@@ -349,24 +349,32 @@ export const metricExemplars = defineQuery({
 	id: "metricExemplars",
 	profile: "list",
 	cache: timeRangeCache,
-	compile: (payload: MetricExemplarsRequest, orgId: OrgId) =>
-		CH.compile(
+	compile: (payload: MetricExemplarsRequest, orgId: OrgId) => {
+		const requestedBucketSeconds = Math.max(1, Math.floor(payload.bucketSeconds))
+		const effectiveBucketSeconds = effectiveExemplarsBucketSeconds(payload)
+		return CH.compile(
 			CH.metricExemplarsQuery({
 				...metricFilterOpts(payload.filters),
 				perBucket: payload.perBucket,
 				limit: payload.limit,
 				// The chart's read places one dot per bucket; a cell's read lists its highest values.
 				coverBuckets: payload.cell === undefined,
+				// Keep the requested bucket identity in returned rows while partitioning by a coarser
+				// sampling bucket when the window would otherwise exceed MAX_TIMESERIES_POINTS buckets.
+				...(effectiveBucketSeconds > requestedBucketSeconds
+					? { sampleBucketSeconds: effectiveBucketSeconds }
+					: undefined),
 				...(payload.cell === undefined
 					? undefined
 					: { cell: { lowerBound: payload.cell.lowerBound, upperBound: payload.cell.upperBound } }),
 			}),
 			{
 				...metricWindowParams(payload, orgId),
-				bucketSeconds: effectiveExemplarsBucketSeconds(payload),
+				bucketSeconds: requestedBucketSeconds,
 				...(payload.cell === undefined ? undefined : { cellBucket: payload.cell.bucket }),
 			},
-		),
+		)
+	},
 })
 
 /**

@@ -9,7 +9,9 @@ import {
 	listMetricsQuery,
 	metricsSummaryQuery,
 } from "./metrics"
-import { OrgId } from "@maple/domain"
+import { MetricExemplarsRequest, MetricName, OrgId } from "@maple/domain"
+import { baselineWarehouseCapabilities } from "../../capabilities"
+import { metricExemplars } from "../../registry/queries"
 import { inlineNestedCteReads } from "../../runtime/raw-sql-ctes"
 
 const baseParams = {
@@ -641,4 +643,49 @@ describe("metric rows decode buckets to DateTime.Utc", () => {
 			}),
 		)
 	}
+})
+
+describe("metricExemplars coarse sampling preserves requested bucket identity", () => {
+	it.effect(
+		"partitions exemplarRank by coarse sampleBucketSeconds while returning requested bucketSeconds",
+		() =>
+			Effect.gen(function* () {
+				const orgId = OrgId.make("org_1")
+				const capabilities = baselineWarehouseCapabilities()
+				// 2 days at 60s = 2881 buckets > MAX_TIMESERIES_POINTS (1500) -> coarsens ranking to 116s,
+				// while keeping the returned `bucket` on the requested 60s grid.
+				const compiled = yield* metricExemplars.compile(
+					MetricExemplarsRequest.make({
+						startTime: "2026-01-01 00:00:00.000",
+						endTime: "2026-01-03 00:00:00.000",
+						bucketSeconds: 60,
+						filters: {
+							metricType: "histogram",
+							metricName: MetricName.make("http.server.duration"),
+						},
+					}),
+					orgId,
+					capabilities,
+				)
+				expect(compiled.sql).toContain("toStartOfInterval(metrics_histogram.TimeUnix, INTERVAL 60 SECOND)")
+				expect(compiled.sql).toContain(
+					"PARTITION BY toStartOfInterval(firstExportedAt, INTERVAL 116 SECOND)",
+				)
+				// When requested buckets already fit inside MAX_TIMESERIES_POINTS, no coarse partition is added.
+				const fine = yield* metricExemplars.compile(
+					MetricExemplarsRequest.make({
+						startTime: "2026-01-01 00:00:00.000",
+						endTime: "2026-01-01 06:00:00.000",
+						bucketSeconds: 60,
+						filters: {
+							metricType: "histogram",
+							metricName: MetricName.make("http.server.duration"),
+						},
+					}),
+					orgId,
+					capabilities,
+				)
+				expect(fine.sql).toContain("PARTITION BY bucket ORDER BY value DESC")
+			}),
+	)
 })
