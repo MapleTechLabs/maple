@@ -386,7 +386,11 @@ export const diffSnapshots = (
 		changed: Arr.flatMap(next.resources, (r) => {
 			const old = before.get(r.fqn)
 			if (old === undefined || old.type !== r.type) return []
-			const keys = Arr.filter(IDENTITY_KEYS, (k) => old.ids[k] !== r.ids[k])
+			// A changed declared service name counts too: it moves the resource to another service.
+			const keys: ReadonlyArray<string> = [
+				...Arr.filter(IDENTITY_KEYS, (k) => old.ids[k] !== r.ids[k]),
+				...(old.service === r.service ? [] : ["service"]),
+			]
 			return keys.length === 0 ? [] : [{ fqn: r.fqn, type: r.type, keys }]
 		}),
 		unsettled: Arr.flatMap(next.resources, (r) =>
