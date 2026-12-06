@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest"
 import { AlchemyContext } from "alchemy"
 import * as State from "alchemy/State"
-import { Context, Duration, Effect, Exit, Layer, Scope, String as Str } from "effect"
+import { Array as Arr, Context, Duration, Effect, Exit, Layer, Logger, Scope, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import type { MapleApiContract } from "../src/MapleApi"
 import { recordDeploysWith } from "../src/RecordDeploys"
@@ -203,6 +203,43 @@ describe("recordDeploys", () => {
 			expect(body).not.toHaveProperty("snapshot")
 			// Within the endpoint's 200, so the fallback record is never refused.
 			expect(body.services).toHaveLength(200)
+		}),
+	)
+
+	it.effect("says the deploy was not recorded when an over-cap graph names no service", () =>
+		Effect.gen(function* () {
+			const h = harness()
+			const logs: Array<string> = []
+			const capture = Logger.layer([
+				Logger.make(({ message }) => {
+					logs.push(
+						Arr.isArray(message) ? Arr.join(Arr.map(message, String), " ") : String(message),
+					)
+				}),
+			])
+			// R2 buckets declare no service, so an over-cap graph leaves nothing the endpoint accepts.
+			const bucket = (i: number) => ({
+				kind: "resource",
+				resourceType: "Cloudflare.R2.Bucket",
+				fqn: `b${i}`,
+				status: "created",
+				attr: { bucketName: `${Str.repeat(1000)("b")}${i}` },
+			})
+			yield* deploy(recordDeploysWith(h.api)(State.inMemoryState()), (store) =>
+				Effect.forEach(
+					Arr.makeBy(1100, (i) => i),
+					(i) =>
+						store.set({ stack: "shop", stage: "prd", fqn: `b${i}`, value: bucket(i) as never }),
+					{ discard: true },
+				),
+			).pipe(Effect.provide(capture))
+			expect(h.posted).toEqual([])
+			expect(
+				Arr.some(
+					logs,
+					(l) => Str.includes("was not recorded")(l) && Str.includes("services option")(l),
+				),
+			).toBe(true)
 		}),
 	)
 

@@ -204,7 +204,7 @@ export const ServicesPanel = (h: H, d: V2DeploymentDetail) => {
 	return Panel(h).children(
 		PanelHeader(h, {
 			title: "Resources mapped to services",
-			description: "Declared by Maple.Telemetry, or with --map on record.",
+			description: "Declared by Maple.Telemetry, or by the services option on recordDeploys.",
 		}),
 		PanelBody(h, "p-4").children(
 			declared.length === 0

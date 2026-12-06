@@ -121,7 +121,7 @@ const recordSession = (
 		const tooLarge = !snapshotFitsCaps(built.snapshot)
 		if (tooLarge)
 			yield* Effect.logWarning(
-				`Maple: the resource graph of ${stack}/${stage} is over Maple's size caps (resources, edges or 1 MB); recording the release and services only`,
+				`Maple: the resource graph of ${stack}/${stage} is over Maple's size caps (resources, edges or 1 MB), so it is not sent`,
 			)
 		const { snapshot } = built
 		// Rows were written but nothing in them was read: Alchemy's state shape has likely moved.
@@ -155,7 +155,14 @@ const recordSession = (
 			idempotencyKey: Option.none(),
 			env,
 		})
-		if (body.snapshot === undefined && (body.services ?? []).length === 0) return
+		if (body.snapshot === undefined && (body.services ?? []).length === 0) {
+			// Over a cap with no declared service there is nothing the endpoint accepts: say so.
+			if (tooLarge)
+				yield* Effect.logWarning(
+					`Maple: the deploy of ${stack}/${stage} was not recorded: its graph is over the size caps and no resource declares a service; name one with the services option of recordDeploys`,
+				)
+			return
+		}
 		yield* api
 			.post("/v2/deployments", {
 				...body,
