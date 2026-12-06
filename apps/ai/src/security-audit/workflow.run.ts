@@ -168,17 +168,16 @@ interface RepoSizeVerdict {
 const REPO_SIZE_TIMEOUT_SECONDS = 120
 
 /** Store writes retried on transient database errors; every write is a replacement or idempotent. */
-const retried = (store: AuditStoreApi): AuditStoreApi => {
-	const policy = Schedule.max([Schedule.exponential("500 millis", 2.0), Schedule.recurs(3)])
-	return {
-		saveMetadata: (m) => Effect.retry(store.saveMetadata(m), policy),
-		saveArchitecture: (r, md) => Effect.retry(store.saveArchitecture(r, md), policy),
-		saveLedger: (r, l) => Effect.retry(store.saveLedger(r, l), policy),
-		saveFindings: (r, f, e) => Effect.retry(store.saveFindings(r, f, e), policy),
-		saveReports: (r, x) => Effect.retry(store.saveReports(r, x), policy),
-		recordEvent: (r, e) => Effect.retry(store.recordEvent(r, e), policy),
-	}
-}
+const STORE_WRITE_RETRY = Schedule.max([Schedule.exponential("500 millis", 2.0), Schedule.recurs(3)])
+
+const retried = (store: AuditStoreApi): AuditStoreApi => ({
+	saveMetadata: (m) => Effect.retry(store.saveMetadata(m), STORE_WRITE_RETRY),
+	saveArchitecture: (r, md) => Effect.retry(store.saveArchitecture(r, md), STORE_WRITE_RETRY),
+	saveLedger: (r, l) => Effect.retry(store.saveLedger(r, l), STORE_WRITE_RETRY),
+	saveFindings: (r, f, e) => Effect.retry(store.saveFindings(r, f, e), STORE_WRITE_RETRY),
+	saveReports: (r, x) => Effect.retry(store.saveReports(r, x), STORE_WRITE_RETRY),
+	recordEvent: (r, e) => Effect.retry(store.recordEvent(r, e), STORE_WRITE_RETRY),
+})
 
 const messageOf = (error: unknown): string =>
 	Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
@@ -568,6 +567,40 @@ export const auditWithAgents = <E, R>(
 						),
 						Effect.provideService(HttpClient.HttpClient, httpClient),
 					)
+		// Failed attempts whose DB write remained unavailable after retries, keyed by agentId so a
+		// subsequent durable `charge` or `settle` step can replay the exact same idempotent attemptKey.
+		const unpersistedFailedAttempts = new Map<
+			string,
+			Array<{ readonly attemptKey: string; readonly costUsd: number }>
+		>()
+		const flushUnpersistedFailedAttempts = (agentId?: string) =>
+			Effect.suspend(() => {
+				const keys =
+					agentId === undefined
+						? Arr.fromIterable(unpersistedFailedAttempts.keys())
+						: unpersistedFailedAttempts.has(agentId)
+							? [agentId]
+							: []
+				return Effect.forEach(
+					keys,
+					(key) => {
+						const pending = unpersistedFailedAttempts.get(key)
+						if (pending === undefined || pending.length === 0) return Effect.void
+						return Effect.forEach(
+							pending,
+							(item) => store.recordFailedAttemptCost(payload.runId, item.attemptKey, item.costUsd),
+							{ discard: true },
+						).pipe(
+							Effect.andThen(
+								Effect.sync(() => {
+									unpersistedFailedAttempts.delete(key)
+								}),
+							),
+						)
+					},
+					{ discard: true },
+				)
+			})
 		// Accrued spend from failed/timed-out agent attempts, recorded immediately under a unique
 		// attempt key so retries and workflow replays never lose, deduplicate, or double-count spend
 		// and never overwrite the main reservation row before `reconcileRunCosts` can recover it.
@@ -577,15 +610,28 @@ export const auditWithAgents = <E, R>(
 				: Effect.suspend(() => {
 						const attemptKey = failedAttemptAgentId(agentId, SecureRandom.uuidV4Unsafe())
 						return bill(attemptKey, "model", aiCreditsUsd(costUsd)).pipe(
-							Effect.andThen(store.recordFailedAttemptCost(payload.runId, attemptKey, costUsd)),
+							Effect.andThen(
+								Effect.retry(
+									store.recordFailedAttemptCost(payload.runId, attemptKey, costUsd),
+									STORE_WRITE_RETRY,
+								),
+							),
 							Effect.catchCause((cause) =>
-								Effect.logWarning("Could not record failed security audit agent's cost").pipe(
-									Effect.annotateLogs({
-										agentId,
-										attemptKey,
-										costUsd,
-										cause: Cause.pretty(cause),
-									}),
+								Effect.sync(() => {
+									const existing = unpersistedFailedAttempts.get(agentId) ?? []
+									existing.push({ attemptKey, costUsd })
+									unpersistedFailedAttempts.set(agentId, existing)
+								}).pipe(
+									Effect.andThen(
+										Effect.logWarning("Could not record failed security audit agent's cost").pipe(
+											Effect.annotateLogs({
+												agentId,
+												attemptKey,
+												costUsd,
+												cause: Cause.pretty(cause),
+											}),
+										),
+									),
 								),
 							),
 						)
@@ -635,7 +681,8 @@ export const auditWithAgents = <E, R>(
 		 * Billed first: a lost write is later priced from the agent's event, which bills nothing.
 		 */
 		const charge = (agentId: string, costUsd: number) =>
-			bill(agentId, "model", aiCreditsUsd(costUsd)).pipe(
+			flushUnpersistedFailedAttempts(agentId).pipe(
+				Effect.andThen(bill(agentId, "model", aiCreditsUsd(costUsd))),
 				Effect.andThen(store.recordAgentCost(payload.runId, agentId, costUsd)),
 			)
 
@@ -665,6 +712,7 @@ export const auditWithAgents = <E, R>(
 		)
 		// One durable, retried step: a replay neither double-counts usage nor re-settles the run.
 		const settle = Effect.gen(function* () {
+			yield* flushUnpersistedFailedAttempts()
 			const failedCostUsd = yield* store.failedAttemptSpendUsd(payload.runId)
 			const totalCostUsd =
 				result.usage.costUsd === undefined && failedCostUsd === 0

@@ -1968,17 +1968,42 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 						key = failedAttemptAgentId(attemptAgentId, attemptId)
 					}
 					yield* dbExecute((db) =>
-						db.run(
-							PG.insertInto(SecurityAuditOrgReservations)
-								.values({
-									runId,
-									agentId: key,
-									orgId,
-									costUsd,
-									sandboxFeeUsd: 0,
-									createdAt: now,
-								})
-								.onConflictDoNothing({ target: ["runId", "agentId"] }),
+						db.transaction(
+							Effect.gen(function* () {
+								// Lock the run row so a concurrent cancelRun or settle either observes this
+								// failed-attempt row or commits finishedAt before we inspect it.
+								const runs = yield* db.run(
+									PG.from(SecurityAuditRuns)
+										.select(($) => ({ finishedAt: $.finishedAt, costUsd: $.costUsd }))
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+										.limit(1)
+										.forUpdate(),
+								)
+								const run = runs[0]
+								if (run === undefined) return yield* runNotFound(runId)
+								const inserted = yield* db.run(
+									PG.insertInto(SecurityAuditOrgReservations)
+										.values({
+											runId,
+											agentId: key,
+											orgId,
+											costUsd,
+											sandboxFeeUsd: 0,
+											createdAt: now,
+										})
+										.onConflictDoNothing({ target: ["runId", "agentId"] })
+										.returning("agentId"),
+								)
+								// If the run already finished (e.g. cancelled while an agent was in flight) and
+								// this attempt is new, fold its cost into the run total without changing invocationsSpent.
+								if (inserted.length > 0 && run.finishedAt !== null) {
+									yield* db.run(
+										PG.update(SecurityAuditRuns)
+											.set({ costUsd: (run.costUsd ?? 0) + costUsd })
+											.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
+									)
+								}
+							}),
 						),
 					)
 				})

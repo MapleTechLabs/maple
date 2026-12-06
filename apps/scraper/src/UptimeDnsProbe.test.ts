@@ -211,6 +211,15 @@ describe("UptimeDnsProbe", () => {
 			assert.isTrue(
 				(yield* probeWith(emptyExchangeLookup, dnsConfig({ recordType: "MX", expected: "." }))).ok,
 			)
+			const mismatch = yield* probeWith(
+				emptyExchangeLookup,
+				dnsConfig({ recordType: "MX", expected: "mail.example.com" }),
+			)
+			assert.isFalse(mismatch.ok)
+			assert.strictEqual(
+				mismatch.error,
+				"MX records for example.com are ., expected mail.example.com",
+			)
 		}),
 	)
 

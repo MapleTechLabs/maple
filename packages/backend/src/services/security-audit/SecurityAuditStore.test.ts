@@ -1596,12 +1596,23 @@ describe("SecurityAuditStore org spend limit", () => {
 					const { runId } = yield* seedRun(store, orgA, "abc")
 					yield* a.reserveOrgInvocation(runId, "hunter-1", NO_SPEND_LIMIT)
 					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-1", 1.25)
-					const cancelled = yield* a.cancelRun(runId, "user cancelled")
+					const cancelled = yield* a.cancelRun(runId, user)
 					assert.isTrue(Option.isSome(cancelled))
 					if (Option.isSome(cancelled)) {
 						assert.strictEqual(cancelled.value.invocationsSpent, 1)
 						assert.strictEqual(cancelled.value.costUsd, 1.25)
 					}
+					// A late failed-attempt cost recorded after cancellation folds into run.costUsd once
+					// without changing invocationsSpent, and duplicate retries with the same key are no-ops.
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					yield* a.recordFailedAttemptCost(runId, "hunter-1:fail:attempt-2", 0.75)
+					const afterLate = yield* a.getRun(runId)
+					assert.isTrue(Option.isSome(afterLate))
+					if (Option.isSome(afterLate)) {
+						assert.strictEqual(afterLate.value.invocationsSpent, 1)
+						assert.strictEqual(afterLate.value.costUsd, 2)
+					}
+					assert.strictEqual(yield* a.orgSpendUsd(0), aiCreditsUsd(2))
 				}),
 			),
 	)

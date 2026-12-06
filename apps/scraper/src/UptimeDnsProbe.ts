@@ -138,6 +138,10 @@ const isPublicAnswer = (recordType: UptimeDnsRecordType, answer: string): boolea
 	}
 }
 
+/** Format a DNS answer for human-readable mismatch messages (empty MX exchange displays as `.`). */
+const formatAnswer = (recordType: UptimeDnsRecordType, answer: string): string =>
+	recordType === "MX" && Str.trim(answer) === "" ? "." : answer
+
 /** The mismatch sentence, quoting only public answers. */
 const describeMismatch = (
 	config: DnsProbeConfig,
@@ -149,7 +153,9 @@ const describeMismatch = (
 		const records = answers.length === 1 ? "record" : "records"
 		return `${config.hostname} resolved to ${answers.length} ${config.recordType} ${records}, none matched ${expected}`
 	}
-	const listed = quotable.slice(0, MAX_LISTED_ANSWERS)
+	const listed = Arr.map(quotable.slice(0, MAX_LISTED_ANSWERS), (answer) =>
+		formatAnswer(config.recordType, answer),
+	)
 	const unlisted = answers.length - listed.length
 	const more = unlisted > 0 ? ` and ${unlisted} more` : ""
 	return `${config.recordType} records for ${config.hostname} are ${Arr.join(listed, ", ")}${more}, expected ${expected}`

@@ -1682,6 +1682,95 @@ describe("sandbox failures across a step", () => {
 				assert.isAtLeast(spent, aiCreditsUsd(expectedModelUsd) - 1e-6)
 			}).pipe(Effect.provide(testLayer())),
 	)
+
+	it.live(
+		"retries failed-attempt cost persistence with the same attempt key and recovers in charge if exhausted",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const baseAgents = scriptedAgents([], 0.2)
+				let hunterFailedOnce = false
+				const seenAttemptKeys: Array<string> = []
+				let remainingFailures = 4 // Exhausts initial call + 3 retries in onFailureSpend, then succeeds on charge flush.
+				const failingStoreLayer = Effect.map(
+					SecurityAuditStore,
+					(real): SecurityAuditStore["Service"] => ({
+						...real,
+						forOrg: (orgId) => {
+							const org = real.forOrg(orgId)
+							return {
+								...org,
+								recordFailedAttemptCost: (runId, attemptKey, costUsd) =>
+									Effect.suspend(() => {
+										seenAttemptKeys.push(attemptKey)
+										if (remainingFailures > 0) {
+											remainingFailures -= 1
+											return Effect.fail(new AuditStoreError({ message: "db temporarily down" }))
+										}
+										return org.recordFailedAttemptCost(runId, attemptKey, costUsd)
+									}),
+							}
+						},
+					}),
+				)
+				const retryAgentStep: Cloudflare.WorkflowStep["Service"] = {
+					do: <T, E>(options: Cloudflare.WorkflowTaskOptions<T, any, any, E>): Effect.Effect<T, E> =>
+						Effect.suspend(() => {
+							// SAFETY: a name is only ever recorded with the value its own step produced, as in Cloudflare.
+							if (recorded.has(options.name)) return Effect.succeed(recorded.get(options.name) as T)
+							// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
+							const effect = options.effect as Effect.Effect<T, E>
+							const runOnce = effect.pipe(
+								Effect.tap((value) => Effect.sync(() => recorded.set(options.name, value))),
+							)
+							return Str.startsWith("agent:")(options.name)
+								? runOnce.pipe(Effect.catch(() => runOnce))
+								: runOnce
+						}),
+					sleep: () => Effect.void,
+					sleepUntil: () => Effect.void,
+					waitForEvent: () => Effect.die("unused"),
+				}
+				const result = yield* auditWithAgents(payloadFor(run.id), (_s, _e, onFailureSpend) =>
+					Effect.succeed({
+						run: (invocation: AgentInvocation) =>
+							Effect.suspend(() => {
+								if (invocation.role === "hunter" && !hunterFailedOnce) {
+									hunterFailedOnce = true
+									return Effect.andThen(
+										onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+										Effect.fail(
+											new AuditAgentError({
+												message: "transient failure",
+												role: invocation.role,
+												agentId: invocation.agentId,
+											}),
+										),
+									)
+								}
+								return baseAgents.run(invocation)
+							}),
+					}),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, retryAgentStep),
+					Effect.provideServiceEffect(SecurityAuditStore, failingStoreLayer),
+				)
+				// 4 failed attempts in onFailureSpend + 1 recovery flush in charge, all using the exact same attemptKey.
+				assert.strictEqual(seenAttemptKeys.length, 5)
+				assert.strictEqual(new Set(seenAttemptKeys).size, 1)
+				const row = yield* store.getRun(run.id)
+				const spent = yield* store.orgSpendUsd(0)
+				const expectedModelUsd = result.invocations * 0.2 + 1.25
+				assert.isTrue(Option.isSome(row))
+				if (Option.isSome(row)) {
+					assert.closeTo(row.value.costUsd ?? 0, expectedModelUsd, 1e-6)
+				}
+				assert.isAtLeast(spent, aiCreditsUsd(expectedModelUsd) - 1e-6)
+			}).pipe(Effect.provide(testLayer())),
+	)
 })
 
 /** The real store, whose `method` fails once with a transient error before it works. */
