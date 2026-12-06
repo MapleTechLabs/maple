@@ -199,6 +199,20 @@ describe("diffSnapshots", () => {
 		expect(diff.edgesRemoved).toEqual([])
 	})
 
+	it("reports a resource whose declared service name changed", () => {
+		const api = {
+			fqn: "api",
+			type: "Cloudflare.Worker",
+			status: "updated",
+			ids: { workerName: "app-api" },
+		}
+		const diff = diffSnapshots(
+			{ v: 1, source: "alchemy", parser: 1, resources: [{ ...api, service: "api" }], edges: [] },
+			{ v: 1, source: "alchemy", parser: 1, resources: [{ ...api, service: "api-v2" }], edges: [] },
+		)
+		expect(diff.changed).toEqual([{ fqn: "api", type: "Cloudflare.Worker", keys: ["service"] }])
+	})
+
 	it("lists resources a deploy left part way", () => {
 		const snapshot = snapshotFromAlchemyState(state({ webStatus: "updating" })).snapshot
 		expect(diffSnapshots(undefined, snapshot).unsettled).toEqual([
