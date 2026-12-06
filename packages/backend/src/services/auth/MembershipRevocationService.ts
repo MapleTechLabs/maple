@@ -610,6 +610,12 @@ const make = Effect.gen(function* () {
 								})
 							: Result.failVoid
 					})
+					// Lock any MCP refresh families BEFORE updating any `api_keys` rows (narrowed or stale)
+					// to preserve the global lock order and prevent AB-BA deadlocks with `McpOAuthService.refresh`.
+					yield* lockFamiliesForAccessKeys(
+						db,
+						Arr.map(outlived, (key) => key.id),
+					)
 					// A restricted key whose scopes the member could still grant keeps working: its pin
 					// narrows to what they hold now, the way a custom role pins permission codes.
 					const [narrowed, staleKeys] = Arr.partition(outlived, (key) =>
@@ -648,9 +654,6 @@ const make = Effect.gen(function* () {
 							deviceCredentialsRevoked,
 						}
 
-					// Lock any MCP refresh families BEFORE locking `api_keys` to preserve the
-					// global lock order and prevent AB-BA deadlocks with `McpOAuthService.refresh`.
-					yield* lockFamiliesForAccessKeys(db, stale)
 					const revoked = yield* db.run(
 						PG.update(ApiKeys)
 							.set({ revoked: true, revokedAt: now })
