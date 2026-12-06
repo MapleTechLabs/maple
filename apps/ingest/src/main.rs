@@ -8946,7 +8946,7 @@ async fn handle_aws_firehose_inner(
         return Err((error, "billing_limit"));
     }
 
-    let Some((requests, decode_memory)) = read_delivery(
+    let Some((requests, decoded_heap, decode_memory)) = read_delivery(
         state,
         connection_id,
         org_id,
@@ -8958,13 +8958,21 @@ async fn handle_aws_firehose_inner(
     else {
         return Ok(AwsStreamOutcome::Undecodable);
     };
-    let item_count = store_delivery(state, connection_id, &resolved.key, &requests, decode_memory).await?;
+    let item_count = store_delivery(
+        state,
+        connection_id,
+        &resolved.key,
+        requests,
+        decoded_heap,
+        decode_memory,
+    )
+    .await?;
     Ok(AwsStreamOutcome::Accepted { item_count })
 }
 
-/// The delivery's metric requests and held decode reservation, or `None` for one
-/// that can never decode (already acked and recorded as lost). Sets `request_id`
-/// from the body.
+/// The delivery's metric requests, 1x decoded heap estimate, and held decode
+/// reservation, or `None` for one that can never decode (already acked and
+/// recorded as lost). Sets `request_id` from the body.
 async fn read_delivery(
     state: &AppState,
     connection_id: &str,
@@ -8972,7 +8980,7 @@ async fn read_delivery(
     content_encoding: Option<&str>,
     body: Bytes,
     request_id: &mut String,
-) -> Result<Option<(Vec<ExportMetricsServiceRequest>, DecodeReservation)>, (ApiError, &'static str)>
+) -> Result<Option<(Vec<ExportMetricsServiceRequest>, u64, DecodeReservation)>, (ApiError, &'static str)>
 {
     let gzip = match content_encoding {
         None => false,
@@ -8997,7 +9005,7 @@ async fn read_delivery(
     }
 
     enum DeliveryDecode {
-        Ok(Vec<ExportMetricsServiceRequest>, DecodeReservation),
+        Ok(Vec<ExportMetricsServiceRequest>, u64, DecodeReservation),
         Busy,
         TooLarge,
         Unreadable,
@@ -9021,6 +9029,7 @@ async fn read_delivery(
                 Err(GunzipError::Invalid(_)) => return (None, DeliveryDecode::Unreadable),
             };
             drop(body);
+            reservation.shrink_to(inflated.len() as u64);
             Bytes::from(inflated)
         } else {
             body
@@ -9035,13 +9044,26 @@ async fn read_delivery(
             return (None, DeliveryDecode::Unreadable);
         };
         drop(payload);
+        // Raw/inflated bytes are gone; only the parsed delivery envelope remains alive.
+        let envelope_bytes = delivery.retained_bytes().min(estimate);
+        reservation.shrink_to(envelope_bytes);
         let body_request_id = delivery.request_id.clone();
         match delivery.metric_requests_budgeted(max_decoded, heap_budget, &mut reservation) {
-            Ok((requests, decoded_heap_peak)) => {
-                // Raw body, inflated payload, and JSON envelope are dropped now; keep the
-                // decoded protobuf requests + mapped copy reservation for storage.
-                reservation.shrink_to(decoded_heap_peak);
-                (body_request_id, DeliveryDecode::Ok(requests, reservation))
+            Ok((requests, decoded_heap)) => {
+                drop(delivery);
+                // Hold 2x the decoded protobuf heap across `build_metrics_request` where
+                // the decoded requests and mapped output coexist, then shrink back to 1x
+                // once `requests` is dropped in `store_delivery`.
+                let peak_2x = decoded_heap.saturating_mul(2);
+                if reservation.held_bytes() > peak_2x {
+                    reservation.shrink_to(peak_2x);
+                } else if !reservation.try_reserve_to(peak_2x) {
+                    return (body_request_id, DeliveryDecode::Busy);
+                }
+                (
+                    body_request_id,
+                    DeliveryDecode::Ok(requests, decoded_heap, reservation),
+                )
             }
             Err(aws_metric_stream::RecordError::Busy) => (body_request_id, DeliveryDecode::Busy),
             Err(aws_metric_stream::RecordError::TooLarge) => {
@@ -9065,7 +9087,9 @@ async fn read_delivery(
         *request_id = body_request_id;
     }
     match outcome {
-        DeliveryDecode::Ok(requests, reservation) => Ok(Some((requests, reservation))),
+        DeliveryDecode::Ok(requests, decoded_heap, reservation) => {
+            Ok(Some((requests, decoded_heap, reservation)))
+        }
         DeliveryDecode::Busy => Err((
             ApiError::tagged(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -9089,7 +9113,8 @@ async fn store_delivery(
     state: &AppState,
     connection_id: &str,
     key: &ResolvedIngestKey,
-    requests: &[ExportMetricsServiceRequest],
+    requests: Vec<ExportMetricsServiceRequest>,
+    decoded_heap: u64,
     mut decode_memory: DecodeReservation,
 ) -> Result<usize, (ApiError, &'static str)> {
     let org_id = key.org_id.as_str();
@@ -9099,13 +9124,15 @@ async fn store_delivery(
     Span::current().record("maple.ingest.decoded_bytes", received_bytes);
 
     let mut decoded = DecodedPayload::Metrics(aws_metric_stream::build_metrics_request(
-        requests,
+        &requests,
         &aws_metric_stream::Connection {
             id: connection_id,
             org_id,
             source_id: key.source_public_id(),
         },
     ));
+    drop(requests);
+    decode_memory.shrink_to(decoded_heap);
     let item_count = decoded.item_count();
     let mut retained = Retained::default();
     if item_count > 0 {

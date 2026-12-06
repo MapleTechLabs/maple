@@ -58,6 +58,15 @@ impl DecodeMemory {
         self.total_bytes
     }
 
+    /// Maximum bytes an idle pool can grant at once (rounded down to whole KiB
+    /// and capped by the semaphore's permit limit).
+    pub fn usable_bytes(&self) -> u64 {
+        let kibibytes = usize::try_from(self.total_bytes / Self::UNIT)
+            .unwrap_or(Semaphore::MAX_PERMITS)
+            .min(Semaphore::MAX_PERMITS);
+        (kibibytes as u64).saturating_mul(Self::UNIT)
+    }
+
     /// An empty reservation against this budget.
     pub fn reservation(&self) -> DecodeReservation {
         DecodeReservation {
@@ -103,6 +112,37 @@ impl DecodeReservation {
         self.held
             .as_ref()
             .map_or(0, |held| held.num_permits() as u64 * DecodeMemory::UNIT)
+    }
+
+    /// Maximum bytes the underlying pool can grant when idle.
+    pub fn pool_usable_bytes(&self) -> u64 {
+        self.memory.usable_bytes()
+    }
+
+    /// Ensures this reservation holds at least `target` bytes (rounded up to whole
+    /// KiB), acquiring only the delta above what is already held.
+    pub fn try_reserve_to(&mut self, target: u64) -> bool {
+        let held = self.held_bytes();
+        if target <= held {
+            return true;
+        }
+        let target_kib = target.div_ceil(DecodeMemory::UNIT);
+        let held_kib = held / DecodeMemory::UNIT;
+        let Ok(delta) = u32::try_from(target_kib.saturating_sub(held_kib)) else {
+            return false;
+        };
+        if delta == 0 {
+            return true;
+        }
+        let Ok(permit) = Arc::clone(&self.memory.kibibytes).try_acquire_many_owned(delta) else {
+            return false;
+        };
+        match &mut self.held {
+            Some(existing) => existing.merge(permit),
+            None => self.held = Some(permit),
+        }
+        self.memory.report();
+        true
     }
 
     /// Gives back all but `keep` bytes (rounded up to whole KiB) of what is held.
