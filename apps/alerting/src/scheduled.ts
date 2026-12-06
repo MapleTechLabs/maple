@@ -146,12 +146,7 @@ const laneLayerFactories = (
 	symbolicator: Option.Option<StackSymbolicatorApi> = Option.none(),
 ) => {
 	const dbConnection = layerMapleDbConnection(env)
-	const base = Layer.mergeAll(
-		Env.layer,
-		DatabasePgLive,
-		EdgeCacheServiceLive,
-		FetchHttpClient.layer,
-	).pipe(
+	const base = Layer.mergeAll(Env.layer, DatabasePgLive, EdgeCacheServiceLive, FetchHttpClient.layer).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
 				dbConnection,
@@ -265,10 +260,7 @@ const laneLayerFactories = (
 				Layer.provideMerge(dbConnection),
 			),
 		maintenance_windows: () =>
-			AlertMaintenanceWindowsService.layer.pipe(
-				Layer.provide(base),
-				Layer.provideMerge(dbConnection),
-			),
+			AlertMaintenanceWindowsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
 		search_console: () =>
 			SearchConsoleImportService.layer.pipe(
 				Layer.provide(SearchConsoleClientSecret.layer),
@@ -983,8 +975,14 @@ const LANE_TICKS = {
 } as const satisfies Record<TickLane, ReadonlyArray<ScheduledTickName>>
 
 /** The program a lane runs: its ticks one after another. */
-const laneProgram = <R>(lane: TickLane, ticks: ScheduledTickPrograms<R>): Effect.Effect<void, never, R> =>
-	Effect.forEach(LANE_TICKS[lane], (name) => ticks[name], { discard: true })
+const laneProgram =
+	<L extends TickLane>(lane: L) =>
+	<R>(ticks: {
+		readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, R>
+	}): Effect.Effect<void, never, R> =>
+		Effect.forEach(LANE_TICKS[lane], (name: (typeof LANE_TICKS)[L][number]) => ticks[name], {
+			discard: true,
+		})
 
 /** Bound a lane's effect by its cron deadline, logging and completing if it overruns. */
 const withLaneDeadline = <R>(
@@ -1024,7 +1022,7 @@ export const selectLaneProgram = <R>(
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return withLaneDeadline(cron, lane, schedule.deadline, laneProgram(lane, ticks))
+	return withLaneDeadline(cron, lane, schedule.deadline, laneProgram(lane)(ticks))
 }
 
 /** Run the exact ticks for `lane` with ONLY `lane`'s services and secret layers. */
@@ -1038,11 +1036,12 @@ const runLane = (
 	statusPages: Option.Option<StatusPageBindings>,
 	symbolicator: Option.Option<StackSymbolicatorApi>,
 ) => {
-	const runWith = <R, E>(
-		effect: Effect.Effect<void, never, R>,
+	const runWith = <L extends TickLane, R, E>(
+		l: L,
 		layer: Layer.Layer<R | MapleDbConnection, E>,
+		ticks: { readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, NoInfer<R>> },
 	) =>
-		withPgConnectionScope(withLaneDeadline(cron, lane, deadline, effect)).pipe(
+		withPgConnectionScope(withLaneDeadline(cron, l, deadline, laneProgram(l)(ticks))).pipe(
 			// One lane is one application run: the layer is built here and released
 			// with it, as the async entry's ManagedRuntime was.
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
@@ -1051,74 +1050,59 @@ const runLane = (
 	const layers = laneLayerFactories(env, email, chatSessions, statusPages, symbolicator)
 	switch (lane) {
 		case "alert":
-			return runWith(scheduledTicks.alert, layers.alert())
+			return runWith(lane, layers.alert(), scheduledTicks)
 		case "alert_long_query":
-			return runWith(scheduledTicks.alertLongQuery, layers.alert_long_query())
+			return runWith(lane, layers.alert_long_query(), scheduledTicks)
 		case "error":
-			return runWith(
-				Effect.andThen(scheduledTicks.error, scheduledTicks.fixVerification),
-				layers.error(),
-			)
+			return runWith(lane, layers.error(), scheduledTicks)
 		case "escalation":
-			return runWith(
-				scheduledTicks.escalation.pipe(
-					Effect.andThen(scheduledTicks.alertFlows),
-					Effect.andThen(scheduledTicks.statusPages),
-				),
-				layers.escalation(),
-			)
+			return runWith(lane, layers.escalation(), scheduledTicks)
 		case "anomaly":
-			return runWith(scheduledTicks.anomaly, layers.anomaly())
+			return runWith(lane, layers.anomaly(), scheduledTicks)
 		case "cloudflare_analytics":
-			return runWith(scheduledTicks.cloudflareAnalytics, layers.cloudflare_analytics())
+			return runWith(lane, layers.cloudflare_analytics(), scheduledTicks)
 		case "gcp_metrics":
-			return runWith(scheduledTicks.gcpMetrics, layers.gcp_metrics())
+			return runWith(lane, layers.gcp_metrics(), scheduledTicks)
 		case "planetscale":
-			return runWith(
-				Effect.andThen(scheduledTicks.planetScale, scheduledTicks.planetScaleMetrics),
-				layers.planetscale(),
-			)
+			return runWith(lane, layers.planetscale(), scheduledTicks)
 		case "railway_metrics":
-			return runWith(scheduledTicks.railwayMetrics, layers.railway_metrics())
+			return runWith(lane, layers.railway_metrics(), scheduledTicks)
 		case "pr_review_post_merge":
-			return runWith(scheduledTicks.prReviewPostMerge, layers.pr_review_post_merge())
+			return runWith(lane, layers.pr_review_post_merge(), scheduledTicks)
 		case "digest":
-			return runWith(scheduledTicks.digest, layers.digest())
+			return runWith(lane, layers.digest(), scheduledTicks)
 		case "service_map_rollup":
-			return runWith(scheduledTicks.serviceMapRollup, layers.service_map_rollup())
+			return runWith(lane, layers.service_map_rollup(), scheduledTicks)
 		case "aws_connections":
-			return runWith(scheduledTicks.awsConnections, layers.aws_connections())
+			return runWith(lane, layers.aws_connections(), scheduledTicks)
 		case "secret_reseal":
-			return runWith(scheduledTicks.secretReseal, layers.secret_reseal())
+			return runWith(lane, layers.secret_reseal(), scheduledTicks)
 		case "supabase_discovery":
-			return runWith(scheduledTicks.supabaseDiscovery, layers.supabase_discovery())
+			return runWith(lane, layers.supabase_discovery(), scheduledTicks)
 		case "supabase_logs":
-			return runWith(scheduledTicks.supabaseLogs, layers.supabase_logs())
+			return runWith(lane, layers.supabase_logs(), scheduledTicks)
 		case "supabase_insights":
-			return runWith(scheduledTicks.supabaseInsights, layers.supabase_insights())
+			return runWith(lane, layers.supabase_insights(), scheduledTicks)
 		case "maintenance_windows":
-			return runWith(scheduledTicks.maintenanceWindows, layers.maintenance_windows())
+			return runWith(lane, layers.maintenance_windows(), scheduledTicks)
 		case "search_console":
-			return runWith(scheduledTicks.searchConsole, layers.search_console())
+			return runWith(lane, layers.search_console(), scheduledTicks)
 		case "session_checks":
-			return runWith(scheduledTicks.sessionChecks, layers.session_checks())
+			return runWith(lane, layers.session_checks(), scheduledTicks)
 		case "first_data":
-			return runWith(
-				Effect.andThen(scheduledTicks.firstData, scheduledTicks.securityOverdue),
-				layers.first_data(),
-			)
+			return runWith(lane, layers.first_data(), scheduledTicks)
 		case "cost_sync":
-			return runWith(scheduledTicks.costSync, layers.cost_sync())
+			return runWith(lane, layers.cost_sync(), scheduledTicks)
 		case "aws_security":
-			return runWith(scheduledTicks.awsSecurity, layers.aws_security())
+			return runWith(lane, layers.aws_security(), scheduledTicks)
 		case "gcp_security":
-			return runWith(scheduledTicks.gcpSecurity, layers.gcp_security())
+			return runWith(lane, layers.gcp_security(), scheduledTicks)
 		case "fleet":
-			return runWith(scheduledTicks.fleet, layers.fleet())
+			return runWith(lane, layers.fleet(), scheduledTicks)
 		case "fleet_findings":
-			return runWith(scheduledTicks.fleetFindings, layers.fleet_findings())
+			return runWith(lane, layers.fleet_findings(), scheduledTicks)
 		case "vercel":
-			return runWith(scheduledTicks.vercel, layers.vercel())
+			return runWith(lane, layers.vercel(), scheduledTicks)
 	}
 }
 
