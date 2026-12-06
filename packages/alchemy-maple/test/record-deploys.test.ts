@@ -295,6 +295,31 @@ describe("recordDeploys", () => {
 		}),
 	)
 
+	it.effect("says the deploy was not recorded when its rows read as no resource", () =>
+		Effect.gen(function* () {
+			const h = harness()
+			const logs: Array<string> = []
+			const capture = Logger.layer([
+				Logger.make(({ message }) => {
+					logs.push(
+						Arr.isArray(message) ? Arr.join(Arr.map(message, String), " ") : String(message),
+					)
+				}),
+			])
+			// A row shape this reader does not know: no resourceType.
+			yield* deploy(recordDeploysWith(h.api)(State.inMemoryState()), (store) =>
+				store.set({
+					stack: "shop",
+					stage: "prd",
+					fqn: "api",
+					value: { status: "created", fqn: "api" } as never,
+				}),
+			).pipe(Effect.provide(capture))
+			expect(h.posted).toEqual([])
+			expect(Arr.some(logs, (l) => Str.includes("read as a resource")(l))).toBe(true)
+		}),
+	)
+
 	it.effect("records nothing during alchemy dev", () =>
 		Effect.gen(function* () {
 			const h = harness()

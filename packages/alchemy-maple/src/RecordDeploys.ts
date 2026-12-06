@@ -160,6 +160,11 @@ const recordSession = (
 				yield* Effect.logWarning(
 					`Maple: the deploy of ${stack}/${stage} was not recorded: its graph is over the size caps and no resource declares a service; name one with the services option of recordDeploys`,
 				)
+			// Rows were written but none read as a resource: Alchemy's state shape has likely moved.
+			else
+				yield* Effect.logWarning(
+					`Maple: the deploy of ${stack}/${stage} was not recorded: none of its ${Rec.size(state)} state rows read as a resource; this Alchemy version's state may not be understood`,
+				)
 			return
 		}
 		yield* api
