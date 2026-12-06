@@ -566,6 +566,14 @@ describe("asProgram", () => {
 		assert.equal(asProgram("const a = 1"), "async () => {\nconst a = 1\n}")
 	})
 
+	it("keeps the value of a multi-line expression but not of a statement body", () => {
+		assert.equal(
+			asProgram("await maple.pr_context({\n  number: 1,\n})"),
+			"async () => (\nawait maple.pr_context({\n  number: 1,\n})\n)",
+		)
+		assert.equal(asProgram("x = 1\nreturn x"), "async () => {\nx = 1\nreturn x\n}")
+	})
+
 	it("leaves a program in shape alone", () => {
 		for (const program of [
 			"async () => { return 1 }",

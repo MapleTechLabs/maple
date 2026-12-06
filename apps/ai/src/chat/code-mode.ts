@@ -161,8 +161,10 @@ export const asProgram = (code: string): string => {
 	if (RUNNABLE_OPENING.test(body)) return unfenced
 	// One expression keeps its value; a body of statements gets a block. The closing parenthesis
 	// goes on its own line, so a trailing `//` comment cannot swallow it.
+	// No `;` and no line that opens a statement: one expression, even over several lines.
 	const oneExpression =
-		!Str.includes(";")(body) && !Str.includes("\n")(body) && !STATEMENT_OPENING.test(body)
+		!Str.includes(";")(body) &&
+		!Arr.some(Str.split("\n")(body), (line) => STATEMENT_OPENING.test(Str.trim(line)))
 	return oneExpression ? `async () => (\n${unfenced}\n)` : `async () => {\n${unfenced}\n}`
 }
 
