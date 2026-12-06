@@ -17,5 +17,5 @@ export const stateNamed = <A>(states: ReadonlyArray<readonly [string, A]>, name:
 /** The lab's envelope as the baselines drew it: the session decides, in the `securityPosture` rollout. */
 export const securityLabEnvelope = <E extends NativePageEnvelope>(envelope: E): E => ({
 	...envelope,
-	context: { ...envelope.context, requiresSession: true, hasSecurityPosture: true },
+	context: { ...envelope.context, requiresSession: true, hasSecurityPosture: true, hasSecurityAudit: true },
 })

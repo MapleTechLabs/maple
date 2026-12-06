@@ -16,7 +16,13 @@ export const SECURITY_NOW_MS = Date.UTC(2026, 9, 31, 14, 32)
  * the viewer may read, as the lab and the baselines draw it.
  */
 export const securityFixtureEnvelope = (orgId: string, requiresSession = true): NativePageEnvelope => ({
-	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession, hasSecurityPosture: true }),
+	context: fixtureNativeContext({
+		orgId,
+		timeZone: "UTC",
+		requiresSession,
+		hasSecurityPosture: true,
+		hasSecurityAudit: true,
+	}),
 	media: DESKTOP_MEDIA,
 })
 
