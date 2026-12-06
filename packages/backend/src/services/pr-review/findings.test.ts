@@ -20,7 +20,7 @@ import {
 	withoutRepeats,
 	wordSettledIssues,
 } from "./findings"
-import { Array as Arr } from "effect"
+import { Array as Arr, String as Str } from "effect"
 
 const tracked = (overrides: Partial<TrackedFinding> = {}): TrackedFinding => ({
 	id: "row-1",
@@ -414,6 +414,12 @@ describe("generatedPathsFromGitattributes", () => {
 		assert.isFalse(pathIgnored("apps/web/src/native/pages/users/AnalyticsView.ts", patterns))
 	})
 
+	it("leaves out a pattern the settings schema would refuse", () => {
+		const long = `${Str.repeat(200)("a")}.json`
+		assert.deepStrictEqual(generatedPathsFromGitattributes(`src/${long} linguist-generated\n`), [])
+		assert.deepStrictEqual(generatedPathsFromGitattributes(`${long} linguist-generated\n`), [])
+	})
+
 	it("reads nothing from a file without generated paths", () => {
 		assert.deepStrictEqual(generatedPathsFromGitattributes("* text=auto\n"), [])
 	})
@@ -430,8 +436,22 @@ describe("renderFollowUp", () => {
 			}),
 			"\n",
 		)
-		assert.deepStrictEqual(followUpScope(kickoff), ["src/a.ts", "src/b.ts"])
+		assert.deepStrictEqual(followUpScope(kickoff), ["src/b.ts", "src/a.ts"])
 		assert.include(kickoff, "files the last review left unread")
+	})
+
+	it("keeps carried unread files when the changed files fill the listing", () => {
+		const changed = Arr.makeBy(80, (i) => `src/changed-${i}.ts`)
+		const kickoff = Arr.join(
+			renderFollowUp({
+				previousSha: "abcdef1234",
+				changes: { paths: changed, rewritten: false },
+				unread: ["src/unread.ts"],
+				open: [],
+			}),
+			"\n",
+		)
+		assert.include(followUpScope(kickoff), "src/unread.ts")
 	})
 
 	it("is not 'nothing changed' while an unread file is still due", () => {

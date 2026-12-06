@@ -511,7 +511,8 @@ const renderChanges = (
 		]
 	// A file the last pass left unread was never reviewed, changed since or not, so it stays due.
 	const carried = Arr.filter(unread, (path) => !Arr.contains(changes.paths ?? [], path))
-	const paths = [...changes.paths, ...carried]
+	// First, so the listing cut falls on changed paths, which the next pass lists again anyway.
+	const paths = [...carried, ...changes.paths]
 	const scope =
 		paths.length === 0
 			? NOTHING_CHANGED
@@ -669,17 +670,17 @@ const globToRegExp = (pattern: string): RegExp => {
 	return new RegExp(`^${escaped}`)
 }
 
-/**
- * Whether a repository's settings exclude a path from review. A pattern is a glob anchored at the
- * repository root (`**` crosses directories), a directory prefix (`generated/`), or a suffix
- * (`*.pb.go` matches in any directory).
- */
 const LINGUIST_GENERATED = new Set(["linguist-generated", "linguist-generated=true"])
+/** `PrReviewRepositoryConfig.ignorePaths` caps each pattern here. */
+const MAX_IGNORE_PATTERN_CHARS = 200
+/** Kept short enough for the kickoff line that states them. */
+const MAX_GENERATED_PATTERNS = 100
 
 /**
  * The paths a `.gitattributes` marks `linguist-generated`, as ignore patterns ({@link pathIgnored}).
  * A pattern without a slash matches in any directory, as git reads it; negations and patterns a
- * kickoff line cannot carry (quoted, with a comma) are left out.
+ * kickoff line or the settings schema cannot carry (quoted, with a comma, over 200 characters) are
+ * left out, and at most 100 are kept.
  */
 export const generatedPathsFromGitattributes = (text: string): ReadonlyArray<string> =>
 	Arr.dedupe(
@@ -695,11 +696,20 @@ export const generatedPathsFromGitattributes = (text: string): ReadonlyArray<str
 			const anchored = Str.startsWith("/")(pattern)
 			const path = anchored ? Str.slice(1)(pattern) : pattern
 			if (path === "") return []
-			if (anchored || Str.includes("/")(Str.replace(/\/$/, "")(path))) return [path]
-			return Str.startsWith("*.")(path) ? [path] : [`**/${path}`]
+			const ignored =
+				anchored || Str.includes("/")(Str.replace(/\/$/, "")(path)) || Str.startsWith("*.")(path)
+					? path
+					: `**/${path}`
+			// The settings schema refuses a longer pattern, which would stop the review from starting.
+			return ignored.length > MAX_IGNORE_PATTERN_CHARS ? [] : [ignored]
 		}),
-	)
+	).slice(0, MAX_GENERATED_PATTERNS)
 
+/**
+ * Whether a repository's settings exclude a path from review. A pattern is a glob anchored at the
+ * repository root (`**` crosses directories), a directory prefix (`generated/`), or a suffix
+ * (`*.pb.go` matches in any directory).
+ */
 export const pathIgnored = (path: string, patterns: ReadonlyArray<string> | undefined): boolean =>
 	Arr.some(patterns ?? [], (raw) => {
 		const pattern = Str.trim(raw)
