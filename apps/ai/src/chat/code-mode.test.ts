@@ -549,6 +549,16 @@ describe("asProgram", () => {
 		)
 	})
 
+	it("keeps the value of a one-expression program", () => {
+		assert.equal(
+			asProgram("maple.pr_context({ number: 1 })"),
+			"async () => (maple.pr_context({ number: 1 }))",
+		)
+		assert.equal(asProgram("await maple.pr_context({})"), "async () => (await maple.pr_context({}))")
+		assert.equal(asProgram("return 1"), "async () => {\nreturn 1\n}")
+		assert.equal(asProgram("const a = 1"), "async () => {\nconst a = 1\n}")
+	})
+
 	it("leaves a program in shape alone", () => {
 		for (const program of [
 			"async () => { return 1 }",

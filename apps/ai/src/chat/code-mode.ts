@@ -127,6 +127,9 @@ const programFailureText = (error: CodeMode.CodeModeFailure): string => {
 // leading comments and grouping parentheses.
 const RUNNABLE_PROGRAM =
 	/^(?:\s*(?:\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))*\s*(?:\(\s*)*(?:async\b|function\b|\(\s*\)\s*=>)/
+// One line with no statement in it: no `;`, no `return`, not opened by a declaration or a keyword.
+const ONE_EXPRESSION =
+	/^(?![\s\S]*[;\n])(?!\s*(?:const|let|var|return|if|for|while|throw|try|class|function)\b)[\s\S]+$/
 // A closing fence may be longer than the opening one.
 const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?`{3,}$/
 
@@ -138,7 +141,9 @@ const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?`{3,}$/
 export const asProgram = (code: string): string => {
 	const trimmed = Str.trim(code)
 	const unfenced = Str.trim(CODE_FENCE.exec(trimmed)?.[1] ?? trimmed)
-	return RUNNABLE_PROGRAM.test(unfenced) ? unfenced : `async () => {\n${unfenced}\n}`
+	if (RUNNABLE_PROGRAM.test(unfenced)) return unfenced
+	// One expression keeps its value; a body of statements gets a block.
+	return ONE_EXPRESSION.test(unfenced) ? `async () => (${unfenced})` : `async () => {\n${unfenced}\n}`
 }
 
 /**
