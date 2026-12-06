@@ -29,6 +29,8 @@ type H = Html.H<DeploymentsMessage>
 export const releaseLabel = (release: string | null): string =>
 	release === null ? "no release" : /^[0-9a-f]{12,64}$/.test(release) ? shortId(release, "sha") : release
 
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
+
 export const deploymentHref = (id: string) => hrefOf(AppRoute.Deployments({ search: { id } }))
 
 /** The outcome icon, with its word for screen readers (colour and shape alone say nothing). */
@@ -76,7 +78,9 @@ export const DeploymentList = (
 							variant: "short",
 						}),
 						Typography(h, { size: "xs", tone: "muted" }).children(
-							d.resource_count === 0 ? "· release only" : `· ${d.resource_count} resources`,
+							d.resource_count === 0
+								? "· release only"
+								: `· ${plural(d.resource_count, "resource")}`,
 						),
 					),
 				}),
@@ -181,7 +185,7 @@ export const ChangesPanel = (h: H, d: V2DeploymentDetail) => {
 			d.previous_id === null
 				? VStack(h, { gap: "2" }).children(
 						Typography(h, { size: "sm", tone: "muted" }).children(
-							`${snapshot.resources.length} resources and ${runtimeEdges(snapshot.edges).length} bindings recorded.`,
+							`${plural(snapshot.resources.length, "resource")} and ${plural(runtimeEdges(snapshot.edges).length, "binding")} recorded.`,
 						),
 						...(unsettled.length === 0
 							? []
