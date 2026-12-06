@@ -243,6 +243,58 @@ describe("recordDeploys", () => {
 		}),
 	)
 
+	it.effect("reads the state back before a store that holds a lease releases it", () =>
+		Effect.gen(function* () {
+			const h = harness()
+			// Like Alchemy's S3 store: a lease taken on first access, released when the layer's
+			// scope closes, and reads refused once it is gone.
+			const leased = Layer.effect(
+				State.State,
+				Effect.gen(function* () {
+					const open = yield* State.State
+					// Bound to the layer's scope, as Alchemy's S3 store binds its leases.
+					const scope = yield* Effect.scope
+					// @effect-diagnostics-next-line returnEffectInGen:off
+					return Effect.gen(function* () {
+						const store = yield* open
+						let held: "none" | "held" | "released" = "none"
+						const guard = <A, E>(op: Effect.Effect<A, E>) =>
+							Effect.gen(function* () {
+								if (held === "released") return yield* Effect.die("lease lost")
+								if (held === "none") {
+									held = "held"
+									yield* Scope.addFinalizer(
+										scope,
+										Effect.sync(() => void (held = "released")),
+									)
+								}
+								return yield* op
+							})
+						return {
+							...store,
+							set: (request) => guard(store.set(request)),
+							get: (request) => guard(store.get(request)),
+							list: (request) => guard(store.list(request)),
+						} satisfies State.StateService
+					})
+				}),
+			).pipe(Layer.provide(State.inMemoryState()))
+			yield* deploy(recordDeploysWith(h.api)(leased), (store) => write(store, "api", "created"))
+			expect(h.posted).toHaveLength(1)
+			expect(h.posted[0]).toMatchObject({ outcome: "succeeded" })
+		}),
+	)
+
+	it.effect("records a live deploy even when a local-mode row is cleaned up in it", () =>
+		Effect.gen(function* () {
+			const h = harness()
+			yield* deploy(recordDeploysWith(h.api)(State.inMemoryState()), (store) =>
+				Effect.andThen(write(store, "old", "deleting", "local"), write(store, "api", "created")),
+			)
+			expect(h.posted).toHaveLength(1)
+		}),
+	)
+
 	it.effect("records nothing during alchemy dev", () =>
 		Effect.gen(function* () {
 			const h = harness()

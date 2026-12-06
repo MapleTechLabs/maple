@@ -61,9 +61,8 @@ interface Session {
 	readonly stack: string
 	readonly stage: string
 	readonly store: State.StateService
-	/** Wrote a resource it created, updated or replaced: a destroy or `state rm` only deletes. */
+	/** Wrote a live resource it created, updated or replaced: a destroy or `state rm` only deletes. */
 	deployed: boolean
-	local: boolean
 	destroyed: boolean
 }
 
@@ -201,11 +200,11 @@ export const recordDeploysWith =
 				const recordable = (stage: string) =>
 					options.stages === undefined || Arr.contains(options.stages, stage)
 
-				yield* Effect.addFinalizer((exit) =>
+				const finalize = (exit: Exit.Exit<unknown, unknown>) =>
 					Effect.gen(function* () {
 						const toRecord = Arr.filter(
 							Arr.fromIterable(sessions.values()),
-							(s) => s.deployed && !s.local && !s.destroyed && recordable(s.stage),
+							(s) => s.deployed && !s.destroyed && recordable(s.stage),
 						)
 						if (toRecord.length === 0) return
 						const finishedMs = yield* Clock.currentTimeMillis
@@ -223,10 +222,20 @@ export const recordDeploysWith =
 									startedMs,
 									finishedMs,
 								}),
-							{ discard: true },
+							{ concurrency: 4, discard: true },
 						)
-					}),
-				)
+					}).pipe(
+						// Nothing here may fail the deploy, the client's construction included.
+						Effect.catchCause((cause) =>
+							Effect.logWarning(
+								"Maple: could not record this deploy; the deploy itself is unaffected",
+								cause,
+							),
+						),
+					)
+				// Each layer builds in its own child scope, forked in build order: the wrapped store's
+				// scope (where a store such as Alchemy's S3 one holds its leases) closes after this one.
+				yield* Effect.addFinalizer(finalize)
 
 				const wrap = (store: State.StateService): State.StateService => {
 					const session = (stack: string, stage: string): Session => {
@@ -238,7 +247,6 @@ export const recordDeploysWith =
 							stage,
 							store,
 							deployed: false,
-							local: false,
 							destroyed: false,
 						}
 						sessions.set(key, created)
@@ -250,13 +258,16 @@ export const recordDeploysWith =
 							Effect.tap(store.set(request), () =>
 								Effect.sync(() => {
 									const s = session(request.stack, request.stage)
-									if ("status" in request.value && DEPLOYING.has(request.value.status))
-										s.deployed = true
-									if (
+									const local =
 										"providerMode" in request.value &&
 										request.value.providerMode === "local"
+									// A local-mode row (an emulated resource, or Alchemy cleaning one up) is not a deploy.
+									if (
+										"status" in request.value &&
+										DEPLOYING.has(request.value.status) &&
+										!local
 									)
-										s.local = true
+										s.deployed = true
 								}),
 							),
 						delete: (request) =>
