@@ -47,18 +47,7 @@ export const GoogleAdsConversionsRoute = HttpRouter.use((router) =>
 		const clientWindows = new Map<string, { readonly startedAt: number; attempts: number }>()
 		let globalWindow: { readonly startedAt: number; attempts: number } | undefined
 
-		const checkRateLimit = (clientKey: string, now: number): number | null => {
-			if (globalWindow === undefined || now - globalWindow.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) {
-				globalWindow = { startedAt: now, attempts: 1 }
-			} else if (globalWindow.attempts >= GOOGLE_ADS_GLOBAL_RATE_LIMIT_ATTEMPTS) {
-				return Math.max(
-					1,
-					Math.ceil((globalWindow.startedAt + GOOGLE_ADS_RATE_LIMIT_PERIOD_MS - now) / 1000),
-				)
-			} else {
-				globalWindow.attempts += 1
-			}
-
+		const checkClientLimit = (clientKey: string, now: number): number | null => {
 			if (clientWindows.size >= MAX_TRACKED_CLIENTS) {
 				clientWindows.forEach((window, key) => {
 					if (now - window.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) clientWindows.delete(key)
@@ -83,6 +72,21 @@ export const GoogleAdsConversionsRoute = HttpRouter.use((router) =>
 			return null
 		}
 
+		const checkUnauthenticatedGlobalLimit = (now: number): number | null => {
+			if (globalWindow === undefined || now - globalWindow.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) {
+				globalWindow = { startedAt: now, attempts: 1 }
+				return null
+			}
+			if (globalWindow.attempts >= GOOGLE_ADS_GLOBAL_RATE_LIMIT_ATTEMPTS) {
+				return Math.max(
+					1,
+					Math.ceil((globalWindow.startedAt + GOOGLE_ADS_RATE_LIMIT_PERIOD_MS - now) / 1000),
+				)
+			}
+			globalWindow.attempts += 1
+			return null
+		}
+
 		yield* router.add(
 			"GET",
 			GOOGLE_ADS_CONVERSIONS_PATH,
@@ -91,11 +95,18 @@ export const GoogleAdsConversionsRoute = HttpRouter.use((router) =>
 				if (Option.isNone(password)) return plain("Conversion export is not configured", 503)
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const now = yield* Clock.currentTimeMillis
-				const retryAfter = checkRateLimit(clientIpFromHeaders(request.headers), now)
+				const clientKey = clientIpFromHeaders(request.headers)
+				const authed = isValidBasicAuth(request.headers.authorization, password.value)
+				// Per-client throttling runs first so an already-throttled IP cannot drain the
+				// unauthenticated global budget; valid Basic auth never shares that unauthenticated
+				// budget, so unauthenticated floods cannot block Google's scheduled export.
+				const retryAfter =
+					checkClientLimit(`${authed ? "auth" : "unauth"}:${clientKey}`, now) ??
+					(authed ? null : checkUnauthenticatedGlobalLimit(now))
 				if (retryAfter !== null) {
 					return plain("Too many requests", 429, { "retry-after": String(retryAfter) })
 				}
-				if (!isValidBasicAuth(request.headers.authorization, password.value)) {
+				if (!authed) {
 					return plain("Unauthorized", 401, { "www-authenticate": 'Basic realm="maple"' })
 				}
 				const rows = yield* conversions.listForExport(now)

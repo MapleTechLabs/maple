@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest"
 import { denialReason } from "../../../model/kit/session-grants"
 import { SETTINGS_NOW } from "../page/fixtures"
 import { BillingTab } from "./BillingTab"
+import { gatedReadsOf } from "./model"
 import * as fx from "./fixture-billing"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -111,4 +112,18 @@ describe("/settings Billing grants", () => {
 			).resolves.toBeUndefined()
 		},
 	)
+
+	it("enables accountUsage only when the viewer has billing:manage or full telemetry:read", () => {
+		const payerAccount = fx.payerAccount()
+		expect(gatedReadsOf(payerAccount, { grants: [], isClerk: true }).accountUsage).toBe(false)
+		expect(
+			gatedReadsOf(payerAccount, { grants: ["telemetry:read_scoped"], isClerk: true }).accountUsage,
+		).toBe(false)
+		expect(gatedReadsOf(payerAccount, { grants: ["telemetry:read"], isClerk: true }).accountUsage).toBe(
+			true,
+		)
+		expect(gatedReadsOf(payerAccount, { grants: ["billing:manage"], isClerk: true }).accountUsage).toBe(
+			true,
+		)
+	})
 })

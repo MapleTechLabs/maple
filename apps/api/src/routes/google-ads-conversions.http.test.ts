@@ -92,16 +92,20 @@ describe("GoogleAdsConversionsRouter", () => {
 		}),
 	)
 
-	it.live("rate-limits repeated requests with 429 and Retry-After", () =>
+	it.live("rate-limits repeated unauthenticated floods without blocking valid Basic auth exports", () =>
 		Effect.gen(function* () {
 			const { handler, dispose } = handlerFor(Option.some(PASSWORD))
 			yield* Effect.gen(function* () {
 				for (let i = 0; i < GOOGLE_ADS_RATE_LIMIT_ATTEMPTS; i++) {
 					assert.strictEqual((yield* get(handler, basic("google-ads", "wrong"))).status, 401)
 				}
-				const limited = yield* get(handler, basic("google-ads", PASSWORD))
+				const limited = yield* get(handler, basic("google-ads", "wrong"))
 				assert.strictEqual(limited.status, 429)
 				assert.isAbove(Number(limited.headers.get("retry-after")), 0)
+
+				// Valid Basic auth still succeeds even after unauthenticated attempts are throttled.
+				const authed = yield* get(handler, basic("google-ads", PASSWORD))
+				assert.strictEqual(authed.status, 200)
 			}).pipe(Effect.ensuring(Effect.promise(dispose)))
 		}),
 	)

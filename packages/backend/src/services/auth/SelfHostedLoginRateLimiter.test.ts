@@ -96,4 +96,18 @@ describe("SelfHostedLoginRateLimiter", () => {
 			expect(refused._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
 		}).pipe(Effect.provide(inProcess)),
 	)
+
+	it.effect("does not debit the shared global budget for already-throttled clients", () =>
+		Effect.gen(function* () {
+			const limiter = yield* SelfHostedLoginRateLimiter
+			yield* spend("203.0.113.1", SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS)
+			// Spamming past the per-client cap must not consume the global budget.
+			for (let i = 0; i < SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS * 2; i++) {
+				const refused = yield* Effect.flip(limiter.check("203.0.113.1"))
+				expect(refused._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
+			}
+			// An unrelated user on the same isolate can still sign in.
+			yield* limiter.check("198.51.100.55")
+		}).pipe(Effect.provide(inProcess)),
+	)
 })

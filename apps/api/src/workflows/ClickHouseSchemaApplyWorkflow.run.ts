@@ -46,6 +46,7 @@ import {
 	Cause,
 	Clock,
 	Config,
+	Duration,
 	Effect,
 	Option,
 	Predicate,
@@ -175,6 +176,8 @@ export const loadOptionalFeatureState = <E, R>(
 
 const STEP: DurableStepConfig = { retries: { limit: 5, delay: "2 seconds", backoff: "exponential" } }
 const CLICKHOUSE_REQUEST_TIMEOUT = "60 seconds"
+/** Long-running DDL and backfill chunks run under `withRunHeartbeat`; keep their HTTP deadline sized for the durable step budget rather than cutting off legitimate backfills at 60s. */
+const CLICKHOUSE_DDL_TIMEOUT = "10 minutes"
 
 interface ChConfig {
 	readonly url: string
@@ -198,6 +201,7 @@ const toClickHouseExecError = (cause: unknown): ClickHouseExecError =>
 const execClickHouse = (
 	cfg: ChConfig,
 	sql: string,
+	timeout: Duration.Input = CLICKHOUSE_REQUEST_TIMEOUT,
 ): Effect.Effect<string, ClickHouseExecError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
 		const client = yield* HttpClient.HttpClient
@@ -217,9 +221,9 @@ const execClickHouse = (
 			.execute(request)
 			.pipe(
 				Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-				Effect.timeout(CLICKHOUSE_REQUEST_TIMEOUT),
+				Effect.timeout(timeout),
 			)
-		const text = yield* response.text.pipe(Effect.timeout(CLICKHOUSE_REQUEST_TIMEOUT))
+		const text = yield* response.text.pipe(Effect.timeout(timeout))
 		if (response.status >= 300 && response.status < 400) {
 			return yield* new ClickHouseExecError({
 				status: response.status,
@@ -471,7 +475,9 @@ export const withRunHeartbeat = <A, E, R>(fence: RunFence, statement: Effect.Eff
 
 /** Claims the step for this run, then runs its statement under the heartbeat. */
 const fencedExec = (fence: RunFence, cfg: ChConfig, patch: RunPatch, sql: string) =>
-	updateRun(fence, patch).pipe(Effect.andThen(withRunHeartbeat(fence, execClickHouse(cfg, sql))))
+	updateRun(fence, patch).pipe(
+		Effect.andThen(withRunHeartbeat(fence, execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT))),
+	)
 
 /**
  * A planned step's statement, or for a 0-row repair each statement it decides on from the cluster's

@@ -94,16 +94,22 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 		) {
 			const bucket = options?.bucket ?? "self-hosted-login"
 			const namespacedKey = `${bucket}:${clientKey}`
-			yield* checkGlobalInProcess(bucket)
-			if (Option.isNone(binding)) return yield* checkInProcess(namespacedKey)
-			const outcome = yield* binding.value
-				.limit(`${env.MAPLE_ENVIRONMENT}:${namespacedKey}`)
-				.pipe(Effect.option)
-			if (Option.isNone(outcome)) {
-				yield* Effect.logWarning("Login rate limiter unavailable; using the in-process limit")
-				return yield* checkInProcess(namespacedKey)
+			// Enforce the per-client limit first so an already-throttled caller cannot
+			// debit the shared global bucket and lock out unrelated users on this isolate.
+			if (Option.isNone(binding)) {
+				yield* checkInProcess(namespacedKey)
+			} else {
+				const outcome = yield* binding.value
+					.limit(`${env.MAPLE_ENVIRONMENT}:${namespacedKey}`)
+					.pipe(Effect.option)
+				if (Option.isNone(outcome)) {
+					yield* Effect.logWarning("Login rate limiter unavailable; using the in-process limit")
+					yield* checkInProcess(namespacedKey)
+				} else if (!outcome.value.success) {
+					return yield* limited(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
+				}
 			}
-			if (!outcome.value.success) return yield* limited(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
+			yield* checkGlobalInProcess(bucket)
 		})
 
 		return { check } satisfies SelfHostedLoginRateLimiterApi
