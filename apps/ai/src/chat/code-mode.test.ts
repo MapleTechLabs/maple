@@ -552,9 +552,16 @@ describe("asProgram", () => {
 	it("keeps the value of a one-expression program", () => {
 		assert.equal(
 			asProgram("maple.pr_context({ number: 1 })"),
-			"async () => (maple.pr_context({ number: 1 }))",
+			"async () => (\nmaple.pr_context({ number: 1 })\n)",
 		)
-		assert.equal(asProgram("await maple.pr_context({})"), "async () => (await maple.pr_context({}))")
+		assert.equal(
+			asProgram("await maple.pr_context({}) // read context"),
+			"async () => (\nawait maple.pr_context({}) // read context\n)",
+		)
+		assert.equal(
+			asProgram("/* context */ return await maple.pr_context({})"),
+			"async () => {\n/* context */ return await maple.pr_context({})\n}",
+		)
 		assert.equal(asProgram("return 1"), "async () => {\nreturn 1\n}")
 		assert.equal(asProgram("const a = 1"), "async () => {\nconst a = 1\n}")
 	})
@@ -576,6 +583,12 @@ describe("asProgram", () => {
 			"((async () => 1))",
 		])
 			assert.equal(asProgram(program), program)
+	})
+
+	it("reads a long run of comment markers in linear time", () => {
+		const started = Date.now()
+		asProgram(`/*${Str.repeat(20_000)("*//*")}`)
+		assert.isBelow(Date.now() - started, 1_000)
 	})
 
 	it("strips a code fence", () => {

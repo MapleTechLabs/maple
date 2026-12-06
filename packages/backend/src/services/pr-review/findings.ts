@@ -691,7 +691,11 @@ const MAX_GENERATED_PATTERNS = 100
 export const generatedPathsFromGitattributes = (text: string): ReadonlyArray<string> =>
 	// A later line can unmark a path inside a broader generated one, which a prefix pattern cannot
 	// express: such a file marks nothing, so every file stays due rather than a handwritten one skipped.
-	Arr.some(Str.split(/\s+/)(text), (part) => LINGUIST_NOT_GENERATED.has(part))
+	Arr.some(Str.split("\n")(text), (line) =>
+		Str.startsWith("#")(Str.trim(line))
+			? false
+			: Arr.some(Str.split(/\s+/)(line), (part) => LINGUIST_NOT_GENERATED.has(part)),
+	)
 		? []
 		: generatedPatterns(text)
 

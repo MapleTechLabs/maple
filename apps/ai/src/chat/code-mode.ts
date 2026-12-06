@@ -9,7 +9,7 @@
  */
 import { CodeExecutionLimits, type CodeExecutor } from "@yielded/agent/code-executor"
 import * as CodeMode from "@yielded/agent/code-mode"
-import { Duration, Layer, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Duration, Layer, Option, Array as Arr, Record as Rec, String as Str } from "effect"
 import { type Tool, Toolkit } from "effect/ai"
 import { type GenAiContent, toolLayerWithContent } from "../platform/genai-spans"
 import { TOOL_CONCURRENCY } from "./budgets"
@@ -123,15 +123,31 @@ const programFailureText = (error: CodeMode.CodeModeFailure): string => {
 	)
 }
 
-// A program the executor parses as it is: an async arrow function or a function, after any
-// leading comments and grouping parentheses.
-const RUNNABLE_PROGRAM =
-	/^(?:\s*(?:\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/))*\s*(?:\(\s*)*(?:async\b|function\b|\(\s*\)\s*=>)/
-// One line with no statement in it: no `;`, no `return`, not opened by a declaration or a keyword.
-const ONE_EXPRESSION =
-	/^(?![\s\S]*[;\n])(?!\s*(?:const|let|var|return|if|for|while|throw|try|class|function)\b)[\s\S]+$/
+// Opens a program the executor parses as it is, once leading comments are gone: an async arrow
+// function or a function, inside any grouping parentheses. Linear: no part can match another's text.
+const RUNNABLE_OPENING = /^[(\s]*(?:async\b|function\b|\)\s*=>)/
+const STATEMENT_OPENING = /^(?:const|let|var|return|if|for|while|throw|try|class|function)\b/
 // A closing fence may be longer than the opening one.
 const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?`{3,}$/
+
+/** `code` without its leading `//` and `/* *\/` comments, by a scan rather than a pattern. */
+const withoutLeadingComments = (code: string): string => {
+	let rest = Str.trimStart(code)
+	for (;;) {
+		const current = rest
+		if (Str.startsWith("//")(current)) {
+			rest = Option.match(Str.indexOf("\n")(current), {
+				onNone: () => "",
+				onSome: (end) => Str.trimStart(Str.slice(end + 1)(current)),
+			})
+		} else if (Str.startsWith("/*")(current)) {
+			const inner = Str.slice(2)(current)
+			const end = Str.indexOf("*/")(inner)
+			if (Option.isNone(end)) return current
+			rest = Str.trimStart(Str.slice(end.value + 2)(inner))
+		} else return current
+	}
+}
 
 /**
  * The `code` a model sent, as one async arrow function. Models often send a bare body
@@ -141,9 +157,13 @@ const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?`{3,}$/
 export const asProgram = (code: string): string => {
 	const trimmed = Str.trim(code)
 	const unfenced = Str.trim(CODE_FENCE.exec(trimmed)?.[1] ?? trimmed)
-	if (RUNNABLE_PROGRAM.test(unfenced)) return unfenced
-	// One expression keeps its value; a body of statements gets a block.
-	return ONE_EXPRESSION.test(unfenced) ? `async () => (${unfenced})` : `async () => {\n${unfenced}\n}`
+	const body = withoutLeadingComments(unfenced)
+	if (RUNNABLE_OPENING.test(body)) return unfenced
+	// One expression keeps its value; a body of statements gets a block. The closing parenthesis
+	// goes on its own line, so a trailing `//` comment cannot swallow it.
+	const oneExpression =
+		!Str.includes(";")(body) && !Str.includes("\n")(body) && !STATEMENT_OPENING.test(body)
+	return oneExpression ? `async () => (\n${unfenced}\n)` : `async () => {\n${unfenced}\n}`
 }
 
 /**

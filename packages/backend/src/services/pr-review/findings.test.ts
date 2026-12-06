@@ -427,6 +427,15 @@ describe("generatedPathsFromGitattributes", () => {
 			)
 	})
 
+	it("ignores an unset named in a comment", () => {
+		assert.deepStrictEqual(
+			generatedPathsFromGitattributes(
+				"# Use -linguist-generated to unmark\nsrc/gen/** linguist-generated\n",
+			),
+			["src/gen/**"],
+		)
+	})
+
 	it("reads nothing from a file without generated paths", () => {
 		assert.deepStrictEqual(generatedPathsFromGitattributes("* text=auto\n"), [])
 	})
