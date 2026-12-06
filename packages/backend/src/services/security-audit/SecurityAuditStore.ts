@@ -2028,11 +2028,9 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 					if (!(costUsd > 0)) return
 					const runId = yield* decodeRunId(rawRunId)
 					const now = yield* Clock.currentTimeMillis
-					let key = attemptAgentId
-					if (!isFailedAttemptReservation(attemptAgentId)) {
-						const attemptId = yield* random.uuidV4()
-						key = failedAttemptAgentId(attemptAgentId, attemptId)
-					}
+					const key = isFailedAttemptReservation(attemptAgentId)
+						? attemptAgentId
+						: failedAttemptAgentId(attemptAgentId, "0")
 					yield* dbExecute((db) =>
 						db.transaction(
 							Effect.gen(function* () {

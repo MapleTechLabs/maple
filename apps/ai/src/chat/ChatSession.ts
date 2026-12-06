@@ -47,6 +47,7 @@ import {
 	Record as Rec,
 } from "effect"
 import {
+	CHAT_EVENTS_PAGE_LIMIT,
 	ChatTurnOrigin as ChatTurnOriginSchema,
 	ChatTurnTenant,
 	decidedBy,
@@ -69,11 +70,7 @@ import type { AppliedProposal, ApplyChatProposalInput } from "./apply-proposal"
 import { WorkersAiGateway } from "../platform/WorkersAiHttpClient"
 import { aiSessionPorts, BoundAiClients } from "../worker/bindings"
 import type { RunChatSessionTurnInput } from "./turn-runner"
-import {
-	decodeHistorySnapshot,
-	encodeHistorySnapshot,
-	makeSeededTranscript,
-} from "./transcript-snapshot"
+import { decodeHistorySnapshot, encodeHistorySnapshot, makeSeededTranscript } from "./transcript-snapshot"
 
 /** What the class reads off its Durable Object state: SQLite, the alarm, and the object's own `waitUntil`. */
 interface ChatSessionState {
@@ -129,7 +126,7 @@ interface ColumnRow extends Record<string, SqlStorageValue> {
 }
 
 /** Max events fetched per SQLite query in `since`, `pumpFrom`, and incremental `history` folds. */
-export const EVENTS_PAGE_LIMIT = 500
+export const EVENTS_PAGE_LIMIT = CHAT_EVENTS_PAGE_LIMIT
 
 /**
  * Cap persisted `history_snapshot` rows well under Cloudflare Durable Object SQLite's 2 MB row limit.
@@ -1124,7 +1121,8 @@ export class ChatSession {
 					)
 					return { _tag: "written" as const }
 				},
-				catch: (cause) => new ChatSessionError({ message: "Failed to persist history snapshot", cause }),
+				catch: (cause) =>
+					new ChatSessionError({ message: "Failed to persist history snapshot", cause }),
 			}).pipe(
 				Effect.flatMap((outcome) => {
 					if (outcome._tag === "oversized" && !this.warnedOversizedSnapshot) {
@@ -1157,15 +1155,44 @@ export class ChatSession {
 	/**
 	 * Fold the event log into a transcript incrementally: seeded from the persisted snapshot on
 	 * cold load and kept warm in memory across calls, reading only events after `transcript.seq`
-	 * in bounded pages.
+	 * in bounded pages. Returns a detached snapshot so later events cannot mutate a caller's view.
 	 */
 	history(): ReadonlyArray<ChatMessage> {
 		if (this.erased) return []
 		const transcript = this.ensureTranscript()
 		this.foldPendingInto(transcript)
-		return transcript.messages
+		return Arr.map(transcript.messages, snapshotMessage)
 	}
 }
+
+const snapshotMessage = (msg: ChatMessage): ChatMessage =>
+	// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+	({
+		...msg,
+		toolCalls: Arr.map(msg.toolCalls, (call) =>
+			call.task === undefined
+				? // @effect-diagnostics-next-line schemaClassObjectLiteral:off
+					{ ...call }
+				: // @effect-diagnostics-next-line schemaClassObjectLiteral:off
+					{
+						...call,
+						// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+						task: {
+							...call.task,
+							messages: Arr.map(call.task.messages, (sub) =>
+								// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+								({
+									...sub,
+									toolCalls: Arr.map(sub.toolCalls, (subCall) =>
+										// @effect-diagnostics-next-line schemaClassObjectLiteral:off
+										({ ...subCall }),
+									),
+								}),
+							),
+						},
+					},
+		),
+	})
 
 /**
  * Whether a turn's tenant is the org its session belongs to. A session id is `<orgId>:<tabId>` and

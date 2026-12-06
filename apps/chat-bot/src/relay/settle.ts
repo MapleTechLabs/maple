@@ -6,7 +6,7 @@
  * the turn and renders the final answer into those same messages once. No turn text is stored.
  */
 import { driveChatTurn } from "@maple/chat-platform"
-import { type ChatEvent, ChatSessionId } from "@maple/domain/chat-session"
+import { CHAT_EVENTS_PAGE_LIMIT, type ChatEvent, ChatSessionId } from "@maple/domain/chat-session"
 import { ChatConnectorId } from "@maple/primitives"
 import { Clock, Effect, Option, Schema, Stream, Array as Arr } from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -55,7 +55,7 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 			event.task === undefined &&
 			event.messageId === checkpoint.turnMessageId
 		// Drain pages until this turn's `turn-end` lands or a partial page returns: `ChatSession.since`
-		// caps each page at 500 events.
+		// caps each page at `CHAT_EVENTS_PAGE_LIMIT` events.
 		const readSince = (
 			cursor: number,
 			acc: ReadonlyArray<ChatEvent>,
@@ -68,7 +68,7 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 						Effect.flatMap((page) => {
 							const next = [...acc, ...page]
 							const last = page.at(-1)
-							return page.length < 500 ||
+							return page.length < CHAT_EVENTS_PAGE_LIMIT ||
 								last === undefined ||
 								last.seq <= cursor ||
 								Arr.some(page, isThisTurnEnd)

@@ -217,4 +217,43 @@ describe("makeChatTranscript", () => {
 		assert.strictEqual(restoredSubCall?.label, "Delete stale rule")
 		assert.deepStrictEqual(JSON.parse(encodeJson(seeded.messages)), JSON.parse(encodeJson(live.messages)))
 	})
+
+	it("leaves legacy sub-agent startSeq undefined instead of inventing zero", () => {
+		const decodeMessages = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(ChatMessage)))
+		const legacy = decodeMessages(
+			JSON.stringify([
+				{
+					id: "a1",
+					role: "assistant",
+					text: "",
+					createdAt: 10,
+					startSeq: 1,
+					toolCalls: [
+						{
+							id: "t1",
+							name: "task_helper",
+							input: {},
+							task: {
+								id: "t1",
+								agent: "helper",
+								status: "completed",
+								messages: [
+									{
+										id: "s1",
+										role: "assistant",
+										text: "done",
+										toolCalls: [],
+										createdAt: 10,
+									},
+								],
+							},
+						},
+					],
+				},
+			]),
+		)
+		const seeded = makeChatTranscript({ messages: legacy, lastSeq: 3 })
+		const sub = seeded.messages[0]?.toolCalls[0]?.task?.messages[0]
+		assert.isUndefined(sub?.startSeq)
+	})
 })

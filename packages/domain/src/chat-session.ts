@@ -216,6 +216,9 @@ export class ChatMessage extends Schema.Class<ChatMessage>("@maple/ChatMessage")
 	startSeq: Schema.Number,
 }) {}
 
+/** Max events returned per `ChatSession.since(cursor)` page; shared across `apps/ai` and `apps/chat-bot`. */
+export const CHAT_EVENTS_PAGE_LIMIT = 500
+
 export class ChatHistoryResponse extends Schema.Class<ChatHistoryResponse>("@maple/ChatHistoryResponse")({
 	messages: Schema.Array(ChatMessage),
 	/** Cursor to resume the event stream from; `0` means "from the beginning". */

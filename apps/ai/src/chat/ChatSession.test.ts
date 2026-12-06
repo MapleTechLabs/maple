@@ -1374,4 +1374,29 @@ describe("ChatSession pagination and history snapshots", () => {
 		assert.strictEqual(messages[3]?.text.length, 1_600_000)
 		assert.strictEqual(messages[3]?.toolCalls[0]?.output, "Approved.")
 	})
+
+	it("returns a detached snapshot from history() that later events cannot mutate", () => {
+		const { session } = makeSession()
+		session.append({ type: "user-message", id: "u1", text: "hi" })
+		session.append({ type: "turn-start", messageId: "a1" })
+		session.append({ type: "text-delta", messageId: "a1", text: "hel" })
+
+		const snap = session.history()
+		assert.lengthOf(snap, 2)
+		assert.strictEqual(snap[1]?.text, "hel")
+
+		// Subsequent events must not mutate the previously returned snapshot array or message objects.
+		session.append({ type: "text-delta", messageId: "a1", text: "lo" })
+		session.append({ type: "tool-call", messageId: "a1", callId: "c1", name: "lookup", input: {} })
+		session.append({ type: "user-message", id: "u2", text: "next" })
+
+		assert.lengthOf(snap, 2)
+		assert.strictEqual(snap[1]?.text, "hel")
+		assert.lengthOf(snap[1]?.toolCalls ?? [], 0)
+
+		const latest = session.history()
+		assert.lengthOf(latest, 3)
+		assert.strictEqual(latest[1]?.text, "hello")
+		assert.lengthOf(latest[1]?.toolCalls ?? [], 1)
+	})
 })

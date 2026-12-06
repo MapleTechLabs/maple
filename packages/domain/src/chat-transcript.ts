@@ -52,7 +52,7 @@ export interface ChatTranscriptSeed {
  * snapshot folded through `seed.lastSeq`.
  */
 export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript => {
-	const top = makeDrafts()
+	const top = makeDrafts<Draft>()
 	/** Nested transcripts by task call id, owned by this transcript. */
 	const nested = new Map<string, Drafts>()
 	let seq = seed?.lastSeq ?? 0
@@ -62,7 +62,7 @@ export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript =>
 				if (call.task === undefined) return new ChatToolCall({ ...call })
 				const child = makeDrafts()
 				for (const sub of call.task.messages) {
-					seedDraft(
+					seedSubDraft(
 						child,
 						sub,
 						Arr.map(sub.toolCalls, (subCall) => new ChatToolCall({ ...subCall })),
@@ -79,7 +79,7 @@ export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript =>
 					},
 				}
 			})
-			seedDraft(top, msg, toolCalls)
+			seedTopDraft(top, msg, toolCalls)
 		}
 	}
 	return {
@@ -116,23 +116,41 @@ export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript =>
  * wire type would force a copy per delta, which is exactly the form that used to desynchronise
  * `byId` from `messages`.
  */
-interface Draft {
+interface SubDraft {
 	id: string
 	role: ChatMessage["role"]
 	text: string
 	toolCalls: Array<ChatToolCall>
 	createdAt: number
+	/** Absent only on legacy sub-message snapshots written before `startSeq` was added to `ChatSubMessage`. */
+	startSeq?: number
+}
+
+interface Draft extends SubDraft {
 	startSeq: number
 }
 
-interface Drafts {
-	readonly messages: Array<Draft>
-	readonly byId: Map<string, Draft>
+interface Drafts<D extends SubDraft = SubDraft> {
+	readonly messages: Array<D>
+	readonly byId: Map<string, D>
 }
 
-const makeDrafts = (): Drafts => ({ messages: [], byId: new Map() })
+const makeDrafts = <D extends SubDraft = SubDraft>(): Drafts<D> => ({ messages: [], byId: new Map() })
 
-const seedDraft = (
+const seedTopDraft = (drafts: Drafts<Draft>, msg: ChatMessage, toolCalls: Array<ChatToolCall>): void => {
+	const draft: Draft = {
+		id: msg.id,
+		role: msg.role,
+		text: msg.text,
+		toolCalls,
+		createdAt: msg.createdAt,
+		startSeq: msg.startSeq,
+	}
+	drafts.byId.set(draft.id, draft)
+	drafts.messages.push(draft)
+}
+
+const seedSubDraft = (
 	drafts: Drafts,
 	msg: {
 		readonly id: string
@@ -143,19 +161,19 @@ const seedDraft = (
 	},
 	toolCalls: Array<ChatToolCall>,
 ): void => {
-	const draft: Draft = {
+	const draft: SubDraft = {
 		id: msg.id,
 		role: msg.role,
 		text: msg.text,
 		toolCalls,
 		createdAt: msg.createdAt,
-		startSeq: msg.startSeq ?? 0,
+		...(msg.startSeq === undefined ? undefined : { startSeq: msg.startSeq }),
 	}
 	drafts.byId.set(draft.id, draft)
 	drafts.messages.push(draft)
 }
 
-const openAssistant = (drafts: Drafts, id: string, createdAt: number, startSeq: number): Draft => {
+const openAssistant = (drafts: Drafts, id: string, createdAt: number, startSeq: number): SubDraft => {
 	const existing = drafts.byId.get(id)
 	if (existing) return existing
 	const message: Draft = { id, role: "assistant", text: "", toolCalls: [], createdAt, startSeq }
