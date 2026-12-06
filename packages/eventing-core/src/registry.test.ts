@@ -176,6 +176,7 @@ describe("CompiledProjectionRegistry", () => {
 
 	it("isolates projections by tenant via direct (tenantId, sourceKind) lookup without evaluating sibling tenants", () => {
 		const invokedTenants: string[] = []
+		const decodeTenantConfig = Schema.decodeUnknownSync(Schema.Struct({ tenantLabel: Schema.String }))
 		const trackingProjectors = Result.getOrThrow(
 			new ProjectorRegistry().register({
 				id: "tracking.record",
@@ -184,7 +185,7 @@ describe("CompiledProjectionRegistry", () => {
 				outputType: "dev.maple.tracking.record.v1",
 				dataSchema: "urn:maple:event-schema:tracking-record:v1",
 				decodeOutput: decodeJsonOutput,
-				decodeConfig: (value) => value as { tenantLabel: string },
+				decodeConfig: (value) => decodeTenantConfig(value),
 				project: (input, config) => {
 					invokedTenants.push(config.tenantLabel)
 					return { data: { tenant: config.tenantLabel, source: input.tenantId } }

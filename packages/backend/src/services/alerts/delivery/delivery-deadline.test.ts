@@ -1,10 +1,6 @@
 import type { AlertDestinationRow } from "@maple/db/tables"
 import { OrgId } from "@maple/primitives"
-import {
-	AlertDeliveryError,
-	AlertDeliveryRejectedError,
-	AlertDestinationId,
-} from "@maple/domain/http"
+import { AlertDeliveryError, AlertDeliveryRejectedError, AlertDestinationId } from "@maple/domain/http"
 import { assert, describe, it } from "@effect/vitest"
 import { Clock, Effect, Exit, Option, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -244,35 +240,45 @@ describe("HTTP delivery deadline", () => {
 		}),
 	)
 
-	it.live("keeps transient redirect-walk errors retryable while host and method-downgrade rejections stay terminal", () =>
-		Effect.gen(function* () {
-			const { exit: loopExit } = yield* run(
-				contextFor(webhook),
-				async () =>
-					new Response("", {
-						status: 307,
-						headers: { location: "https://hooks.example.test/next" },
-					}),
-			)
-			assert.isTrue(Exit.isFailure(loopExit))
-			const loopErr = Exit.isFailure(loopExit)
-				? Option.getOrUndefined(Exit.findErrorOption(loopExit))
-				: undefined
-			assert.instanceOf(loopErr, AlertDeliveryError)
+	it.live(
+		"keeps transient redirect-walk errors retryable while host and method-downgrade rejections stay terminal",
+		() =>
+			Effect.gen(function* () {
+				const { exit: loopExit } = yield* run(
+					contextFor(webhook),
+					async () =>
+						new Response("", {
+							status: 307,
+							headers: { location: "https://hooks.example.test/next" },
+						}),
+				)
+				assert.isTrue(Exit.isFailure(loopExit))
+				const loopErr = failureOf(loopExit)
+				assert.instanceOf(loopErr, AlertDeliveryError)
 
-			const { exit: downgradeExit } = yield* run(
-				contextFor(webhook),
-				async () =>
-					new Response("", {
-						status: 302,
-						headers: { location: "https://hooks.example.test/next" },
-					}),
-			)
-			assert.isTrue(Exit.isFailure(downgradeExit))
-			const downgradeErr = Exit.isFailure(downgradeExit)
-				? Option.getOrUndefined(Exit.findErrorOption(downgradeExit))
-				: undefined
-			assert.instanceOf(downgradeErr, AlertDeliveryRejectedError)
-		}),
+				const { exit: badLocationExit } = yield* run(
+					contextFor(webhook),
+					async () =>
+						new Response("", {
+							status: 307,
+							headers: { location: "http://[::1" },
+						}),
+				)
+				assert.isTrue(Exit.isFailure(badLocationExit))
+				const badLocationErr = failureOf(badLocationExit)
+				assert.instanceOf(badLocationErr, AlertDeliveryError)
+
+				const { exit: downgradeExit } = yield* run(
+					contextFor(webhook),
+					async () =>
+						new Response("", {
+							status: 302,
+							headers: { location: "https://hooks.example.test/next" },
+						}),
+				)
+				assert.isTrue(Exit.isFailure(downgradeExit))
+				const downgradeErr = failureOf(downgradeExit)
+				assert.instanceOf(downgradeErr, AlertDeliveryRejectedError)
+			}),
 	)
 })

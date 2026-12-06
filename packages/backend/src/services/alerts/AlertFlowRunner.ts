@@ -708,7 +708,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 											.where(($) => [
 												$.orgId.eq(run.orgId),
 												$.flowId.eq(run.flowId),
-												$.firstTriggeredAt.gte(nowMs - repeated.within_minutes * MINUTE),
+												$.firstTriggeredAt.gte(
+													nowMs - repeated.within_minutes * MINUTE,
+												),
 											])
 											.limit(repeated.count),
 									),
@@ -1035,7 +1037,9 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 										Effect.catchCause((cause) =>
 											Cause.hasInterruptsOnly(cause)
 												? Effect.interrupt
-												: Effect.logWarning("Alert flow investigation did not start").pipe(
+												: Effect.logWarning(
+														"Alert flow investigation did not start",
+													).pipe(
 														Effect.annotateLogs({
 															runId: run.id,
 															error: summarizeCause(cause),
@@ -1307,34 +1311,45 @@ export class AlertFlowRunner extends Context.Service<AlertFlowRunner, AlertFlowR
 								return { ...result, claimed: true, failed: false }
 							})
 							return yield* step.pipe(
-								Effect.catchCause((cause) =>
-									Cause.hasInterruptsOnly(cause)
-										? Effect.interrupt
-										: Effect.gen(function* () {
-												yield* Effect.logError("Alert flow run failed to advance").pipe(
-													Effect.annotateLogs({
-														runId: run.id,
-														error: summarizeCause(cause),
-													}),
-												)
-												// Counted and released, so the next tick retries it without waiting out the lease.
-												yield* dbExecute((db) =>
-													db.run(
-														PG.update(AlertFlowRuns)
-															.set({ failures: run.failures + 1, claimedAt: null })
-															.where(($) => [
-																$.id.eq(run.id),
-																$.attempt.eq(run.attempt),
-															]),
-													),
-												).pipe(Effect.ignore)
-												return {
-													claimed: true,
-													acted: false,
-													ended: false,
-													failed: true,
-												}
-											}),
+								Effect.catchCauseIf(
+									(cause) => !Cause.hasInterruptsOnly(cause),
+									(cause) =>
+										Effect.gen(function* () {
+											yield* Effect.logError("Alert flow run failed to advance").pipe(
+												Effect.annotateLogs({
+													runId: run.id,
+													error: summarizeCause(cause),
+												}),
+											)
+											// Counted and released, so the next tick retries it without waiting out the lease.
+											yield* dbExecute((db) =>
+												db.run(
+													PG.update(AlertFlowRuns)
+														.set({ failures: run.failures + 1, claimedAt: null })
+														.where(($) => [
+															$.id.eq(run.id),
+															$.attempt.eq(run.attempt),
+														]),
+												),
+											).pipe(Effect.ignore)
+											return {
+												claimed: true,
+												acted: false,
+												ended: false,
+												failed: true,
+											}
+										}),
+								),
+								Effect.onInterrupt(() =>
+									// Release the claim without counting a failure so an interrupted
+									// run is picked up on the next tick instead of waiting out its lease.
+									dbExecute((db) =>
+										db.run(
+											PG.update(AlertFlowRuns)
+												.set({ claimedAt: null })
+												.where(($) => [$.id.eq(run.id), $.attempt.eq(run.attempt)]),
+										),
+									).pipe(Effect.ignore),
 								),
 							)
 						}).pipe(

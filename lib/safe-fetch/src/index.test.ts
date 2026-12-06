@@ -167,6 +167,7 @@ describe("validateExternalUrl (Effect)", () => {
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(validateExternalUrl("http://169.254.169.254"))
 			assert.instanceOf(error, UrlValidationError)
+			assert.strictEqual(error.reason, "blocked_host")
 		}),
 	)
 })
@@ -395,6 +396,7 @@ describe("guard", () => {
 				run(fakeFetch, (client) => client.get("https://api0.example.com/r")),
 			)
 			assert.instanceOf(error, UrlValidationError)
+			assert.strictEqual(error.reason, "too_many_redirects")
 			assert.strictEqual(calls, 6)
 		}),
 	)
@@ -623,6 +625,111 @@ describe("guard redirects follow the fetch standard", () => {
 			)
 			const replayed = ["POST", "payload", "application/json", "identity", "en", "k"]
 			assert.deepStrictEqual(hops, [replayed, replayed])
+		}),
+	)
+
+	it.effect(
+		"stripCrossOriginHeaders drops named headers on cross-origin hops but keeps them same-origin",
+		() =>
+			Effect.gen(function* () {
+				const seen: Array<{
+					readonly url: string
+					readonly method: string | undefined
+					readonly body: string
+					readonly signature: string | null
+					readonly contentType: string | null
+				}> = []
+				const hops = [
+					{ status: 307, location: "/same-origin" },
+					{ status: 308, location: "https://www.api.example.com/cross-origin" },
+					{ status: 307, location: "https://api.example.com/bounce-back" },
+				]
+				const fakeFetch: typeof fetch = async (input, init) => {
+					const headers = new Headers(init?.headers)
+					seen.push({
+						url: urlOf(input),
+						method: init?.method,
+						body: bodyOf(init?.body),
+						signature: headers.get("x-maple-signature"),
+						contentType: headers.get("content-type"),
+					})
+					const next = hops[seen.length - 1]
+					return next === undefined
+						? new Response("ok", { status: 200 })
+						: new Response(null, { status: next.status, headers: { location: next.location } })
+				}
+				const response = yield* Effect.flatMap(HttpClient.HttpClient, (client) =>
+					guard(client, {
+						rejectMethodDowngrade: true,
+						stripCrossOriginHeaders: ["X-Maple-Signature"],
+					}).post("https://api.example.com/start", {
+						headers: { "X-Maple-Signature": "sig-123" },
+						body: HttpBody.text("payload", "application/json"),
+					}),
+				).pipe(
+					Effect.provide(FetchHttpClient.layer),
+					Effect.provideService(FetchHttpClient.Fetch, fakeFetch),
+				)
+
+				assert.strictEqual(response.status, 200)
+				assert.deepStrictEqual(seen, [
+					{
+						url: "https://api.example.com/start",
+						method: "POST",
+						body: "payload",
+						signature: "sig-123",
+						contentType: "application/json",
+					},
+					{
+						url: "https://api.example.com/same-origin",
+						method: "POST",
+						body: "payload",
+						signature: "sig-123",
+						contentType: "application/json",
+					},
+					{
+						url: "https://www.api.example.com/cross-origin",
+						method: "POST",
+						body: "payload",
+						signature: null,
+						contentType: "application/json",
+					},
+					{
+						url: "https://api.example.com/bounce-back",
+						method: "POST",
+						body: "payload",
+						signature: null,
+						contentType: "application/json",
+					},
+				])
+			}),
+	)
+
+	it.effect("rejectMethodDowngrade refuses 301/302/303 POST downgrades with typed reason", () =>
+		Effect.gen(function* () {
+			for (const status of [301, 302, 303]) {
+				let calls = 0
+				const fakeFetch: typeof fetch = async () => {
+					calls += 1
+					return new Response(null, {
+						status,
+						headers: { location: "https://api.example.com/next" },
+					})
+				}
+				const error = yield* Effect.flip(
+					Effect.flatMap(HttpClient.HttpClient, (client) =>
+						guard(client, { rejectMethodDowngrade: true }).post("https://api.example.com/start", {
+							body: HttpBody.text("payload"),
+						}),
+					).pipe(
+						Effect.provide(FetchHttpClient.layer),
+						Effect.provideService(FetchHttpClient.Fetch, fakeFetch),
+					),
+				)
+				assert.instanceOf(error, UrlValidationError)
+				assert.strictEqual(error.reason, "method_downgrade")
+				assert.strictEqual(calls, 1)
+			}
 		}),
 	)
 })

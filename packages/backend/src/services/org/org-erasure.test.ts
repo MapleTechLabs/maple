@@ -93,6 +93,7 @@ const warehouseRow = (
 	jobId: string | null,
 	orgId: OrgId = ORG_A,
 	nextAttemptAt = 0,
+	overrides: Partial<Pick<OrgErasureRow, "attempts" | "pollFailures">> = {},
 ): OrgErasureRow => ({
 	id: `${orgId}:${datasource}`,
 	orgId,
@@ -100,7 +101,8 @@ const warehouseRow = (
 	target: datasource,
 	jobId,
 	claimedUntil: null,
-	attempts: 0,
+	attempts: overrides.attempts ?? 0,
+	pollFailures: overrides.pollFailures ?? 0,
 	lastError: null,
 	nextAttemptAt,
 	createdAt: 0,
@@ -540,7 +542,9 @@ describe("runOrgErasures", () => {
 				status: (jobId) =>
 					Effect.suspend(() => {
 						polled.push(jobId)
-						return Effect.fail(new WarehouseDeleteError({ message: "warehouse 500", cause: undefined }))
+						return Effect.fail(
+							new WarehouseDeleteError({ message: "warehouse 500", cause: undefined }),
+						)
 					}),
 			})
 			return Effect.gen(function* () {
@@ -589,51 +593,107 @@ describe("runOrgErasures", () => {
 		},
 	)
 
-	it.effect("excludes actively leased non-warehouse rows from the drain batch so unleased rows make progress", () => {
-		const testDb = createTestDb(trackedDbs)
-		const sessions = chatSessions()
-		const bucket = replayBucket(0)
-		return Effect.gen(function* () {
-			const database = yield* Database
-			const leased = Arr.map(Arr.range(1, 55), (n) => ({
-				id: `leased-${n}`,
-				orgId: ORG_A,
-				kind: "chat_session" as const,
-				target: `${ORG_A}:inv-leased-${n}`,
-				jobId: null,
-				claimedUntil: ERASURE_LEASE_MS,
-				attempts: 0,
-				lastError: null,
-				nextAttemptAt: 0,
-				createdAt: 0,
-			}))
-			yield* database.execute((db) =>
-				db.run(
-					PG.insertInto(OrgErasures).values([
-						...leased,
-						{
-							id: "ready",
-							orgId: ORG_A,
-							kind: "chat_session",
-							target: `${ORG_A}:inv-ready`,
-							jobId: null,
-							claimedUntil: null,
-							attempts: 0,
-							lastError: null,
-							nextAttemptAt: 100,
-							createdAt: 0,
-						},
-					]),
-				),
-			)
-			yield* TestClock.adjust(200)
-			yield* runOrgErasures
-			assert.deepStrictEqual(
-				Arr.map(sessions.erased, (entry) => entry.sessionId),
-				[`${ORG_A}:inv-ready`],
-			)
-		}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
-	})
+	it.effect(
+		"bases warehouse poll-failure backoff on consecutive pollFailures rather than cumulative attempts",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			let polls = 0
+			const client = Layer.succeed(WarehouseDeleteClient, {
+				submit: () => Effect.succeed("job-resubmitted"),
+				status: () =>
+					Effect.suspend(() => {
+						polls += 1
+						return Effect.fail(
+							new WarehouseDeleteError({ message: "warehouse 500", cause: undefined }),
+						)
+					}),
+			})
+			return Effect.gen(function* () {
+				const database = yield* Database
+				// Prior cumulative attempts would produce a 24h backoff if used for status polling.
+				const priorAttempts = 10
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							warehouseRow("traces", "job-with-history", ORG_A, 0, {
+								attempts: priorAttempts,
+								pollFailures: 0,
+							}),
+						]),
+					),
+				)
+
+				// First poll failure backs off by pollFailures (0 => 5m), not cumulative attempts (10 => 24h).
+				yield* runOrgErasures
+				const [afterFirst] = yield* erasures
+				assert.strictEqual(polls, 1)
+				assert.strictEqual(afterFirst?.pollFailures, 1)
+				assert.strictEqual(afterFirst?.attempts, priorAttempts + 1)
+				assert.strictEqual(afterFirst?.nextAttemptAt, erasureBackoffMs(0))
+
+				// Advancing by erasureBackoffMs(pollFailures) reaches the drop threshold without waiting days.
+				for (let failure = 1; failure < MAX_WAREHOUSE_STATUS_ATTEMPTS; failure += 1) {
+					yield* TestClock.adjust(erasureBackoffMs(failure - 1))
+					yield* runOrgErasures
+				}
+
+				const [afterDrop] = yield* erasures
+				assert.strictEqual(polls, MAX_WAREHOUSE_STATUS_ATTEMPTS)
+				assert.strictEqual(afterDrop?.jobId, null)
+				assert.strictEqual(afterDrop?.pollFailures, 0)
+				assert.strictEqual(afterDrop?.attempts, priorAttempts + MAX_WAREHOUSE_STATUS_ATTEMPTS)
+			}).pipe(Effect.provide([testDb.layer, client]))
+		},
+	)
+
+	it.effect(
+		"excludes actively leased non-warehouse rows from the drain batch so unleased rows make progress",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const sessions = chatSessions()
+			const bucket = replayBucket(0)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const leased = Arr.map(Arr.range(1, 55), (n) => ({
+					id: `leased-${n}`,
+					orgId: ORG_A,
+					kind: "chat_session" as const,
+					target: `${ORG_A}:inv-leased-${n}`,
+					jobId: null,
+					claimedUntil: ERASURE_LEASE_MS,
+					attempts: 0,
+					lastError: null,
+					nextAttemptAt: 0,
+					createdAt: 0,
+				}))
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(OrgErasures).values([
+							...leased,
+							{
+								id: "ready",
+								orgId: ORG_A,
+								kind: "chat_session",
+								target: `${ORG_A}:inv-ready`,
+								jobId: null,
+								claimedUntil: null,
+								attempts: 0,
+								lastError: null,
+								nextAttemptAt: 100,
+								createdAt: 0,
+							},
+						]),
+					),
+				)
+				yield* TestClock.adjust(200)
+				yield* runOrgErasures
+				assert.deepStrictEqual(
+					Arr.map(sessions.erased, (entry) => entry.sessionId),
+					[`${ORG_A}:inv-ready`],
+				)
+			}).pipe(Effect.provide([testDb.layer, sessions.layer, bucket.layer]))
+		},
+	)
 
 	it.effect("backs off quickly first and settles at a day", () => {
 		assert.deepStrictEqual(

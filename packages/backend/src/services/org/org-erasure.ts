@@ -137,6 +137,8 @@ export class OrgErasureError extends Schema.TaggedError<OrgErasureError>()(
 	{
 		message: Schema.String,
 		cause: Schema.Defect(),
+		/** True when polling an in-flight warehouse delete job failed (distinct from the job itself failing). */
+		pollFailure: Schema.optional(Schema.Boolean),
 	},
 ) {}
 
@@ -315,7 +317,16 @@ const eraseWarehouseRows = (claim: Claim, database: DatabaseApi) =>
 			}
 			return RELEASED
 		}
-		const state = yield* client.value.status(row.jobId).pipe(Effect.mapError(failed))
+		const state = yield* client.value.status(row.jobId).pipe(
+			Effect.mapError(
+				(error) =>
+					new OrgErasureError({
+						message: error.message,
+						cause: error.cause,
+						pollFailure: true,
+					}),
+			),
+		)
 		if (state._tag === "Pending") return MORE
 		if (state._tag === "Done") return DONE
 		// A failed job is started afresh after the backoff; a newer tick's job is left alone.
@@ -432,9 +443,7 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 			if (outcome === "more")
 				return updateClaimed(database, claim, row.jobId, {
 					claimedUntil: null,
-					...(row.kind === "warehouse" && row.pollFailures > 0
-						? { pollFailures: 0 }
-						: undefined),
+					...(row.kind === "warehouse" && row.pollFailures > 0 ? { pollFailures: 0 } : undefined),
 				})
 			return Effect.void
 		}),
@@ -450,14 +459,22 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 				Effect.andThen(
 					database.execute((db) =>
 						Effect.gen(function* () {
-							const retryAt = now + erasureBackoffMs(row.attempts)
 							// After MAX_WAREHOUSE_STATUS_ATTEMPTS consecutive poll failures on an in-flight
 							// warehouse job, clear jobId atomically alongside the backoff schedule so a dead
 							// job cannot hold a global warehouse slot indefinitely.
-							const isWarehousePoll = row.kind === "warehouse" && row.jobId !== null
+							const isWarehousePoll =
+								row.kind === "warehouse" && row.jobId !== null && error.pollFailure === true
 							const nextPollFailures = isWarehousePoll ? row.pollFailures + 1 : 0
 							const dropStuckJob =
 								isWarehousePoll && nextPollFailures >= MAX_WAREHOUSE_STATUS_ATTEMPTS
+							// Poll failures back off on consecutive `pollFailures` rather than cumulative
+							// `row.attempts` so a row with prior history still polls promptly and hits the
+							// drop threshold instead of pinning a warehouse slot for a full day on the first blip.
+							const retryAt =
+								now +
+								erasureBackoffMs(
+									isWarehousePoll && !dropStuckJob ? row.pollFailures : row.attempts,
+								)
 							// The lease is the guard here: a failed job already cleared its own jobId.
 							const recorded = yield* db.run(
 								PG.update(OrgErasures)
@@ -466,7 +483,9 @@ const eraseClaimed = (claim: Claim, database: DatabaseApi, now: number) => {
 											? { jobId: null, pollFailures: 0 }
 											: isWarehousePoll
 												? { pollFailures: nextPollFailures }
-												: undefined),
+												: row.kind === "warehouse" && row.pollFailures > 0
+													? { pollFailures: 0 }
+													: undefined),
 										attempts: row.attempts + 1,
 										lastError: error.message,
 										nextAttemptAt: retryAt,
