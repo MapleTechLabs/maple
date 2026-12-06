@@ -771,6 +771,7 @@ describe("ClickHouse-protocol session settings", () => {
 		assert.deepStrictEqual(__testables.clickHouseSessionSettings("clickhouse"), {
 			output_format_json_quote_64bit_integers: 0,
 			session_timezone: "UTC",
+			cancel_http_readonly_queries_on_client_close: 1,
 		})
 		assert.deepStrictEqual(__testables.clickHouseSessionSettings("chdb"), {
 			output_format_json_quote_64bit_integers: 0,
@@ -1646,11 +1647,31 @@ describe("customer ClickHouse read-only raw SQL", () => {
 		}),
 	)
 
-	it.effect("sends no readonly for a query Maple compiled", () =>
+	it.effect("sends readonly=2 and cancel_http_readonly_queries_on_client_close=1 for compiled vanilla ClickHouse reads", () =>
 		Effect.gen(function* () {
 			const seen: Array<{ params: URLSearchParams; body: string }> = []
 			yield* makeClickHouseTestClient(chConfig, server("0", seen)).sql(parseStatement("SELECT 1 AS n"))
-			assert.isFalse(seen[0]?.params.has("readonly"))
+			assert.strictEqual(seen[0]?.params.get("readonly"), "2")
+			assert.strictEqual(seen[0]?.params.get("cancel_http_readonly_queries_on_client_close"), "1")
+		}),
+	)
+
+	it.effect("falls back cleanly on compiled reads when the ClickHouse profile is already readonly=2", () =>
+		Effect.gen(function* () {
+			const seen: Array<{ params: URLSearchParams; body: string }> = []
+			const client = makeClickHouseTestClient(chConfig, server("2", seen))
+			const first = yield* client.sql(parseStatement("SELECT 1 AS n"))
+			const second = yield* client.sql(parseStatement("SELECT 1 AS n"))
+			assert.deepStrictEqual([first.data, second.data], [[{ n: 1 }], [{ n: 1 }]])
+			assert.lengthOf(seen, 4)
+			const reruns = [seen[2], seen[3]]
+			assert.isTrue(Arr.every(reruns, (request) => request?.params.has("readonly") === false))
+			assert.isTrue(
+				Arr.every(
+					reruns,
+					(request) => request?.params.get("cancel_http_readonly_queries_on_client_close") === "1",
+				),
+			)
 		}),
 	)
 

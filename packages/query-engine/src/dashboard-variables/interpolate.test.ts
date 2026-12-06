@@ -183,6 +183,29 @@ describe("interpolateWidgetParams — sql", () => {
 		})
 	})
 
+	it("preserves double-quoted and backtick-quoted identifiers containing apostrophes before bare variables", () => {
+		expect(
+			interpolateWidgetParams(
+				{
+					sql: 'SELECT count() AS "Today\'s requests" FROM traces WHERE ServiceName = $service',
+				},
+				{ service: single("api") },
+			),
+		).toEqual({
+			sql: 'SELECT count() AS "Today\'s requests" FROM traces WHERE ServiceName = \'api\'',
+		})
+		expect(
+			interpolateWidgetParams(
+				{
+					sql: "SELECT count() AS `Today's $service` FROM traces WHERE ServiceName = $service",
+				},
+				{ service: single("api") },
+			),
+		).toEqual({
+			sql: "SELECT count() AS `Today's $service` FROM traces WHERE ServiceName = 'api'",
+		})
+	})
+
 	it("ignores Object.prototype keys like $toString and $constructor across all modes", () => {
 		expect(
 			interpolateWidgetParams(

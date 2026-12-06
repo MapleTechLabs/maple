@@ -1414,7 +1414,6 @@ describe("makeWarehouseExecutor read-only raw SQL", () => {
 					max_execution_time: 10,
 					max_memory_usage: 512_000_000,
 					max_threads: 2,
-					cancel_http_readonly_queries_on_client_close: 1,
 				},
 			})
 			// Read-only mode refuses a SETTINGS clause, so the statement must not carry one.
@@ -1988,7 +1987,6 @@ describe("makeWarehouseExecutor pipe rows", () => {
 			)
 			assert.include(sql, "max_execution_time=30")
 			assert.include(sql, "max_memory_usage=4000000000")
-			assert.include(sql, "cancel_http_readonly_queries_on_client_close=1")
 		}),
 	)
 })
@@ -2073,22 +2071,16 @@ describe("makeWarehouseExecutor client cache keying, bounds, and dialect cancell
 		}),
 	)
 
-	it.effect("sends cancel_http_readonly_queries_on_client_close only for vanilla ClickHouse", () =>
+	it.effect("does not inline cancel_http_readonly_queries_on_client_close into SQL text", () =>
 		Effect.gen(function* () {
-			for (const [config, expected] of [
-				[clickhouseConfig, true],
-				[tinybirdConfig, false],
-				[tinybirdGatewayConfig, false],
-				[chdbConfig, false],
-			] as const) {
+			for (const config of [clickhouseConfig, tinybirdConfig, tinybirdGatewayConfig, chdbConfig] as const) {
 				const sqls: Array<string> = []
 				const executor = makeWarehouseExecutor(
 					makeRecordingDeps({ config, clientCacheKey: `read:${config.kind}` }, sqls),
 				)
 				yield* executor.compiledQuery(tenant, untaggedCompiled, { context: "cancel-setting" })
-				assert.strictEqual(
-					Str.includes("cancel_http_readonly_queries_on_client_close=1")(sqls[0] ?? ""),
-					expected,
+				assert.isFalse(
+					Str.includes("cancel_http_readonly_queries_on_client_close")(sqls[0] ?? ""),
 					config.kind,
 				)
 			}

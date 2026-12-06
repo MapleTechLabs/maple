@@ -115,6 +115,35 @@ function interpolateSql(input: string, values: VariableValues): string {
 			continue
 		}
 
+		if (ch === '"' || ch === "`") {
+			flushCode(i)
+			const quote = ch
+			out.push(quote)
+			i += 1
+			while (i < n) {
+				const c = input[i]
+				if (c === "\\" && i + 1 < n) {
+					out.push(Str.slice(i, i + 2)(input))
+					i += 2
+					continue
+				}
+				if (c === quote && input[i + 1] === quote) {
+					out.push(quote + quote)
+					i += 2
+					continue
+				}
+				if (c === quote) {
+					out.push(quote)
+					i += 1
+					break
+				}
+				out.push(c ?? "")
+				i += 1
+			}
+			codeStart = i
+			continue
+		}
+
 		if (ch === "'") {
 			flushCode(i)
 			out.push("'")

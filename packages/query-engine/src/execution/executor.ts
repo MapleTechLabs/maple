@@ -615,14 +615,9 @@ WHERE name = 'enable_full_text_index'`,
 		// gateway writes to instead of collapsing into a nameless per-system one.
 		yield* Effect.annotateCurrentSpan(warehouseTargetAttributes(resolved.config))
 		const resolvedSettings = resolveSettings(options)
-		const dialectSettings =
-			dialect.cancelOnClientClose &&
-			resolvedSettings?.cancelHttpReadonlyQueriesOnClientClose === undefined
-				? { ...resolvedSettings, cancelHttpReadonlyQueriesOnClientClose: 1 }
-				: resolvedSettings
 		const settings = dialect.stripTinybirdRestrictedSettings
-			? stripTinybirdRestrictedSettings(dialectSettings)
-			: dialectSettings
+			? stripTinybirdRestrictedSettings(resolvedSettings)
+			: resolvedSettings
 		// Parsed once here and passed to the driver as a statement, so no driver
 		// re-derives from SQL text which terminal clauses it already carries.
 		const parsed = parseStatement(sql)

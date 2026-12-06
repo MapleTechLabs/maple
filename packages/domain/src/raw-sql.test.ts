@@ -1,6 +1,12 @@
 import { Schema, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
-import { rawAlertPerformanceHints, rawAlertSampleCountWarning, RawSqlText, rawSqlIssue } from "./raw-sql"
+import {
+	dashboardTimeBoundIssue,
+	rawAlertPerformanceHints,
+	rawAlertSampleCountWarning,
+	RawSqlText,
+	rawSqlIssue,
+} from "./raw-sql"
 
 const ok = "SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
 
@@ -450,6 +456,27 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 		expect(rawSqlIssue(sql, { workload: "interactive" })).toBeNull()
 		expect(rawSqlIssue(sql, { workload: "dashboard" })).toBeNull()
 		expect(rawSqlIssue(sql, { workload: "alert" })).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT ServiceName, count() FROM base WHERE ServiceName = 'a' UNION ALL SELECT ServiceName, count() FROM base WHERE ServiceName = 'b'",
+				{ workload: "alert" },
+			),
+		).toBeNull()
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT ServiceName, count() FROM base WHERE ServiceName = 'a' UNION ALL SELECT ServiceName, count() FROM base WHERE ServiceName = 'b'",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT ServiceName FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT ServiceName FROM base UNION ALL SELECT ServiceName FROM logs",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			rawSqlIssue(
+				"SELECT * EXCEPT (DurationQuantiles) FROM service_operations_hourly WHERE $__orgFilter",
+			),
+		).toBeNull()
 	})
 })
 

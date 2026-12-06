@@ -811,6 +811,129 @@ const splitTopLevelSetBranches = (maskedSql: string): ReadonlyArray<string> => {
 	return branches
 }
 
+const WITH_PREFIX_RE = /^\s*WITH\b(?:\s+RECURSIVE\b)?/i
+const CTE_HEADER_RE = /\s*([A-Za-z_][A-Za-z0-9_]*)\s+AS\s*\(/iy
+const COMMA_SEP_RE = /\s*,/iy
+const FROM_OR_JOIN_SOURCE_RE = new RegExp(
+	`\\b(?:FROM|JOIN)\\s+(?:(${IDENT})\\.)?(${IDENT})(?!\\s*\\()(?=[\\s,)]|$)`,
+	"gi",
+)
+const COMMA_TABLE_SOURCE_RE = new RegExp(
+	`\\s*,\\s*(?:(${IDENT})\\.)?(${IDENT})(?!\\s*\\()(?=[\\s,)]|$)`,
+	"iy",
+)
+
+interface ParsedCte {
+	readonly name: string
+	readonly body: string
+}
+
+/**
+ * Parse leading top-level `WITH name AS (...)` CTE declarations from masked SQL.
+ * ClickHouse's expression-alias `WITH expr AS name` form does not match `CTE_HEADER_RE`
+ * and is left intact in `mainSql`.
+ */
+const parseLeadingWith = (
+	maskedSql: string,
+): { readonly ctes: ReadonlyArray<ParsedCte>; readonly mainSql: string } => {
+	const prefix = Option.getOrNull(Str.match(WITH_PREFIX_RE)(maskedSql))
+	if (prefix === null) return { ctes: [], mainSql: maskedSql }
+	let pos = prefix[0].length
+	const ctes: Array<ParsedCte> = []
+	for (;;) {
+		CTE_HEADER_RE.lastIndex = pos
+		const header = CTE_HEADER_RE.exec(maskedSql)
+		if (header === null) return { ctes: [], mainSql: maskedSql }
+		const name = Str.toLowerCase(header[1] ?? "")
+		const bodyStart = pos + header[0].length
+		let depth = 1
+		let i = bodyStart
+		while (i < maskedSql.length && depth > 0) {
+			const c = charAt(maskedSql, i)
+			if (c === "(") depth++
+			else if (c === ")") depth--
+			i++
+		}
+		if (depth !== 0) return { ctes: [], mainSql: maskedSql }
+		ctes.push({ name, body: Str.slice(bodyStart, i - 1)(maskedSql) })
+		pos = i
+		COMMA_SEP_RE.lastIndex = pos
+		const comma = COMMA_SEP_RE.exec(maskedSql)
+		if (comma !== null) {
+			pos += comma[0].length
+			continue
+		}
+		break
+	}
+	return { ctes, mainSql: Str.slice(pos)(maskedSql) }
+}
+
+/** Table/CTE names read in `FROM`/`JOIN` (including comma-separated `FROM` items). */
+const extractReadSources = (maskedBranch: string): ReadonlyArray<string> => {
+	const sources: Array<string> = []
+	for (const m of Str.matchAll(FROM_OR_JOIN_SOURCE_RE)(maskedBranch)) {
+		const db = m[1]
+		const table = m[2] ?? ""
+		sources.push(Str.toLowerCase(db === undefined ? table : `${db}.${table}`))
+		if (!/^FROM/i.test(m[0])) continue
+		let cursor = (m.index ?? 0) + m[0].length
+		// Skip optional table alias (e.g. `FROM base AS b, traces t`) before comma items.
+		const aliasMatch = Option.getOrNull(
+			Str.match(new RegExp(`^\\s+(?:AS\\s+)?${NOT_ALIAS}${IDENT}`, "i"))(Str.slice(cursor)(maskedBranch)),
+		)
+		if (aliasMatch !== null) cursor += aliasMatch[0].length
+		COMMA_TABLE_SOURCE_RE.lastIndex = cursor
+		for (
+			let item = COMMA_TABLE_SOURCE_RE.exec(maskedBranch);
+			item !== null;
+			item = COMMA_TABLE_SOURCE_RE.exec(maskedBranch)
+		) {
+			const itemDb = item[1]
+			const itemTable = item[2] ?? ""
+			sources.push(Str.toLowerCase(itemDb === undefined ? itemTable : `${itemDb}.${itemTable}`))
+			let nextCursor = item.index + item[0].length
+			const itemAlias = Option.getOrNull(
+				Str.match(new RegExp(`^\\s+(?:AS\\s+)?${NOT_ALIAS}${IDENT}`, "i"))(
+					Str.slice(nextCursor)(maskedBranch),
+				),
+			)
+			if (itemAlias !== null) nextCursor += itemAlias[0].length
+			COMMA_TABLE_SOURCE_RE.lastIndex = nextCursor
+		}
+	}
+	return sources
+}
+
+/**
+ * Whether every top-level `UNION`/`INTERSECT`/`EXCEPT` branch of `maskedSql` satisfies
+ * `directCheck`, either directly or by reading exclusively from CTEs in a leading `WITH`
+ * clause that themselves satisfy the same check.
+ */
+const allBranchesSatisfy = (
+	maskedSql: string,
+	directCheck: (branch: string) => boolean,
+	outerValidatedCtes: ReadonlySet<string> = new Set(),
+): { readonly ok: boolean; readonly branchCount: number } => {
+	const { ctes, mainSql } = parseLeadingWith(maskedSql)
+	const validatedCtes = new Set(outerValidatedCtes)
+	for (const cte of ctes) {
+		if (allBranchesSatisfy(cte.body, directCheck, validatedCtes).ok) {
+			validatedCtes.add(cte.name)
+		}
+	}
+	const branches = splitTopLevelSetBranches(mainSql)
+	const branchOk = (branch: string): boolean => {
+		if (directCheck(branch)) return true
+		if (validatedCtes.size === 0) return false
+		const sources = extractReadSources(branch)
+		return sources.length > 0 && Arr.every(sources, (src) => validatedCtes.has(src))
+	}
+	return {
+		ok: Arr.every(branches, branchOk),
+		branchCount: branches.length,
+	}
+}
+
 // `$__startTime` counts only as a lower bound: `col >= $__startTime`, `col BETWEEN $__startTime ...`,
 // or `$__startTime <= col`. Merely selecting it bounds nothing.
 const DASHBOARD_TIME_BOUND_RE = /\$__timeFilter\(|(?:>=?|\bBETWEEN)\s*\$__startTime\b|\$__startTime\s*<=?/i
@@ -819,17 +942,18 @@ const DASHBOARD_TIME_BOUND_RE = /\$__timeFilter\(|(?:>=?|\bBETWEEN)\s*\$__startT
  * A dashboard widget reruns on every refresh, so its SQL must read only the
  * dashboard's range: `$__timeFilter(col)`, or a lower bound on `$__startTime`.
  * Checked on every top-level UNION/INTERSECT/EXCEPT branch of the masked text,
- * so a macro inside a comment or only on one branch does not count.
+ * so a macro inside a comment or only on one branch does not count (branches
+ * reading only from an already-bounded CTE inherit its bound).
  */
 export const dashboardTimeBoundIssue = (
 	sql: string,
 	maskedSql: string = maskLiteralsAndComments(sql),
 ): RawSqlIssue | null => {
-	const branches = splitTopLevelSetBranches(maskedSql)
-	if (Arr.every(branches, (branch) => DASHBOARD_TIME_BOUND_RE.test(branch))) return null
+	const check = allBranchesSatisfy(maskedSql, (branch) => DASHBOARD_TIME_BOUND_RE.test(branch))
+	if (check.ok) return null
 	return issue(
 		"InvalidMacro",
-		branches.length > 1 && DASHBOARD_TIME_BOUND_RE.test(maskedSql)
+		check.branchCount > 1 && DASHBOARD_TIME_BOUND_RE.test(maskedSql)
 			? "Every UNION/INTERSECT/EXCEPT branch in a dashboard widget must reference $__timeFilter(...) (or compare a column directly against $__startTime) so each branch reads only the dashboard's time range."
 			: DASHBOARD_TIME_BOUND_RE.test(sql)
 				? "$__timeFilter(...) must appear in the query itself, not inside a comment or string literal."
@@ -860,15 +984,16 @@ export const rawSqlIssue = (
 	// Macro presence and syntax checks run against the *masked* text: `prepareRawSql`
 	// only expands macros in unmasked spans, so a macro written inside a string
 	// literal or comment is inert and never expanded. Every top-level UNION/INTERSECT/
-	// EXCEPT branch must carry `$__orgFilter` (and required time bounds) on its own.
+	// EXCEPT branch must carry `$__orgFilter` (and required time bounds) directly or
+	// read exclusively from a validated CTE.
 	const maskedSql = maskLiteralsAndComments(sql)
 	const unlexable = unlexableSyntaxIssue(sql, maskedSql)
 	if (unlexable !== null) return issue("DisallowedStatement", unlexable)
-	const branches = splitTopLevelSetBranches(maskedSql)
-	if (!Arr.every(branches, (branch) => Str.includes("$__orgFilter")(branch))) {
+	const orgCheck = allBranchesSatisfy(maskedSql, (branch) => Str.includes("$__orgFilter")(branch))
+	if (!orgCheck.ok) {
 		return issue(
 			"MissingOrgFilter",
-			branches.length > 1 && Str.includes("$__orgFilter")(maskedSql)
+			orgCheck.branchCount > 1 && Str.includes("$__orgFilter")(maskedSql)
 				? "Every UNION/INTERSECT/EXCEPT branch must reference $__orgFilter so each branch is scoped to your org."
 				: Str.includes("$__orgFilter")(sql)
 					? "$__orgFilter must appear in the query itself, not inside a comment or string literal."
@@ -878,18 +1003,20 @@ export const rawSqlIssue = (
 	// Masked and per-branch, for the same reason as the org filter: an alert whose
 	// `$__timeFilter(` sits in a comment or only on one UNION branch rescans all of
 	// history on every evaluation.
-	if (
-		options.workload === "alert" &&
-		!Arr.every(branches, (branch) => Str.includes("$__timeFilter(")(branch))
-	) {
-		return issue(
-			"InvalidMacro",
-			branches.length > 1 && Str.includes("$__timeFilter(")(maskedSql)
-				? "Every UNION/INTERSECT/EXCEPT branch in a raw SQL alert must reference $__timeFilter(...) to bound alert reads."
-				: Str.includes("$__timeFilter(")(sql)
-					? "$__timeFilter(...) must appear in the query itself, not inside a comment or string literal."
-					: "Raw SQL alerts must reference $__timeFilter(...) to bound alert reads.",
+	if (options.workload === "alert") {
+		const alertTimeCheck = allBranchesSatisfy(maskedSql, (branch) =>
+			Str.includes("$__timeFilter(")(branch),
 		)
+		if (!alertTimeCheck.ok) {
+			return issue(
+				"InvalidMacro",
+				alertTimeCheck.branchCount > 1 && Str.includes("$__timeFilter(")(maskedSql)
+					? "Every UNION/INTERSECT/EXCEPT branch in a raw SQL alert must reference $__timeFilter(...) to bound alert reads."
+					: Str.includes("$__timeFilter(")(sql)
+						? "$__timeFilter(...) must appear in the query itself, not inside a comment or string literal."
+						: "Raw SQL alerts must reference $__timeFilter(...) to bound alert reads.",
+			)
+		}
 	}
 
 	const orgIssue = orgFilterIssue(sql, maskedSql)
