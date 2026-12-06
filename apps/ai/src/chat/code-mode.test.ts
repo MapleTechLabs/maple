@@ -549,29 +549,20 @@ describe("asProgram", () => {
 		)
 	})
 
-	it("keeps the value of a one-expression program", () => {
-		assert.equal(
-			asProgram("maple.pr_context({ number: 1 })"),
-			"async () => (\nmaple.pr_context({ number: 1 })\n)",
-		)
-		assert.equal(
-			asProgram("await maple.pr_context({}) // read context"),
-			"async () => (\nawait maple.pr_context({}) // read context\n)",
-		)
+	it("puts every bare program in a block, statements or not", () => {
+		assert.equal(asProgram("return 1"), "async () => {\nreturn 1\n}")
 		assert.equal(
 			asProgram("/* context */ return await maple.pr_context({})"),
 			"async () => {\n/* context */ return await maple.pr_context({})\n}",
 		)
-		assert.equal(asProgram("return 1"), "async () => {\nreturn 1\n}")
-		assert.equal(asProgram("const a = 1"), "async () => {\nconst a = 1\n}")
-	})
-
-	it("keeps the value of a multi-line expression but not of a statement body", () => {
 		assert.equal(
-			asProgram("await maple.pr_context({\n  number: 1,\n})"),
-			"async () => (\nawait maple.pr_context({\n  number: 1,\n})\n)",
+			asProgram("await maple.pr_context({}) // read; context"),
+			"async () => {\nawait maple.pr_context({}) // read; context\n}",
 		)
-		assert.equal(asProgram("x = 1\nreturn x"), "async () => {\nx = 1\nreturn x\n}")
+		assert.equal(
+			asProgram("switch (1) {\ncase 1: return 1\n}"),
+			"async () => {\nswitch (1) {\ncase 1: return 1\n}\n}",
+		)
 	})
 
 	it("leaves a program in shape alone", () => {

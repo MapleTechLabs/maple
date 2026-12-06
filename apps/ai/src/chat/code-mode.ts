@@ -126,7 +126,6 @@ const programFailureText = (error: CodeMode.CodeModeFailure): string => {
 // Opens a program the executor parses as it is, once leading comments are gone: an async arrow
 // function or a function, inside any grouping parentheses. Linear: no part can match another's text.
 const RUNNABLE_OPENING = /^[(\s]*(?:async\b|function\b|\)\s*=>)/
-const STATEMENT_OPENING = /^(?:const|let|var|return|if|for|while|throw|try|class|function)\b/
 // A closing fence may be longer than the opening one.
 const CODE_FENCE = /^```[a-z]*\n([\s\S]*?)\n?`{3,}$/
 
@@ -152,20 +151,17 @@ const withoutLeadingComments = (code: string): string => {
 /**
  * The `code` a model sent, as one async arrow function. Models often send a bare body
  * (`const a = await maple.x(...); return a`) or a fenced block despite the description, and the
- * executor refuses both as a syntax error, which costs a model round trip to fix.
+ * executor refuses both as a syntax error, which costs a model round trip to fix. A program the
+ * description asked for (an async arrow function or a function) is left as it is.
  */
 export const asProgram = (code: string): string => {
 	const trimmed = Str.trim(code)
 	const unfenced = Str.trim(CODE_FENCE.exec(trimmed)?.[1] ?? trimmed)
 	const body = withoutLeadingComments(unfenced)
-	if (RUNNABLE_OPENING.test(body)) return unfenced
-	// One expression keeps its value; a body of statements gets a block. The closing parenthesis
-	// goes on its own line, so a trailing `//` comment cannot swallow it.
-	// No `;` and no line that opens a statement: one expression, even over several lines.
-	const oneExpression =
-		!Str.includes(";")(body) &&
-		!Arr.some(Str.split("\n")(body), (line) => STATEMENT_OPENING.test(Str.trim(line)))
-	return oneExpression ? `async () => (\n${unfenced}\n)` : `async () => {\n${unfenced}\n}`
+	// Always a block. Whether a bare program is one expression cannot be told without a parser, and
+	// a wrong guess turns a valid body into a syntax error. A lone expression loses its value here
+	// and fails as "must return a JSON value", as loudly as before, at the cost of one retry.
+	return RUNNABLE_OPENING.test(body) ? unfenced : `async () => {\n${unfenced}\n}`
 }
 
 /**
