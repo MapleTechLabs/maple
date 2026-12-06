@@ -14,7 +14,11 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { generateApiKey, hashApiKey, hashLookupToken } from "../../platform/credential-tokens"
 import { ApiKeys, McpOAuthAuthorizations, McpOAuthClients, McpOAuthRefreshTokens } from "@maple/db/tables"
-import { REFRESH_FAMILY_ABSOLUTE_TTL_MS, revokeRefreshFamily } from "./mcp-oauth-family"
+import {
+	lockRefreshFamily,
+	REFRESH_FAMILY_ABSOLUTE_TTL_MS,
+	revokeRefreshFamily,
+} from "./mcp-oauth-family"
 import {
 	DateTime,
 	Clock,
@@ -306,7 +310,11 @@ export class McpOAuthService extends Context.Service<
 			McpOAuthTokenResponse,
 			McpOAuthProtocolError | McpOAuthRateLimitError | McpOAuthPersistenceError
 		>
-		readonly revoke: (token: string, clientId: string) => Effect.Effect<void, McpOAuthPersistenceError>
+		readonly revoke: (
+			token: string,
+			clientId: string,
+			requesterKey?: string,
+		) => Effect.Effect<void, McpOAuthRateLimitError | McpOAuthPersistenceError>
 	}
 >()("@maple/backend/services/McpOAuthService", {
 	make: Effect.gen(function* () {
@@ -853,6 +861,7 @@ export class McpOAuthService extends Context.Service<
 				const outcome = yield* dbExecute((db) =>
 					db.transaction(
 						Effect.gen(function* () {
+							yield* lockRefreshFamily(db, row.familyId)
 							const claimed = yield* db.run(
 								PG.update(McpOAuthRefreshTokens)
 									.set({ revokedAt: now, replacedById: values.refreshId })
@@ -867,11 +876,16 @@ export class McpOAuthService extends Context.Service<
 								yield* revokeRefreshFamily(db, row.familyId, now)
 								return "reused" as const
 							}
-							yield* db.run(
+							const retiredAccessKey = yield* db.run(
 								PG.update(ApiKeys)
 									.set({ revoked: true, revokedAt: now })
-									.where(($) => [$.id.eq(row.accessKeyId)]),
+									.where(($) => [$.id.eq(row.accessKeyId), $.revoked.eq(false)])
+									.returning("id"),
 							)
+							if (retiredAccessKey.length === 0) {
+								yield* revokeRefreshFamily(db, row.familyId, now)
+								return "revoked" as const
+							}
 							yield* db.run(
 								PG.insertInto(ApiKeys).values({
 									id: values.accessKeyId,
@@ -930,11 +944,24 @@ export class McpOAuthService extends Context.Service<
 						"Refresh token reuse detected; the grant was revoked",
 					)
 				}
+				if (outcome === "revoked") {
+					return yield* protocolError(
+						"invalid_grant",
+						"The grant behind this refresh token was revoked",
+					)
+				}
 				return tokenResponse(values.accessToken, values.refreshToken, requestedScopes)
 			}),
 		)
 
-		const revoke = Effect.fn("McpOAuthService.revoke")(function* (token: string, clientId: string) {
+		const revoke = Effect.fn("McpOAuthService.revoke")(function* (
+			token: string,
+			clientId: string,
+			requesterKey?: string,
+		) {
+			if (requesterKey !== undefined) {
+				yield* checkRateLimit(`revoke:${requesterKey}`)
+			}
 			const now = yield* Clock.currentTimeMillis
 			if (Str.startsWith("maple_mcp_refresh_")(token)) {
 				const rows = yield* dbExecute((db) =>

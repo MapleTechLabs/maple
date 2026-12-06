@@ -196,6 +196,7 @@ const UNREGISTERED_REASONS = new Set([
 ])
 
 const TOKEN_TTL_MS = 50 * 60 * 1000
+const APNS_REQUEST_TIMEOUT = "10 seconds"
 
 interface ApnsConfig {
 	readonly teamId: string
@@ -408,9 +409,12 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 				body: unknown,
 			) {
 				const request = yield* HttpClientRequest.bodyJson(
-					HttpClientRequest.post(`${APNS_HOSTS[environment]}/3/device/${pushToken}`, {
-						headers,
-					}),
+					HttpClientRequest.post(
+						`${APNS_HOSTS[environment]}/3/device/${encodeURIComponent(pushToken)}`,
+						{
+							headers,
+						},
+					),
 					body,
 				).pipe(
 					Effect.mapError(
@@ -418,11 +422,10 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					),
 				)
 
-				const response = yield* http
-					.execute(request)
-					.pipe(
-						Effect.mapError((cause) => new ApnsError({ message: "APNs request failed", cause })),
-					)
+				const response = yield* http.execute(request).pipe(
+					Effect.timeout(APNS_REQUEST_TIMEOUT),
+					Effect.mapError((cause) => new ApnsError({ message: "APNs request failed", cause })),
+				)
 				yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status })
 
 				if (response.status === 200) {
@@ -432,7 +435,10 @@ export class ApnsClient extends Context.Service<ApnsClient, ApnsClientApi>()(
 					} satisfies ApnsSendResult
 				}
 
-				const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
+				const text = yield* response.text.pipe(
+					Effect.timeout(APNS_REQUEST_TIMEOUT),
+					Effect.orElseSucceed(() => ""),
+				)
 				const parsed = decodeReason(text)
 				const reason = Option.map(parsed, (r) => r.reason).pipe(
 					Option.getOrElse(() => `HTTP ${response.status}`),

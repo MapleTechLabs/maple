@@ -43,6 +43,7 @@ afterEach(() => cleanupTestDbs(createdDbs))
 
 const ORG = Schema.decodeSync(OrgId)("org_widget_cred")
 const USER = Schema.decodeSync(UserId)("user_widget_cred")
+const OTHER_USER = Schema.decodeSync(UserId)("user_widget_other")
 const INSTALLATION = "F9E1B4C0-8F2A-4C6D-9E1B-4C08F2A4C6D9"
 const OTHER_INSTALLATION = "A1B2C3D4-8F2A-4C6D-9E1B-4C08F2A4C6D9"
 
@@ -55,7 +56,7 @@ const testConfig = () =>
 			TINYBIRD_TOKEN: "test-token",
 			MAPLE_AUTH_MODE: "self_hosted",
 			MAPLE_ROOT_PASSWORD: "test-root-password",
-			MAPLE_DEFAULT_ORG_ID: "default",
+			MAPLE_DEFAULT_ORG_ID: ORG,
 			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"),
 			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: "maple-test-lookup-secret",
 			INTERNAL_SERVICE_TOKEN: "test-internal-token",
@@ -125,6 +126,14 @@ const makeHarness = () => {
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
 	}
 
+	const bootstrapSession = () =>
+		runtime.runPromise(
+			Effect.gen(function* () {
+				const auth = yield* AuthService
+				return (yield* auth.loginSelfHosted("test-root-password")).token
+			}),
+		)
+
 	const bootstrapKey = () =>
 		runtime.runPromise(
 			Effect.gen(function* () {
@@ -133,11 +142,13 @@ const makeHarness = () => {
 			}),
 		)
 
-	const mint = async (secret: string, installation = INSTALLATION) =>
-		request("PUT", `/v2/widget_credentials/${installation}`, secret)
+	const mint = async (token: string, installation = INSTALLATION) =>
+		request("PUT", `/v2/widget_credentials/${installation}`, token)
 
 	return {
 		request,
+		runtime,
+		bootstrapSession,
 		bootstrapKey,
 		mint,
 		dispose: async () => {
@@ -151,8 +162,8 @@ describe("v2 widget credentials", () => {
 	it("mints a credential the server bounded, not the caller", async () => {
 		const harness = makeHarness()
 		try {
-			const key = await harness.bootstrapKey()
-			const minted = await harness.mint(key.secret)
+			const session = await harness.bootstrapSession()
+			const minted = await harness.mint(session)
 
 			expect(minted.status).toBe(200)
 			expect(minted.body.object).toBe("widget_credential")
@@ -169,11 +180,62 @@ describe("v2 widget credentials", () => {
 		}
 	})
 
+	it("refuses API keys on mint and revoke — only a signed-in human session may manage them", async () => {
+		const harness = makeHarness()
+		try {
+			const apiKey = await harness.bootstrapKey()
+			const mintAttempt = await harness.mint(apiKey.secret)
+			expect(mintAttempt.status).toBe(403)
+			expect(mintAttempt.body.error.code).toBe("session_required")
+
+			const revokeAttempt = await harness.request(
+				"DELETE",
+				`/v2/widget_credentials/${INSTALLATION}`,
+				apiKey.secret,
+			)
+			expect(revokeAttempt.status).toBe(403)
+			expect(revokeAttempt.body.error.code).toBe("session_required")
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("rejects minting with 409 when another member holds a live credential for the same installation", async () => {
+		const harness = makeHarness()
+		try {
+			const otherCred = await harness.runtime.runPromise(
+				Effect.gen(function* () {
+					const service = yield* ApiKeysService
+					return yield* service.replaceDeviceKey(ORG, OTHER_USER, {
+						deviceId: INSTALLATION,
+						name: "Home Screen widgets",
+						scopes: ["widget_summary:read"],
+						expiresInSeconds: 3600,
+						pinned: { roles: [] },
+					})
+				}),
+			)
+			const session = await harness.bootstrapSession()
+			const conflict = await harness.mint(session, INSTALLATION)
+			expect(conflict.status).toBe(409)
+			expect(conflict.body.error.code).toBe("device_installation_in_use")
+
+			// Revoking as a different user leaves the other member's credential untouched.
+			const revoke = await harness.request("DELETE", `/v2/widget_credentials/${INSTALLATION}`, session)
+			expect(revoke.status).toBe(200)
+			expect((await harness.request("GET", "/v2/widget_summary", otherCred.secret)).status).not.toBe(
+				401,
+			)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
 	it("is fenced to the widget summary and nothing else", async () => {
 		const harness = makeHarness()
 		try {
-			const key = await harness.bootstrapKey()
-			const minted = await harness.mint(key.secret)
+			const session = await harness.bootstrapSession()
+			const minted = await harness.mint(session)
 
 			const summary = await harness.request("GET", "/v2/widget_summary", minted.body.secret)
 			expect(summary.status).not.toBe(401)
@@ -194,8 +256,8 @@ describe("v2 widget credentials", () => {
 	it("does not inherit the scope exemption standard keys get for feedback", async () => {
 		const harness = makeHarness()
 		try {
-			const key = await harness.bootstrapKey()
-			const minted = await harness.mint(key.secret)
+			const session = await harness.bootstrapSession()
+			const minted = await harness.mint(session)
 
 			const listed = await harness.request("GET", "/v2/agent_feedback", minted.body.secret)
 			expect(listed.status).toBe(403)
@@ -209,8 +271,8 @@ describe("v2 widget credentials", () => {
 	it("cannot renew itself — renewal always goes through a session", async () => {
 		const harness = makeHarness()
 		try {
-			const key = await harness.bootstrapKey()
-			const minted = await harness.mint(key.secret)
+			const session = await harness.bootstrapSession()
+			const minted = await harness.mint(session)
 			const renewed = await harness.mint(minted.body.secret)
 			expect(renewed.status).toBe(403)
 		} finally {
@@ -221,9 +283,9 @@ describe("v2 widget credentials", () => {
 	it("replaces the installation's previous credential rather than adding one", async () => {
 		const harness = makeHarness()
 		try {
-			const key = await harness.bootstrapKey()
-			const first = await harness.mint(key.secret)
-			const second = await harness.mint(key.secret)
+			const session = await harness.bootstrapSession()
+			const first = await harness.mint(session)
+			const second = await harness.mint(session)
 			expect(second.body.secret).not.toBe(first.body.secret)
 
 			// A phone that got a new key must not leave the old one live.
@@ -239,9 +301,9 @@ describe("v2 widget credentials", () => {
 	it("scopes the replacement to one installation", async () => {
 		const harness = makeHarness()
 		try {
-			const key = await harness.bootstrapKey()
-			const phone = await harness.mint(key.secret, INSTALLATION)
-			await harness.mint(key.secret, OTHER_INSTALLATION)
+			const session = await harness.bootstrapSession()
+			const phone = await harness.mint(session, INSTALLATION)
+			await harness.mint(session, OTHER_INSTALLATION)
 			// A second device minting must not knock the first one's Home Screen out.
 			expect((await harness.request("GET", "/v2/widget_summary", phone.body.secret)).status).not.toBe(
 				401,
@@ -254,13 +316,13 @@ describe("v2 widget credentials", () => {
 	it("revokes on sign-out, idempotently", async () => {
 		const harness = makeHarness()
 		try {
-			const key = await harness.bootstrapKey()
-			const minted = await harness.mint(key.secret)
+			const session = await harness.bootstrapSession()
+			const minted = await harness.mint(session)
 
 			const revoked = await harness.request(
 				"DELETE",
 				`/v2/widget_credentials/${INSTALLATION}`,
-				key.secret,
+				session,
 			)
 			expect(revoked.status).toBe(200)
 			expect(revoked.body.deleted).toBe(true)
@@ -271,7 +333,7 @@ describe("v2 widget credentials", () => {
 			const again = await harness.request(
 				"DELETE",
 				`/v2/widget_credentials/${OTHER_INSTALLATION}`,
-				key.secret,
+				session,
 			)
 			expect(again.status).toBe(200)
 		} finally {
@@ -283,7 +345,8 @@ describe("v2 widget credentials", () => {
 		const harness = makeHarness()
 		try {
 			const key = await harness.bootstrapKey()
-			await harness.mint(key.secret)
+			const session = await harness.bootstrapSession()
+			await harness.mint(session)
 
 			// A dozen rows nobody created by hand, in front of an admin looking for
 			// the two they did, each of them one click from breaking a Home Screen.

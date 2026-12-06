@@ -11,6 +11,7 @@ import {
 	BillingForbiddenError,
 	BillingInvoice,
 	BillingInvoicesResponse,
+	BillingRequestError,
 	BillingUpstreamError,
 	BillingUsage,
 	CurrentTenant,
@@ -66,7 +67,34 @@ import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
 import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
 import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
+import { Env } from "@maple/backend/platform/Env"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../v2/integrations.http"
+
+const validateBillingRedirectUrl = (
+	url: string | undefined,
+	field: "successUrl" | "returnUrl",
+	env: CallbackOriginConfig,
+): Effect.Effect<void, BillingRequestError> => {
+	if (url === undefined) return Effect.void
+	const parsed = Option.liftThrowable(() => new URL(url))()
+	if (
+		Option.isNone(parsed) ||
+		(parsed.value.protocol !== "https:" && parsed.value.protocol !== "http:") ||
+		parsed.value.username.length > 0 ||
+		parsed.value.password.length > 0 ||
+		!isTrustedCallbackOrigin(parsed.value.origin, env)
+	) {
+		return Effect.fail(
+			new BillingRequestError({
+				message: `${field} must point to a trusted Maple app origin`,
+				code: "invalid_redirect_url",
+				upstreamStatus: 400,
+			}),
+		)
+	}
+	return Effect.void
+}
 
 // Pull the `invoices` array off a raw expanded `getOrCreateCustomer` response.
 // Exported for tests. Autumn omits the key for a customer with no invoices, so
@@ -165,6 +193,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 		const auth = yield* AuthService
 		const billingCustomers = yield* BillingCustomerResolver
 		const billingOrgs = yield* BillingOrgService
+		const env = yield* Env
 
 		// Invalidate on any 2xx, matching `ensureOk` — otherwise a 201/204 from
 		// attach/openCustomerPortal would decode as success yet leave the stale
@@ -512,6 +541,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 							"maple.billing.plan_id": payload.planId,
 						})
 						const customerId = yield* billingCustomers.requireOwnBilling(tenant.orgId)
+						yield* validateBillingRedirectUrl(payload.successUrl, "successUrl", env)
 						yield* identifyCustomer(tenant.orgId, tenant.userId, customerId)
 						const { isHeld, trialDays } = yield* trialTermsFor(customerId, payload.planId)
 						yield* Effect.annotateCurrentSpan({
@@ -609,6 +639,7 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 								}),
 						)
 						const customerId = yield* billingCustomers.requireOwnBilling(tenant.orgId)
+						yield* validateBillingRedirectUrl(payload.returnUrl, "returnUrl", env)
 						yield* identifyCustomer(tenant.orgId, tenant.userId, customerId)
 						const result = yield* autumn.openCustomerPortal(customerId, {
 							returnUrl: payload.returnUrl,
@@ -683,6 +714,16 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 				.handle("getBillingAccountUsage", () =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
+						// Billing managers see what they pay for; full telemetry readers see org volume.
+						// Namespace-scoped roles hold `telemetry:read_scoped`, not `telemetry:read` or
+						// `billing:manage`, so they cannot read usage across the billing org or its members.
+						if (!Policy.can(tenant.permissions, "telemetry:read")) {
+							yield* Policy.check(
+								tenant.permissions,
+								"billing:manage",
+								(denial) => new BillingForbiddenError({ message: denial.message }),
+							)
+						}
 						// Volume per org for the billing org's own page; a member sees billing there.
 						const customerId = yield* billingCustomers.requireOwnBilling(tenant.orgId).pipe(
 							Effect.catchTag("@maple/http/errors/BillingManagedByBillingOrgError", () =>

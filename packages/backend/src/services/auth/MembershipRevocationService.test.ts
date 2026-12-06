@@ -977,4 +977,32 @@ describe("MembershipRevocationService", () => {
 			},
 		)
 	})
+
+	it.effect("serializes concurrent email-destination removals without losing either update", () => {
+		const db = createTestDb(createdDbs)
+		const secondLeaver = Schema.decodeSync(UserId)("user_leaver_2")
+		const destId = "11111111-1111-4111-8111-111111111111"
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* seedEmailDestination(db, destId, orgId, [userId, secondLeaver, stayerId])
+
+			yield* Effect.all(
+				[
+					revocation.revokeMembership(orgId, userId),
+					revocation.revokeMembership(orgId, secondLeaver),
+				],
+				{ concurrency: 2 },
+			)
+
+			const row = yield* Effect.promise(() =>
+				queryFirstRow<{ config_json: { memberUserIds: Array<string> }; enabled: boolean }>(
+					db,
+					"select config_json, enabled from alert_destinations where id = $1 and org_id = $2",
+					[destId, orgId],
+				),
+			)
+			expect(row?.enabled).toBe(true)
+			expect(row?.config_json.memberUserIds).toEqual([stayerId])
+		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
+	})
 })

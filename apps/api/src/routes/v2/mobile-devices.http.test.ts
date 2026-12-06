@@ -31,6 +31,7 @@ afterEach(() => cleanupTestDbs(createdDbs))
 const ORG = Schema.decodeSync(OrgId)("org_mobile_e2e")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_mobile_other")
 const USER = Schema.decodeSync(UserId)("user_mobile_e2e")
+const OTHER_USER = Schema.decodeSync(UserId)("user_mobile_other")
 const TOKEN = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 /** ActivityKit's two extra tokens: one starts an activity, one updates it. */
 const START_TOKEN = "b1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
@@ -115,11 +116,15 @@ const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) 
 		return { status: response.status, body: text.length === 0 ? null : JSON.parse(text) }
 	}
 
-	const bootstrapKey = (scopes?: ReadonlyArray<string>, roles?: ReadonlyArray<string>) =>
+	const bootstrapKey = (
+		scopes?: ReadonlyArray<string>,
+		roles?: ReadonlyArray<string>,
+		userId: UserId = USER,
+	) =>
 		runtime.runPromise(
 			Effect.gen(function* () {
 				const service = yield* ApiKeysService
-				return yield* service.create(ORG, USER, {
+				return yield* service.create(ORG, userId, {
 					name: "mobile-test",
 					...(scopes === undefined ? undefined : { scopes }),
 					...(roles === undefined
@@ -401,6 +406,80 @@ describe("v2 mobile devices", () => {
 			expect(denied.status).toBe(403)
 			const allowed = await harness.request("GET", "/v2/mobile_devices", readOnly.secret)
 			expect(allowed.status).toBe(200)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("forbids another org member from modifying Live Activities on someone else's device", async () => {
+		const harness = makeHarness()
+		try {
+			const ownerKey = await harness.bootstrapKey(undefined, undefined, USER)
+			const otherKey = await harness.bootstrapKey(undefined, undefined, OTHER_USER)
+			const incidentId = "0f8fad5b-d9cb-469f-a165-70867728950e"
+			const publicIncidentId = encodePublicId("inc", incidentId)
+
+			const created = await harness.request("PUT", `/v2/mobile_devices/${TOKEN}`, ownerKey.secret, {
+				platform: "ios",
+				environment: "sandbox",
+				bundle_id: "com.maple.mobile",
+			})
+			expect(created.status).toBe(200)
+
+			const registerAttempt = await harness.request(
+				"PUT",
+				`/v2/mobile_devices/${TOKEN}/live_activities/${publicIncidentId}`,
+				otherKey.secret,
+				{ activity_id: "activity-evil", push_token: ACTIVITY_TOKEN },
+			)
+			expect(registerAttempt.status).toBe(404)
+
+			const endAttempt = await harness.request(
+				"DELETE",
+				`/v2/mobile_devices/${TOKEN}/live_activities/${publicIncidentId}`,
+				otherKey.secret,
+			)
+			expect(endAttempt.status).toBe(404)
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("rejects non-hex APNs device, start, and live activity tokens", async () => {
+		const harness = makeHarness()
+		try {
+			const key = await harness.bootstrapKey()
+			const incidentId = "0f8fad5b-d9cb-469f-a165-70867728950e"
+			const publicIncidentId = encodePublicId("inc", incidentId)
+
+			const badDevice = await harness.request(
+				"PUT",
+				"/v2/mobile_devices/not-a-hex-token-123456",
+				key.secret,
+				{ platform: "ios", environment: "sandbox", bundle_id: "com.maple.mobile" },
+			)
+			expect(badDevice.status).toBe(400)
+
+			const badStart = await harness.request("PUT", `/v2/mobile_devices/${TOKEN}`, key.secret, {
+				platform: "ios",
+				environment: "sandbox",
+				bundle_id: "com.maple.mobile",
+				live_activity_start_token: "zzzzzzzzzzzzzzzzzzzz",
+			})
+			expect(badStart.status).toBe(400)
+
+			await harness.request("PUT", `/v2/mobile_devices/${TOKEN}`, key.secret, {
+				platform: "ios",
+				environment: "sandbox",
+				bundle_id: "com.maple.mobile",
+			})
+			const badActivity = await harness.request(
+				"PUT",
+				`/v2/mobile_devices/${TOKEN}/live_activities/${publicIncidentId}`,
+				key.secret,
+				{ activity_id: "activity-1", push_token: "../../other/endpoint" },
+			)
+			expect(badActivity.status).toBe(400)
 		} finally {
 			await harness.dispose()
 		}

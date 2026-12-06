@@ -7,6 +7,7 @@ import { secretsEqual } from "@maple/backend/services/auth/secret-equal"
 import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
 import { buildGoogleAdsConversionsCsv } from "@maple/backend/services/ad-conversions/google-ads-csv"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
+import { clientIpFromHeaders } from "../http/client-ip"
 
 /**
  * `GET /internal/google-ads/conversions.csv`: ad sign-ups and activations as a Google Ads click
@@ -15,6 +16,11 @@ import { OrganizationRegionService } from "@maple/backend/services/org/Organizat
  */
 export const GOOGLE_ADS_CONVERSIONS_PATH = "/internal/google-ads/conversions.csv"
 export const GOOGLE_ADS_USERNAME = "google-ads"
+export const GOOGLE_ADS_RATE_LIMIT_ATTEMPTS = 10
+export const GOOGLE_ADS_GLOBAL_RATE_LIMIT_ATTEMPTS = 30
+const GOOGLE_ADS_RATE_LIMIT_PERIOD_MS = 60_000
+const MAX_TRACKED_CLIENTS = 10_000
+const OVERFLOW_KEY = "overflow"
 
 const plain = (body: string, status: number, headers: Record<string, string> = {}) =>
 	HttpServerResponse.text(body, { status, headers: { "cache-control": "no-store", ...headers } })
@@ -38,6 +44,45 @@ export const GoogleAdsConversionsRoute = HttpRouter.use((router) =>
 		const regions = yield* OrganizationRegionService
 		const bound = yield* GoogleAdsConversionsPassword
 		const password = Option.map(bound, Redacted.value)
+		const clientWindows = new Map<string, { readonly startedAt: number; attempts: number }>()
+		let globalWindow: { readonly startedAt: number; attempts: number } | undefined
+
+		const checkRateLimit = (clientKey: string, now: number): number | null => {
+			if (globalWindow === undefined || now - globalWindow.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) {
+				globalWindow = { startedAt: now, attempts: 1 }
+			} else if (globalWindow.attempts >= GOOGLE_ADS_GLOBAL_RATE_LIMIT_ATTEMPTS) {
+				return Math.max(
+					1,
+					Math.ceil((globalWindow.startedAt + GOOGLE_ADS_RATE_LIMIT_PERIOD_MS - now) / 1000),
+				)
+			} else {
+				globalWindow.attempts += 1
+			}
+
+			if (clientWindows.size >= MAX_TRACKED_CLIENTS) {
+				clientWindows.forEach((window, key) => {
+					if (now - window.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) clientWindows.delete(key)
+				})
+			}
+			const key =
+				clientWindows.has(clientKey) || clientWindows.size < MAX_TRACKED_CLIENTS
+					? clientKey
+					: OVERFLOW_KEY
+			const current = clientWindows.get(key)
+			if (current === undefined || now - current.startedAt >= GOOGLE_ADS_RATE_LIMIT_PERIOD_MS) {
+				clientWindows.set(key, { startedAt: now, attempts: 1 })
+				return null
+			}
+			if (current.attempts >= GOOGLE_ADS_RATE_LIMIT_ATTEMPTS) {
+				return Math.max(
+					1,
+					Math.ceil((current.startedAt + GOOGLE_ADS_RATE_LIMIT_PERIOD_MS - now) / 1000),
+				)
+			}
+			current.attempts += 1
+			return null
+		}
+
 		yield* router.add(
 			"GET",
 			GOOGLE_ADS_CONVERSIONS_PATH,
@@ -45,10 +90,14 @@ export const GoogleAdsConversionsRoute = HttpRouter.use((router) =>
 				if (regions.region !== DEFAULT_MAPLE_REGION) return plain("Not found", 404)
 				if (Option.isNone(password)) return plain("Conversion export is not configured", 503)
 				const request = yield* HttpServerRequest.HttpServerRequest
+				const now = yield* Clock.currentTimeMillis
+				const retryAfter = checkRateLimit(clientIpFromHeaders(request.headers), now)
+				if (retryAfter !== null) {
+					return plain("Too many requests", 429, { "retry-after": String(retryAfter) })
+				}
 				if (!isValidBasicAuth(request.headers.authorization, password.value)) {
 					return plain("Unauthorized", 401, { "www-authenticate": 'Basic realm="maple"' })
 				}
-				const now = yield* Clock.currentTimeMillis
 				const rows = yield* conversions.listForExport(now)
 				return HttpServerResponse.text(buildGoogleAdsConversionsCsv(rows), {
 					status: 200,

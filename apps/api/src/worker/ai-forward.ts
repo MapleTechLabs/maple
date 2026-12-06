@@ -22,9 +22,15 @@ import { API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
  * route exists (dev stages, workers.dev). Routes cannot match a method, so the
  * security audit's writes always come through here.
  */
-export const forwardsToAi = (method: string, path: string): boolean =>
-	isAiRoutedPath(path) ||
-	(Str.startsWith("/api/security-audit/")(path) && !servesSecurityAuditRead(method, path))
+const normalizePath = (path: string): string => Str.toLowerCase(Str.replace(/\/{2,}/g, "/")(path))
+
+export const forwardsToAi = (method: string, path: string): boolean => {
+	const normalized = normalizePath(path)
+	return (
+		isAiRoutedPath(normalized) ||
+		(Str.startsWith("/api/security-audit/")(normalized) && !servesSecurityAuditRead(method, normalized))
+	)
+}
 
 /**
  * The security audit's reads (`SecurityAuditReadsApiGroup`) are answered here, on a warm isolate,

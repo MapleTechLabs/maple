@@ -597,4 +597,75 @@ describe("McpOAuthService", () => {
 			expect(conflict._tag).toBe("@maple/http/errors/McpOAuthAuthorizationConflictError")
 		}).pipe(Effect.provide(makeLayer(db)))
 	})
+
+	it.effect("refuses refresh when the backing access key is revoked concurrently and mints nothing", () => {
+		const db = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			const oauth = yield* McpOAuthService
+			const apiKeys = yield* ApiKeysService
+			const grant = yield* issueGrant(oauth, "Race Client")
+			const resolved = yield* apiKeys.resolveByKey(grant.tokens.access_token)
+			expect(Option.isSome(resolved)).toBe(true)
+			if (Option.isNone(resolved)) return
+
+			// Simulate concurrent revocation racing refresh: both serialize on the family lock
+			// with no AB-BA deadlock, and a revoked grant cannot mint replacement tokens.
+			const [revoked, refreshExit] = yield* Effect.all(
+				[
+					apiKeys.revoke(orgId, resolved.value.keyId),
+					Effect.exit(
+						oauth.refresh(
+							{ refreshToken: grant.tokens.refresh_token, clientId: grant.clientId, resource },
+							"127.0.0.1",
+						),
+					),
+				],
+				{ concurrency: 2 },
+			)
+			expect(revoked.revoked).toBe(true)
+
+			if (Exit.isFailure(refreshExit)) {
+				const err = Option.getOrUndefined(Exit.findErrorOption(refreshExit))
+				expect(err?._tag).toBe("@maple/backend/errors/McpOAuthProtocolError")
+				const liveKeys = yield* Effect.promise(() =>
+					db.pglite.query<{ count: string }>("select count(*) as count from api_keys where revoked = false"),
+				)
+				expect(Number(liveKeys.rows[0]?.count)).toBe(0)
+			}
+		}).pipe(Effect.provide(makeLayer(db)))
+	})
+
+	it.effect("fails with invalid_grant and revokes the family if the old access key row is already revoked", () => {
+		const db = createTestDb(createdDbs)
+		return Effect.gen(function* () {
+			const oauth = yield* McpOAuthService
+			const grant = yield* issueGrant(oauth, "Direct Revoke Client")
+
+			// Revoke only the ApiKeys row (leaving mcp_oauth_refresh_tokens.revoked_at null)
+			// to exercise the atomic `revoked = false` check inside refresh's transaction.
+			yield* Effect.promise(() => db.pglite.query("update api_keys set revoked = true"))
+
+			const failure = yield* oauth
+				.refresh(
+					{ refreshToken: grant.tokens.refresh_token, clientId: grant.clientId, resource },
+					"127.0.0.1",
+				)
+				.pipe(Effect.flip)
+			expect(failure._tag).toBe("@maple/backend/errors/McpOAuthProtocolError")
+			if (failure._tag === "@maple/backend/errors/McpOAuthProtocolError") {
+				expect(failure.error).toBe("invalid_grant")
+			}
+
+			const liveKeys = yield* Effect.promise(() =>
+				db.pglite.query<{ count: string }>("select count(*) as count from api_keys where revoked = false"),
+			)
+			const liveRefresh = yield* Effect.promise(() =>
+				db.pglite.query<{ count: string }>(
+					"select count(*) as count from mcp_oauth_refresh_tokens where revoked_at is null",
+				),
+			)
+			expect(Number(liveKeys.rows[0]?.count)).toBe(0)
+			expect(Number(liveRefresh.rows[0]?.count)).toBe(0)
+		}).pipe(Effect.provide(makeLayer(db)))
+	})
 })

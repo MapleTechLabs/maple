@@ -1,6 +1,10 @@
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { ApiKeyPersistenceError } from "../api-keys"
+import {
+	DeviceCredentialSessionRequiredError,
+	DeviceInstallationInUseError,
+} from "../device-credentials"
 import { OrgId } from "@maple/primitives"
 import { AuthorizationV2 } from "./auth"
 import { wireExample, Timestamp } from "./envelopes"
@@ -98,7 +102,11 @@ export class V2WidgetCredentialsApiGroup extends HttpApiGroup.make("widgetCreden
 		HttpApiEndpoint.put("mint", "/:installation_id", {
 			params: { installation_id: InstallationId },
 			success: V2WidgetCredential,
-			error: [publicError(ApiKeyPersistenceError)],
+			error: [
+				publicError(DeviceCredentialSessionRequiredError),
+				publicError(DeviceInstallationInUseError),
+				publicError(ApiKeyPersistenceError),
+			],
 		})
 			.annotate(EndpointAccess, requires("devices:connect"))
 			.annotateMerge(
@@ -114,7 +122,7 @@ export class V2WidgetCredentialsApiGroup extends HttpApiGroup.make("widgetCreden
 		HttpApiEndpoint.delete("revoke", "/:installation_id", {
 			params: { installation_id: InstallationId },
 			success: V2WidgetCredentialDeleteResponse,
-			error: [publicError(ApiKeyPersistenceError)],
+			error: [publicError(DeviceCredentialSessionRequiredError), publicError(ApiKeyPersistenceError)],
 		})
 			.annotate(EndpointAccess, "personal")
 			.annotateMerge(

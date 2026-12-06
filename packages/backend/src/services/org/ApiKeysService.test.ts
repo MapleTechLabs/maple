@@ -2,7 +2,14 @@ import { at } from "../../testing/indexed"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Clock, ConfigProvider, Effect, Exit, Layer, Option, Schema, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
-import { ApiKeyId, ApiKeyNotFoundError, OrgId, RoleName, UserId } from "@maple/domain/http"
+import {
+	ApiKeyId,
+	ApiKeyNotFoundError,
+	DeviceInstallationInUseError,
+	OrgId,
+	RoleName,
+	UserId,
+} from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { pinAuthority } from "@maple/backend/services/auth/pinned-authority"
 import { Env } from "@maple/backend/platform/Env"
@@ -528,6 +535,81 @@ describe("ApiKeysService.resolveByKey pinned authority", () => {
 				Option.map(unpinnedResolved, (key) => key.permissions),
 				Option.some(Policy.allPermissions),
 			)
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+
+	it.effect("preserves pinned namespaces on a namespace-scoped custom-role key", () => {
+		const testDb = createTestDb(trackedDbs)
+
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const pinned = pinAuthority({
+				roles: [customRole],
+				permissions: [Policy.SCOPED_READ],
+				namespaces: ["payments", "checkout", "payments"],
+			})
+			const created = yield* svc.create(asOrgId("org_a"), asUserId("user_a"), {
+				name: "scoped custom",
+				kind: "standard",
+				scopes: ["traces:read"],
+				metadataJson: { source: "maple_api_key", ...pinned },
+			})
+
+			const resolved = yield* svc.resolveByKey(created.secret)
+
+			assert.isTrue(Option.isSome(resolved))
+			if (Option.isSome(resolved)) {
+				assert.deepStrictEqual(resolved.value.namespaces, ["checkout", "payments"])
+			}
+		}).pipe(Effect.provide(makeLayer(testDb)))
+	})
+})
+
+describe("ApiKeysService device key ownership", () => {
+	it.effect("scopes device key replacement and revocation to the owning user", () => {
+		const testDb = createTestDb(trackedDbs)
+
+		return Effect.gen(function* () {
+			const svc = yield* ApiKeysService
+			const first = yield* svc.replaceDeviceKey(ORG_A, USER_A, {
+				deviceId: "install-1",
+				name: "Home Screen widgets",
+				scopes: ["widget_summary:read"],
+				expiresInSeconds: 60,
+				pinned: { roles: [] },
+			})
+
+			// Another user cannot overwrite a live credential for the same installation.
+			const conflict = yield* Effect.exit(
+				svc.replaceDeviceKey(ORG_A, USER_B, {
+					deviceId: "install-1",
+					name: "Home Screen widgets",
+					scopes: ["widget_summary:read"],
+					expiresInSeconds: 60,
+					pinned: { roles: [] },
+				}),
+			)
+			assert.instanceOf(
+				Option.getOrUndefined(Exit.findErrorOption(conflict)),
+				DeviceInstallationInUseError,
+			)
+
+			// Another user's revoke touches nothing.
+			assert.strictEqual(yield* svc.revokeDeviceKeys(ORG_A, USER_B, "install-1"), 0)
+			assert.isTrue(Option.isSome(yield* svc.resolveByKey(first.secret)))
+
+			// Once expired, another user may claim the installation.
+			yield* TestClock.adjust("2 minutes")
+			const claimed = yield* svc.replaceDeviceKey(ORG_A, USER_B, {
+				deviceId: "install-1",
+				name: "Home Screen widgets",
+				scopes: ["widget_summary:read"],
+				expiresInSeconds: 3600,
+				pinned: { roles: [] },
+			})
+			assert.isTrue(Option.isSome(yield* svc.resolveByKey(claimed.secret)))
+			assert.strictEqual(yield* svc.revokeDeviceKeys(ORG_A, USER_B, "install-1"), 1)
+			assert.isTrue(Option.isNone(yield* svc.resolveByKey(claimed.secret)))
 		}).pipe(Effect.provide(makeLayer(testDb)))
 	})
 })

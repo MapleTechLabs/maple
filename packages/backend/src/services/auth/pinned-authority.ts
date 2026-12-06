@@ -10,10 +10,14 @@ import { Array as Arr, Schema } from "effect"
 export interface PinnedAuthority {
 	readonly roles: Array<RoleName>
 	readonly permissions?: Array<number>
+	readonly namespaces?: Array<string>
 }
 
 /** The optional permission codes a role-bearing metadata schema carries next to `roles`. */
 export const PinnedPermissionCodes = Schema.optionalKey(Schema.Array(Schema.Int))
+
+/** The optional `service.namespace` allowlist a scoped custom-role credential carries. */
+export const PinnedNamespaces = Schema.optionalKey(Schema.Array(Schema.String))
 
 const holdsCustomRole = (roles: ReadonlyArray<string>): boolean =>
 	Arr.some(roles, (role) => role === Policy.CUSTOM_ROLE_CLERK_KEY)
@@ -22,10 +26,25 @@ const holdsCustomRole = (roles: ReadonlyArray<string>): boolean =>
 export const pinAuthority = (tenant: {
 	readonly roles: ReadonlyArray<RoleName>
 	readonly permissions: Policy.Grants
-}): PinnedAuthority =>
-	holdsCustomRole(tenant.roles)
-		? { roles: [...tenant.roles], permissions: [...Policy.encodePermissions(tenant.permissions)] }
-		: { roles: [...tenant.roles] }
+	readonly namespaces?: ReadonlyArray<string> | undefined
+}): PinnedAuthority => {
+	const namespaces =
+		tenant.namespaces !== undefined
+			? [...Policy.normalizeNamespaces(tenant.namespaces)]
+			: Policy.isScoped(tenant.permissions)
+				? []
+				: undefined
+	return holdsCustomRole(tenant.roles)
+		? {
+				roles: [...tenant.roles],
+				permissions: [...Policy.encodePermissions(tenant.permissions)],
+				...(namespaces === undefined ? undefined : { namespaces }),
+			}
+		: {
+				roles: [...tenant.roles],
+				...(namespaces === undefined ? undefined : { namespaces }),
+			}
+}
 
 /** The permissions a credential pinned to `roles` (and `codes`, for a custom role) acts with. */
 export const pinnedGrants = (

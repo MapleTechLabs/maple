@@ -6,9 +6,13 @@ import { isValidInternalBearer } from "@maple/backend/services/auth/internal-aut
 import { toInternalScrapeTarget } from "./scraper-internal.http"
 
 describe("internal bearer auth", () => {
-	it("validates internal bearer tokens with exact match", () => {
+	it("validates internal bearer tokens with exact match and case-insensitive scheme", () => {
 		assert.isTrue(isValidInternalBearer("Bearer secret-token", "secret-token"))
+		assert.isTrue(isValidInternalBearer("bearer secret-token", "secret-token"))
+		assert.isTrue(isValidInternalBearer("BEARER secret-token", "secret-token"))
 		assert.isFalse(isValidInternalBearer("Bearer wrong", "secret-token"))
+		assert.isFalse(isValidInternalBearer("Bearer ", "secret-token"))
+		assert.isFalse(isValidInternalBearer("Basic secret-token", "secret-token"))
 		assert.isFalse(isValidInternalBearer(undefined, "secret-token"))
 		assert.isFalse(isValidInternalBearer("Bearer secret-token", undefined))
 		assert.isFalse(isValidInternalBearer("secret-token", "secret-token"))

@@ -145,7 +145,12 @@ const pathOf = (url: string): string => {
 	})
 }
 
-const isV2Path = (path: string): boolean => path === "/v2" || Str.startsWith("/v2/")(path)
+const normalizePath = (path: string): string => Str.toLowerCase(Str.replace(/\/{2,}/g, "/")(path))
+
+const isV2Path = (path: string): boolean => {
+	const normalized = normalizePath(path)
+	return normalized === "/v2" || Str.startsWith("/v2/")(normalized)
+}
 
 /** The anonymous share bodies are a token and a few small fields; nothing legitimate comes close. */
 export const SHARE_BODY_MAX_BYTES = 64 * 1024
@@ -161,7 +166,8 @@ const oversizedShareBody = (
 	path: string,
 	headers: Readonly<Record<string, string | undefined>>,
 ) => {
-	if (!Str.startsWith("/v2/share/")(path) || BODYLESS_METHODS.has(method)) return false
+	const normalized = normalizePath(path)
+	if (!Str.startsWith("/v2/share/")(normalized) || BODYLESS_METHODS.has(method)) return false
 	const declared = headers["content-length"]
 	return declared === undefined || !(Number(declared) <= SHARE_BODY_MAX_BYTES)
 }
@@ -268,8 +274,10 @@ export const makeFetch = <E>(
 				return yield* forwardToAi(aiWorker.value, request)
 			}
 
+			const normalizedPath = normalizePath(path)
 			const selectedApp =
-				path === "/internal/query-engine" || Str.startsWith("/internal/query-engine/")(path)
+				normalizedPath === "/internal/query-engine" ||
+				Str.startsWith("/internal/query-engine/")(normalizedPath)
 					? queryApp
 					: app
 			const built = yield* Effect.exit(selectedApp)

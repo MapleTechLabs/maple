@@ -83,6 +83,9 @@ export const ApiAuthorizationLive = Layer.effect(
 							userId: resolved.userId,
 							roles: resolved.roles ?? API_KEY_DEFAULT_ROLES,
 							permissions: resolved.permissions,
+							...(resolved.namespaces !== undefined
+								? { namespaces: resolved.namespaces }
+								: undefined),
 							authMode: "self_hosted",
 						})
 						yield* checkEndpointAccess(tenant.permissions, options, recordDenied)

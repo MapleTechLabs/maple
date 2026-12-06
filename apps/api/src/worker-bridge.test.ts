@@ -636,4 +636,13 @@ describe("the api Worker through alchemy's bridge", () => {
 			assert.strictEqual(statusCodeOf(server[0]), 404)
 		}),
 	)
+
+	it.effect("refuses oversized share bodies even with repeated slashes or uppercase path segments", () =>
+		Effect.gen(function* () {
+			const { response } = yield* event("POST", "//V2//Share/token-1", notFoundApp, {
+				"content-length": String(SHARE_BODY_MAX_BYTES + 1),
+			})
+			assert.strictEqual(response.status, 413)
+		}),
+	)
 })

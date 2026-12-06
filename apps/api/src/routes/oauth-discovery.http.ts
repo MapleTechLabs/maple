@@ -8,6 +8,7 @@ import {
 	McpOAuthRateLimitError,
 	McpOAuthService,
 } from "@maple/backend/services/auth/McpOAuthService"
+import { clientIpFromHeaders } from "../http/client-ip"
 
 const RegistrationRequest = Schema.Struct({
 	client_name: Schema.String,
@@ -20,11 +21,7 @@ const RegistrationRequest = Schema.Struct({
 
 const decodeRegistrationRequest = Schema.decodeUnknownEffect(RegistrationRequest)
 
-const forwardedValue = (value: string | undefined) =>
-	value === undefined ? undefined : Str.trim(Str.split(",")(value)[0])
-
-const requesterKey = (request: HttpServerRequest.HttpServerRequest) =>
-	request.headers["cf-connecting-ip"] ?? forwardedValue(request.headers["x-forwarded-for"]) ?? "unknown"
+const requesterKey = (request: HttpServerRequest.HttpServerRequest) => clientIpFromHeaders(request.headers)
 
 const noStoreHeaders = { "cache-control": "no-store", pragma: "no-cache" }
 
@@ -267,16 +264,17 @@ export const OAuthDiscoveryRouter = HttpRouter.use((router) =>
 				}),
 			)
 
-		const revoke = () =>
+		const revoke = (request: HttpServerRequest.HttpServerRequest) =>
 			Effect.gen(function* () {
 				const form = yield* readForm()
 				const token = yield* requireFormValue(form, "token")
 				const clientId = yield* requireFormValue(form, "client_id")
-				yield* oauth.revoke(token, clientId)
+				yield* oauth.revoke(token, clientId, requesterKey(request))
 				return HttpServerResponse.empty({ status: 200, headers: noStoreHeaders })
 			}).pipe(
 				Effect.catchTags({
 					"@maple/backend/errors/McpOAuthProtocolError": protocolResponse,
+					"@maple/backend/errors/McpOAuthRateLimitError": rateLimitResponse,
 					"@maple/http/errors/McpOAuthPersistenceError": () =>
 						Effect.succeed(HttpServerResponse.empty({ status: 200, headers: noStoreHeaders })),
 				}),

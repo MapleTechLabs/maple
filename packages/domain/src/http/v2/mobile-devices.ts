@@ -13,9 +13,15 @@ import { publicError } from "./public-error"
 import { AlertIncidentPublicId, MobileDevicePublicId } from "./resource-ids"
 import { EndpointAccess, requires } from "../endpoint-access"
 
+const APNS_HEX_TOKEN = /^[0-9a-fA-F]{16,512}$/
+
 // Code points, not UTF-16 units: identical for these ASCII values, and the only length the
 // JSON Schema `minLength` can state exactly (Effect halves a UTF-16 bound when it exports one).
-const DeviceToken = Schema.String.check(Schema.isMinCodePoints(16), Schema.isMaxLength(512)).annotate({
+const DeviceToken = Schema.String.check(
+	Schema.isMinCodePoints(16),
+	Schema.isMaxLength(512),
+	Schema.isPattern(APNS_HEX_TOKEN, { description: "a hex-encoded APNs device token" }),
+).annotate({
 	title: "Device token",
 	description: "The platform push token — the hex APNs device token on iOS. Opaque to Maple.",
 	examples: ["a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"],
@@ -24,6 +30,7 @@ const DeviceToken = Schema.String.check(Schema.isMinCodePoints(16), Schema.isMax
 const LiveActivityStartToken = Schema.String.check(
 	Schema.isMinCodePoints(16),
 	Schema.isMaxLength(512),
+	Schema.isPattern(APNS_HEX_TOKEN, { description: "a hex-encoded APNs push-to-start token" }),
 ).annotate({
 	title: "Live Activity push-to-start token",
 	description:
@@ -149,7 +156,11 @@ export const V2LiveActivityRegisterParams = Schema.Struct({
 	activity_id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
 		description: "ActivityKit's own identifier for the running activity.",
 	}),
-	push_token: Schema.String.check(Schema.isMinCodePoints(16), Schema.isMaxLength(512)).annotate({
+	push_token: Schema.String.check(
+		Schema.isMinCodePoints(16),
+		Schema.isMaxLength(512),
+		Schema.isPattern(APNS_HEX_TOKEN, { description: "a hex-encoded APNs Live Activity update token" }),
+	).annotate({
 		description:
 			"The activity's APNs update token, hex. Different from both the device token and the push-to-start token, and rotated by iOS — the app re-submits it on every rotation.",
 	}),

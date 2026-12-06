@@ -8,6 +8,7 @@ import {
 	SelfHostedLoginRateLimit,
 } from "@maple/backend/platform/bindings"
 import {
+	SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS,
 	SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS,
 	SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS,
 	SelfHostedLoginRateLimiter,
@@ -83,5 +84,16 @@ describe("SelfHostedLoginRateLimiter", () => {
 				}),
 			),
 		),
+	)
+
+	it.effect("enforces a global budget across rotating client keys", () =>
+		Effect.gen(function* () {
+			const limiter = yield* SelfHostedLoginRateLimiter
+			for (let i = 0; i < SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS; i++) {
+				yield* limiter.check(`203.0.113.${i}`)
+			}
+			const refused = yield* Effect.flip(limiter.check("198.51.100.99"))
+			expect(refused._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
+		}).pipe(Effect.provide(inProcess)),
 	)
 })

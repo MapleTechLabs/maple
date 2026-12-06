@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Effect } from "effect"
-import { HttpMiddleware, HttpServerRequest, UrlParams } from "effect/http"
+import { Headers, HttpMiddleware, HttpServerRequest, UrlParams } from "effect/http"
 import { ApiObservabilityLive, loggablePath } from "./api-observability"
 
 const tracedFor = (url: string, method = "GET") =>
@@ -78,5 +78,23 @@ describe("ApiObservabilityLive", () => {
 	it("still traces ordinary API routes", () => {
 		expect(tracedFor("/api/v2/uptime_monitors")).toBe(true)
 		expect(tracedFor("/hbx")).toBe(true)
+	})
+
+	it("suppresses tracing for mixed-case and repeated-slash credential paths", () => {
+		expect(tracedFor("//api/integrations/github/callback?code=secret")).toBe(false)
+		expect(tracedFor("/API//integrations//slack/callback?code=secret")).toBe(false)
+		expect(tracedFor("/OAUTH//chat//slack//identity//callback?code=secret")).toBe(false)
+		expect(tracedFor("//api//email//unsubscribe?token=secret")).toBe(false)
+		expect(tracedFor("/API/Email/Unsubscribe?token=secret")).toBe(false)
+		expect(tracedFor("//hb/abc123secret")).toBe(false)
+		expect(tracedFor("/HB/abc123secret")).toBe(false)
+	})
+
+	it("redacts x-planetscale-signature alongside other webhook signature headers", () => {
+		const redacted = Headers.CurrentRedactedNames.pipe(
+			Effect.provide(ApiObservabilityLive),
+			Effect.runSync,
+		)
+		expect(redacted).toContain("x-planetscale-signature")
 	})
 })

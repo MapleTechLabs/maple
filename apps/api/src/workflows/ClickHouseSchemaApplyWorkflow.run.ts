@@ -72,6 +72,7 @@ import {
 } from "@maple/backend/platform/SecretBox"
 import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
 import { transitionRow } from "@maple/backend/platform/transition-row"
+import { validateExternalUrl } from "@maple/backend/services/auth/external-url"
 
 /**
  * Bust the cached runtime config after the workflow writes to
@@ -166,11 +167,14 @@ export const loadOptionalFeatureState = <E, R>(
 		return state
 	}).pipe(
 		Effect.catchCause((cause) =>
-			Effect.succeed<OptionalFeatureState>({ available: false, reason: causeMessage(cause) }),
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.succeed<OptionalFeatureState>({ available: false, reason: causeMessage(cause) }),
 		),
 	)
 
 const STEP: DurableStepConfig = { retries: { limit: 5, delay: "2 seconds", backoff: "exponential" } }
+const CLICKHOUSE_REQUEST_TIMEOUT = "60 seconds"
 
 interface ChConfig {
 	readonly url: string
@@ -211,8 +215,11 @@ const execClickHouse = (
 				: base
 		const response = yield* client
 			.execute(request)
-			.pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }))
-		const text = yield* response.text
+			.pipe(
+				Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+				Effect.timeout(CLICKHOUSE_REQUEST_TIMEOUT),
+			)
+		const text = yield* response.text.pipe(Effect.timeout(CLICKHOUSE_REQUEST_TIMEOUT))
 		if (response.status >= 300 && response.status < 400) {
 			return yield* new ClickHouseExecError({
 				status: response.status,
@@ -226,7 +233,12 @@ const execClickHouse = (
 			})
 		}
 		return text
-	}).pipe(Effect.catchTag("HttpClientError", (error) => Effect.fail(toClickHouseExecError(error))))
+	}).pipe(
+		Effect.catchTags({
+			HttpClientError: (error) => Effect.fail(toClickHouseExecError(error)),
+			TimeoutError: (error) => Effect.fail(toClickHouseExecError(error)),
+		}),
+	)
 
 const planMigrationSteps = (
 	cfg: ChConfig,
@@ -352,10 +364,9 @@ const loadConfig = (
 							}),
 					)
 				: ""
-		const parsedUrl = yield* Effect.try({
-			try: () => new URL(row.chUrl),
-			catch: () => new SchemaApplyConfigError({ message: "Stored ClickHouse URL is invalid" }),
-		})
+		const parsedUrl = yield* validateExternalUrl(row.chUrl).pipe(
+			Effect.mapError((error) => new SchemaApplyConfigError({ message: error.message })),
+		)
 		if (parsedUrl.username.length > 0 || parsedUrl.password.length > 0) {
 			return yield* new SchemaApplyConfigError({
 				message: "Stored ClickHouse credentials must not be embedded in the URL",
@@ -736,7 +747,10 @@ export const runClickHouseSchemaApply = (
 			Effect.catchTag("@maple/api/workflows/SchemaApplyRunSupersededError", () =>
 				Effect.succeed<SchemaApplyWorkflowResult>({ status: "superseded", appliedVersions: [] }),
 			),
-			Effect.catchCause((cause) => markFailed(cause).pipe(Effect.andThen(Effect.failCause(cause)))),
+			Effect.catchCauseIf(
+				(cause) => !Cause.hasInterruptsOnly(cause),
+				(cause) => markFailed(cause).pipe(Effect.andThen(Effect.failCause(cause))),
+			),
 		)
 	})
 

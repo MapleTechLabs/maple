@@ -4,7 +4,11 @@ import { HttpRouter } from "effect/http"
 import { GoogleAdsConversionsPassword } from "@maple/infra/secrets"
 import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
 import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
-import { GOOGLE_ADS_CONVERSIONS_PATH, GoogleAdsConversionsRoute } from "./google-ads-conversions.http"
+import {
+	GOOGLE_ADS_CONVERSIONS_PATH,
+	GOOGLE_ADS_RATE_LIMIT_ATTEMPTS,
+	GoogleAdsConversionsRoute,
+} from "./google-ads-conversions.http"
 
 const PASSWORD = "s3cret-for-google"
 
@@ -85,6 +89,20 @@ describe("GoogleAdsConversionsRouter", () => {
 			const eu = handlerFor(Option.some(PASSWORD), "eu")
 			assert.strictEqual((yield* get(eu.handler, basic("google-ads", PASSWORD))).status, 404)
 			yield* Effect.promise(eu.dispose)
+		}),
+	)
+
+	it.live("rate-limits repeated requests with 429 and Retry-After", () =>
+		Effect.gen(function* () {
+			const { handler, dispose } = handlerFor(Option.some(PASSWORD))
+			yield* Effect.gen(function* () {
+				for (let i = 0; i < GOOGLE_ADS_RATE_LIMIT_ATTEMPTS; i++) {
+					assert.strictEqual((yield* get(handler, basic("google-ads", "wrong"))).status, 401)
+				}
+				const limited = yield* get(handler, basic("google-ads", PASSWORD))
+				assert.strictEqual(limited.status, 429)
+				assert.isAbove(Number(limited.headers.get("retry-after")), 0)
+			}).pipe(Effect.ensuring(Effect.promise(dispose)))
 		}),
 	)
 })

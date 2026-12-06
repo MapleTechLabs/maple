@@ -58,13 +58,14 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 		const activities = yield* LiveActivitiesService
 		const push = yield* MobilePushService
 
-		/** The device the credential belongs to, or a 404 rather than a key. */
+		/** The caller's own device, or a 404 rather than leaking or touching another member's. */
 		const requireDevice = Effect.fn("HttpV2MobileDevices.requireDevice")(function* (
 			orgId: CurrentTenant.TenantSchema["orgId"],
+			userId: CurrentTenant.TenantSchema["userId"],
 			token: string,
 		) {
 			const device = yield* devices.find(orgId, "ios", token)
-			if (device === null) {
+			if (device === null || device.userId !== userId) {
 				return yield* new MobileDeviceNotFoundError({
 					message: "Device not registered",
 					token,
@@ -124,7 +125,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 					// The activity belongs to a device, and the device is what says
 					// which APNs host its tokens live on — an activity whose device is
 					// gone could never be pushed to.
-					const device = yield* requireDevice(tenant.orgId, params.token)
+					const device = yield* requireDevice(tenant.orgId, tenant.userId, params.token)
 					const activity = yield* activities.register({
 						orgId: tenant.orgId,
 						deviceId: device.id,
@@ -146,7 +147,7 @@ export const HttpV2MobileDevicesLive = HttpApiBuilder.group(MapleApiV2, "mobileD
 			.handle("endLiveActivity", ({ params }) =>
 				Effect.gen(function* () {
 					const tenant = yield* CurrentTenant.Context
-					const device = yield* requireDevice(tenant.orgId, params.token)
+					const device = yield* requireDevice(tenant.orgId, tenant.userId, params.token)
 					yield* activities.endForDevice(
 						tenant.orgId,
 						device.id,
