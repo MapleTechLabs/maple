@@ -25,13 +25,13 @@ const dirOfPackage = (name: string): string =>
 		}) ?? `<no package ${name}>`
 
 test("every bun script the root instructions name exists in that package", () => {
-	// Bare `bun test` is Bun's runner; `bun run test` is the package script.
+	// Bare `bun test` is Bun's runner; `bun run test` and `bun --filter=<pkg> test` run the script.
 	const commands = [
 		...instructions.matchAll(/\bbun (run )?(?:--cwd ([\w./-]+) |--filter=(\S+) )?([a-z][\w:-]*)/g),
 	].map(([, run, cwd, filter, script = ""]) => ({
 		dir: filter === undefined ? (cwd ?? ".") : dirOfPackage(filter),
 		script,
-		builtin: run === undefined && BUN_BUILTINS.has(script),
+		builtin: run === undefined && filter === undefined && BUN_BUILTINS.has(script),
 	}))
 	const missing = commands.filter(
 		({ dir, script, builtin }) =>
