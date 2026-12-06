@@ -267,6 +267,7 @@ export const ClerkOrganization = Schema.Struct({
 		aiAutoTriage: Schema.Boolean,
 		alertFlows: Schema.Boolean,
 		dataSources: Schema.Boolean,
+		deployments: Schema.Boolean,
 		llmEvals: Schema.Boolean,
 		securityAudit: Schema.Boolean,
 		securityPosture: Schema.Boolean,

@@ -1607,7 +1607,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 							Effect.gen(function* () {
 								const hits = yield* provider
 									.searchCode(installation, ref, `"${item.name}"`, { limit: 10 })
-									.pipe(Effect.catchCause(() => Effect.succeed([])))
+									.pipe(
+										Effect.catchCause((cause) =>
+											Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed([]),
+										),
+									)
 								const paths = Arr.filter(
 									[...new Set([item.path, ...Arr.map(hits, (hit) => hit.path)])],
 									isRuntimeSource,
@@ -1624,7 +1628,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 													? []
 													: [{ name: item.name, path, line }]
 											}),
-											Effect.catchCause(() => Effect.succeed([])),
+											Effect.catchCause((cause) =>
+												Cause.hasInterruptsOnly(cause)
+													? Effect.interrupt
+													: Effect.succeed([]),
+											),
 										),
 									{ concurrency: 3 },
 								)
@@ -1641,12 +1649,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					Effect.timeout("20 seconds"),
 					Effect.withSpan("PrReviewService.telemetryFor"),
 					Effect.catchCause((cause) =>
-						Effect.logWarning(
-							"[PrReview] could not read production telemetry; reviewing the diff alone",
-						).pipe(
-							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
-							Effect.as(undefined),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning(
+									"[PrReview] could not read production telemetry; reviewing the diff alone",
+								).pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
 					),
 				)
 
@@ -1672,7 +1682,9 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						({ name }) =>
 							provider.searchCode(installation, ref, `"${name}"`, { limit: 5 }).pipe(
 								Effect.map((hits) => [[name, searchVerdict(name, hits)] as const]),
-								Effect.catchCause(() => Effect.succeed([])),
+								Effect.catchCause((cause) =>
+									Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed([]),
+								),
 							),
 						{ concurrency: 2 },
 					)
@@ -1693,12 +1705,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					Effect.timeout("15 seconds"),
 					Effect.withSpan("PrReviewService.diffFactsFor"),
 					Effect.catchCause((cause) =>
-						Effect.logWarning(
-							"[PrReview] could not read the diff for the before-merge steps",
-						).pipe(
-							Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
-							Effect.as(undefined),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning(
+									"[PrReview] could not read the diff for the before-merge steps",
+								).pipe(
+									Effect.annotateLogs({ orgId, number, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
 					),
 				)
 
@@ -1736,12 +1750,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					Effect.timeout("5 seconds"),
 					Effect.withSpan("PrReviewService.repositoryRules"),
 					Effect.catchCause((cause) =>
-						Effect.logWarning(
-							"[PrReview] could not read the repository rules; the agent reads them",
-						).pipe(
-							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
-							Effect.as(undefined),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning(
+									"[PrReview] could not read the repository rules; the agent reads them",
+								).pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
 					),
 				)
 
@@ -1764,10 +1780,12 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					Effect.timeout("3 seconds"),
 					Effect.withSpan("PrReviewService.generatedPathsAt"),
 					Effect.catchCause((cause) =>
-						Effect.logWarning("[PrReview] could not read the generated paths").pipe(
-							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
-							Effect.as(undefined),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReview] could not read the generated paths").pipe(
+									Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+									Effect.as(undefined),
+								),
 					),
 				)
 
@@ -1806,14 +1824,16 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					)
 					const warn = (what: string) =>
 						Effect.catchCause((cause: Cause.Cause<unknown>) =>
-							Effect.logWarning(`[PrReview] could not post the review status ${what}`).pipe(
-								Effect.annotateLogs({
-									orgId,
-									number,
-									status: notice.kind,
-									cause: summarizeCause(cause),
-								}),
-							),
+							Cause.hasInterruptsOnly(cause)
+								? Effect.interrupt
+								: Effect.logWarning(`[PrReview] could not post the review status ${what}`).pipe(
+										Effect.annotateLogs({
+											orgId,
+											number,
+											status: notice.kind,
+											cause: summarizeCause(cause),
+										}),
+									),
 						)
 					yield* Effect.all(
 						[
@@ -1837,14 +1857,16 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					)
 				}).pipe(
 					Effect.catchCause((cause) =>
-						Effect.logWarning("[PrReview] could not post the review status").pipe(
-							Effect.annotateLogs({
-								orgId,
-								number,
-								status: notice.kind,
-								cause: summarizeCause(cause),
-							}),
-						),
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("[PrReview] could not post the review status").pipe(
+									Effect.annotateLogs({
+										orgId,
+										number,
+										status: notice.kind,
+										cause: summarizeCause(cause),
+									}),
+								),
 					),
 					Effect.withSpan("PrReviewService.postReviewStatus", {
 						attributes: { orgId, "maple.pr_review.status_notice": notice.kind },

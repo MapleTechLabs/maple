@@ -114,6 +114,19 @@ describe("WarehouseDeleteClient", () => {
 		}).pipe(Effect.provide(clientLayer(fake.client, Option.some("delete-token"))))
 	})
 
+	it.effect("treats HTTP 404 on status as a failed job so expired jobs can be resubmitted", () => {
+		const fake = warehouse(() => ({ status: 404, body: { error: "not found" } }))
+		return Effect.gen(function* () {
+			const client = yield* WarehouseDeleteClient
+			assert.deepStrictEqual(yield* client.status("missing-job"), {
+				_tag: "Failed",
+				message: "Delete job not found (404)",
+			})
+			const submitExit = yield* Effect.exit(client.submit("traces", ORG_A))
+			assert.isTrue(Exit.isFailure(submitExit))
+		}).pipe(Effect.provide(clientLayer(fake.client, Option.some("delete-token"))))
+	})
+
 	it.effect("fails with the warehouse's answer on a refused request", () => {
 		const fake = warehouse(() => ({ status: 403, body: { error: "forbidden" } }))
 		return Effect.gen(function* () {

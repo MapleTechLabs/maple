@@ -92,6 +92,7 @@ export {
 	type StatusPageProps,
 	type StatusPageThemeProps,
 } from "./StatusPage"
+export { recordDeploys, recordDeploysWith, type RecordDeploysOptions } from "./RecordDeploys"
 export { Telemetry, type TelemetryProps, type TelemetrySdkOptions } from "./Telemetry"
 export {
 	UptimeMonitor,

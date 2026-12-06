@@ -503,6 +503,9 @@ export type IngestAttributeMappingId = typeof IngestAttributeMappingId.Type
 export const SourceMapFileId = MapleUuidId("@maple/SourceMapFileId", "Source Map File ID")
 export type SourceMapFileId = typeof SourceMapFileId.Type
 
+export const DeploymentId = MapleUuidId("@maple/DeploymentId", "Deployment ID")
+export type DeploymentId = typeof DeploymentId.Type
+
 export const IngestMappingSourceContext = Schema.Literals(["span", "resource"]).annotate({
 	identifier: "@maple/IngestMappingSourceContext",
 	title: "Ingest Mapping Source Context",

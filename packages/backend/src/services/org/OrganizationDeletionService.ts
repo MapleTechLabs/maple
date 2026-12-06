@@ -120,6 +120,76 @@ export class OrganizationDeletionService extends Context.Service<
 		) {
 			yield* Effect.annotateCurrentSpan("orgId", orgId)
 			yield* requireOrganizationAdmin(permissions)
+			const reservedAt = yield* Clock.currentTimeMillis
+			// Under the billing-links advisory lock, verify no organizations bill through this one
+			// and reserve it as deleting before external SSO/integration teardown so no concurrent
+			// `BillingOrgService.link` can attach a new member during teardown and leave a live org
+			// disconnected. Only the call that created the reservation may release it on failure,
+			// so a failed overlapping deletion cannot clear an active call's protection.
+			const ownsReservation = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						yield* db.execute(
+							Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
+						)
+						const members = yield* db.run(
+							PG.from(Tables.OrgBillingLinks)
+								.select(($) => ({ orgId: $.orgId }))
+								.where(($) => [$.billingOrgId.eq(orgId)])
+								.limit(1),
+						)
+						if (members.length > 0) {
+							return yield* new OrganizationForbiddenError({
+								message:
+									"Other organizations are billed through this one. Unlink them in billing settings before deleting it.",
+							})
+						}
+						const inserted = yield* db.run(
+							PG.insertInto(Tables.OrgDeletionReservations)
+								.values({ orgId, createdAt: reservedAt })
+								.onConflictDoNothing({ target: ["orgId"] })
+								.returning("orgId"),
+						)
+						return inserted.length > 0
+					}),
+				),
+			)
+			const releaseReservation = !ownsReservation
+				? Effect.void
+				: dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								yield* db.execute(
+									Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
+								)
+								yield* db.run(
+									PG.deleteFrom(Tables.OrgDeletionReservations).where(($) => [
+										$.orgId.eq(orgId),
+										$.createdAt.eq(reservedAt),
+									]),
+								)
+							}),
+						),
+					).pipe(Effect.ignore)
+			// Before billing unlink and row purge: a transient Clerk/SSO failure releases the
+			// reservation and stops here with the billing link and all rows intact for a clean retry.
+			yield* sso.removeForDeletedOrganization(orgId).pipe(
+				Effect.mapError(
+					(error) =>
+						new OrganizationProviderError({
+							message: `Could not remove the organization's single sign-on: ${error.message}`,
+						}),
+				),
+				Effect.tapError(() => releaseReservation),
+				Effect.onInterrupt(() => releaseReservation),
+			)
+			// Before billing unlink and row purge, which drops the tokens and ids each vendor is asked with.
+			// Best effort: a vendor that is down keeps its grant, and never keeps the organization.
+			const teardowns = yield* offboarding.teardown(orgId)
+			const incompleteTeardowns = Arr.map(
+				Arr.filter(teardowns, (teardown) => teardown.outcome !== "ok"),
+				(teardown) => teardown.provider,
+			)
 			// Under the link lock, like every link write and monitor create or delete: the member
 			// check, the monitor count and the link's removal see one state. Once the link is gone,
 			// monitors made before the purge bill to the org itself.
@@ -129,7 +199,6 @@ export class OrganizationDeletionService extends Context.Service<
 						yield* db.execute(
 							Orm.sql`select pg_advisory_xact_lock(hashtext('org_billing_links'))`,
 						)
-						// Its members would be left billed to a customer nobody can reach.
 						const members = yield* db.run(
 							PG.from(Tables.OrgBillingLinks)
 								.select(($) => ({ orgId: $.orgId }))
@@ -169,23 +238,6 @@ export class OrganizationDeletionService extends Context.Service<
 					idempotencyKey: `org_delete:${orgId}:uptime_monitors`,
 				}).pipe(Effect.provideService(HttpClient.HttpClient, httpClient))
 			}
-			// Before the purge, which drops the ids: a connection left in Clerk would keep claiming the
-			// org's domains. A failure stops here, with the rows intact for a retry.
-			yield* sso.removeForDeletedOrganization(orgId).pipe(
-				Effect.mapError(
-					(error) =>
-						new OrganizationProviderError({
-							message: `Could not remove the organization's single sign-on: ${error.message}`,
-						}),
-				),
-			)
-			// Before the purge, which drops the tokens and ids each vendor is asked with. Best effort:
-			// a vendor that is down keeps its grant, and never keeps the organization.
-			const teardowns = yield* offboarding.teardown(orgId)
-			const incompleteTeardowns = Arr.map(
-				Arr.filter(teardowns, (teardown) => teardown.outcome !== "ok"),
-				(teardown) => teardown.provider,
-			)
 			yield* purgeOrgScopedRows(orgId)
 			yield* deleteClerkOrganization(orgId)
 			// A cached "served here" would outlive the organization by up to an hour.

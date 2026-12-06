@@ -46,6 +46,7 @@ export const AuditResources = {
 	ingest_rule: { prefix: PublicIdPrefixes.ingestRule, verbs: ["created", "updated", "deleted"] },
 	/** An uploaded JavaScript source map; its path and release are in `metadata`. */
 	source_map: { prefix: PublicIdPrefixes.sourceMap, verbs: ["uploaded", "deleted"] },
+	deployment: { prefix: PublicIdPrefixes.deployment, verbs: ["recorded"] },
 	/** External data sources; `metadata` says whether a secret changed, never its value. */
 	data_source: {
 		prefix: PublicIdPrefixes.dataSource,
@@ -320,6 +321,7 @@ export const AuditResourceLabels = {
 	attribute_mapping: "Attribute mapping",
 	ingest_rule: "Ingest rule",
 	source_map: "Source map",
+	deployment: "Deployment",
 	data_source: "Data source",
 	dashboard: "Dashboard",
 	chat_integration: "Chat integration",
@@ -429,6 +431,7 @@ export const AuditActionLabels = {
 	"ingest_rule.created": "Created ingest rule",
 	"source_map.uploaded": "Uploaded source map",
 	"source_map.deleted": "Deleted source map",
+	"deployment.recorded": "Recorded deployment",
 	"ingest_rule.updated": "Updated ingest rule",
 	"ingest_rule.deleted": "Deleted ingest rule",
 	"data_source.created": "Connected data source",

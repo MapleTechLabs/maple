@@ -76,7 +76,10 @@ export const ScrapeTargetChecks = PG.table("scrape_target_checks", {
 		samplesPostRelabel: PG.column(PG.nullable(PG.int4), { name: "samples_post_relabel" }),
 	},
 	primaryKey: ["id"],
-	indexes: [PG.index("scrape_target_checks_target_checked_idx", ["targetId", "checkedAt"])],
+	indexes: [
+		PG.index("scrape_target_checks_target_checked_idx", ["targetId", "checkedAt"]),
+		PG.index("scrape_target_checks_org_idx", ["orgId"]),
+	],
 	foreignKeys: [
 		PG.foreignKey({
 			columns: ["targetId"],

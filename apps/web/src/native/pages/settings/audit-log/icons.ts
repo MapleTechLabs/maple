@@ -71,6 +71,7 @@ const VERB_ICONS = {
 	ended: "SquareIcon",
 	rolled: "ArrowRotateClockwiseIcon",
 	uploaded: "UploadIcon",
+	recorded: "RocketIcon",
 	rotated: "ArrowRotateClockwiseIcon",
 	break_glass_rotated: "ArrowRotateClockwiseIcon",
 	custom_domain_set: "GlobeIcon",
