@@ -20,7 +20,7 @@ inputs:
 runs:
     using: composite
     steps:
-        - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
           with:
               install_args: ${{ inputs.tools }}
 
@@ -41,4 +41,4 @@ runs:
 
         # One cache for every job and workflow, so any job's build output is a hit for the rest.
         - if: ${{ inputs.turbo-cache == 'true' }}
-          uses: rharkor/caching-for-turbo@760158c05c47e7a764f78e9a22ca3b5a6ed8c52e # v2.5.2
+          uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4

@@ -196,7 +196,7 @@ jobs:
                         - 'packages/sdk-core/**'
                         - 'packages/tsconfig.browser.dts.json'
 
-            - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+            - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
               with:
                   install_args: bun
 
@@ -865,7 +865,7 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+            - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
               with:
                   # Match the `go` directive in packages/otel-collector-maple-exporter/go.mod.
                   go-version-file: packages/otel-collector-maple-exporter/go.mod
