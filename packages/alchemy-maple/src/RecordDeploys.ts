@@ -73,7 +73,10 @@ const POST_TIMEOUT = "15 seconds"
 /** The Maple API from `MAPLE_API_KEY` / `MAPLE_API_URL`; none when no key is set. */
 const apiFromEnv: Effect.Effect<Option.Option<MapleApiContract>> = Effect.gen(function* () {
 	const apiKey = yield* Config.option(Config.Redacted("MAPLE_API_KEY"))
-	if (Option.isNone(apiKey) || Redacted.value(apiKey.value) === "") return Option.none()
+	if (Option.isNone(apiKey) || Redacted.value(apiKey.value) === "") {
+		yield* Effect.logWarning("Maple: MAPLE_API_KEY is not set, so this deploy was not recorded")
+		return Option.none()
+	}
 	const baseUrl = yield* Config.String("MAPLE_API_URL").pipe(Config.withDefault(DEFAULT_BASE_URL))
 	const api = yield* makeMapleApi.pipe(
 		Effect.provideService(MapleEnvironment, {
@@ -214,11 +217,8 @@ export const recordDeploysWith =
 						if (toRecord.length === 0) return
 						const finishedMs = yield* Clock.currentTimeMillis
 						const client = yield* api
-						if (Option.isNone(client)) {
-							return yield* Effect.logWarning(
-								"Maple: no Maple API key is set (MAPLE_API_KEY), so this deploy was not recorded",
-							)
-						}
+						// The client says why it is missing (`recordDeploys` names MAPLE_API_KEY).
+						if (Option.isNone(client)) return
 						const env = yield* Effect.sync(() => ({ ...process.env }))
 						yield* Effect.forEach(
 							toRecord,
