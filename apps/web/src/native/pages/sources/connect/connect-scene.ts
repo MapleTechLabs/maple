@@ -36,6 +36,8 @@ export type ConnectGiven = Pick<ConnectCase, "platform" | "integration" | "host"
 		grants?: ReadonlyArray<Policy.Permission>
 		/** The sources list; absent stays pending. */
 		list?: ReadonlyArray<V2Source>
+		/** The org's `dataSources` flag (read only with a session); absent stays pending. */
+		hasDataSources?: boolean
 	}>
 
 const propsOf = (given: ConnectGiven) =>
@@ -66,6 +68,7 @@ const READS = [
 	"fleet",
 	"chat",
 	"scrapeTargets",
+	"dataSourcesFlag",
 	"dataSources",
 ] as const
 
@@ -83,6 +86,8 @@ export const givenPage = (given: ConnectGiven = {}) =>
 		Arr.forEach(activeReads(s.queryInfo), (name) => {
 			if (name === "grants" && given.grants !== undefined) s.loaded("grants", given.grants)
 			else if (name === "list" && given.list !== undefined) s.loaded("list", given.list)
+			else if (name === "dataSourcesFlag" && given.hasDataSources !== undefined)
+				s.loaded("dataSourcesFlag", given.hasDataSources)
 			else s.keepPending(name)
 		})
 		return s
@@ -95,6 +100,8 @@ export const storyPage = (given: ConnectGiven = {}) =>
 		Arr.forEach(activeReads(s.queryInfo), (name) => {
 			if (name === "grants" && given.grants !== undefined) s.loaded("grants", given.grants)
 			else if (name === "list" && given.list !== undefined) s.loaded("list", given.list)
+			else if (name === "dataSourcesFlag" && given.hasDataSources !== undefined)
+				s.loaded("dataSourcesFlag", given.hasDataSources)
 			else s.keepPending(name)
 		})
 		return s
