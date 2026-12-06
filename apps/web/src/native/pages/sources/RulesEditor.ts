@@ -195,12 +195,7 @@ export const RulesEditor = <M>(h: Html.H<M>, options: RulesEditorOptions<M>) => 
 		Field(h, { state: STATIC }).children(
 			FieldLabel(h, { ids: signalsIds, state: STATIC }).children("Signals"),
 			Grid(h, { sm: 2, gap: "2" }).children(
-				...Arr.map(
-					model.showsProfiles
-						? SIGNALS
-						: Arr.filter(SIGNALS, (signal) => signal.value !== "profiles"),
-					(signal) => SignalCard(h, options, signal),
-				),
+				...Arr.map(SIGNALS, (signal) => SignalCard(h, options, signal)),
 			),
 			FieldDescription(h, { ids: signalsIds, state: STATIC }).children(
 				model.signals.length === 0

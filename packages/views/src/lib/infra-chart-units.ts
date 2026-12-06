@@ -94,6 +94,31 @@ export function formatValueWithUnit(value: number, unit: ChartUnit): string {
 }
 
 /**
+ * What a percent chart's shares are of, so a value reads "45% · 7.2 GB" and not the share alone.
+ * `totals` is keyed by series name; `ANY_SERIES` covers every series (a host's cores, a pod's limit).
+ */
+export type ChartAbsolute = Readonly<{
+	unit: "cores" | "bytes"
+	totals: Readonly<Record<string, number>>
+}>
+
+export const ANY_SERIES = "*"
+
+/** `formatValueWithUnit`, with the absolute figure beside a share when the series' total is known. */
+export function formatSeriesValue(
+	value: number,
+	unit: ChartUnit,
+	series: string,
+	absolute?: ChartAbsolute | null,
+): string {
+	const text = formatValueWithUnit(value, unit)
+	const total = absolute?.totals[series] ?? absolute?.totals[ANY_SERIES] ?? 0
+	return unit === "percent" && absolute != null && total > 0 && Number.isFinite(value)
+		? `${text} · ${formatValueWithUnit(value * total, absolute.unit)}`
+		: text
+}
+
+/**
  * Series key for a gauge with no group-by attribute (a single line). Charts
  * swap this placeholder for the metric's human `seriesLabel` in legends and
  * tooltips so it never surfaces as a bare "value".

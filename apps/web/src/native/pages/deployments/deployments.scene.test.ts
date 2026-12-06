@@ -61,13 +61,13 @@ describe("deployments page", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("tells a role without deployments:record why, and never asks for the list", () =>
+	it("tells a custom role without deployments:read why, and never asks for the list", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(DeploymentsPageNoDeps, props())
 					s.resolve(ReadClock, DeploymentsMessage.ReadClock({ nowMs: DEPLOYMENTS_NOW_MS }))
-					s.loaded("grants", Policy.grantsOf(["org:member"]))
+					s.loaded("grants", ["telemetry:read"])
 					assert.throws(() => s.loaded("list", deploymentsList))
 					s.expect(Locator.text("Your role can't see deployments")).toExist()
 				}),

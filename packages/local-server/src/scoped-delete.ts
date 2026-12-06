@@ -133,6 +133,8 @@ export const TABLE_DELETE_PLAN = {
 	error_fingerprints_minutely: unkeyed("Minute"),
 	error_fingerprint_lineage: unkeyed("Minute"),
 	identity_links: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
+	// No ServiceName column: a scoped delete recomputes it from the raw points.
+	infra_metrics_hourly: unkeyed("Hour"),
 	logs: raw("Timestamp"),
 	logs_aggregates_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE }),
 	metric_catalog: derived("Hour", { env: null }),
@@ -185,6 +187,9 @@ export const TABLE_DELETE_PLAN = {
 	traces_aggregates_hourly: derived("Hour"),
 	user_activity_hourly: derived("Hour", { namespace: SERVICE_NAMESPACE, env: null }),
 	user_activity_daily: derived("Day", { namespace: SERVICE_NAMESPACE, env: null }),
+	// A month of a user's days in one bitmask. Kept: a rebuild clears and refills by the hour, which
+	// would empty a whole month and refill one day of it, and the events view carries no namespace.
+	user_active_days: { strategy: "excluded", reason: USER_IDENTITY, identityFromTelemetry: true },
 } satisfies TableDeletePlans
 
 const lookup =

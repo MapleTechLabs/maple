@@ -39,11 +39,8 @@ current.
 ## Dated snapshots and history
 
 Not maintained; file paths in them may have moved.
-[infra-history.md](infra-history.md), [api-cpu-investigation-2026-09-12.md](api-cpu-investigation-2026-09-12.md),
-[legacy-cleanup-sweep-2026-09-05.md](legacy-cleanup-sweep-2026-09-05.md),
-[query-optimization-review-2026-09-05.md](query-optimization-review-2026-09-05.md),
+[infra-history.md](infra-history.md), [query-optimization-review-2026-09-05.md](query-optimization-review-2026-09-05.md),
 [query-optimization-second-scan-2026-09-05.md](query-optimization-second-scan-2026-09-05.md),
-[query-optimization-implementation-2026-09-05.md](query-optimization-implementation-2026-09-05.md),
 [pr-review-model-comparison-2026-09-25.md](pr-review-model-comparison-2026-09-25.md),
 [drizzle-v1-effect-upgrade-plan.md](drizzle-v1-effect-upgrade-plan.md) (shipped),
 [sst-fork-workflow.md](sst-fork-workflow.md) (obsolete), [benchmarks/](benchmarks/) (raw JSON).

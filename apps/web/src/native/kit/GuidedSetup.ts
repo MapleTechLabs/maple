@@ -97,6 +97,8 @@ export type ConnectInstructionsOptions<M, R = never> = Readonly<{
 	docs?: InstructionsDocs | undefined
 	/** Base UI id bases of the setup and package manager tabs, unique per page (40 and 50 by default). */
 	idBases?: Readonly<{ setup: number; packages: number }> | undefined
+	/** A snippet's copy wrote the clipboard: the install command, or an instrument block. */
+	onSnippetCopy?: ((snippet: "install" | "instrument") => M) | undefined
 	/** The agent tab's prompt in place of the plain copy (quick start's hand-off with its run). */
 	agentPrompt?: View.Content<M, R> | undefined
 }>
@@ -123,6 +125,7 @@ const PackageManagerBlock = <M, R>(
 							code: `${pm.command} ${Arr.join(packages, " ")}`,
 							language: "shell",
 							copyKey: `install:${pm.id}`,
+							onCopy: options.onSnippetCopy?.("install"),
 						}),
 					],
 				},
@@ -235,7 +238,12 @@ export const ConnectInstructions = <M, R = never>(
 			if (value === "install")
 				return [
 					typeof install === "string"
-						? CodeBlock(h, { code: install, language: "shell", copyKey: "install" })
+						? CodeBlock(h, {
+								code: install,
+								language: "shell",
+								copyKey: "install",
+								onCopy: options.onSnippetCopy?.("install"),
+							})
 						: PackageManagerBlock(h, options, install.packages),
 				]
 			if (value === "instrument")
@@ -247,6 +255,7 @@ export const ConnectInstructions = <M, R = never>(
 							lang: entry.lang,
 							className: cn(REPLAY_BLOCK_CLASS, index < blocks.length - 1 && "mb-3"),
 							copyKey: entry.id,
+							onCopy: options.onSnippetCopy?.("instrument"),
 						}),
 					),
 					DocsCard(h, docs),

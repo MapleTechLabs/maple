@@ -261,7 +261,7 @@ export type NavFlags = Readonly<{
 	security: boolean
 	/** Multi-step alert flows: the Flows row under Alerts. */
 	alertFlows: boolean
-	/** The reader may read recorded deploys (`deployments:record`). */
+	/** The org is in the `deployments` rollout and the reader holds `deployments:read`. */
 	deployments?: boolean | undefined
 }>
 

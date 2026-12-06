@@ -31,7 +31,7 @@ import {
 	PrReviewReport,
 	type PrReviewFeedbackScope,
 	type PrReviewModel,
-	type PrReviewRepositoryConfig,
+	PrReviewRepositoryConfig,
 	type PrReviewSeverity,
 	type PrReviewSkipReason,
 	type PrReviewStatus,
@@ -142,6 +142,7 @@ import {
 	wordSettledIssues,
 	nextHandles,
 	pathIgnored,
+	generatedPathsFromGitattributes,
 	renderFollowUp,
 	renderIgnoredPaths,
 	resolvedByHandle,
@@ -177,6 +178,21 @@ export const PR_REVIEW_RULE_FILES = ["CLAUDE.md", "AGENTS.md", ".maple/review.md
 
 /** Rules beyond this are cut; the agent can still read the rest when a decision needs it. */
 const RULES_MAX_CHARS = 30_000
+
+/** Read at the base beside the rule files: the paths it marks `linguist-generated` are never due. */
+const GITATTRIBUTES = ".gitattributes"
+
+/** The settings a pass runs under: the maintainers' ignored paths plus the generated ones. */
+export const withGeneratedPaths = (
+	config: PrReviewRepositoryConfig,
+	generated: ReadonlyArray<string>,
+): PrReviewRepositoryConfig =>
+	generated.length === 0
+		? config
+		: PrReviewRepositoryConfig.make({
+				...config,
+				ignorePaths: Arr.dedupe([...(config.ignorePaths ?? []), ...generated]),
+			})
 
 /** A rule file as read at the base commit. */
 export interface RepositoryRuleFile {
@@ -1344,6 +1360,10 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								wholeDiff: PG.sql(
 									PG.bool,
 								)`coalesce((${$.reportJson}->>'wholeDiff')::boolean, false)`,
+								// Reviewed files the pass left unread: the next pass is due them too.
+								unreviewed: PG.sql(
+									PG.array(PG.text),
+								)`array(select jsonb_array_elements_text(coalesce(${$.reportJson}->'unreviewed', '[]'::jsonb)))`,
 							}))
 							.where(($) => [
 								$.orgId.eq(orgId),
@@ -1683,22 +1703,34 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				)
 
 			/**
-			 * The repository's rule files at the base, for the kickoff. Best effort: `undefined` when
-			 * any read fails, and the agent reads them itself as it did before.
+			 * The repository's rule files at the base, for the kickoff, and the paths its
+			 * `.gitattributes` marks generated. Best effort: `undefined` when any read fails, and the
+			 * agent reads the rules itself as it did before.
 			 */
 			const repositoryRules = (orgId: OrgId, repo: VcsRepo, ref: string) =>
 				Effect.gen(function* () {
 					const target = yield* upstreamFor(orgId, repo)
 					if (Option.isNone(target)) return undefined
 					const { provider, installation, ref: repoRef } = target.value
-					const files = yield* Effect.forEach(
-						PR_REVIEW_RULE_FILES,
-						(path) => provider.fetchSourceFile(installation, repoRef, path, ref),
+					const [files, generated] = yield* Effect.all(
+						[
+							Effect.forEach(
+								PR_REVIEW_RULE_FILES,
+								(path) => provider.fetchSourceFile(installation, repoRef, path, ref),
+								{ concurrency: "unbounded" },
+							),
+							generatedPathsAt(orgId, repo, ref),
+						],
 						{ concurrency: "unbounded" },
 					)
-					return Arr.flatMap(files, (file) =>
-						Option.isSome(file) ? [{ path: file.value.path, content: file.value.content }] : [],
-					)
+					return {
+						rules: Arr.flatMap(files, (file) =>
+							Option.isSome(file)
+								? [{ path: file.value.path, content: file.value.content }]
+								: [],
+						),
+						generated: generated ?? [],
+					}
 				}).pipe(
 					// The review starts without them rather than late.
 					Effect.timeout("5 seconds"),
@@ -1707,6 +1739,32 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						Effect.logWarning(
 							"[PrReview] could not read the repository rules; the agent reads them",
 						).pipe(
+							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
+							Effect.as(undefined),
+						),
+					),
+				)
+
+			/**
+			 * The paths the base's `.gitattributes` marks generated, which a pass never reads.
+			 * `undefined` when it could not be read; an absent file marks none.
+			 */
+			const generatedPathsAt = (orgId: OrgId, repo: VcsRepo, ref: string) =>
+				Effect.gen(function* () {
+					const target = yield* upstreamFor(orgId, repo)
+					if (Option.isNone(target)) return undefined
+					const { provider, installation, ref: repoRef } = target.value
+					const file = yield* provider.fetchSourceFile(installation, repoRef, GITATTRIBUTES, ref)
+					return Option.match(file, {
+						onNone: (): ReadonlyArray<string> => [],
+						onSome: (found) => generatedPathsFromGitattributes(found.content),
+					})
+				}).pipe(
+					// Inside the rules read's own 5 seconds, so a slow read drops only these, not the rules.
+					Effect.timeout("3 seconds"),
+					Effect.withSpan("PrReviewService.generatedPathsAt"),
+					Effect.catchCause((cause) =>
+						Effect.logWarning("[PrReview] could not read the generated paths").pipe(
 							Effect.annotateLogs({ orgId, cause: summarizeCause(cause) }),
 							Effect.as(undefined),
 						),
@@ -2015,10 +2073,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				config: PrReviewRepositoryConfig,
 			) {
 				const history = yield* loadReviewHistory(orgId, repo.id, number)
-				const previousSha = Option.getOrUndefined(
+				const previous = Option.getOrUndefined(
 					Arr.findFirst(history, (review) => review.headSha !== headSha),
-				)?.headSha
-				if (previousSha === undefined) return undefined
+				)
+				if (previous === undefined) return undefined
+				const previousSha = previous.headSha
 				const tracked = yield* loadTracked(orgId, repo.id, number)
 				const upstream = yield* upstreamFor(orgId, repo)
 				let changes: PullRequestDelta | undefined
@@ -2093,10 +2152,12 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					"maple.pr_review.recheck_for_approval": approvalRecheck,
 					"maple.pr_review.carried_dismissed": dismissed.length,
 					"maple.pr_review.carried_replies": replies.size,
+					"maple.pr_review.carried_unread": previous.unreviewed.length,
 				})
 				return renderFollowUp({
 					previousSha,
 					changes,
+					unread: previous.unreviewed,
 					open,
 					recheck: defectRecheck ? "defect" : approvalRecheck ? "approval" : undefined,
 					replies,
@@ -2279,7 +2340,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						),
 					),
 				)
-				const [rules, telemetry] = yield* Effect.all(
+				const [repositoryFacts, telemetry] = yield* Effect.all(
 					[
 						repositoryRules(orgId, repo, job.baseSha ?? job.baseRef ?? repo.defaultBranch),
 						telemetryFor(orgId, repo, job.number, headSha),
@@ -2311,9 +2372,11 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						job.headRepoFullName !== null &&
 						Str.toLowerCase(job.headRepoFullName) !== Str.toLowerCase(repo.fullName),
 					body: job.body,
-					config,
+					// Generated files join the ignored paths for this pass only, so the coverage gate
+					// never asks for them; the stored settings stay the maintainers' own.
+					config: withGeneratedPaths(config, repositoryFacts?.generated ?? []),
 					...(followUp === undefined ? undefined : { followUp }),
-					...(rules === undefined ? undefined : { rules }),
+					...(repositoryFacts === undefined ? undefined : { rules: repositoryFacts.rules }),
 					...(telemetry === undefined ? undefined : { telemetry }),
 					isPrivate: repo.isPrivate,
 					// Off, the agent reads what a public repository's would.
@@ -3200,13 +3263,24 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						Option.map((row) => row.heldBack),
 						Option.getOrUndefined,
 					) ?? 0) + heldBack
+				// The pass never read the generated paths, so approval counts them as ignored, which
+				// refuses it. Unknown generated paths refuse it too, as an unread diff does.
+				const generated =
+					config.autoApprove === true && Option.isSome(repository)
+						? yield* generatedPathsAt(
+								orgId,
+								repository.value,
+								review.baseSha ?? repository.value.defaultBranch,
+							)
+						: []
+				const approvalIgnores = [...(config.ignorePaths ?? []), ...(generated ?? [])]
 				const unignored = (paths: ReadonlyArray<string>) =>
-					Arr.filter(paths, (path) => !pathIgnored(path, config.ignorePaths))
+					Arr.filter(paths, (path) => !pathIgnored(path, approvalIgnores))
 				// Asked only when the repository approves: each costs a read the review itself does not need.
 				const authorLogin = config.autoApprove === true ? yield* authorLoginOf(orgId, reviewId) : null
 				const settledByWord = config.autoApprove === true ? wordSettledIssues(tracked) : []
 				const approvalSignals = {
-					diffUnavailable: read === undefined,
+					diffUnavailable: read === undefined || generated === undefined,
 					patchlessFiles: read === undefined ? 0 : unignored(read.patchless).length,
 					ignoredFiles: read === undefined ? 0 : read.paths.length - unignored(read.paths).length,
 					// From Maple's own read of the diff, never from what the model said it read.
@@ -3216,7 +3290,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 								diff: prReviewDiffSignals({
 									files: read.files,
 									truncated: read.truncated,
-									isIgnored: (path) => pathIgnored(path, config.ignorePaths),
+									isIgnored: (path) => pathIgnored(path, approvalIgnores),
 								}),
 							}),
 					...(request.submitted === undefined ? undefined : { submitted: request.submitted }),

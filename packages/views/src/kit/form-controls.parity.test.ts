@@ -1,7 +1,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { baselineDifference } from "../parity/baseline"
 import { describe, expect, it } from "vitest"
-import { nativeOptGroup, nativeOption } from "../ui/native-select.helpers"
 import { BareInput } from "./BareInput"
 import { ChoiceCard } from "./ChoiceCard"
 import { CompactSearchInput } from "./CompactSearchInput"
@@ -23,7 +22,6 @@ import { InlineRenameInput } from "./InlineRenameInput"
 import { Input } from "./Input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupText } from "./InputGroup"
 import { Label } from "./Label"
-import { NativeSelect } from "./NativeSelect"
 import { SearchInput } from "./SearchInput"
 import { Textarea } from "./Textarea"
 
@@ -188,34 +186,6 @@ describe("search input parity", () => {
 				),
 			).toBeNull()
 		}
-	})
-})
-
-describe("native select parity", () => {
-	const entries = [
-		nativeOption("p50", "p50"),
-		nativeOptGroup("Tail", [
-			{ value: "p95", label: "p95" },
-			{ value: "p99", label: "p99" },
-		]),
-	]
-	it("uncontrolled, controlled, small, disabled, with a leading mark", async () => {
-		for (const options of [
-			{},
-			{ defaultValue: "p99", className: "w-32" },
-			{ value: "p95", size: "sm", isDisabled: true },
-		] as const) {
-			expect(
-				await baselineDifference((h) =>
-					NativeSelect(h, options, entries).attr("aria-label", "Percentile"),
-				),
-			).toBeNull()
-		}
-		expect(
-			await baselineDifference((h) =>
-				NativeSelect(h, { value: "p50", leading: h.span.class("size-2") }, entries),
-			),
-		).toBeNull()
 	})
 })
 

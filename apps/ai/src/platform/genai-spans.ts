@@ -786,17 +786,35 @@ const isToolHandler = (entry: unknown): entry is Tool.Handler<string> =>
  * call content: the engine's `toLayer` call is out of `toolHandlersWithContent`'s reach, so the
  * span would carry neither arguments nor result. `failure` renders the tool's own failure type.
  */
+/** One text argument of a tool call and how to rewrite it, for a model that often sends it malformed. */
+export interface TextArgumentRewrite {
+	readonly argument: string
+	readonly rewrite: (value: string) => string
+}
+
+const rewriteTextArgument = <P>(
+	params: P,
+	{ argument, rewrite }: TextArgumentRewrite,
+): P | Record<string, unknown> => {
+	if (!Predicate.isObject(params) || !Predicate.hasProperty(params, argument)) return params
+	const value = params[argument]
+	return typeof value === "string" ? { ...params, [argument]: rewrite(value) } : params
+}
+
 export const toolLayerWithContent = <S extends Schema.Top, A, E, R>(
 	tool: { readonly id: string; readonly failureSchema: S },
 	layer: Layer.Layer<A, E, R>,
 	failure: (failure: S["Type"]) => string,
 	content: GenAiContent,
+	/** Rewrites one text argument before the handler sees it; the span records the rewritten call. */
+	rewrite?: TextArgumentRewrite,
 ): Layer.Layer<A, E, R> =>
 	Layer.flatMap(layer, (context) => {
 		const entry: unknown = context.mapUnsafe.get(tool.id)
 		if (!isToolHandler(entry)) return Layer.succeedContext(context)
 		const isOwnFailure = Schema.is(tool.failureSchema)
-		const handler = (params: unknown, handlerContext: unknown) => {
+		const handler = (sent: unknown, handlerContext: unknown) => {
+			const params = rewrite === undefined ? sent : rewriteTextArgument(sent, rewrite)
 			const run: Effect.Effect<unknown, unknown> = Effect.suspend(() =>
 				entry.handler(params, handlerContext),
 			)

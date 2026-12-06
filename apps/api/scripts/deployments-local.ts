@@ -13,6 +13,7 @@ import { Env } from "@maple/backend/platform/Env"
 import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { openLocalPglite } from "@maple/backend/testing/local-pglite"
@@ -46,9 +47,11 @@ const ORG = Schema.decodeSync(OrgId)("org_local_deployments")
 const USER = Schema.decodeSync(UserId)("user_local_deployments")
 
 const databaseLayer = (await openLocalPglite(values.data)).layer
-const servicesLive = Layer.mergeAll(ApiKeysService.layer, AuthService.layer, DeploymentsService.layer).pipe(
-	Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(config)), databaseLayer)),
-)
+const servicesLive = Layer.mergeAll(
+	ApiKeysService.layer,
+	AuthService.layer,
+	DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.allEnabled)),
+).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(config)), databaseLayer)))
 const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.deployments)).pipe(
 	Layer.provide(HttpV2DeploymentsLive),
 	Layer.provide(V2TransportErrorBoundaryLive),

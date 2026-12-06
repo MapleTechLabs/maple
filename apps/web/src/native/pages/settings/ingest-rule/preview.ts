@@ -6,6 +6,7 @@ import {
 	compileRules,
 	hasAttr,
 	logSampleToRecord,
+	REDACTED_KEYS,
 	type RuleRecord,
 	spanSampleToRecord,
 } from "@maple/ingest-rules"
@@ -102,8 +103,10 @@ const show = (value: AttrValue | undefined): string =>
 			? String(value)
 			: encodeAttrJson(value)
 
+// `maple.redacted.keys` only records what a Remove did; the removed rows already show it.
 const mapChanges = (where: string, before: AttrMap, after: AttrMap): ReadonlyArray<ValueChange> =>
 	Arr.flatMap(Struct.keys(before), (key) => {
+		if (key === REDACTED_KEYS) return []
 		const was = show(before[key])
 		const now = hasAttr(after, key) ? show(after[key]) : null
 		return now === was ? [] : [{ where, key, before: was, after: now }]

@@ -1010,7 +1010,7 @@ export const prReviewAutoApproval = (input: {
 		[
 			(diff?.unreviewedKindFiles ?? 0) > 0,
 			"unreviewed_kinds",
-			"some files are of a kind the review does not read (generated, tooling or lockfiles)",
+			"some files are of a kind the review does not read (generated or lockfiles)",
 		],
 		[
 			sensitive.length > 0,

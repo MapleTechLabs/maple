@@ -142,7 +142,7 @@ const changedPeriod = (
 export const settingsTabImpl: Impl = {
 	init: ($) =>
 		$.set({
-			...formOf($.props.source, $.props.hasProfiling),
+			...formOf($.props.source),
 			retention: initRetentionEdit(),
 			clockMs: null,
 		}),
@@ -166,7 +166,7 @@ export const settingsTabImpl: Impl = {
 			$.model.isSaving || $.model.retention.isSaving
 				? $
 				: $.evolve({
-						...formOf($.props.source, $.props.hasProfiling),
+						...formOf($.props.source),
 						retention: { ...$.model.retention, draft: null },
 					}),
 		ChangedRetentionPeriod: ($, { signal, value }) => changedPeriod($, signal, value),
@@ -208,7 +208,7 @@ export const settingsTabImpl: Impl = {
 					),
 				)
 			// Rebuilt from the saved source, so the form is clean before the list reload lands.
-			return $.evolve({ ...formOf(saved, $.props.hasProfiling), retention: retentionAfter }).run(
+			return $.evolve({ ...formOf(saved), retention: retentionAfter }).run(
 				toast("success", "Source saved. Changes reach the gateway within a minute."),
 			)
 		},

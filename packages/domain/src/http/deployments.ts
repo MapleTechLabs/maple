@@ -55,3 +55,18 @@ export class DeploymentStorageError extends HttpTaggedError<DeploymentStorageErr
 		exposure: "redacted",
 	},
 ) {}
+
+/** The organization is outside the `deployments` rollout. */
+export class DeploymentsDisabledError extends HttpTaggedError<DeploymentsDisabledError>()(
+	"@maple/http/deployments/DeploymentsDisabledError",
+	{ message: Schema.String },
+	{
+		status: 403,
+		code: "deployments_disabled",
+		title: "Deployments are not enabled",
+		message: "Deployments are not enabled for this organization yet.",
+		retry: "never",
+		recovery: "contact_support",
+		exposure: "public_message",
+	},
+) {}

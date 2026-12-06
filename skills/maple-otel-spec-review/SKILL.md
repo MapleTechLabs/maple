@@ -1,6 +1,6 @@
 ---
 name: maple-otel-spec-review
-description: "Review a diff, PR, or specific file in this repo for OpenTelemetry *specification* compliance, grounded in the source-linked spec corpus at docs/otel-spec/ (snapshot v1.58.0). Triggers on requests like 'is this spec compliant', 'review this PR against the OTel spec', 'spec-review this diff', 'check my partial-success handling', 'are these retryable status codes right', 'does apps/ingest honor the OTLP spec', and on reviews of changes touching the OTLP server surface in apps/ingest (partial success, retryable set {429, 502, 503, 504}, protobuf Status bodies, gzip, OTLP/JSON encoding), self-instrumentation (apps/api tracer setup, apps/ingest/src/otel.rs, packages/effect-sdk), or consumers of span status / SeverityNumber / db.query.text (WarehouseQueryService, query-engine). Spec MUSTs and SHOULDs only. For Maple house conventions use maple-telemetry-conventions; for whole-project instrumentation audits use maple-audit; for general diff correctness use /code-review."
+description: "Review a diff, PR, or specific file in this repo for OpenTelemetry *specification* compliance, grounded in the source-linked spec corpus at docs/otel-spec/ (snapshot v1.58.0). Triggers on requests like 'is this spec compliant', 'review this PR against the OTel spec', 'spec-review this diff', 'check my partial-success handling', 'are these retryable status codes right', 'does apps/ingest honor the OTLP spec', and on reviews of changes touching the OTLP server surface in apps/ingest (partial success, retryable set {429, 502, 503, 504}, protobuf Status bodies, gzip, OTLP/JSON encoding), self-instrumentation (apps/api tracer setup, apps/ingest/src/otel.rs, packages/effect-sdk), or consumers of span status / SeverityNumber / db.query.text (WarehouseQueryService, query-engine). Spec MUSTs and SHOULDs only. for whole-project instrumentation audits use maple-audit; for general diff correctness use /code-review."
 metadata:
   internal: true
 ---
@@ -12,7 +12,7 @@ Review a diff, PR, or named file of *Maple's own code* against the *OpenTelemetr
 Neighbouring skills cover other ground:
 
 - `maple-audit`: whole-project instrumentation-quality audit against Maple conventions, mostly for external projects.
-- `maple-telemetry-conventions`: the house-conventions reference. Cross-reference it here; never enforce it from here.
+- House conventions: the `maple/*` lint rules and `docs/attributes.md`. Cross-reference them here; never enforce them from here.
 - `/code-review`: generic diff correctness.
 
 `docs/otel-spec/README.md` is the routing hub. The nine spec files beside it are the **only authority this skill may cite**. Every section in them carries an inline `Source:` deep link to the official spec; findings copy that link.
@@ -93,7 +93,7 @@ Check the quick table first. If it covers every implicated rule and no finding l
 
 ## Step 4: Review
 
-Walk the diff hunks against the loaded normative text. For each candidate finding, quote the normative sentence to yourself, take severity from its MUST/SHOULD/MAY word and the section's stability label, and record evidence as `file:line` in the diff. Keep two piles: spec findings, and house-convention observations (Maple-specific rules from `maple-telemetry-conventions` that the spec doesn't mandate).
+Walk the diff hunks against the loaded normative text. For each candidate finding, quote the normative sentence to yourself, take severity from its MUST/SHOULD/MAY word and the section's stability label, and record evidence as `file:line` in the diff. Keep two piles: spec findings, and house-convention observations (Maple-specific rules from `docs/attributes.md` or a `maple/*` lint that the spec doesn't mandate).
 
 ## Step 5: Findings report
 
@@ -111,7 +111,7 @@ Spec sections loaded: otlp.md §Partial success, §HTTP status codes: retryable 
 ...
 
 ### House-convention notes (not spec findings)
-- <observation>: see maple-telemetry-conventions rules/<file>.md
+- <observation>: see `docs/attributes.md` or the `maple/*` rule
 
 ### Summary
 N critical · N warn · N info. Known-gap caveats: <or "none">.
@@ -121,7 +121,7 @@ If the user only wants the review, stop here. The report is a complete deliverab
 
 ## Step 6: Apply fixes (only if asked)
 
-Fix in severity order. *What* to change comes from the cited spec section. *How* to write it defers to the style skills (`maple-rust-style` for `apps/ingest`, `maple-effect-style` for `apps/api`) and to `maple-telemetry-conventions` for attribute spellings. After edits, re-verify that the touched app still builds (`bun typecheck` for TS, `cargo check` for `apps/ingest`). A fix that breaks the build is a regression: fix or revert it.
+Fix in severity order. *What* to change comes from the cited spec section. *How* to write it defers to the style skills (`maple-rust-style` for `apps/ingest`, `maple-effect-style` for `apps/api`) and to `docs/attributes.md` for attribute spellings. After edits, re-verify that the touched app still builds (`bun typecheck` for TS, `cargo check` for `apps/ingest`). A fix that breaks the build is a regression: fix or revert it.
 
 ## Hard rules
 
@@ -129,5 +129,5 @@ Fix in severity order. *What* to change comes from the cited spec section. *How*
 - The README known-gap items (Jaeger `uber-trace-id`, W3C Baggage document status, global metrics cardinality-limit env var, env-var vs declarative-config precedence, semconv naming/registry landing pages) are capped at `info` and tagged "unverified". Re-check the canonical URL before asserting them as fact.
 - Documented intentional Maple deviations are **not** findings: Title Case `"Ok"/"Error"/"Unset"` status storage (one-time translation at the OTLP boundary), the `deployment.environment` dual-emit migration bridge, and read-side coalescing of `db.statement`→`db.query.text` and `db.system`→`db.system.name` (all in README § Maple's three compliance surfaces). Flag one only if the diff *breaks* the documented pattern.
 - No edits before the findings report. Never commit, push, or open PRs. Never expand into a whole-repo audit; that's `maple-audit`.
-- Maple-convention issues go under "House-convention notes" pointing at the specific `maple-telemetry-conventions` `rules/*.md`, never mislabeled as spec violations. A line violating both gets a spec finding plus a cross-reference.
+- Maple-convention issues go under "House-convention notes" pointing at `docs/attributes.md` or the `maple/*` rule, never mislabeled as spec violations. A line violating both gets a spec finding plus a cross-reference.
 - Respect the loading budget: section-scoped reads only, at most 2 spec files by default, never a full file.

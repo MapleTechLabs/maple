@@ -499,20 +499,31 @@ const REWRITTEN =
  * What the kickoff says changed since the last reviewed head. The scope line keeps the exact
  * `NOTHING_CHANGED` / `CHANGED_SINCE` shape, because {@link followUpScope} parses it back.
  */
-const renderChanges = (changes: PullRequestDelta | undefined): ReadonlyArray<string> => {
+const renderChanges = (
+	changes: PullRequestDelta | undefined,
+	unread: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
 	if (changes === undefined || changes.paths === undefined)
 		return [
 			changes?.rewritten === true
 				? "The branch was rebased or force-pushed since then and the change could not be compared file by file: review the whole diff."
 				: "Which files changed since then could not be read: review the whole diff.",
 		]
-	const { paths } = changes
-	const scope =
-		paths.length === 0
-			? NOTHING_CHANGED
-			: `${CHANGED_SINCE}${Arr.join(paths.slice(0, MAX_LISTED_CHANGES), ", ")}${paths.length > MAX_LISTED_CHANGES ? `, and ${paths.length - MAX_LISTED_CHANGES} more` : ""}.`
-	return changes.rewritten ? [REWRITTEN, scope] : [scope]
+	// A file the last pass left unread was never reviewed, changed since or not, so it stays due.
+	const carried = Arr.filter(unread, (path) => !Arr.contains(changes.paths ?? [], path))
+	const paths = [...changes.paths, ...carried]
+	// A cut list would leave the files past it due to nobody, so a longer one is the whole diff.
+	if (paths.length > MAX_LISTED_CHANGES)
+		return changes.rewritten ? [REWRITTEN, TOO_MANY_DUE] : [TOO_MANY_DUE]
+	const scope = paths.length === 0 ? NOTHING_CHANGED : `${CHANGED_SINCE}${Arr.join(paths, ", ")}.`
+	const lines = carried.length === 0 ? [scope] : [scope, UNREAD_CARRIED]
+	return changes.rewritten ? [REWRITTEN, ...lines] : lines
 }
+
+const TOO_MANY_DUE = `More than ${MAX_LISTED_CHANGES} files changed since then or were left unread by the last review: review the whole diff.`
+
+const UNREAD_CARRIED =
+	"That list includes files the last review left unread: they have never been reviewed, so read them as you would a new change."
 
 /** Why a later push's pass reads every file instead of what changed since. */
 export type PrReviewRecheck = "defect" | "approval"
@@ -557,6 +568,8 @@ const quoteReply = (reply: FindingReply) => {
 export const renderFollowUp = (input: {
 	readonly previousSha: string
 	readonly changes: PullRequestDelta | undefined
+	/** Reviewed files the last pass left unread; they stay due until a pass reads them. */
+	readonly unread?: ReadonlyArray<string>
 	readonly open: ReadonlyArray<TrackedFinding>
 	readonly recheck?: PrReviewRecheck | undefined
 	/** Each finding's latest reply from a person, by handle ({@link latestReplies}). */
@@ -571,7 +584,7 @@ export const renderFollowUp = (input: {
 	const lines = [
 		`This pull request was reviewed before, at ${Str.slice(0, 7)(input.previousSha)}.`,
 		...(input.recheck === undefined
-			? renderChanges(input.changes)
+			? renderChanges(input.changes, input.unread ?? [])
 			: renderRecheck(input.recheck, input.changes)),
 	]
 	// Newest first, so a long pull request's latest dismissals, the likeliest re-raised, are listed.
@@ -657,6 +670,57 @@ const globToRegExp = (pattern: string): RegExp => {
 	)
 	return new RegExp(`^${escaped}`)
 }
+
+const LINGUIST_GENERATED = new Set(["linguist-generated", "linguist-generated=true"])
+const LINGUIST_NOT_GENERATED = new Set([
+	"-linguist-generated",
+	"linguist-generated=false",
+	"!linguist-generated",
+])
+/** `PrReviewRepositoryConfig.ignorePaths` caps each pattern here. */
+const MAX_IGNORE_PATTERN_CHARS = 200
+/** Kept short enough for the kickoff line that states them. */
+const MAX_GENERATED_PATTERNS = 100
+
+/**
+ * The paths a `.gitattributes` marks `linguist-generated`, as ignore patterns ({@link pathIgnored}).
+ * A pattern without a slash matches in any directory, as git reads it; negations and patterns a
+ * kickoff line or the settings schema cannot carry (quoted, with a comma, over 200 characters) are
+ * left out, and at most 100 are kept. A file that unmarks any path marks none.
+ */
+export const generatedPathsFromGitattributes = (text: string): ReadonlyArray<string> =>
+	// A later line can unmark a path inside a broader generated one, which a prefix pattern cannot
+	// express: such a file marks nothing, so every file stays due rather than a handwritten one skipped.
+	Arr.some(Str.split("\n")(text), (line) =>
+		Str.startsWith("#")(Str.trim(line))
+			? false
+			: Arr.some(Str.split(/\s+/)(line), (part) => LINGUIST_NOT_GENERATED.has(part)),
+	)
+		? []
+		: generatedPatterns(text)
+
+const generatedPatterns = (text: string): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(Str.split("\n")(text), (raw) => {
+			const [pattern, ...attributes] = Arr.filter(
+				Str.split(/\s+/)(Str.trim(raw)),
+				(part) => part !== "",
+			)
+			if (pattern === undefined || Str.startsWith("#")(pattern) || Str.startsWith("!")(pattern))
+				return []
+			if (Str.includes('"')(pattern) || Str.includes(",")(pattern)) return []
+			if (!Arr.some(attributes, (attribute) => LINGUIST_GENERATED.has(attribute))) return []
+			const anchored = Str.startsWith("/")(pattern)
+			const path = anchored ? Str.slice(1)(pattern) : pattern
+			if (path === "") return []
+			const ignored =
+				anchored || Str.includes("/")(Str.replace(/\/$/, "")(path)) || Str.startsWith("*.")(path)
+					? path
+					: `**/${path}`
+			// The settings schema refuses a longer pattern, which would stop the review from starting.
+			return ignored.length > MAX_IGNORE_PATTERN_CHARS ? [] : [ignored]
+		}),
+	).slice(0, MAX_GENERATED_PATTERNS)
 
 /**
  * Whether a repository's settings exclude a path from review. A pattern is a glob anchored at the

@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import {
+	Array as Arr,
+	ConfigProvider,
+	Context,
+	Effect,
+	Layer,
+	ManagedRuntime,
+	Schema,
+	String as Str,
+} from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -9,8 +18,20 @@ import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthoriz
 import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
-import { snapshotFromAlchemyState } from "@maple/domain/deployments"
+import {
+	DEPLOYMENTS_KEPT_PER_STAGE,
+	DeploymentsService,
+} from "@maple/backend/services/deployments/DeploymentsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import {
+	DISABLED_ORGANIZATION_FEATURE_FLAGS,
+	ENABLED_ORGANIZATION_FEATURE_FLAGS,
+	type OrganizationFeatureFlags,
+} from "@maple/domain/organization-feature-flags"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { Deployments } from "@maple/db/tables"
+import { Database, type DatabaseApi } from "@maple/backend/platform/DatabaseLive"
+import { DEPLOYMENT_MAX_SNAPSHOT_BYTES, snapshotFromAlchemyState } from "@maple/domain/deployments"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { HttpV2DeploymentsLive } from "./deployments.http"
@@ -38,11 +59,11 @@ const ORG = Schema.decodeSync(OrgId)("org_deployments_e2e")
 const OTHER_ORG = Schema.decodeSync(OrgId)("org_deployments_other")
 const USER = Schema.decodeSync(UserId)("user_deployments_e2e")
 
-const makeHarness = () => {
+const makeHarness = (flags: OrganizationFeatureFlags = ENABLED_ORGANIZATION_FEATURE_FLAGS) => {
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
-		DeploymentsService.layer,
+		DeploymentsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.fixed(flags))),
 	).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig)), createTestDb(createdDbs).layer),
@@ -113,9 +134,18 @@ const makeHarness = () => {
 		return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null }
 	}
 
+	/** Runs a query against the harness's database, to age records or count what is left. */
+	const db = <A, E>(f: (database: DatabaseApi) => Effect.Effect<A, E>) =>
+		runtime.runPromise(
+			Effect.gen(function* () {
+				return yield* f(yield* Database)
+			}),
+		)
+
 	return {
 		createKey,
 		request,
+		db,
 		dispose: async () => {
 			await dispose()
 			await runtime.dispose()
@@ -288,15 +318,132 @@ describe("v2 deployments over HTTP", () => {
 		await harness.dispose()
 	})
 
-	it("keeps deployments from members and from keys without the deployments scope", async () => {
+	it("lets analysts and members read deploys but not record them, and keys without the scope do neither", async () => {
 		const harness = makeHarness()
+		const analyst = await harness.createKey({ roles: ["org:analyst"] })
 		const member = await harness.createKey({ roles: ["org:member"] })
+		const reader = await harness.createKey({ scopes: ["deployments:read"] })
 		const otherScope = await harness.createKey({ scopes: ["source_maps:write"] })
 		const body = json({ stack: "a", stage: "b", services: ["x"] })
 
-		expect((await harness.request("POST", "/v2/deployments", member.secret, body)).status).toBe(403)
-		expect((await harness.request("GET", "/v2/deployments", member.secret)).status).toBe(403)
+		for (const key of [analyst, member, reader]) {
+			expect((await harness.request("POST", "/v2/deployments", key.secret, body)).status).toBe(403)
+			expect((await harness.request("GET", "/v2/deployments", key.secret)).status).toBe(200)
+		}
 		expect((await harness.request("POST", "/v2/deployments", otherScope.secret, body)).status).toBe(403)
+		expect((await harness.request("GET", "/v2/deployments", otherScope.secret)).status).toBe(403)
 		await harness.dispose()
 	})
+
+	it("refuses recording and reading for an org outside the deployments rollout", async () => {
+		const harness = makeHarness(DISABLED_ORGANIZATION_FEATURE_FLAGS)
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		const recorded = await harness.request(
+			"POST",
+			"/v2/deployments",
+			key.secret,
+			json({ stack: "a", stage: "b", services: ["x"] }),
+		)
+		expect(recorded.status).toBe(403)
+		expect(recorded.body.error._tag).toBe("@maple/http/deployments/DeploymentsDisabledError")
+		expect((await harness.request("GET", "/v2/deployments", key.secret)).status).toBe(403)
+		await harness.dispose()
+	})
+
+	it("stores when the deploy ran, defaulting the finish to arrival, and refuses times out of order", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		const post = (times: Record<string, string>) =>
+			harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({ stack: "a", stage: "b", services: ["x"], ...times }),
+			)
+
+		const timed = await post({
+			started_at: "2026-12-01T10:00:00.000Z",
+			finished_at: "2026-12-01T10:04:00.000Z",
+		})
+		expect(timed.body).toMatchObject({
+			started_at: "2026-12-01T10:00:00.000Z",
+			finished_at: "2026-12-01T10:04:00.000Z",
+		})
+		const untimed = await post({})
+		expect(untimed.body.started_at).toBeNull()
+		expect(untimed.body.finished_at).toBe(untimed.body.created_at)
+
+		const backwards = await post({
+			started_at: "2026-12-01T10:05:00.000Z",
+			finished_at: "2026-12-01T10:04:00.000Z",
+		})
+		expect(backwards.status).toBe(400)
+		expect(backwards.body.error.param).toBe("started_at")
+		expect((await post({ finished_at: "2099-01-01T00:00:00.000Z" })).status).toBe(400)
+		await harness.dispose()
+	})
+
+	it("refuses a snapshot over the byte cap", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		const snapshot = snapshotFromAlchemyState(alchemyState("v1")).snapshot
+		const padded = {
+			...snapshot,
+			resources: Arr.makeBy(1000, (i) => ({
+				fqn: `worker-${i}`,
+				type: "Cloudflare.Worker",
+				status: "created",
+				ids: { workerName: Str.repeat(1000)("w") },
+			})),
+		}
+		const refused = await harness.request(
+			"POST",
+			"/v2/deployments",
+			key.secret,
+			json({ stack: "a", stage: "b", snapshot: padded }),
+		)
+		expect(JSON.stringify(padded).length).toBeGreaterThan(DEPLOYMENT_MAX_SNAPSHOT_BYTES)
+		expect(refused.status).toBe(400)
+		expect(refused.body.error.param).toBe("snapshot")
+		await harness.dispose()
+	})
+
+	it("deletes records past retention and beyond a stage's newest ones when the next deploy lands", async () => {
+		const harness = makeHarness()
+		const key = await harness.createKey({ scopes: ["deployments:write"] })
+		const post = (stack: string, release: string) =>
+			harness.request(
+				"POST",
+				"/v2/deployments",
+				key.secret,
+				json({ stack, stage: "prd", services: ["x"], release }),
+			)
+		const old = await post("retired", "r0")
+		// Age the retired stage's record past retention.
+		await harness.db((database) =>
+			database.execute((db) =>
+				db.run(
+					PG.update(Deployments)
+						.set({ createdAt: Date.now() - 91 * 86_400_000 })
+						.where(($) => [$.stack.eq("retired")]),
+				),
+			),
+		)
+		for (let i = 0; i <= DEPLOYMENTS_KEPT_PER_STAGE; i++) await post("busy", `r${i}`)
+
+		const count = (stack: string) =>
+			harness.db((database) =>
+				database.execute((db) =>
+					db.run(
+						PG.from(Deployments)
+							.select(($) => ({ id: $.id }))
+							.where(($) => [$.stack.eq(stack)]),
+					),
+				),
+			)
+		expect(await count("retired")).toEqual([])
+		expect((await count("busy")).length).toBe(DEPLOYMENTS_KEPT_PER_STAGE)
+		expect((await harness.request("GET", `/v2/deployments/${old.body.id}`, key.secret)).status).toBe(404)
+		await harness.dispose()
+	}, 60_000)
 })

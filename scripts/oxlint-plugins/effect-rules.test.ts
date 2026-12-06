@@ -19,6 +19,7 @@ const lint = (source: string): ReadonlyArray<string> => {
 				"maple/no-effect-or-die": "error",
 				"maple/no-yield-in-loop": "error",
 				"maple/no-throw-in-effect": "error",
+				"maple/ch-row-number": "error",
 			},
 		}),
 	)
@@ -93,6 +94,22 @@ describe("no-throw-in-effect", () => {
 			`const b = Effect.tryPromise({ try: async () => { throw new Error("b") }, catch: (e) => e })`,
 			`function parse(raw) { if (raw === "") throw new Error("empty") }`,
 			`const c = Effect.gen(function* () { const f = () => { throw new Error("c") }; yield* f })`,
+		].join("\n")
+		expect(lint(source)).toEqual([])
+	})
+})
+
+describe("ch-row-number", () => {
+	test("Schema.Number as a Struct field is flagged", () => {
+		const source = `const row = Schema.Struct({ count: Schema.Number, name: Schema.String })`
+		expect(rulesOf(lint(source))).toEqual(["ch-row-number"])
+	})
+
+	test("CHNumber fields, decode targets and union members pass", () => {
+		const source = [
+			`const row = Schema.Struct({ count: CH.CHNumber })`,
+			`const a = Schema.String.pipe(Schema.decodeTo(Schema.Number, transform))`,
+			`const b = Schema.Union([Schema.Number, Schema.String])`,
 		].join("\n")
 		expect(lint(source)).toEqual([])
 	})

@@ -31,16 +31,16 @@ export const OrganizationFeatureFlags = Schema.Struct({
 	 */
 	dataSources: DisabledByDefaultFeatureFlag,
 	/**
+	 * Gates recorded deploys: the Deployments page and the v2 API, recording included. Outside the
+	 * rollout a record is refused, and the Alchemy recorder logs it without failing the deploy.
+	 */
+	deployments: DisabledByDefaultFeatureFlag,
+	/**
 	 * Gates LLM evals: the Evals tab under Agent sessions, scores on a session, the score filter
 	 * and the evaluation MCP tools. Internal-only while it is built out. Only the product surface:
 	 * `ai_evaluations` stores every org's scores, as any telemetry is stored.
 	 */
 	llmEvals: DisabledByDefaultFeatureFlag,
-	/**
-	 * Gates continuous profiling in the dashboard: the service page's Profiles tab and the span
-	 * panel's Profile tab. Off until profile ingest is live for customers.
-	 */
-	profiling: DisabledByDefaultFeatureFlag,
 	/** Gates the scheduled security audit API; internal-only while it is built out. */
 	securityAudit: DisabledByDefaultFeatureFlag,
 	/**
@@ -53,8 +53,8 @@ export const OrganizationFeatureFlags = Schema.Struct({
 		aiAutoTriage: "aiautotriage",
 		alertFlows: "alertflows",
 		dataSources: "datasources",
+		deployments: "deployments",
 		llmEvals: "llmevals",
-		profiling: "profiling",
 		securityAudit: "securityaudit",
 		securityPosture: "securityposture",
 	}),
@@ -69,8 +69,8 @@ export const DISABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	aiAutoTriage: false,
 	alertFlows: false,
 	dataSources: false,
+	deployments: false,
 	llmEvals: false,
-	profiling: false,
 	securityAudit: false,
 	securityPosture: false,
 }
@@ -84,8 +84,8 @@ export const ENABLED_ORGANIZATION_FEATURE_FLAGS: OrganizationFeatureFlags = {
 	aiAutoTriage: true,
 	alertFlows: true,
 	dataSources: true,
+	deployments: true,
 	llmEvals: true,
-	profiling: true,
 	securityAudit: true,
 	securityPosture: true,
 }

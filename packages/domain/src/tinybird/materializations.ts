@@ -1,5 +1,10 @@
 import { defineMaterializedView, node } from "@maple-dev/effect-orm/tinybird"
 import { AWS_METRIC_PREFIX } from "../aws-infra"
+import {
+	INFRA_ROLLUP_METRICS_SQL,
+	INFRA_ROLLUP_POINT_KEYS_SQL,
+	INFRA_ROLLUP_RESOURCE_KEYS_SQL,
+} from "../infra-rollup"
 import { ALTER_AFTER_RETENTION_ROLLOUT } from "./retention-rollout"
 import {
 	chPattern,
@@ -65,6 +70,9 @@ import {
 	serviceRuntimesHourly,
 	userActivityHourly,
 	userActivityDaily,
+	userActiveDays,
+	USER_ACTIVE_DAYS_BUCKETS,
+	USER_ACTIVE_DAYS_ORIGINS,
 	CI_SERVICE_NAME,
 	ciJobs,
 	ciRuns,
@@ -78,6 +86,7 @@ import {
 	logsAggregatesHourly,
 	metricCatalog,
 	awsMetricsHourly,
+	infraMetricsHourly,
 	spanMetricsCallsHourly,
 	serviceOperationsMinutely,
 	serviceOperationsHourly,
@@ -1795,6 +1804,64 @@ export const userActivityDailyMv = defineMaterializedView("user_activity_daily_m
 	],
 })
 
+/** A month's first UTC day, and the bit of `user_active_days.Days` a UTC day sets in it. */
+const monthOf = (day: string): string => `toDateTime(toStartOfMonth(${day}), 'UTC')`
+const dayBitOf = (day: string): string => `groupBitOr(bitShiftLeft(toUInt32(1), toDayOfMonth(${day}) - 1))`
+const USER_BUCKET_SQL = `toUInt16(cityHash64(UserId) % ${USER_ACTIVE_DAYS_BUCKETS})`
+
+// Cascades from `user_activity_daily`, so spans and logs are rolled up once. Read by the Users page's
+// Analytics tab (`user-analytics.ts`). `groupBitOr` makes a day written twice the same day.
+export const userActiveDaysTelemetryMv = defineMaterializedView("user_active_days_telemetry_mv", {
+	description:
+		"Folds user_activity_daily into user_active_days: the UTC days a user sent spans or logs on, as one bitmask per month, service and service.namespace.",
+	datasource: userActiveDays,
+	nodes: [
+		node({
+			name: "user_active_days_telemetry_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          '${USER_ACTIVE_DAYS_ORIGINS.telemetry}' AS Origin,
+          ServiceNamespace,
+          ServiceName,
+          ${monthOf("toDate(Day, 'UTC')")} AS Month,
+          ${USER_BUCKET_SQL} AS Bucket,
+          UserId,
+          ${dayBitOf("toDate(Day, 'UTC')")} AS Days
+        FROM user_activity_daily
+        WHERE UserId != ''
+        GROUP BY OrgId, Origin, ServiceNamespace, ServiceName, Month, Bucket, UserId
+      `,
+		}),
+	],
+})
+
+// The events half: an event names a service and no namespace, and a browser event names neither.
+export const userActiveDaysEventsMv = defineMaterializedView("user_active_days_events_mv", {
+	description:
+		"Folds product_events into user_active_days: the UTC days a user sent a product event on, as one bitmask per month and service.",
+	datasource: userActiveDays,
+	nodes: [
+		node({
+			name: "user_active_days_events_mv_node",
+			sql: `
+        SELECT
+          OrgId,
+          '${USER_ACTIVE_DAYS_ORIGINS.events}' AS Origin,
+          '' AS ServiceNamespace,
+          ServiceName,
+          ${monthOf("toDate(Timestamp, 'UTC')")} AS Month,
+          ${USER_BUCKET_SQL} AS Bucket,
+          UserId,
+          ${dayBitOf("toDate(Timestamp, 'UTC')")} AS Days
+        FROM product_events
+        WHERE UserId != ''
+        GROUP BY OrgId, Origin, ServiceNamespace, ServiceName, Month, Bucket, UserId
+      `,
+		}),
+	],
+})
+
 /** Populates `ci_runs` with the root span of each CI trace: one row per workflow run attempt. */
 export const ciRunsMv = defineMaterializedView("ci_runs_mv", {
 	description:
@@ -2163,6 +2230,50 @@ export const awsMetricsHourlyGaugeMv = defineMaterializedView("aws_metrics_hourl
 	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
 	// before changing it: the target is backfilled by hand (`BACKFILL skip`), so a rebuild empties it.
 	nodes: [node({ name: "aws_metrics_hourly_gauge_mv_node", sql: awsMetricsHourlySql("gauge") })],
+})
+
+// One row per infra series and hour, in `infra_metrics_hourly`'s column order. The infra pages read
+// whole hours from it; `INFRA_ROLLUP_METRICS` is the filter every routed read is tested against.
+const infraMetricsHourlySql = (metricType: "sum" | "gauge") => `
+        SELECT
+          OrgId,
+          '${metricType}' AS MetricType,
+          MetricName,
+          toStartOfHour(toDateTime(TimeUnix)) AS Hour,
+          mapFilter((k, v) -> has([${INFRA_ROLLUP_RESOURCE_KEYS_SQL}], k), ResourceAttributes) AS Resource,
+          mapFilter((k, v) -> has([${INFRA_ROLLUP_POINT_KEYS_SQL}], k), Attributes) AS Point,
+          sum(Value) AS Total,
+          count() AS Samples,
+          max(Value) AS Peak,
+          min(Value) AS Floor,
+          sumIf(Value, Value > 0) AS PositiveTotal,
+          countIf(Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(TimeUnix) AS FirstSeen,
+          max(TimeUnix) AS LastSeen,
+          argMinState(Value, TimeUnix) AS Earliest,
+          argMaxState(Value, TimeUnix) AS Latest,
+          argMaxState(TimeUnix, Value * 4294967296 - toUnixTimestamp(TimeUnix)) AS PeakAt,
+          RetentionDays
+        FROM metrics_${metricType}
+        WHERE MetricName IN (${INFRA_ROLLUP_METRICS_SQL})
+        GROUP BY OrgId, MetricType, MetricName, Hour, Resource, Point, RetentionDays
+      `
+
+export const infraMetricsHourlySumMv = defineMaterializedView("infra_metrics_hourly_sum_mv", {
+	description: "Rolls up the infra pages' sum metrics hourly per series into infra_metrics_hourly.",
+	datasource: infraMetricsHourly,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, or a rebuild empties the target.
+	nodes: [node({ name: "infra_metrics_hourly_sum_mv_node", sql: infraMetricsHourlySql("sum") })],
+})
+
+export const infraMetricsHourlyGaugeMv = defineMaterializedView("infra_metrics_hourly_gauge_mv", {
+	description: "Rolls up the infra pages' gauge metrics hourly per series into infra_metrics_hourly.",
+	datasource: infraMetricsHourly,
+	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
+	// before changing it, or a rebuild empties the target.
+	nodes: [node({ name: "infra_metrics_hourly_gauge_mv_node", sql: infraMetricsHourlySql("gauge") })],
 })
 
 export const metricCatalogHistogramMv = defineMaterializedView("metric_catalog_histogram_mv", {

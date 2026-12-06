@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
+import { REDACTED_KEYS_ATTRIBUTE, removedKeysOf } from "@maple/domain/attribute-redaction"
 import { splitGenAiAttributes } from "@maple/ui/lib/gen-ai"
 import { groupAttributesByNamespace } from "@maple/ui/lib/log-attributes"
 import { Array as Arr, Record as Rec, String as Str } from "effect"
@@ -197,13 +198,22 @@ const AttributesTable = (h: H, context: RowContext, options: TableOptions) => {
  */
 export const AttributesSection = (h: H, context: RowContext, options: TableOptions) => {
 	const { groups, rest } = splitGenAiAttributes({ ...options.attributes })
-	const entries = Rec.toEntries(rest)
+	// `maple.redacted.keys` is drawn as the rows it names, each key not sent with a value.
+	const removed = removedKeysOf(options.attributes)
+	const entries = [
+		...Arr.filter(
+			Rec.toEntries(rest),
+			([key]) => key !== REDACTED_KEYS_ATTRIBUTE && !removed.includes(key),
+		),
+		...Arr.map(removed, (key) => [key, ""] as const),
+	]
+	const removedContext = { ...context, removedKeys: new Set(removed) }
 	const standard = Rec.fromEntries(Arr.filter(entries, ([key]) => !Str.startsWith("maple_")(key)))
 	const internal = Rec.fromEntries(Arr.filter(entries, ([key]) => Str.startsWith("maple_")(key)))
 	const internalCount = Rec.keys(internal).length
 	const showRawTable = Rec.keys(standard).length > 0 || groups.length === 0
 	return h.div.class("space-y-2").children(
-		showRawTable && AttributesTable(h, context, { ...options, attributes: standard }),
+		showRawTable && AttributesTable(h, removedContext, { ...options, attributes: standard }),
 		internalCount > 0 &&
 			Collapsible(h, context.model, {
 				key: `${options.section}:internal`,
@@ -221,7 +231,7 @@ export const AttributesSection = (h: H, context: RowContext, options: TableOptio
 				],
 				panel: () =>
 					h.div.class("mt-1").children(
-						AttributesTable(h, context, {
+						AttributesTable(h, removedContext, {
 							attributes: internal,
 							title: "Maple internal",
 							section: `${options.section}-internal`,

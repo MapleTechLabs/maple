@@ -168,11 +168,14 @@ const restrictionWindows = (
 			const weekday = WEEKDAYS[weekdayOfDay(day)]
 			if (!Arr.some(restriction.weekdays, (d) => d === weekday)) return []
 			const crossesMidnight = restriction.endTime <= restriction.startTime
-			const window = {
-				startMs: localTimeOnDay(zone, day, restriction.startTime),
-				endMs: localTimeOnDay(zone, crossesMidnight ? day + 1 : day, restriction.endTime),
-			}
-			return window.endMs > window.startMs ? [window] : []
+			// A window a DST gap empties (or inverts) yields no piece when clipped, and has no
+			// length to join two others, so it is kept rather than filtered.
+			return [
+				{
+					startMs: localTimeOnDay(zone, day, restriction.startTime),
+					endMs: localTimeOnDay(zone, crossesMidnight ? day + 1 : day, restriction.endTime),
+				},
+			]
 		}),
 	)
 	return Arr.filter(mergeIntervals(raw), (w) => w.endMs > fromMs && w.startMs < toMs)
@@ -244,11 +247,13 @@ const shiftCovering = <S extends OnCallShift>(
 ): Option.Option<S> => {
 	if (lo > hi) return Option.none()
 	const mid = Math.floor((lo + hi) / 2)
-	const shift = shifts[mid]
-	if (shift === undefined) return Option.none()
-	if (ms < shift.startMs) return shiftCovering(shifts, ms, lo, mid - 1)
-	if (ms >= shift.endMs) return shiftCovering(shifts, ms, mid + 1, hi)
-	return Option.some(shift)
+	return Option.flatMap(Arr.get(shifts, mid), (shift) =>
+		ms < shift.startMs
+			? shiftCovering(shifts, ms, lo, mid - 1)
+			: ms >= shift.endMs
+				? shiftCovering(shifts, ms, mid + 1, hi)
+				: Option.some(shift),
+	)
 }
 
 // Most recently created wins; the id breaks ties so the choice is deterministic.
@@ -323,7 +328,8 @@ const renderPieces = (
 	)
 	const activeOverrides = Arr.filter(
 		overrides,
-		(o) => o.endsAt > o.startsAt && o.endsAt > fromMs && o.startsAt < endMs && isPresent(o.userId),
+		// An override no longer than zero only adds a cut that merges back, so it needs no filter.
+		(o) => o.endsAt > fromMs && o.startsAt < endMs && isPresent(o.userId),
 	)
 
 	// Every boundary in play, so the winner is constant on each elementary segment.
@@ -385,7 +391,9 @@ const renderPieces = (
 /**
  * Who is on call at `atMs`, with the bounds of the effective shift containing it: the real
  * handoffs around it. Null is a gap: nobody is on call. Resolution looks ONCALL_LOOKAROUND_MS
- * either side; a bound past that is the winning shift's own edge.
+ * either side; a shift reaching past that (a long override) is resolved again over its own span,
+ * so a newer override cutting into it still bounds it. Callers pass every override that overlaps
+ * `atMs` ± MAX_ONCALL_OVERRIDE_MS.
  */
 export const onCallAt = (
 	config: OnCallScheduleConfig,
@@ -393,17 +401,22 @@ export const onCallAt = (
 	atMs: number,
 	options: OnCallOptions = {},
 ): OnCallShift | null => {
+	const pieceAt = (fromMs: number, toMs: number) =>
+		shiftCovering(
+			renderPieces(config, overrides, fromMs, toMs, { ...options, rangeLimitMs: toMs - fromMs })
+				.effective,
+			atMs,
+		)
 	const fromMs = atMs - ONCALL_LOOKAROUND_MS
 	const toMs = atMs + ONCALL_LOOKAROUND_MS
 	return Option.getOrNull(
-		shiftCovering(renderPieces(config, overrides, fromMs, toMs, options).effective, atMs).pipe(
-			Option.map((piece) =>
-				toShift({
-					...piece,
-					startMs: piece.startMs === fromMs ? piece.full.startMs : piece.startMs,
-					endMs: piece.endMs === toMs ? piece.full.endMs : piece.endMs,
-				}),
+		pieceAt(fromMs, toMs).pipe(
+			Option.flatMap((piece) =>
+				piece.startMs === fromMs || piece.endMs === toMs
+					? pieceAt(piece.full.startMs, piece.full.endMs)
+					: Option.some(piece),
 			),
+			Option.map(toShift),
 		),
 	)
 }
@@ -419,7 +432,9 @@ export const uncoveredIntervals = (
 		Arr.sort(shifts, byStart),
 		{ gaps: Arr.empty<Interval>(), cursor: fromMs },
 		({ gaps, cursor }, shift) => {
-			if (shift.endMs <= cursor || shift.startMs >= toMs) return { gaps, cursor }
+			// An empty shift covers nothing, so it must not split a gap.
+			if (shift.endMs <= cursor || shift.startMs >= toMs || shift.endMs <= shift.startMs)
+				return { gaps, cursor }
 			const next = shift.startMs > cursor ? [...gaps, { startMs: cursor, endMs: shift.startMs }] : gaps
 			return { gaps: next, cursor: Math.max(cursor, shift.endMs) }
 		},

@@ -28,13 +28,12 @@ const ADMIN = Policy.allPermissions
 const SOURCE_MANAGER: ReadonlyArray<Policy.Permission> = ["telemetry:read", "sources:manage"]
 const SettingsTab = SettingsTabDef.make(settingsTabImpl)
 
-const props = (source: V2Source, grants: ReadonlyArray<Policy.Permission> = ADMIN, hasProfiling = false) => ({
+const props = (source: V2Source, grants: ReadonlyArray<Policy.Permission> = ADMIN) => ({
 	source,
 	orgId: "org_scene",
 	grants,
 	nowMs: SOURCES_NOW,
 	timeZone: "UTC",
-	hasProfiling,
 	busy: null,
 })
 
@@ -205,14 +204,11 @@ describe("source settings", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("the Profiles signal is offered only to an org in the profiling rollout", async () => {
+	it("offers the Profiles signal", async () => {
 		await expect(
 			run(
 				Effect.gen(function* () {
-					const off = yield* HtmlScene.make(SettingsTab, props(KUBERNETES))
-					off.keepPending("policy")
-					off.expect(text("/v1development/profiles")).toBeAbsent()
-					const on = yield* HtmlScene.make(SettingsTab, props(KUBERNETES, ADMIN, true))
+					const on = yield* HtmlScene.make(SettingsTab, props(KUBERNETES))
 					on.keepPending("policy")
 					on.expect(text("/v1development/profiles")).toExist()
 					on.expect(button("Delete source")).toExist()

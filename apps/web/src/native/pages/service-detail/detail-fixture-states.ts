@@ -87,7 +87,6 @@ export type DetailState = Readonly<{
 	serviceName: string
 	search: Search
 	nowMs: number
-	hasProfiling?: boolean
 	audience?: "scoped"
 	answers: DetailAnswers
 }>
@@ -244,7 +243,6 @@ export const DETAIL_STATES: ReadonlyArray<DetailState> = [
 		serviceName: PROFILES_SERVICE,
 		search: { timePreset: "1h", tab: "profiles" },
 		nowMs: PROFILES_NOW,
-		hasProfiling: true,
 		answers: { ...PROFILES, profile: PROFILES_PROFILE },
 	},
 	{
@@ -252,7 +250,6 @@ export const DETAIL_STATES: ReadonlyArray<DetailState> = [
 		serviceName: PROFILES_SERVICE,
 		search: { timePreset: "1h", tab: "profiles" },
 		nowMs: PROFILES_NOW,
-		hasProfiling: true,
 		answers: { ...PROFILES, profile: null },
 	},
 	{
@@ -260,14 +257,6 @@ export const DETAIL_STATES: ReadonlyArray<DetailState> = [
 		serviceName: PROFILES_SERVICE,
 		search: { timePreset: "1h", tab: "profiles" },
 		nowMs: PROFILES_NOW,
-		hasProfiling: true,
 		answers: { ...PROFILES, profile: "failed" },
-	},
-	{
-		name: "profiles-hidden",
-		serviceName: PROFILES_SERVICE,
-		search: { timePreset: "1h", tab: "profiles" },
-		nowMs: PROFILES_NOW,
-		answers: { ...FLEET, overview: PROFILES.overview },
 	},
 ]

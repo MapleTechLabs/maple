@@ -2,7 +2,12 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api
 import { Schema } from "effect"
 import { DeploymentId } from "@maple/primitives"
 import { DeploymentDiff, DeploymentOutcome, DeploymentSnapshot } from "../../deployments"
-import { DeploymentInvalidError, DeploymentNotFoundError, DeploymentStorageError } from "../deployments"
+import {
+	DeploymentInvalidError,
+	DeploymentNotFoundError,
+	DeploymentsDisabledError,
+	DeploymentStorageError,
+} from "../deployments"
 import { EndpointAccess, requires } from "../endpoint-access"
 import { AuthorizationV2 } from "./auth"
 import { ListOf, ListQuery, Timestamp } from "./envelopes"
@@ -48,6 +53,14 @@ export const V2DeploymentRecordRequest = Schema.Struct({
 				"A retry key, such as the CI run id and attempt. A repeat with the same key returns the first record.",
 		}),
 	),
+	started_at: Schema.optionalKey(
+		Timestamp.annotate({
+			description: "When the deploy started. Markers and before/after reads anchor on it.",
+		}),
+	),
+	finished_at: Schema.optionalKey(
+		Timestamp.annotate({ description: "When the deploy finished. Defaults to when the record arrives." }),
+	),
 	snapshot: Schema.optionalKey(DeploymentSnapshot),
 }).annotate({
 	identifier: "DeploymentRecordRequest",
@@ -70,7 +83,13 @@ const deploymentFields = {
 	actor: Schema.NullOr(Schema.String),
 	resource_count: Schema.Number,
 	edge_count: Schema.Number,
-	created_at: Timestamp,
+	started_at: Schema.NullOr(Timestamp).annotate({
+		description: "When the deploy started, when the recorder said.",
+	}),
+	finished_at: Timestamp.annotate({
+		description: "When the deploy finished: the recorder's time, or when the record arrived.",
+	}),
+	created_at: Timestamp.annotate({ description: "When Maple received the record." }),
 }
 
 export const V2Deployment = Schema.Struct(deploymentFields).annotate({
@@ -110,20 +129,26 @@ const DeploymentList = ListOf(V2Deployment).annotate({
 	description: "A cursor-paginated page of deployments, newest first.",
 })
 
-const [deploymentInvalid, deploymentNotFound, deploymentStorage] = publicErrors(
+const [deploymentInvalid, deploymentNotFound, deploymentStorage, deploymentsDisabled] = publicErrors(
 	DeploymentInvalidError,
 	DeploymentNotFoundError,
 	DeploymentStorageError,
+	DeploymentsDisabledError,
 )
 
-// Every endpoint needs `deployments:record`: a snapshot is an inventory of the org's infrastructure
-// (account ids, resource names), more than an analyst's telemetry read should reach.
+// Recording needs `deployments:record` and reading `deployments:read`, so a CI key that records
+// cannot read the org's inventory back. Every endpoint is refused outside the `deployments` rollout.
 export class V2DeploymentsApiGroup extends HttpApiGroup.make("deployments")
 	.add(
 		HttpApiEndpoint.post("record", "/", {
 			payload: V2DeploymentRecordRequest,
 			success: V2Deployment,
-			error: [V2InsufficientPermissions.schema, deploymentInvalid, deploymentStorage],
+			error: [
+				V2InsufficientPermissions.schema,
+				deploymentInvalid,
+				deploymentStorage,
+				deploymentsDisabled,
+			],
 		})
 			.annotate(EndpointAccess, requires("deployments:record"))
 			.annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
@@ -132,7 +157,7 @@ export class V2DeploymentsApiGroup extends HttpApiGroup.make("deployments")
 					identifier: "recordDeployment",
 					summary: "Record a deployment",
 					description:
-						"Records one deploy, from CI after it runs (`maple deployments record`). With a snapshot, the sanitized resource graph is stored; without one, `services` names what shipped. A repeat with the same `idempotency_key` returns the first record. Requires the `deployments:record` permission and the `deployments:write` scope.",
+						"Records one deploy, from CI after it runs. With a snapshot, the sanitized resource graph is stored; without one, `services` names what shipped. A repeat with the same `idempotency_key` returns the first record. Requires the `deployments:record` permission and the `deployments:write` scope.",
 				}),
 			),
 	)
@@ -140,15 +165,20 @@ export class V2DeploymentsApiGroup extends HttpApiGroup.make("deployments")
 		HttpApiEndpoint.get("list", "/", {
 			query: V2DeploymentListQuery,
 			success: DeploymentList,
-			error: [V2InsufficientPermissions.schema, V2ParameterInvalid.schema, deploymentStorage],
+			error: [
+				V2InsufficientPermissions.schema,
+				V2ParameterInvalid.schema,
+				deploymentStorage,
+				deploymentsDisabled,
+			],
 		})
-			.annotate(EndpointAccess, requires("deployments:record"))
+			.annotate(EndpointAccess, requires("deployments:read"))
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "listDeployments",
 					summary: "List deployments",
 					description:
-						"Your organization's deployments, newest first, optionally for one stack and stage.",
+						"Your organization's deployments, newest first, optionally for one stack and stage. Requires the `deployments:read` permission and the `deployments:read` scope.",
 				}),
 			),
 	)
@@ -156,15 +186,20 @@ export class V2DeploymentsApiGroup extends HttpApiGroup.make("deployments")
 		HttpApiEndpoint.get("get", "/:id", {
 			params: { id: DeploymentPublicId },
 			success: V2DeploymentDetail,
-			error: [V2InsufficientPermissions.schema, deploymentNotFound, deploymentStorage],
+			error: [
+				V2InsufficientPermissions.schema,
+				deploymentNotFound,
+				deploymentStorage,
+				deploymentsDisabled,
+			],
 		})
-			.annotate(EndpointAccess, requires("deployments:record"))
+			.annotate(EndpointAccess, requires("deployments:read"))
 			.annotateMerge(
 				OpenApi.annotations({
 					identifier: "getDeployment",
 					summary: "Get a deployment",
 					description:
-						"A deployment with its resource graph and the diff against the deploy before it.",
+						"A deployment with its resource graph and the diff against the deploy before it. Requires the `deployments:read` permission.",
 				}),
 			),
 	)

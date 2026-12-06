@@ -88,6 +88,11 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"Aggregate state columns: merge `DurationQuantiles` with `quantilesTDigestMerge(0.5, 0.95, 0.99)` (NANOSECONDS), `BodySizeQuantiles` with `quantilesTDigestIfMerge(0.5, 0.95, 0.99)` (bytes), `UserAgents` with `approx_top_kMerge(10)`, and `SlowestTraceId`/`SlowestTimestamp`/`SlowestBodySize` with `argMaxMerge` (`SlowestBodySize` -1 = no body size). Sum `SpanCount`/`EstimatedSpanCount`/`BodyCount`.",
 		"Keeps 90 days at hour grain. Sorting key: `(OrgId, ServiceName, Hour, DeploymentEnv, SpanName, HttpStatusCode, ErrorType)`.",
 	],
+	infra_metrics_hourly: [
+		"One row per infra series (`MetricType` 'sum' or 'gauge', `MetricName`, `Resource`, `Point`) and `Hour` of the host (`system.*`), Kubernetes (`k8s.*`) and docker (`container.*`) metrics the infra pages read. `Resource` and `Point` are `ResourceAttributes` and `Attributes` cut to the keys those pages use (`host.name`, `k8s.pod.name`, `state`, `mountpoint`...); the per-core `cpu` attribute is dropped. ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for these metrics over more than a few hours.",
+		"Sum `Total` and `Samples` (a mean is `sum(Total) / sum(Samples)`), `max(Peak)`, `min(Floor)`, `min(FirstSeen)`, `max(LastSeen)`; `argMaxMerge(Latest)` / `argMinMerge(Earliest)` give a series' last and first value.",
+		"Keeps 90 days at hour grain: snap range bounds with `toStartOfHour`. Sorting key: `(OrgId, MetricName, Hour, MetricType, Resource, Point)`.",
+	],
 	aws_metrics_hourly: [
 		"One row per AWS series (`MetricType` 'sum' or 'gauge', `MetricName`, `ServiceName`, `Attributes`, `CloudRegion`, `CloudAccountId`) and `Hour` of the CloudWatch stream's `aws.*` metrics. ALWAYS prefer this over `metrics_sum` / `metrics_gauge` for `aws.*` metrics over more than a few hours.",
 		"Sum `Total` and `Samples` (a gauge's mean is `sum(Total) / sum(Samples)`), `max(Peak)`, `max(LastSeen)`.",
@@ -102,6 +107,11 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"`user_activity_hourly` at UTC-day grain, kept 365 days: one row per (`ServiceNamespace`, `UserId`, `Day`, `ServiceName`). Use it for per-user trends older than 90 days.",
 		"Sum `RequestCount`, `FailedRequestCount`, `ErrorSpanCount`, `LogCount`, `ErrorLogCount`; merge `SessionIds` with `uniqIfMerge`. No names, emails, routes or latency: read those from `user_activity_hourly`.",
 		"Snap range bounds with `toStartOfDay`. Sorting key: `(OrgId, ServiceNamespace, UserId, Day, ServiceName)`.",
+	],
+	user_active_days: [
+		"The UTC days each end user was active on: one row per (`Month`, `Origin`, `ServiceNamespace`, `ServiceName`, `UserId`), where bit n of `Days` is day n + 1 of `Month`. `Origin` is 'telemetry' (spans and logs carrying `user.id`) or 'events' (product events, which name a service and no namespace). ALWAYS prefer this for active users, retention and churn over more than a few days.",
+		"Merge `Days` with `groupBitOr`. A user's days are `arrayMap(i -> toDate(Month, 'UTC') + toUInt16(i), bitPositionsToArray(Days))`, a count of them `bitCount(Days)`. Holds no counts, names or emails.",
+		"Keeps 400 days at month grain: snap range bounds with `toStartOfMonth`. Sorting key: `(OrgId, Month, Origin, ServiceNamespace, ServiceName, Bucket, UserId)`. `Bucket` is `cityHash64(UserId) % 1024`: on an org with millions of users read `Bucket < k` (a k/1024 share of its users, each with all of its days) and scale the counts by 1024 / k.",
 	],
 	service_operations_hourly: [
 		"One row per (service, env, hour, `SpanName`). Sum `SpanCount` / `ErrorCount`; p50 / p95 in NANOSECONDS are `quantilesTDigestMerge(0.5, 0.95)(DurationQuantiles)[1]` / `[2]`.",

@@ -34,6 +34,7 @@ describe("projectHealth", () => {
 		expect(healthReason("storefront", { _tag: "Unknown", checking: false })).toBeNull()
 	})
 
+	// Memory and disk carry the bytes of their size; CPU has no core count to read against.
 	test("degraded at 90% of the connection limit, 5% 5xx, or a 90% CPU, memory or disk peak", () => {
 		const reason = (overrides: Partial<SupabaseProjectRow>) =>
 			projectHealth("ACTIVE_HEALTHY", row(overrides), false)
@@ -46,8 +47,18 @@ describe("projectHealth", () => {
 			reason: "5.0% of API requests fail with 5xx",
 		})
 		expect(reason({ cpuMax: 0.95 })).toEqual({ _tag: "Degraded", reason: "CPU peaked at 95%" })
-		expect(reason({ memoryMax: 0.92 })).toEqual({ _tag: "Degraded", reason: "memory peaked at 92%" })
-		expect(reason({ diskUsedMax: 0.9 })).toEqual({ _tag: "Degraded", reason: "disk 90% full" })
+		expect(reason({ memoryMax: 0.92 })).toEqual({
+			_tag: "Degraded",
+			reason: "memory peaked at 92% (1.7 GB / 1.9 GB)",
+		})
+		expect(reason({ diskUsedMax: 0.9 })).toEqual({
+			_tag: "Degraded",
+			reason: "disk 90% full (6.7 GB / 7.5 GB)",
+		})
+		expect(reason({ diskUsedMax: 0.9, diskSize: 0 })).toEqual({
+			_tag: "Degraded",
+			reason: "disk 90% full",
+		})
 	})
 
 	test("a handful of failed requests is not a 5xx rate", () => {

@@ -1,6 +1,7 @@
 import {
 	INGEST_RULE_LIMITS,
 	PARSE_ERROR_KEY,
+	REDACTED_KEYS_KEY,
 	isProtectedKey,
 	parsePatternRegex,
 	type IngestParseStep,
@@ -539,7 +540,11 @@ export const runParse = (
 					failure ??= `${step._tag}: writes more than 64 KiB`
 					break
 				}
-				const written = Arr.filter(prefixed, ([key]) => !isProtectedKey(key))
+				// The redaction note is the gateway's; parsed text never writes it.
+				const written = Arr.filter(
+					prefixed,
+					([key]) => !isProtectedKey(key) && key !== REDACTED_KEYS_KEY,
+				)
 				if (written.length === 0) break
 				current = { ...current, attributes: { ...current.attributes, ...Rec.fromEntries(written) } }
 				writtenKeys.push(...Arr.map(written, ([key]) => key))

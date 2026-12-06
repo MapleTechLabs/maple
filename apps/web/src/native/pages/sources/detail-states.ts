@@ -47,8 +47,6 @@ export type DetailAnswers = Readonly<{
 	editedName?: string
 	/** A write in flight. */
 	busy?: "pause" | "resume" | "roll" | "delete"
-	/** The org is in the profiling rollout. */
-	profiling?: boolean
 }>
 
 const FAILURE = toLoadFailure(new Error("The API is down"))
@@ -90,7 +88,6 @@ export const DETAIL_STATES: ReadonlyArray<readonly [string, DetailAnswers]> = [
 	],
 	["settings-dirty", { source: RULED, tab: "settings", retention: { ok: RETENTION }, editedName: "Cart" }],
 	["settings-empty-name", { source: RULED, tab: "settings", editedName: "" }],
-	["settings-profiling", { source: KUBERNETES, tab: "settings", profiling: true }],
 	["settings-member", { source: RULED, tab: "settings", grants: MEMBER, usage }],
 	["settings-default", { source: DEFAULT_SOURCE, tab: "settings", retention: { ok: RETENTION } }],
 	["settings-integration", { source: CLOUDFLARE, tab: "settings", retention: { ok: RETENTION } }],

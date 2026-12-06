@@ -35,14 +35,14 @@ type DeploymentsProps = typeof DeploymentsProps.Type
 type Grants = AsyncResult.AsyncResult<ReadonlyArray<Policy.Permission> | null>
 
 /**
- * What the session says: `denied` only when it answered without `deployments:record`. A session that
+ * What the session says: `denied` only when it answered without `deployments:read`. A session that
  * could not answer leaves the API the last word; self-hosted has one role and reads at once.
  */
 const accessOf = (requiresSession: boolean, grants: Grants): "unknown" | "ask" | "denied" => {
 	if (!requiresSession) return "ask"
 	if (AsyncResult.isInitial(grants)) return "unknown"
 	if (!AsyncResult.isSuccess(grants) || grants.value === null) return "ask"
-	return grants.value.length === 0 || Policy.can(grants.value, "deployments:record") ? "ask" : "denied"
+	return grants.value.length === 0 || Policy.can(grants.value, "deployments:read") ? "ask" : "denied"
 }
 
 const decodeId = Schema.decodeUnknownOption(DeploymentId)

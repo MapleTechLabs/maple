@@ -1,5 +1,14 @@
 # @maple/cli
 
+## 0.6.4
+
+### Patch Changes
+
+- Updated dependencies [6d3cab7]
+- Updated dependencies [de6ecda]
+- Updated dependencies [4d8088d]
+    - @maple-dev/effect-sdk@0.18.0
+
 ## 0.6.3
 
 ### Patch Changes

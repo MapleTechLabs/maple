@@ -8,7 +8,7 @@ import { ComboboxChipsView } from "@maple/views/kit/ComboboxView"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Field, FieldDescription, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { Icon } from "@maple/views/kit/Icon"
-import { NativeSelect, nativeOption } from "@maple/views/kit/NativeSelect"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { Panel } from "@maple/views/kit/Panel"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack } from "@maple/views/kit/Stack"
@@ -68,7 +68,11 @@ const ScheduleField = (h: H, ctx: Ctx) => {
 		draft.timezone,
 		entry?.browserZone ?? null,
 	)
-	const ids = { ...fieldIds("digest-day"), description: "digest-day-description" }
+	const ids = {
+		...fieldIds("digest-day"),
+		control: selectControlId("digest-day"),
+		description: "digest-day-description",
+	}
 	const isDisabled = ctx.model.isSaving
 	return Field(h, { state: IDLE }).children(
 		FieldLabel(h, { ids, state: IDLE }).children("Schedule"),
@@ -79,28 +83,34 @@ const ScheduleField = (h: H, ctx: Ctx) => {
 			className: typographyClass({ size: "sm", tone: "muted" }),
 		}).children(
 			h.span.children("Every"),
-			NativeSelect(
-				h,
-				{ className: "w-32", defaultValue: String(draft.dayOfWeek), isDisabled },
-				Arr.map(DIGEST_DAYS, (day) => nativeOption(String(day.value), day.label)),
-			)
-				.attrs({ id: "digest-day", "aria-label": "Day" })
-				.on("change", ({ value }) => Msg.ChangedSchedule({ field: "dayOfWeek", value })),
+			SelectControl(h, {
+				id: "digest-day",
+				className: "w-32 min-w-0",
+				value: String(draft.dayOfWeek),
+				isDisabled,
+				ariaLabel: "Day",
+				entries: Arr.map(DIGEST_DAYS, (day) => selectOption(String(day.value), day.label)),
+				onChange: (value) => Msg.ChangedSchedule({ field: "dayOfWeek", value }),
+			}),
 			h.span.children("at"),
-			NativeSelect(
-				h,
-				{ className: "w-24", defaultValue: String(draft.sendHour), isDisabled },
-				Arr.map(DIGEST_HOURS, (hour) => nativeOption(String(hour.value), hour.label)),
-			)
-				.attr("aria-label", "Time")
-				.on("change", ({ value }) => Msg.ChangedSchedule({ field: "sendHour", value })),
-			NativeSelect(
-				h,
-				{ className: "w-48", defaultValue: draft.timezone, isDisabled },
-				Arr.map(zones, (zone) => nativeOption(zone, zone)),
-			)
-				.attr("aria-label", "Time zone")
-				.on("change", ({ value }) => Msg.ChangedSchedule({ field: "timezone", value })),
+			SelectControl(h, {
+				id: "digest-hour",
+				className: "w-24 min-w-0",
+				value: String(draft.sendHour),
+				isDisabled,
+				ariaLabel: "Time",
+				entries: Arr.map(DIGEST_HOURS, (hour) => selectOption(String(hour.value), hour.label)),
+				onChange: (value) => Msg.ChangedSchedule({ field: "sendHour", value }),
+			}),
+			SelectControl(h, {
+				id: "digest-timezone",
+				className: "w-48",
+				value: draft.timezone,
+				isDisabled,
+				ariaLabel: "Time zone",
+				entries: Arr.map(zones, (zone) => selectOption(zone, zone)),
+				onChange: (value) => Msg.ChangedSchedule({ field: "timezone", value }),
+			}),
 		),
 		FieldDescription(h, { ids, state: IDLE }).children(
 			"Sent in your time zone. Both digests follow this schedule.",

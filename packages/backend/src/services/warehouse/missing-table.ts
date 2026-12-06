@@ -54,6 +54,9 @@ export const isMissingCiTables = isMissingWarehouseTable(Datasources.ciRuns, Dat
 /** `aws_metrics_hourly` ships in migration 0066; the AWS infra reads then take raw points only. */
 export const isMissingAwsMetricsHourly = isMissingWarehouseTable(Datasources.awsMetricsHourly)
 
+/** `infra_metrics_hourly` ships in migration 0078; the infra pages then read raw points only. */
+export const isMissingInfraMetricsHourly = isMissingWarehouseTable(Datasources.infraMetricsHourly)
+
 export const isMissingServiceOperationsRollup = isMissingWarehouseTable(
 	Datasources.serviceOperationsMinutely,
 	Datasources.serviceOperationsHourly,
@@ -80,6 +83,9 @@ export const isMissingPersonProperties = isMissingWarehouseTable(Datasources.per
 
 /** `user_activity_daily` (migration 0070) is missing; the activity calendar has no days to show. */
 export const isMissingUserActivityDaily = isMissingWarehouseTable(Datasources.userActivityDaily)
+
+/** `user_active_days` (migration 0079) is missing; the Users page's analytics have nothing to count. */
+export const isMissingUserActiveDays = isMissingWarehouseTable(Datasources.userActiveDays)
 
 /** `ai_evaluations` (migration 0072) is missing; evaluation reads degrade to no scores. */
 export const isMissingAiEvaluations = isMissingWarehouseTable(Datasources.aiEvaluations)

@@ -202,7 +202,7 @@ export const seededConnectImpl = (c: ConnectCase) => ({
 			search: c.search ?? "",
 			name: c.name ?? (c.platform === undefined ? "" : defaultSourceName(c.platform)),
 			isAdvancedOpen: c.isAdvancedOpen === true,
-			rules: Rules.init(null, false),
+			rules: Rules.init(null),
 			isSaving: c.isSaving === true,
 			created: Option.getOrNull(
 				Option.map(Option.fromNullishOr(c.created), () => {

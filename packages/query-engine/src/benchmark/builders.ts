@@ -57,6 +57,19 @@ const runCompile = <A>(compiled: Effect.Effect<A, QueryBuilderError>): A => Effe
 /** The same window for builders whose bounds are `DateTime.Utc`. */
 const START_UTC = DateTime.makeUnsafe("2026-01-01T10:30:00Z")
 const END_UTC = DateTime.makeUnsafe("2026-01-03T14:15:00Z")
+
+// User analytics fixtures: a quarter of days ending on the fixture window's last day; lifecycle and
+// retention look back the year the table keeps, to tell a first day.
+const USER_ANALYTICS_SCOPE = { namespaces: [], services: [] } as const
+const USER_ANALYTICS_SERVICE_SCOPE = {
+	namespaces: ["storefront"],
+	services: ["storefront-web"],
+	eventServices: ["storefront-web"],
+} as const
+const FIXTURE_END_DAY = Math.floor(DateTime.toEpochMillis(END_UTC) / 86_400_000)
+const USER_ANALYTICS_DAYS = { startDay: FIXTURE_END_DAY - 90, endDay: FIXTURE_END_DAY }
+const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: FIXTURE_END_DAY - 366 }
+const USER_ANALYTICS_PARAMS = { orgId: ORG_ID }
 const SESSION_ID = "sess_0af7651916cd43dd"
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 const SPAN_ID = "b7ad6b7169203331"
@@ -1082,12 +1095,33 @@ const infraFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
+		// A cluster without infra_metrics_hourly (migration 0078).
+		module: "infra",
+		name: "listHostsQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.listHostsRaw,
+				sample(ListHostsRequest, { ...span, search: "ip-10", limit: 50, offset: 50 }),
+			),
+	},
+	{
 		module: "infra",
 		name: "hostDetailSummaryQuery",
 		label: "default",
 		compile: () =>
 			viaRegistry(
 				Queries.hostDetailSummary,
+				sample(HostDetailSummaryRequest, { ...span, hostName: "ip-10-0-1-42" }),
+			),
+	},
+	{
+		module: "infra",
+		name: "hostDetailSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.hostDetailSummaryRaw,
 				sample(HostDetailSummaryRequest, { ...span, hostName: "ip-10-0-1-42" }),
 			),
 	},
@@ -1170,6 +1204,63 @@ const infraFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () =>
 			viaRegistry(
 				Queries.workloadDetailSummary,
+				sample(WorkloadDetailSummaryRequest, {
+					...span,
+					kind: "deployment",
+					workloadName: "checkout",
+					namespace: "prod",
+				}),
+			),
+	},
+	{
+		// The pod and workload reads on a cluster without infra_metrics_hourly (migration 0078).
+		module: "infra",
+		name: "listPodsQuery",
+		label: "rawTier",
+		compile: () => viaRegistry(Queries.listPodsRaw, sample(ListPodsRequest, { ...span, limit: 50 })),
+	},
+	{
+		module: "infra",
+		name: "podDetailSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.podDetailSummaryRaw,
+				sample(PodDetailSummaryRequest, { ...span, podName: "checkout-7d9f", namespace: "prod" }),
+			),
+	},
+	{
+		module: "infra",
+		name: "listPodsSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.listPodsCountRaw,
+				sample(ListPodsRequest, { ...span, namespaces: ["prod"], clusters: ["eu-1"] }),
+			),
+	},
+	{
+		module: "infra",
+		name: "listWorkloadsQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.listWorkloadsRaw,
+				sample(ListWorkloadsRequest, {
+					...span,
+					kind: "deployment",
+					namespaces: ["prod"],
+					limit: 50,
+				}),
+			),
+	},
+	{
+		module: "infra",
+		name: "workloadDetailSummaryQuery",
+		label: "rawTier",
+		compile: () =>
+			viaRegistry(
+				Queries.workloadDetailSummaryRaw,
 				sample(WorkloadDetailSummaryRequest, {
 					...span,
 					kind: "deployment",
@@ -3316,6 +3407,13 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnsafe(CH.hostFilesystemsQuery({ hostName: "ip-10-0-1-42" }), window),
 	},
 	{
+		// apps/api route `hostInfraTimeseries` filesystem metric: each mount's size beside its percent.
+		module: "infra",
+		name: "hostFilesystemTotalsQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.hostFilesystemTotalsQuery({ hostName: "ip-10-0-1-42" }), window),
+	},
+	{
 		// apps/api route `hostInfraTimeseries` filesystem metric.
 		module: "infra",
 		name: "hostFilesystemTimeseriesQuery",
@@ -3878,6 +3976,172 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.activeOrgsByLogsQuery(), { startTime: START_TIME }),
 		sampleValues: { orgId: ORG_ID },
+	},
+
+	// User analytics (`/users?view=analytics`): each read once over every row and once narrowed to a
+	// namespace and a service, which splits the scope predicate by the row's origin.
+	{
+		module: "user-analytics",
+		name: "usersActiveSeriesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveSeriesQuery(USER_ANALYTICS_SCOPE, USER_ANALYTICS_DAYS),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersActiveSeriesQuery",
+		label: "scoped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveSeriesQuery(USER_ANALYTICS_SERVICE_SCOPE, USER_ANALYTICS_DAYS),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersEngagementQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersEngagementQuery(USER_ANALYTICS_SCOPE, { endDay: FIXTURE_END_DAY }),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersLifecycleQuery",
+		label: "daily",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersLifecycleQuery(USER_ANALYTICS_SCOPE, { interval: "day", ...USER_ANALYTICS_HISTORY }),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersLifecycleQuery",
+		label: "monthly-scoped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersLifecycleQuery(USER_ANALYTICS_SERVICE_SCOPE, {
+					interval: "month",
+					...USER_ANALYTICS_HISTORY,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersRetentionQuery",
+		label: "weekly",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersRetentionQuery(USER_ANALYTICS_SCOPE, {
+					interval: "week",
+					periods: 12,
+					...USER_ANALYTICS_HISTORY,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersRetentionQuery",
+		label: "daily-no-events",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersRetentionQuery(
+					{ namespaces: ["storefront"], services: [], eventServices: [] },
+					{ interval: "day", periods: 14, ...USER_ANALYTICS_HISTORY },
+				),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersActiveRowsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveRowsQuery(USER_ANALYTICS_SCOPE, {
+					fromDay: USER_ANALYTICS_HISTORY.historyDay,
+					toDay: FIXTURE_END_DAY,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersActiveRowsQuery",
+		label: "scoped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersActiveRowsQuery(USER_ANALYTICS_SERVICE_SCOPE, {
+					fromDay: USER_ANALYTICS_HISTORY.historyDay,
+					toDay: FIXTURE_END_DAY,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	// A sixteenth of the users: the read an org too large to count whole gets.
+	{
+		module: "user-analytics",
+		name: "usersLifecycleQuery",
+		label: "weekly-sampled",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersLifecycleQuery(
+					{ ...USER_ANALYTICS_SCOPE, buckets: 64 },
+					{ interval: "week", ...USER_ANALYTICS_HISTORY },
+				),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersScopesQuery",
+		label: "sampled",
+		compile: () =>
+			CH.compileUnionUnsafe(
+				CH.usersScopesQuery({
+					namespaces: [],
+					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
+					buckets: 64,
+					...USER_ANALYTICS_DAYS,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersScopesQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnionUnsafe(
+				CH.usersScopesQuery({
+					namespaces: [],
+					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
+					...USER_ANALYTICS_DAYS,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
+	},
+	{
+		module: "user-analytics",
+		name: "usersScopesQuery",
+		label: "pinned",
+		compile: () =>
+			CH.compileUnionUnsafe(
+				CH.usersScopesQuery({
+					namespaces: ["storefront"],
+					serviceNamespaces: USERS_SCOPE.serviceNamespaces,
+					...USER_ANALYTICS_DAYS,
+				}),
+				USER_ANALYTICS_PARAMS,
+			),
 	},
 
 	...alertingFixtures,

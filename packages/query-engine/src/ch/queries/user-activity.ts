@@ -651,7 +651,7 @@ export function issueAffectedUserCountQuery(opts: Pick<IssueAffectedUsersOpts, "
 }
 
 /** A time param floored to its UTC day, the grain of `user_activity_daily`. */
-const utcDayFloor = <N extends string>(name: N) =>
+export const utcDayFloor = <N extends string>(name: N) =>
 	CH.compileTypedFnCall("toStartOfDay", T.dateTime.schema, CH.toDateTime(utcSecondsParam(name)))
 
 export interface UserActivityDayOutput {

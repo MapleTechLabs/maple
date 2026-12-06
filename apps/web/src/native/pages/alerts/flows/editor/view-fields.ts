@@ -14,7 +14,8 @@ import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { Label } from "@maple/views/kit/Label"
-import { type NativeSelectEntry, nativeOption, NativeSelect } from "@maple/views/kit/NativeSelect"
+import type { SelectEntry } from "@maple/views/kit/Select"
+import { SelectControl, selectControlId, selectOption } from "@maple/views/kit/SelectControl"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Array as Arr, Option, Record as Rec, Schema, String as Str } from "effect"
 import { fieldId } from "../../../../model/alerts/flows/editor-derive"
@@ -26,16 +27,23 @@ export type H = Html.H<Msg>
 export { fieldId }
 
 /** What the fields read off the Model: the errors and the text typed so far. */
-export type FieldModel = Pick<FlowEditorModel, "fieldErrors" | "fieldText">
+export type FieldModel = Pick<FlowEditorModel, "fieldErrors" | "fieldText" | "brokenLogos">
 
-/** A label over its control, with the field's error under it. */
+/** A label over its control, with the field's error under it. `isSelect`: the control is a `SelectInput`. */
 export const Labelled = (
 	h: H,
-	options: Readonly<{ id: string; text: string; error?: string | undefined }>,
+	options: Readonly<{
+		id: string
+		text: string
+		error?: string | undefined
+		isSelect?: boolean | undefined
+	}>,
 	control: View.Content<Msg>,
 ) =>
 	VStack(h, { gap: "1.5", className: "min-w-0" }).children(
-		Label(h).attr("for", options.id).children(options.text),
+		Label(h)
+			.attr("for", options.isSelect === true ? selectControlId(options.id) : options.id)
+			.children(options.text),
 		control,
 		options.error !== undefined && FieldErrorText(h).children(options.error),
 	)
@@ -139,13 +147,26 @@ export const SelectInput = (
 		value: string
 		isDisabled?: boolean | undefined
 		ariaLabel?: string | undefined
+		/** Shown while the value matches no entry (nothing picked yet). */
+		placeholder?: string | undefined
+		/** A mark before each option's label (a destination's logo). */
+		optionIcon?: ((value: string) => View.Content<Msg> | undefined) | undefined
 		onChange: (value: string) => Msg
 	}>,
-	entries: ReadonlyArray<NativeSelectEntry>,
+	entries: ReadonlyArray<SelectEntry>,
 ) =>
-	NativeSelect(h, { size: "sm", value: options.value, isDisabled: options.isDisabled ?? false }, entries)
-		.attrs({ id: options.id, "aria-label": options.ariaLabel })
-		.on("change", ({ value }) => options.onChange(value))
+	SelectControl(h, {
+		id: options.id,
+		value: options.value,
+		entries,
+		size: "sm",
+		className: "w-full",
+		isDisabled: options.isDisabled ?? false,
+		ariaLabel: options.ariaLabel,
+		placeholder: options.placeholder,
+		optionIcon: options.optionIcon,
+		onChange: options.onChange,
+	})
 
 export const RemoveButton = (h: H, text: string, onRemove: Msg) =>
 	IconButton(h, { label: text, size: "icon-xs", variant: "ghost-muted" }, [Icon(h, "XmarkIcon")]).on(
@@ -241,7 +262,7 @@ export const ConditionRow = (
 								}),
 						}),
 				},
-				Arr.map(Rec.toEntries(OP_LABELS), ([value, text]) => nativeOption(value, text)),
+				Arr.map(Rec.toEntries(OP_LABELS), ([value, text]) => selectOption(value, text)),
 			),
 			h.div.class("min-w-0 grow").children(
 				TextInput(h, model, {

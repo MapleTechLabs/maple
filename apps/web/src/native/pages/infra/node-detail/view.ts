@@ -15,6 +15,7 @@ import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
+	absoluteOf,
 	capacityFraction,
 	formatBytesOfAllocatable,
 	formatCoresOfAllocatable,
@@ -29,6 +30,7 @@ import {
 } from "../../../kit/InfraDetailParts"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
+import type { ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import type { NodeMetric, NodeSummary, PodsPage } from "../../../queries/kubernetes"
 import { PodTable } from "../kit/PodTable"
 import { failureOf, valueOf } from "../kit/results"
@@ -100,8 +102,24 @@ export const Stats = <M>(h: Html.H<M>, summary: Summary | null) =>
 				}),
 			)
 
+/** The allocatable a utilization chart divides by; none for usage charts or without allocatable. */
+const nodeAbsolute = (metric: NodeMetric, summary: Summary | null): ChartAbsolute | undefined => {
+	switch (metric) {
+		case "cpu_utilization":
+			return absoluteOf("cores", summary?.cpuAllocatable)
+		case "memory_utilization":
+			return absoluteOf("bytes", summary?.memoryAllocatable)
+		case "cpu_usage":
+		case "memory_usage":
+		case "uptime":
+			return undefined
+	}
+}
+
 export type MetricAreaInputs<M> = Readonly<{
 	metric: NodeMetric
+	/** The node's summary, for the allocatable a utilization chart divides by. */
+	summary: Summary | null
 	series: SeriesRead
 	chart: Chart.Model
 	theme: ThemeColors | null
@@ -127,6 +145,7 @@ export const MetricArea = <M>(h: Html.H<M>, inputs: MetricAreaInputs<M>) =>
 			series: inputs.series,
 			chartId: `node-${inputs.metric}`,
 			seriesLabel: METRIC_LABELS.get(inputs.metric) ?? inputs.metric,
+			absolute: nodeAbsolute(inputs.metric, inputs.summary),
 			theme: inputs.theme,
 			runtime: inputs.runtime,
 			timeZone: inputs.timeZone,

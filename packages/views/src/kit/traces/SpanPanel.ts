@@ -248,6 +248,7 @@ const PanelHeader = (h: H, span: SpanNodeData, state: SpanPanelViewState) => {
 						spanAttributes: span.spanAttributes,
 						spanKind: span.spanKind,
 						textClassName: "font-semibold text-sm",
+						showsRedaction: true,
 					}),
 				],
 			),

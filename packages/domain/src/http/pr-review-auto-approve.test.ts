@@ -255,11 +255,6 @@ describe("prReviewAutoApproval", () => {
 			"unreviewed_kinds",
 		],
 		[
-			"a tooling script nobody read",
-			{ report: approvable(), diff: signals([file("tools/release.ts")]) },
-			"unreviewed_kinds",
-		],
-		[
 			"a file under docs that is not prose",
 			{ report: approvable(), diff: signals([file("docs/site/theme.ts")]) },
 			"unreviewed_kinds",
@@ -545,7 +540,7 @@ describe("prReviewDiffMayApprove", () => {
 		const refused = {
 			sensitive: [file("src/a.ts"), file("pnpm-lock.yaml")],
 			nestedRules: [file("src/a.ts"), file("packages/api/AGENTS.md")],
-			unreviewedKind: [file("src/a.ts"), file("scripts/release.ts")],
+			unreviewedKind: [file("src/a.ts"), file("src/schema.gen.ts")],
 			patchless: [file("src/a.ts"), file("assets/logo.png", { patch: null })],
 			truncatedPatch: [file("src/a.ts", { patch: LONG_PATCH })],
 			tooManyLines: [file("src/a.ts", { additions: 401, deletions: 0 })],

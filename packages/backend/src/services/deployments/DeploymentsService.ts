@@ -2,13 +2,26 @@ import { randomUUID } from "node:crypto"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Deployments, type DeploymentRow } from "@maple/db/tables"
-import { type DeploymentDiff, diffSnapshots } from "@maple/domain/deployments"
-import { DeploymentInvalidError, DeploymentNotFoundError, DeploymentStorageError } from "@maple/domain/http"
+import {
+	DEPLOYMENT_MAX_SNAPSHOT_BYTES,
+	type DeploymentDiff,
+	diffSnapshots,
+	snapshotBytes,
+} from "@maple/domain/deployments"
+import {
+	DeploymentInvalidError,
+	DeploymentNotFoundError,
+	DeploymentsDisabledError,
+	DeploymentStorageError,
+} from "@maple/domain/http"
 import type { V2DeploymentRecordRequest } from "@maple/domain/http/v2"
 import { DeploymentId, type OrgId } from "@maple/primitives"
-import { Clock, Context, Effect, Layer, Option } from "effect"
+import { Clock, Context, Duration, Effect, Layer, Option } from "effect"
+import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import type { MapleDb } from "@maple/db/client"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend/platform/db-execute"
+import { timestampMs } from "@maple/backend/platform/time"
 
 export interface DeploymentListFilter {
 	readonly stack?: string | undefined
@@ -39,27 +52,84 @@ export interface DeploymentsServiceApi {
 	readonly record: (
 		orgId: OrgId,
 		input: V2DeploymentRecordRequest,
-	) => Effect.Effect<RecordedDeployment, DeploymentInvalidError | DeploymentStorageError>
+	) => Effect.Effect<
+		RecordedDeployment,
+		DeploymentInvalidError | DeploymentStorageError | DeploymentsDisabledError
+	>
 	/** Newest first; `limit` rows from `offset`. */
 	readonly list: (
 		orgId: OrgId,
 		filter: DeploymentListFilter,
-	) => Effect.Effect<ReadonlyArray<DeploymentSummary>, DeploymentStorageError>
+	) => Effect.Effect<ReadonlyArray<DeploymentSummary>, DeploymentStorageError | DeploymentsDisabledError>
 	/** The record and its diff against the previous snapshot of the same stack and stage. */
 	readonly get: (
 		orgId: OrgId,
 		id: DeploymentId,
-	) => Effect.Effect<DeploymentDetail, DeploymentNotFoundError | DeploymentStorageError>
+	) => Effect.Effect<
+		DeploymentDetail,
+		DeploymentNotFoundError | DeploymentStorageError | DeploymentsDisabledError
+	>
 }
 
 const toStorageError = makePersistenceErrorMapper(DeploymentStorageError, "Deployments persistence failed")
+
+/** Records older than this are deleted when the org records its next deploy. */
+export const DEPLOYMENT_RETENTION = Duration.days(90)
+/** Records one stack and stage keeps; older ones are deleted on the next record. */
+export const DEPLOYMENTS_KEPT_PER_STAGE = 200
+/** How far ahead of the server's clock a recorder's timestamp may be. */
+const CLOCK_SKEW = Duration.minutes(10)
 
 export class DeploymentsService extends Context.Service<DeploymentsService, DeploymentsServiceApi>()(
 	"@maple/backend/services/deployments/DeploymentsService",
 	{
 		make: Effect.gen(function* () {
 			const database = yield* Database
+			const featureFlags = yield* OrganizationFeatureFlagsService
 			const dbExecute = makeDbExecute(database, "DeploymentsService", toStorageError)
+
+			const requireEnabled = Effect.fn("DeploymentsService.requireEnabled")(function* (orgId: OrgId) {
+				const flags = yield* featureFlags.flags(orgId)
+				if (!flags.deployments)
+					return yield* new DeploymentsDisabledError({
+						message: "Deployments are not enabled for this organization.",
+					})
+			})
+
+			/**
+			 * Retention, run with each new record: the org's records past {@link DEPLOYMENT_RETENTION},
+			 * and this stack and stage's beyond the newest {@link DEPLOYMENTS_KEPT_PER_STAGE}.
+			 */
+			const prune = (db: MapleDb, orgId: OrgId, saved: DeploymentRow, now: number) =>
+				Effect.gen(function* () {
+					yield* db.run(
+						PG.deleteFrom(Deployments).where(($) => [
+							$.orgId.eq(orgId),
+							$.createdAt.lt(now - Duration.toMillis(DEPLOYMENT_RETENTION)),
+						]),
+					)
+					const [oldestKept] = yield* db.run(
+						PG.from(Deployments)
+							.select(($) => ({ createdAt: $.createdAt }))
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.stack.eq(saved.stack),
+								$.stage.eq(saved.stage),
+							])
+							.orderBy(($) => [[$.createdAt, "desc"]])
+							.limit(1)
+							.offset(DEPLOYMENTS_KEPT_PER_STAGE - 1),
+					)
+					if (oldestKept === undefined) return
+					yield* db.run(
+						PG.deleteFrom(Deployments).where(($) => [
+							$.orgId.eq(orgId),
+							$.stack.eq(saved.stack),
+							$.stage.eq(saved.stage),
+							$.createdAt.lt(oldestKept.createdAt),
+						]),
+					)
+				})
 
 			const record = Effect.fn("DeploymentsService.record")(function* (
 				orgId: OrgId,
@@ -71,6 +141,7 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 					"maple.deployment.stage": input.stage,
 					"maple.deployment.resources": input.snapshot?.resources.length ?? 0,
 				})
+				yield* requireEnabled(orgId)
 				const services = input.services ?? []
 				if (input.snapshot === undefined && services.length === 0) {
 					return yield* new DeploymentInvalidError({
@@ -78,7 +149,26 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 						param: "services",
 					})
 				}
+				if (
+					input.snapshot !== undefined &&
+					snapshotBytes(input.snapshot) > DEPLOYMENT_MAX_SNAPSHOT_BYTES
+				) {
+					return yield* new DeploymentInvalidError({
+						message: `The snapshot is over ${DEPLOYMENT_MAX_SNAPSHOT_BYTES} bytes as JSON.`,
+						param: "snapshot",
+					})
+				}
 				const now = yield* Clock.currentTimeMillis
+				const latest = now + Duration.toMillis(CLOCK_SKEW)
+				const finishedAt = input.finished_at === undefined ? now : timestampMs(input.finished_at)
+				const startedAt = input.started_at === undefined ? null : timestampMs(input.started_at)
+				if (finishedAt > latest || (startedAt !== null && startedAt > finishedAt)) {
+					return yield* new DeploymentInvalidError({
+						message:
+							"started_at must not be after finished_at, and neither may be in the future.",
+						param: startedAt !== null && startedAt > finishedAt ? "started_at" : "finished_at",
+					})
+				}
 				const key = input.idempotency_key
 				return yield* dbExecute((db) =>
 					db.transaction(
@@ -113,6 +203,8 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 										snapshot: input.snapshot ?? null,
 										resourceCount: input.snapshot?.resources.length ?? 0,
 										edgeCount: input.snapshot?.edges.length ?? 0,
+										startedAt,
+										finishedAt,
 										createdAt: now,
 									})
 									.returning(),
@@ -122,6 +214,7 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 									message: "The deployment was not saved",
 								})
 							}
+							yield* prune(db, orgId, saved, now)
 							return { row: saved, created: true }
 						}),
 					),
@@ -133,6 +226,7 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 				filter: DeploymentListFilter,
 			) {
 				yield* Effect.annotateCurrentSpan({ orgId })
+				yield* requireEnabled(orgId)
 				return yield* dbExecute((db) =>
 					db.run(
 						PG.from(Deployments)
@@ -150,6 +244,8 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 								idempotencyKey: $.idempotencyKey,
 								resourceCount: $.resourceCount,
 								edgeCount: $.edgeCount,
+								startedAt: $.startedAt,
+								finishedAt: $.finishedAt,
 								createdAt: $.createdAt,
 							}))
 							.where(($) => [
@@ -169,6 +265,7 @@ export class DeploymentsService extends Context.Service<DeploymentsService, Depl
 
 			const get = Effect.fn("DeploymentsService.get")(function* (orgId: OrgId, id: DeploymentId) {
 				yield* Effect.annotateCurrentSpan({ orgId })
+				yield* requireEnabled(orgId)
 				const [row] = yield* dbExecute((db) =>
 					db.run(
 						PG.from(Deployments)
