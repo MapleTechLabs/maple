@@ -1617,6 +1617,58 @@ describe("SecurityAuditStore org spend limit", () => {
 			),
 	)
 
+	it.effect(
+		"rolls existing failed-attempt spend into failed runs on error finalization without double-counting setUsage",
+		() =>
+			withStore((store) =>
+				Effect.gen(function* () {
+					const a = store.forOrg(orgA)
+					// Case 1: workflow errors before settle (setUsage never ran) — existing failed attempt is rolled in.
+					const { targetId, runId: errRunId } = yield* seedRun(store, orgA, "abc")
+					yield* a.reserveOrgInvocation(errRunId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(errRunId, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.finishRun(errRunId, { status: "failed", error: "saveReports exhausted retries" })
+					const failedRow = yield* a.getRun(errRunId)
+					assert.isTrue(Option.isSome(failedRow))
+					if (Option.isSome(failedRow)) {
+						assert.strictEqual(failedRow.value.status, "failed")
+						assert.strictEqual(failedRow.value.invocationsSpent, 1)
+						assert.closeTo(failedRow.value.costUsd ?? 0, 1.25, 1e-6)
+					}
+					// Late failed-attempt insert after finishRun still folds into the finished run.
+					yield* a.recordFailedAttemptCost(errRunId, "hunter-1:fail:attempt-2", 0.5)
+					const afterLate = yield* a.getRun(errRunId)
+					assert.isTrue(Option.isSome(afterLate))
+					if (Option.isSome(afterLate)) {
+						assert.closeTo(afterLate.value.costUsd ?? 0, 1.75, 1e-6)
+					}
+
+					// Case 2: setUsage already ran during settle (including the $1.25 failed attempt), then a
+					// later failure calls finishRun(failed) — preserve setUsage without counting $1.25 twice.
+					const afterUsageRun = yield* a.startRun({ targetId, kind: "manual", sourceRef: "def" })
+					const afterUsageRunId = afterUsageRun.id
+					yield* a.reserveOrgInvocation(afterUsageRunId, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordFailedAttemptCost(afterUsageRunId, "hunter-1:fail:attempt-1", 1.25)
+					yield* a.setUsage(afterUsageRunId, {
+						invocations: 1,
+						inputTokens: 100,
+						outputTokens: 50,
+						costUsd: 1.45,
+					})
+					yield* a.finishRun(afterUsageRunId, { status: "failed", error: "post-usage failure" })
+					const afterUsageRow = yield* a.getRun(afterUsageRunId)
+					assert.isTrue(Option.isSome(afterUsageRow))
+					if (Option.isSome(afterUsageRow)) {
+						assert.strictEqual(afterUsageRow.value.status, "failed")
+						assert.strictEqual(afterUsageRow.value.invocationsSpent, 1)
+						assert.strictEqual(afterUsageRow.value.inputTokens, 100)
+						assert.strictEqual(afterUsageRow.value.outputTokens, 50)
+						assert.closeTo(afterUsageRow.value.costUsd ?? 0, 1.45, 1e-6)
+					}
+				}),
+			),
+	)
+
 	it.effect("saves an org's settings over its earlier ones, and never shows them to another org", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

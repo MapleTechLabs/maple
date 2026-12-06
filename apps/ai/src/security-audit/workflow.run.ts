@@ -187,6 +187,33 @@ const messageOf = (error: unknown): string =>
 /** Whether an agent may launch: the store's reservation, or the org's AI credits ran out. */
 type Admission = OrgReservation | "no_credits"
 
+/** A failed agent attempt whose spend write failed after retries and is carried durably across replay. */
+interface PendingFailedAttempt {
+	readonly attemptKey: string
+	readonly costUsd: number
+}
+
+/** Durable outcome persisted by an agent attempt step when the attempt fails. */
+interface AgentAttemptFailed {
+	readonly _tag: "AgentAttemptFailed"
+	readonly message: string
+	readonly pendingFailedAttempts: ReadonlyArray<PendingFailedAttempt>
+}
+
+type AgentAttemptOutcome = AgentAnswer | AgentAttemptFailed
+
+const isAgentAttemptFailed = (outcome: AgentAttemptOutcome): outcome is AgentAttemptFailed =>
+	"_tag" in outcome && outcome._tag === "AgentAttemptFailed"
+
+interface FailedAttemptJournal {
+	readonly beginAttempt: (agentId: string) => Effect.Effect<void>
+	readonly takeAttemptPending: (agentId: string) => Effect.Effect<ReadonlyArray<PendingFailedAttempt>>
+	readonly persistPending: (
+		pending: ReadonlyArray<PendingFailedAttempt>,
+	) => Effect.Effect<void, AuditStoreError>
+	readonly trackUnresolved: (pending: ReadonlyArray<PendingFailedAttempt>) => Effect.Effect<void>
+}
+
 /**
  * Each invocation a durable step: a replay returns its recorded answer instead of running it again.
  * Before it, `admit` checks the org's monthly spend, reserves the invocation and bills its sandbox fee
@@ -198,6 +225,7 @@ const durableAgents = (
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	admit: (agentId: string) => Effect.Effect<Admission, AuditStoreError | AiCreditsUnavailable>,
 	charge: (agentId: string, costUsd: number) => Effect.Effect<void, AuditStoreError>,
+	failedAttempts: FailedAttemptJournal,
 ): AuditAgentsApi => ({
 	run: (invocation) => {
 		const refused = (message: string, reason: string) =>
@@ -237,12 +265,14 @@ const durableAgents = (
 				Effect.provide(step),
 				// An unrecorded cost undercounts the org's spend; it must not cost the answer.
 				Effect.catchCause((cause) =>
-					Effect.logWarning("Could not record a security audit agent's cost").pipe(
-						Effect.annotateLogs({
-							agentId: invocation.agentId,
-							cause: Cause.pretty(cause),
-						}),
-					),
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning("Could not record a security audit agent's cost").pipe(
+								Effect.annotateLogs({
+									agentId: invocation.agentId,
+									cause: Cause.pretty(cause),
+								}),
+							),
 				),
 			)
 		}
@@ -251,7 +281,9 @@ const durableAgents = (
 			(reservation): Effect.Effect<AgentAnswer, AuditAgentError | AuditBudgetExhaustedError> => {
 				switch (reservation) {
 					case "granted":
-						return runAgentStep(agents, step, invocation).pipe(Effect.tap(charged))
+						return runAgentStep(agents, step, invocation, failedAttempts).pipe(
+							Effect.tap(charged),
+						)
 					case "spend_limit_reached":
 						return Effect.fail(
 							refused(
@@ -276,33 +308,132 @@ const durableAgents = (
 	},
 })
 
+const runSingleAttempt = (
+	stepName: string,
+	agents: AuditAgentsApi,
+	step: Context.Context<Cloudflare.WorkflowStep>,
+	invocation: AgentInvocation,
+	failedAttempts: FailedAttemptJournal,
+): Effect.Effect<AgentAttemptOutcome> =>
+	durableStep(
+		stepName,
+		Effect.gen(function* () {
+			yield* failedAttempts.beginAttempt(invocation.agentId)
+			return yield* agents.run(invocation).pipe(
+				Effect.tap(() => failedAttempts.takeAttemptPending(invocation.agentId)),
+				Effect.catch((error) =>
+					failedAttempts.takeAttemptPending(invocation.agentId).pipe(
+						Effect.map((pendingFailedAttempts): AgentAttemptFailed => ({
+							_tag: "AgentAttemptFailed",
+							message: messageOf(error),
+							pendingFailedAttempts,
+						})),
+					),
+				),
+				Effect.catchDefect((defect) =>
+					failedAttempts.takeAttemptPending(invocation.agentId).pipe(
+						Effect.map((pendingFailedAttempts): AgentAttemptFailed => ({
+							_tag: "AgentAttemptFailed",
+							message: `agent step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
+							pendingFailedAttempts,
+						})),
+					),
+				),
+			)
+		}),
+		{ timeout: AGENT_STEP.timeout },
+	).pipe(
+		Effect.provide(step),
+		// A step that dies outside its callback (timeout, isolate CPU limit) costs that agent,
+		// not the run; interrupts (Durable Object eviction) propagate untouched for replay.
+		Effect.catchDefect((defect) =>
+			Effect.succeed<AgentAttemptFailed>({
+				_tag: "AgentAttemptFailed",
+				message: `agent step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
+				pendingFailedAttempts: [],
+			}),
+		),
+	)
+
+const recoverAttemptFailedCosts = (
+	step: Context.Context<Cloudflare.WorkflowStep>,
+	agentId: string,
+	attemptIndex: number,
+	pending: ReadonlyArray<PendingFailedAttempt>,
+	failedAttempts: FailedAttemptJournal,
+): Effect.Effect<void> => {
+	if (pending.length === 0) return Effect.void
+	return durableStep(
+		`agent-failed-cost:${agentId}:${attemptIndex}`,
+		failedAttempts.persistPending(pending).pipe(Effect.as(true)),
+		STEP_RETRY,
+	).pipe(
+		Effect.provide(step),
+		// Failed-attempt recovery runs independently of agent retry and successful-agent billing.
+		Effect.catchCause((cause) =>
+			Cause.hasInterruptsOnly(cause)
+				? Effect.interrupt
+				: Effect.logWarning("Could not recover failed security audit agent's cost").pipe(
+						Effect.annotateLogs({
+							agentId,
+							attemptIndex,
+							pendingCount: pending.length,
+							cause: Cause.pretty(cause),
+						}),
+						Effect.andThen(failedAttempts.trackUnresolved(pending)),
+					),
+		),
+		Effect.asVoid,
+	)
+}
+
 const runAgentStep = (
 	agents: AuditAgentsApi,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	invocation: AgentInvocation,
-) =>
-	durableStep(`agent:${invocation.agentId}`, agents.run(invocation), AGENT_STEP).pipe(
-		Effect.provide(step),
-		// A replayed failure keeps its fields but not its class, so it is rebuilt from them.
-		Effect.mapError(
-			(error) =>
-				new AuditAgentError({
-					message: messageOf(error),
-					role: invocation.role,
-					agentId: invocation.agentId,
-				}),
-		),
-		// A step that dies (its timeout, an isolate past its CPU limit) costs that agent, not the run.
-		Effect.catchDefect((defect) =>
-			Effect.fail(
-				new AuditAgentError({
-					message: `agent step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
-					role: invocation.role,
-					agentId: invocation.agentId,
-				}),
-			),
-		),
-	)
+	failedAttempts: FailedAttemptJournal,
+): Effect.Effect<AgentAnswer, AuditAgentError> =>
+	Effect.gen(function* () {
+		const first = yield* runSingleAttempt(
+			`agent:${invocation.agentId}`,
+			agents,
+			step,
+			invocation,
+			failedAttempts,
+		)
+		if (!isAgentAttemptFailed(first)) return first
+		yield* recoverAttemptFailedCosts(
+			step,
+			invocation.agentId,
+			0,
+			first.pendingFailedAttempts,
+			failedAttempts,
+		)
+		yield* Cloudflare.Workflows.sleep(
+			`agent-retry-delay:${invocation.agentId}`,
+			AGENT_STEP.retries.delay,
+		).pipe(Effect.provide(step))
+		const retry = yield* runSingleAttempt(
+			`agent-retry:${invocation.agentId}`,
+			agents,
+			step,
+			invocation,
+			failedAttempts,
+		)
+		if (!isAgentAttemptFailed(retry)) return retry
+		yield* recoverAttemptFailedCosts(
+			step,
+			invocation.agentId,
+			1,
+			retry.pendingFailedAttempts,
+			failedAttempts,
+		)
+		return yield* new AuditAgentError({
+			message: retry.message,
+			role: invocation.role,
+			agentId: invocation.agentId,
+		})
+	})
 
 /**
  * The Workflow body over an agent factory: the deployed run passes real models, tests pass scripted
@@ -567,40 +698,38 @@ export const auditWithAgents = <E, R>(
 						),
 						Effect.provideService(HttpClient.HttpClient, httpClient),
 					)
-		// Failed attempts whose DB write remained unavailable after retries, keyed by agentId so a
-		// subsequent durable `charge` or `settle` step can replay the exact same idempotent attemptKey.
-		const unpersistedFailedAttempts = new Map<
-			string,
-			Array<{ readonly attemptKey: string; readonly costUsd: number }>
-		>()
-		const flushUnpersistedFailedAttempts = (agentId?: string) =>
-			Effect.suspend(() => {
-				const keys =
-					agentId === undefined
-						? Arr.fromIterable(unpersistedFailedAttempts.keys())
-						: unpersistedFailedAttempts.has(agentId)
-							? [agentId]
-							: []
-				return Effect.forEach(
-					keys,
-					(key) => {
-						const pending = unpersistedFailedAttempts.get(key)
-						if (pending === undefined || pending.length === 0) return Effect.void
-						return Effect.forEach(
-							pending,
-							(item) => store.recordFailedAttemptCost(payload.runId, item.attemptKey, item.costUsd),
-							{ discard: true },
-						).pipe(
-							Effect.andThen(
-								Effect.sync(() => {
-									unpersistedFailedAttempts.delete(key)
-								}),
-							),
-						)
-					},
-					{ discard: true },
-				)
-			})
+		// Transient collector for the currently executing attempt step of each agentId; its contents
+		// are immediately persisted inside that attempt's durable `AgentAttemptFailed` outcome so
+		// workflow hibernation/replay never loses pending keys or amounts.
+		const attemptPendingFailed = new Map<string, Array<PendingFailedAttempt>>()
+		// Failed attempts whose independent `agent-failed-cost` step also exhausted retries; rebuilt
+		// deterministically on replay from the durable attempt outcomes and step failures.
+		const unresolvedFailedAttempts = new Map<string, PendingFailedAttempt>()
+		const persistPendingFailedAttempts = (pending: ReadonlyArray<PendingFailedAttempt>) =>
+			Effect.forEach(
+				pending,
+				(item) => store.recordFailedAttemptCost(payload.runId, item.attemptKey, item.costUsd),
+				{ discard: true },
+			)
+		const failedAttempts: FailedAttemptJournal = {
+			beginAttempt: (agentId) =>
+				Effect.sync(() => {
+					attemptPendingFailed.set(agentId, [])
+				}),
+			takeAttemptPending: (agentId) =>
+				Effect.sync(() => {
+					const items = attemptPendingFailed.get(agentId) ?? []
+					attemptPendingFailed.delete(agentId)
+					return items
+				}),
+			persistPending: persistPendingFailedAttempts,
+			trackUnresolved: (pending) =>
+				Effect.sync(() => {
+					for (const item of pending) {
+						unresolvedFailedAttempts.set(item.attemptKey, item)
+					}
+				}),
+		}
 		// Accrued spend from failed/timed-out agent attempts, recorded immediately under a unique
 		// attempt key so retries and workflow replays never lose, deduplicate, or double-count spend
 		// and never overwrite the main reservation row before `reconcileRunCosts` can recover it.
@@ -618,12 +747,14 @@ export const auditWithAgents = <E, R>(
 							),
 							Effect.catchCause((cause) =>
 								Effect.sync(() => {
-									const existing = unpersistedFailedAttempts.get(agentId) ?? []
+									const existing = attemptPendingFailed.get(agentId) ?? []
 									existing.push({ attemptKey, costUsd })
-									unpersistedFailedAttempts.set(agentId, existing)
+									attemptPendingFailed.set(agentId, existing)
 								}).pipe(
 									Effect.andThen(
-										Effect.logWarning("Could not record failed security audit agent's cost").pipe(
+										Effect.logWarning(
+											"Could not record failed security audit agent's cost",
+										).pipe(
 											Effect.annotateLogs({
 												agentId,
 												attemptKey,
@@ -636,11 +767,7 @@ export const auditWithAgents = <E, R>(
 							),
 						)
 					})
-		const agents = yield* agentsFor(
-			sandboxSource(sandbox, orgId, pinned),
-			auditExecution,
-			onFailureSpend,
-		)
+		const agents = yield* agentsFor(sandboxSource(sandbox, orgId, pinned), auditExecution, onFailureSpend)
 		/**
 		 * One invocation, while the org has AI credits, its sandbox fee billed once it is granted. Known
 		 * gap: the Autumn track is fire-and-forget, so a charge is lost while Autumn is down; reconcile
@@ -679,10 +806,10 @@ export const auditWithAgents = <E, R>(
 		/**
 		 * What OpenRouter charged for the agent, billed with the AI credit markup, then recorded as is.
 		 * Billed first: a lost write is later priced from the agent's event, which bills nothing.
+		 * Kept independent of failed-attempt recovery so a failing recovery write never blocks billing.
 		 */
 		const charge = (agentId: string, costUsd: number) =>
-			flushUnpersistedFailedAttempts(agentId).pipe(
-				Effect.andThen(bill(agentId, "model", aiCreditsUsd(costUsd))),
+			bill(agentId, "model", aiCreditsUsd(costUsd)).pipe(
 				Effect.andThen(store.recordAgentCost(payload.runId, agentId, costUsd)),
 			)
 
@@ -706,13 +833,41 @@ export const auditWithAgents = <E, R>(
 			changedSincePrior,
 		}).pipe(
 			Effect.provide([
-				Layer.succeed(AuditAgents, durableAgents(agents, workflowStep, admit, charge)),
+				Layer.succeed(
+					AuditAgents,
+					durableAgents(agents, workflowStep, admit, charge, failedAttempts),
+				),
 				Layer.succeed(AuditStore, retried(store)),
 			]),
 		)
+		const flushUnresolvedBestEffort = (
+			pending: ReadonlyArray<PendingFailedAttempt>,
+		): Effect.Effect<ReadonlyArray<PendingFailedAttempt>> =>
+			Effect.forEach(pending, (item) =>
+				store.recordFailedAttemptCost(payload.runId, item.attemptKey, item.costUsd).pipe(
+					Effect.as(Option.none<PendingFailedAttempt>()),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning(
+									"Failed-attempt cost write still failing during settlement",
+								).pipe(
+									Effect.annotateLogs({
+										runId: payload.runId,
+										attemptKey: item.attemptKey,
+										costUsd: item.costUsd,
+										cause: Cause.pretty(cause),
+									}),
+									Effect.as(Option.some(item)),
+								),
+					),
+				),
+			).pipe(Effect.map(Arr.getSomes))
 		// One durable, retried step: a replay neither double-counts usage nor re-settles the run.
 		const settle = Effect.gen(function* () {
-			yield* flushUnpersistedFailedAttempts()
+			const remainingUnresolved = yield* flushUnresolvedBestEffort(
+				Arr.fromIterable(unresolvedFailedAttempts.values()),
+			)
 			const failedCostUsd = yield* store.failedAttemptSpendUsd(payload.runId)
 			const totalCostUsd =
 				result.usage.costUsd === undefined && failedCostUsd === 0
@@ -776,8 +931,32 @@ export const auditWithAgents = <E, R>(
 					? { status: "complete" }
 					: { status: "incomplete", reason: Arr.join(result.incompleteReasons, "; ") },
 			)
+			return remainingUnresolved
 		})
-		yield* durableStep("settle", settle, STEP_RETRY)
+		const stillUnresolved = yield* durableStep("settle", settle, STEP_RETRY)
+		// Retry any still-pending failed-attempt cost writes after the valid audit result is settled;
+		// SecurityAuditStore.recordFailedAttemptCost folds newly recorded attempts into finished runs.
+		if (stillUnresolved.length > 0) {
+			yield* durableStep(
+				"reconcile-failed-costs",
+				persistPendingFailedAttempts(stillUnresolved),
+				STEP_RETRY,
+			).pipe(
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.logWarning(
+								"Could not reconcile pending failed-attempt costs after settlement",
+							).pipe(
+								Effect.annotateLogs({
+									runId: payload.runId,
+									pendingCount: stillUnresolved.length,
+									cause: Cause.pretty(cause),
+								}),
+							),
+				),
+			)
+		}
 		if (auditExecution !== undefined)
 			yield* durableStep("destroy-executor", executor.destroy(payload.runId), STEP_RETRY)
 		return { status: result.status, invocations: result.invocations, records: result.findings.length }
@@ -816,7 +995,8 @@ export const runSecurityAuditWorkflow = (payload: SecurityAuditWorkflowPayload) 
 		})
 		return yield* auditWithAgents(
 			payload,
-			(source, execution, onFailureSpend) => agentsOn(settings, payload, source, execution, onFailureSpend),
+			(source, execution, onFailureSpend) =>
+				agentsOn(settings, payload, source, execution, onFailureSpend),
 			{
 				ownKey: Option.isSome(orgKey),
 			},

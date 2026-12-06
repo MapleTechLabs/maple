@@ -1305,37 +1305,129 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 					return Option.isSome(unscoped) ? unscoped : yield* latest(false)
 				})
 
+				const rollupRunUsage = (db: MapleDb, runId: SecurityAuditRunId) =>
+					Effect.gen(function* () {
+						const reserved = yield* db.run(
+							PG.from(SecurityAuditOrgReservations)
+								.select(($) => ({ agentId: $.agentId, costUsd: $.costUsd }))
+								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
+						)
+						const invocationsSpent = Arr.filter(
+							reserved,
+							(row) => !isFailedAttemptReservation(row.agentId),
+						).length
+						const failedAttemptCostUsd = Arr.reduce(reserved, 0, (total, row) =>
+							isFailedAttemptReservation(row.agentId) && row.costUsd !== null
+								? total + row.costUsd
+								: total,
+						)
+						const agents = yield* db.run(
+							PG.from(SecurityAuditEvents)
+								.select(($) => ({
+									inputTokens: $.inputTokens,
+									outputTokens: $.outputTokens,
+									detail: PG.undecoded($.detail),
+								}))
+								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.kind.eq("Agent")]),
+						)
+						const costs = Arr.getSomes(
+							Arr.map(agents, (a) =>
+								Option.flatMapNullishOr(decodeEventDetail(a.detail), (d) => d.costUsd),
+							),
+						)
+						const totalCostUsd = Arr.reduce(costs, 0, (n, c) => n + c) + failedAttemptCostUsd
+						return {
+							hasRecords: reserved.length > 0 || agents.length > 0,
+							invocationsSpent,
+							inputTokens: Arr.reduce(agents, 0, (n, a) => n + (a.inputTokens ?? 0)),
+							outputTokens: Arr.reduce(agents, 0, (n, a) => n + (a.outputTokens ?? 0)),
+							failedAttemptCostUsd,
+							costUsd:
+								costs.length === 0 && failedAttemptCostUsd === 0 ? undefined : totalCostUsd,
+						}
+					})
+
 				const finishRun: SecurityAuditOrgStore["finishRun"] = Effect.fn(
 					"SecurityAuditStore.finishRun",
 				)(function* (rawRunId, outcome) {
 					const runId = yield* decodeRunId(rawRunId)
 					const now = yield* Clock.currentTimeMillis
-					// The last agent has no later admission to price it: settling does, so the month counts it.
-					yield* dbExecute((db) => reconcileRunCosts(db, orgId, runId))
-					const settled = yield* dbExecute((db) =>
-						db.run(
-							PG.update(SecurityAuditRuns)
-								.set({
-									status: outcome.status,
-									finishedAt: now,
-									incompleteReason: outcome.status === "incomplete" ? outcome.reason : null,
-									error: outcome.status === "failed" ? outcome.error : null,
-								})
-								.where(($) => [$.orgId.eq(orgId), $.id.eq(runId), $.finishedAt.isNull()])
-								.returning("id"),
+					const result = yield* dbExecute((db) =>
+						db.transaction(
+							Effect.gen(function* () {
+								// Lock the run row so concurrent recordFailedAttemptCost / cancelRun / settle
+								// serialize cleanly and existing failed-attempt rows are accounted for atomically.
+								const rows = yield* db.run(
+									PG.from(SecurityAuditRuns)
+										.select(($) => ({
+											status: $.status,
+											finishedAt: $.finishedAt,
+											costUsd: $.costUsd,
+											invocationsSpent: $.invocationsSpent,
+											inputTokens: $.inputTokens,
+											outputTokens: $.outputTokens,
+										}))
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+										.limit(1)
+										.forUpdate(),
+								)
+								const existing = rows[0]
+								if (existing === undefined) return { _tag: "missing" as const }
+								if (existing.finishedAt !== null) {
+									return { _tag: "already_finished" as const, status: existing.status }
+								}
+								// The last agent has no later admission to price it: settling does, so the month counts it.
+								yield* reconcileRunCosts(db, orgId, runId)
+								const usageAlreadySet =
+									existing.costUsd !== null ||
+									existing.invocationsSpent > 0 ||
+									existing.inputTokens > 0 ||
+									existing.outputTokens > 0
+								// Error finalization skips settle, so roll up recorded failed-attempt and agent
+								// spend under the same run lock; preserve usage already written by setUsage.
+								const errorUsage =
+									outcome.status !== "failed" || existing.costUsd !== null
+										? undefined
+										: yield* rollupRunUsage(db, runId)
+								yield* db.run(
+									PG.update(SecurityAuditRuns)
+										.set({
+											status: outcome.status,
+											finishedAt: now,
+											incompleteReason:
+												outcome.status === "incomplete" ? outcome.reason : null,
+											error: outcome.status === "failed" ? outcome.error : null,
+											...(errorUsage === undefined || !errorUsage.hasRecords
+												? undefined
+												: usageAlreadySet
+													? errorUsage.failedAttemptCostUsd > 0
+														? { costUsd: errorUsage.failedAttemptCostUsd }
+														: undefined
+													: {
+															invocationsSpent: errorUsage.invocationsSpent,
+															inputTokens: errorUsage.inputTokens,
+															outputTokens: errorUsage.outputTokens,
+															...(errorUsage.costUsd === undefined
+																? undefined
+																: { costUsd: errorUsage.costUsd }),
+														}),
+										})
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
+								)
+								return { _tag: "settled" as const }
+							}),
 						),
 					)
-					if (settled.length > 0) return
-					// Nothing settled: a missing run is an error, a finished one keeps its outcome.
-					const existing = yield* getRun(runId)
-					if (Option.isNone(existing)) return yield* runNotFound(runId)
-					yield* Effect.logInfo("Security audit run already finished; outcome kept").pipe(
-						Effect.annotateLogs({
-							runId,
-							kept: existing.value.status,
-							attempted: outcome.status,
-						}),
-					)
+					if (result._tag === "missing") return yield* runNotFound(runId)
+					if (result._tag === "already_finished") {
+						yield* Effect.logInfo("Security audit run already finished; outcome kept").pipe(
+							Effect.annotateLogs({
+								runId,
+								kept: result.status,
+								attempted: outcome.status,
+							}),
+						)
+					}
 				})
 
 				const cancelRun: SecurityAuditOrgStore["cancelRun"] = Effect.fn(
@@ -1368,64 +1460,14 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								// Settle never runs for a cancelled run: its spend is its reservations (an agent
 								// may have reserved without an event yet), its tokens its agents' events. The row
 								// is locked by the update, so neither can land after these reads.
-								const reserved = yield* db.run(
-									PG.from(SecurityAuditOrgReservations)
-										.select(($) => ({ agentId: $.agentId, costUsd: $.costUsd }))
-										.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
-								)
-								const invocationsSpent = Arr.filter(
-									reserved,
-									(row) => !isFailedAttemptReservation(row.agentId),
-								).length
-								const failedAttemptCostUsd = Arr.reduce(
-									reserved,
-									0,
-									(total, row) =>
-										isFailedAttemptReservation(row.agentId) && row.costUsd !== null
-											? total + row.costUsd
-											: total,
-								)
-								const agents = yield* db.run(
-									PG.from(SecurityAuditEvents)
-										.select(($) => ({
-											inputTokens: $.inputTokens,
-											outputTokens: $.outputTokens,
-											detail: PG.undecoded($.detail),
-										}))
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.runId.eq(runId),
-											$.kind.eq("Agent"),
-										]),
-								)
-								const costs = Arr.getSomes(
-									Arr.map(agents, (a) =>
-										Option.flatMapNullishOr(
-											decodeEventDetail(a.detail),
-											(d) => d.costUsd,
-										),
-									),
-								)
-								const totalCostUsd =
-									Arr.reduce(costs, 0, (n, c) => n + c) + failedAttemptCostUsd
+								const usage = yield* rollupRunUsage(db, runId)
 								yield* db.run(
 									PG.update(SecurityAuditRuns)
 										.set({
-											invocationsSpent,
-											inputTokens: Arr.reduce(
-												agents,
-												0,
-												(n, a) => n + (a.inputTokens ?? 0),
-											),
-											outputTokens: Arr.reduce(
-												agents,
-												0,
-												(n, a) => n + (a.outputTokens ?? 0),
-											),
-											costUsd:
-												costs.length === 0 && failedAttemptCostUsd === 0
-													? undefined
-													: totalCostUsd,
+											invocationsSpent: usage.invocationsSpent,
+											inputTokens: usage.inputTokens,
+											outputTokens: usage.outputTokens,
+											costUsd: usage.costUsd,
 										})
 										.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
 								)
