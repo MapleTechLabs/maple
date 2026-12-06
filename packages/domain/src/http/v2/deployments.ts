@@ -1,7 +1,12 @@
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { Schema } from "effect"
 import { DeploymentId } from "@maple/primitives"
-import { DeploymentDiff, DeploymentOutcome, DeploymentSnapshot } from "../../deployments"
+import {
+	DEPLOYMENT_MAX_SERVICES,
+	DeploymentDiff,
+	DeploymentOutcome,
+	DeploymentSnapshot,
+} from "../../deployments"
 import {
 	DeploymentInvalidError,
 	DeploymentNotFoundError,
@@ -40,7 +45,7 @@ export const V2DeploymentRecordRequest = Schema.Struct({
 		}),
 	),
 	services: Schema.optionalKey(
-		Schema.Array(Label).check(Schema.isMaxLength(200)).annotate({
+		Schema.Array(Label).check(Schema.isMaxLength(DEPLOYMENT_MAX_SERVICES)).annotate({
 			description: "Services this deploy shipped, as `service.name`. Required without a snapshot.",
 		}),
 	),
