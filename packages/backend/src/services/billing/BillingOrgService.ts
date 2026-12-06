@@ -16,7 +16,12 @@ import {
 	type UserId,
 } from "@maple/domain/http"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
-import { OrgBillingLinks, type OrgBillingLinkRow, UptimeMonitors } from "@maple/db/tables"
+import {
+	OrgBillingLinks,
+	OrgDeletionReservations,
+	type OrgBillingLinkRow,
+	UptimeMonitors,
+} from "@maple/db/tables"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { Clock, Context, Effect, Layer, Option, Array as Arr } from "effect"
@@ -189,12 +194,28 @@ export class BillingOrgService extends Context.Service<BillingOrgService, Billin
 					{ discard: true },
 				)
 
+			const DELETION_RESERVATION_TTL_MS = 15 * 60_000
 			/**
 			 * The structural rules, checked before the plan flag and again under the lock. Answers the
 			 * existing link when it is already this one, so a retry finishes what the first try began.
 			 */
 			const checkLinkable = (db: DatabaseClient, orgId: OrgId, payer: OrgId) =>
 				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis
+					const activeDeletion = yield* db.run(
+						PG.from(OrgDeletionReservations)
+							.select(($) => ({ orgId: $.orgId }))
+							.where(($) => [
+								PG.inList($.orgId, [orgId, payer]),
+								$.createdAt.gte(now - DELETION_RESERVATION_TTL_MS),
+							])
+							.limit(1),
+					)
+					if (activeDeletion.length > 0) {
+						return yield* new BillingForbiddenError({
+							message: "That organization is currently being deleted.",
+						})
+					}
 					const [ownLink] = yield* db.run(linkQuery(orgId))
 					if (ownLink !== undefined) {
 						return ownLink.billingOrgId === payer ? ownLink : yield* reject("already_linked")

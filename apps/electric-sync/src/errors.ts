@@ -28,6 +28,12 @@ export class Forbidden extends Schema.TaggedError<Forbidden>()("@maple/electric-
 	message: Schema.String,
 }) {}
 
+/** Authentication/authorization provider (e.g. Clerk) could not be reached. */
+export class AuthorizationUnavailable extends Schema.TaggedError<AuthorizationUnavailable>()(
+	"@maple/electric-sync/AuthorizationUnavailable",
+	{ message: Schema.String },
+) {}
+
 /**
  * Sync is disabled for this deploy. Two distinct causes share the 503 — no
  * `ELECTRIC_URL` at all (expected on self-hosted) versus a deploy that
@@ -63,6 +69,7 @@ export type SyncError =
 	| SyncRequestInvalid
 	| Unauthorized
 	| Forbidden
+	| AuthorizationUnavailable
 	| ElectricNotConfigured
 	| ElectricUpstreamUnreachable
 	| ElectricUpstreamError
@@ -103,6 +110,12 @@ export const errorResponse: (error: SyncError) => ErrorResponse = Match.type<Syn
 		body: error.message,
 		headers: TEXT_HEADERS,
 		errorType: "Forbidden",
+	})),
+	Match.tag("@maple/electric-sync/AuthorizationUnavailable", (): ErrorResponse => ({
+		status: 503,
+		body: "Authentication is temporarily unavailable",
+		headers: TEXT_HEADERS,
+		errorType: "AuthorizationUnavailable",
 	})),
 	Match.tag("@maple/electric-sync/ElectricNotConfigured", (error): ErrorResponse => ({
 		status: 503,

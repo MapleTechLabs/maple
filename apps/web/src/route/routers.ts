@@ -58,6 +58,11 @@ const routers = {
 		Route.mapTo(AppRoute.Integrations),
 	),
 	Mcp: pipe(path("mcp"), Route.mapTo(AppRoute.Mcp)),
+	Deployments: pipe(
+		path("deployments"),
+		search(Search.DeploymentsSearch),
+		Route.mapTo(AppRoute.Deployments),
+	),
 	McpAuthorize: pipe(
 		path("mcp-authorize"),
 		search(Search.McpAuthorizeSearch),

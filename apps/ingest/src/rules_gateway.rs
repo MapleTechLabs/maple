@@ -147,10 +147,17 @@ impl IngestRuleResolver {
             .cache
             .try_get_with(org_id.to_owned(), async move {
                 let rows = store.fetch_ingest_rules(&key).await?;
-                let loaded = compile_rows(&key, rows)
-                    .map(|compiled| {
-                        Arc::new(OrgRules::new(&key, compiled.with_scan_budget(scan_bytes, REQUEST_SCAN_TIME)))
-                    });
+                let compile_key = key.clone();
+                let loaded = tokio::task::spawn_blocking(move || {
+                    compile_rows(&compile_key, rows).map(|compiled| {
+                        Arc::new(OrgRules::new(
+                            &compile_key,
+                            compiled.with_scan_budget(scan_bytes, REQUEST_SCAN_TIME),
+                        ))
+                    })
+                })
+                .await
+                .map_err(|error| format!("join ingest rule compile: {error}"))?;
                 last_known.insert(key, loaded.clone()).await;
                 Ok::<_, String>(loaded)
             })
@@ -256,7 +263,9 @@ impl IngestRuleStatsSink {
 
     /// Removes and returns every pending row; counts added meanwhile wait for the next flush.
     fn take(&self) -> Vec<IngestRuleStatRow> {
-        let keys: Vec<StatKey> = self.pending.iter().map(|entry| entry.key().clone()).collect();
+        let mut keys: Vec<StatKey> = self.pending.iter().map(|entry| entry.key().clone()).collect();
+        // Consistent key order across pods so concurrent multi-row upserts cannot deadlock in Postgres.
+        keys.sort_unstable();
         keys.into_iter()
             .filter_map(|key| self.pending.remove(&key))
             .map(|((org_id, rule_id, bucket_ms, signal), counts)| IngestRuleStatRow {

@@ -1,5 +1,5 @@
 import { Config, Context, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
-import { HttpClient, HttpClientRequest } from "effect/http"
+import { HttpClient, HttpClientRequest, type HttpClientResponse } from "effect/http"
 import type { OrgId } from "@maple/primitives"
 import { WarehouseDeleteToken } from "@maple/infra/secrets"
 
@@ -68,25 +68,29 @@ export class WarehouseDeleteClient extends Context.Service<WarehouseDeleteClient
 			const requestFailed = (cause: unknown) =>
 				new WarehouseDeleteError({ message: "Warehouse request failed", cause })
 
+			/** Execute an authenticated request against the warehouse. */
+			const execute = (request: HttpClientRequest.HttpClientRequest) =>
+				http
+					.execute(HttpClientRequest.bearerToken(request, bearer))
+					.pipe(Effect.mapError(requestFailed))
+
 			/** The response body as JSON, or the warehouse's own words on a non-2xx answer. */
-			const send = (request: HttpClientRequest.HttpClientRequest) =>
-				http.execute(HttpClientRequest.bearerToken(request, bearer)).pipe(
-					Effect.mapError(requestFailed),
-					Effect.flatMap((response) =>
-						response.status >= 200 && response.status < 300
-							? response.json.pipe(Effect.mapError(requestFailed))
-							: response.text.pipe(
-									Effect.orElseSucceed(() => ""),
-									Effect.flatMap((body) =>
-										Effect.fail(
-											refused(
-												`Warehouse answered ${response.status}: ${Str.slice(0, 300)(body)}`,
-											),
-										),
+			const readJsonOrFail = (response: HttpClientResponse.HttpClientResponse) =>
+				response.status >= 200 && response.status < 300
+					? response.json.pipe(Effect.mapError(requestFailed))
+					: response.text.pipe(
+							Effect.orElseSucceed(() => ""),
+							Effect.flatMap((body) =>
+								Effect.fail(
+									refused(
+										`Warehouse answered ${response.status}: ${Str.slice(0, 300)(body)}`,
 									),
 								),
-					),
-				)
+							),
+						)
+
+			const send = (request: HttpClientRequest.HttpClientRequest) =>
+				execute(request).pipe(Effect.flatMap(readJsonOrFail))
 
 			const decodeSubmit = Schema.decodeUnknownEffect(SubmitResponse)
 			const decodeJob = Schema.decodeUnknownEffect(JobResponse)
@@ -116,9 +120,19 @@ export class WarehouseDeleteClient extends Context.Service<WarehouseDeleteClient
 					"maple.warehouse.job_id": jobId,
 					"peer.service": PEER_SERVICE,
 				})
-				const job = yield* send(
+				const response = yield* execute(
 					HttpClientRequest.get(`${base}/v0/jobs/${encodeURIComponent(jobId)}`),
-				).pipe(Effect.flatMap((body) => decodeJob(body).pipe(Effect.mapError(requestFailed))))
+				)
+				if (response.status === 404) {
+					yield* response.text.pipe(Effect.ignore)
+					return {
+						_tag: "Failed",
+						message: "Delete job not found (404)",
+					} satisfies WarehouseDeleteJobState
+				}
+				const job = yield* readJsonOrFail(response).pipe(
+					Effect.flatMap((body) => decodeJob(body).pipe(Effect.mapError(requestFailed))),
+				)
 				const state: WarehouseDeleteJobState =
 					job.status === "done"
 						? { _tag: "Done" }

@@ -117,10 +117,12 @@ export interface ProjectionBatchResult {
 
 /** Immutable compiled snapshot. Hosts atomically replace the whole instance. */
 export class CompiledProjectionRegistry {
-	readonly #bySourceKind: ReadonlyMap<string, readonly CompiledProjection[]>
+	readonly #byTenantAndSourceKind: ReadonlyMap<string, ReadonlyMap<string, readonly CompiledProjection[]>>
 
-	private constructor(bySourceKind: ReadonlyMap<string, readonly CompiledProjection[]>) {
-		this.#bySourceKind = bySourceKind
+	private constructor(
+		byTenantAndSourceKind: ReadonlyMap<string, ReadonlyMap<string, readonly CompiledProjection[]>>,
+	) {
+		this.#byTenantAndSourceKind = byTenantAndSourceKind
 	}
 
 	static compile(
@@ -129,7 +131,7 @@ export class CompiledProjectionRegistry {
 		projectors: ProjectorRegistry,
 	): Result.Result<CompiledProjectionRegistry, ProjectionInvalid> {
 		return Result.gen(function* () {
-			const bySourceKind = new Map<string, CompiledProjection[]>()
+			const byTenantAndSourceKind = new Map<string, Map<string, CompiledProjection[]>>()
 			const revisions = new Set<string>()
 
 			for (const candidate of specs) {
@@ -217,12 +219,17 @@ export class CompiledProjectionRegistry {
 					}),
 					activeFromNanos,
 				}
+				let bySourceKind = byTenantAndSourceKind.get(spec.tenantId)
+				if (!bySourceKind) {
+					bySourceKind = new Map<string, CompiledProjection[]>()
+					byTenantAndSourceKind.set(spec.tenantId, bySourceKind)
+				}
 				const bucket = bySourceKind.get(spec.sourceKind)
 				if (bucket) bucket.push(compiled)
 				else bySourceKind.set(spec.sourceKind, [compiled])
 			}
 
-			return new CompiledProjectionRegistry(bySourceKind)
+			return new CompiledProjectionRegistry(byTenantAndSourceKind)
 		})
 	}
 
@@ -240,8 +247,7 @@ export class CompiledProjectionRegistry {
 					new ProjectionInvalid({ message: "projection acceptance time must be a valid instant" }),
 				)
 
-			for (const projection of this.#bySourceKind.get(signal.sourceKind) ?? []) {
-				if (projection.spec.tenantId !== signal.tenantId) continue
+			for (const projection of this.#byTenantAndSourceKind.get(signal.tenantId)?.get(signal.sourceKind) ?? []) {
 				if (acceptedAtNanos < projection.activeFromNanos) continue
 				const evaluation = projection.evaluate(signal)
 				for (const field of evaluation.typeMismatches)

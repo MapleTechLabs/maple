@@ -140,6 +140,16 @@ describe("navGroups", () => {
 		expect(Arr.take(alertsSubs({ ...OFF, alertFlows: true }), 3)).toEqual(["Inbox", "Rules", "Flows"])
 	})
 
+	test("the Deployments row shows only to a reader who may read recorded deploys", () => {
+		expect(titles(OFF)).not.toContain("Deployments")
+		expect(titles({ ...OFF, deployments: true })).toContain("Deployments")
+		expect(
+			Arr.flatMap(navGroups({ ...OFF, security: true, deployments: true }, "analyst"), (g) =>
+				Arr.map(g.items, (i) => i.title),
+			),
+		).not.toContain("Deployments")
+	})
+
 	test("Product analytics sits under Explore for every org", () => {
 		const exploreSubs = (flags: NavFlags) =>
 			Arr.map(

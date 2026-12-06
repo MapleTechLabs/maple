@@ -33,12 +33,13 @@ describe("Policy.grantsOf", () => {
 			"dashboards:share",
 			"ai:ask",
 			"devices:connect",
+			"deployments:read",
 		])
 	})
 
 	it("gives a member read access, everyday work and incident response", () => {
 		const member = presetOf("org:member")
-		expect(member).toHaveLength(16)
+		expect(member).toHaveLength(17)
 		expect(Policy.can(member, "telemetry:read")).toBe(true)
 		expect(Policy.can(member, "ai:act")).toBe(true)
 		expect(Policy.can(member, "incidents:respond")).toBe(true)

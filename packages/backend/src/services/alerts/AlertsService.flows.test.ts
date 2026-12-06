@@ -10,7 +10,7 @@ import {
 	type AlertRuleId,
 } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { Array as Arr, Clock, Duration, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Cause, Clock, Duration, Effect, Exit, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import {
@@ -1535,5 +1535,62 @@ describe("second review (Devin on the engine PR)", () => {
 				"suppressed",
 			])
 		}).pipe(Effect.provide(setup(state)))
+	})
+
+	it.effect("propagates fiber interruption and releases claimedAt without incrementing failures", () => {
+		const state = { tracesAggregateRows: errorRateRows(10) }
+		let interruptAfterClaim = false
+		let callsAfterArm = 0
+		const testDb = createTestDb(trackedDbs)
+		const realDbLayer = testDb.layer
+		const wrappedDbLayer = Layer.effect(
+			Database,
+			Effect.map(Database, (real) => ({
+				...real,
+				execute: <A, E, R>(
+					fn: (
+						db: Parameters<Parameters<typeof real.execute<A, E, R>>[0]>[0],
+					) => Effect.Effect<A, E, R>,
+				) =>
+					Effect.suspend(() => {
+						if (interruptAfterClaim) {
+							callsAfterArm += 1
+							// Call 1 selects due runs; call 2 claims the run; call 3 loads facts inside `step`.
+							// Interrupt only call 3 so the `onInterrupt` claim release (call 4) can run.
+							if (callsAfterArm === 3) return Effect.interrupt
+						}
+						return real.execute(fn)
+					}),
+			})),
+		).pipe(Layer.provide(realDbLayer))
+		const layer = Layer.merge(
+			makeLayer({ ...testDb, layer: wrappedDbLayer }, makeWarehouseStub(state)),
+			realDbLayer,
+		)
+		return Effect.gen(function* () {
+			const runner = yield* AlertFlowRunner
+			const database = yield* Database
+			yield* createFlow("live")
+			yield* minutes(3)
+			// Flow run is waiting; now arm the interrupt inside `advance` on the next tick.
+			yield* TestClock.adjust(Duration.minutes(4))
+			interruptAfterClaim = true
+			const exit = yield* Effect.exit(runner.runTick)
+			assert.isTrue(Exit.isFailure(exit))
+			if (Exit.isFailure(exit)) {
+				assert.isTrue(Cause.hasInterruptsOnly(exit.cause))
+			}
+			const runs = yield* database.execute((db) =>
+				db.run(
+					PG.from(AlertFlowRuns)
+						.select("claimedAt", "failures", "status")
+						.where(($) => [$.orgId.eq(orgId)]),
+				),
+			)
+			assert.lengthOf(runs, 1)
+			assert.strictEqual(runs[0]?.claimedAt, null)
+			assert.strictEqual(runs[0]?.failures, 0)
+			assert.strictEqual(runs[0]?.status, "running")
+		}).pipe(Effect.provide(layer))
 	})
 })

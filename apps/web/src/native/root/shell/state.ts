@@ -232,7 +232,8 @@ export const hidesTopbarConnect = (currentPath: string): boolean => /^\/sources(
 
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
- * `alertFlows` rollout; self-hosted shows both.
+ * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
+ * shows all three.
  */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
@@ -243,5 +244,13 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		!isClerkAuthEnabled ||
 		(clerk !== null &&
 			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.alertFlows))
-	return APP.nav({ security: canReadSecurity, alertFlows: hasAlertFlows }, shellAudience(clerk))
+	const canReadDeployments =
+		!isClerkAuthEnabled ||
+		(clerk !== null &&
+			Option.exists(clerk.maybeOrganization, (organization) => organization.flags.deployments) &&
+			Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:read")))
+	return APP.nav(
+		{ security: canReadSecurity, alertFlows: hasAlertFlows, deployments: canReadDeployments },
+		shellAudience(clerk),
+	)
 }

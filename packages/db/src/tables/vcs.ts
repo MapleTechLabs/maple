@@ -453,7 +453,10 @@ export const PrReviewEdits = PG.table("pr_review_edits", {
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 	},
 	primaryKey: ["id"],
-	indexes: [PG.uniqueIndex("pr_review_edits_reply_seq_idx", ["replyId", "seq"])],
+	indexes: [
+		PG.uniqueIndex("pr_review_edits_reply_seq_idx", ["replyId", "seq"]),
+		PG.index("pr_review_edits_org_idx", ["orgId"]),
+	],
 	tenantColumn: "orgId",
 })
 

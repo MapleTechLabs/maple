@@ -937,13 +937,15 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								Effect.asVoid,
 								// A defect too: a status page sync must never abort the alert tick.
 								Effect.catchCause((cause) =>
-									Effect.logWarning("Status page auto incident sync failed").pipe(
-										Effect.annotateLogs({
-											orgId: context.orgId,
-											"maple.alert.incident_id": context.alertIncidentId,
-											"error.message": summarizeCause(cause),
-										}),
-									),
+									Cause.hasInterruptsOnly(cause)
+										? Effect.interrupt
+										: Effect.logWarning("Status page auto incident sync failed").pipe(
+												Effect.annotateLogs({
+													orgId: context.orgId,
+													"maple.alert.incident_id": context.alertIncidentId,
+													"error.message": summarizeCause(cause),
+												}),
+											),
 								),
 							)
 
@@ -1729,7 +1731,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									Effect.orElseSucceed(() => [] as ReadonlyArray<number>),
 								),
 						})
-						.pipe(Effect.timeout("20 seconds"), Effect.ignoreCause)
+						.pipe(
+							Effect.timeout("20 seconds"),
+							Effect.catchCause((cause) =>
+								Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
+							),
+						)
 				} else {
 					yield* Effect.logInfo(
 						"Mobile push: over this rule's per-tick share, folding the incident into the digest",
@@ -5216,16 +5223,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								severity: lifecycle.severity,
 							}
 						}
-						yield* syncStatusPages(
-							normalized.signalType,
-							{ orgId: row.orgId, alertIncidentId: openIncident.id },
-							(db) =>
-								resolveForAlertIncident(db, {
-									orgId: row.orgId,
-									alertIncidentId: openIncident.id,
-									at: timestamp,
-								}),
-						)
 						if (openIncident.holdReason !== null) {
 							yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
 						}
@@ -5264,6 +5261,18 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								flapPaged,
 							)
 						}
+						// Persist resolve deliveries before optional status-page sync so an
+						// interrupted sync cannot drop the all-clear notification.
+						yield* syncStatusPages(
+							normalized.signalType,
+							{ orgId: row.orgId, alertIncidentId: openIncident.id },
+							(db) =>
+								resolveForAlertIncident(db, {
+									orgId: row.orgId,
+									alertIncidentId: openIncident.id,
+									at: timestamp,
+								}),
+						)
 						return {
 							transition: lifecycle.transition,
 							incidentId: openIncident.id,
@@ -5515,9 +5524,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 				/** The all-clear rows, when the caller already wrote them with the resolve. */
 				queued?: ReadonlyArray<PreparedIncidentDelivery>,
 			) {
-				yield* syncStatusPages(normalized.signalType, { orgId, alertIncidentId: incident.id }, (db) =>
-					resolveForAlertIncident(db, { orgId, alertIncidentId: incident.id, at: timestamp }),
-				)
 				if (incident.holdReason !== null) {
 					yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
 				}
@@ -5528,39 +5534,42 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					yield* Effect.logInfo("Skipping resolve notification for flapping incident").pipe(
 						Effect.annotateLogs({ ruleId: normalized.id, incidentId: incident.id }),
 					)
-					return
+				} else {
+					// A held incident still tells the phone it was waiting on data, not that a value recovered.
+					const heldForMs = incident.heldSince === null ? 0 : timestamp - incident.heldSince
+					const resolveRule = ruleForResolve(normalized, incident)
+					const silence = yield* findActiveSilence(
+						orgId,
+						resolveRule,
+						incident.groupKey,
+						incident.labelsJson,
+						timestamp,
+					)
+					yield* queueIncidentNotifications(
+						orgId,
+						resolveRule,
+						{
+							...incident,
+							status: "resolved",
+							resolvedAt: timestamp,
+							holdReason: null,
+							heldSince: null,
+							...clearedAcknowledgement,
+							updatedAt: timestamp,
+						},
+						evaluation,
+						"resolve",
+						timestamp,
+						pushBudget,
+						silence,
+						afterHold(incident, heldForMs),
+						// Already written: nothing more to insert, the phone still hears it.
+						queued === undefined ? undefined : [],
+						flapPaged,
+					)
 				}
-				// A held incident still tells the phone it was waiting on data, not that a value recovered.
-				const heldForMs = incident.heldSince === null ? 0 : timestamp - incident.heldSince
-				const resolveRule = ruleForResolve(normalized, incident)
-				const silence = yield* findActiveSilence(
-					orgId,
-					resolveRule,
-					incident.groupKey,
-					incident.labelsJson,
-					timestamp,
-				)
-				yield* queueIncidentNotifications(
-					orgId,
-					resolveRule,
-					{
-						...incident,
-						status: "resolved",
-						resolvedAt: timestamp,
-						holdReason: null,
-						heldSince: null,
-						...clearedAcknowledgement,
-						updatedAt: timestamp,
-					},
-					evaluation,
-					"resolve",
-					timestamp,
-					pushBudget,
-					silence,
-					afterHold(incident, heldForMs),
-					// Already written: nothing more to insert, the phone still hears it.
-					queued === undefined ? undefined : [],
-					flapPaged,
+				yield* syncStatusPages(normalized.signalType, { orgId, alertIncidentId: incident.id }, (db) =>
+					resolveForAlertIncident(db, { orgId, alertIncidentId: incident.id, at: timestamp }),
 				)
 			})
 
@@ -5958,16 +5967,6 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								),
 							)
 							if (resolved.length === 0) return false
-							yield* syncStatusPages(
-								normalized.signalType,
-								{ orgId, alertIncidentId: incident.id },
-								(db) =>
-									resolveForAlertIncident(db, {
-										orgId,
-										alertIncidentId: incident.id,
-										at: timestamp,
-									}),
-							)
 							if (incident.holdReason !== null) {
 								yield* Metric.update(AlertingMetrics.incidentsResolvedAfterHoldTotal, 1)
 							}
@@ -6016,6 +6015,18 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 									flapPaged,
 								)
 							}
+							// Persist resolve deliveries before optional status-page sync so an
+							// interrupted sync cannot drop the all-clear notification.
+							yield* syncStatusPages(
+								normalized.signalType,
+								{ orgId, alertIncidentId: incident.id },
+								(db) =>
+									resolveForAlertIncident(db, {
+										orgId,
+										alertIncidentId: incident.id,
+										at: timestamp,
+									}),
+							)
 
 							yield* dbExecute((db) =>
 								db.run(
@@ -6614,19 +6625,25 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								Effect.timeout(ALERT_CHECK_INGEST_TIMEOUT),
 								Effect.andThen(Ref.update(written, (n) => n + rows.length)),
 								Effect.catchCause((cause) =>
-									Effect.logWarning("Dropped alert_checks audit rows").pipe(
-										Effect.annotateLogs({
-											orgId,
-											rowCount: rows.length,
-											cause: summarizeCause(cause),
-										}),
-									),
+									Cause.hasInterruptsOnly(cause)
+										? Effect.interrupt
+										: Effect.logWarning("Dropped alert_checks audit rows").pipe(
+												Effect.annotateLogs({
+													orgId,
+													rowCount: rows.length,
+													cause: summarizeCause(cause),
+												}),
+											),
 								),
 							),
 					{ concurrency: ALERT_CHECK_INGEST_CONCURRENCY, discard: true },
 				).pipe(
 					Effect.timeout(ALERT_CHECK_INGEST_BUDGET),
-					Effect.catchCause(() => Effect.logWarning("alert_checks ingest hit its budget")),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.logWarning("alert_checks ingest hit its budget"),
+					),
 				)
 				const droppedCount = checks.length - (yield* Ref.get(written))
 				if (droppedCount > 0) {
@@ -7543,7 +7560,12 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					(rule) =>
 						mobilePush
 							.notifyIncidentDigest(rule)
-							.pipe(Effect.timeout("20 seconds"), Effect.ignoreCause),
+							.pipe(
+								Effect.timeout("20 seconds"),
+								Effect.catchCause((cause) =>
+									Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.void,
+								),
+							),
 					{ concurrency: 4, discard: true },
 				).pipe(Effect.withSpan("AlertsService.notifyIncidentDigests"))
 
@@ -7879,14 +7901,16 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 					(row) =>
 						advanceEscalationRun(row, nowMs, directoryOf).pipe(
 							Effect.catchCause((cause) =>
-								Effect.logError("Escalation step failed").pipe(
-									Effect.annotateLogs({
-										runId: row.id,
-										incidentId: row.incidentId,
-										cause: summarizeCause(cause),
-									}),
-									Effect.as("failed" as const),
-								),
+								Cause.hasInterruptsOnly(cause)
+									? Effect.interrupt
+									: Effect.logError("Escalation step failed").pipe(
+											Effect.annotateLogs({
+												runId: row.id,
+												incidentId: row.incidentId,
+												cause: summarizeCause(cause),
+											}),
+											Effect.as("failed" as const),
+										),
 							),
 						),
 					{ concurrency: 4 },
