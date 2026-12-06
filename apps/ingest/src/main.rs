@@ -4689,19 +4689,12 @@ async fn decode_vercel_audit_drain(
         .max_decoded_body_bytes
         .min(AUDIT_TRAIL_MAX_DECODED_BYTES);
     tokio::task::spawn_blocking(move || {
-        let busy = || {
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            )
-        };
         let too_large = || ApiError::payload_too_large("Audit delivery too large");
         if body.len() > max_decoded {
             return Err(too_large());
         }
         if !reservation.try_add(body.len() as u64) {
-            return Err(busy());
+            return Err(decode_busy());
         }
         let payload = if gzip {
             let invalid = || ApiError::bad_request("Invalid gzip body");
@@ -4711,7 +4704,7 @@ async fn decode_vercel_audit_drain(
                 return Err(too_large());
             }
             if !reservation.try_add(declared as u64) {
-                return Err(busy());
+                return Err(decode_busy());
             }
             let inflated = gunzip_declared(&body, declared).map_err(|error| match error {
                 GunzipError::Invalid(_) => invalid(),
@@ -4725,7 +4718,7 @@ async fn decode_vercel_audit_drain(
         let estimate = decode_budget::json_cost(&payload, heap_budget)
             .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
         if !reservation.try_add(estimate) {
-            return Err(busy());
+            return Err(decode_busy());
         }
         let parsed = vercel_logs::parse(&payload).map_err(|e| {
             ApiError::bad_request(format!("Invalid Vercel Audit Log drain payload: {e}"))
@@ -5209,56 +5202,6 @@ impl CookielessVisitors {
     }
 }
 
-/// One request's cookieless rows: the visitor id is derived at most once and shared by every row.
-#[cfg(test)]
-struct CookielessRequest<'a> {
-    visitors: &'a CookielessVisitors,
-    headers: &'a HeaderMap,
-    trust_proxy: bool,
-    org_id: &'a str,
-    resolved: bool,
-    visitor: Option<String>,
-}
-
-#[cfg(test)]
-impl<'a> CookielessRequest<'a> {
-    fn new(state: &'a AppState, headers: &'a HeaderMap, org_id: &'a str) -> Self {
-        Self {
-            visitors: &state.cookieless,
-            headers,
-            trust_proxy: state.config.trust_proxy_geo,
-            org_id,
-            resolved: false,
-            visitor: None,
-        }
-    }
-
-    /// Swap a cookieless row's sentinel for the visitor id; other rows are left alone.
-    async fn apply(
-        &mut self,
-        obj: &mut serde_json::Map<String, serde_json::Value>,
-    ) -> CookielessRow {
-        if !cookieless::is_cookieless(obj) {
-            return CookielessRow::NotCookieless;
-        }
-        if !self.resolved {
-            self.visitor = self
-                .visitors
-                .visitor_id(self.headers, self.trust_proxy, self.org_id)
-                .await;
-            self.resolved = true;
-            Span::current().record(
-                "maple.visitor.cookieless_identified",
-                self.visitor.is_some(),
-            );
-        }
-        cookieless::apply(obj, self.visitor.as_deref());
-        self.visitor
-            .clone()
-            .map_or(CookielessRow::Unidentified, CookielessRow::Visitor)
-    }
-}
-
 /// What happens to an admitted request's data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum KeyAdmission {
@@ -5487,13 +5430,6 @@ async fn handle_replay_meta_inner(
     let retention_days = resolved_key.retention.get(RetentionSignal::Sessions);
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
-    let decode_busy = || {
-        ApiError::tagged(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &INGEST_DECODE_BUSY,
-            "Ingest gateway is busy decoding other requests; retry shortly",
-        )
-    };
     if !reservation.try_add(body.len() as u64) {
         return Err(decode_busy());
     }
@@ -5867,13 +5803,6 @@ async fn handle_session_events_inner(
     // metadata, org_id is taken from the authenticated key, never the body.
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
-    let decode_busy = || {
-        ApiError::tagged(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &INGEST_DECODE_BUSY,
-            "Ingest gateway is busy decoding other requests; retry shortly",
-        )
-    };
     if !reservation.try_add(body.len() as u64) {
         return Err(decode_busy());
     }
@@ -6192,13 +6121,6 @@ async fn handle_product_events_inner(
     let received_at = chrono::Utc::now();
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
-    let decode_busy = || {
-        ApiError::tagged(
-            StatusCode::SERVICE_UNAVAILABLE,
-            &INGEST_DECODE_BUSY,
-            "Ingest gateway is busy decoding other requests; retry shortly",
-        )
-    };
     if !reservation.try_add(body.len() as u64) {
         return Err(decode_busy());
     }
@@ -6754,9 +6676,8 @@ async fn decode_profiles(
     let max_row_bytes = profile_row_max_bytes(state.config.tinybird.batch_max_bytes);
     let max_row_expansion = state.config.max_row_expansion;
     tokio::task::spawn_blocking(move || {
-        let busy = profiles_decode_busy;
         if !reservation.try_add(body.len() as u64) {
-            return Err(busy());
+            return Err(decode_busy());
         }
         let payload = if gzip {
             let invalid = || ApiError::bad_request("Invalid gzip body");
@@ -6766,7 +6687,7 @@ async fn decode_profiles(
                 return Err(too_large_decoded());
             }
             if !reservation.try_add(declared as u64) {
-                return Err(busy());
+                return Err(decode_busy());
             }
             let inflated = gunzip_declared(&body, declared).map_err(|error| match error {
                 GunzipError::Invalid(_) => invalid(),
@@ -6785,7 +6706,7 @@ async fn decode_profiles(
         }
         .map_err(|decode_budget::OverBudget| over_decode_budget(heap_budget))?;
         if !reservation.try_add(estimate) {
-            return Err(busy());
+            return Err(decode_busy());
         }
         let mut request = match payload_format {
             PayloadFormat::Protobuf => ExportProfilesServiceRequest::decode(payload.as_ref())
@@ -6896,14 +6817,6 @@ fn redact_profile_export(
     Ok(())
 }
 
-fn profiles_decode_busy() -> ApiError {
-    ApiError::tagged(
-        StatusCode::SERVICE_UNAVAILABLE,
-        &INGEST_DECODE_BUSY,
-        "Ingest gateway is busy decoding other requests; retry shortly",
-    )
-}
-
 /// Memory a decoded export grows by before it is flattened: the source's overrides and the text
 /// the org's rules inline. Counted exactly against the decode heap ceiling, and reserved from the
 /// process-wide budget in steps, so many small copies are not each rounded up to a KiB there.
@@ -6949,7 +6862,7 @@ impl ExportGrowth {
         if self.over_ceiling {
             over_decode_budget(self.heap_ceiling)
         } else {
-            profiles_decode_busy()
+            decode_busy()
         }
     }
 }
@@ -7030,7 +6943,7 @@ fn flatten_profiles(
         profiles::FlattenError::OverBudget if over_ceiling => {
             over_decode_budget(limits.heap_ceiling)
         }
-        profiles::FlattenError::OverBudget => profiles_decode_busy(),
+        profiles::FlattenError::OverBudget => decode_busy(),
         profiles::FlattenError::InvalidId { .. } => {
             invalid_payload("profiles", payload_format.label(), error)
         }
@@ -7258,11 +7171,7 @@ async fn handle_replay_blob_inner(
     let (events_json, byte_size, _inline_text_reservation) =
         decoded.map_err(|rejection| match rejection {
             Some(error) => gunzip_rejection(error),
-            None => ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            ),
+            None => decode_busy(),
         })?;
 
     // Accept the chunk that crosses the ceiling so the recording truncates on a
@@ -8119,16 +8028,7 @@ async fn handle_cloudflare_logpush_inner(
     let max_decoded = state.config.max_decoded_body_bytes;
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
-    let busy = || {
-        (
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            ),
-            "decode_busy",
-        )
-    };
+    let busy = || (decode_busy(), "decode_busy");
     if !reservation.try_add(body.len() as u64) {
         return Err(busy());
     }
@@ -8994,14 +8894,7 @@ async fn read_delivery(
     let heap_budget = state.config.max_decode_heap_bytes;
     let mut reservation = state.decode_memory.reservation();
     if !reservation.try_add(body.len() as u64) {
-        return Err((
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            ),
-            "decode_busy",
-        ));
+        return Err((decode_busy(), "decode_busy"));
     }
 
     enum DeliveryDecode {
@@ -9090,14 +8983,7 @@ async fn read_delivery(
         DeliveryDecode::Ok(requests, decoded_heap, reservation) => {
             Ok(Some((requests, decoded_heap, reservation)))
         }
-        DeliveryDecode::Busy => Err((
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            ),
-            "decode_busy",
-        )),
+        DeliveryDecode::Busy => Err((decode_busy(), "decode_busy")),
         DeliveryDecode::TooLarge => {
             Err(refuse_oversized_delivery(state, connection_id, org_id).await)
         }
@@ -9599,27 +9485,6 @@ fn detect_payload_format(content_type: &str) -> Result<PayloadFormat, ApiError> 
     ))
 }
 
-#[cfg(test)]
-#[hotpath::measure]
-fn decode_payload(
-    body: &Bytes,
-    content_encoding: Option<&str>,
-    max_decoded: usize,
-) -> Result<Vec<u8>, ApiError> {
-    match content_encoding {
-        None => Ok(body.to_vec()),
-        Some("gzip") => gunzip_bounded(body.as_ref(), max_decoded).map_err(|e| match e {
-            GunzipError::Invalid(_) => ApiError::bad_request("Invalid gzip body"),
-            GunzipError::TooLarge => {
-                ApiError::payload_too_large("Decompressed request body too large")
-            }
-        }),
-        Some(_) => Err(ApiError::unsupported_media_type(
-            "Unsupported content-encoding",
-        )),
-    }
-}
-
 /// What decoding `payload` would allocate, refused past `heap_budget` before any
 /// of it is allocated.
 fn otlp_decode_cost(
@@ -9689,6 +9554,14 @@ static INGEST_DECODE_BUSY: FailureKind = FailureKind {
     retry_after_seconds: Some(1),
 };
 
+fn decode_busy() -> ApiError {
+    ApiError::tagged(
+        StatusCode::SERVICE_UNAVAILABLE,
+        &INGEST_DECODE_BUSY,
+        "Ingest gateway is busy decoding other requests; retry shortly",
+    )
+}
+
 /// Inflates and decodes an OTLP body on the blocking pool, inside the process-wide
 /// decode memory budget: the inflated size and the decode estimate are reserved
 /// before they are allocated, and a request that does not fit is shed with a 503.
@@ -9711,19 +9584,12 @@ async fn decode_otlp_body(
             record_stage_error(span, stage, &error.message, error.status.is_server_error());
             DecodeRefusal { error, stage }
         };
-        let busy = || {
-            ApiError::tagged(
-                StatusCode::SERVICE_UNAVAILABLE,
-                &INGEST_DECODE_BUSY,
-                "Ingest gateway is busy decoding other requests; retry shortly",
-            )
-        };
         let decode_span = parent.in_scope(|| decode_internal_span(encoding.label(), body.len()));
         let payload = {
             let _guard = decode_span.enter();
             // The body is already buffered; counting it sheds the rest of a burst.
             if !reservation.try_add(body.len() as u64) {
-                return Err(refuse(&decode_span, busy(), "decode_busy"));
+                return Err(refuse(&decode_span, decode_busy(), "decode_busy"));
             }
             let payload = if encoding == BodyEncoding::Identity {
                 body
@@ -9742,7 +9608,7 @@ async fn decode_otlp_body(
                     return Err(refuse(&decode_span, too_large_decoded(), "payload_too_large"));
                 }
                 if !reservation.try_add(declared as u64) {
-                    return Err(refuse(&decode_span, busy(), "decode_busy"));
+                    return Err(refuse(&decode_span, decode_busy(), "decode_busy"));
                 }
                 let inflated = if encoding == BodyEncoding::Gzip {
                     gunzip_declared(&body, declared).map_err(|error| match error {
@@ -9789,7 +9655,7 @@ async fn decode_otlp_body(
         .map_err(|error| refuse(&parse_span, error, "payload_too_large"))?;
         parse_span.record("maple.ingest.decode_heap_estimate", estimate);
         if !reservation.try_add(estimate) {
-            return Err(refuse(&parse_span, busy(), "decode_busy"));
+            return Err(refuse(&parse_span, decode_busy(), "decode_busy"));
         }
         let mut prometheus = None;
         let decoded = match ingress {
@@ -18045,7 +17911,12 @@ mod tests {
     async fn cookieless_visitor(state: &AppState, headers: &HeaderMap, org_id: &str) -> String {
         let mut row = serde_json::json!({ "visitor_id": "cookieless", "visitor_is_new": 1 });
         let obj = row.as_object_mut().unwrap();
-        CookielessRequest::new(state, headers, org_id).apply(obj).await;
+        assert!(cookieless::is_cookieless(obj));
+        let visitor = state
+            .cookieless
+            .visitor_id(headers, state.config.trust_proxy_geo, org_id)
+            .await;
+        cookieless::apply(obj, visitor.as_deref());
         let visitor = obj["visitor_id"].as_str().unwrap().to_owned();
         // Unknown history only for an identified row; an unidentified one is not new.
         let expected_is_new = if visitor.is_empty() { 0 } else { 2 };
@@ -18080,12 +17951,9 @@ mod tests {
         via_proxy.insert("x-forwarded-for", "203.0.113.7, 192.0.2.50".parse().unwrap());
         assert_eq!(first, cookieless_visitor(&state, &via_proxy, "org_cl_id").await);
 
-        let mut stored = serde_json::json!({ "visitor_id": "kept-visitor" });
-        let row = stored.as_object_mut().unwrap();
-        let outcome = CookielessRequest::new(&state, &alice, "org_cl_id")
-            .apply(row)
-            .await;
-        assert_eq!(outcome, CookielessRow::NotCookieless);
+        let stored = serde_json::json!({ "visitor_id": "kept-visitor" });
+        let row = stored.as_object().unwrap();
+        assert!(!cookieless::is_cookieless(row));
         assert_eq!(row["visitor_id"], "kept-visitor");
 
         drop(std::fs::remove_dir_all(&queue_dir));
@@ -19358,38 +19226,6 @@ mod tests {
         }
 
         drop(std::fs::remove_dir_all(&queue_dir));
-    }
-
-    #[test]
-    fn decode_payload_gunzips_within_the_decoded_limit() {
-        let payload = r#"{"resourceSpans":[]}"#;
-        let decoded = decode_payload(&gzip_bytes(payload), Some("gzip"), payload.len())
-            .expect("a body at exactly the limit decodes");
-        assert_eq!(decoded, payload.as_bytes());
-
-        let plain = Bytes::from_static(b"raw");
-        assert_eq!(decode_payload(&plain, None, 1).unwrap(), b"raw");
-
-        let error = decode_payload(&Bytes::from_static(b"not gzip"), Some("gzip"), 1024)
-            .expect_err("malformed gzip is rejected");
-        assert_eq!(error.status, StatusCode::BAD_REQUEST);
-    }
-
-    #[test]
-    fn decode_payload_rejects_gzip_that_inflates_past_the_limit() {
-        // 4 MiB of one byte compresses to a few KiB, far under the body limit.
-        let inflated = "a".repeat(4 * 1024 * 1024);
-        let body = gzip_bytes(&inflated);
-        assert!(body.len() < 64 * 1024, "fixture should compress well");
-
-        let error = decode_payload(&body, Some("gzip"), 1024 * 1024)
-            .expect_err("decoded size over the limit must be refused");
-        assert_eq!(error.status, StatusCode::PAYLOAD_TOO_LARGE);
-        assert_eq!(error.error_kind(), "payload_too_large");
-
-        let decoded = decode_payload(&body, Some("gzip"), inflated.len())
-            .expect("the same body decodes once the limit allows it");
-        assert_eq!(decoded.len(), inflated.len());
     }
 
     #[test]

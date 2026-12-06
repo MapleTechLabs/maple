@@ -166,11 +166,15 @@ impl AutumnTracker {
         let accumulator = Arc::new(DashMap::new());
         let api_url = api_url.trim_end_matches('/').to_owned();
         let flush_interval = Duration::from_secs(flush_interval_secs);
+        #[expect(
+            clippy::expect_used,
+            reason = "Client::builder only fails on TLS init, where Client::new() would panic anyway"
+        )]
         let client = Client::builder()
             .timeout(AUTUMN_TRACK_TIMEOUT)
             .connect_timeout(Duration::from_secs(5))
             .build()
-            .unwrap_or_else(|_| Client::new());
+            .expect("failed to build Autumn HTTP client");
 
         let flusher = UsageFlusher {
             client,
@@ -489,7 +493,6 @@ impl UsageFlusher {
             .post(format!("{}{AUTUMN_TRACK_PATH}", self.api_url))
             .header("Authorization", format!("Bearer {}", self.secret_key))
             .header("x-api-version", AUTUMN_API_VERSION)
-            .timeout(AUTUMN_TRACK_TIMEOUT)
             .json(body)
             .send()
             .instrument(span)

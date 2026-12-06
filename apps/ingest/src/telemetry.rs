@@ -3334,7 +3334,7 @@ impl ShardedWal {
                 return (0, SegmentRecovery::Kept);
             }
         };
-        if bytes.is_empty() {
+        if segment.size > 0 && bytes.is_empty() {
             warn!(
                 owner,
                 key = segment.key,
@@ -11068,6 +11068,9 @@ mod tests {
             stalled_puts: Arc<StdMutex<Option<String>>>,
             /// PUTs to keys under this prefix answer after the delay.
             slow_puts: Arc<StdMutex<Option<(String, Duration)>>>,
+            /// GETs to keys under this prefix answer 200 with a 0-byte body even
+            /// when the stored object is non-empty (simulates an anomalous empty read).
+            empty_gets: Arc<StdMutex<Option<String>>>,
             writes: Arc<AtomicU64>,
         }
 
@@ -11095,6 +11098,10 @@ mod tests {
 
             pub(super) fn slow_puts_under(&self, prefix: &str, delay: Duration) {
                 *self.slow_puts.lock().unwrap() = Some((prefix.to_owned(), delay));
+            }
+
+            pub(super) fn empty_gets_under(&self, prefix: &str) {
+                *self.empty_gets.lock().unwrap() = Some(prefix.to_owned());
             }
 
             fn next_etag(&self) -> String {
@@ -11201,7 +11208,15 @@ mod tests {
                     (StatusCode::NO_CONTENT, none, Vec::new())
                 }
                 _ => match objects.get(&key) {
-                    Some((body, _, _)) => (StatusCode::OK, none, body.clone()),
+                    Some((body, _, _)) => {
+                        let empty = state.empty_gets.lock().unwrap().clone();
+                        let payload = if empty.is_some_and(|prefix| key.starts_with(&prefix)) {
+                            Vec::new()
+                        } else {
+                            body.clone()
+                        };
+                        (StatusCode::OK, none, payload)
+                    }
                     None => (StatusCode::NOT_FOUND, none, Vec::new()),
                 },
             }
@@ -12774,15 +12789,13 @@ mod tests {
     #[tokio::test]
     async fn recover_segment_keeps_anomalously_empty_segment_instead_of_deleting_it() {
         let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
-        let dead_owner = "task-with-empty-segment";
+        let dead_owner = "task-with-empty-read";
+        let owner_key = format!("wal/v1/owners/{dead_owner}");
         let key = format!("wal/v1/segments/{dead_owner}/shard-000-tinybird/000000000003.seg");
         let long_dead = chrono::Duration::hours(1);
-        bucket.put_aged(
-            &format!("wal/v1/owners/{dead_owner}"),
-            Vec::new(),
-            long_dead,
-        );
-        bucket.put_aged(&key, Vec::new(), long_dead);
+        bucket.put_aged(&owner_key, Vec::new(), long_dead);
+        bucket.put_aged(&key, b"non-empty-segment-payload".to_vec(), long_dead);
+        bucket.empty_gets_under(&key);
 
         let queue_dir = unique_test_dir("wal-empty-segment-guard");
         std::fs::create_dir_all(&queue_dir).unwrap();
@@ -12791,10 +12804,43 @@ mod tests {
         let store = test_wal_store(&endpoint);
         wal.recover_orphans(&cfg, &store).await;
 
+        let keys = bucket.keys();
         assert!(
-            bucket.keys().contains(&key),
-            "anomalously empty WAL segment must not be silently deleted: {:?}",
-            bucket.keys()
+            keys.contains(&key),
+            "anomalously empty read of non-empty WAL segment must keep source: {keys:?}"
+        );
+        assert!(
+            keys.contains(&owner_key),
+            "owner must remain pinned while an anomalous segment is kept: {keys:?}"
+        );
+        drop(std::fs::remove_dir_all(queue_dir));
+    }
+
+    #[tokio::test]
+    async fn recover_segment_releases_genuinely_zero_byte_segment() {
+        let (endpoint, bucket) = fake_s3::spawn("maple-wal-test").await;
+        let dead_owner = "task-with-zero-byte-segment";
+        let owner_key = format!("wal/v1/owners/{dead_owner}");
+        let key = format!("wal/v1/segments/{dead_owner}/shard-000-tinybird/000000000003.seg");
+        let long_dead = chrono::Duration::hours(1);
+        bucket.put_aged(&owner_key, Vec::new(), long_dead);
+        bucket.put_aged(&key, Vec::new(), long_dead);
+
+        let queue_dir = unique_test_dir("wal-zero-byte-segment-release");
+        std::fs::create_dir_all(&queue_dir).unwrap();
+        let cfg = segmented_cfg(queue_dir.clone(), 64 * 1024, WAL_SEGMENT_MAX_BYTES);
+        let wal = ShardedWal::open(&cfg).expect("open WAL");
+        let store = test_wal_store(&endpoint);
+        wal.recover_orphans(&cfg, &store).await;
+
+        let keys = bucket.keys();
+        assert!(
+            !keys.contains(&key),
+            "genuinely 0-byte WAL segment should be released: {keys:?}"
+        );
+        assert!(
+            !keys.contains(&owner_key),
+            "dead owner with only a genuinely 0-byte segment should be retired: {keys:?}"
         );
         drop(std::fs::remove_dir_all(queue_dir));
     }
