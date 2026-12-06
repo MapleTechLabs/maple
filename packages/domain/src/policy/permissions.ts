@@ -373,7 +373,7 @@ export const permissions = {
 		description: "See recorded deploys and the infrastructure wiring each left behind.",
 		action: "view recorded deployments",
 	},
-	// Write-only, so a CI key that records deploys cannot read the org's inventory back.
+	// Separate from `deployments:read`, so a role can record from CI without viewing the page.
 	"deployments:record": {
 		code: 54,
 		group: "integrations",
