@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import instructions from "../CLAUDE.md" with { type: "text" }
 
@@ -15,11 +15,27 @@ const scriptsOf = (dir: string): ReadonlySet<string> => {
 
 const BUN_BUILTINS = new Set(["test", "install", "add", "x"])
 
+// `--filter=<name>` names a package, not a directory: resolve it through the workspace manifests.
+const dirOfPackage = (name: string): string =>
+	["apps", "packages", "lib"]
+		.flatMap((group) => readdirSync(join(ROOT, group)).map((entry) => `${group}/${entry}`))
+		.find((dir) => {
+			const manifest = join(ROOT, dir, "package.json")
+			return existsSync(manifest) && JSON.parse(readFileSync(manifest, "utf8")).name === name
+		}) ?? `<no package ${name}>`
+
 test("every bun script the root instructions name exists in that package", () => {
-	const missing = [...instructions.matchAll(/\bbun (?:run )?(?:--cwd ([\w./-]+) )?([a-z][\w:-]*)/g)]
-		.map(([, dir = ".", script = ""]) => ({ dir, script }))
+	const missing = [
+		...instructions.matchAll(/\bbun (?:run )?(?:--cwd ([\w./-]+) |--filter=(\S+) )?([a-z][\w:-]*)/g),
+	]
+		.map(([, cwd, filter, script = ""]) => ({
+			dir: filter === undefined ? (cwd ?? ".") : dirOfPackage(filter),
+			script,
+		}))
 		.filter(
-			({ dir, script }) => !(dir === "." && BUN_BUILTINS.has(script)) && !scriptsOf(dir).has(script),
+			({ dir, script }) =>
+				!(dir === "." && BUN_BUILTINS.has(script)) &&
+				!(existsSync(join(ROOT, dir, "package.json")) && scriptsOf(dir).has(script)),
 		)
 	expect(missing).toEqual([])
 })
