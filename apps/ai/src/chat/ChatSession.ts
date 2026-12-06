@@ -404,6 +404,10 @@ export class ChatSession {
 	/** Cached check for whether the `history_snapshot` table exists (backwards compat with older DBs). */
 	private hasSnapshotTable: boolean | undefined
 
+	/** Emit at most one warning per activation when snapshot persistence degrades to event replay. */
+	private warnedOversizedSnapshot = false
+	private warnedSnapshotWriteFailure = false
+
 	constructor(
 		private readonly ctx: ChatSessionState,
 		private readonly env: Record<string, unknown>,
@@ -1108,19 +1112,44 @@ export class ChatSession {
 					const transcript = this.ensureTranscript()
 					this.foldPendingInto(transcript)
 					const encoded = encodeHistorySnapshot(transcript.messages)
-					if (Option.isNone(encoded)) return
-					if (snapshotEncoder.encode(encoded.value).byteLength > MAX_HISTORY_SNAPSHOT_BYTES) return
+					if (Option.isNone(encoded)) return { _tag: "skipped" as const }
+					const bytes = snapshotEncoder.encode(encoded.value).byteLength
+					if (bytes > MAX_HISTORY_SNAPSHOT_BYTES) {
+						return { _tag: "oversized" as const, bytes, seq: transcript.seq }
+					}
 					this.sql.exec(
 						"INSERT INTO history_snapshot (id, last_seq, messages) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, messages = excluded.messages",
 						transcript.seq,
 						encoded.value,
 					)
+					return { _tag: "written" as const }
 				},
-				catch: () => undefined,
+				catch: (cause) => new ChatSessionError({ message: "Failed to persist history snapshot", cause }),
 			}).pipe(
+				Effect.flatMap((outcome) => {
+					if (outcome._tag === "oversized" && !this.warnedOversizedSnapshot) {
+						this.warnedOversizedSnapshot = true
+						return Effect.logWarning(
+							"Chat history snapshot skipped: transcript exceeds row size limit",
+						).pipe(
+							Effect.annotateLogs({
+								bytes: outcome.bytes,
+								maxBytes: MAX_HISTORY_SNAPSHOT_BYTES,
+								seq: outcome.seq,
+							}),
+						)
+					}
+					return Effect.void
+				}),
 				// Best-effort cache: oversized rows or transient SQLite errors must never fail
 				// `append()` notifications or `settleProposal()`; cold starts fold remaining events.
-				Effect.ignore,
+				Effect.catchCause((cause) => {
+					if (this.warnedSnapshotWriteFailure) return Effect.void
+					this.warnedSnapshotWriteFailure = true
+					return Effect.logWarning("Chat history snapshot not written").pipe(
+						Effect.annotateLogs({ cause: Cause.pretty(cause) }),
+					)
+				}),
 			),
 		)
 	}
