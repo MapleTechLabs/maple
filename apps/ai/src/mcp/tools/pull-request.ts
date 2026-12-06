@@ -108,7 +108,9 @@ export const changedFilesOutput = (
 /** What `pr_changed_files` reads as. */
 export const changedFilesDoc = (output: ChangedFilesOutput): ToolDoc => ({
 	title: `Pull request #${output.number} of ${output.repository}: ${output.total} changed ${output.total === 1 ? "file" : "files"}`,
-	...(output.total === 0 ? { empty: { message: "This pull request changes no files." } } : undefined),
+	...(output.total === 0
+		? { empty: { message: "This pull request changes no files." } }
+		: { untrusted: true as const }),
 	blocks:
 		output.total === 0
 			? []
@@ -203,7 +205,7 @@ const diffBlocks = (file: FileDiffOutput["files"][number], maxDiffLines: number)
 				),
 			]
 		: [
-				doc.code("", Arr.join(file.lines, "\n")),
+				doc.untrusted(Arr.join(file.lines, "\n")),
 				...(file.truncated
 					? [
 							doc.text(
@@ -217,6 +219,7 @@ const diffBlocks = (file: FileDiffOutput["files"][number], maxDiffLines: number)
 /** What `pr_file_diff` reads as. */
 export const fileDiffsDoc = (output: FileDiffOutput): ToolDoc => ({
 	title: `Pull request #${output.number} of ${output.repository}: ${output.files.length} ${output.files.length === 1 ? "diff" : "diffs"}`,
+	...(output.files.length === 0 ? undefined : { untrusted: true as const }),
 	blocks: [
 		...(Arr.some(output.files, (file) => file.lines !== null)
 			? [
@@ -293,6 +296,9 @@ export const contextOutput = (
 /** What `pr_context` reads as: commits, what is already said, and the head checks, failing first. */
 export const contextDoc = (output: ContextOutput): ToolDoc => ({
 	title: `Pull request #${output.number}: context`,
+	...(output.commits.length === 0 && output.comments.length === 0 && output.checks.length === 0
+		? undefined
+		: { untrusted: true as const }),
 	blocks: [
 		doc.heading(`Commits (${output.commits.length})`),
 		...(output.commits.length === 0
@@ -314,11 +320,14 @@ export const contextDoc = (output: ContextOutput): ToolDoc => ({
 		...(output.comments.length === 0
 			? []
 			: [
-					doc.list(
-						Arr.map(
-							output.comments,
-							(comment) =>
-								`@${comment.author}${comment.path === null ? "" : ` on ${comment.path}${comment.line === null ? "" : `:${comment.line}`}`}: ${comment.body}`,
+					doc.untrusted(
+						Arr.join(
+							Arr.map(
+								output.comments,
+								(comment) =>
+									`- @${comment.author}${comment.path === null ? "" : ` on ${comment.path}${comment.line === null ? "" : `:${comment.line}`}`}: ${comment.body}`,
+							),
+							"\n",
 						),
 					),
 				]),
@@ -402,6 +411,7 @@ export function registerPullRequestTools(server: McpToolRegistrar) {
 		hints: HINTS,
 		permission: "telemetry:read",
 		audience: INTERNAL,
+		untrustedOutput: true,
 		phrases: ["Listing changed files"],
 		handler: Effect.fn("McpTool.prChangedFiles")(function* ({ repository, number }) {
 			yield* checkNumber(number)
@@ -426,6 +436,7 @@ export function registerPullRequestTools(server: McpToolRegistrar) {
 		hints: HINTS,
 		permission: "telemetry:read",
 		audience: INTERNAL,
+		untrustedOutput: true,
 		phrases: ["Reading the pull request"],
 		handler: Effect.fn("McpTool.prContext")(function* ({ repository, number }) {
 			yield* checkNumber(number)
@@ -457,6 +468,7 @@ export function registerPullRequestTools(server: McpToolRegistrar) {
 		hints: HINTS,
 		permission: "telemetry:read",
 		audience: INTERNAL,
+		untrustedOutput: true,
 		phrases: ["Reading a diff"],
 		handler: Effect.fn("McpTool.prFileDiff")(function* ({ repository, number, path, paths }) {
 			yield* checkNumber(number)

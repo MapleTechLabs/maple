@@ -1,8 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Cause, Effect, Exit, Fiber, Latch, Layer, Order, Array as Arr } from "effect"
+import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
+import { CloudflareAnalyticsService } from "@maple/backend/services/integrations/CloudflareAnalyticsService"
+import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
+import { Cause, Context, Effect, Exit, Fiber, Latch, Layer, Option, Order, Array as Arr } from "effect"
 import { TestClock } from "effect/testing"
 import { env as workerEnv } from "../test/stubs/cloudflare-workers"
-import { ALERTING_CRONS, scheduleFor } from "./schedule"
+import { ALERTING_CRONS, ALERTING_SCHEDULE, scheduleFor, type TickLane } from "./schedule"
 import {
 	catchTickFailure,
 	layerTick,
@@ -21,9 +24,30 @@ const recordingTicks = (
 	...overrides,
 })
 
+const ALL_LANES: ReadonlyArray<TickLane> = Arr.flatMap(
+	ALERTING_CRONS,
+	(cron): ReadonlyArray<TickLane> => ALERTING_SCHEDULE[cron].lanes,
+)
+
+const buildLane = <L extends TickLane>(lane: L) =>
+	Effect.scoped(Layer.build(layerTick(lane, workerEnv) as Layer.Layer<unknown, unknown>)).pipe(
+		Effect.asVoid,
+	)
+
 describe("alerting Effect root", () => {
-	it.effect("acquires the production layer graph", () =>
-		Effect.scoped(Layer.build(layerTick(workerEnv))).pipe(Effect.asVoid),
+	it.effect("acquires every lane's partitioned production layer graph", () =>
+		Effect.forEach(ALL_LANES, buildLane, { discard: true }),
+	)
+
+	it.effect("partitions core alert lane from unrelated integration pollers", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const ctx = yield* Layer.build(layerTick("alert", workerEnv))
+				expect(Option.isSome(Context.getOption(ctx, AlertsService))).toBe(true)
+				expect(Option.isNone(Context.getOption(ctx, CloudflareAnalyticsService))).toBe(true)
+				expect(Option.isNone(Context.getOption(ctx, PlanetScaleService))).toBe(true)
+			}),
+		),
 	)
 
 	it.effect("runs every tick in exactly one lane of one cron, and no lane idle", () =>

@@ -98,6 +98,30 @@ describe("audit tool handlers", () => {
 		)
 		expect(counted).toBe(4)
 	})
+
+	it("refuses identical repeated calls after the doom-loop limit without hitting the reader", async () => {
+		let readCount = 0
+		const countingSource: SourceReaderApi = {
+			...fake,
+			readFile: (path, start, end) =>
+				Effect.suspend(() => {
+					readCount += 1
+					return fake.readFile(path, start, end)
+				}),
+		}
+		const tools = auditToolHandlers(countingSource, "record").handlers
+		const first = await run(tools.read_file({ path: "src/a.ts", start_line: 1, end_line: 10 }))
+		const second = await run(tools.read_file({ path: "src/a.ts", start_line: 1, end_line: 10 }))
+		const third = await run(tools.read_file({ path: "src/a.ts", start_line: 1, end_line: 10 }))
+		const fourth = await run(tools.read_file({ path: "src/a.ts", start_line: 1, end_line: 10 }))
+		const different = await run(tools.read_file({ path: "src/a.ts", start_line: 11, end_line: 20 }))
+		expect(first._tag).toBe("Success")
+		expect(second._tag).toBe("Success")
+		expect(third._tag).toBe("Success")
+		expect(failureOf(fourth)).toContain("already been called 3 times")
+		expect(different._tag).toBe("Success")
+		expect(readCount).toBe(4)
+	})
 })
 
 describe("normalizePath", () => {

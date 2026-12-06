@@ -1,4 +1,5 @@
 import { Resolver } from "node:dns/promises"
+import { isIP } from "node:net"
 import { Clock, Context, Duration, Effect, Layer, Result, Schema, Array as Arr, String as Str } from "effect"
 import type { UptimeDnsConfig, UptimeDnsRecordType } from "@maple/domain/uptime"
 import { isPrivateAddress, parseExternalUrl } from "@maple/safe-fetch"
@@ -99,18 +100,36 @@ const describeQueryFailure = (config: DnsProbeConfig, error: DnsQueryError): str
 
 const MAX_LISTED_ANSWERS = 3
 
-/** An answer a failure sentence may quote: no private or reserved address, no internal-only name. */
-const isQuotable = (recordType: UptimeDnsRecordType, answer: string): boolean => {
+const stripTrailingDots = (value: string): string => {
+	let end = value.length
+	while (end > 0 && value[end - 1] === ".") end -= 1
+	return Str.slice(0, end)(value)
+}
+
+/** Whether `configured` is an external host allowed to be queried at probe time. */
+const isAllowedHostname = (configured: string): boolean => {
+	const trimmed = Str.trim(configured)
+	const host = /^\[.*\]$/u.test(trimmed) ? Str.slice(1, -1)(trimmed) : trimmed
+	if (host.length === 0) return false
+	if (isIP(host) !== 0) return !isPrivateAddress(host)
+	return Result.isSuccess(parseExternalUrl(`http://${host}/`))
+}
+
+/** An answer that is public/external: no private or reserved address, no internal-only name. */
+const isPublicAnswer = (recordType: UptimeDnsRecordType, answer: string): boolean => {
+	const trimmed = Str.trim(answer)
 	switch (recordType) {
 		case "A":
 		case "AAAA":
-			return !isPrivateAddress(answer)
+			return !isPrivateAddress(trimmed)
 		case "TXT":
 			return true
 		case "CNAME":
 		case "MX":
-		case "NS":
-			return Result.isSuccess(parseExternalUrl(`http://${Str.replace(/\.$/u, "")(Str.trim(answer))}/`))
+		case "NS": {
+			const stripped = stripTrailingDots(trimmed)
+			return stripped.length > 0 && Result.isSuccess(parseExternalUrl(`http://${stripped}/`))
+		}
 	}
 }
 
@@ -120,7 +139,7 @@ const describeMismatch = (
 	expected: string,
 	answers: ReadonlyArray<string>,
 ): string => {
-	const quotable = Arr.filter(answers, (answer) => isQuotable(config.recordType, answer))
+	const quotable = Arr.filter(answers, (answer) => isPublicAnswer(config.recordType, answer))
 	if (quotable.length === 0) {
 		const records = answers.length === 1 ? "record" : "records"
 		return `${config.hostname} resolved to ${answers.length} ${config.recordType} ${records}, none matched ${expected}`
@@ -144,6 +163,13 @@ export class UptimeDnsProbe extends Context.Service<UptimeDnsProbe, UptimeDnsPro
 
 			const probe = (config: DnsProbeConfig) =>
 				Effect.gen(function* () {
+					if (!isAllowedHostname(config.hostname)) {
+						return failed(
+							0,
+							"ssrf_refused",
+							`Refused to query: ${config.hostname} is a loopback, private, or reserved host`,
+						)
+					}
 					const startedAt = yield* Clock.currentTimeMillis
 					const result = yield* lookup(config.hostname, config.recordType, config.timeoutMs).pipe(
 						Effect.timeout(Duration.millis(config.timeoutMs)),
@@ -168,12 +194,22 @@ export class UptimeDnsProbe extends Context.Service<UptimeDnsProbe, UptimeDnsPro
 							`${config.hostname} has no ${config.recordType} records`,
 						)
 					}
-					if (config.expected === undefined) return succeeded(durationMs)
+					if (config.expected === undefined) {
+						// Private addresses and internal targets must fail even without `expected`,
+						// otherwise an existence check could probe split-horizon VPC names.
+						if (Arr.some(answers, (answer) => !isPublicAnswer(config.recordType, answer))) {
+							return failed(
+								durationMs,
+								"ssrf_refused",
+								`Refused: ${config.hostname} resolved to a loopback, private, or reserved ${NAME_TYPES.has(config.recordType) ? "target" : "address"}`,
+							)
+						}
+						return succeeded(durationMs)
+					}
 					const expected = normalize(config.recordType, config.expected)
-					// A private address never confirms a check, or a monitor could map internal names.
-					const isAddress = config.recordType === "A" || config.recordType === "AAAA"
+					// A private address or internal target never confirms a check, or a monitor could map internal names.
 					const confirms = (answer: string) =>
-						!(isAddress && isPrivateAddress(Str.trim(answer))) &&
+						isPublicAnswer(config.recordType, answer) &&
 						normalize(config.recordType, answer) === expected
 					if (Arr.some(answers, confirms)) {
 						return succeeded(durationMs)

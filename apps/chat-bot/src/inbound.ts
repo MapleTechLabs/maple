@@ -51,7 +51,7 @@ export class InboundHandler extends Context.Service<InboundHandler, InboundHandl
  * message in every channel the bot can see.
  */
 const worthRelaying = (message: InboundMessage): boolean =>
-	message.mentionsBot || (!message.author.isBot && Str.trim(message.text) !== "")
+	!message.author.isBot && (message.mentionsBot || Str.trim(message.text) !== "")
 
 /**
  * The handler over one way of reaching the relay.

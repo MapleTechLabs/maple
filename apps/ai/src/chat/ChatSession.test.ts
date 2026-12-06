@@ -9,7 +9,13 @@
 import { afterEach, assert, describe, it, vi } from "vitest"
 import { Effect, Array as Arr, Option, String as Str } from "effect"
 import { encodeChatTurnTenant, type ChatTurnOrigin, type ChatTurnTenant } from "@maple/domain/chat-session"
-import { ChatSession, MAX_TURN_RESUMES, TURN_STALE_MS, chatSessionRpc } from "./ChatSession"
+import {
+	ChatSession,
+	EVENTS_PAGE_LIMIT,
+	MAX_TURN_RESUMES,
+	TURN_STALE_MS,
+	chatSessionRpc,
+} from "./ChatSession"
 import type { RunChatSessionTurnInput } from "./turn-runner"
 import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./turn-outcome"
 import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
@@ -1203,5 +1209,116 @@ describe("ChatSession.erase", () => {
 		assert.isFalse(await Effect.runPromise(rpc.erase({ sessionId: "org_test:tab", orgId: "org_other" })))
 		assert.isAbove(session.history().length, 0)
 		assert.isTrue(await Effect.runPromise(rpc.erase({ sessionId: "org_test:tab", orgId: "org_test" })))
+	})
+})
+
+describe("ChatSession pagination and history snapshots", () => {
+	it("bounds since(cursor) to EVENTS_PAGE_LIMIT and drains all pages in subscribe(0)", async () => {
+		const { session } = makeSession()
+		const totalDeltas = EVENTS_PAGE_LIMIT + 75
+		session.append({ type: "turn-start", messageId: "a1" })
+		for (let i = 0; i < totalDeltas; i++) {
+			session.append({ type: "text-delta", messageId: "a1", text: "x" })
+		}
+		session.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+
+		// `since(0)` is bounded to one page.
+		const firstPage = session.since(0)
+		assert.lengthOf(firstPage, EVENTS_PAGE_LIMIT)
+		assert.strictEqual(firstPage[0]?.seq, 1)
+		assert.strictEqual(firstPage.at(-1)?.seq, EVENTS_PAGE_LIMIT)
+
+		// `subscribe(0)` loops across pages without dropping or duplicating any frame.
+		const stream = session.subscribe(0)
+		const reader = stream.getReader()
+		const decoder = new TextDecoder()
+		let raw = ""
+		for (;;) {
+			const chunk = await reader.read()
+			if (chunk.done) break
+			raw += decoder.decode(chunk.value, { stream: true })
+		}
+		raw += decoder.decode()
+		const ids = Arr.flatMap(Str.split("\n")(raw), (line) =>
+			Str.startsWith("id: ")(line) ? [Number(Str.slice(4)(line))] : [],
+		)
+		assert.lengthOf(ids, totalDeltas + 2)
+		assert.strictEqual(ids[0], 1)
+		assert.strictEqual(ids.at(-1), totalDeltas + 2)
+	})
+
+	it("persists a history snapshot on turn completion and folds only newer events after cold start", async () => {
+		const { session, state } = makeSession()
+		session.append({ type: "user-message", id: "u1", text: "first question" })
+		session.append({ type: "turn-start", messageId: "a1" })
+		session.append({ type: "text-delta", messageId: "a1", text: "first answer" })
+		session.append({
+			type: "tool-call",
+			messageId: "a1",
+			callId: "p1",
+			name: "create_alert_rule",
+			input: { name: "high p99" },
+			proposed: true,
+		})
+		const endSeq = session.append({ type: "turn-end", messageId: "a1", reason: "stop" })
+
+		const snap = state.storage.sql
+			.exec<{ last_seq: number; messages: string }>(
+				"SELECT last_seq, messages FROM history_snapshot WHERE id = 1",
+			)
+			.toArray()[0]
+		assert.isDefined(snap)
+		assert.strictEqual(snap?.last_seq, endSeq)
+
+		// Cold-start a new ChatSession over the same SQLite state, and settle the proposal + add a turn.
+		const revived = new ChatSession(state, {}, () =>
+			Effect.succeed({ output: "Created rule.", isError: false }),
+		)
+		const outcome = await Effect.runPromise(
+			revived.settleProposal({
+				sessionId: "org_test:tab",
+				toolCallId: "p1",
+				decision: "approve",
+				approver: { kind: "app" },
+				tenant: TENANT,
+			}),
+		)
+		assert.strictEqual(outcome, "decided")
+
+		// Snapshot advances through the proposal settlement.
+		const afterSettle = state.storage.sql
+			.exec<{ last_seq: number }>("SELECT last_seq FROM history_snapshot WHERE id = 1")
+			.one()
+		assert.isAbove(afterSettle.last_seq, endSeq)
+
+		// Appending a new in-flight turn folds incrementally on top of the persisted snapshot.
+		revived.append({ type: "user-message", id: "u2", text: "second question" })
+		revived.append({ type: "turn-start", messageId: "a2" })
+		revived.append({ type: "text-delta", messageId: "a2", text: "second answer" })
+
+		const history = revived.history()
+		assert.lengthOf(history, 4)
+		assert.strictEqual(history[0]?.text, "first question")
+		assert.strictEqual(history[1]?.text, "first answer")
+		assert.strictEqual(history[1]?.toolCalls[0]?.output, "Created rule.")
+		assert.strictEqual(history[2]?.text, "second question")
+		assert.strictEqual(history[3]?.text, "second answer")
+
+		// Cold-starting again before `turn-end` replays only the events after `afterSettle.last_seq`.
+		const revivedAgain = new ChatSession(state, {})
+		const historyAgain = revivedAgain.history()
+		assert.deepStrictEqual(
+			Arr.map(historyAgain, (m) => ({
+				id: m.id,
+				text: m.text,
+				callOutput: m.toolCalls[0]?.output,
+			})),
+			[
+				{ id: "u1", text: "first question", callOutput: undefined },
+				{ id: "a1", text: "first answer", callOutput: "Created rule." },
+				{ id: "u2", text: "second question", callOutput: undefined },
+				{ id: "a2", text: "second answer", callOutput: undefined },
+			],
+		)
 	})
 })

@@ -24,6 +24,7 @@ import { UserId } from "@maple/primitives"
 import type { SecurityAuditTargetId, SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
 import {
 	type AgentInvocation,
+	AuditAgentError,
 	type AuditAgentsApi,
 	AuditStoreError,
 	coverageId,
@@ -1553,6 +1554,38 @@ describe("sandbox failures across a step", () => {
 				],
 				["complete", 2, Option.some(["complete", "source_only"])],
 			)
+		}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect("records accrued spend on the org reservation ledger when an agent fails", () =>
+		Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			const recorded = new Map<string, unknown>()
+			const baseAgents = scriptedAgents([], 0.2)
+			yield* auditWithAgents(payloadFor(run.id), (_source, _execution, onFailureSpend) =>
+				Effect.succeed({
+					run: (invocation) =>
+						invocation.role === "hunter"
+							? Effect.andThen(
+									onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+									Effect.fail(
+										new AuditAgentError({
+											message: "timed out mid-hunt",
+											role: invocation.role,
+											agentId: invocation.agentId,
+										}),
+									),
+								)
+							: baseAgents.run(invocation),
+				}),
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+			)
+			const spent = yield* store.orgSpendUsd(0)
+			// Even though the hunter failed, its $1.25 accrued spend was recorded (plus recon + synthesis).
+			assert.isAtLeast(spent, 1.25)
 		}).pipe(Effect.provide(testLayer())),
 	)
 })

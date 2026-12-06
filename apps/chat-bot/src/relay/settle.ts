@@ -6,7 +6,7 @@
  * the turn and renders the final answer into those same messages once. No turn text is stored.
  */
 import { driveChatTurn } from "@maple/chat-platform"
-import { ChatSessionId } from "@maple/domain/chat-session"
+import { type ChatEvent, ChatSessionId } from "@maple/domain/chat-session"
 import { ChatConnectorId } from "@maple/primitives"
 import { Clock, Effect, Option, Schema, Stream, Array as Arr } from "effect"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
@@ -50,7 +50,25 @@ export const settleRelayedTurn = Effect.fn("ChatBotRelay.settleTurn")(
 		const expired = (yield* Clock.currentTimeMillis) - checkpoint.recordedAt > CHECKPOINT_TTL_MS
 		if (expired || session === undefined) return done
 		const unreachable = sessionUnreachable(checkpoint.sessionId, "The chat session could not be read")
-		const events = yield* session.since(checkpoint.cursor).pipe(Effect.mapError(unreachable))
+		// Drain pages until a partial page returns: `ChatSession.since` caps each page at 500 events.
+		const readSince = (
+			cursor: number,
+			acc: ReadonlyArray<ChatEvent>,
+			pagesLeft: number,
+		): Effect.Effect<ReadonlyArray<ChatEvent>, ReturnType<typeof unreachable>> =>
+			pagesLeft <= 0
+				? Effect.succeed(acc)
+				: session.since(cursor).pipe(
+						Effect.mapError(unreachable),
+						Effect.flatMap((page) => {
+							const next = [...acc, ...page]
+							const last = page.at(-1)
+							return page.length < 500 || last === undefined || last.seq <= cursor
+								? Effect.succeed(next)
+								: readSince(last.seq, next, pagesLeft - 1)
+						}),
+					)
+		const events = yield* readSince(checkpoint.cursor, [], 200)
 		// Ended when its own `turn-end` is in the log — `running()` alone would also wait out a newer
 		// turn in the same session.
 		const ended = Arr.some(

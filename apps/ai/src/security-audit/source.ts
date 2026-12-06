@@ -4,7 +4,7 @@
  * commit the run is pinned to, and every answer is bounded so a single call cannot fill a context.
  */
 import { SKILL_REFERENCE_FILES } from "@maple/security-audit"
-import { Context, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Context, Effect, MutableHashMap, Option, Schema, Array as Arr, String as Str } from "effect"
 import { Tool, Toolkit } from "effect/ai"
 import { type GenAiContent, toolHandlersWithContent } from "../platform/genai-spans"
 
@@ -212,42 +212,100 @@ const missedRead = (source: SourceReaderApi, path: string, error: SourceReadErro
 	})
 
 /**
+ * How many times one agent invocation may dispatch the identical tool call before refusing it.
+ * Matches `IDENTICAL_CALL_LIMIT` in `mcp/tools/llm-tools.ts` so a stuck audit agent receives a
+ * returned tool failure (and eventually trips `repeatedFailureLimit`) instead of looping forever.
+ */
+export const IDENTICAL_CALL_LIMIT = 3
+
+interface CallKey {
+	readonly tool: string
+	readonly params: unknown
+}
+
+/**
+ * Per-invocation identical-call doom-loop guard. Keyed structurally on `(tool, params)` via
+ * Effect's `Equal`/`Hash` so changing any argument starts a fresh count, while byte-identical
+ * repeats fail after `IDENTICAL_CALL_LIMIT` dispatches.
+ */
+export const makeCallGuard = () => {
+	const dispatched = MutableHashMap.empty<CallKey, number>()
+	return <A>(
+		tool: string,
+		params: unknown,
+		run: Effect.Effect<A, ToolFailure>,
+	): Effect.Effect<A, ToolFailure> =>
+		Effect.suspend(() => {
+			const key: CallKey = { tool, params }
+			const seen = Option.getOrElse(MutableHashMap.get(dispatched, key), () => 0) + 1
+			MutableHashMap.set(dispatched, key, seen)
+			if (seen > IDENTICAL_CALL_LIMIT) {
+				return Effect.fail<ToolFailure>({
+					message:
+						`${tool} has already been called ${IDENTICAL_CALL_LIMIT} times with these ` +
+						"exact arguments in this audit. Read the result you already have, or call it differently.",
+				})
+			}
+			return run
+		})
+}
+
+/**
  * The read tools' handlers over the `SourceReader` the run provides. `onCall` runs once per tool
  * call, so the host can tell an agent that read the repository from one that never did.
  */
-export const sourceHandlers = (source: SourceReaderApi, onCall: Effect.Effect<void> = Effect.void) =>
-	AUDIT_TOOLKIT.of({
-		read_file: ({ path, start_line, end_line }) =>
-			Effect.gen(function* () {
-				yield* onCall
-				const resolved = yield* resolvePath(path)
-				if (resolved === "") return yield* answer(source.listFiles(undefined))
-				const start = Math.max(1, Math.floor(start_line ?? 1))
-				const end = Math.min(
-					Math.floor(end_line ?? start + MAX_READ_LINES - 1),
-					start + MAX_READ_LINES - 1,
-				)
-				const read = yield* Effect.result(source.readFile(resolved, start, Math.max(start, end)))
-				return read._tag === "Success"
-					? render(read.success)
-					: yield* missedRead(source, resolved, read.failure)
-			}),
-		grep: ({ pattern, path }) =>
-			Effect.andThen(
-				onCall,
-				Effect.flatMap(scopePath(path), (scope) => answer(source.grep(pattern, scope))),
+export const sourceHandlers = (source: SourceReaderApi, onCall: Effect.Effect<void> = Effect.void) => {
+	const guard = makeCallGuard()
+	return AUDIT_TOOLKIT.of({
+		read_file: (params) =>
+			guard(
+				"read_file",
+				params,
+				Effect.gen(function* () {
+					const { path, start_line, end_line } = params
+					yield* onCall
+					const resolved = yield* resolvePath(path)
+					if (resolved === "") return yield* answer(source.listFiles(undefined))
+					const start = Math.max(1, Math.floor(start_line ?? 1))
+					const end = Math.min(
+						Math.floor(end_line ?? start + MAX_READ_LINES - 1),
+						start + MAX_READ_LINES - 1,
+					)
+					const read = yield* Effect.result(source.readFile(resolved, start, Math.max(start, end)))
+					return read._tag === "Success"
+						? render(read.success)
+						: yield* missedRead(source, resolved, read.failure)
+				}),
 			),
-		list_files: ({ path }) =>
-			Effect.andThen(
-				onCall,
-				Effect.flatMap(scopePath(path), (scope) => answer(source.listFiles(scope))),
+		grep: (params) =>
+			guard(
+				"grep",
+				params,
+				Effect.andThen(
+					onCall,
+					Effect.flatMap(scopePath(params.path), (scope) => answer(source.grep(params.pattern, scope))),
+				),
 			),
-		git_log: ({ path }) =>
-			Effect.andThen(
-				onCall,
-				Effect.flatMap(scopePath(path), (scope) => answer(source.log(scope))),
+		list_files: (params) =>
+			guard(
+				"list_files",
+				params,
+				Effect.andThen(
+					onCall,
+					Effect.flatMap(scopePath(params.path), (scope) => answer(source.listFiles(scope))),
+				),
+			),
+		git_log: (params) =>
+			guard(
+				"git_log",
+				params,
+				Effect.andThen(
+					onCall,
+					Effect.flatMap(scopePath(params.path), (scope) => answer(source.log(scope))),
+				),
 			),
 	})
+}
 
 /** The read-only toolkit's handlers, as every role without execution gets them. */
 export const auditToolHandlers = (

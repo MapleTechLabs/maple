@@ -15,6 +15,7 @@ import {
 } from "@maple/domain/data-sources"
 import { ListDataSourcesOutput, ListSourcesOutput, QueryDataSourceOutput } from "@maple/domain/mcp-outputs"
 import type { McpToolResult } from "../types"
+import { UNTRUSTED_TELEMETRY_NOTICE } from "../../lib/tool-doc"
 import { RoleName } from "@maple/domain/http"
 import {
 	asCaller,
@@ -506,6 +507,7 @@ describe("query_data_source", () => {
 		const output = decode(QueryDataSourceOutput, result)
 		expect(output).toMatchObject({ executed: true, rowCount: 2, queryLanguage: "sql:clickhouse" })
 		const text = markdown(result)
+		expect(text).toContain(UNTRUSTED_TELEMETRY_NOTICE)
 		expect(text).toContain(
 			`Data source \`shop-prod\` (ClickHouse SQL, clickhouse, production). Plan: SQL as sent: ${sql}`,
 		)

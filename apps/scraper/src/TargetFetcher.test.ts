@@ -269,6 +269,88 @@ describe("TargetFetcher", () => {
 		}).pipe(Effect.provide(FetcherLive)),
 	)
 
+	it.effect("strips custom auth headers on cross-origin redirects while keeping scraper headers", () =>
+		Effect.gen(function* () {
+			const recorded: Array<RecordedRequest> = []
+			const fetcher = yield* TargetFetcher
+			const body = yield* fetcher
+				.fetch(
+					mkTarget({
+						authHeaders: {
+							"X-Api-Key": "custom-secret",
+							"X-Tenant-Token": "tenant-secret",
+						},
+					}),
+				)
+				.pipe(
+					Effect.provideService(
+						FetchHttpClient.Fetch,
+						stubFetch(recorded, () =>
+							recorded.length === 1
+								? new Response(null, {
+										status: 302,
+										headers: { location: "https://elsewhere.example.org/metrics" },
+									})
+								: new Response("up 1\n", { status: 200 }),
+						),
+					),
+				)
+
+			assert.strictEqual(body, "up 1\n")
+			assert.strictEqual(recorded[0]?.headers["x-api-key"], "custom-secret")
+			assert.strictEqual(recorded[0]?.headers["x-tenant-token"], "tenant-secret")
+			assert.isUndefined(recorded[1]?.headers["x-api-key"])
+			assert.isUndefined(recorded[1]?.headers["x-tenant-token"])
+			assert.strictEqual(recorded[1]?.headers["user-agent"], "maple-prometheus-scraper")
+			assert.isDefined(recorded[1]?.headers.accept)
+		}).pipe(Effect.provide(FetcherLive)),
+	)
+
+	it.effect("aborts unread 3xx and oversized request signals when the scrape scope closes", () =>
+		Effect.gen(function* () {
+			const fetcher = yield* TargetFetcher
+			const redirectSignals: Array<AbortSignal | undefined> = []
+
+			let hop = 0
+			const body = yield* fetcher.fetch(mkTarget()).pipe(
+				Effect.provideService(
+					FetchHttpClient.Fetch,
+					stubFetch([], (init) => {
+						redirectSignals.push(init?.signal ?? undefined)
+						hop += 1
+						return hop === 1
+							? new Response("redirect payload", {
+									status: 302,
+									headers: { location: "https://elsewhere.example.org/metrics" },
+								})
+							: new Response("up 1\n", { status: 200 })
+					}),
+				),
+			)
+			assert.strictEqual(body, "up 1\n")
+			assert.strictEqual(redirectSignals.length, 2)
+			assert.isTrue(redirectSignals[0]?.aborted)
+			assert.isTrue(redirectSignals[1]?.aborted)
+
+			let oversizedSignal: AbortSignal | undefined
+			const error = yield* fetcher.fetch(mkTarget()).pipe(
+				Effect.provideService(
+					FetchHttpClient.Fetch,
+					stubFetch([], (init) => {
+						oversizedSignal = init?.signal ?? undefined
+						return new Response("too big", {
+							status: 200,
+							headers: { "content-length": String(MAX_SCRAPE_RESPONSE_BYTES + 1) },
+						})
+					}),
+				),
+				Effect.flip,
+			)
+			assert.strictEqual(error.reason, "scrape_failed")
+			assert.isTrue(oversizedSignal?.aborted)
+		}).pipe(Effect.provide(FetcherLive)),
+	)
+
 	it.effect("classifies a transport failure as a target error and leaves the client span Ok", () =>
 		Effect.gen(function* () {
 			const tracer = makeCapturingTracer()

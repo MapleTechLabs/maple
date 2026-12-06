@@ -9,7 +9,8 @@ import {
 } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { Effect, Layer, Schema } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { renderToolDoc } from "../lib/tool-doc"
+import { renderToolDoc, UNTRUSTED_TELEMETRY_NOTICE } from "../lib/tool-doc"
+import { toolDocOf } from "./registry-core"
 import { matchLines, registerSourceCodeTools, splitSearchPath } from "./source-code"
 import type { McpToolError, McpToolRegistrar } from "./types"
 import { ignoreFamily } from "./types"
@@ -31,7 +32,7 @@ registerSourceCodeTools({
 			Schema.decodeEffect(spec.parameters)(params).pipe(
 				Effect.flatMap(spec.handler),
 				Effect.map((output) => ({
-					text: renderToolDoc(spec.render(output)),
+					text: renderToolDoc(toolDocOf(spec, output)),
 					structured: Schema.encodeUnknownSync(McpToolOutputs[spec.name])(output),
 				})),
 			)
@@ -73,6 +74,8 @@ describe("the source-code tools", () => {
 				{ repository: "octo/shop", path: "src/a.ts", start_line: 2, end_line: 3 },
 				{ readFile: () => Effect.succeed(file) },
 			)
+			assert.include(result.text, UNTRUSTED_TELEMETRY_NOTICE)
+			assert.include(result.text, "```telemetry\n")
 			assert.include(result.text, "2: two\n3: three")
 			assert.include(result.text, "Lines: 2-3/4 · truncated")
 			assert.include(
@@ -130,6 +133,8 @@ describe("the source-code tools", () => {
 				},
 			)
 			assert.deepStrictEqual(seen, [{ query: "three filename:a.ts", path: "src" }])
+			assert.include(answer.text, UNTRUSTED_TELEMETRY_NOTICE)
+			assert.include(answer.text, "```telemetry\n")
 			assert.include(answer.text, "Lines: 3")
 			assert.include(answer.text, "start_line=1")
 		}),
