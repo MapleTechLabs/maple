@@ -14,6 +14,8 @@ export const ALCHEMY_PARSER_VERSION = 1
 export const DEPLOYMENT_MAX_RESOURCES = 2000
 /** Edges one snapshot may carry. */
 export const DEPLOYMENT_MAX_EDGES = 10000
+/** Services one record may name, as the endpoint accepts. */
+export const DEPLOYMENT_MAX_SERVICES = 200
 /** Encoded bytes one snapshot may take; Maple's own prd stack takes 44 KB. */
 export const DEPLOYMENT_MAX_SNAPSHOT_BYTES = 1_000_000
 
@@ -445,7 +447,8 @@ export const deploymentRecordBody = (input: DeploymentRecordInput): DeploymentRe
 		onNone: () => [],
 		onSome: (s) => Arr.flatMap(s.resources, (r) => (r.service === undefined ? [] : [r.service])),
 	})
-	const services = Arr.dedupe([...input.services, ...declared])
+	// The endpoint refuses more, which would drop the whole record, snapshot included.
+	const services = Arr.take(Arr.dedupe([...input.services, ...declared]), DEPLOYMENT_MAX_SERVICES)
 	const release = Option.orElse(input.release, () => Option.fromNullishOr(ci.release))
 	const key = Option.orElse(input.idempotencyKey, () => Option.fromNullishOr(ci.runKey))
 	const body: Types.Mutable<DeploymentRecordBody> = {

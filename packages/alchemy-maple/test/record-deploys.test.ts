@@ -201,7 +201,8 @@ describe("recordDeploys", () => {
 			)
 			const body = h.posted[0] as Record<string, unknown>
 			expect(body).not.toHaveProperty("snapshot")
-			expect(body.services).toHaveLength(1100)
+			// Within the endpoint's 200, so the fallback record is never refused.
+			expect(body.services).toHaveLength(200)
 		}),
 	)
 
