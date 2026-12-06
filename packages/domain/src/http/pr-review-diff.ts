@@ -41,8 +41,10 @@ const isMigrationSnapshot = (path: string): boolean => {
 const LOCKFILE =
 	/(\.lock(b|file)?|\.lock\.(json|ya?ml|hcl)|-lock\.(json|ya?ml))$|(^|\/)(go\.sum|Package\.resolved|npm-shrinkwrap\.json)$/
 /** Build and developer tooling: never runs in production, so it is read for correctness, not spans. */
+// `tools/` only at the root or a package's root (`apps/landing/tools/`): deeper, it is usually
+// source, such as an agent's tool handlers.
 const TOOLING_PATH =
-	/(^|\/)(scripts|tools|\.husky|\.vscode|\.claude)\/|(^|\/)[^/]*(oxlint|eslint)-plugins?\/|\.config\.[cm]?[jt]s$|(^|\/)(Makefile|justfile|Taskfile\.ya?ml|mise\.toml)$/
+	/(^|\/)(scripts|\.husky|\.vscode|\.claude)\/|^([^/]+\/[^/]+\/)?tools\/|(^|\/)[^/]*(oxlint|eslint)-plugins?\/|\.config\.[cm]?[jt]s$|(^|\/)(Makefile|justfile|Taskfile\.ya?ml|mise\.toml)$/
 const PROSE_EXTENSION = /\.(md|mdx|rst|txt|adoc)$/
 const DOCS_PATH = /\.(md|mdx|rst|txt|adoc)$|(^|\/)docs?\//
 const INFRA_PATH =

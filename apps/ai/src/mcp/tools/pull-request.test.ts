@@ -119,6 +119,10 @@ describe("classifyChangedFile", () => {
 		assert.equal(classifyChangedFile("apps/ai/scripts/pr-review-local.ts"), "tooling")
 		assert.equal(classifyChangedFile("scripts/oxlint-plugins/maple.mjs"), "tooling")
 		assert.equal(classifyChangedFile("apps/web/vite.config.ts"), "tooling")
+		assert.equal(classifyChangedFile("tools/release.ts"), "tooling")
+		assert.equal(classifyChangedFile("apps/landing/tools/build-og.ts"), "tooling")
+		// An agent's tool handlers run in production.
+		assert.equal(classifyChangedFile("apps/ai/src/mcp/tools/pull-request.ts"), "source")
 		assert.equal(classifyChangedFile("apps/ai/src/chat/prompts.ts"), "source")
 	})
 
