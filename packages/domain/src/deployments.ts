@@ -23,6 +23,15 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 export const snapshotBytes = (snapshot: unknown): number =>
 	new TextEncoder().encode(encodeJson(snapshot)).byteLength
 
+/** Whether the endpoint accepts this snapshot's size: resources, edges and bytes within the caps. */
+export const snapshotFitsCaps = (snapshot: {
+	readonly resources: ReadonlyArray<unknown>
+	readonly edges: ReadonlyArray<unknown>
+}): boolean =>
+	snapshot.resources.length <= DEPLOYMENT_MAX_RESOURCES &&
+	snapshot.edges.length <= DEPLOYMENT_MAX_EDGES &&
+	snapshotBytes(snapshot) <= DEPLOYMENT_MAX_SNAPSHOT_BYTES
+
 /**
  * Output keys kept from a resource. Everything else is dropped: outputs hold secrets (a key pair's
  * private key, a role's password and connection URL, an API token's value). A key a provider adds
@@ -184,7 +193,8 @@ const declaredService = (bindings: ReadonlyArray<Obj>): Option.Option<string> =>
 		Option.flatMap((b) => str(b.text)),
 		// Alchemy binds a JSON-looking value (`"2048"`) JSON-encoded; the Worker reads it unpacked.
 		Option.map((s) => (Str.startsWith('"')(s) ? Option.getOrElse(decodeJsonString(s), () => s) : s)),
-		Option.filter((s) => s.length <= 256),
+		// Empty or over 256 characters is a name the record schema refuses: drop it, keep the resource.
+		Option.filter((s) => fitsLabel(s)),
 	)
 
 export interface AlchemySnapshotResult {

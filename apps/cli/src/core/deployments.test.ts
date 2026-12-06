@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Option, Result, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
 import { type BuildRecordInput, buildRecord, parseAlchemyState, parseServiceMap } from "./deployments"
 
 const STATE = {
@@ -123,6 +123,23 @@ describe("buildRecord", () => {
 			buildRecord(input({ state: Option.some({ junk: 1 }), services: ["billing"] })),
 		)
 		expect(built.body.snapshot).toBeUndefined()
+		expect(built.warnings).toHaveLength(1)
+	})
+
+	test("records the release and declared services when the graph is over the size caps", () => {
+		const big = Rec.fromEntries(
+			Arr.makeBy(
+				2001,
+				(i) =>
+					[
+						`shop/prd/w${i}`,
+						{ ...STATE["shop/prd/api"], fqn: `w${i}`, attr: { workerName: `shop-w${i}` } },
+					] as const,
+			),
+		)
+		const built = Result.getOrThrow(buildRecord(input({ state: Option.some(big) })))
+		expect(built.body.snapshot).toBeUndefined()
+		expect(built.body.services).toEqual(["shop-api"])
 		expect(built.warnings).toHaveLength(1)
 	})
 

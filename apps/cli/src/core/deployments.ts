@@ -4,6 +4,7 @@ import {
 	type DeploymentOutcome,
 	type DeploymentSnapshot,
 	idempotencyKeyOf,
+	snapshotFitsCaps,
 	snapshotFromAlchemyState,
 } from "@maple/domain/deployments"
 import { sendTraced } from "../commands/api"
@@ -104,15 +105,19 @@ export interface BuiltRecord {
 export const buildRecord = (input: BuildRecordInput): Result.Result<BuiltRecord, CliUsageError> => {
 	const ci = ciContext(input.env)
 	const built = Option.map(input.state, (state) => snapshotFromAlchemyState(state, input.serviceMap))
-	const snapshot = Option.filter(
+	const graph = Option.filter(
 		Option.map(built, (b) => b.snapshot),
 		(s) => s.resources.length > 0,
 	)
+	// Over a cap the endpoint refuses the whole record, so send the release and services instead.
+	const snapshot = Option.filter(graph, snapshotFitsCaps)
 	const warnings =
-		Option.isSome(built) && Option.isNone(snapshot)
+		Option.isSome(built) && Option.isNone(graph)
 			? ["the Alchemy state held no resources this CLI can read; recording the release only"]
-			: []
-	const declared = Option.match(snapshot, {
+			: Option.isSome(graph) && Option.isNone(snapshot)
+				? ["the resource graph is over Maple's size caps; recording the release and services only"]
+				: []
+	const declared = Option.match(graph, {
 		onNone: () => [],
 		onSome: (s) => Arr.flatMap(s.resources, (r) => (r.service === undefined ? [] : [r.service])),
 	})
