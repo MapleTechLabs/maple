@@ -7,8 +7,8 @@ import { Env } from "@maple/backend/platform/Env"
 export const SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS = 10
 /**
  * Aggregate failed credential attempts across all clients per window,
- * so rotating source IPs (or spoofed headers) cannot brute-force credentials
- * while valid credentials from non-throttled clients stay unaffected.
+ * so rotating source IPs cannot brute-force credentials while normal
+ * successful sign-ins do not consume the global failure budget.
  */
 export const SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS = 30
 export const SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS = 60
@@ -22,15 +22,17 @@ export interface SelfHostedLoginRateLimitOptions {
 }
 
 export interface SelfHostedLoginRateLimiterApi {
-	/** Spends one per-client attempt for `clientKey`, or fails once that client is over the limit. */
+	/**
+	 * Enforces the aggregate failure cap (without debiting it) and spends one per-client attempt
+	 * for `clientKey`, failing before credential verification if either limit is exhausted.
+	 */
 	readonly check: (
 		clientKey: string,
 		options?: SelfHostedLoginRateLimitOptions,
 	) => Effect.Effect<void, SelfHostedLoginRateLimitError>
 	/**
-	 * Records one failed credential check against the shared global bucket, failing once the
-	 * global budget is exhausted. Only failed attempts debit or trigger the global cap so forged
-	 * client IPs cannot lock out legitimate callers presenting valid credentials.
+	 * Records one failed credential check against the shared global failure bucket, failing once
+	 * the bucket is exhausted so concurrent requests at the boundary also receive 429.
 	 */
 	readonly recordFailure: (
 		options?: SelfHostedLoginRateLimitOptions,
@@ -63,6 +65,17 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 			windows.forEach((window, key) => {
 				if (now - window.startedAt >= periodMs) windows.delete(key)
 			})
+
+		const assertGlobalNotExhaustedInProcess = Effect.fn(
+			"SelfHostedLoginRateLimiter.assertGlobalNotExhaustedInProcess",
+		)(function* (bucket: string) {
+			const now = yield* Clock.currentTimeMillis
+			const current = globalWindows.get(bucket)
+			if (current === undefined || now - current.startedAt >= periodMs) return
+			if (current.attempts >= SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS) {
+				return yield* limited(Math.max(1, Math.ceil((current.startedAt + periodMs - now) / 1000)))
+			}
+		})
 
 		const checkGlobalInProcess = Effect.fn("SelfHostedLoginRateLimiter.checkGlobalInProcess")(function* (
 			bucket: string,
@@ -106,6 +119,7 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 			options?: SelfHostedLoginRateLimitOptions,
 		) {
 			const bucket = options?.bucket ?? "self-hosted-login"
+			yield* assertGlobalNotExhaustedInProcess(bucket)
 			const namespacedKey = `${bucket}:${clientKey}`
 			if (Option.isNone(binding)) {
 				yield* checkInProcess(bucket, clientKey)
