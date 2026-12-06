@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, Predicate, String as Str } from "effect"
 import type { HttpServerRequest } from "effect/http"
 
 /**
@@ -27,11 +27,7 @@ export const clientIpFromHeaders = (headers: Readonly<Record<string, string | un
 }
 
 const isCloudflareWorkerRequest = (source: unknown): boolean =>
-	typeof source === "object" &&
-	source !== null &&
-	"cf" in source &&
-	typeof (source as { readonly cf?: unknown }).cf === "object" &&
-	(source as { readonly cf?: unknown }).cf !== null
+	Predicate.hasProperty(source, "cf") && Predicate.isObject(source.cf)
 
 /**
  * Derive a rate-limit client key from an incoming `HttpServerRequest`.

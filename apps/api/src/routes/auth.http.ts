@@ -5,7 +5,6 @@ import {
 	CliDevicePersistenceError,
 	CurrentTenant,
 	MapleApi,
-	PreviewSignInUnavailableError,
 	PublicProductsResponse,
 	UnauthorizedError,
 } from "@maple/domain/http"
@@ -54,7 +53,14 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 					yield* loginLimiter
 						.check(key)
 						.pipe(Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)))
-					return yield* authService.loginSelfHosted(payload.password)
+					return yield* authService.loginSelfHosted(payload.password).pipe(
+						Effect.catchTag("@maple/http/errors/SelfHostedInvalidPasswordError", (invalid) =>
+							loginLimiter.recordFailure().pipe(
+								Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)),
+								Effect.andThen(Effect.fail(invalid)),
+							),
+						),
+					)
 				}),
 			)
 			.handle("cliDeviceStart", ({ payload }) =>
@@ -70,17 +76,17 @@ export const HttpAuthPublicLive = HttpApiBuilder.group(MapleApi, "authPublic", (
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
 					const key = clientIpFromRequest(request)
-					yield* loginLimiter.check(key, { bucket: "preview-signin" }).pipe(
-						Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)),
-						Effect.mapError(
-							(error) =>
-								new PreviewSignInUnavailableError({
-									message: error.message,
-									cause: error,
-								}),
+					yield* loginLimiter
+						.check(key, { bucket: "preview-signin" })
+						.pipe(Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)))
+					return yield* previewSignIn.signIn(payload.key).pipe(
+						Effect.catchTag("@maple/http/errors/PreviewSignInInvalidKeyError", (invalid) =>
+							loginLimiter.recordFailure({ bucket: "preview-signin" }).pipe(
+								Effect.tapError((error) => withRetryAfter(error.retryAfterSeconds)),
+								Effect.andThen(Effect.fail(invalid)),
+							),
 						),
 					)
-					return yield* previewSignIn.signIn(payload.key)
 				}),
 			)
 			.handle("listProducts", () =>

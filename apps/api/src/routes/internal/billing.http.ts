@@ -69,7 +69,7 @@ import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgSer
 import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
 import { Env } from "@maple/backend/platform/Env"
 import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
-import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../v2/integrations.http"
+import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../../http/callback-origin"
 
 const validateBillingRedirectUrl = (
 	url: string | undefined,

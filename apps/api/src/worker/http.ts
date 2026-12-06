@@ -18,6 +18,7 @@ import {
 import { aiUnavailableResponse, forwardsToAi, forwardToAi } from "./ai-forward"
 import { v2ShareBodyTooLargeResponse, v2WorkerUnavailableResponse } from "../http/v2-worker-unavailable"
 import { loggablePath } from "../http/api-observability"
+import { normalizeRoutePath } from "../http/route-path"
 import { AiWorkerFetcher, type MapleDbConnection } from "@maple/backend/platform/bindings"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { recordRenderedFailure } from "@maple/backend/http/rendered-failure"
@@ -145,10 +146,8 @@ const pathOf = (url: string): string => {
 	})
 }
 
-const normalizePath = (path: string): string => Str.toLowerCase(Str.replace(/\/{2,}/g, "/")(path))
-
 const isV2Path = (path: string): boolean => {
-	const normalized = normalizePath(path)
+	const normalized = normalizeRoutePath(path)
 	return normalized === "/v2" || Str.startsWith("/v2/")(normalized)
 }
 
@@ -166,7 +165,7 @@ const oversizedShareBody = (
 	path: string,
 	headers: Readonly<Record<string, string | undefined>>,
 ) => {
-	const normalized = normalizePath(path)
+	const normalized = normalizeRoutePath(path)
 	if (!Str.startsWith("/v2/share/")(normalized) || BODYLESS_METHODS.has(method)) return false
 	const declared = headers["content-length"]
 	return declared === undefined || !(Number(declared) <= SHARE_BODY_MAX_BYTES)
@@ -274,7 +273,7 @@ export const makeFetch = <E>(
 				return yield* forwardToAi(aiWorker.value, request)
 			}
 
-			const normalizedPath = normalizePath(path)
+			const normalizedPath = normalizeRoutePath(path)
 			const selectedApp =
 				normalizedPath === "/internal/query-engine" ||
 				Str.startsWith("/internal/query-engine/")(normalizedPath)

@@ -217,6 +217,8 @@ const execClickHouse = (
 			cfg.password.length > 0
 				? HttpClientRequest.setHeader(base, "X-ClickHouse-Key", cfg.password)
 				: base
+		// The timeout covers the initial response and reading the body separately (up to 2x `timeout`,
+		// e.g. 2x `CLICKHOUSE_DDL_TIMEOUT` for DDL/planning calls) so neither phase can hang unbounded.
 		const response = yield* client
 			.execute(request)
 			.pipe(
@@ -248,9 +250,7 @@ const planMigrationSteps = (
 	cfg: ChConfig,
 	migration: (typeof clickHouseMigrations)[number],
 ): Effect.Effect<ReadonlyArray<ApplyStep>, ClickHouseExecError, HttpClient.HttpClient> =>
-	expandMigrationToSteps(migration, cfg.database, (sql) =>
-		execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT),
-	)
+	expandMigrationToSteps(migration, cfg.database, (sql) => execClickHouse(cfg, sql, CLICKHOUSE_DDL_TIMEOUT))
 
 /**
  * The queries are ours and ask for JSONEachRow, so a line that does not decode

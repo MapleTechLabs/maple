@@ -269,7 +269,12 @@ export class AuthPublicApiGroup extends HttpApiGroup.make("authPublic")
 		HttpApiEndpoint.post("previewSignIn", "/preview/sign-in", {
 			payload: PreviewSignInRequest,
 			success: PreviewSignInResponse,
-			error: [PreviewSignInDisabledError, PreviewSignInInvalidKeyError, PreviewSignInUnavailableError],
+			error: [
+				PreviewSignInDisabledError,
+				PreviewSignInInvalidKeyError,
+				PreviewSignInUnavailableError,
+				SelfHostedLoginRateLimitError,
+			],
 		}),
 	)
 	// Unauthenticated and cacheable: the sign-in page reads it before there is a session.

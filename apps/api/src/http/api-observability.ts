@@ -25,6 +25,8 @@ const EMAIL_UNSUBSCRIBE_PATH = /^\/+api\/+email\/+unsubscribe(?:[?#]|$)/i
 // (`UptimeHeartbeatRouter`: GET and POST on these two shapes) redact it. Any other method or path
 // under `/hb/` matches no route, so nothing would. Only a segment in the token alphabet counts as
 // routed: one with `%` can fail to decode before the router records the redacted path.
+// `HEARTBEAT_PING_ROUTE` intentionally stays stricter than `HEARTBEAT_PATH` (canonical lowercase
+// single-slash pings only) so mixed-case or repeated-slash spellings fail closed and stay untraced.
 const HEARTBEAT_PATH = /^\/+hb\/+/i
 const HEARTBEAT_PING_ROUTE = /^\/hb\/[A-Za-z0-9_-]+(?:\/fail)?(?:[?#]|$)/
 const isUnroutedHeartbeat = (request: { url: string; method: string }) =>

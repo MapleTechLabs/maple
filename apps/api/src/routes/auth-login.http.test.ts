@@ -182,21 +182,29 @@ describe("POST /api/auth/login", () => {
 		}
 	})
 
-	it("enforces a global root-login budget across rotating IPs", async () => {
+	it("enforces a global failed-attempt budget across rotating IPs without locking out valid logins", async () => {
 		const harness = makeHarness()
 		try {
 			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS; attempt++) {
 				const response = await harness.login("wrong-password-guess", `203.0.113.${attempt + 1}`)
 				expect(response.status).toBe(401)
 			}
-			const refused = await harness.login(ROOT_PASSWORD, "198.51.100.250")
+			// Further bad guesses from new IPs are rate-limited.
+			const refused = await harness.login("wrong-password-guess", "198.51.100.250")
 			expect(refused.status).toBe(429)
+			expect(refused.body._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
+			expect(Number(refused.retryAfter)).toBeGreaterThan(0)
+
+			// Legitimate admins with the right password from a clean IP are not locked out.
+			const valid = await harness.login(ROOT_PASSWORD, "198.51.100.251")
+			expect(valid.status).toBe(200)
+			expect(typeof valid.body.token).toBe("string")
 		} finally {
 			await harness.dispose()
 		}
 	})
 
-	it("rate-limits preview sign-in attempts", async () => {
+	it("rate-limits preview sign-in attempts with 429 and Retry-After", async () => {
 		const harness = makeHarness()
 		try {
 			for (let attempt = 0; attempt < SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS; attempt++) {
@@ -204,7 +212,8 @@ describe("POST /api/auth/login", () => {
 				expect(response.status).toBe(401)
 			}
 			const throttled = await harness.previewSignIn("wrong-key", "203.0.113.7")
-			expect(throttled.status).toBe(503)
+			expect(throttled.status).toBe(429)
+			expect(throttled.body._tag).toBe("@maple/http/errors/SelfHostedLoginRateLimitError")
 			expect(Number(throttled.retryAfter)).toBeGreaterThan(0)
 		} finally {
 			await harness.dispose()

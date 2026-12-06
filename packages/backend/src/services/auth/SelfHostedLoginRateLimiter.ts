@@ -6,8 +6,9 @@ import { Env } from "@maple/backend/platform/Env"
 /** Root-password attempts one client may make per window, right or wrong. */
 export const SELF_HOSTED_LOGIN_RATE_LIMIT_ATTEMPTS = 10
 /**
- * Aggregate attempts across all clients per window for the single root account,
- * so rotating source IPs (or spoofed headers) cannot brute-force it.
+ * Aggregate failed credential attempts across all clients per window,
+ * so rotating source IPs (or spoofed headers) cannot brute-force credentials
+ * while valid credentials from non-throttled clients stay unaffected.
  */
 export const SELF_HOSTED_LOGIN_GLOBAL_RATE_LIMIT_ATTEMPTS = 30
 export const SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS = 60
@@ -21,9 +22,17 @@ export interface SelfHostedLoginRateLimitOptions {
 }
 
 export interface SelfHostedLoginRateLimiterApi {
-	/** Spends one attempt for `clientKey` (and the global bucket), or fails once over the limit. */
+	/** Spends one per-client attempt for `clientKey`, or fails once that client is over the limit. */
 	readonly check: (
 		clientKey: string,
+		options?: SelfHostedLoginRateLimitOptions,
+	) => Effect.Effect<void, SelfHostedLoginRateLimitError>
+	/**
+	 * Records one failed credential check against the shared global bucket, failing once the
+	 * global budget is exhausted. Only failed attempts debit or trigger the global cap so forged
+	 * client IPs cannot lock out legitimate callers presenting valid credentials.
+	 */
+	readonly recordFailure: (
 		options?: SelfHostedLoginRateLimitOptions,
 	) => Effect.Effect<void, SelfHostedLoginRateLimitError>
 }
@@ -98,8 +107,6 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 		) {
 			const bucket = options?.bucket ?? "self-hosted-login"
 			const namespacedKey = `${bucket}:${clientKey}`
-			// Enforce the per-client limit first so an already-throttled caller cannot
-			// debit the shared global bucket and lock out unrelated users on this isolate.
 			if (Option.isNone(binding)) {
 				yield* checkInProcess(bucket, clientKey)
 			} else {
@@ -113,10 +120,16 @@ export class SelfHostedLoginRateLimiter extends Context.Service<
 					return yield* limited(SELF_HOSTED_LOGIN_RATE_LIMIT_PERIOD_SECONDS)
 				}
 			}
+		})
+
+		const recordFailure = Effect.fn("SelfHostedLoginRateLimiter.recordFailure")(function* (
+			options?: SelfHostedLoginRateLimitOptions,
+		) {
+			const bucket = options?.bucket ?? "self-hosted-login"
 			yield* checkGlobalInProcess(bucket)
 		})
 
-		return { check } satisfies SelfHostedLoginRateLimiterApi
+		return { check, recordFailure } satisfies SelfHostedLoginRateLimiterApi
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)
