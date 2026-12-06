@@ -1,6 +1,5 @@
 import { Array as Arr, String as Str } from "effect"
 import { maskLiteralsAndComments } from "@maple-dev/effect-orm/sql"
-import { RawSqlValidationError } from "@maple/domain/http"
 
 /** Hard character cap on the rewritten SQL produced by nested CTE inlining. */
 export const MAX_EXPANDED_RAW_SQL_LENGTH = 128_000
@@ -184,10 +183,7 @@ const inlineReads = (
 		const replacementLength = useAlias ? body.length + 6 + name.length : body.length + 2
 		const nextLength = outLength + (nameStart - last) + replacementLength
 		if (nextLength > maxLength) return null
-		parts.push(
-			Str.slice(last, nameStart)(text),
-			useAlias ? `(${body}) AS ${name}` : `(${body})`,
-		)
+		parts.push(Str.slice(last, nameStart)(text), useAlias ? `(${body}) AS ${name}` : `(${body})`)
 		outLength = nextLength
 		last = nameEnd
 	}
@@ -243,19 +239,4 @@ export const tryInlineNestedCteReads = (
 	}
 	parts.push(Str.slice(last, clause.selectStart)(sql), finalSelect)
 	return Arr.join(parts, "")
-}
-
-/** Rewrite a raw query so no CTE is read outside the query level that declares it. */
-export const inlineNestedCteReads = (
-	sql: string,
-	maxLength: number = MAX_EXPANDED_RAW_SQL_LENGTH,
-): string => {
-	const result = tryInlineNestedCteReads(sql, maxLength)
-	if (result === null) {
-		throw new RawSqlValidationError({
-			code: "ResourceLimit",
-			message: `Expanded raw SQL exceeds the ${maxLength}-character limit (reduce nested CTE reuse)`,
-		})
-	}
-	return result
 }

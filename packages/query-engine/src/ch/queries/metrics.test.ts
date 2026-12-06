@@ -12,7 +12,7 @@ import {
 import { MetricExemplarsRequest, MetricName, OrgId } from "@maple/domain"
 import { baselineWarehouseCapabilities } from "../../capabilities"
 import { metricExemplars } from "../../registry/queries"
-import { inlineNestedCteReads } from "../../runtime/raw-sql-ctes"
+import { tryInlineNestedCteReads } from "../../runtime/raw-sql-ctes"
 
 const baseParams = {
 	orgId: OrgId.make("org_1"),
@@ -302,7 +302,7 @@ describe("metricsTimeseriesRateQuery", () => {
 			groupBy: ["service"],
 		})
 		const { sql } = compileUnsafe(q, { ...baseParams, metricName: "span.metrics.calls" })
-		expect(inlineNestedCteReads(sql)).toBe(sql)
+		expect(tryInlineNestedCteReads(sql)).toBe(sql)
 	})
 
 	it("applies span.kind filters on the hourly SpanMetrics calls rollup", () => {
@@ -699,7 +699,7 @@ describe("metricExemplars coarse sampling preserves requested bucket identity", 
 					capabilities,
 				)
 				expect(fine.sql).toContain("PARTITION BY bucket ORDER BY value DESC")
-				expect(fine.sql).not.toContain("bucketRank")
+				expect(fine.sql).not.toContain("toStartOfInterval(bucket, INTERVAL")
 			}),
 	)
 })

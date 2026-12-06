@@ -1,5 +1,5 @@
 import type { CompiledQuery, CompiledQueryInput, QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
-import { Effect, type Option } from "effect"
+import type { Effect, Option } from "effect"
 import { baselineWarehouseCapabilities, type WarehouseCapabilities } from "../capabilities"
 import type { SqlQueryOptions } from "../profiles"
 import type { QueryDefinition } from "../registry/query-definition"
@@ -53,12 +53,8 @@ export const runQueryDefinition = <Payload, Row, Tenant extends QueryDefinitionT
 	definition: QueryDefinition<Payload, Row>,
 	tenant: Tenant,
 	payload: Payload,
-	precompiled?: CompiledQuery<Row>,
 ): Effect.Effect<ReadonlyArray<Row>, Error> => {
 	const options = queryDefinitionOptions(definition, payload)
-	if (precompiled !== undefined && !definition.capabilityAware) {
-		return warehouse.compiledQuery(tenant, Effect.succeed(precompiled), options)
-	}
 
 	// Both branches hand the warehouse an unrun compile: the capability-aware one
 	// so capabilities resolve first, the plain one against the baseline. Neither
@@ -82,21 +78,15 @@ export const runQueryDefinitionFirst = <Payload, Row, Tenant extends QueryDefini
 	definition: QueryDefinition<Payload, Row>,
 	tenant: Tenant,
 	payload: Payload,
-	precompiled?: CompiledQuery<Row>,
-): Effect.Effect<Option.Option<Row>, Error> => {
-	const options = queryDefinitionOptions(definition, payload)
-	if (precompiled !== undefined && !definition.capabilityAware) {
-		return warehouse.compiledQueryFirst(tenant, Effect.succeed(precompiled), options)
-	}
-	return definition.capabilityAware
+): Effect.Effect<Option.Option<Row>, Error> =>
+	definition.capabilityAware
 		? warehouse.compiledQueryFirst(
 				tenant,
 				(capabilities) => definition.compile(payload, tenant.orgId, capabilities),
-				options,
+				queryDefinitionOptions(definition, payload),
 			)
 		: warehouse.compiledQueryFirst(
 				tenant,
 				definition.compile(payload, tenant.orgId, baselineWarehouseCapabilities()),
-				options,
+				queryDefinitionOptions(definition, payload),
 			)
-}

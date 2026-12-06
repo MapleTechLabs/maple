@@ -1,10 +1,6 @@
 // BOUNDARY-FILE: This module intentionally carries opaque values; callers decode them before domain use.
 import type { Effect } from "effect"
-import type {
-	CompiledQuery,
-	CompiledQueryRowSchema,
-	QueryBuilderError,
-} from "@maple-dev/effect-orm/clickhouse"
+import type { CompiledQuery, QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import type { WarehouseCapabilities } from "../capabilities"
 import type { QueryProfileName, WarehouseQuerySettings } from "../profiles/query-profile"
 import {
@@ -42,19 +38,6 @@ export interface QueryDefinition<Payload, Row> {
 	readonly cache: QueryCachePolicy<Payload>
 	/** Resolve live skip-index capabilities only when the compiled plan can use them. */
 	readonly capabilityAware?: boolean
-	/**
-	 * Optional row codec for direct-cache serialization. Providing a static or
-	 * payload-derived codec lets cache hits skip SQL compilation altogether.
-	 */
-	readonly rowSchema?:
-		| CompiledQueryRowSchema<Row>
-		| ((payload: Payload) => CompiledQueryRowSchema<Row> | undefined)
-		| undefined
-	/**
-	 * Discriminator when one definition compiles to different row shapes depending
-	 * on `payload`, so a cached row schema from one branch is never reused for another.
-	 */
-	readonly rowSchemaVariant?: ((payload: Payload) => string) | undefined
 	/**
 	 * Effect-returning, because `CH.compile` is: a missing param or a value the
 	 * column cannot hold is a typed `QueryBuilderError` rather than a throw.

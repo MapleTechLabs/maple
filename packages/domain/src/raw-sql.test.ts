@@ -611,6 +611,47 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 				"WITH bounded_cte AS (SELECT 1 AS a FROM logs WHERE $__orgFilter) SELECT * FROM bounded_cte, (SELECT 1 AS x) AS s, traces",
 			)?.code,
 		).toBe("MissingOrgFilter")
+		// ClickHouse CTE names are case-sensitive: `WITH Traces AS (...)` does not shadow table `traces`.
+		expect(
+			rawSqlIssue("WITH Traces AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM traces")
+				?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH Traces AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH Traces AS (SELECT Timestamp FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM Traces",
+			),
+		).toBeNull()
+		// Unparenthesized `IN tableName` reads the named table and cannot bypass CTE validation.
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM base WHERE TraceId IN traces",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			dashboardTimeBoundIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)) SELECT * FROM base WHERE TraceId IN traces",
+			)?.code,
+		).toBe("InvalidMacro")
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter) SELECT * FROM base WHERE (TraceId NOT IN traces)",
+			)?.code,
+		).toBe("MissingOrgFilter")
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId FROM logs WHERE $__orgFilter), ids AS (SELECT TraceId FROM traces WHERE $__orgFilter) SELECT * FROM base WHERE TraceId IN ids",
+			),
+		).toBeNull()
+		expect(
+			rawSqlIssue(
+				"WITH base AS (SELECT TraceId, Body FROM logs WHERE $__orgFilter) SELECT position('err' IN Body) FROM base WHERE TraceId IN ('a', 'b')",
+			),
+		).toBeNull()
 		// Deeply nested CTEs hit the cumulative validation budget instead of doing quadratic work.
 		let nested = "SELECT 1 FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)"
 		for (let i = 0; i < 40; i++) {

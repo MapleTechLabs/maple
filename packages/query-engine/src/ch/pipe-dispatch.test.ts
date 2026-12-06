@@ -425,15 +425,29 @@ describe("pipe parameter validation and bounds", () => {
 		}),
 	)
 
-	it("clamps excessive limit and offset values", () => {
+	it("clamps excessive limit values", () => {
 		const sql = compilePipeQuery("list_logs", {
 			...baseParams(),
 			limit: 999_999,
-			offset: 999_999,
+			offset: 100_000,
 		})!.sql
 		expect(sql).toContain("LIMIT 10000")
 		expect(sql).toContain("OFFSET 100000")
 	})
+
+	it.effect("rejects offset exceeding MAX_PIPE_OFFSET instead of silently clamping", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					...baseParams(),
+					offset: 100_001,
+				})!,
+			)
+			expect(error._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+			expect(error.code).toBe("InvalidLiteral")
+			expect(error.message).toContain("offset")
+		}),
+	)
 
 	it.effect("rejects malformed attribute_filters and resource_attribute_filters cleanly", () =>
 		Effect.gen(function* () {
@@ -457,30 +471,50 @@ describe("pipe parameter validation and bounds", () => {
 		expect(sql).not.toContain("2099-12-31")
 	})
 
-	it("ends a start_time-only request at now and clamps stale starts to now - 24h", () => {
-		const nowMs = Date.now()
-		const pad = (n: number) => Str.padStart(2, "0")(String(n))
-		const fmt = (ms: number) => {
-			const d = new Date(ms)
-			return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
-		}
-		const nowMinute = Str.slice(0, 16)(fmt(nowMs))
-		// Start 26 hours ago with no end_time: must end at ~now (keeping the latest 2h) and clamp start to ~now - 24h.
-		const oldStart = fmt(nowMs - 26 * 3_600_000)
-		const clampedSql = compilePipeQuery("list_logs", {
-			org_id: asOrgId("test-org"),
-			start_time: oldStart,
-		})!.sql
-		expect(clampedSql).not.toContain(oldStart)
-		expect(clampedSql).toContain(nowMinute)
+	it.effect(
+		"rejects stale or future start_time without end_time, and accepts recent starts ending at now",
+		() =>
+			Effect.gen(function* () {
+				const nowMs = Date.now()
+				const pad = (n: number) => Str.padStart(2, "0")(String(n))
+				const fmt = (ms: number) => {
+					const d = new Date(ms)
+					return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+				}
+				const nowMinute = Str.slice(0, 16)(fmt(nowMs))
 
-		// Recent start (2 hours ago) with no end_time: preserves caller's exact start_time and ends at ~now.
-		const recentStart = fmt(nowMs - 2 * 3_600_000)
-		const recentSql = compilePipeQuery("list_logs", {
-			org_id: asOrgId("test-org"),
-			start_time: recentStart,
-		})!.sql
-		expect(recentSql).toContain(recentStart)
-		expect(recentSql).toContain(nowMinute)
-	})
+				// Start 26 hours ago with no end_time: must fail validation instead of silently truncating to 24h.
+				const oldStart = fmt(nowMs - 26 * 3_600_000)
+				const staleError = yield* Effect.flip(
+					lowerPipeQuery("list_logs", {
+						org_id: asOrgId("test-org"),
+						start_time: oldStart,
+					})!,
+				)
+				expect(staleError._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(staleError.code).toBe("InvalidLiteral")
+				expect(staleError.message).toContain("start_time")
+
+				// Future start_time with no end_time: must fail validation.
+				const futureStart = fmt(nowMs + 3_600_000)
+				const futureError = yield* Effect.flip(
+					lowerPipeQuery("list_logs", {
+						org_id: asOrgId("test-org"),
+						start_time: futureStart,
+					})!,
+				)
+				expect(futureError._tag).toBe("@maple-dev/effect-orm/QueryBuilderError")
+				expect(futureError.code).toBe("InvalidLiteral")
+				expect(futureError.message).toContain("start_time")
+
+				// Recent start (2 hours ago) with no end_time: preserves caller's exact start_time and ends at ~now.
+				const recentStart = fmt(nowMs - 2 * 3_600_000)
+				const recentSql = compilePipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: recentStart,
+				})!.sql
+				expect(recentSql).toContain(recentStart)
+				expect(recentSql).toContain(nowMinute)
+			}),
+	)
 })

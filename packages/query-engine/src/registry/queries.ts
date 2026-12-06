@@ -657,8 +657,6 @@ export const serviceUsage = defineQuery({
 	profile: "aggregation",
 	// Usage totals tolerate a minute of staleness.
 	cache: 60,
-	rowSchemaVariant: (payload: ServiceUsageRequest) =>
-		payload.previousStartTime != null && payload.previousEndTime != null ? "with-previous" : "single",
 	compile: (payload: ServiceUsageRequest, orgId: OrgId) => {
 		const prevStart = payload.previousStartTime
 		const prevEnd = payload.previousEndTime

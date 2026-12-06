@@ -1036,132 +1036,74 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 	// buckets keeps every bucket winner while preventing unbounded result sets if a
 	// caller passes a tiny bucketSeconds over a wide range.
 	const coverLimit = Math.max(Math.floor(limit), MAX_TIMESERIES_POINTS)
-	const kept =
-		opts.coverBuckets === true && sampleBucketSeconds !== undefined
-			? (() => {
-					// When sampling is coarser than the requested bucket grid, keep each requested
-					// bucket's top exemplar (`bucketRank = 1`) independent of the sample partition so
-					// a sparse bucket sharing a sample interval with a busier bucket never loses its dot,
-					// while coarsened sampling still bounds all remaining rows.
-					const rankedCoarse = fromQuery(distinct, "distinct_exemplars")
-						.select(($) => ({
-							bucket: $.bucket,
-							timestamp: $.timestamp,
-							value: $.value,
-							traceId: $.traceId,
-							spanId: $.spanId,
-							serviceName: $.serviceName,
-							bucketRank: CH.rawExpr(
-								"row_number() OVER (PARTITION BY bucket ORDER BY value DESC)",
-								T.uint64,
-							),
-							exemplarRank: CH.rawExpr(
-								`row_number() OVER (PARTITION BY ${partitionExpr} ORDER BY value DESC)`,
-								T.uint64,
-							),
-						}))
-						.where(($) => [
-							$.firstExportedAt.gte(param.dateTime("startTime")),
-							...cellConditions($, opts.cell, opts.metricType),
-						])
-					const perBucketCoarse = fromQuery(rankedCoarse, "ranked")
-						.select(($) => ({
-							bucket: $.bucket,
-							timestamp: $.timestamp,
-							value: $.value,
-							traceId: $.traceId,
-							spanId: $.spanId,
-							serviceName: $.serviceName,
-							bucketRank: $.bucketRank,
-							exemplarRank: $.exemplarRank,
-						}))
-						.where(() => [CH.rawCond(`bucketRank = 1 OR exemplarRank <= ${perBucketLimit}`)])
-					const coveredCoarse = fromQuery(perBucketCoarse, "per_bucket").select(($) => ({
-						bucket: $.bucket,
-						timestamp: $.timestamp,
-						value: $.value,
-						traceId: $.traceId,
-						spanId: $.spanId,
-						serviceName: $.serviceName,
-						bucketRank: $.bucketRank,
-						exemplarRank: $.exemplarRank,
-						coverRank: CH.rawExpr(
-							"row_number() OVER (ORDER BY if(bucketRank = 1, 0, 1) ASC, exemplarRank ASC, value DESC)",
-							T.uint64,
-						),
-					}))
-					return fromQuery(coveredCoarse, "covered")
-						.select(($) => ({
-							bucket: $.bucket,
-							timestamp: $.timestamp,
-							value: $.value,
-							traceId: $.traceId,
-							spanId: $.spanId,
-							serviceName: $.serviceName,
-						}))
-						.where(() => [CH.rawCond(`bucketRank = 1 OR coverRank <= ${Math.floor(limit)}`)])
-						.orderBy(($) => [[$.coverRank, "asc"]])
-						.limit(coverLimit)
-				})()
-			: (() => {
-					const ranked = fromQuery(distinct, "distinct_exemplars")
-						.select(($) => ({
-							bucket: $.bucket,
-							timestamp: $.timestamp,
-							value: $.value,
-							traceId: $.traceId,
-							spanId: $.spanId,
-							serviceName: $.serviceName,
-							exemplarRank: CH.rawExpr(
-								`row_number() OVER (PARTITION BY ${partitionExpr} ORDER BY value DESC)`,
-								T.uint64,
-							),
-						}))
-						.where(($) => [
-							$.firstExportedAt.gte(param.dateTime("startTime")),
-							...cellConditions($, opts.cell, opts.metricType),
-						])
-					const perBucket = fromQuery(ranked, "ranked")
-						.select(($) => ({
-							bucket: $.bucket,
-							timestamp: $.timestamp,
-							value: $.value,
-							traceId: $.traceId,
-							spanId: $.spanId,
-							serviceName: $.serviceName,
-							exemplarRank: $.exemplarRank,
-						}))
-						.where(($) => [$.exemplarRank.lte(perBucketLimit)])
-					if (opts.coverBuckets !== true) {
-						return perBucket.orderBy(["value", "desc"]).limit(limit)
-					}
-					// Bucket winners first, so the limit's share goes to them before any bucket's second.
-					const covered = fromQuery(perBucket, "per_bucket").select(($) => ({
-						bucket: $.bucket,
-						timestamp: $.timestamp,
-						value: $.value,
-						traceId: $.traceId,
-						spanId: $.spanId,
-						serviceName: $.serviceName,
-						exemplarRank: $.exemplarRank,
-						coverRank: CH.rawExpr(
-							"row_number() OVER (ORDER BY exemplarRank ASC, value DESC)",
-							T.uint64,
-						),
-					}))
-					return fromQuery(covered, "covered")
-						.select(($) => ({
-							bucket: $.bucket,
-							timestamp: $.timestamp,
-							value: $.value,
-							traceId: $.traceId,
-							spanId: $.spanId,
-							serviceName: $.serviceName,
-						}))
-						.where(() => [CH.rawCond(`exemplarRank = 1 OR coverRank <= ${Math.floor(limit)}`)])
-						.orderBy(($) => [[$.coverRank, "asc"]])
-						.limit(coverLimit)
-				})()
+	const ranked = fromQuery(distinct, "distinct_exemplars")
+		.select(($) => ({
+			bucket: $.bucket,
+			timestamp: $.timestamp,
+			value: $.value,
+			traceId: $.traceId,
+			spanId: $.spanId,
+			serviceName: $.serviceName,
+			bucketRank: CH.rawExpr("row_number() OVER (PARTITION BY bucket ORDER BY value DESC)", T.uint64),
+			exemplarRank: CH.rawExpr(
+				`row_number() OVER (PARTITION BY ${partitionExpr} ORDER BY value DESC)`,
+				T.uint64,
+			),
+		}))
+		.where(($) => [
+			$.firstExportedAt.gte(param.dateTime("startTime")),
+			...cellConditions($, opts.cell, opts.metricType),
+		])
+	const perBucket = fromQuery(ranked, "ranked")
+		.select(($) => ({
+			bucket: $.bucket,
+			timestamp: $.timestamp,
+			value: $.value,
+			traceId: $.traceId,
+			spanId: $.spanId,
+			serviceName: $.serviceName,
+			bucketRank: $.bucketRank,
+			exemplarRank: $.exemplarRank,
+		}))
+		.where(($) => [
+			opts.coverBuckets === true
+				? CH.rawCond(`bucketRank = 1 OR exemplarRank <= ${perBucketLimit}`)
+				: $.exemplarRank.lte(perBucketLimit),
+		])
+	const kept = (() => {
+		if (opts.coverBuckets !== true) {
+			return perBucket.orderBy(["value", "desc"]).limit(limit)
+		}
+		// Bucket winners first, so the limit's share goes to them before any bucket's second.
+		// Keeping `bucketRank = 1` independent of `exemplarRank` ensures a sparse bucket sharing
+		// a coarser sample interval with a busier bucket never loses its dot.
+		const covered = fromQuery(perBucket, "per_bucket").select(($) => ({
+			bucket: $.bucket,
+			timestamp: $.timestamp,
+			value: $.value,
+			traceId: $.traceId,
+			spanId: $.spanId,
+			serviceName: $.serviceName,
+			bucketRank: $.bucketRank,
+			exemplarRank: $.exemplarRank,
+			coverRank: CH.rawExpr(
+				"row_number() OVER (ORDER BY if(bucketRank = 1, 0, 1) ASC, exemplarRank ASC, value DESC)",
+				T.uint64,
+			),
+		}))
+		return fromQuery(covered, "covered")
+			.select(($) => ({
+				bucket: $.bucket,
+				timestamp: $.timestamp,
+				value: $.value,
+				traceId: $.traceId,
+				spanId: $.spanId,
+				serviceName: $.serviceName,
+			}))
+			.where(() => [CH.rawCond(`bucketRank = 1 OR coverRank <= ${Math.floor(limit)}`)])
+			.orderBy(($) => [[$.coverRank, "asc"]])
+			.limit(coverLimit)
+	})()
 	return fromQuery(kept, "kept")
 		.select(($) => ({
 			bucket: $.bucket,
