@@ -11611,10 +11611,6 @@ impl CloudflareConnectorResolver {
         if !throttle.await.is_fresh() {
             return;
         }
-        // Let a subsequent failure write immediately after a recovery.
-        self.recent_health_writes
-            .invalidate(&(connector_id.to_owned(), false))
-            .await;
         if let Err(error) = self
             .store
             .record_connector_success(
@@ -11863,10 +11859,6 @@ impl GcpConnectorResolver {
         let now_ms = current_time_millis();
         let written = match error {
             None => {
-                // Let a subsequent failure write immediately after a recovery.
-                self.recent_health_writes
-                    .invalidate(&(connector_id.to_owned(), false))
-                    .await;
                 self.store
                     .record_connector_success(GCP_CONNECTORS_TABLE, connector_id, now_ms)
                     .await
@@ -19869,6 +19861,12 @@ mod tests {
 
         // Recording a failure invalidates the success throttle so recovery clears last_error promptly.
         resolver.record_success("conn_1").await;
+        assert_eq!(store.connector_successes.load(Ordering::Relaxed), 2);
+
+        // Alternating failures/successes stay bounded to at most 1 failure and 2 successes per interval.
+        resolver.record_failure("conn_1", "bad payload").await;
+        resolver.record_success("conn_1").await;
+        assert_eq!(store.connector_failures.lock().unwrap().len(), 1);
         assert_eq!(store.connector_successes.load(Ordering::Relaxed), 2);
     }
 
