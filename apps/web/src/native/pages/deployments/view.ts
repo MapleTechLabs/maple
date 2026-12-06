@@ -229,14 +229,18 @@ export const WiringPanel = (h: H, d: V2DeploymentDetail) =>
 		),
 	)
 
-const RECORD_COMMAND = Arr.join(
+const ALCHEMY_SNIPPET = Arr.join(
 	[
-		"alchemy deploy --stage prd",
-		"alchemy state read my-app/prd --recursive > state.json",
-		"maple deployments record --stack my-app --stage prd --from alchemy --file state.json",
+		'export default Alchemy.Stack("my-app", {',
+		"  providers: Cloudflare.providers(),",
+		'  state: Maple.recordDeploys(Cloudflare.state(), { environment: "production" }),',
+		"}, program)",
 	],
 	"\n",
 )
+
+const RELEASE_COMMAND =
+	'maple deployments record --stack my-app --stage prd --service my-api --release "$GITHUB_SHA"'
 
 /** No deploy recorded yet: how to record one from CI. */
 export const OnRamp = (h: H) =>
@@ -244,12 +248,18 @@ export const OnRamp = (h: H) =>
 		icon: "RocketIcon",
 		title: "No deployments recorded yet",
 		description: [
-			"Record each deploy from CI after it runs: its release, whether it succeeded, and the resources and bindings it left behind. Secrets and settings never leave the machine.",
+			"An Alchemy stack records each deploy itself: its release, whether it succeeded, and the resources and bindings it left behind. Secrets and settings never leave the machine. Any other deploy can record its release from CI.",
 		],
 		content: [
 			CodeBlock(h, {
-				code: RECORD_COMMAND,
-				language: "CI step",
+				code: ALCHEMY_SNIPPET,
+				language: "alchemy.run.ts",
+				lang: "ts",
+				className: "w-full max-w-2xl text-left",
+			}),
+			CodeBlock(h, {
+				code: RELEASE_COMMAND,
+				language: "Any deploy, from CI",
 				lang: "bash",
 				className: "w-full max-w-2xl text-left",
 			}),
