@@ -1694,6 +1694,43 @@ describe("SecurityAuditStore org spend limit", () => {
 						assert.strictEqual(unpricedRow.value.invocationsSpent, 1)
 						assert.closeTo(unpricedRow.value.costUsd ?? 0, 1.6, 1e-6)
 					}
+
+					// Case 4: priced non-failed reservation without an Agent event + an agent with both
+					// priced reservation and Agent event + an unpriced reservation with an Agent event +
+					// failed attempt — each agent counted once, none dropped.
+					const mixedRun = yield* a.startRun({ targetId, kind: "manual", sourceRef: "jkl" })
+					// hunter-1: priced reservation $0.20, missing Agent event (e.g. recordEvent failed)
+					yield* a.reserveOrgInvocation(mixedRun.id, "hunter-1", NO_SPEND_LIMIT)
+					yield* a.recordAgentCost(mixedRun.id, "hunter-1", 0.2)
+					yield* a.recordFailedAttemptCost(mixedRun.id, "hunter-1:fail:attempt-1", 1.25)
+					// hunter-2: both priced reservation ($0.40) and Agent event ($0.40) -> counted once
+					yield* a.reserveOrgInvocation(mixedRun.id, "hunter-2", NO_SPEND_LIMIT)
+					yield* a.recordAgentCost(mixedRun.id, "hunter-2", 0.4)
+					yield* a.recordEvent(mixedRun.id, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-2",
+						outcome: "ok",
+						usage: { inputTokens: 80, outputTokens: 20, costUsd: 0.4 },
+					})
+					// hunter-3: unpriced reservation + Agent event ($0.30) -> falls back to event
+					yield* a.reserveOrgInvocation(mixedRun.id, "hunter-3", NO_SPEND_LIMIT)
+					yield* a.recordEvent(mixedRun.id, {
+						_tag: "Agent",
+						role: "hunter",
+						agentId: "hunter-3",
+						outcome: "ok",
+						usage: { inputTokens: 60, outputTokens: 15, costUsd: 0.3 },
+					})
+					yield* a.finishRun(mixedRun.id, { status: "failed", error: "event write failed" })
+					const mixedRow = yield* a.getRun(mixedRun.id)
+					assert.isTrue(Option.isSome(mixedRow))
+					if (Option.isSome(mixedRow)) {
+						assert.strictEqual(mixedRow.value.status, "failed")
+						assert.strictEqual(mixedRow.value.invocationsSpent, 3)
+						// 0.20 + 1.25 + 0.40 + 0.30 = 2.15
+						assert.closeTo(mixedRow.value.costUsd ?? 0, 2.15, 1e-6)
+					}
 				}),
 			),
 	)

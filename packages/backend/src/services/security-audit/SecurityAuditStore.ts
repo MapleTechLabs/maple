@@ -1312,30 +1312,54 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								.select(($) => ({ agentId: $.agentId, costUsd: $.costUsd }))
 								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId)]),
 						)
-						const invocationsSpent = Arr.filter(
-							reserved,
-							(row) => !isFailedAttemptReservation(row.agentId),
-						).length
-						const failedAttemptCostUsd = Arr.reduce(reserved, 0, (total, row) =>
-							isFailedAttemptReservation(row.agentId) && row.costUsd !== null
-								? total + row.costUsd
-								: total,
-						)
+						let invocationsSpent = 0
+						let failedAttemptCostUsd = 0
+						let hasFailedAttemptCost = false
+						const pricedReservations = new Map<string, number>()
+						for (const row of reserved) {
+							if (isFailedAttemptReservation(row.agentId)) {
+								if (row.costUsd !== null) {
+									failedAttemptCostUsd += row.costUsd
+									hasFailedAttemptCost = true
+								}
+							} else {
+								invocationsSpent += 1
+								if (row.costUsd !== null) {
+									pricedReservations.set(row.agentId, row.costUsd)
+								}
+							}
+						}
 						const agents = yield* db.run(
 							PG.from(SecurityAuditEvents)
 								.select(($) => ({
+									agentId: $.agentId,
 									inputTokens: $.inputTokens,
 									outputTokens: $.outputTokens,
 									detail: PG.undecoded($.detail),
 								}))
 								.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.kind.eq("Agent")]),
 						)
-						const costs = Arr.getSomes(
-							Arr.map(agents, (a) =>
-								Option.flatMapNullishOr(decodeEventDetail(a.detail), (d) => d.costUsd),
-							),
-						)
-						const totalCostUsd = Arr.reduce(costs, 0, (n, c) => n + c) + failedAttemptCostUsd
+						let agentCostUsd = 0
+						let pricedAgentCount = 0
+						for (const cost of pricedReservations.values()) {
+							agentCostUsd += cost
+							pricedAgentCount += 1
+						}
+						const fallbackCountedAgents = new Set<string>()
+						for (const agent of agents) {
+							if (agent.agentId !== null && pricedReservations.has(agent.agentId)) continue
+							if (agent.agentId !== null && fallbackCountedAgents.has(agent.agentId)) continue
+							const cost = Option.flatMapNullishOr(
+								decodeEventDetail(agent.detail),
+								(d) => d.costUsd,
+							)
+							if (Option.isSome(cost)) {
+								agentCostUsd += cost.value
+								pricedAgentCount += 1
+								if (agent.agentId !== null) fallbackCountedAgents.add(agent.agentId)
+							}
+						}
+						const totalCostUsd = agentCostUsd + failedAttemptCostUsd
 						return {
 							hasRecords: reserved.length > 0 || agents.length > 0,
 							invocationsSpent,
@@ -1343,7 +1367,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 							outputTokens: Arr.reduce(agents, 0, (n, a) => n + (a.outputTokens ?? 0)),
 							failedAttemptCostUsd,
 							costUsd:
-								costs.length === 0 && failedAttemptCostUsd === 0 ? undefined : totalCostUsd,
+								pricedAgentCount === 0 && !hasFailedAttemptCost ? undefined : totalCostUsd,
 						}
 					})
 

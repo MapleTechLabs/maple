@@ -137,11 +137,15 @@ export type ChatRole = typeof ChatRole.Type
 export class ChatSubToolCall extends Schema.Class<ChatSubToolCall>("@maple/ChatSubToolCall")({
 	id: Schema.String,
 	name: Schema.String,
+	/** The phrase its `tool-call` event carried, when it carried one. */
+	label: Schema.optionalKey(Schema.String),
 	input: Schema.Unknown,
 	output: Schema.optionalKey(Schema.Unknown),
 	isError: Schema.optionalKey(Schema.Boolean),
 	/** The turn ended before this call settled. */
 	stopped: Schema.optionalKey(Schema.Boolean),
+	/** True when this sub-agent call is an approval-gated mutation that it paused on. */
+	proposed: Schema.optionalKey(Schema.Boolean),
 	textOffset: Schema.optionalKey(Schema.Number),
 }) {}
 

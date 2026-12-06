@@ -186,4 +186,35 @@ describe("makeChatTranscript", () => {
 		assert.strictEqual(seededSub?.startSeq, 5)
 		assert.deepStrictEqual(encodeJson(seeded.messages), encodeJson(live.messages))
 	})
+
+	it("preserves proposed and label on sub-agent tool calls across snapshot decode", () => {
+		const ref = { id: "t1", agent: "remediator", parentMessageId: "a1" }
+		const live = makeChatTranscript()
+		const events: ReadonlyArray<ChatEventInput> = [
+			{ type: "user-message", id: "u1", text: "fix the alert" },
+			{ type: "turn-start", messageId: "a1" },
+			{ type: "tool-call", messageId: "a1", callId: "t1", name: "task_remediator", input: {} },
+			{ type: "turn-start", messageId: "s1", task: ref },
+			{
+				type: "tool-call",
+				messageId: "s1",
+				callId: "s1p1",
+				name: "delete_rule",
+				label: "Delete stale rule",
+				input: { id: "rule-1" },
+				proposed: true,
+				task: ref,
+			},
+		]
+		Arr.forEach(events, (input, index) => live.add(event(index + 1, input), 10))
+
+		const encodeJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown))
+		const decodeMessages = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(ChatMessage)))
+		const decoded = decodeMessages(encodeJson(live.messages))
+		const seeded = makeChatTranscript({ messages: decoded, lastSeq: live.seq })
+		const restoredSubCall = seeded.messages[1]?.toolCalls[0]?.task?.messages[0]?.toolCalls[0]
+		assert.strictEqual(restoredSubCall?.proposed, true)
+		assert.strictEqual(restoredSubCall?.label, "Delete stale rule")
+		assert.deepStrictEqual(JSON.parse(encodeJson(seeded.messages)), JSON.parse(encodeJson(live.messages)))
+	})
 })

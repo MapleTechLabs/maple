@@ -142,6 +142,25 @@ export const AGENT_STEP = {
 	timeout: "75 minutes",
 } as const
 
+/**
+ * Each named agent attempt step sets Cloudflare's native retries to 0 so `runAgentStep`'s
+ * explicit `agent-retry:*` step is the sole retry (2 attempts total, never 6 + 6 = 12).
+ */
+const AGENT_ATTEMPT_STEP = {
+	retries: { limit: 0, delay: AGENT_STEP.retries.delay, backoff: "constant" },
+	timeout: AGENT_STEP.timeout,
+} as const
+
+/**
+ * Post-settlement failed-attempt cost reconciliation runs after the audit outcome is persisted
+ * and the executor is destroyed, so it can durably wait out an extended database outage (~8.5h
+ * across 10 exponential retries) without delaying the audit result.
+ */
+const FAILED_COST_RECONCILE_RETRY = {
+	retries: { limit: 10, delay: "30 seconds", backoff: "exponential" },
+	timeout: "5 minutes",
+} as const
+
 /** A prepare fetches the commit and installs its lockfiles; its wait is 22 minutes, retried once. */
 const PREPARE_STEP = {
 	retries: { limit: 1, delay: "30 seconds", backoff: "constant" },
@@ -310,6 +329,7 @@ const durableAgents = (
 
 const runSingleAttempt = (
 	stepName: string,
+	attemptIndex: number,
 	agents: AuditAgentsApi,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	invocation: AgentInvocation,
@@ -341,17 +361,33 @@ const runSingleAttempt = (
 				),
 			)
 		}),
-		{ timeout: AGENT_STEP.timeout },
+		AGENT_ATTEMPT_STEP,
 	).pipe(
 		Effect.provide(step),
 		// A step that dies outside its callback (timeout, isolate CPU limit) costs that agent,
 		// not the run; interrupts (Durable Object eviction) propagate untouched for replay.
+		// Drain and durably checkpoint any failed-attempt spend buffered during interruption before
+		// the next attempt runs so neither retry nor eviction can drop it.
 		Effect.catchDefect((defect) =>
-			Effect.succeed<AgentAttemptFailed>({
-				_tag: "AgentAttemptFailed",
-				message: `agent step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
-				pendingFailedAttempts: [],
-			}),
+			failedAttempts.takeAttemptPending(invocation.agentId).pipe(
+				Effect.flatMap((pending) =>
+					durableStep(
+						`agent-failed-pending:${invocation.agentId}:${attemptIndex}`,
+						Effect.succeed(pending),
+						STEP_RETRY,
+					).pipe(
+						Effect.provide(step),
+						Effect.catchCause((cause) =>
+							Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(pending),
+						),
+					),
+				),
+				Effect.map((pendingFailedAttempts): AgentAttemptFailed => ({
+					_tag: "AgentAttemptFailed",
+					message: `agent step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
+					pendingFailedAttempts,
+				})),
+			),
 		),
 	)
 
@@ -396,6 +432,7 @@ const runAgentStep = (
 	Effect.gen(function* () {
 		const first = yield* runSingleAttempt(
 			`agent:${invocation.agentId}`,
+			0,
 			agents,
 			step,
 			invocation,
@@ -415,6 +452,7 @@ const runAgentStep = (
 		).pipe(Effect.provide(step))
 		const retry = yield* runSingleAttempt(
 			`agent-retry:${invocation.agentId}`,
+			1,
 			agents,
 			step,
 			invocation,
@@ -449,542 +487,615 @@ export const auditWithAgents = <E, R>(
 	) => Effect.Effect<AuditAgentsApi, E, R>,
 	options: { readonly ownKey?: boolean } = {},
 ) =>
-	Effect.gen(function* () {
-		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
-		yield* Effect.annotateCurrentSpan({
-			"maple.security_audit.run_id": payload.runId,
-			"maple.org_id": orgId,
-		})
-		const store = (yield* SecurityAuditStore).forOrg(orgId)
-		// A run its starter already gave up on (a failed start that still created the instance) stays out.
-		const self = yield* store.getRun(payload.runId)
-		// Settled already (by its own settle step, or failed by its starter): a replay must not redo it.
-		if (Option.isSome(self) && self.value.finishedAt !== null) {
-			// An eviction between settle and destroy lands here; destroying again is a no-op.
-			yield* (yield* ExecutorService).destroy(payload.runId)
-			return {
-				status: self.value.status === "complete" ? ("complete" as const) : ("incomplete" as const),
-				invocations: self.value.invocationsSpent,
-				records: 0,
-			}
-		}
-		const sandbox = yield* RepoSandboxService
-		const target = { repository: payload.repository, ref: payload.ref }
-
-		const sha = yield* durableStep(
-			"resolve-commit",
-			sandbox.prepare(orgId, target).pipe(
-				Effect.andThen(sandbox.exec(orgId, target, { command: "git", args: ["rev-parse", "HEAD"] })),
-				Effect.mapError(toSandboxStepError("resolve-commit")),
-				Effect.flatMap((result) =>
-					result.exitCode === 0 && /^[0-9a-f]{40}$/.test(Str.trim(result.stdout))
-						? Effect.succeed(Str.trim(result.stdout))
-						: Effect.fail(
-								new AuditCommitUnresolvedError({
-									message: `cannot pin ${payload.ref}: ${Str.slice(0, 300)(Str.trim(result.stderr))}`,
-								}),
-							),
-				),
-			),
-			STEP_RETRY,
-		)
-		const pinned = { repository: payload.repository, ref: sha }
-
-		// Measured before any agent: a repository over a limit is refused whole, never partly audited.
-		// The limits are read inside the step, so a deploy that changes them cannot flip a replay.
-		const { violations, lfsNote }: RepoSizeVerdict = yield* durableStep(
-			"repo-size",
-			Effect.gen(function* () {
-				const result = yield* sandbox
-					.exec(orgId, pinned, { ...REPO_SIZE_COMMAND, timeoutSeconds: REPO_SIZE_TIMEOUT_SECONDS })
-					.pipe(Effect.mapError(toSandboxStepError("repo-size")))
-				const size =
-					result.exitCode === 0 && !result.truncated ? parseRepoSize(result.stdout) : Option.none()
-				if (Option.isNone(size)) {
-					return {
-						violations: [
-							`its size could not be measured (exit ${result.exitCode}: ${Str.slice(0, 300)(Str.trim(result.stderr))})`,
-						],
-					}
-				}
-				const limits = yield* securityAuditLimits
-				return {
-					violations: repoLimitViolations(size.value, limits),
-					...Option.match(lfsSkippedNote(size.value), {
-						onNone: () => ({}),
-						onSome: (note) => ({ lfsNote: note }),
-					}),
-				}
-			}),
-			STEP_RETRY,
-		)
-		if (violations.length > 0) {
-			const reason = refusalReason(violations)
-			// Its own retried step, so a transient write error cannot replace the refusal's reason.
-			yield* durableStep(
-				"refuse",
-				Effect.gen(function* () {
-					yield* store.recordEvent(payload.runId, { _tag: "Note", message: reason })
-					yield* store.finishRun(payload.runId, { status: "failed", error: reason })
-				}),
-				STEP_RETRY,
-			)
-			return yield* new AuditRepositoryRefusedError({ message: reason, violations })
-		}
-		if (lfsNote !== undefined) {
-			yield* durableStep(
-				"lfs-note",
-				store.recordEvent(payload.runId, { _tag: "Note", message: lfsNote }),
-				STEP_RETRY,
-			)
-		}
-		// Which ecosystems it builds with, and so whether the execution sandbox can run it.
-		const executor = yield* ExecutorService
-		const scanned = yield* durableStep(
-			"execution-profile",
-			inspectDependencies(sandbox, orgId, pinned, executor.available ? executableEcosystem : undefined),
-			STEP_RETRY,
-		)
-		const executorTarget = { repository: payload.repository, sha }
-		// Prepared once per run before any agent; a failure leaves the run source-only, with why.
-		// A transient one fails the step, so the Workflow retries it before giving up on execution.
-		const prepareAttempted = scanned.mode === "executable"
-		const prepared = !prepareAttempted
-			? undefined
-			: yield* durableStep(
-					"prepare-executor",
-					executor.prepare(orgId, payload.runId, executorTarget).pipe(
-						Effect.map((installs) => ({
-							ok: true as const,
-							installs: Arr.map(installs, ({ dir, manager, outcome, detail }) => ({
-								dir,
-								manager,
-								outcome,
-								detail,
-							})),
-						})),
-						Effect.catchIf(
-							(error) => error.reason !== "unavailable",
-							(error) => Effect.succeed({ ok: false as const, error: error.message }),
-						),
-					),
-					PREPARE_STEP,
-				).pipe(
-					// An interrupt is an eviction: the replay prepares again, so it must not read as a failure.
-					Effect.catchCauseIf(
-						(cause) => !Cause.hasInterruptsOnly(cause),
-						(cause) =>
-							Effect.succeed({
-								ok: false as const,
-								error: Str.slice(0, 300)(Cause.pretty(cause)),
-							}),
-					),
-				)
-		const executionProfile =
-			prepared === undefined || prepared.ok ? scanned : preparedNothing(scanned, prepared.error)
-		const execution: ExecutionPolicy =
-			prepared?.ok === true
-				? executionPolicy(prepared.installs)
-				: {
-						_tag: "Unavailable",
-						blocker:
-							Arr.join(executionProfile.reasons, "; ") ||
-							"no execution sandbox for this repository",
-					}
-		const auditExecution: AuditExecutionApi | undefined =
-			prepared?.ok === true
-				? {
-						run: (agentId, command) =>
-							executor
-								.run(orgId, payload.runId, executorTarget, { ...command, agentId })
-								.pipe(
-									Effect.mapError(
-										(error) => new AuditExecutionError({ message: error.message }),
-									),
-								),
-						release: (agentId) => executor.release(payload.runId, agentId),
-					}
-				: undefined
-		yield* durableStep(
-			"save-execution-profile",
-			store.setExecutionProfile(payload.runId, executionProfile),
-			STEP_RETRY,
-		)
-		// The repository's directories for hunter and critic prompts, once per run. Without it agents
-		// only guess more, so a sandbox that cannot list them costs the run nothing else.
-		const repoTree = yield* durableStep(
-			"repo-tree",
-			sandbox.exec(orgId, pinned, REPO_TREE_COMMAND).pipe(
-				Effect.mapError(toSandboxStepError("repo-tree")),
-				Effect.flatMap((result) =>
-					result.exitCode === 0
-						? Effect.succeed(formatRepoTree(result.stdout, result.truncated))
-						: Effect.logWarning("Could not list the repository's directories").pipe(
-								Effect.annotateLogs({
-									runId: payload.runId,
-									exitCode: result.exitCode,
-									stderr: Str.slice(0, 500)(result.stderr),
-								}),
-								Effect.as(""),
-							),
-				),
-			),
-			STEP_RETRY,
-		).pipe(
-			Effect.catch((error) =>
-				Effect.logWarning("Could not list the repository's directories").pipe(
-					Effect.annotateLogs({ runId: payload.runId, error: messageOf(error) }),
-					Effect.as(""),
-				),
-			),
-		)
-
-		// Prior records are read, not stepped: a finished run never changes, so a replay reads the same.
-		// Only a finished run of the same repository counts; anything else would make replays disagree.
-		const priorRow = Option.filter(
-			payload.priorRunId === null ? Option.none() : yield* store.getRun(payload.priorRunId),
-			(row) =>
-				(row.status === "complete" || row.status === "incomplete") &&
-				// A cancelled run's ledger and findings are partial, so it says nothing about what is fixed.
-				row.incompleteReason !== "cancelled" &&
-				row.metadata !== null &&
-				row.metadata.repo === payload.repository,
-		)
-		const prior: PriorRun | null = Option.isNone(priorRow)
-			? null
-			: {
-					runId: priorRow.value.id,
-					sourceRef: priorRow.value.sourceRef,
-					ledger: yield* Effect.map(store.listUnits(priorRow.value.id), (rows) =>
-						Arr.map(rows, (row) => row.unit),
-					),
-					findings: yield* store.listRunFindings(priorRow.value.id),
-					estimates: yield* store.listRunFindingEstimates(priorRow.value.id),
-				}
-		const changed =
-			prior === null
-				? []
-				: yield* durableStep(
-						"changed-since-prior",
-						changedPaths(sandbox, orgId, pinned, prior.sourceRef).pipe(
-							Effect.mapError(toSandboxStepError("changed-since-prior")),
-						),
-						STEP_RETRY,
-					)
-		const changedSincePrior = changedMatcher(changed)
-
-		const credits = yield* AiCredits
-		const httpClient = yield* HttpClient.HttpClient
-		const ownKey = options.ownKey === true
-		const billingCustomers = yield* BillingCustomerResolver
-		const bill = (agentId: string, kind: "sandbox" | "model", usd: number) =>
-			ownKey
-				? Effect.void
-				: billingCustomers.customerFor(orgId).pipe(
-						Effect.flatMap((customerId) =>
-							trackSecurityAuditCharge({
-								customerId,
-								runId: payload.runId,
-								agentId,
-								kind,
-								usd,
-							}),
-						),
-						// Fire-and-forget like the track itself; the reservation ledger stays the record.
-						Effect.catchTag("@maple/http/errors/BillingAccountPersistenceError", (error) =>
-							Effect.logWarning("Security audit charge not tracked").pipe(
-								Effect.annotateLogs({ orgId, agentId, kind, usd, error: error.message }),
-							),
-						),
-						Effect.provideService(HttpClient.HttpClient, httpClient),
-					)
-		// Transient collector for the currently executing attempt step of each agentId; its contents
-		// are immediately persisted inside that attempt's durable `AgentAttemptFailed` outcome so
-		// workflow hibernation/replay never loses pending keys or amounts.
-		const attemptPendingFailed = new Map<string, Array<PendingFailedAttempt>>()
+	Effect.suspend(() => {
 		// Failed attempts whose independent `agent-failed-cost` step also exhausted retries; rebuilt
-		// deterministically on replay from the durable attempt outcomes and step failures.
+		// deterministically on replay from the durable attempt outcomes and step failures, and
+		// reachable from both `settle` and the terminal error handler.
 		const unresolvedFailedAttempts = new Map<string, PendingFailedAttempt>()
-		const persistPendingFailedAttempts = (pending: ReadonlyArray<PendingFailedAttempt>) =>
-			Effect.forEach(
-				pending,
-				(item) => store.recordFailedAttemptCost(payload.runId, item.attemptKey, item.costUsd),
-				{ discard: true },
-			)
-		const failedAttempts: FailedAttemptJournal = {
-			beginAttempt: (agentId) =>
-				Effect.sync(() => {
-					attemptPendingFailed.set(agentId, [])
-				}),
-			takeAttemptPending: (agentId) =>
-				Effect.sync(() => {
-					const items = attemptPendingFailed.get(agentId) ?? []
-					attemptPendingFailed.delete(agentId)
-					return items
-				}),
-			persistPending: persistPendingFailedAttempts,
-			trackUnresolved: (pending) =>
-				Effect.sync(() => {
-					for (const item of pending) {
-						unresolvedFailedAttempts.set(item.attemptKey, item)
-					}
-				}),
-		}
-		// Accrued spend from failed/timed-out agent attempts, recorded immediately under a unique
-		// attempt key so retries and workflow replays never lose, deduplicate, or double-count spend
-		// and never overwrite the main reservation row before `reconcileRunCosts` can recover it.
-		const onFailureSpend = (agentId: string, costUsd: number): Effect.Effect<void> =>
-			!(costUsd > 0)
-				? Effect.void
-				: Effect.suspend(() => {
-						const attemptKey = failedAttemptAgentId(agentId, SecureRandom.uuidV4Unsafe())
-						return bill(attemptKey, "model", aiCreditsUsd(costUsd)).pipe(
-							Effect.andThen(
-								Effect.retry(
-									store.recordFailedAttemptCost(payload.runId, attemptKey, costUsd),
-									STORE_WRITE_RETRY,
+		const ownKey = options.ownKey === true
+		const billForOrg =
+			(
+				orgId: OrgId,
+				billingCustomers: Context.Service.Shape<typeof BillingCustomerResolver>,
+				httpClient: HttpClient.HttpClient,
+			) =>
+			(agentId: string, kind: "sandbox" | "model", usd: number) =>
+				ownKey
+					? Effect.void
+					: billingCustomers.customerFor(orgId).pipe(
+							Effect.flatMap((customerId) =>
+								trackSecurityAuditCharge({
+									customerId,
+									runId: payload.runId,
+									agentId,
+									kind,
+									usd,
+								}),
+							),
+							// Fire-and-forget like the track itself; the reservation ledger stays the record.
+							Effect.catchTag("@maple/http/errors/BillingAccountPersistenceError", (error) =>
+								Effect.logWarning("Security audit charge not tracked").pipe(
+									Effect.annotateLogs({ orgId, agentId, kind, usd, error: error.message }),
 								),
 							),
-							Effect.catchCause((cause) =>
-								Effect.sync(() => {
-									const existing = attemptPendingFailed.get(agentId) ?? []
-									existing.push({ attemptKey, costUsd })
-									attemptPendingFailed.set(agentId, existing)
-								}).pipe(
-									Effect.andThen(
-										Effect.logWarning(
-											"Could not record failed security audit agent's cost",
-										).pipe(
-											Effect.annotateLogs({
-												agentId,
-												attemptKey,
-												costUsd,
-												cause: Cause.pretty(cause),
-											}),
+							Effect.provideService(HttpClient.HttpClient, httpClient),
+						)
+		return Effect.gen(function* () {
+			const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
+			yield* Effect.annotateCurrentSpan({
+				"maple.security_audit.run_id": payload.runId,
+				"maple.org_id": orgId,
+			})
+			const store = (yield* SecurityAuditStore).forOrg(orgId)
+			// A run its starter already gave up on (a failed start that still created the instance) stays out.
+			// Settled complete/incomplete runs still replay through cached steps so post-settle cleanup
+			// (`destroy-executor`) and durable cost reconciliation (`reconcile-failed-costs`) can finish.
+			const self = yield* store.getRun(payload.runId)
+			if (Option.isSome(self) && self.value.finishedAt !== null && self.value.status === "failed") {
+				yield* (yield* ExecutorService).destroy(payload.runId)
+				return {
+					status: "incomplete" as const,
+					invocations: self.value.invocationsSpent,
+					records: 0,
+				}
+			}
+			const sandbox = yield* RepoSandboxService
+			const target = { repository: payload.repository, ref: payload.ref }
+
+			const sha = yield* durableStep(
+				"resolve-commit",
+				sandbox.prepare(orgId, target).pipe(
+					Effect.andThen(
+						sandbox.exec(orgId, target, { command: "git", args: ["rev-parse", "HEAD"] }),
+					),
+					Effect.mapError(toSandboxStepError("resolve-commit")),
+					Effect.flatMap((result) =>
+						result.exitCode === 0 && /^[0-9a-f]{40}$/.test(Str.trim(result.stdout))
+							? Effect.succeed(Str.trim(result.stdout))
+							: Effect.fail(
+									new AuditCommitUnresolvedError({
+										message: `cannot pin ${payload.ref}: ${Str.slice(0, 300)(Str.trim(result.stderr))}`,
+									}),
+								),
+					),
+				),
+				STEP_RETRY,
+			)
+			const pinned = { repository: payload.repository, ref: sha }
+
+			// Measured before any agent: a repository over a limit is refused whole, never partly audited.
+			// The limits are read inside the step, so a deploy that changes them cannot flip a replay.
+			const { violations, lfsNote }: RepoSizeVerdict = yield* durableStep(
+				"repo-size",
+				Effect.gen(function* () {
+					const result = yield* sandbox
+						.exec(orgId, pinned, {
+							...REPO_SIZE_COMMAND,
+							timeoutSeconds: REPO_SIZE_TIMEOUT_SECONDS,
+						})
+						.pipe(Effect.mapError(toSandboxStepError("repo-size")))
+					const size =
+						result.exitCode === 0 && !result.truncated
+							? parseRepoSize(result.stdout)
+							: Option.none()
+					if (Option.isNone(size)) {
+						return {
+							violations: [
+								`its size could not be measured (exit ${result.exitCode}: ${Str.slice(0, 300)(Str.trim(result.stderr))})`,
+							],
+						}
+					}
+					const limits = yield* securityAuditLimits
+					return {
+						violations: repoLimitViolations(size.value, limits),
+						...Option.match(lfsSkippedNote(size.value), {
+							onNone: () => ({}),
+							onSome: (note) => ({ lfsNote: note }),
+						}),
+					}
+				}),
+				STEP_RETRY,
+			)
+			if (violations.length > 0) {
+				const reason = refusalReason(violations)
+				// Its own retried step, so a transient write error cannot replace the refusal's reason.
+				yield* durableStep(
+					"refuse",
+					Effect.gen(function* () {
+						yield* store.recordEvent(payload.runId, { _tag: "Note", message: reason })
+						yield* store.finishRun(payload.runId, { status: "failed", error: reason })
+					}),
+					STEP_RETRY,
+				)
+				return yield* new AuditRepositoryRefusedError({ message: reason, violations })
+			}
+			if (lfsNote !== undefined) {
+				yield* durableStep(
+					"lfs-note",
+					store.recordEvent(payload.runId, { _tag: "Note", message: lfsNote }),
+					STEP_RETRY,
+				)
+			}
+			// Which ecosystems it builds with, and so whether the execution sandbox can run it.
+			const executor = yield* ExecutorService
+			const scanned = yield* durableStep(
+				"execution-profile",
+				inspectDependencies(
+					sandbox,
+					orgId,
+					pinned,
+					executor.available ? executableEcosystem : undefined,
+				),
+				STEP_RETRY,
+			)
+			const executorTarget = { repository: payload.repository, sha }
+			// Prepared once per run before any agent; a failure leaves the run source-only, with why.
+			// A transient one fails the step, so the Workflow retries it before giving up on execution.
+			const prepareAttempted = scanned.mode === "executable"
+			const prepared = !prepareAttempted
+				? undefined
+				: yield* durableStep(
+						"prepare-executor",
+						executor.prepare(orgId, payload.runId, executorTarget).pipe(
+							Effect.map((installs) => ({
+								ok: true as const,
+								installs: Arr.map(installs, ({ dir, manager, outcome, detail }) => ({
+									dir,
+									manager,
+									outcome,
+									detail,
+								})),
+							})),
+							Effect.catchIf(
+								(error) => error.reason !== "unavailable",
+								(error) => Effect.succeed({ ok: false as const, error: error.message }),
+							),
+						),
+						PREPARE_STEP,
+					).pipe(
+						// An interrupt is an eviction: the replay prepares again, so it must not read as a failure.
+						Effect.catchCauseIf(
+							(cause) => !Cause.hasInterruptsOnly(cause),
+							(cause) =>
+								Effect.succeed({
+									ok: false as const,
+									error: Str.slice(0, 300)(Cause.pretty(cause)),
+								}),
+						),
+					)
+			const executionProfile =
+				prepared === undefined || prepared.ok ? scanned : preparedNothing(scanned, prepared.error)
+			const execution: ExecutionPolicy =
+				prepared?.ok === true
+					? executionPolicy(prepared.installs)
+					: {
+							_tag: "Unavailable",
+							blocker:
+								Arr.join(executionProfile.reasons, "; ") ||
+								"no execution sandbox for this repository",
+						}
+			const auditExecution: AuditExecutionApi | undefined =
+				prepared?.ok === true
+					? {
+							run: (agentId, command) =>
+								executor
+									.run(orgId, payload.runId, executorTarget, { ...command, agentId })
+									.pipe(
+										Effect.mapError(
+											(error) => new AuditExecutionError({ message: error.message }),
+										),
+									),
+							release: (agentId) => executor.release(payload.runId, agentId),
+						}
+					: undefined
+			yield* durableStep(
+				"save-execution-profile",
+				store.setExecutionProfile(payload.runId, executionProfile),
+				STEP_RETRY,
+			)
+			// The repository's directories for hunter and critic prompts, once per run. Without it agents
+			// only guess more, so a sandbox that cannot list them costs the run nothing else.
+			const repoTree = yield* durableStep(
+				"repo-tree",
+				sandbox.exec(orgId, pinned, REPO_TREE_COMMAND).pipe(
+					Effect.mapError(toSandboxStepError("repo-tree")),
+					Effect.flatMap((result) =>
+						result.exitCode === 0
+							? Effect.succeed(formatRepoTree(result.stdout, result.truncated))
+							: Effect.logWarning("Could not list the repository's directories").pipe(
+									Effect.annotateLogs({
+										runId: payload.runId,
+										exitCode: result.exitCode,
+										stderr: Str.slice(0, 500)(result.stderr),
+									}),
+									Effect.as(""),
+								),
+					),
+				),
+				STEP_RETRY,
+			).pipe(
+				Effect.catch((error) =>
+					Effect.logWarning("Could not list the repository's directories").pipe(
+						Effect.annotateLogs({ runId: payload.runId, error: messageOf(error) }),
+						Effect.as(""),
+					),
+				),
+			)
+
+			// Prior records are read, not stepped: a finished run never changes, so a replay reads the same.
+			// Only a finished run of the same repository counts; anything else would make replays disagree.
+			const priorRow = Option.filter(
+				payload.priorRunId === null ? Option.none() : yield* store.getRun(payload.priorRunId),
+				(row) =>
+					(row.status === "complete" || row.status === "incomplete") &&
+					// A cancelled run's ledger and findings are partial, so it says nothing about what is fixed.
+					row.incompleteReason !== "cancelled" &&
+					row.metadata !== null &&
+					row.metadata.repo === payload.repository,
+			)
+			const prior: PriorRun | null = Option.isNone(priorRow)
+				? null
+				: {
+						runId: priorRow.value.id,
+						sourceRef: priorRow.value.sourceRef,
+						ledger: yield* Effect.map(store.listUnits(priorRow.value.id), (rows) =>
+							Arr.map(rows, (row) => row.unit),
+						),
+						findings: yield* store.listRunFindings(priorRow.value.id),
+						estimates: yield* store.listRunFindingEstimates(priorRow.value.id),
+					}
+			const changed =
+				prior === null
+					? []
+					: yield* durableStep(
+							"changed-since-prior",
+							changedPaths(sandbox, orgId, pinned, prior.sourceRef).pipe(
+								Effect.mapError(toSandboxStepError("changed-since-prior")),
+							),
+							STEP_RETRY,
+						)
+			const changedSincePrior = changedMatcher(changed)
+
+			const credits = yield* AiCredits
+			const httpClient = yield* HttpClient.HttpClient
+			const billingCustomers = yield* BillingCustomerResolver
+			const bill = billForOrg(orgId, billingCustomers, httpClient)
+			// Transient collector for the currently executing attempt step of each agentId; its contents
+			// are immediately persisted inside that attempt's durable `AgentAttemptFailed` outcome (or
+			// `agent-failed-pending` checkpoint on step timeout/defect) so hibernation/replay never loses them.
+			const attemptPendingFailed = new Map<string, Array<PendingFailedAttempt>>()
+			const persistOneFailedAttempt = (item: PendingFailedAttempt) =>
+				// Persist in the reservation ledger FIRST so a provider charge is never accepted without
+				// a durable ledger row; both the ledger insert and Autumn billing are idempotent on attemptKey.
+				store.recordFailedAttemptCost(payload.runId, item.attemptKey, item.costUsd).pipe(
+					Effect.tap(() =>
+						Effect.sync(() => void unresolvedFailedAttempts.delete(item.attemptKey)),
+					),
+					Effect.andThen(bill(item.attemptKey, "model", aiCreditsUsd(item.costUsd))),
+				)
+			const persistPendingFailedAttempts = (pending: ReadonlyArray<PendingFailedAttempt>) =>
+				Effect.forEach(pending, persistOneFailedAttempt, { discard: true })
+			const failedAttempts: FailedAttemptJournal = {
+				beginAttempt: (agentId) =>
+					Effect.sync(() => {
+						attemptPendingFailed.set(agentId, [])
+					}),
+				takeAttemptPending: (agentId) =>
+					Effect.sync(() => {
+						const items = attemptPendingFailed.get(agentId) ?? []
+						attemptPendingFailed.delete(agentId)
+						return items
+					}),
+				persistPending: persistPendingFailedAttempts,
+				trackUnresolved: (pending) =>
+					Effect.sync(() => {
+						for (const item of pending) {
+							unresolvedFailedAttempts.set(item.attemptKey, item)
+						}
+					}),
+			}
+			// Accrued spend from failed/timed-out agent attempts: persisted in the reservation ledger
+			// before billing so an eviction mid-attempt or during retries never leaves an accepted
+			// provider charge missing from `security_audit_org_reservations`, and never touches the main
+			// reservation row before `reconcileRunCosts` can recover it.
+			const onFailureSpend = (agentId: string, costUsd: number): Effect.Effect<void> =>
+				!(costUsd > 0)
+					? Effect.void
+					: Effect.suspend(() => {
+							const attemptKey = failedAttemptAgentId(agentId, SecureRandom.uuidV4Unsafe())
+							return Effect.retry(
+								store.recordFailedAttemptCost(payload.runId, attemptKey, costUsd),
+								STORE_WRITE_RETRY,
+							).pipe(
+								Effect.andThen(bill(attemptKey, "model", aiCreditsUsd(costUsd))),
+								Effect.catchCause((cause) =>
+									Effect.sync(() => {
+										const existing = attemptPendingFailed.get(agentId) ?? []
+										existing.push({ attemptKey, costUsd })
+										attemptPendingFailed.set(agentId, existing)
+									}).pipe(
+										Effect.andThen(
+											Effect.logWarning(
+												"Could not record failed security audit agent's cost",
+											).pipe(
+												Effect.annotateLogs({
+													agentId,
+													attemptKey,
+													costUsd,
+													cause: Cause.pretty(cause),
+												}),
+											),
 										),
 									),
 								),
-							),
-						)
-					})
-		const agents = yield* agentsFor(sandboxSource(sandbox, orgId, pinned), auditExecution, onFailureSpend)
-		/**
-		 * One invocation, while the org has AI credits, its sandbox fee billed once it is granted. Known
-		 * gap: the Autumn track is fire-and-forget, so a charge is lost while Autumn is down; reconcile
-		 * it later from `security_audit_org_reservations`, which stays the ledger of record.
-		 */
-		const admit = (agentId: string) =>
-			Effect.gen(function* () {
-				const hasCredits =
-					ownKey ||
-					(yield* credits.ensure(orgId).pipe(
-						Effect.as(true),
-						Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
-							Effect.succeed(false),
-						),
-					))
-				if (!hasCredits) return "no_credits" as const
-				// Read live, so a limit an admin raises or lowers applies to the agents still to come.
-				const limits = yield* securityAuditLimits
-				const settings = yield* store.getSettings
-				const limitUsd = Option.match(settings, {
-					onNone: () => limits.defaultMonthlySpendLimitUsd,
-					onSome: (row) => row.monthlySpendLimitUsd,
-				})
-				const now = yield* Clock.currentTimeMillis
-				const { since } = securityAuditSpendWindow(now)
-				const reservation = yield* store.reserveOrgInvocation(payload.runId, agentId, {
-					since,
-					limitUsd,
-					// Waived on the org's own key, as Maple meters nothing for it.
-					sandboxFeeUsd: ownKey ? 0 : limits.sandboxFeeUsd,
-				})
-				if (reservation === "granted") yield* bill(agentId, "sandbox", limits.sandboxFeeUsd)
-				return reservation
-			})
-
-		/**
-		 * What OpenRouter charged for the agent, billed with the AI credit markup, then recorded as is.
-		 * Billed first: a lost write is later priced from the agent's event, which bills nothing.
-		 * Kept independent of failed-attempt recovery so a failing recovery write never blocks billing.
-		 */
-		const charge = (agentId: string, costUsd: number) =>
-			bill(agentId, "model", aiCreditsUsd(costUsd)).pipe(
-				Effect.andThen(store.recordAgentCost(payload.runId, agentId, costUsd)),
+							)
+						})
+			const agents = yield* agentsFor(
+				sandboxSource(sandbox, orgId, pinned),
+				auditExecution,
+				onFailureSpend,
 			)
+			/**
+			 * One invocation, while the org has AI credits, its sandbox fee billed once it is granted. Known
+			 * gap: the Autumn track is fire-and-forget, so a charge is lost while Autumn is down; reconcile
+			 * it later from `security_audit_org_reservations`, which stays the ledger of record.
+			 */
+			const admit = (agentId: string) =>
+				Effect.gen(function* () {
+					const hasCredits =
+						ownKey ||
+						(yield* credits.ensure(orgId).pipe(
+							Effect.as(true),
+							Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
+								Effect.succeed(false),
+							),
+						))
+					if (!hasCredits) return "no_credits" as const
+					// Read live, so a limit an admin raises or lowers applies to the agents still to come.
+					const limits = yield* securityAuditLimits
+					const settings = yield* store.getSettings
+					const limitUsd = Option.match(settings, {
+						onNone: () => limits.defaultMonthlySpendLimitUsd,
+						onSome: (row) => row.monthlySpendLimitUsd,
+					})
+					const now = yield* Clock.currentTimeMillis
+					const { since } = securityAuditSpendWindow(now)
+					const reservation = yield* store.reserveOrgInvocation(payload.runId, agentId, {
+						since,
+						limitUsd,
+						// Waived on the org's own key, as Maple meters nothing for it.
+						sandboxFeeUsd: ownKey ? 0 : limits.sandboxFeeUsd,
+					})
+					if (reservation === "granted") yield* bill(agentId, "sandbox", limits.sandboxFeeUsd)
+					return reservation
+				})
 
-		const workflowStep = yield* Effect.context<Cloudflare.WorkflowStep>()
-		const result = yield* runAudit({
-			runId: payload.runId,
-			repo: payload.repository,
-			target: `the repository ${payload.repository} at commit ${sha}, read through your tools${payload.scopePaths.length === 0 ? "" : `; this run is scoped to ${Arr.join(payload.scopePaths, ", ")}, so map those paths and only what they depend on or are reached from`}`,
-			sourceRef: sha,
-			profile: payload.profile,
-			scopePaths: payload.scopePaths,
-			budget: payload.budget,
-			execution,
-			executionProfile,
-			toolGuidance:
-				auditExecution === undefined
-					? AUDIT_TOOL_GUIDANCE
-					: `${AUDIT_TOOL_GUIDANCE} ${EXECUTION_TOOL_GUIDANCE}`,
-			repoTree,
-			prior,
-			changedSincePrior,
-		}).pipe(
-			Effect.provide([
-				Layer.succeed(
-					AuditAgents,
-					durableAgents(agents, workflowStep, admit, charge, failedAttempts),
-				),
-				Layer.succeed(AuditStore, retried(store)),
-			]),
-		)
-		const flushUnresolvedBestEffort = (
-			pending: ReadonlyArray<PendingFailedAttempt>,
-		): Effect.Effect<ReadonlyArray<PendingFailedAttempt>> =>
-			Effect.forEach(pending, (item) =>
-				store.recordFailedAttemptCost(payload.runId, item.attemptKey, item.costUsd).pipe(
-					Effect.as(Option.none<PendingFailedAttempt>()),
-					Effect.catchCause((cause) =>
+			/**
+			 * What OpenRouter charged for the agent, billed with the AI credit markup, then recorded as is.
+			 * Billed first: a lost write is later priced from the agent's event, which bills nothing.
+			 * Kept independent of failed-attempt recovery so a failing recovery write never blocks billing.
+			 */
+			const charge = (agentId: string, costUsd: number) =>
+				bill(agentId, "model", aiCreditsUsd(costUsd)).pipe(
+					Effect.andThen(store.recordAgentCost(payload.runId, agentId, costUsd)),
+				)
+
+			const workflowStep = yield* Effect.context<Cloudflare.WorkflowStep>()
+			const result = yield* runAudit({
+				runId: payload.runId,
+				repo: payload.repository,
+				target: `the repository ${payload.repository} at commit ${sha}, read through your tools${payload.scopePaths.length === 0 ? "" : `; this run is scoped to ${Arr.join(payload.scopePaths, ", ")}, so map those paths and only what they depend on or are reached from`}`,
+				sourceRef: sha,
+				profile: payload.profile,
+				scopePaths: payload.scopePaths,
+				budget: payload.budget,
+				execution,
+				executionProfile,
+				toolGuidance:
+					auditExecution === undefined
+						? AUDIT_TOOL_GUIDANCE
+						: `${AUDIT_TOOL_GUIDANCE} ${EXECUTION_TOOL_GUIDANCE}`,
+				repoTree,
+				prior,
+				changedSincePrior,
+			}).pipe(
+				Effect.provide([
+					Layer.succeed(
+						AuditAgents,
+						durableAgents(agents, workflowStep, admit, charge, failedAttempts),
+					),
+					Layer.succeed(AuditStore, retried(store)),
+				]),
+			)
+			const flushUnresolvedBestEffort = (
+				pending: ReadonlyArray<PendingFailedAttempt>,
+			): Effect.Effect<ReadonlyArray<PendingFailedAttempt>> =>
+				Effect.forEach(pending, (item) =>
+					persistOneFailedAttempt(item).pipe(
+						Effect.as(Option.none<PendingFailedAttempt>()),
+						Effect.catchCause((cause) =>
+							Cause.hasInterruptsOnly(cause)
+								? Effect.interrupt
+								: Effect.logWarning(
+										"Failed-attempt cost write still failing during settlement",
+									).pipe(
+										Effect.annotateLogs({
+											runId: payload.runId,
+											attemptKey: item.attemptKey,
+											costUsd: item.costUsd,
+											cause: Cause.pretty(cause),
+										}),
+										Effect.as(Option.some(item)),
+									),
+						),
+					),
+				).pipe(Effect.map(Arr.getSomes))
+			// One durable, retried step: a replay neither double-counts usage nor re-settles the run.
+			const settle = Effect.gen(function* () {
+				const remainingUnresolved = yield* flushUnresolvedBestEffort(
+					Arr.fromIterable(unresolvedFailedAttempts.values()),
+				)
+				const failedCostUsd = yield* store.failedAttemptSpendUsd(payload.runId)
+				const totalCostUsd =
+					result.usage.costUsd === undefined && failedCostUsd === 0
+						? undefined
+						: (result.usage.costUsd ?? 0) + failedCostUsd
+				yield* store.setUsage(payload.runId, {
+					invocations: result.invocations,
+					inputTokens: result.usage.inputTokens,
+					outputTokens: result.usage.outputTokens,
+					...(totalCostUsd === undefined ? undefined : { costUsd: totalCostUsd }),
+				})
+				// Only a full pass can say a finding is gone: no disclosed gaps, not quick, not scoped, and
+				// the finding is not tied to a unit this run left unaudited (deferred, blocked, out of scope).
+				const row = yield* store.getRun(payload.runId)
+				const unauditedUnits = Arr.filter(
+					result.ledger,
+					(u) =>
+						u.status !== "covered" && u.status !== "candidate" && u.status !== "not_applicable",
+				)
+				const unaudited = new Set(
+					Arr.flatMap(unauditedUnits, (u) => [
+						...u.result_fingerprints,
+						...(u.carried_fingerprint === undefined ? [] : [u.carried_fingerprint]),
+					]),
+				)
+				if (
+					result.status === "complete" &&
+					result.gaps.length === 0 &&
+					payload.profile !== "quick" &&
+					payload.scopePaths.length === 0 &&
+					prior !== null &&
+					// An unread or cut diff is evidence of nothing; claiming a fix needs the diff.
+					!changed.includes(EVERYTHING_CHANGED) &&
+					Option.isSome(row) &&
+					// Cancelled (or otherwise finished) meanwhile: never mark fixed, and finishRun keeps its outcome.
+					row.value.finishedAt === null
+				) {
+					const reported = new Set(Arr.map(result.findings, (f) => f.fingerprint))
+					const findings = yield* store.listFindings(row.value.targetId)
+					const gone = Arr.filter(
+						findings,
+						(f) =>
+							f.status === "open" &&
+							f.verdict !== "rejected" &&
+							!reported.has(f.fingerprint) &&
+							!unaudited.has(f.fingerprint) &&
+							changedSincePrior([
+								...Arr.map(f.record.trace, (t) => t.file),
+								...Arr.map(f.record.evidence, (e) => e.file),
+							]),
+					)
+					if (gone.length > 0)
+						yield* store.markFixed(
+							row.value.targetId,
+							Arr.map(gone, (f) => f.fingerprint),
+							payload.runId,
+						)
+				}
+				yield* store.finishRun(
+					payload.runId,
+					result.status === "complete"
+						? { status: "complete" }
+						: { status: "incomplete", reason: Arr.join(result.incompleteReasons, "; ") },
+				)
+				return remainingUnresolved
+			})
+			// Runs hibernating across this deploy may replay an earlier `settle` step whose recorded
+			// value was `undefined` (`void`); default to an empty list so replay never throws.
+			const replayedUnresolved: ReadonlyArray<PendingFailedAttempt> | undefined = yield* durableStep(
+				"settle",
+				settle,
+				STEP_RETRY,
+			)
+			if (auditExecution !== undefined)
+				yield* durableStep("destroy-executor", executor.destroy(payload.runId), STEP_RETRY)
+			const stillUnresolved = replayedUnresolved ?? []
+			// Retry any still-pending failed-attempt cost writes across a long durable backoff window
+			// after the valid audit result is settled and its executor is destroyed. If all retries still
+			// exhaust, log and propagate so the workflow surfaces the failure rather than silently dropping
+			// spend — `finishRun` in `tapCause` keeps the already-settled audit outcome intact.
+			if (stillUnresolved.length > 0) {
+				yield* durableStep(
+					"reconcile-failed-costs",
+					persistPendingFailedAttempts(stillUnresolved),
+					FAILED_COST_RECONCILE_RETRY,
+				).pipe(
+					Effect.tapCause((cause) =>
 						Cause.hasInterruptsOnly(cause)
-							? Effect.interrupt
-							: Effect.logWarning(
-									"Failed-attempt cost write still failing during settlement",
+							? Effect.void
+							: Effect.logError(
+									"Could not reconcile pending failed-attempt costs after settlement",
 								).pipe(
 									Effect.annotateLogs({
 										runId: payload.runId,
-										attemptKey: item.attemptKey,
-										costUsd: item.costUsd,
+										attemptKeys: Arr.map(stillUnresolved, (item) => item.attemptKey),
+										totalCostUsd: Arr.reduce(
+											stillUnresolved,
+											0,
+											(sum, item) => sum + item.costUsd,
+										),
 										cause: Cause.pretty(cause),
 									}),
-									Effect.as(Option.some(item)),
 								),
 					),
-				),
-			).pipe(Effect.map(Arr.getSomes))
-		// One durable, retried step: a replay neither double-counts usage nor re-settles the run.
-		const settle = Effect.gen(function* () {
-			const remainingUnresolved = yield* flushUnresolvedBestEffort(
-				Arr.fromIterable(unresolvedFailedAttempts.values()),
-			)
-			const failedCostUsd = yield* store.failedAttemptSpendUsd(payload.runId)
-			const totalCostUsd =
-				result.usage.costUsd === undefined && failedCostUsd === 0
-					? undefined
-					: (result.usage.costUsd ?? 0) + failedCostUsd
-			yield* store.setUsage(payload.runId, {
-				invocations: result.invocations,
-				inputTokens: result.usage.inputTokens,
-				outputTokens: result.usage.outputTokens,
-				...(totalCostUsd === undefined ? undefined : { costUsd: totalCostUsd }),
-			})
-			// Only a full pass can say a finding is gone: no disclosed gaps, not quick, not scoped, and
-			// the finding is not tied to a unit this run left unaudited (deferred, blocked, out of scope).
-			const row = yield* store.getRun(payload.runId)
-			const unauditedUnits = Arr.filter(
-				result.ledger,
-				(u) => u.status !== "covered" && u.status !== "candidate" && u.status !== "not_applicable",
-			)
-			const unaudited = new Set(
-				Arr.flatMap(unauditedUnits, (u) => [
-					...u.result_fingerprints,
-					...(u.carried_fingerprint === undefined ? [] : [u.carried_fingerprint]),
-				]),
-			)
-			if (
-				result.status === "complete" &&
-				result.gaps.length === 0 &&
-				payload.profile !== "quick" &&
-				payload.scopePaths.length === 0 &&
-				prior !== null &&
-				// An unread or cut diff is evidence of nothing; claiming a fix needs the diff.
-				!changed.includes(EVERYTHING_CHANGED) &&
-				Option.isSome(row) &&
-				// Cancelled (or otherwise finished) meanwhile: never mark fixed, and finishRun keeps its outcome.
-				row.value.finishedAt === null
-			) {
-				const reported = new Set(Arr.map(result.findings, (f) => f.fingerprint))
-				const findings = yield* store.listFindings(row.value.targetId)
-				const gone = Arr.filter(
-					findings,
-					(f) =>
-						f.status === "open" &&
-						f.verdict !== "rejected" &&
-						!reported.has(f.fingerprint) &&
-						!unaudited.has(f.fingerprint) &&
-						changedSincePrior([
-							...Arr.map(f.record.trace, (t) => t.file),
-							...Arr.map(f.record.evidence, (e) => e.file),
-						]),
 				)
-				if (gone.length > 0)
-					yield* store.markFixed(
-						row.value.targetId,
-						Arr.map(gone, (f) => f.fingerprint),
-						payload.runId,
-					)
 			}
-			yield* store.finishRun(
-				payload.runId,
-				result.status === "complete"
-					? { status: "complete" }
-					: { status: "incomplete", reason: Arr.join(result.incompleteReasons, "; ") },
-			)
-			return remainingUnresolved
-		})
-		// Runs hibernating across this deploy may replay an earlier `settle` step whose recorded
-		// value was `undefined` (`void`); default to an empty list so replay never throws.
-		const replayedUnresolved: ReadonlyArray<PendingFailedAttempt> | undefined = yield* durableStep(
-			"settle",
-			settle,
-			STEP_RETRY,
+			return { status: result.status, invocations: result.invocations, records: result.findings.length }
+		}).pipe(
+			// A run that dies (no sandbox on this stage, a step past its retries) still leaves its row
+			// settled, never `in_progress` forever. An interrupt is an eviction: the replay finishes it.
+			Effect.tapCause((cause) =>
+				Cause.hasInterruptsOnly(cause)
+					? Effect.void
+					: Effect.gen(function* () {
+							const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
+							const store = (yield* SecurityAuditStore).forOrg(orgId)
+							const pending = Arr.fromIterable(unresolvedFailedAttempts.values())
+							if (pending.length > 0) {
+								const billingCustomers = yield* BillingCustomerResolver
+								const httpClient = yield* HttpClient.HttpClient
+								const bill = billForOrg(orgId, billingCustomers, httpClient)
+								yield* Effect.forEach(
+									pending,
+									(item) =>
+										store
+											.recordFailedAttemptCost(
+												payload.runId,
+												item.attemptKey,
+												item.costUsd,
+											)
+											.pipe(
+												Effect.tap(() =>
+													Effect.sync(
+														() =>
+															void unresolvedFailedAttempts.delete(
+																item.attemptKey,
+															),
+													),
+												),
+												Effect.andThen(
+													bill(
+														item.attemptKey,
+														"model",
+														aiCreditsUsd(item.costUsd),
+													),
+												),
+												Effect.ignore,
+											),
+									{ discard: true },
+								)
+							}
+							yield* store.finishRun(payload.runId, {
+								status: "failed",
+								error: Str.slice(0, 2_000)(Cause.pretty(cause)),
+							})
+							// A run that died leaves no executor running until its inactivity timeout.
+							yield* (yield* ExecutorService).destroy(payload.runId)
+						}).pipe(Effect.ignore),
+			),
 		)
-		const stillUnresolved = replayedUnresolved ?? []
-		// Retry any still-pending failed-attempt cost writes after the valid audit result is settled;
-		// SecurityAuditStore.recordFailedAttemptCost folds newly recorded attempts into finished runs.
-		if (stillUnresolved.length > 0) {
-			yield* durableStep(
-				"reconcile-failed-costs",
-				persistPendingFailedAttempts(stillUnresolved),
-				STEP_RETRY,
-			).pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.logWarning(
-								"Could not reconcile pending failed-attempt costs after settlement",
-							).pipe(
-								Effect.annotateLogs({
-									runId: payload.runId,
-									pendingCount: stillUnresolved.length,
-									cause: Cause.pretty(cause),
-								}),
-							),
-				),
-			)
-		}
-		if (auditExecution !== undefined)
-			yield* durableStep("destroy-executor", executor.destroy(payload.runId), STEP_RETRY)
-		return { status: result.status, invocations: result.invocations, records: result.findings.length }
-	}).pipe(
-		// A run that dies (no sandbox on this stage, a step past its retries) still leaves its row
-		// settled, never `in_progress` forever. An interrupt is an eviction: the replay finishes it.
-		Effect.tapCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.void
-				: Effect.gen(function* () {
-						const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
-						const store = (yield* SecurityAuditStore).forOrg(orgId)
-						yield* store.finishRun(payload.runId, {
-							status: "failed",
-							error: Str.slice(0, 2_000)(Cause.pretty(cause)),
-						})
-						// A run that died leaves no executor running until its inactivity timeout.
-						yield* (yield* ExecutorService).destroy(payload.runId)
-					}).pipe(Effect.ignore),
-		),
-	)
+	})
 
 /**
  * The deployed run: discovery and validation on the models it started with, priced by OpenRouter,
