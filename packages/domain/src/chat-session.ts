@@ -151,6 +151,8 @@ export class ChatSubMessage extends Schema.Class<ChatSubMessage>("@maple/ChatSub
 	text: Schema.String,
 	toolCalls: Schema.Array(ChatSubToolCall),
 	createdAt: Schema.Number,
+	/** Seq of the event that opened this sub-message; optional for legacy snapshots that predated it. */
+	startSeq: Schema.optionalKey(Schema.Number),
 }) {}
 
 /** A sub-agent run, hanging off the `task` tool call that started it. */

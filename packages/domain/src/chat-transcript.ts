@@ -59,33 +59,14 @@ export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript =>
 	if (seed !== undefined) {
 		for (const msg of seed.messages) {
 			const toolCalls: Array<ChatToolCall> = Arr.map(msg.toolCalls, (call) => {
-				if (call.task === undefined) return call
+				if (call.task === undefined) return new ChatToolCall({ ...call })
 				const child = makeDrafts()
 				for (const sub of call.task.messages) {
-					const subDraft: Draft = {
-						id: sub.id,
-						role: sub.role,
-						text: sub.text,
-						toolCalls: Arr.map(
-							sub.toolCalls,
-							(subCall) =>
-								new ChatToolCall({
-									id: subCall.id,
-									name: subCall.name,
-									input: subCall.input,
-									...(subCall.output === undefined ? undefined : { output: subCall.output }),
-									...(subCall.isError === undefined ? undefined : { isError: subCall.isError }),
-									...(subCall.stopped === undefined ? undefined : { stopped: subCall.stopped }),
-									...(subCall.textOffset === undefined
-										? undefined
-										: { textOffset: subCall.textOffset }),
-								}),
-						),
-						createdAt: sub.createdAt,
-						startSeq: 0,
-					}
-					child.byId.set(subDraft.id, subDraft)
-					child.messages.push(subDraft)
+					seedDraft(
+						child,
+						sub,
+						Arr.map(sub.toolCalls, (subCall) => new ChatToolCall({ ...subCall })),
+					)
 				}
 				nested.set(call.id, child)
 				// @effect-diagnostics-next-line schemaClassObjectLiteral:off
@@ -98,16 +79,7 @@ export const makeChatTranscript = (seed?: ChatTranscriptSeed): ChatTranscript =>
 					},
 				}
 			})
-			const draft: Draft = {
-				id: msg.id,
-				role: msg.role,
-				text: msg.text,
-				toolCalls,
-				createdAt: msg.createdAt,
-				startSeq: msg.startSeq,
-			}
-			top.byId.set(draft.id, draft)
-			top.messages.push(draft)
+			seedDraft(top, msg, toolCalls)
 		}
 	}
 	return {
@@ -159,6 +131,29 @@ interface Drafts {
 }
 
 const makeDrafts = (): Drafts => ({ messages: [], byId: new Map() })
+
+const seedDraft = (
+	drafts: Drafts,
+	msg: {
+		readonly id: string
+		readonly role: ChatMessage["role"]
+		readonly text: string
+		readonly createdAt: number
+		readonly startSeq?: number
+	},
+	toolCalls: Array<ChatToolCall>,
+): void => {
+	const draft: Draft = {
+		id: msg.id,
+		role: msg.role,
+		text: msg.text,
+		toolCalls,
+		createdAt: msg.createdAt,
+		startSeq: msg.startSeq ?? 0,
+	}
+	drafts.byId.set(draft.id, draft)
+	drafts.messages.push(draft)
+}
 
 const openAssistant = (drafts: Drafts, id: string, createdAt: number, startSeq: number): Draft => {
 	const existing = drafts.byId.get(id)
