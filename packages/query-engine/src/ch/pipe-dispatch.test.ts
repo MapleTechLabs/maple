@@ -525,4 +525,37 @@ describe("pipe parameter validation and bounds", () => {
 				expect(skewedSql).toContain(skewedStart)
 			}),
 	)
+
+	it.effect("rejects unparseable start_time or end_time across both-defined and end-only windows", () =>
+		Effect.gen(function* () {
+			const badBoth = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: "not-a-timestamp",
+					end_time: "2024-01-02 00:00:00",
+				})!,
+			)
+			expect(badBoth.code).toBe("InvalidLiteral")
+			expect(badBoth.message).toContain("start_time")
+
+			const badEndBoth = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					start_time: "2024-01-01 00:00:00",
+					end_time: "xyz",
+				})!,
+			)
+			expect(badEndBoth.code).toBe("InvalidLiteral")
+			expect(badEndBoth.message).toContain("end_time")
+
+			const badEndOnly = yield* Effect.flip(
+				lowerPipeQuery("list_logs", {
+					org_id: asOrgId("test-org"),
+					end_time: "xyz",
+				})!,
+			)
+			expect(badEndOnly.code).toBe("InvalidLiteral")
+			expect(badEndOnly.message).toContain("end_time")
+		}),
+	)
 })

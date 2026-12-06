@@ -1172,13 +1172,24 @@ const extractReadSources = (rawBranch: string, maskedBranch: string): ExtractedS
 	for (let i = 0; i < maskedBranch.length; i++) {
 		const c = charAt(maskedBranch, i)
 		if (c === "(") {
-			parenKinds.push(
-				startsQueryParen(maskedBranch, i + 1)
-					? "query"
-					: prevWordIs(maskedBranch, i, "POSITION")
-						? "position"
-						: "expr",
-			)
+			// Scan a whole run of consecutive `(` at once so pathological queries like
+			// `((((...` stay O(n) instead of rescanning the remaining run at every `(`.
+			let runEnd = i
+			let parenCount = 1
+			let pos = skipWs(maskedBranch, i + 1)
+			while (pos < maskedBranch.length && charAt(maskedBranch, pos) === "(") {
+				runEnd = pos
+				parenCount += 1
+				pos = skipWs(maskedBranch, pos + 1)
+			}
+			const isQuery =
+				matchWordAt(maskedBranch, pos, "SELECT") ||
+				matchWordAt(maskedBranch, pos, "WITH") ||
+				matchWordAt(maskedBranch, pos, "FROM")
+			parenKinds.push(isQuery ? "query" : prevWordIs(maskedBranch, i, "POSITION") ? "position" : "expr")
+			const restKind = isQuery ? "query" : "expr"
+			for (let k = 1; k < parenCount; k++) parenKinds.push(restKind)
+			i = runEnd
 			continue
 		}
 		if (c === ")") {

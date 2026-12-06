@@ -147,31 +147,47 @@ interface PipeTimeWindow {
 	readonly endTime: string
 }
 
+const invalidPipeTimestamp = (
+	pipe: string,
+	name: "start_time" | "end_time",
+	raw: string,
+): Effect.Effect<never, QueryBuilderError> =>
+	Effect.fail(
+		new QueryBuilderError({
+			code: "InvalidLiteral",
+			message: `pipe \`${pipe}\` param \`${name}\` (\`${raw}\`) is not a valid timestamp`,
+		}),
+	)
+
 const resolvePipeTimeWindow = (
 	pipe: string,
 	rawStartTime: string | undefined,
 	rawEndTime: string | undefined,
 ): Effect.Effect<PipeTimeWindow, QueryBuilderError> => {
 	if (rawStartTime !== undefined && rawEndTime !== undefined) {
+		if (Number.isNaN(parseWarehouseDateTime(rawStartTime))) {
+			return invalidPipeTimestamp(pipe, "start_time", rawStartTime)
+		}
+		if (Number.isNaN(parseWarehouseDateTime(rawEndTime))) {
+			return invalidPipeTimestamp(pipe, "end_time", rawEndTime)
+		}
 		return Effect.succeed({ startTime: rawStartTime, endTime: rawEndTime })
 	}
 	if (rawEndTime !== undefined) {
 		const parsedEnd = parseWarehouseDateTime(rawEndTime)
-		const startTime = formatWarehouseDateTime(
-			(Number.isNaN(parsedEnd) ? Date.now() : parsedEnd) - DEFAULT_PIPE_WINDOW_MS,
-		)
-		return Effect.succeed({ startTime, endTime: rawEndTime })
+		if (Number.isNaN(parsedEnd)) {
+			return invalidPipeTimestamp(pipe, "end_time", rawEndTime)
+		}
+		return Effect.succeed({
+			startTime: formatWarehouseDateTime(parsedEnd - DEFAULT_PIPE_WINDOW_MS),
+			endTime: formatWarehouseDateTime(parsedEnd),
+		})
 	}
 	const nowMs = Date.now()
 	if (rawStartTime !== undefined) {
 		const parsedStart = parseWarehouseDateTime(rawStartTime)
 		if (Number.isNaN(parsedStart)) {
-			return Effect.fail(
-				new QueryBuilderError({
-					code: "InvalidLiteral",
-					message: `pipe \`${pipe}\` param \`start_time\` (\`${rawStartTime}\`) is not a valid timestamp`,
-				}),
-			)
+			return invalidPipeTimestamp(pipe, "start_time", rawStartTime)
 		}
 		if (parsedStart > nowMs + START_ONLY_CLOCK_SKEW_MS) {
 			return Effect.fail(
