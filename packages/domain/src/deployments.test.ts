@@ -213,6 +213,33 @@ describe("diffSnapshots", () => {
 		expect(diff.changed).toEqual([{ fqn: "api", type: "Cloudflare.Worker", keys: ["service"] }])
 	})
 
+	it("keeps an unknown binding type's wiring but not its name", () => {
+		const { snapshot } = snapshotFromAlchemyState({
+			"app/prd/api": {
+				resourceType: "Cloudflare.Worker",
+				fqn: "api",
+				status: "created",
+				attr: { workerName: "app-api" },
+				bindings: [
+					{ sid: "s", data: { bindings: [{ type: "secret_key", name: "STRIPE_SIGNING_KEY" }] } },
+				],
+			},
+		})
+		expect(snapshot.edges).toEqual([{ from: "api", to: "external:secret_key", kind: "other" }])
+	})
+
+	it("counts a replaced resource, whose new generation is live, as settled", () => {
+		const r = { fqn: "api", type: "Cloudflare.Worker", ids: { workerName: "app-api" } }
+		const diff = diffSnapshots(undefined, {
+			v: 1,
+			source: "alchemy",
+			parser: 1,
+			resources: [{ ...r, status: "replaced" }],
+			edges: [],
+		})
+		expect(diff.unsettled).toEqual([])
+	})
+
 	it("lists resources a deploy left part way", () => {
 		const snapshot = snapshotFromAlchemyState(state({ webStatus: "updating" })).snapshot
 		expect(diffSnapshots(undefined, snapshot).unsettled).toEqual([

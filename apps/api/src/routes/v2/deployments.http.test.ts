@@ -360,26 +360,24 @@ describe("v2 deployments over HTTP", () => {
 				key.secret,
 				json({ stack: "a", stage: "b", services: ["x"], ...times }),
 			)
+		// An hour ago, so it stays inside the 90-day window whenever the test runs.
+		const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+		const start = minutesAgo(60)
+		const finish = minutesAgo(56)
 
-		const timed = await post({
-			started_at: "2026-12-01T10:00:00.000Z",
-			finished_at: "2026-12-01T10:04:00.000Z",
-		})
-		expect(timed.body).toMatchObject({
-			started_at: "2026-12-01T10:00:00.000Z",
-			finished_at: "2026-12-01T10:04:00.000Z",
-		})
+		const timed = await post({ started_at: start, finished_at: finish })
+		expect(timed.body).toMatchObject({ started_at: start, finished_at: finish })
 		const untimed = await post({})
 		expect(untimed.body.started_at).toBeNull()
 		expect(untimed.body.finished_at).toBe(untimed.body.created_at)
 
-		const backwards = await post({
-			started_at: "2026-12-01T10:05:00.000Z",
-			finished_at: "2026-12-01T10:04:00.000Z",
-		})
+		const backwards = await post({ started_at: minutesAgo(55), finished_at: finish })
 		expect(backwards.status).toBe(400)
 		expect(backwards.body.error.param).toBe("started_at")
 		expect((await post({ finished_at: "2099-01-01T00:00:00.000Z" })).status).toBe(400)
+		const ancient = await post({ started_at: "1970-01-01T00:00:00.000Z" })
+		expect(ancient.status).toBe(400)
+		expect(ancient.body.error.param).toBe("started_at")
 		await harness.dispose()
 	})
 
